@@ -781,6 +781,72 @@ TestRunner:test("returns content normally when no annotations in delta", functio
 end)
 
 --------------------------------------------------------------------------------
+-- Test: Streaming Parser - DeepSeek server-side web search (deepseek_web_search)
+--------------------------------------------------------------------------------
+
+TestRunner:suite("Streaming Parser: DeepSeek server-side web search")
+
+TestRunner:test("call_started returns the web search marker", function()
+    local event = {
+        choices = {
+            {
+                delta = {},
+                server_tool_event = {
+                    type = "call_started",
+                    step = 0,
+                    call = {
+                        index = 0,
+                        type = "deepseek_web_search",
+                        kind = "search",
+                        action = { type = "search", queries = { "KoReader web search" } },
+                    },
+                },
+            },
+        },
+    }
+    local content, reasoning = StreamHandler:extractContentFromSSE(event)
+    TestRunner:assertEqual(content, "__WEB_SEARCH_START__", "should return marker")
+    TestRunner:assertNil(reasoning, "no reasoning")
+end)
+
+TestRunner:test("call_completed leaves content streaming", function()
+    local event = {
+        choices = {
+            {
+                delta = {},
+                server_tool_event = {
+                    type = "call_completed",
+                    step = 0,
+                    call = {
+                        index = 0,
+                        type = "deepseek_web_search",
+                        status = "completed",
+                        sources = {
+                            { type = "url", url = "https://example.com", title = "Example" },
+                        },
+                    },
+                },
+            },
+        },
+    }
+    local content, reasoning = StreamHandler:extractContentFromSSE(event)
+    TestRunner:assertNil(content, "no content on the event chunk")
+    TestRunner:assertNil(reasoning, "no reasoning")
+end)
+
+TestRunner:test("normal content after the search still streams", function()
+    local event = {
+        choices = {
+            {
+                delta = { content = "The answer, with citations." },
+            },
+        },
+    }
+    local content, reasoning = StreamHandler:extractContentFromSSE(event)
+    TestRunner:assertEqual(content, "The answer, with citations.", "content should stream")
+end)
+
+--------------------------------------------------------------------------------
 -- Test: ModelConstraints.supportsWebSearch (UI gating source of truth)
 --------------------------------------------------------------------------------
 
@@ -834,11 +900,24 @@ TestRunner:test("qwen supports web search (enable_search, 2026-08-15)", function
         "qwen should support web search via DashScope enable_search")
 end)
 
+-- DeepSeek: only deepseek-flash is covered by the Web Tools guide (2026-11-13)
+TestRunner:test("deepseek-flash supports web search (deepseek_web_search, 2026-11-13)", function()
+    TestRunner:assertTrue(
+        ModelConstraints.supportsWebSearch("deepseek", "deepseek-flash"),
+        "deepseek-flash should support web search")
+end)
+
+TestRunner:test("deepseek-v4-pro does NOT support web search yet", function()
+    TestRunner:assertFalse(
+        ModelConstraints.supportsWebSearch("deepseek", "deepseek-v4-pro"),
+        "deepseek-v4-pro is not covered by the Web Tools guide")
+end)
+
 -- Providers WITHOUT web search (toggle is a no-op there) — root cause of issue #81
 -- (qwen moved OUT 2026-08-15: DashScope enable_search wired in qwen.lua; kimi's
 -- $web_search builtin is probed but unwired — it stays in this list until the
 -- tool-loop integration lands.)
-for _idx, p in ipairs({ "deepseek", "xai", "mistral", "groq",
+for _idx, p in ipairs({ "xai", "mistral", "groq",
                         "kimi", "together", "fireworks", "sambanova",
                         "cohere", "doubao", "ollama", "requesty" }) do
     TestRunner:test(p .. " does NOT support web search", function()
@@ -855,7 +934,7 @@ end)
 
 TestRunner:test("getWebSearchProvidersLabel lists supported providers (single source)", function()
     local label = ModelConstraints.getWebSearchProvidersLabel()
-    for _idx, name in ipairs({ "Anthropic", "Gemini", "OpenAI", "Perplexity", "OpenRouter", "Z.AI" }) do
+    for _idx, name in ipairs({ "Anthropic", "DeepSeek", "Gemini", "OpenAI", "Perplexity", "OpenRouter", "Z.AI" }) do
         TestRunner:assertNotNil(label:find(name, 1, true), name .. " should appear in label")
     end
 end)
@@ -989,6 +1068,56 @@ TestRunner:test("Z.AI web tool coexists with thinking param", function()
     })
     TestRunner:assertNotNil(result.body.thinking, "thinking kept")
     TestRunner:assertEqual(result.body.tools[1].type, "web_search", "web tool kept")
+end)
+
+TestRunner:suite("Request building: DeepSeek deepseek_web_search (chat wire)")
+
+local DeepSeekHandler = require("deepseek")
+
+TestRunner:test("DeepSeek adds deepseek_web_search when enabled on deepseek-flash", function()
+    local result = DeepSeekHandler:buildRequestBody({ { role = "user", content = "hi" } }, {
+        api_key = "test-key",
+        model = "deepseek-flash",
+        api_params = {},
+        features = { enable_web_search = true },
+    })
+    TestRunner:assertNotNil(result.body.tools, "tools should be present")
+    TestRunner:assertEqual(result.body.tools[1].type, "deepseek_web_search",
+        "deepseek_web_search injected")
+    TestRunner:assertEqual(result.body.thinking.type, "disabled",
+        "plain web search needs thinking off")
+    TestRunner:assertNil(result.body.tool_choice, "no tool_choice with server web tools")
+end)
+
+TestRunner:test("DeepSeek omits deepseek_web_search when off", function()
+    local result = DeepSeekHandler:buildRequestBody({ { role = "user", content = "hi" } }, {
+        api_key = "test-key",
+        model = "deepseek-flash",
+        api_params = {},
+        features = {},
+    })
+    TestRunner:assertNil(result.body.tools, "tools should NOT be present")
+end)
+
+TestRunner:test("DeepSeek omits deepseek_web_search on v4-pro", function()
+    local result = DeepSeekHandler:buildRequestBody({ { role = "user", content = "hi" } }, {
+        api_key = "test-key",
+        model = "deepseek-v4-pro",
+        api_params = {},
+        features = { enable_web_search = true },
+    })
+    TestRunner:assertNil(result.body.tools, "v4-pro is not covered by the Web Tools guide")
+end)
+
+TestRunner:test("DeepSeek top-level override wins over global (layering)", function()
+    local result = DeepSeekHandler:buildRequestBody({ { role = "user", content = "hi" } }, {
+        api_key = "test-key",
+        model = "deepseek-flash",
+        enable_web_search = false,
+        api_params = {},
+        features = { enable_web_search = true },
+    })
+    TestRunner:assertNil(result.body.tools, "override-off must beat global-on")
 end)
 
 --------------------------------------------------------------------------------

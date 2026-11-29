@@ -120,6 +120,28 @@ function DeepSeekHandler:buildRequestBody(message_history, config)
         end
     end
 
+    -- DeepSeek V4.1-Flash server-side web search (API 2026-11-13).
+    -- With web on, declare deepseek_web_search so the model's search intent is a
+    -- real server-side call instead of leaking internal tool-call markup into the
+    -- answer text (seen with deepseek-flash when no tool is declared).
+    -- DeepSeek rejects web tools together with other tools, so skip when book
+    -- tools are present; plain web search needs thinking disabled (deep thinking
+    -- search would work with thinking on, but is slower and costlier per query).
+    local enable_web_search = config.enable_web_search
+    if enable_web_search == nil and config.features then
+        enable_web_search = config.features.enable_web_search
+    end
+    local has_tools = config.tools and type(config.tools.specs) == "table"
+        and #config.tools.specs > 0
+    local web_supported = ModelConstraints.supportsCapability(
+        "deepseek", model, "deepseek_web_search")
+    if enable_web_search and web_supported and not has_tools then
+        request_body.thinking = { type = "disabled" }
+        request_body.tools = request_body.tools or {}
+        table.insert(request_body.tools, { type = "deepseek_web_search" })
+        request_body.tool_choice = nil
+    end
+
     local headers = {
         ["Content-Type"] = "application/json",
         ["Authorization"] = "Bearer " .. (config.api_key or ""),

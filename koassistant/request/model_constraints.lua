@@ -179,6 +179,11 @@ ModelConstraints.capabilities = {
         -- thinking={type=disabled} on any tool session.
         -- ("deepseek" = family fallback — function calling universal since V3.2)
         tools = { "deepseek-v4", "deepseek" },
+        -- Native web search on the Chat Completions wire (deepseek_web_search,
+        -- API 2026-11-13). DeepSeek's Web Tools guide documents it for
+        -- deepseek-flash; v4-pro is not covered there, so it stays off until
+        -- probed. The handler also gates on this list.
+        deepseek_web_search = { "deepseek-flash" },
     },
     gemini = {
         -- Gemini 3 models use thinkingLevel (minimal/low/medium/high).
@@ -1994,11 +1999,13 @@ ModelConstraints.reasoning_profiles = {
 -- APIs (the handlers route web-on requests to their Responses endpoints; see
 -- responses_api_plan.md), zai uses a web_search tool on the chat
 -- wire — server-side search, results array echoed back; verified live 2026-07-25 on
--- glm-5.2 + glm-4.7-flash). Everything else has NO web search via the Chat Completions
--- API the plugin uses (probed 2026-07-25: deepseek rejects the tool type outright,
--- mistral's WebSearchTool connector is agents-API-only).
+-- glm-5.2 + glm-4.7-flash), deepseek uses deepseek_web_search on the chat wire
+-- (server-side search, deepseek-flash only; API 2026-11-13). Everything else has NO
+-- web search via the Chat Completions API the plugin uses (mistral's WebSearchTool
+-- connector is agents-API-only).
 ModelConstraints._web_search_providers = {
     { id = "anthropic",  label = "Anthropic",  mode = "all" },
+    { id = "deepseek",   label = "DeepSeek",   mode = "capability:deepseek_web_search" },
     { id = "gemini",     label = "Gemini",     mode = "capability:google_search" },
     { id = "openai",     label = "OpenAI",     mode = "capability:responses_web_search" },
     { id = "openai_codex", label = "OpenAI Subscription", mode = "capability:responses_web_search" },

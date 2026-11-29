@@ -115,6 +115,25 @@ local function harvestWebSources(event, prov)
         end
     end
 
+    -- DeepSeek: server-side web search progress rides choices[1].server_tool_event;
+    -- call_started carries the queries, call_completed the sources.
+    local ste = event.choices and event.choices[1] and event.choices[1].server_tool_event
+    if type(ste) == "table" and type(ste.call) == "table" then
+        local call = ste.call
+        if type(call.action) == "table" and type(call.action.queries) == "table" then
+            for _idx, q in ipairs(call.action.queries) do
+                addQuery(q)
+            end
+        end
+        if type(call.sources) == "table" then
+            for _idx, item in ipairs(call.sources) do
+                if type(item) == "table" then
+                    addSource(item.url, item.title)
+                end
+            end
+        end
+    end
+
     -- Perplexity: search_results (title+url; preferred over the bare citations array,
     -- which the poll loop captures separately as the legacy footnote source)
     if type(event.search_results) == "table" then
@@ -2064,6 +2083,14 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 web_search_used = true
                             end
 
+                            -- DeepSeek: server_tool_event carries the built-in search call
+                            local dste = event.choices and event.choices[1]
+                                and event.choices[1].server_tool_event
+                            if type(dste) == "table" and type(dste.call) == "table"
+                                and dste.call.type == "deepseek_web_search" then
+                                web_search_used = true
+                            end
+
                             -- Capture web-search source details for "Show Sources".
                             -- When a new source lands, refresh the live "Found: <domains>"
                             -- line and repaint so the wait shows what is turning up.
@@ -2520,6 +2547,13 @@ function StreamHandler:extractContentFromSSE(event)
     -- OpenAI/DeepSeek/xAI format: choices[0].delta.content
     local choice = event.choices and event.choices[1]
     if choice then
+        -- DeepSeek: server-side web search progress rides choice.server_tool_event
+        local ste = choice.server_tool_event
+        if type(ste) == "table" and ste.type == "call_started"
+            and type(ste.call) == "table" and ste.call.type == "deepseek_web_search" then
+            return "__WEB_SEARCH_START__", nil
+        end
+
         -- A finish_reason on this chunk is read by checkIfTruncated and
         -- abnormalStopReason; the chunk's own delta still counts (the sweep of
         -- 2026-11-06: a host that sends the last words with the stop lost them;
