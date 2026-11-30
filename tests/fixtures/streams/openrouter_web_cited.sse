@@ -1,0 +1,50 @@
+: OpenRouter chat completions stream, recorded 2026-11-30: anthropic/claude-haiku-5.5:online
+: (the provider's own web search), a question asking for a short answer with its source.
+: Cut for the tests (tests/unit/test_stream_ratelimit_marker.lua): the id and the thinking's
+: signature shortened, two of the seven processing comments kept. The citation arrives on a
+: chunk of its own, after the first sentence and before the sentence it belongs to.
+
+: OPENROUTER PROCESSING
+
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"","role":"assistant","reasoning_details":[{"type":"reasoning.text","signature":"CAQSywgKEAgUGAI4AUIIdGhp...","format":"anthropic-claude-v1","index":0}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"Wor","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"ldometer estimates about ","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"404,906 people, though","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":" other sites","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":" differ","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":".","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":" ","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"","role":"assistant","annotations":[{"type":"url_citation","url_citation":{"url":"https://www.worldometers.info/world-population/iceland-population/","title":"Iceland Population (2026) - Worldometer","start_index":0,"end_index":0,"content":"The current population of Iceland is 404,906 as of Monday, November 16, 2026, based on Worldometer&#x27;s elaboration of the latest United Nations dat..."}}]},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"The","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":" current population of Iceland is","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":" 404,906 as of","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":" Monday, November 16, ","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"2026, based on World","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"ometer's elaboration of","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":" the latest United Nations data","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":".","role":"assistant"},"finish_reason":null,"native_finish_reason":null}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","choices":[{"index":0,"delta":{"content":"","role":"assistant","reasoning":null},"finish_reason":"stop","native_finish_reason":"end_turn"}]}
+
+data: {"id":"gen-recorded","object":"chat.completion.chunk","created":1796062061,"model":"anthropic/claude-haiku-5.5","provider":"Claude Platform on AWS","service_tier":"default","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"end_turn"}],"usage":{"prompt_tokens":15251,"completion_tokens":321,"total_tokens":15572,"cost":0.011738515,"is_byok":false,"prompt_tokens_details":{"cached_tokens":2854,"cache_write_tokens":12391,"audio_tokens":0,"video_tokens":0},"cost_details":{"upstream_inference_cost":0.011738515,"upstream_inference_prompt_cost":0.001578015,"upstream_inference_completions_cost":0.0001605},"completion_tokens_details":{"reasoning_tokens":174,"image_tokens":0,"audio_tokens":0},"server_tool_use_details":{"web_search_requests":1}}}
+
+data: [DONE]
+

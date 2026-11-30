@@ -887,6 +887,40 @@ TestRunner:test("DeepSeek, recorded: a deep thinking search gives the thinking, 
     TestRunner:assertTrue(page, "the page the search opened is a source")
 end)
 
+-- The two other providers, recorded the same day, each asked for a short
+-- answer that names its source. Gemini sends its search data on the closing
+-- chunk, after the answer, beside an empty text part; OpenRouter (a Claude
+-- model, the provider's own search) sends a citation on a chunk of its own in
+-- the middle of the answer, before the sentence it belongs to. Read as a search
+-- that starts, the first lost an answer under 80 bytes ("The model produced
+-- only reasoning and no answer text") and the second dropped the sentence
+-- before the citation.
+TestRunner:test("Gemini, recorded: search data on the closing chunk keeps an answer of 41 bytes", function()
+    -- Gemini ends its lines with CR LF; the fixture is stored with LF.
+    local r = shownAndWeb((fixture("gemini_web_cited.sse"):gsub("\n", "\r\n")))
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, "397,710, according to Statistics Iceland.", "the whole answer")
+    TestRunner:assertTrue(type(r.reasoning) == "string" and #r.reasoning > 100, "the thoughts, apart from the answer")
+    TestRunner:assertEqual(type(r.web), "table", "the search's record reached the caller")
+    TestRunner:assertTrue(r.web.queries[1]:find("third quarter of 2026", 1, true) ~= nil, "the query")
+    TestRunner:assertEqual(r.web.sources[1].title, "statice.is", "the source")
+    TestRunner:assertTrue(not anyShown(r.shown, "Searching the web"), "no search line under the finished answer")
+end)
+
+TestRunner:test("OpenRouter, recorded: a citation between two sentences keeps both, with no marker between", function()
+    local r = shownAndWeb(fixture("openrouter_web_cited.sse"))
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content,
+        "Worldometer estimates about 404,906 people, though other sites differ. "
+        .. "The current population of Iceland is 404,906 as of Monday, November 16, 2026, "
+        .. "based on Worldometer's elaboration of the latest United Nations data.",
+        "both sentences, as sent")
+    TestRunner:assertTrue(type(r.web) == "table"
+        and r.web.sources[1].url == "https://www.worldometers.info/world-population/iceland-population/",
+        "a search was used, its source kept")
+    TestRunner:assertTrue(not anyShown(r.shown, "Searching the web"), "no search line in the middle of the answer")
+end)
+
 local CITATION = '"annotations":[{"type":"url_citation","url_citation":{"url":"https://o.example/a","title":"A"}}]'
 local CITED_ALONE = 'data: {"choices":[{"index":0,"delta":{"content":"",' .. CITATION .. '},"finish_reason":null}]}\n\n'
 

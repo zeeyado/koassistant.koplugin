@@ -1,0 +1,16 @@
+: Gemini streamGenerateContent stream, recorded 2026-11-30: gemini-3.8-flash with Google Search,
+: a question asking for a short answer with its source. Cut for the tests
+: (tests/unit/test_stream_ratelimit_marker.lua): the thoughts, the thought signature, the rendered
+: search box and the redirect address shortened. The search data arrives on the closing chunk,
+: after the answer, beside an empty text part. The real stream ends its lines with CR LF.
+
+data: {"candidates": [{"content": {"parts": [{"text": "**Initiating the Inquiry**\n\nI've started by meticulously dis...", "thought": true}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 27, "totalTokenCount": 117, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 27}], "thoughtsTokenCount": 90, "serviceTier": "standard"}, "modelVersion": "gemini-3.8-flash", "responseId": "recorded"}
+
+data: {"candidates": [{"content": {"parts": [{"text": "**Calculating Population Growth**\n\nI've determined the popul...", "thought": true}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 27, "totalTokenCount": 210, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 27}], "thoughtsTokenCount": 183, "serviceTier": "standard"}, "modelVersion": "gemini-3.8-flash", "responseId": "recorded"}
+
+data: {"candidates": [{"content": {"parts": [{"text": "**Confirming the Population Data**\n\nI have just confirmed th...", "thought": true}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 27, "totalTokenCount": 474, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 27}], "thoughtsTokenCount": 447, "serviceTier": "standard"}, "modelVersion": "gemini-3.8-flash", "responseId": "recorded"}
+
+data: {"candidates": [{"content": {"parts": [{"text": "397,710, according to Statistics Iceland."}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 27, "totalTokenCount": 474, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 27}], "thoughtsTokenCount": 447, "serviceTier": "standard"}, "modelVersion": "gemini-3.8-flash", "responseId": "recorded"}
+
+data: {"candidates": [{"content": {"parts": [{"text": "", "thoughtSignature": "Ep4ICpsIAVjVB3uixeAJ6iLa..."}], "role": "model"}, "finishReason": "STOP", "index": 0, "groundingMetadata": {"searchEntryPoint": {"renderedContent": "<div>cut for the fixture</div>"}, "groundingChunks": [{"web": {"uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/recorded", "title": "statice.is"}}], "groundingSupports": [{"segment": {"endIndex": 40, "text": "397,710, according to Statistics Iceland"}, "groundingChunkIndices": [0]}], "webSearchQueries": ["\"The population grew by 1,210 in the third quarter of 2026\""]}}], "usageMetadata": {"promptTokenCount": 474, "candidatesTokenCount": 19, "totalTokenCount": 1202, "cachedContentTokenCount": 169, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 474}], "cacheTokensDetails": [{"modality": "TEXT", "tokenCount": 169}], "thoughtsTokenCount": 709, "serviceTier": "standard"}, "modelVersion": "gemini-3.8-flash", "responseId": "recorded"}
+
