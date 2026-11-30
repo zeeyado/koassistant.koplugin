@@ -162,7 +162,7 @@ TestRunner:test("Dictionary Settings and Translate Settings are grouped under th
         "[Starting a lookup]", "dictionary_bypass_enabled", "dictionary_bypass_action", "dictionary_short_selection_words",
         "[What is sent]", "dictionary_context_mode", "dictionary_context_chars",
         "[The answer]", "dictionary_show_excerpt", "dictionary_enable_streaming", "dictionary_text_mode",
-        "[Keeping]", "dictionary_auto_note", "dictionary_show_note", "dict_selection_saves_note",
+        "[Keeping]", "dictionary_auto_note", "dictionary_show_note", "dict_selection_saves_note", "dict_note_headword",
         "dictionary_note_content", "dictionary_copy_content", "dictionary_disable_auto_save", "dictionary_bypass_vocab_add",
     }, " "))
     local translate, translate_groups = layout("translate_settings")

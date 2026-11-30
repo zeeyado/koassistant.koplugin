@@ -107,6 +107,19 @@ TestRunner:test("answers the plugin saved go marked as saved answers, never as t
     a = CE.formatAnnotations({ word }, { record = store(rec) })
     TestRunner:assertTrue(a.formatted:find("  [Saved dictionary answer: A lamp.]\n  [Saved AI answer: A bare answer.]", 1, true) ~= nil,
         a.formatted)
+    -- a definition kept from KOReader's dictionary: the mark names its entry word, and the
+    -- line the note shows it on goes as an action's line goes (B794)
+    local sowed = { drawer = "lighten", text = "sowed", datetime = "d3", note = "**sow**\n\nto plant seeds\n\nthe small hard part" }
+    rec = { d3 = { parts = {
+        piece("dictionary", "**sow**\n\nto plant seeds", 1, { headword = "sow", lead = 9 }),
+        piece("dictionary", "the small hard part", 26, { headword = "seed", onward = true }),
+    } } }
+    a = CE.formatAnnotations({ sowed }, { record = store(rec), include_chapter = false })
+    TestRunner:assertEqual(a.formatted, table.concat({
+        '- "sowed"',
+        "  [Saved dictionary answer (sow): to plant seeds]",
+        "  [Saved dictionary answer (seed): the small hard part]",
+    }, "\n"))
 end)
 
 TestRunner:test("the reader's own words around a saved answer stay notes, in the note's order", function()

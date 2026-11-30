@@ -43,6 +43,10 @@ the frame keeps beside and under its text. A tap on it keeps the answer or
 takes it back out; a hold opens its caller's choices while the finger still
 rests there, as a held button's do, and they hang from the popup's corner
 that holds the sign (menuAnchor), outside the frame: the answer stays whole.
+The sign is small; where a touch counts as the mark's is a finger wide on any
+screen (fingerSize, B801: KOReader's screen units follow a screen's width in
+pixels, and on a phone they come out over a quarter smaller than on an
+e-reader as wide in pixels).
 
 What it shows is its caller's: `content(width, height, dialog)` returns the
 scrolling widget that shows the answer in a text area that size. For an
@@ -119,6 +123,9 @@ MinimalPopup.STYLES = { box = true, panel = true }
 -- buttons are.
 MinimalPopup.KEEP_SIDE = 22
 MinimalPopup.KEEP_MARGIN = 14
+-- The least a touch's target measures, in millimetres (what the phone
+-- platforms ask of a button: 48 of their own units, about 9 mm)
+MinimalPopup.FINGER_MM = 9
 MinimalPopup.KEEP_FONT = { plus = 28, tick = 22, more = 20 }
 MinimalPopup.SIGNS = { plus = "+", tick = "\u{2713}", more = "\u{F0C9}" }
 
@@ -202,21 +209,48 @@ local function blankUnder(widget, text_h)
     return 0
 end
 
+--- A finger's width in pixels on a screen of this density, pure: the least a
+--- touch's target measures (FINGER_MM). KOReader's screen units (scaleBySize)
+--- follow the screen's width in pixels, so the mark's zone was 7.8 mm on an
+--- e-reader of 300 dpi and 5.6 mm on a phone as wide in pixels (B801).
+function MinimalPopup.fingerSize(dpi)
+    if type(dpi) ~= "number" or dpi <= 0 then return 0 end
+    return math.ceil(MinimalPopup.FINGER_MM / 25.4 * dpi)
+end
+
 --- Where the keep mark sits, pure: a bare sign in the frame's foot corner, on
 --- the right (the left in a mirrored layout), flush with the frame's inner
 --- edge. Its upright stroke then stands in the blank beside the text and its
 --- level one in the blank under the last line, so it covers no letter
 --- whichever way the text runs; nothing sticks out of the frame, which is
 --- placed by the selection exactly as it is without a mark.
+---
+--- The zone is the sign and a margin on each side, and at least `least` each
+--- way: what it lacks is added on the sides that lie INSIDE the popup (over
+--- the end of the answer's last lines), never beyond the corner, where a tap
+--- closes the popup; it stops at the frame's own top and far edge.
 -- @param s { side = the sign's box, gap = its distance from the frame's foot, border = the frame's,
---             margin = a finger's margin around the sign }
+--             margin = a finger's margin around the sign, least = the zone's least side (fingerSize; optional) }
 -- @return table two rectangles in the frame, each { x, y, w, h }: sign = the sign's box, zone = where a touch is the mark's
 function MinimalPopup.keepPlace(frame_w, frame_h, s, mirrored)
     local x = mirrored and s.border or (frame_w - s.border - s.side)
     local y = frame_h - s.border - s.gap - s.side
+    local plain = s.side + 2 * s.margin
+    local size = math.max(plain, s.least or 0)
+    -- the zone's corner beyond the sign stays where the margin puts it
+    local foot = y + s.side + s.margin
+    local top = math.max(math.min(0, y - s.margin), foot - size)
+    local left, right
+    if mirrored then
+        left = x - s.margin
+        right = math.min(math.max(frame_w, left + plain), left + size)
+    else
+        right = x + s.side + s.margin
+        left = math.max(math.min(0, x - s.margin), right - size)
+    end
     return {
         sign = { x = x, y = y, w = s.side, h = s.side },
-        zone = { x = x - s.margin, y = y - s.margin, w = s.side + 2 * s.margin, h = s.side + 2 * s.margin },
+        zone = { x = left, y = top, w = right - left, h = foot - top },
     }
 end
 
@@ -310,6 +344,8 @@ function MinimalPopup:init()
         sign = {
             side = Screen:scaleBySize(MinimalPopup.KEEP_SIDE), gap = Screen:scaleBySize(1),
             border = g.border, margin = Screen:scaleBySize(MinimalPopup.KEEP_MARGIN),
+            -- a finger wide on this screen, whatever its size in pixels
+            least = MinimalPopup.fingerSize(Screen.getDPI and Screen:getDPI() or nil),
         }
         if self:hasOverflow() then
             pad_bottom = math.max(pad_bottom, sign.gap + sign.side)

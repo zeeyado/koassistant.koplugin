@@ -96,28 +96,65 @@ function DictButtons.consumeNonReader(popup, dict)
     return popup._koassistant_non_reader
 end
 
+-- The selection KOReader itself handed a window (a lookup made in the book)
+local function liveSelection(popup)
+    local hl = popup and popup.highlight
+    local live = hl and hl.selected_text
+    if type(live) == "table" and live.pos0 ~= nil and live.pos1 ~= nil then return live end
+    return nil
+end
+
 --- The passage a dictionary window's definition would be kept on: the
 --- selection KOReader handed the window (a lookup made in the book), else the
---- one the plugin sent along when it opened the window itself from one of its
---- answers (ChatGPTViewer.lookupNative; taken over by takeKeepSelection). Pure.
+--- one the window took over (takeKeepSelection): sent along by the plugin
+--- when it opened the window from one of its answers, or the passage of the
+--- dictionary window the lookup was made in. Pure.
 -- @return table|nil { pos0, pos1, text, ... }
 function DictButtons.selectionOf(popup)
     if not popup then return nil end
-    local hl = popup.highlight
-    local live = hl and hl.selected_text
-    if type(live) == "table" and live.pos0 ~= nil and live.pos1 ~= nil then return live end
+    local live = liveSelection(popup)
+    if live then return live end
     local sent = popup._koassistant_keep_selection
     if type(sent) == "table" and sent.pos0 ~= nil and sent.pos1 ~= nil then return sent end
     return nil
 end
 
---- Move the selection the plugin sent along with a lookup from the dictionary
---- module onto the window that shows it, once (as consumeNonReader does for
---- its flags; a rebuild of the window's buttons keeps what was taken).
-function DictButtons.takeKeepSelection(popup, dict)
+--- The passage of the dictionary window a lookup was made in (B800): a window
+--- opened from inside another one (a word held in a definition, a link, a
+--- typed word) has no passage of its own, and what the reader keeps there
+--- belongs with the word they started from. Pure.
+-- @param windows KOReader's list of the open dictionary windows, oldest first
+-- @return table|nil the nearest other window's passage
+function DictButtons.passageUnder(popup, windows)
+    if type(windows) ~= "table" then return nil end
+    for i = #windows, 1, -1 do
+        local window = windows[i]
+        if type(window) == "table" and window ~= popup then
+            local passage = DictButtons.selectionOf(window)
+            if passage then return passage end
+        end
+    end
+    return nil
+end
+
+--- Settle, once, the passage a window that has none of its own keeps a
+--- definition on (as consumeNonReader does for its flags; a rebuild of the
+--- window's buttons keeps what was taken): the selection the plugin sent
+--- along with the lookup, moved from the dictionary module onto the window,
+--- else the passage of the dictionary window the lookup was made in, and the
+--- window then says so (`_koassistant_keep_onward`: its definition is of
+--- another word than the passage's own).
+-- @param dict the dictionary module (nil where the caller has none: nothing sent is taken)
+-- @param windows KOReader's list of the open dictionary windows (optional)
+function DictButtons.takeKeepSelection(popup, dict, windows)
     if popup._koassistant_keep_selection == nil then
-        popup._koassistant_keep_selection = (dict and dict._koassistant_keep_selection) or false
+        local sent = dict and dict._koassistant_keep_selection or nil
         if dict then dict._koassistant_keep_selection = nil end
+        if not sent and not liveSelection(popup) then
+            sent = DictButtons.passageUnder(popup, windows)
+            if sent then popup._koassistant_keep_onward = true end
+        end
+        popup._koassistant_keep_selection = sent or false
     end
     return popup._koassistant_keep_selection or nil
 end
@@ -157,6 +194,114 @@ function DictButtons.shownDefinition(popup, to_plain)
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
     if text == "" then return nil end
     return text, { dictionary = result.dict, headword = result.word }
+end
+
+-- Marks that stand around a word in running text, beyond the ASCII ones
+local EDGE_MARKS = {
+    "\u{2018}", "\u{2019}", "\u{201C}", "\u{201D}", "\u{201E}", "\u{00AB}", "\u{00BB}", "\u{2039}", "\u{203A}",
+    "\u{2026}", "\u{2014}", "\u{2013}", "\u{00BF}", "\u{00A1}", "\u{00A0}",
+    "\u{3001}", "\u{3002}", "\u{300C}", "\u{300D}", "\u{300E}", "\u{300F}",
+    "\u{FF08}", "\u{FF09}", "\u{FF0C}", "\u{FF1A}", "\u{FF1B}", "\u{FF01}", "\u{FF1F}",
+    "\u{060C}", "\u{061B}", "\u{061F}",
+}
+
+-- A word without the space and the marks around it
+local function bare(text)
+    text = type(text) == "string" and text or ""
+    local changed = true
+    while changed do
+        changed = false
+        local stripped = text:gsub("^[%s%p]+", ""):gsub("[%s%p]+$", "")
+        if stripped ~= text then text, changed = stripped, true end
+        for _idx, mark in ipairs(EDGE_MARKS) do
+            if text:sub(1, #mark) == mark then text, changed = text:sub(#mark + 1), true end
+            if #text >= #mark and text:sub(-#mark) == mark then text, changed = text:sub(1, #text - #mark), true end
+        end
+    end
+    return text
+end
+
+--- Whether two words are the same word to a reader, pure: the marks around
+--- them and their capitals aside. Accents count ("él" is not "el"): to a
+--- learner that difference is the point of a headword.
+-- @param how { fold = function(text) a lowercase that knows more than ASCII (string.lower when nil),
+--               clean = function(text) the word as a lookup cleans it (KOReader's own; optional) }
+function DictButtons.sameWord(a, b, how)
+    how = how or {}
+    local fold = how.fold or string.lower
+    local function word(text)
+        text = type(text) == "string" and text or ""
+        if how.clean then text = how.clean(text) or text end
+        return fold(bare(text))
+    end
+    a, b = word(a), word(b)
+    return a ~= "" and a == b
+end
+
+--- A dictionary's headword as one line of text, or nil when there is none. Pure.
+function DictButtons.headword(text)
+    if type(text) ~= "string" then return nil end
+    text = text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    return text ~= "" and text or nil
+end
+
+-- Whether a text starts with a word as a word of its own (a homograph's
+-- number after it counts: "sow2")
+local function startsWith(text, word, fold)
+    local head, body = fold(word), fold(text:sub(1, #word * 2 + 8))
+    if body:sub(1, #head) ~= head then return false end
+    local rest = body:sub(#head + 1)
+    if rest == "" or rest:find("^[%s%p%d]") then return true end
+    for _idx, mark in ipairs(EDGE_MARKS) do
+        if rest:sub(1, #mark) == mark then return true end
+    end
+    return false
+end
+
+--- The modes of the reader's choice (Dictionary Settings, Headword of a Saved
+--- Definition): what is stored, and what an unknown value is read as
+DictButtons.HEADWORD_MODES = { differs = true, always = true, never = true }
+function DictButtons.headwordMode(value)
+    return DictButtons.HEADWORD_MODES[value] and value or "differs"
+end
+
+--- The line a kept definition's headword gets above it in the note, pure
+--- (B794): nil = none. A dictionary files "sowed" under "sow"; the highlight
+--- is the word as the book prints it, so the headword can only stand in the
+--- note. By the reader's choice: "differs" (the default) = where the headword
+--- is not the word the note is kept on, "always", "never". Never twice: not
+--- where the definition itself starts with its headword, and not where the
+--- saved answer the note ends with is of the same headword (a second part of
+--- one entry). A definition that follows another entry's answer gets its
+--- line whatever the word, so that each answer stands under its own.
+-- @param headword the dictionary's entry word
+-- @param word the passage the note is kept on
+-- @param definition the text about to be saved
+-- @param mode "differs" | "always" | "never" (headwordMode reads the setting)
+-- @param how { fold, clean = as sameWord's; after = the headword of the saved
+--   answer the note ends with now, nil = none (HighlightNote.endsWith) }
+function DictButtons.headwordLine(headword, word, definition, mode, how)
+    how = how or {}
+    mode = DictButtons.headwordMode(mode)
+    local line = DictButtons.headword(headword)
+    if not line or mode == "never" then return nil end
+    local after = DictButtons.headword(how.after)
+    if after and DictButtons.sameWord(after, line, how) then return nil end
+    if type(definition) == "string" and startsWith(definition, line, how.fold or string.lower) then return nil end
+    if mode == "always" or after then return line end
+    if DictButtons.sameWord(line, word, how) then return nil end
+    return line
+end
+
+--- The headword's line as the note holds it, pure: in bold, as a dictionary
+--- prints a headword (a kept definition is drawn as Markdown, in the plugin's
+--- popup and in KOReader's note window), so it reads as the head of what
+--- follows and not as one more line of a definition. Plain where the word
+--- holds a mark Markdown would read as its own.
+function DictButtons.headwordText(line)
+    if type(line) ~= "string" or line == "" then return nil end
+    if line:find("[%*_`\\%[%]<>#]") then return line end
+    return "**" .. line .. "**"
 end
 
 --- Split a flat list of buttons into rows of `per_row` (default PER_ROW),

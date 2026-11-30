@@ -68,6 +68,7 @@ local function noted(stretches, more)
             pieces[#pieces + 1] = {
                 kind = stretch.kind, action = stretch.action, action_name = stretch.action_name,
                 model = stretch.model, at = stretch.at,
+                headword = stretch.headword, onward = stretch.onward, lead = stretch.lead,
                 from = #note + 1, len = #stretch.text,
                 text = not stretch.changed and stretch.text or nil,
             }
@@ -332,6 +333,106 @@ TestRunner:test("a book's rows come in the book's own order of highlights", func
     eq(rows[2][1], "2026-11-24 09:14:00")
 end)
 
+print("  a kept definition's headword")
+
+-- A definition kept from KOReader's dictionary, as keepDictionaryDefinition
+-- records it: the entry word on record, and above the definition where the
+-- reader's choice put it (`line` = it was written)
+local function kept(headword, body, line, more)
+    local t = { kind = "dictionary", action_name = "KOReader dictionary", model = "Test Dictionary",
+        headword = headword, text = line and ("**" .. headword .. "**\n\n" .. body) or body, lead = line and (#headword + 6) or nil }
+    for k, v in pairs(more or {}) do t[k] = v end
+    return t
+end
+local SAME = function(a, b) return require("koassistant.ui.dict_buttons").sameWord(a, b) end
+
+TestRunner:test("the headword has a column of its own and is never part of the Back (B794)", function()
+    -- "sowed" in the book, filed under "sow": the note shows the headword above the definition
+    local a, pieces = noted({ kept("sow", "to plant seeds in the ground", true) }, { text = "sowed" })
+    eq(a.note, "**sow**\n\nto plant seeds in the ground")
+    local row = AnkiExport.row(a, pieces, opts({ same = SAME }))
+    eq(row[11], "sow", "the Headword cell")
+    eq(row[3], "to plant seeds in the ground", "the Back is the definition alone")
+    eq(row[2], "sowed", "the Front is the word as the book prints it")
+    eq(AnkiExport.headword(pieces, DEFAULTS), "sow")
+    -- the columns: left out until ticked, and the last of the list
+    local columns = AnkiExport.columns(nil)
+    eq(columns[#columns].id, "headword")
+    eq(columns[#columns].on, false)
+    ok(not AnkiExport.fileFor({ row }, {}):find("Headword", 1, true), "not in the file as shipped")
+    local ticked = AnkiExport.storedColumns(AnkiExport.toggled(columns, "headword"))
+    local file = AnkiExport.fileFor({ row }, { anki_columns = ticked })
+    ok(file:find("#columns:ID\tFront\tBack\tBook\tChapter\tPage\tKind\tTags\tHeadword\n", 1, true), "ticked: " .. file)
+    ok(file:find("\tsow\n", 1, true), "its cell ends the row")
+end)
+
+TestRunner:test("the Headword cell follows the reader's choice for the note's line", function()
+    -- the headword IS the word in the book (capitals and the marks around it aside)
+    local a, pieces = noted({ kept("seed", "the small hard part of a plant") }, { text = "\226\128\156Seed,\226\128\157" })
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME }))[11], "", "where it differs (the default): nothing to add")
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME, headword_mode = "differs" }))[11], "")
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME, headword_mode = "always" }))[11], "seed")
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME, headword_mode = "never" }))[11], "")
+    -- another form: filled unless never
+    a, pieces = noted({ kept("sow", "to plant seeds", true) }, { text = "sowed" })
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME, headword_mode = "always" }))[11], "sow")
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME, headword_mode = "never" }))[11], "")
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME, headword_mode = "never" }))[3], "to plant seeds",
+        "and whatever the choice is now, a line written before stays out of the Back")
+    -- an answer saved before the headword was recorded, an AI definition: no headword
+    a, pieces = noted({ definition("**sow**, to plant seeds.") }, { text = "sowed" })
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME }))[11], "")
+    -- dictionary answers left out of the export: neither the definition nor its headword
+    a, pieces = noted({ translation("a seme"), kept("sow", "to plant seeds", true) }, { text = "sowed" })
+    local no_dictionary = AnkiExport.wanted({ translate = true })
+    local row = AnkiExport.row(a, pieces, opts({ same = SAME, wanted = no_dictionary }))
+    eq(row[11], "")
+    eq(row[3], "a seme")
+end)
+
+TestRunner:test("the headword's line stays out of the Back through the reader's own changes", function()
+    -- the definition corrected in KOReader's editor: the piece is the reader's now, the line still the plugin's
+    local a, pieces = noted({ kept("sow", "to plant seeds", true, { changed = "**sow**\n\nto plant seeds in the soil" }) }, { text = "sowed" })
+    eq(pieces[1].text, nil, "the piece no longer stands as saved")
+    local row = AnkiExport.row(a, pieces, opts({ same = SAME }))
+    eq(row[3], "to plant seeds in the soil")
+    eq(row[11], "sow")
+    -- a line the reader added under it
+    a, pieces = noted({ kept("sow", "to plant seeds", true), "also: a female pig" }, { text = "sowed" })
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME }))[3], "to plant seeds<br><br>also: a female pig")
+    -- the line itself rewritten: the reader's words, on the card as they wrote them
+    a, pieces = noted({ kept("sow", "to plant seeds", true, { changed = "**sow** (verb)\n\nto plant seeds" }) }, { text = "sowed" })
+    ok(AnkiExport.row(a, pieces, opts({ same = SAME }))[3]:find("<strong>sow</strong> (verb)", 1, true))
+    -- a line written plain (a headword Markdown could not carry in bold) goes the same way
+    a, pieces = noted({ { kind = "dictionary", action_name = "KOReader dictionary", headword = "a_b", lead = 5, text = "a_b\n\nan odd entry" } }, { text = "abs" })
+    eq(AnkiExport.row(a, pieces, opts({ same = SAME }))[3], "an odd entry")
+end)
+
+TestRunner:test("a definition from a lookup made onward keeps its headword as a label; the row's own is the word's", function()
+    -- "sowed": the entry "sow" kept, then "seed" looked up inside that definition and kept too
+    local a, pieces = noted({ kept("sow", "to plant seeds", true),
+        kept("seed", "the small hard part of a plant", true, { onward = true }) }, { text = "sowed" })
+    local row = AnkiExport.row(a, pieces, opts({ same = SAME }))
+    eq(row[11], "sow", "the word's own headword")
+    eq(row[3], "to plant seeds<p><strong>seed</strong></p> <p>the small hard part of a plant</p>", "the other word's stays where it labels its definition")
+    -- kept the other way round: the row's own headword is still the word's
+    a, pieces = noted({ kept("seed", "the small hard part of a plant", true, { onward = true }),
+        kept("sow", "to plant seeds", true) }, { text = "sowed" })
+    row = AnkiExport.row(a, pieces, opts({ same = SAME }))
+    eq(row[11], "sow")
+    ok(row[3]:find("<p><strong>seed</strong></p>", 1, true) and not row[3]:find("sow", 1, true), row[3])
+    -- only the other word's definition was kept: no headword of the row's own
+    a, pieces = noted({ kept("seed", "the small hard part of a plant", true, { onward = true }) }, { text = "sowed" })
+    row = AnkiExport.row(a, pieces, opts({ same = SAME }))
+    eq(row[11], "")
+    ok(row[3]:find("<p><strong>seed</strong></p>", 1, true), row[3])
+    -- two parts of the word's own entry, the second under the first's line
+    a, pieces = noted({ kept("sow", "to plant seeds", true), kept("sow", "to spread") }, { text = "sowed" })
+    row = AnkiExport.row(a, pieces, opts({ same = SAME }))
+    eq(row[3], "to plant seeds<br><br>to spread")
+    eq(row[11], "sow")
+end)
+
 print("  the columns")
 
 local function names(columns)
@@ -340,8 +441,8 @@ local function names(columns)
     return table.concat(out, "|")
 end
 
-TestRunner:test("with nothing stored: the eight columns as before, Model and Saved left out", function()
-    eq(names(AnkiExport.columns(nil)), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|-Model|-Saved")
+TestRunner:test("with nothing stored: the eight columns as before, Model, Saved and Headword left out", function()
+    eq(names(AnkiExport.columns(nil)), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|-Model|-Saved|-Headword")
     eq(names(AnkiExport.fileColumns({})), "ID|Front|Back|Book|Chapter|Page|Kind|Tags")
     eq(#AnkiExport.COLUMNS, #AnkiExport.IDS, "a fixed id for every column")
     for i, column in ipairs(AnkiExport.columns(nil)) do
@@ -383,7 +484,7 @@ TestRunner:test("a stored list: its order, its names, its ticks, every column on
         { id = "tags", name = "Tags", on = true },
         { id = "book", name = "Book", on = false },
     } }
-    eq(names(AnkiExport.columns(f)), "phrase|english|NoteRef|Model|Tags|-Book|-Chapter|-Page|-Kind|-Saved",
+    eq(names(AnkiExport.columns(f)), "phrase|english|NoteRef|Model|Tags|-Book|-Chapter|-Page|-Kind|-Saved|-Headword",
         "a column the list does not hold comes last, unticked")
     eq(names(AnkiExport.fileColumns(f)), "phrase|english|NoteRef|Model|Tags")
     eq(AnkiExport.columns(f)[3].cell, 1, "a moved column still shows its own cell")
@@ -397,21 +498,21 @@ TestRunner:test("a stored list: its order, its names, its ticks, every column on
         "not a table",
         { id = "id", name = 'a "b"', on = "yes" },                -- a name the file cannot carry; a tick that is no tick
     } }
-    eq(names(AnkiExport.columns(odd)), "Front|Back|-ID|-Book|-Chapter|-Page|-Kind|-Tags|-Model|-Saved")
+    eq(names(AnkiExport.columns(odd)), "Front|Back|-ID|-Book|-Chapter|-Page|-Kind|-Tags|-Model|-Saved|-Headword")
 end)
 
 TestRunner:test("ticking, moving and naming a column give a new list and leave the old one alone", function()
     local columns = AnkiExport.columns(nil)
     local ticked = AnkiExport.toggled(columns, "model")
-    eq(names(ticked), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|Model|-Saved")
-    eq(names(columns), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|-Model|-Saved", "the list handed over is not written to")
+    eq(names(ticked), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|Model|-Saved|-Headword")
+    eq(names(columns), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|-Model|-Saved|-Headword", "the list handed over is not written to")
     eq(names(AnkiExport.toggled(ticked, "model")), names(columns), "and unticked again")
     local up = AnkiExport.moved(ticked, "model", "up")
-    eq(names(up), "ID|Front|Back|Book|Chapter|Page|Kind|Model|Tags|-Saved")
+    eq(names(up), "ID|Front|Back|Book|Chapter|Page|Kind|Model|Tags|-Saved|-Headword")
     eq(names(AnkiExport.moved(up, "id", "up")), names(up), "the first cannot go higher")
-    eq(names(AnkiExport.moved(up, "saved", "down")), names(up), "nor the last lower")
+    eq(names(AnkiExport.moved(up, "headword", "down")), names(up), "nor the last lower")
     local named = AnkiExport.renamed(up, "front", "  phrase ")
-    eq(names(named), "ID|phrase|Back|Book|Chapter|Page|Kind|Model|Tags|-Saved")
+    eq(names(named), "ID|phrase|Back|Book|Chapter|Page|Kind|Model|Tags|-Saved|-Headword")
     eq(select(2, AnkiExport.renamed(named, "back", "phrase")), "twice", "two columns of one name")
     eq(select(2, AnkiExport.renamed(named, "back", "Saved")), "twice", "an unticked column's name is taken too")
     eq(select(2, AnkiExport.renamed(named, "back", "")), "name")

@@ -7056,7 +7056,8 @@ function AskGPT:syncDictButtons()
 
   -- "+Note" (B790): the definition on screen kept as the note of the looked-up
   -- word's highlight, through the one note writer. It follows the actions, in
-  -- their rows; shown for a lookup made in the book alone.
+  -- their rows; shown for a lookup made in the book, and for one made onward
+  -- from such a window (B800).
   local note_index = #popup_actions + 1
   dictionary:addToDictButtons({
     id = DictButtons.specId(note_index, "keep_note"),
@@ -7066,8 +7067,10 @@ function AskGPT:syncDictButtons()
     row_group = DictButtons.rowGroup(note_index),
     show_func = function(popup)
       -- a passage the plugin sent along with the lookup (KOReader's dictionary
-      -- opened from one of its answers) is taken over by the window here
-      DictButtons.takeKeepSelection(popup, self_ref.ui and self_ref.ui.dictionary)
+      -- opened from one of its answers), or the passage of the dictionary
+      -- window the lookup was made in, is taken over by the window here
+      DictButtons.takeKeepSelection(popup, self_ref.ui and self_ref.ui.dictionary,
+        require("ui/widget/dictquicklookup").window_list)
       return DictButtons.showNoteButton(popup, self_ref.settings:readSetting("features") or {})
     end,
     callback = function(popup) self_ref:keepDictionaryDefinition(popup) end,
@@ -7079,7 +7082,10 @@ end
 --- (B790). The one note writer does it, so a word keeps one highlight, a
 --- second definition joins the first, and the note is on record as a saved
 --- answer (the popup on a later tap, the file for Anki): a dictionary answer
---- whose "model" is the dictionary's name.
+--- whose "model" is the dictionary's name. A window opened from inside
+--- another dictionary window keeps its definition on the passage the reader
+--- started from (B800). The entry's headword is recorded, and stands above
+--- the definition where the reader's choice says so (B794).
 -- @param popup KOReader's DictQuickLookup
 -- @param part string|nil a selection inside the definition (nil = all of it)
 -- @return boolean
@@ -7089,6 +7095,9 @@ function AskGPT:keepDictionaryDefinition(popup, part)
     UIManager:show(Notification:new{ text = text, timeout = 2 })
   end
   local HighlightNote = require("koassistant.chat.highlight_note")
+  local windows = require("ui/widget/dictquicklookup").window_list
+  -- (a window whose buttons the plugin did not build has not settled its passage yet)
+  DictButtons.takeKeepSelection(popup, nil, windows)
   local text, from = DictButtons.shownDefinition(popup, require("util").htmlToPlainTextIfHtml)
   if type(part) == "string" and part:find("%S") then text = part end
   -- a definition's lines are lines: each a paragraph of the note (a saved
@@ -7099,20 +7108,47 @@ function AskGPT:keepDictionaryDefinition(popup, part)
     notify(_("No definition to save"))
     return false
   end
+  -- The headword: on record always; a line of its own above the definition by
+  -- the reader's choice (Dictionary Settings, Headword of a Saved Definition)
+  local headword = DictButtons.headword(from and from.headword)
+  local lead
+  if headword then
+    local features = self.settings:readSetting("features") or {}
+    local dictionary = self.ui and self.ui.dictionary
+    local last = HighlightNote.endsWith(self.ui, selection)
+    local line = DictButtons.headwordLine(headword, selection.text, text, features.dict_note_headword, {
+      fold = require("koassistant.xray.xray_parser").foldCase,
+      clean = dictionary and dictionary.cleanSelection
+        and function(word) return dictionary:cleanSelection(word) end or nil,
+      after = last and last.headword or nil,
+    })
+    line = DictButtons.headwordText(line)
+    if line then
+      text = line .. "\n\n" .. text
+      lead = #line + 2
+    end
+  end
   local saved = HighlightNote.save(self.ui, selection, text, {
     kind = "dictionary",
     action_name = _("KOReader dictionary"),
     model = from and from.dictionary or nil,
     provider = "koreader_dictionary",
+    headword = headword,
+    onward = popup._koassistant_keep_onward == true or nil,
+    lead = lead,
   })
   if not saved then
     notify(_("Failed to create highlight"))
     return false
   end
-  -- The window is done once its definition is kept: the page shows again with
-  -- the word highlighted. KOReader's own Highlight button on that window would
-  -- make a second highlight at the close: its mark is taken back.
+  -- The windows are done once a definition is kept: the page shows again with
+  -- the word highlighted. KOReader's own Highlight button on one of them would
+  -- make a second highlight at the close: its mark is taken back, on the
+  -- window the lookup started from too.
   popup.save_highlight = nil
+  for _idx, window in ipairs(type(windows) == "table" and windows or {}) do
+    window.save_highlight = nil
+  end
   if popup.onHoldClose then popup:onHoldClose() else UIManager:close(popup) end
   if saved.already then
     notify(_("Already in this highlight's note"))
@@ -7142,6 +7178,13 @@ function AskGPT:installDictButtonRegistration()
     dictionary.showDict = function(dict_self, ...)
       self_ref:syncDictButtons()
       local result = dictionary._koassistant_original_showDict(dict_self, ...)
+      -- The window's passage for a kept definition, where no button of ours
+      -- settled it (the dictionary buttons turned off): a selected part is
+      -- still saved by its own switch
+      if type(dict_self.dict_window) == "table" then
+        require("koassistant.ui.dict_buttons").takeKeepSelection(dict_self.dict_window, dict_self,
+          require("ui/widget/dictquicklookup").window_list)
+      end
       -- Safety: clear any non-reader flag that no show_func consumed (e.g. when
       -- our buttons are hidden) so it cannot leak to a later popup.
       dict_self._koassistant_non_reader_lookup = nil
@@ -7232,7 +7275,8 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
     table.insert(buttons, createActionButton(action))
   end
   -- "+Note", as on the new API (B790)
-  require("koassistant.ui.dict_buttons").takeKeepSelection(dict_popup, self.ui and self.ui.dictionary)
+  require("koassistant.ui.dict_buttons").takeKeepSelection(dict_popup, self.ui and self.ui.dictionary,
+    require("ui/widget/dictquicklookup").window_list)
   if require("koassistant.ui.dict_buttons").showNoteButton(dict_popup, features) then
     table.insert(buttons, {
       text = Constants.koaLabel(_("+Note"), "dictionary", features),
@@ -24912,10 +24956,14 @@ function AskGPT:patchDictionarySelectionSave()
     local plugin = reader_ui and reader_ui.koassistant
     local features = plugin and plugin.settings and plugin.settings:readSetting("features") or nil
     if features and features.dict_selection_saves_note == true
-        and type(selected_text) == "string" and selected_text:find("%S")
-        and require("koassistant.ui.dict_buttons").canKeepDefinition(self) then
-      plugin:keepDictionaryDefinition(self, selected_text)
-      return true
+        and type(selected_text) == "string" and selected_text:find("%S") then
+      local DictButtons = require("koassistant.ui.dict_buttons")
+      -- (a window opened from another dictionary window keeps on that one's passage, B800)
+      DictButtons.takeKeepSelection(self, nil, DictQuickLookup.window_list)
+      if DictButtons.canKeepDefinition(self) then
+        plugin:keepDictionaryDefinition(self, selected_text)
+        return true
+      end
     end
     return original(self, selected_text, switch_domain)
   end
@@ -25040,6 +25088,8 @@ function AskGPT:patchTextSelectionHandlers()
         local features_now = plugin_now and plugin_now.settings and plugin_now.settings:readSetting("features") or nil
         -- the reader's switch: a selected part of a definition is saved at
         -- once as the word's note, whatever its length (B790)
+        -- (a window opened from another dictionary window keeps on that one's passage, B800)
+        require("koassistant.ui.dict_buttons").takeKeepSelection(dql_self, nil, DictQuickLookup.window_list)
         if features_now and features_now.dict_selection_saves_note == true
             and type(text) == "string" and text:find("%S")
             and require("koassistant.ui.dict_buttons").canKeepDefinition(dql_self) then

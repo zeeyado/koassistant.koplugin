@@ -1719,6 +1719,22 @@ local SettingsSchema = {
                     help_text = _("In KOReader's dictionary popup, for a word you looked up in a book: selecting part of the definition saves that part at once as the note on the word and closes the popup. It takes the place of KOReader's lookup of the selected text there. Off by default."),
                 },
                 {
+                    -- The dictionary's entry word above a definition kept from
+                    -- KOReader's dictionary, and in the Anki file's Headword
+                    -- column (B794; DictButtons.headwordLine, AnkiExport.row)
+                    id = "dict_note_headword",
+                    type = "dropdown",
+                    text = _("Headword in the Note"),
+                    path = "features.dict_note_headword",
+                    default = "differs",
+                    options = {
+                        { value = "differs", label = _("When it differs") },
+                        { value = "always", label = _("Always") },
+                        { value = "never", label = _("Never") },
+                    },
+                    help_text = _("A dictionary lists a word under its headword: \"sow\" for \"sowed\". When you save a definition from KOReader's dictionary popup, the headword can stand above it in the note, on a line of its own: only when it is not the word in the book, always, or never. It is not written twice (a definition that starts with its headword, a second part of the same entry).\n\nIn the file for Anki the headword is never part of the Back. It has a column of its own, Headword (Saved Answers & Anki, Anki Columns, unticked at first), filled by the same choice."),
+                },
+                {
                     id = "dictionary_note_content",
                     type = "dropdown",
                     text = _("Note Content"),
@@ -2189,7 +2205,7 @@ local SettingsSchema = {
                     end,
                     callback = "showAnkiColumns",
                     keep_menu_open = true,
-                    help_text = _("The columns of the file for Anki: tick the ones you want in it, move them into your order, and give each the name of your note type's field. Anki fills a field from the column of the same name, so Front and Back fill Anki's own note types with no mapping. Model and Saved (what answered, and the day) are left out until you tick them. One setup for all books."),
+                    help_text = _("The columns of the file for Anki: tick the ones you want in it, move them into your order, and give each the name of your note type's field. Anki fills a field from the column of the same name, so Front and Back fill Anki's own note types with no mapping. Model, Saved and Headword (what answered, the day, and the word a dictionary lists a kept definition under) are left out until you tick them. One setup for all books."),
                 },
                 {
                     -- One file for every book (B788); the per-book file stays in

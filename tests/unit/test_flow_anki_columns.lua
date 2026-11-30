@@ -101,9 +101,9 @@ TestRunner:test("the list: every column, the file's ones ticked and numbered, ea
     pm:showAnkiColumnsManager(function() closed = closed + 1 end)
     local menu = pm.anki_columns_menu
     TestRunner:assertEqual(menu.title, "Anki Columns (8 in the file)")
-    TestRunner:assertEqual(#menu.item_table, 11, "a line of help and ten columns")
+    TestRunner:assertEqual(#menu.item_table, 12, "a line of help and eleven columns")
     TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].column_id == nil, "the help line is no column")
-    TestRunner:assertEqual(rows(pm), "✓ [1] ID / ✓ [2] Front / ✓ [3] Back / ✓ [4] Book / ✓ [5] Chapter / ✓ [6] Page / ✓ [7] Kind / ✓ [8] Tags /   Model /   Saved")
+    TestRunner:assertEqual(rows(pm), "✓ [1] ID / ✓ [2] Front / ✓ [3] Back / ✓ [4] Book / ✓ [5] Chapter / ✓ [6] Page / ✓ [7] Kind / ✓ [8] Tags /   Model /   Saved /   Headword")
     TestRunner:assertEqual(row(pm, "front").mandatory, "the highlighted text")
     TestRunner:assertEqual(row(pm, "model").mandatory, "what answered")
     TestRunner:assertEqual(menu.close_callback ~= nil, true, "closing it tells the Settings row")

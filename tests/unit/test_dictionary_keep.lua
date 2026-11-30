@@ -51,6 +51,9 @@ package.loaded["util"] = { htmlToPlainTextIfHtml = function(text)
 end }
 local the_store
 package.loaded["koassistant.storage.doc_settings"] = { resolve = function() return the_store end }
+-- KOReader's dictionary window class: the list of the open windows is all that is read of it here
+local OPEN = { window_list = {} }
+package.loaded["ui/widget/dictquicklookup"] = OPEN
 
 local DictButtons = require("koassistant.ui.dict_buttons")
 local HighlightNote = require("koassistant.chat.highlight_note")
@@ -112,11 +115,23 @@ end
 local function window(r, word, results, pos)
     local closed = { n = 0 }
     r.ui.highlight.selected_text = { pos0 = pos or "/p[1]/text().4", pos1 = (pos or "/p[1]/text().4") .. "+", text = word }
+    OPEN.window_list = {}
     return {
         word = word, results = results, dict_index = 1, highlight = r.ui.highlight,
         onHoldClose = function(self) closed.n = closed.n + 1; closed.save_highlight = self.save_highlight end,
     }, closed
 end
+-- ... and the window a lookup made INSIDE another dictionary window opens:
+-- KOReader hands it no selection (ReaderDictionary:onLookupWord with no highlight)
+local function onward(word, results)
+    local closed = { n = 0 }
+    return {
+        word = word, results = results, dict_index = 1,
+        onHoldClose = function() closed.n = closed.n + 1 end,
+    }, closed
+end
+local SOW = { { dict = "Test Dictionary", word = "sow", definition = "to plant seeds in the ground<br/>to spread", is_html = true } }
+local SEED = { { dict = "Test Dictionary", word = "seed", definition = "the small hard part of a plant" } }
 local LANTERN = { { dict = "Test Dictionary", word = "lantern",
     definition = "<b>lantern</b> /ˈlæntən/<br/>1. a lamp with a case around its light<br/>2. the top of a lighthouse", is_html = true } }
 
@@ -274,7 +289,8 @@ end)
 TestRunner:test("the one-step switch: a selection inside a definition is saved at once, only when the reader turned it on", function()
     local r = newReader()
     local kept, looked = {}, {}
-    local Window = { lookupDictionaryOrWikipedia = function(_self, text, switch) looked[#looked + 1] = { text = text, switch = switch }; return true end }
+    local Window = { window_list = {},
+        lookupDictionaryOrWikipedia = function(_self, text, switch) looked[#looked + 1] = { text = text, switch = switch }; return true end }
     package.loaded["ui/widget/dictquicklookup"] = Window
     r.plugin.keepDictionaryDefinition = function(_self, popup, part) kept[#kept + 1] = { popup = popup, part = part } end
     package.loaded["apps/reader/readerui"] = { instance = { koassistant = r.plugin } }
@@ -304,6 +320,162 @@ TestRunner:test("the one-step switch: a selection inside a definition is saved a
     popup:lookupDictionaryOrWikipedia("a case", false)
     TestRunner:assertEqual(#looked, 2)
     TestRunner:assertEqual(kept[2].part, "a case")
+    -- on, in a window opened from inside that one (B800): saved too, on the first window's passage
+    local second = setmetatable(onward("lamp", LANTERN), { __index = Window })
+    Window.window_list = { popup, second }
+    TestRunner:assertEqual(second:lookupDictionaryOrWikipedia("a light", false), true)
+    TestRunner:assertEqual(#looked, 2, "KOReader's lookup not run")
+    TestRunner:assertEqual(kept[3].popup, second)
+    TestRunner:assertEqual(kept[3].part, "a light")
+    TestRunner:assertEqual(DictButtons.selectionOf(second), DictButtons.selectionOf(popup), "the passage it keeps on")
+    -- ... and with no dictionary window under it, KOReader's own lookup as before
+    local alone = setmetatable(onward("lamp", LANTERN), { __index = Window })
+    Window.window_list = { alone }
+    alone:lookupDictionaryOrWikipedia("a light", false)
+    TestRunner:assertEqual(#looked, 3)
+    TestRunner:assertEqual(#kept, 3)
+    package.loaded["ui/widget/dictquicklookup"] = OPEN
+end)
+
+TestRunner:test("a window opened from inside another dictionary window keeps on the passage the reader started from (B800)", function()
+    local r = newReader()
+    local first, first_closed = window(r, "sowed", SOW)
+    local second, second_closed = onward("seed", SEED)
+    local passage = DictButtons.selectionOf(first)
+    TestRunner:assertEqual(DictButtons.canKeepDefinition(second), false, "nothing of its own to keep on")
+    TestRunner:assertEqual(DictButtons.passageUnder(second, { first }), passage)
+    TestRunner:assertEqual(DictButtons.passageUnder(second, { first, second }), passage, "itself in the list is skipped")
+    TestRunner:assertEqual(DictButtons.passageUnder(second, {}), nil)
+    TestRunner:assertEqual(DictButtons.passageUnder(second, nil), nil)
+    -- the nearest window under it that has one (a window between with none is passed over)
+    local between = onward("spread", SEED)
+    TestRunner:assertEqual(DictButtons.passageUnder(second, { first, between }), passage)
+    -- settled once, and the window says its definition is another word's
+    TestRunner:assertEqual(DictButtons.takeKeepSelection(second, {}, { first }), passage)
+    TestRunner:assertEqual(second._koassistant_keep_onward, true)
+    TestRunner:assertEqual(DictButtons.takeKeepSelection(second, {}, {}), passage, "kept through a rebuild of its buttons")
+    TestRunner:assertEqual(DictButtons.canKeepDefinition(second), true)
+    TestRunner:assertEqual(DictButtons.showNoteButton(second, {}), true, "+Note shows there")
+    -- a window with a selection of its own takes nothing over; a passage the plugin sent wins over the window under
+    TestRunner:assertEqual(DictButtons.takeKeepSelection(first, {}, { second }), nil)
+    TestRunner:assertEqual(first._koassistant_keep_onward, nil)
+    local sent = { pos0 = "a", pos1 = "b", text = "sent" }
+    local third = onward("x", SEED)
+    TestRunner:assertEqual(DictButtons.takeKeepSelection(third, { _koassistant_keep_selection = sent }, { first }), sent)
+    TestRunner:assertEqual(third._koassistant_keep_onward, nil)
+
+    -- +Note there: ONE highlight, on the word the reader started from, the other word's headword above its definition
+    OPEN.window_list = { first, second }
+    first.save_highlight = true   -- KOReader's own Highlight button was tapped on the first window
+    notices = {}
+    TestRunner:assertEqual(r.plugin:keepDictionaryDefinition(second), true)
+    local list = r.ui.annotation.annotations
+    TestRunner:assertEqual(#list, 1)
+    TestRunner:assertEqual(list[1].text, "sowed", "the highlight is the word in the book")
+    TestRunner:assertEqual(list[1].note, "**seed**\n\nthe small hard part of a plant")
+    TestRunner:assertEqual(notices[#notices], "Saved as a note")
+    TestRunner:assertEqual(second_closed.n, 1, "the windows close")
+    TestRunner:assertEqual(first.save_highlight, nil, "the first window's own Highlight mark is taken back: no second highlight at its close")
+    local pieces = HighlightNote.piecesOf(r.store, list[1])
+    TestRunner:assertEqual(pieces[1].headword, "seed")
+    TestRunner:assertEqual(pieces[1].onward, true, "on record as another word's than the passage's own")
+    TestRunner:assertEqual(pieces[1].lead, #"**seed**\n\n")
+
+    -- the word looked up again and its own entry kept: ADDED under it, never in its place
+    first = window(r, "sowed", SOW)
+    r.plugin:keepDictionaryDefinition(first)
+    TestRunner:assertEqual(#list, 1, "still one highlight")
+    TestRunner:assertEqual(list[1].note,
+        "**seed**\n\nthe small hard part of a plant\n\n**sow**\n\nto plant seeds in the ground\n\nto spread")
+    TestRunner:assertEqual(notices[#notices], "Added to the highlight's note")
+    pieces = HighlightNote.piecesOf(r.store, list[1])
+    TestRunner:assertEqual(#pieces, 2)
+    TestRunner:assertEqual(pieces[2].headword, "sow")
+    TestRunner:assertEqual(pieces[2].onward, nil)
+    TestRunner:assertTrue(pieces[1].text ~= nil and pieces[2].text ~= nil, "both stand as saved")
+    -- the file for Anki: the word's own headword in its column, the other word's a label in the Back
+    local AnkiExport = require("koassistant.chat.anki_export")
+    local ticked = require("koassistant.core.constants").resolveAnkiExportActions(nil)
+    local row = AnkiExport.row(list[1], pieces, { wanted = AnkiExport.wanted(ticked), markdown = function(t) return t end,
+        title = "A Book", same = function(a, b) return DictButtons.sameWord(a, b) end })
+    TestRunner:assertEqual(row[11], "sow")
+    TestRunner:assertTrue(row[3]:find("seed", 1, true) ~= nil and row[3]:find("sow", 1, true) == nil, row[3])
+    local _ = first_closed
+end)
+
+TestRunner:test("the headword above a kept definition: where it differs, always or never, and never twice (B794)", function()
+    -- the rule itself
+    local line = DictButtons.headwordLine
+    TestRunner:assertEqual(line("sow", "sowed", "to plant seeds"), "sow", "another form than the word in the book")
+    TestRunner:assertEqual(line("sow", "Sow", "to plant seeds"), nil, "the same word, capitals aside")
+    TestRunner:assertEqual(line("sow", "\226\128\156sow,\226\128\157", "to plant seeds"), nil, "and the marks around it")
+    TestRunner:assertEqual(line("\195\169l", "el", "he"), "\195\169l", "an accent is a difference")
+    TestRunner:assertEqual(line("sow", "sow", "to plant seeds", "always"), "sow")
+    TestRunner:assertEqual(line("sow", "sowed", "to plant seeds", "never"), nil)
+    TestRunner:assertEqual(line("sow", "sowed", "to plant seeds", "something else"), "sow", "an unknown choice is the default")
+    TestRunner:assertEqual(line("sow", "sowed", "Sow2 /x/ v. to plant", "always"), nil, "a definition that starts with its headword has it")
+    TestRunner:assertEqual(line("sow", "sowed", "sowing is the act"), "sow", "a longer word that starts the same is not the headword")
+    TestRunner:assertEqual(line("sow", "sowed", "to spread", nil, { after = "Sow" }), nil, "a second part of the entry the note ends with")
+    TestRunner:assertEqual(line("seed", "seed", "a grain", nil, { after = "sow" }), "seed", "after another entry's answer each stands under its own")
+    TestRunner:assertEqual(line(nil, "sowed", "x"), nil)
+    TestRunner:assertEqual(line("  ", "sowed", "x"), nil)
+    TestRunner:assertEqual(line("take\n  off", "took off", "to leave the ground"), "take off", "one line")
+    TestRunner:assertEqual(DictButtons.headwordMode(nil), "differs")
+    TestRunner:assertEqual(DictButtons.headwordMode("always"), "always")
+    TestRunner:assertEqual(DictButtons.sameWord("", ""), false, "nothing is no word")
+    TestRunner:assertEqual(DictButtons.sameWord("l'arbre", "arbre", { clean = function(w) return (w:gsub("^l'", "")) end }), true,
+        "the word as a lookup cleans it, where the caller has KOReader's own cleaning")
+
+    -- through the save: "sowed" in the book, filed under "sow"
+    local r = newReader()
+    local popup = window(r, "sowed", SOW)
+    r.plugin:keepDictionaryDefinition(popup)
+    local list = r.ui.annotation.annotations
+    TestRunner:assertEqual(list[1].note, "**sow**\n\nto plant seeds in the ground\n\nto spread",
+        "in bold, as a dictionary prints a headword: the note is drawn as Markdown")
+    TestRunner:assertEqual(list[1].note_format, "md")
+    local pieces = HighlightNote.piecesOf(r.store, list[1])
+    TestRunner:assertEqual(pieces[1].headword, "sow")
+    TestRunner:assertEqual(pieces[1].lead, 9, "the line stands before the definition")
+    TestRunner:assertEqual(DictButtons.headwordText("sow"), "**sow**")
+    TestRunner:assertEqual(DictButtons.headwordText("a_b"), "a_b", "a word with a mark of Markdown's own is written plain")
+    TestRunner:assertEqual(DictButtons.headwordText("C*"), "C*")
+    TestRunner:assertEqual(DictButtons.headwordText(nil), nil)
+    TestRunner:assertEqual(pieces[1].onward, nil)
+    TestRunner:assertEqual(HighlightNote.endsWith(r.ui, DictButtons.selectionOf(window(r, "sowed", SOW))).headword, "sow")
+    -- a selected part of the same entry: under the line that is there
+    popup = window(r, "sowed", SOW)
+    r.plugin:keepDictionaryDefinition(popup, "to scatter")
+    TestRunner:assertEqual(list[1].note, "**sow**\n\nto plant seeds in the ground\n\nto spread\n\nto scatter")
+    -- the reader wrote under it since: the next part says its headword again
+    list[1].note = list[1].note .. "\n\nmy own line"
+    TestRunner:assertEqual(HighlightNote.endsWith(r.ui, DictButtons.selectionOf(window(r, "sowed", SOW))), nil)
+    popup = window(r, "sowed", SOW)
+    r.plugin:keepDictionaryDefinition(popup, "to strew")
+    TestRunner:assertTrue(list[1].note:sub(-#"my own line\n\n**sow**\n\nto strew") == "my own line\n\n**sow**\n\nto strew", list[1].note)
+
+    -- never: the definition alone, the headword still on record
+    r = newReader()
+    r.features = { dict_note_headword = "never" }
+    r.plugin:keepDictionaryDefinition(window(r, "sowed", SOW))
+    list = r.ui.annotation.annotations
+    TestRunner:assertEqual(list[1].note, "to plant seeds in the ground\n\nto spread")
+    pieces = HighlightNote.piecesOf(r.store, list[1])
+    TestRunner:assertEqual(pieces[1].headword, "sow")
+    TestRunner:assertEqual(pieces[1].lead, nil)
+    -- always: also where the headword is the word
+    r = newReader()
+    r.features = { dict_note_headword = "always" }
+    r.plugin:keepDictionaryDefinition(window(r, "seed", SEED))
+    TestRunner:assertEqual(r.ui.annotation.annotations[1].note, "**seed**\n\nthe small hard part of a plant")
+    -- the default, the headword being the word: as before
+    r = newReader()
+    r.plugin:keepDictionaryDefinition(window(r, "Seed", SEED))
+    TestRunner:assertEqual(r.ui.annotation.annotations[1].note, "the small hard part of a plant")
+    TestRunner:assertEqual(HighlightNote.piecesOf(r.store, r.ui.annotation.annotations[1])[1].headword, "seed")
+    -- the setting: a list of three, where it differs by default
+    local Schema = require("koassistant.ui.settings_schema")
+    TestRunner:assertEqual(Schema.getDefaults()["features.dict_note_headword"], "differs")
 end)
 
 TestRunner:test("the button is registered on both paths, and the selection popup offers the part where a window can keep it", function()

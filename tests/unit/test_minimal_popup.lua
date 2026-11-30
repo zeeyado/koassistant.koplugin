@@ -541,6 +541,50 @@ TestRunner:test("where the keep mark sits: inside the frame's foot corner, flush
     TestRunner:assertEqual(mirrored.sign.y, place.sign.y)
 end)
 
+TestRunner:test("the mark's touch zone is a finger wide on any screen, grown into the popup alone (B801)", function()
+    -- 9 mm in pixels: an e-reader of 300 dpi, a phone of 420, KOReader's default, none known
+    TestRunner:assertEqual(MinimalPopup.fingerSize(300), 107)
+    TestRunner:assertEqual(MinimalPopup.fingerSize(420), 149)
+    TestRunner:assertEqual(MinimalPopup.fingerSize(160), 57)
+    TestRunner:assertEqual(MinimalPopup.fingerSize(nil), 0, "no density known: the zone as the margin makes it")
+    TestRunner:assertEqual(MinimalPopup.fingerSize(0), 0)
+    local function with(least, mirrored, w, h)
+        return MinimalPopup.keepPlace(w or 1024, h or 400,
+            { side = 40, gap = 2, border = 3, margin = 25, least = least }, mirrored == true)
+    end
+    local plain = with(nil)
+    TestRunner:assertEqual(plain.zone.w, 90)
+    -- a zone already as wide as a finger is left as it is
+    local same = with(80)
+    TestRunner:assertEqual(same.zone.x, plain.zone.x)
+    TestRunner:assertEqual(same.zone.y, plain.zone.y)
+    TestRunner:assertEqual(same.zone.w, 90)
+    TestRunner:assertEqual(same.zone.h, 90)
+    -- a phone: 149 each way, and the sides beyond the corner where they were
+    local phone = with(149)
+    TestRunner:assertEqual(phone.zone.w, 149)
+    TestRunner:assertEqual(phone.zone.h, 149)
+    TestRunner:assertEqual(phone.zone.x + phone.zone.w, plain.zone.x + plain.zone.w, "no further past the frame's edge")
+    TestRunner:assertEqual(phone.zone.y + phone.zone.h, plain.zone.y + plain.zone.h, "no further past the frame's foot")
+    TestRunner:assertEqual(phone.sign.x, plain.sign.x, "the sign does not move")
+    TestRunner:assertEqual(phone.sign.w, 40, "nor grow")
+    -- a one-line box is lower than a finger: the zone stops at the frame's top
+    local low = with(149, false, 1024, 100)
+    TestRunner:assertEqual(low.zone.y, 0)
+    TestRunner:assertEqual(low.zone.y + low.zone.h, 100 - 3 - 2 + 25)
+    TestRunner:assertEqual(low.zone.w, 149)
+    -- a mirrored layout: grown toward the popup's middle, the other way
+    local mirrored, mirrored_plain = with(149, true), with(nil, true)
+    TestRunner:assertEqual(mirrored.zone.x, mirrored_plain.zone.x, "its edge past the frame stays")
+    TestRunner:assertEqual(mirrored.zone.w, 149)
+    TestRunner:assertEqual(mirrored.zone.y, phone.zone.y)
+    -- a frame narrower than a finger: the zone ends at the frame's far edge
+    local narrow = with(149, false, 100, 400)
+    TestRunner:assertEqual(narrow.zone.x, 0)
+    local narrow_m = with(149, true, 100, 400)
+    TestRunner:assertEqual(narrow_m.zone.x + narrow_m.zone.w, 100)
+end)
+
 -- A chat window whose answer can be kept: what saveToNote and dropNote were asked
 local function keepingViewer(calls, needs)
     return {
@@ -645,6 +689,36 @@ TestRunner:test("a tap on the mark keeps the answer through the chat window, and
         calls.drop = false
         p:onTap(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
         TestRunner:assertEqual(p.kept, true)
+    end)
+end)
+
+TestRunner:test("on a screen whose density is known the mark takes a finger's width of the popup's corner (B801)", function()
+    withWidgets(function()
+        local Screen = require("device").screen
+        local had = rawget(Screen, "getDPI")
+        Screen.getDPI = function() return 300 end
+        local calls, expanded = {}, 0
+        local ok, err = pcall(function()
+            MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer(calls),
+                on_expand = function() expanded = expanded + 1 end })
+            local p = shown
+            painted(p)
+            local finger = MinimalPopup.fingerSize(300)
+            TestRunner:assertEqual(p.keep_place.zone.w, finger, "9 mm by this screen's density")
+            TestRunner:assertEqual(p.keep_place.zone.h, finger)
+            -- a point that was the text's with the plain margin is the mark's now
+            local x, y = SIGN.x - MARGIN - 20, SIGN.y - MARGIN - 20
+            TestRunner:assertEqual(p:onKeepMark(at(x, y)), true)
+            TestRunner:assertEqual(p:onTap(nil, { pos = at(x, y) }), true)
+            TestRunner:assertEqual(calls[1] and calls[1].what, "save", "a tap there keeps the answer")
+            TestRunner:assertEqual(expanded, 0)
+            -- beyond a finger's width it is the text's again, and past the corner nothing grew
+            TestRunner:assertEqual(p:onKeepMark(at(SIGN.x + SIDE + MARGIN - finger - 2, SIGN.y)), false)
+            TestRunner:assertEqual(p:onKeepMark(at(SIGN.x + SIDE + MARGIN + 2, SIGN.y)), false, "past the frame's edge: as before")
+            TestRunner:assertEqual(p:onKeepMark(at(SIGN.x, SIGN.y + SIDE + MARGIN + 2)), false, "past the frame's foot: as before")
+        end)
+        Screen.getDPI = had
+        if not ok then error(err, 0) end
     end)
 end)
 

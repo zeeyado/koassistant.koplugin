@@ -51,7 +51,7 @@ local _ = require("koassistant.core.gettext")
 local HighlightNote = {}
 
 --- The per-book record:
---- { [annotation.datetime] = { md, parts = { { kind, action, action_name, model, provider, chat, lead, at, from, len, sum }, ... } } }
+--- { [annotation.datetime] = { md, parts = { { kind, action, action_name, model, provider, chat, headword, onward, lead, at, from, len, sum }, ... } } }
 --- `action` = the action's id where the request named one, `action_name` = its
 --- name as the reader saw it then (an id of the reader's own action can come to
 --- mean another one, a name is in the language of that day: the pair says both).
@@ -63,9 +63,14 @@ local HighlightNote = {}
 --- `md` (on the line) = the plugin named this note's format for KOReader
 --- (keepFormat): only such a mark is the plugin's to take back.
 --- `lead` = how many bytes of the piece stand before the answer (the line that
---- names the action, in a note saved as Question + Response): the answer alone
---- is the piece from there on. 0 = the piece is the answer; absent = the piece
---- is questions and answers, or was saved before this field.
+--- names the action, in a note saved as Question + Response; the headword's
+--- line above a definition): the answer alone is the piece from there on.
+--- 0 = the piece is the answer; absent = the piece is questions and answers,
+--- or was saved before this field.
+--- `headword` = the dictionary's entry word of a definition kept from
+--- KOReader's dictionary (B794), whether or not the note shows it;
+--- `onward` = that definition came from a lookup made inside another
+--- dictionary window (B800): another word's than the passage's own.
 HighlightNote.RECORD_KEY = "koassistant_written_notes"
 
 --- A fingerprint of a text (its length and an Adler sum): enough to tell a
@@ -153,6 +158,7 @@ end
 local function stored(part)
     return { kind = part.kind, action = part.action, action_name = part.action_name,
         model = part.model, provider = part.provider, chat = part.chat,
+        headword = part.headword, onward = part.onward,
         lead = part.lead, at = part.at, from = part.from, len = part.len, sum = part.sum }
 end
 
@@ -189,8 +195,9 @@ local function readRecord(ds)
 end
 
 -- A piece of the record for the text just written at the end of the note.
--- `who` = the save's own opts (kind, action, action_name, model, provider, chat), `old` = the
--- note the highlight had before. The lines of highlights that are gone go with them.
+-- `who` = the save's own opts (kind, action, action_name, model, provider, chat, headword,
+-- onward), `old` = the note the highlight had before. The lines of highlights that are gone
+-- go with them.
 local function remember(ds, annotations, annotation, who, old, text)
     if not (ds and annotation.datetime) then return end
     local all = readRecord(ds)
@@ -213,6 +220,8 @@ local function remember(ds, annotations, annotation, who, old, text)
         model = name(who.model),
         provider = name(who.provider),
         chat = name(who.chat),
+        headword = name(who.headword),
+        onward = who.onward == true or nil,
         lead = type(who.lead) == "number" and who.lead >= 0 and who.lead < #text and who.lead or nil,
         at = os.time(),
         from = old and (#old + 3) or 1,
@@ -278,7 +287,7 @@ end
 --- whatever the reader has done to it since. A piece that stands carries its
 --- `text` (recordOf reports those alone); one the reader rewrote, or that
 --- their words before it moved, has none.
--- @return table|nil { kind, action, action_name, model, provider, chat, lead, at, from, len, text }, ...;
+-- @return table|nil { kind, action, action_name, model, provider, chat, headword, onward, lead, at, from, len, text }, ...;
 --   nil = the plugin has saved nothing in this note
 function HighlightNote.piecesOf(ds, annotation)
     if not (ds and annotation and annotation.datetime) then return nil end
@@ -293,6 +302,27 @@ function HighlightNote.piecesOf(ds, annotation)
         end
     end
     return out
+end
+
+--- The saved answer a passage's note ends with, where it stands there as
+--- saved: what the next answer kept on that passage will follow. For a caller
+--- that labels its answers (a definition's headword) and asks whether the
+--- label already stands. nil = no note, no record, or the reader's own words
+--- (or a changed answer) end the note.
+-- @param opts { extend, store } as save's
+function HighlightNote.endsWith(ui, selection, opts)
+    opts = opts or {}
+    if unusable(ui, selection, "-") then return nil end
+    local index = existing(ui, selection, opts.extend and extended(ui, selection) or nil)
+    local annotation = index and ui.annotation.annotations[index]
+    local note = annotation and annotation.note
+    if type(note) ~= "string" or note == "" then return nil end
+    local ok, pieces = pcall(HighlightNote.piecesOf, bookStore(ui, opts), annotation)
+    local last = ok and type(pieces) == "table" and pieces[#pieces] or nil
+    if last and last.text and type(last.from) == "number" and last.from + #last.text - 1 == #note then
+        return last
+    end
+    return nil
 end
 
 --- The kinds of answer that are written in Markdown (a chat window's answers
@@ -441,7 +471,8 @@ end
 --               action = the id of the action the answer came from, action_name = its name as shown,
 --               model, provider = what answered,
 --               chat = the id of the chat it came from,
---               lead = how many bytes of `text` stand before the answer (all six optional),
+--               headword = a kept definition's entry word, onward = it is another word's than the passage's,
+--               lead = how many bytes of `text` stand before the answer (all eight optional),
 --               store = the book's settings object (tests) }
 -- @return table|nil { index, annotation, text = what was written, created = a highlight was made,
 --                     appended = it had a note, already = nothing to write }

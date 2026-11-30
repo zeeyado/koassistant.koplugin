@@ -21,6 +21,14 @@ Columns, AnkiExport.COLUMNS (every one the file can carry):
 - Model (what answered: the model, or the dictionary's name for a definition
   kept from KOReader's dictionary) and Saved (the day the newest of the row's
   answers was saved), both from the record and both left out until ticked.
+- Headword (B794): the dictionary's entry word of a definition kept from
+  KOReader's dictionary ("sow" for a highlighted "sowed"), from the record,
+  left out until ticked. A card shows the headword with the word, never with
+  the definition (the maintainer, 2026-11-30: on a reversed card the Back is
+  the question and the headword would be its answer), so the line the note
+  shows it on is NOT part of Back: a note type puts the column where it
+  belongs. Filled by the reader's choice for the note's line (where it is not
+  the highlighted word / always / never).
 
 Anki fills a note type's fields from the columns of the same NAME, and gives
 an unmatched first field the first column: "Front" and "Back" fill Anki's
@@ -41,11 +49,11 @@ local AnkiExport = {}
 
 --- Every column the file can carry, by the name it has until the reader
 --- gives it another: a row's cells stand in this order (AnkiExport.row)
-AnkiExport.COLUMNS = { "ID", "Front", "Back", "Book", "Chapter", "Page", "Kind", "Tags", "Model", "Saved" }
+AnkiExport.COLUMNS = { "ID", "Front", "Back", "Book", "Chapter", "Page", "Kind", "Tags", "Model", "Saved", "Headword" }
 --- The columns' fixed ids, the same order: what the reader's setup is stored by
-AnkiExport.IDS = { "id", "front", "back", "book", "chapter", "page", "kind", "tags", "model", "saved" }
+AnkiExport.IDS = { "id", "front", "back", "book", "chapter", "page", "kind", "tags", "model", "saved", "headword" }
 --- The columns a file has only once the reader ticks them
-AnkiExport.OFF_BY_DEFAULT = { model = true, saved = true }
+AnkiExport.OFF_BY_DEFAULT = { model = true, saved = true, headword = true }
 --- How many columns the setting before the list could name, counted from the
 --- first (features.anki_column_names, "a, b, c": still read where no list is stored)
 AnkiExport.RENAMED = 3
@@ -147,18 +155,71 @@ local function stack(parts)
     return table.concat(out)
 end
 
+--- The headword of the row's own word, pure (B794): the entry word of the
+--- first definition kept from the dictionary for the highlighted passage
+--- itself, among the answers that go into the export. A definition kept from
+--- a lookup made onward inside the dictionary (`onward`, B800) is another
+--- word's: its headword is a label in the note, never the row's.
+function AnkiExport.headword(pieces, wanted)
+    for _idx, piece in ipairs(pieces or {}) do
+        if type(piece.headword) == "string" and piece.headword ~= "" and not piece.onward and wanted(piece) then
+            return piece.headword
+        end
+    end
+    return nil
+end
+
+-- The stretches of the note that are the row's own headword on a line of its
+-- own, as the plugin wrote it above a definition (the word, in bold where
+-- Markdown allows): { from, to } in bytes, in the note's order. By the
+-- record's place for the line, so a definition the reader corrected since
+-- still loses it; a line they rewrote is theirs.
+local function headwordLines(note, pieces, headword, same)
+    local cuts = {}
+    if not headword then return cuts end
+    for _idx, piece in ipairs(pieces) do
+        local lead = piece.lead
+        if type(piece.headword) == "string" and not piece.onward and type(lead) == "number" and lead > 0
+                and type(piece.from) == "number" and same(piece.headword, headword) then
+            local line = note:sub(piece.from, piece.from + lead - 1)
+            if line:sub(-2) == "\n\n" and (line:sub(1, -3) == piece.headword
+                    or line:sub(1, -3) == "**" .. piece.headword .. "**") then
+                cuts[#cuts + 1] = { from = piece.from, to = piece.from + lead - 1 }
+            end
+        end
+    end
+    return cuts
+end
+
 --- The note as the card's back, pure but for `opts.markdown`: the note as it
 --- reads now, cut into the saved answers that still stand as saved and the
 --- words around them. A standing answer of an action left out of the export
 --- is left out; a standing translation is its lines; a standing chat or
 --- dictionary answer is drawn as Markdown; every other stretch (the reader's
---- own words, an answer they corrected) follows the note's own format.
+--- own words, an answer they corrected) follows the note's own format. The
+--- line that shows the row's own headword is left out (`opts.headword`): on a
+--- card the headword goes with the word, in its own column.
 -- @param annotation table { note, note_format }
 -- @param pieces table HighlightNote.piecesOf: every answer on record, a standing one with its text
--- @param opts table { wanted = function(piece), markdown = function(text) -> html|nil }
+-- @param opts table { wanted = function(piece), markdown = function(text) -> html|nil,
+--   headword = the row's own headword (AnkiExport.headword), same = function(a, b) the same word }
 function AnkiExport.back(annotation, pieces, opts)
-    local note = annotation.note
+    local whole = annotation.note
     local format = AnkiExport.noteFormat(annotation)
+    local cuts = headwordLines(whole, pieces, opts.headword, opts.same or function(a, b) return a == b end)
+    -- the note's bytes from..to without the headword's lines
+    local note = { sub = function(_self, from, to)
+        to = to or #whole
+        local out, at = {}, from
+        for _idx, cut in ipairs(cuts) do
+            if cut.to >= at and cut.from <= to then
+                out[#out + 1] = whole:sub(at, cut.from - 1)
+                at = cut.to + 1
+            end
+        end
+        out[#out + 1] = whole:sub(at, to)
+        return table.concat(out)
+    end }
     local function markdown(text)
         local html = opts.markdown and opts.markdown(text) or nil
         return html and AnkiExport.oneLine(html) or AnkiExport.plainHtml(text)
@@ -174,8 +235,9 @@ function AnkiExport.back(annotation, pieces, opts)
         if piece.text and type(piece.from) == "number" and piece.from >= at then
             parts[#parts + 1] = own(note:sub(at, piece.from - 1))
             if opts.wanted(piece) then
-                parts[#parts + 1] = piece.kind == "translate" and AnkiExport.plainHtml(piece.text)
-                    or markdown(piece.text)
+                local text = note:sub(piece.from, piece.from + #piece.text - 1)
+                parts[#parts + 1] = piece.kind == "translate" and AnkiExport.plainHtml(text)
+                    or markdown(text)
             end
             at = piece.from + #piece.text
         end
@@ -186,7 +248,9 @@ end
 
 --- One highlight as a row of the file, or nil when it is none: no note, no
 --- passage, or no saved answer of a ticked action in its note.
--- @param opts table { wanted, markdown, title = the book's title }
+-- @param opts table { wanted, markdown, title = the book's title,
+--   headword_mode = the reader's choice for a kept definition's headword
+--   ("differs" when nil), same = function(a, b) the same word (DictButtons.sameWord) }
 -- @return table|nil the cells in AnkiExport.COLUMNS' order
 function AnkiExport.row(annotation, pieces, opts)
     local note, passage = annotation.note, annotation.text
@@ -221,10 +285,18 @@ function AnkiExport.row(annotation, pieces, opts)
             if type(piece.at) == "number" and (not newest or piece.at > newest) then newest = piece.at end
         end
     end
+    -- the row's own headword: its cell by the reader's choice, its line never in Back
+    local same = opts.same or function(a, b) return a == b end
+    local headword = AnkiExport.headword(pieces, opts.wanted)
+    local shown = headword
+    if opts.headword_mode == "never" or (opts.headword_mode ~= "always" and headword and same(headword, passage)) then
+        shown = nil
+    end
     return {
         tostring(annotation.datetime),
         AnkiExport.plainHtml(passage),
-        AnkiExport.back(annotation, pieces, opts),
+        AnkiExport.back(annotation, pieces, { wanted = opts.wanted, markdown = opts.markdown,
+            headword = headword, same = same }),
         AnkiExport.plainHtml(title),
         AnkiExport.plainHtml(annotation.chapter or ""),
         page ~= nil and AnkiExport.plainHtml(tostring(page)) or "",
@@ -232,6 +304,7 @@ function AnkiExport.row(annotation, pieces, opts)
         table.concat(tags, " "),
         AnkiExport.plainHtml(table.concat(models, ", ")),
         newest and os.date("%Y-%m-%d", newest) or "",
+        shown and AnkiExport.plainHtml(shown) or "",
     }
 end
 
@@ -283,6 +356,7 @@ local HOLDS = {
     tags = function() return _("tags, the book among them") end,
     model = function() return _("what answered") end,
     saved = function() return _("the day it was saved") end,
+    headword = function() return _("the dictionary's headword") end,
 }
 
 --- What a column holds, in a few words: said beside each column of the list,
@@ -530,8 +604,23 @@ local function writeWhole(path, text)
     return true
 end
 
+-- "The same word" for a headword and a highlighted passage, as the note's own
+-- line is decided (DictButtons.sameWord with the app's lowercase and, where a
+-- dictionary module is at hand, its cleaning of a looked-up word)
+local function sameWord(ui)
+    local DictButtons = require("koassistant.ui.dict_buttons")
+    local how = {}
+    local ok, parser = pcall(require, "koassistant.xray.xray_parser")
+    if ok and type(parser) == "table" then how.fold = parser.foldCase end
+    local dictionary = ui and ui.dictionary
+    if dictionary and dictionary.cleanSelection then
+        how.clean = function(word) return dictionary:cleanSelection(word) end
+    end
+    return function(a, b) return DictButtons.sameWord(a, b, how) end
+end
+
 -- A book's rows: the open book's live highlights, a closed book's from its own file
-local function bookRows(file, title, ui, ticked)
+local function bookRows(file, title, ui, ticked, features)
     local annotations
     if ui and ui.document and ui.document.file == file and ui.annotation then
         annotations = ui.annotation.annotations
@@ -542,7 +631,9 @@ local function bookRows(file, title, ui, ticked)
     local ds = require("koassistant.storage.doc_settings").resolve(file, ui)
     return AnkiExport.rows(annotations, function(annotation)
         return HighlightNote.piecesOf(ds, annotation)
-    end, { wanted = AnkiExport.wanted(ticked), markdown = AnkiExport.markdown, title = title })
+    end, { wanted = AnkiExport.wanted(ticked), markdown = AnkiExport.markdown, title = title,
+        headword_mode = require("koassistant.ui.dict_buttons").headwordMode((features or {}).dict_note_headword),
+        same = sameWord(ui) })
 end
 
 --- Write ONE file with the saved answers of every book handed over (B788; the
@@ -568,7 +659,7 @@ function AnkiExport.forAllBooks(opts)
         if type(record) == "table" and next(record) ~= nil then
             local title = book.title
             if (not title or title == "") and opts.title_of then title = opts.title_of(book.file) end
-            local own = bookRows(book.file, title or "", opts.ui, ticked)
+            local own = bookRows(book.file, title or "", opts.ui, ticked, features)
             if #own > 0 then
                 books = books + 1
                 for _i, row in ipairs(own) do rows[#rows + 1] = row end
@@ -590,7 +681,7 @@ end
 function AnkiExport.forBook(opts)
     local features = opts.features or {}
     local ticked = require("koassistant.core.constants").resolveAnkiExportActions(features.anki_export_actions)
-    local rows = bookRows(opts.file, opts.title, opts.ui, ticked)
+    local rows = bookRows(opts.file, opts.title, opts.ui, ticked, features)
     if #rows == 0 then return nil, "none" end
     local path = opts.dir .. "/" .. require("koassistant.chat.export").getAnkiFilename(opts.title)
     local ok, err = writeWhole(path, AnkiExport.fileFor(rows, features))

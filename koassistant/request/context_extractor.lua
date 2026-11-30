@@ -1322,7 +1322,7 @@ local SAVED_ANSWER = {
 --- own words are "[Note: ...]". An answer the plugin saved there is marked as
 --- a saved answer, piece by piece from the record, so a model does not take
 --- an AI's words for the reader's own thoughts; a piece is sent without the
---- line that names its action (the mark says it). Words the reader wrote
+--- line that names its action or its headword (the mark says it). Words the reader wrote
 --- around the pieces stay notes, in the note's order. A note with no record,
 --- or whose pieces the reader has rewritten, is the reader's. Pure but for
 --- the record's read.
@@ -1350,6 +1350,11 @@ function ContextExtractor.noteLines(annotation, record)
         local label = SAVED_ANSWER[part.kind]
         if not label then
             label = part.action_name and ("Saved AI answer (" .. part.action_name .. ")") or "Saved AI answer"
+        end
+        -- a definition kept from the dictionary: its entry word, which the
+        -- line above it in the note (cut below, as an action's line is) shows
+        if part.kind == "dictionary" and type(part.headword) == "string" and part.headword ~= "" then
+            label = label .. " (" .. part.headword .. ")"
         end
         local answer = part.lead and part.text:sub(part.lead + 1) or part.text
         lines[#lines + 1] = "[" .. label .. ": " .. answer .. "]"
