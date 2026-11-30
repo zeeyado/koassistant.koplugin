@@ -205,7 +205,9 @@ local REFUSAL_BODY = '{"error": {"message": "Request too large for model `openai
     '"code": "rate_limit_exceeded"}}'
 
 --- Drive the real streaming loop over one recorded pipe buffer.
---- @return boolean ok, string|nil content, string|nil err
+--- @return boolean ok, string|nil content, string|nil err, number polls,
+---   boolean completed, string|nil reasoning, table|boolean|nil web (the web
+---   search slot: nil, true, or its queries and sources)
 local function runStream(segments, extra_settings)
     RL._reset()
     if type(segments) == "string" then segments = { { text = segments, delay = 0 } } end
@@ -219,17 +221,19 @@ local function runStream(segments, extra_settings)
     for k, v in pairs(extra_settings or {}) do settings[k] = v end
     StreamHandler:new{}:showStreamDialog(
         function() end, "groq", "openai/gpt-oss-20b", settings,
-        function(ok, content, err)
+        function(ok, content, err, reasoning, web)
             -- pipe.tick counts pipe polls; snapshot it AT completion so the
             -- post-finish subprocess collection (cleanup's 5 s task) is not counted
-            out = { ok = ok, content = content, err = err, polls = pipe.tick }
+            out = { ok = ok, content = content, err = err, polls = pipe.tick,
+                reasoning = reasoning, web = web }
         end)
     local guard = 0
     while #queue > 0 and guard < 200 do
         guard = guard + 1
         table.remove(queue, 1)()
     end
-    return out.ok, out.content, out.err, out.polls, (out.ok ~= nil or out.err ~= nil)
+    return out.ok, out.content, out.err, out.polls, (out.ok ~= nil or out.err ~= nil),
+        out.reasoning, out.web
 end
 
 local function learned()
@@ -796,6 +800,168 @@ TestRunner:test("a hidden stream's title stands still: its own line moves", func
         { hidden_streaming = true })
     TestRunner:assertTrue(ok, "stream completed")
     TestRunner:assertEqual(#titles, 0, "no title was set: " .. table.concat(titles, " | "))
+end)
+
+-- ------------------------------------------------------------------
+-- A web search in a stream (B797, PR #128). Proof that a search ran (citations,
+-- grounding data) gives the same marker as a search that starts. Arriving after
+-- the answer's text it closed that text as "words before a search", and text
+-- under 80 bytes was dropped as filler: DeepSeek sends its citations with the
+-- closing chunk, and a recorded answer of seven characters came back as "No
+-- response received from AI". The three DeepSeek streams are recordings
+-- (tests/fixtures/streams/, cut); the OpenRouter and Gemini streams are made up
+-- in those providers' shapes, since where their proof arrives is not on record:
+-- the rule holds for both orders.
+-- ------------------------------------------------------------------
+local function fixture(name)
+    local source = debug.getinfo(1, "S").source:match("@?(.*)")
+    local tests_dir = (source:match("(.+)/[^/]+$") or "."):match("(.+)/[^/]+$") or "."
+    local handle = assert(io.open(tests_dir .. "/fixtures/streams/" .. name, "rb"))
+    local text = handle:read("*a")
+    handle:close()
+    return text
+end
+
+local function shownAndWeb(segments)
+    local shown = {}
+    local saved_set = InputTextStub.setText
+    InputTextStub.setText = function(_self, text) shown[#shown + 1] = text end
+    local ok, content, err, _polls, _done, reasoning, web = runStream(segments)
+    InputTextStub.setText = saved_set
+    return { ok = ok, content = content, err = err, reasoning = reasoning, web = web, shown = shown }
+end
+
+local function anyShown(shown, needle)
+    for _idx, text in ipairs(shown) do
+        if text:find(needle, 1, true) then return true end
+    end
+    return false
+end
+
+--- A recording as two pipe segments: up to the end of the event that holds
+--- `needle`, then the rest some polls later (the search ran in between).
+local function pausedAfter(text, needle)
+    local at = assert(text:find(needle, 1, true), "the recording holds " .. needle)
+    local cut = select(2, text:find("\n\n", at, true))
+    return { { text = text:sub(1, cut), delay = 0 }, { text = text:sub(cut + 1), delay = 6 } }
+end
+
+TestRunner:suite("a web search in a stream: proof of a search that comes last loses no text")
+
+TestRunner:test("DeepSeek, recorded: an answer of seven characters with its citations last is kept", function()
+    local r = shownAndWeb(pausedAfter(fixture("deepseek_web_quick.sse"), '"call_started"'))
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, "394,530", "the whole answer")
+    TestRunner:assertEqual(type(r.web), "table", "the search's record reached the caller")
+    TestRunner:assertEqual(#r.web.queries, 2, "both queries, once each")
+    TestRunner:assertTrue(#r.web.sources >= 3, "the results kept in the recording: " .. #r.web.sources)
+    TestRunner:assertTrue(anyShown(r.shown, "Iceland population 2025"),
+        "the search line named what was searched while it ran")
+    for _idx, text in ipairs(r.shown) do
+        TestRunner:assertTrue(not (text:find("394,530", 1, true) and text:find("Searching the web", 1, true)),
+            "no search line under the finished answer: " .. text)
+    end
+end)
+
+TestRunner:test("DeepSeek, recorded: a sentence with a citation keeps every word and gets no marker", function()
+    local r = shownAndWeb(fixture("deepseek_web_plain.sse"))
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content,
+        "According to Statistics Iceland, the population of Iceland was 389,450 at the end of the fourth quarter of 2024.",
+        "the answer as sent")
+    TestRunner:assertEqual(type(r.web), "table", "the search's record")
+    TestRunner:assertEqual(#r.web.queries, 2, "both queries")
+end)
+
+TestRunner:test("DeepSeek, recorded: a deep thinking search gives the thinking, the answer and the opened page", function()
+    local r = shownAndWeb(fixture("deepseek_web_deep.sse"))
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertTrue(r.content:find("^As of 1 January 2025") ~= nil and r.content:find("389,444", 1, true) ~= nil,
+        "the answer: " .. tostring(r.content))
+    TestRunner:assertTrue(type(r.reasoning) == "string" and #r.reasoning > 100, "the thinking of every step")
+    TestRunner:assertEqual(#r.web.queries, 2, "the two searches' queries")
+    local page = false
+    for _idx, source in ipairs(r.web.sources) do
+        if source.url:find("population-in-the-end-of-fourth-quarter", 1, true) then page = true end
+    end
+    TestRunner:assertTrue(page, "the page the search opened is a source")
+end)
+
+local CITATION = '"annotations":[{"type":"url_citation","url_citation":{"url":"https://o.example/a","title":"A"}}]'
+local CITED_ALONE = 'data: {"choices":[{"index":0,"delta":{"content":"",' .. CITATION .. '},"finish_reason":null}]}\n\n'
+
+TestRunner:test("citations after a short answer (OpenRouter's shape) keep the answer", function()
+    local r = shownAndWeb(chunk("Yes, it is.") .. CITED_ALONE .. FINISH)
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, "Yes, it is.", "the answer")
+    TestRunner:assertTrue(type(r.web) == "table" and r.web.sources[1].url == "https://o.example/a",
+        "a search was used, its source kept")
+    TestRunner:assertTrue(not anyShown(r.shown, "Searching the web"), "no search line after the answer")
+end)
+
+TestRunner:test("citations before the answer still show the search line, then the answer", function()
+    local r = shownAndWeb({ { text = CITED_ALONE, delay = 0 }, { text = chunk("Yes, it is."), delay = 6 },
+        { text = FINISH, delay = 1 } })
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, "Yes, it is.", "the answer")
+    TestRunner:assertTrue(r.web ~= nil, "a search was used")
+    TestRunner:assertTrue(anyShown(r.shown, "Searching the web"), "the search line showed until the text came")
+end)
+
+TestRunner:test("a citation on a chunk that carries text loses neither", function()
+    local r = shownAndWeb(chunk("Yes, ")
+        .. 'data: {"choices":[{"index":0,"delta":{"content":"it is.",' .. CITATION .. '},"finish_reason":null}]}\n\n'
+        .. FINISH)
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, "Yes, it is.", "the chunk's text is part of the answer")
+    TestRunner:assertTrue(r.web ~= nil, "and a search was used")
+end)
+
+local function gemini(text, grounding)
+    return 'data: {"candidates":[{"content":{"parts":[{"text":"' .. text .. '"}],"role":"model"}'
+        .. (grounding and ',"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["q"],'
+            .. '"groundingChunks":[{"web":{"uri":"https://g.example/a","title":"G"}}]}' or "")
+        .. '}]}\n\n'
+end
+
+TestRunner:test("grounding data after a short answer (Gemini's shape) keeps the answer", function()
+    local r = shownAndWeb(gemini("Yes, it is.") .. gemini("", true))
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, "Yes, it is.", "the answer")
+    TestRunner:assertTrue(type(r.web) == "table" and r.web.queries[1] == "q", "a search was used, its query kept")
+    TestRunner:assertTrue(not anyShown(r.shown, "Searching the web"), "no search line after the answer")
+end)
+
+TestRunner:test("grounding data before the answer still shows the search line", function()
+    local r = shownAndWeb({ { text = gemini("", true), delay = 0 }, { text = gemini("Yes, it is."), delay = 6 } })
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, "Yes, it is.", "the answer")
+    TestRunner:assertTrue(anyShown(r.shown, "Searching the web"), "the search line showed until the text came")
+end)
+
+-- The other side of the rule: a search that STARTS after text still closes that
+-- text as words before a search (kept behind the inline marker, or dropped as
+-- filler under 80 bytes).
+local DS_START = 'data: {"choices":[{"index":0,"delta":{},"server_tool_event":{"type":"call_started","step":0,'
+    .. '"call":{"index":0,"id":"s1","type":"deepseek_web_search","kind":"search",'
+    .. '"action":{"type":"search","queries":["the answer"]}}},"finish_reason":null}]}\n\n'
+local DS_DONE = 'data: {"choices":[{"index":0,"delta":{},"server_tool_event":{"type":"call_completed","step":0,'
+    .. '"call":{"index":0,"id":"s1","status":"completed",'
+    .. '"sources":[{"type":"url","url":"https://d.example/a","title":"D"}]}},"finish_reason":null}]}\n\n'
+
+TestRunner:test("a search that starts after a few words still drops them as filler", function()
+    local r = shownAndWeb(chunk("Let me check.") .. DS_START .. DS_DONE .. chunk("The answer is 42.") .. FINISH)
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, "The answer is 42.", "the filler before the search is gone")
+    TestRunner:assertEqual(r.web.queries[1], "the answer", "the query")
+    TestRunner:assertEqual(r.web.sources[1].url, "https://d.example/a", "the source")
+end)
+
+TestRunner:test("a search that starts after real prose keeps it behind the marker", function()
+    local prose = "The short version first, before I look anything up: the number most people quote is forty-two."
+    local r = shownAndWeb(chunk(prose) .. DS_START .. DS_DONE .. chunk("Confirmed.") .. FINISH)
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertEqual(r.content, prose .. "\n\n*[Searched the web]*\n\nConfirmed.", "prose, marker, answer")
 end)
 
 for _idx, k in ipairs(SAVED_KEYS) do package.loaded[k] = saved[k] end

@@ -58,7 +58,7 @@ Font size and alignment **persist across opens**, artifact and X-Ray windows inc
 
 **Reply** opens a box over the window. Above its **Close** and **Send** buttons sits a row of chips for this chat:
 
-- **Web** (🌐 with emoji icons): web search for your next replies, on or off. It reads **Web N/A** when your provider cannot search; tap it to see which providers can.
+- **Web** (🌐 with emoji icons): web search for your next replies, on or off. It reads **Web N/A** when your provider or model cannot search; tap it to see which providers can.
 - **Tools** (🔍): AI Book Tools for your next replies. Only in book chats with the book open. It reads **Tools N/A** when your provider cannot use them, when text extraction is not allowed, and in X-Ray chats; tap it for the reason.
 - **Quick** (⚡): the speed parts of the Quick Answer preset for your next replies (the model, reasoning, web search and book tools; the shorter-answer instruction stays as the chat started). It reads **Quick ON** or **Quick** (⚡ ON or ⚡ OFF with emoji icons).
 - **Attach** (📎): stages a notebook, artifact, chat, file or note to go with your next reply; the label shows the count.

@@ -622,6 +622,119 @@ TestRunner:test("webSearchPreview: the message's web flag is what the bake decid
     TestRunner:assertEqual(Dialogs.webSearchPreview(plain, { enable_web_search = false }, "perplexity"), false, "unless turned off")
 end)
 
+-- B798: with web search on, the prompt carried its web wording whatever the
+-- request's model could do (the message's "search the web to verify", the
+-- system text's "running a web search"). Both now hold only where the provider
+-- and model the request is sent with can search; the setting itself is untouched.
+local PROSE_NUDGE = require("koassistant.prompts.templates").WEB_SEARCH_PROSE_NUDGE
+
+local function copyFeatures(t)
+    local out = {}
+    for k, v in pairs(t) do
+        if type(v) == "table" then
+            local c = {}
+            for k2, v2 in pairs(v) do c[k2] = v2 end
+            out[k] = c
+        else
+            out[k] = v
+        end
+    end
+    return out
+end
+
+TestRunner:test("the web wording goes only to a provider and model that can search (B798)", function()
+    local plain = { id = "wiki" }
+    local on = { enable_web_search = true }
+    local cases = {
+        -- label, action, features, provider, model, wanted
+        { "a provider with its own search", plain, on, "anthropic", "claude-sonnet-5", true },
+        { "a provider without web search", plain, on, "mistral", "mistral-large-latest", false },
+        { "another provider without web search", plain, on, "groq", "openai/gpt-oss-120b", false },
+        { "DeepSeek's flash model", plain, on, "deepseek", "deepseek-flash", true },
+        { "DeepSeek's default model (none named)", plain, on, "deepseek", nil, true },
+        { "DeepSeek's pro model, which refuses the tool", plain, on, "deepseek", "deepseek-v4-pro", false },
+        { "a Gemini model without grounding", plain, on, "gemini", "gemini-2.0-flash", false },
+        { "an action that forces web on, on a provider without search",
+            { id = "fact_check", enable_web_search = true }, {}, "mistral", "mistral-large-latest", false },
+        { "the chat's Web chip on a model without search", plain, { _web_search_active = true },
+            "deepseek", "deepseek-v4-pro", false },
+        { "a run option's model that cannot search", plain,
+            { enable_web_search = true, _run_variant = { provider = "deepseek", model = "deepseek-v4-pro" } },
+            "anthropic", "claude-sonnet-5", false },
+        { "a run option's model that can, from one that cannot", plain,
+            { enable_web_search = true, _run_variant = { provider = "anthropic", model = "claude-sonnet-5" } },
+            "deepseek", "deepseek-v4-pro", true },
+        { "the chat's picked model that cannot search", plain,
+            { enable_web_search = true, _model_override_active = { provider = "mistral", model = "mistral-large-latest" } },
+            "anthropic", "claude-sonnet-5", false },
+        { "web search off: nothing to gate", plain, {}, "anthropic", "claude-sonnet-5", false },
+    }
+    for _idx, c in ipairs(cases) do
+        local label, action, features, provider, model, want = c[1], c[2], c[3], c[4], c[5], c[6]
+        TestRunner:assertEqual(Dialogs.webSearchPreview(action, copyFeatures(features), provider, model), want,
+            label .. " (the message's wording)")
+        local cfg = { provider = provider, model = model, provider_settings = {}, features = copyFeatures(features) }
+        Dialogs._buildUnifiedRequestConfig(cfg, nil, action, nil)
+        local said = cfg.system and cfg.system.text and cfg.system.text:find(PROSE_NUDGE, 1, true) ~= nil
+        TestRunner:assertEqual(said == true, want, label .. " (the system text's sentence)")
+    end
+    -- the reader's setting is not rewritten: the handler still reads it
+    local cfg = { provider = "mistral", model = "mistral-large-latest", provider_settings = {},
+        features = { enable_web_search = true } }
+    Dialogs._buildUnifiedRequestConfig(cfg, nil, plain, nil)
+    TestRunner:assertEqual(cfg.features.enable_web_search, true, "the global setting stays as set")
+    TestRunner:assertTrue(cfg.enable_web_search ~= false, "and the request's own flag is not forced off")
+end)
+
+TestRunner:test("dispatchTarget names the provider and model the bake sends to (B798)", function()
+    local Gates = require("koassistant.request.privacy_gates")
+    local MC = require("koassistant.request.model_constraints")
+    local ML = require("koassistant.request.model_lists")
+    local fast_provider, fast_model = ML.resolveTierTarget("anthropic", "fast")
+    TestRunner:assertTrue(fast_model ~= nil and fast_provider == "anthropic",
+        "the fixture: anthropic has a fast tier of its own")
+    local preset = { quick_preset_model_mode = "model", quick_preset_provider = "gemini",
+        quick_preset_model = "gemini-3.8-flash" }
+    local cases = {
+        { "nothing picked", { id = "explain" }, {}, "anthropic", "claude-sonnet-5" },
+        { "no model named: the provider's default", { id = "explain" }, {}, "deepseek", nil },
+        { "a run option's model", { id = "explain" },
+            { _run_variant = { provider = "openai", model = "gpt-5.5" } }, "anthropic", "claude-sonnet-5" },
+        { "a run option's model beats the action's pin", { id = "translate", provider = "deepseek" },
+            { _run_variant = { provider = "openai", model = "gpt-5.5" } }, "deepseek", nil },
+        { "the action's own provider and model", { id = "x", provider = "deepseek", model = "deepseek-v4-pro" },
+            {}, "deepseek", "deepseek-v4-pro" },
+        { "the action's own provider, no model", { id = "x", provider = "deepseek" }, {}, "deepseek", nil },
+        { "the action's own provider with a tier hint", { id = "x", provider = "anthropic", model_tier = "fast" },
+            {}, "anthropic", nil },
+        { "the chat's picked model", { id = "explain" },
+            { _model_override_active = { provider = "openai", model = "gpt-5.5" } }, "anthropic", "claude-sonnet-5" },
+        { "the chat's picked model does not move an action's own provider", { id = "x", provider = "deepseek" },
+            { _model_override_active = { provider = "openai", model = "gpt-5.5" } }, "deepseek", nil },
+        { "the Quick preset's model, for an action that takes Quick", { id = "explain", accept_quick_answer = true },
+            { _quick_answer_active = true, quick_preset_model_mode = preset.quick_preset_model_mode,
+              quick_preset_provider = preset.quick_preset_provider, quick_preset_model = preset.quick_preset_model },
+            "anthropic", "claude-sonnet-5" },
+        { "a tier hint inside the provider", { id = "translate", model_tier = "fast" }, {}, "anthropic", "claude-sonnet-5" },
+        { "a tier hint with tiers switched off", { id = "translate", model_tier = "fast" },
+            { use_action_tiers = false }, "anthropic", "claude-sonnet-5" },
+        { "a tier the provider has no model for", { id = "translate", model_tier = "ultrafast" }, {}, "deepseek", "deepseek-v4-pro" },
+    }
+    for _idx, c in ipairs(cases) do
+        local label, action, features, provider, model = c[1], c[2], c[3], c[4], c[5]
+        local want_provider, want_model = Gates.dispatchTarget(copyFeatures(features), action, provider, model,
+            Dialogs.resolveQuickPresetModel)
+        local cfg = { provider = provider, model = model, provider_settings = {}, features = copyFeatures(features) }
+        Dialogs._buildUnifiedRequestConfig(cfg, nil, action, nil)
+        TestRunner:assertEqual(want_provider, cfg.provider, label .. ": the provider")
+        TestRunner:assertEqual(
+            MC.dispatchModel({ provider = want_provider, model = want_model, features = cfg.features }),
+            MC.dispatchModel(cfg), label .. ": the model")
+        TestRunner:assertEqual(Gates.dispatchProvider(copyFeatures(features), action, provider,
+            Dialogs.resolveQuickPresetModel), want_provider, label .. ": dispatchProvider is its provider half")
+    end
+end)
+
 TestRunner:test("the bake consumes the run option: a second bake on the same config needs it put back", function()
     -- launchArtifactChat bakes, asks the stamps' question, and bakes again on
     -- re-entry: the pick must be restored between, or the second bake runs

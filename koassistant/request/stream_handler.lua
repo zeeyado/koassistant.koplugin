@@ -115,6 +115,48 @@ local function harvestWebSources(event, prov)
         end
     end
 
+    -- DeepSeek's own web search (deepseek_web_search, PR #128): a call's progress
+    -- rides choices[1].server_tool_event next to the delta. call_started carries a
+    -- search's queries, call_completed its results (sources) or the page a deep
+    -- search opened; the closing chunk lists every call once more in
+    -- delta.server_tool_calls, read too in case an event was missed (addSource and
+    -- addQuery dedupe). Its citations are url_citation annotations on that same
+    -- chunk: the OpenRouter branch above reads them.
+    local ds_choice = type(event.choices) == "table" and event.choices[1]
+    if type(ds_choice) == "table" then
+        local function harvestCall(call)
+            if type(call) ~= "table" then return end
+            if type(call.action) == "table" and type(call.action.queries) == "table" then
+                for _idx, q in ipairs(call.action.queries) do
+                    addQuery(q)
+                end
+            end
+            if type(call.sources) == "table" then
+                for _idx, item in ipairs(call.sources) do
+                    if type(item) == "table" then
+                        addSource(item.url, item.title)
+                    end
+                end
+            end
+            if type(call.page) == "table" then
+                addSource(call.page.url, call.page.title)
+            end
+        end
+        if type(ds_choice.server_tool_event) == "table" then
+            harvestCall(ds_choice.server_tool_event.call)
+        end
+        local ds_steps = type(ds_choice.delta) == "table" and ds_choice.delta.server_tool_calls
+        if type(ds_steps) == "table" then
+            for _idx, step in ipairs(ds_steps) do
+                if type(step) == "table" and type(step.calls) == "table" then
+                    for _j, call in ipairs(step.calls) do
+                        harvestCall(call)
+                    end
+                end
+            end
+        end
+    end
+
     -- Perplexity: search_results (title+url; preferred over the bare citations array,
     -- which the poll loop captures separately as the legacy footnote source)
     if type(event.search_results) == "table" then
@@ -2064,6 +2106,12 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 web_search_used = true
                             end
 
+                            -- OpenRouter, DeepSeek: a citation in the delta, with or
+                            -- without text on the same chunk
+                            if self.hasCitation(event) then
+                                web_search_used = true
+                            end
+
                             -- Capture web-search source details for "Show Sources".
                             -- When a new source lands, refresh the live "Found: <domains>"
                             -- line and repaint so the wait shows what is turning up.
@@ -2162,10 +2210,40 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 scheduleUIUpdate()
                             end
 
+                            -- DeepSeek: a search's queries arrive complete with its
+                            -- call_started event: append them to the accumulated
+                            -- list (display-only, as above)
+                            do
+                                local ds_choice = type(event.choices) == "table" and event.choices[1]
+                                local ds_event = type(ds_choice) == "table" and ds_choice.server_tool_event
+                                if type(ds_event) == "table" and ds_event.type == "call_started"
+                                        and type(ds_event.call) == "table"
+                                        and type(ds_event.call.action) == "table"
+                                        and type(ds_event.call.action.queries) == "table" then
+                                    for _idx, q in ipairs(ds_event.call.action.queries) do
+                                        if type(q) == "string" and q ~= "" then
+                                            table.insert(web_queries, q)
+                                        end
+                                    end
+                                    rebuildWebSearchStatus()
+                                    if in_web_search_phase then scheduleUIUpdate() end
+                                end
+                            end
+
                             -- Handle regular content
                             if type(content) == "string" and #content > 0 then
                                 -- Check for web search marker
-                                if content == "__WEB_SEARCH_START__" then
+                                if content == "__WEB_SEARCH_START__"
+                                        and has_streamed_content and self.isSearchEvidence(event) then
+                                    -- Proof of a search that already ran (citations,
+                                    -- grounding data), arriving after answer text:
+                                    -- the search WAS used, and nothing starts. Read
+                                    -- as a start, it closed the answer as "words
+                                    -- before a search", and an answer under 80
+                                    -- bytes was dropped as filler (B797: DeepSeek
+                                    -- sends its citations with the closing chunk).
+                                    web_search_used = true
+                                elseif content == "__WEB_SEARCH_START__" then
                                     if not in_web_search_phase then
                                         -- Close the current prose segment: substantive
                                         -- pre-search text is kept behind an inline marker,
@@ -2480,6 +2558,37 @@ function StreamHandler:abnormalStopReason(event)
     return ResponseParser.abnormalStop(reason)
 end
 
+--- A url_citation annotation in an OpenAI-shaped delta: OpenRouter's web
+--- search, and DeepSeek's own, which sends its citations with the closing chunk.
+--- @param event table: Parsed JSON event
+--- @return boolean
+function StreamHandler.hasCitation(event)
+    local choice = type(event) == "table" and type(event.choices) == "table" and event.choices[1]
+    local delta = type(choice) == "table" and choice.delta
+    if type(delta) ~= "table" or type(delta.annotations) ~= "table" then return false end
+    for _idx, annotation in ipairs(delta.annotations) do
+        if type(annotation) == "table" and annotation.type == "url_citation" then
+            return true
+        end
+    end
+    return false
+end
+
+--- Whether an event is PROOF of a search that already ran (citations, Gemini's
+--- grounding data), as against the start of one (a tool call, a search event).
+--- Both give the search-start marker. Before any answer text the proof opens the
+--- search line like a start; after it the poll loop only notes that a search was
+--- used: the text before a start is "words before a search" (kept behind an
+--- inline marker, or dropped as filler under 80 bytes), and that is the whole
+--- answer when the proof comes last.
+--- @param event table: Parsed JSON event
+--- @return boolean
+function StreamHandler.isSearchEvidence(event)
+    if StreamHandler.hasCitation(event) then return true end
+    local candidate = type(event) == "table" and type(event.candidates) == "table" and event.candidates[1]
+    return type(candidate) == "table" and type(candidate.groundingMetadata) == "table"
+end
+
 --- Extract content from SSE event based on provider format
 --- @param event table: Parsed JSON event
 --- @return string|nil content, string|nil reasoning_content
@@ -2520,6 +2629,16 @@ function StreamHandler:extractContentFromSSE(event)
     -- OpenAI/DeepSeek/xAI format: choices[0].delta.content
     local choice = event.choices and event.choices[1]
     if choice then
+        -- DeepSeek's own web search (deepseek_web_search): a server-side call
+        -- starts. Its progress rides choice.server_tool_event next to an empty
+        -- delta (call_started, then call_completed with the results).
+        local tool_event = type(choice) == "table" and choice.server_tool_event
+        if type(tool_event) == "table" and tool_event.type == "call_started"
+                and type(tool_event.call) == "table"
+                and tool_event.call.type == "deepseek_web_search" then
+            return "__WEB_SEARCH_START__", nil
+        end
+
         -- A finish_reason on this chunk is read by checkIfTruncated and
         -- abnormalStopReason; the chunk's own delta still counts (the sweep of
         -- 2026-11-06: a host that sends the last words with the stop lost them;
@@ -2539,9 +2658,14 @@ function StreamHandler:extractContentFromSSE(event)
 
             -- Check for OpenRouter web search annotations (url_citation)
             -- OpenRouter uses Exa search via :online suffix, annotations appear in delta
-            if type(delta.annotations) == "table" then
+            -- (DeepSeek's own web search sends the same shape with its closing
+            -- chunk). Only on a chunk without text of its own, so no text is lost;
+            -- the poll loop reads the marker as proof of a past search once
+            -- answer text has streamed (isSearchEvidence).
+            if type(delta.annotations) == "table"
+                    and not (type(delta.content) == "string" and delta.content ~= "") then
                 for _idx, annotation in ipairs(delta.annotations) do
-                    if annotation.type == "url_citation" then
+                    if type(annotation) == "table" and annotation.type == "url_citation" then
                         return "__WEB_SEARCH_START__", nil
                     end
                 end

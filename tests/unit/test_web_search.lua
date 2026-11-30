@@ -780,6 +780,123 @@ TestRunner:test("returns content normally when no annotations in delta", functio
     TestRunner:assertEqual(content, "Normal streaming content", "should return content")
 end)
 
+-- A chunk that carries text AND a citation keeps its text: the marker took the
+-- chunk's place and the text was lost.
+TestRunner:test("a chunk with text and a citation keeps its text", function()
+    local event = {
+        choices = { { delta = {
+            content = "the last words.",
+            annotations = { { type = "url_citation", url_citation = { url = "https://example.com" } } },
+        } } },
+    }
+    local content = StreamHandler:extractContentFromSSE(event)
+    TestRunner:assertEqual(content, "the last words.", "the chunk's text, not the marker")
+    TestRunner:assertTrue(StreamHandler.hasCitation(event), "the citation is still seen")
+end)
+
+TestRunner:test("hasCitation and isSearchEvidence tell proof of a search from its start", function()
+    local cited = { choices = { { delta = { content = "", annotations = {
+        { type = "url_citation", url_citation = { url = "https://example.com" } } } } } } }
+    local grounded = { candidates = { { groundingMetadata = { webSearchQueries = { "q" } } } } }
+    local started = { choices = { { delta = {}, server_tool_event = { type = "call_started",
+        call = { type = "deepseek_web_search", action = { type = "search", queries = { "q" } } } } } } }
+    local sentinel = function() end  -- luajson's null
+    TestRunner:assertTrue(StreamHandler.hasCitation(cited), "a url_citation annotation")
+    TestRunner:assertTrue(StreamHandler.isSearchEvidence(cited), "citations are proof")
+    TestRunner:assertTrue(StreamHandler.isSearchEvidence(grounded), "grounding data is proof")
+    TestRunner:assertFalse(StreamHandler.hasCitation(grounded), "grounding data is no citation")
+    TestRunner:assertFalse(StreamHandler.isSearchEvidence(started), "a call that starts is a start")
+    TestRunner:assertFalse(StreamHandler.isSearchEvidence({ type = "response.output_item.added",
+        item = { type = "web_search_call" } }), "a Responses search call is a start")
+    TestRunner:assertFalse(StreamHandler.hasCitation({ choices = { { delta = {
+        annotations = { { type = "file_citation" } } } } } }), "another annotation type")
+    TestRunner:assertFalse(StreamHandler.hasCitation({ choices = sentinel }), "null choices")
+    TestRunner:assertFalse(StreamHandler.hasCitation({ choices = { { delta = sentinel } } }), "null delta")
+    TestRunner:assertFalse(StreamHandler.isSearchEvidence({ candidates = { { groundingMetadata = sentinel } } }),
+        "null grounding data")
+    TestRunner:assertFalse(StreamHandler.isSearchEvidence(nil), "no event")
+end)
+
+--------------------------------------------------------------------------------
+-- Test: Streaming Parser - DeepSeek's own web search (deepseek_web_search, PR #128)
+-- Event shapes as DeepSeek sent them on 2026-11-30: call_started carries the
+-- call's type, kind and action; call_completed carries status and sources and
+-- NO type, kind or action.
+--------------------------------------------------------------------------------
+
+TestRunner:suite("Streaming Parser: DeepSeek server-side web search")
+
+local DS_STARTED = {
+    choices = { {
+        index = 0,
+        delta = {},
+        server_tool_event = {
+            type = "call_started",
+            step = 0,
+            call = {
+                index = 0,
+                id = "srvtoolu_s_00_961b",
+                type = "deepseek_web_search",
+                kind = "search",
+                action = { type = "search", queries = { "Iceland population 2025", "Iceland population site:statice.is" } },
+            },
+        },
+    } },
+}
+local DS_COMPLETED = {
+    choices = { {
+        index = 0,
+        delta = {},
+        server_tool_event = {
+            type = "call_completed",
+            step = 0,
+            call = {
+                index = 0,
+                id = "srvtoolu_s_00_961b",
+                status = "completed",
+                sources = {
+                    { type = "url", url = "https://statice.is/population", title = "Statistics Iceland", snippet = "..." },
+                    { type = "url", url = "https://example.org/iceland", title = "Iceland" },
+                },
+            },
+        },
+    } },
+}
+
+TestRunner:test("call_started returns the web search marker", function()
+    local content, reasoning = StreamHandler:extractContentFromSSE(DS_STARTED)
+    TestRunner:assertEqual(content, "__WEB_SEARCH_START__", "should return marker")
+    TestRunner:assertNil(reasoning, "no reasoning")
+end)
+
+TestRunner:test("call_completed and step_reasoning_done show nothing", function()
+    local content, reasoning = StreamHandler:extractContentFromSSE(DS_COMPLETED)
+    TestRunner:assertNil(content, "no content on the completed event")
+    TestRunner:assertNil(reasoning, "no reasoning")
+    content = StreamHandler:extractContentFromSSE({ choices = { { index = 0, delta = {},
+        server_tool_event = { type = "step_reasoning_done", step = 0 } } } })
+    TestRunner:assertNil(content, "the step marker is not a search start")
+end)
+
+TestRunner:test("a null server_tool_event is ignored (luajson sentinel)", function()
+    local sentinel = function() end
+    local content = StreamHandler:extractContentFromSSE({ choices = { {
+        delta = { content = "text" }, server_tool_event = sentinel } } })
+    TestRunner:assertEqual(content, "text", "the chunk's text")
+end)
+
+TestRunner:test("the closing chunk (empty content, citations, every call) is proof, not text", function()
+    local closing = { choices = { { index = 0, finish_reason = "stop", delta = {
+        content = "",
+        annotations = { { type = "url_citation", url_citation = {
+            url = "https://statice.is/population", title = "Statistics Iceland", start_index = 0, end_index = 7 } } },
+        server_tool_calls = { { index = 0, calls = { DS_STARTED.choices[1].server_tool_event.call } } },
+    } } } }
+    local content = StreamHandler:extractContentFromSSE(closing)
+    TestRunner:assertEqual(content, "__WEB_SEARCH_START__", "the marker (the poll loop reads it as proof)")
+    TestRunner:assertTrue(StreamHandler.isSearchEvidence(closing), "proof of a search that ran")
+end)
+
 --------------------------------------------------------------------------------
 -- Test: ModelConstraints.supportsWebSearch (UI gating source of truth)
 --------------------------------------------------------------------------------
@@ -834,11 +951,30 @@ TestRunner:test("qwen supports web search (enable_search, 2026-08-15)", function
         "qwen should support web search via DashScope enable_search")
 end)
 
+-- DeepSeek: its own web search on the flash ids only (PR #128; probed 2026-11-30:
+-- deepseek-v4-pro refuses a request that declares the tool)
+TestRunner:test("deepseek-flash supports web search (deepseek_web_search)", function()
+    TestRunner:assertTrue(ModelConstraints.supportsWebSearch("deepseek", "deepseek-flash"),
+        "deepseek-flash should support web search")
+end)
+
+TestRunner:test("the old name deepseek-v4-flash supports web search too", function()
+    TestRunner:assertTrue(ModelConstraints.supportsWebSearch("deepseek", "deepseek-v4-flash"),
+        "DeepSeek serves it as deepseek-flash and takes the tool there")
+end)
+
+TestRunner:test("deepseek-v4-pro does NOT support web search", function()
+    TestRunner:assertFalse(ModelConstraints.supportsWebSearch("deepseek", "deepseek-v4-pro"),
+        "DeepSeek refuses the tool on deepseek-v4-pro")
+    TestRunner:assertFalse(ModelConstraints.supportsWebSearch("deepseek", "any-model"),
+        "no family fallback: an unknown id must not declare a tool that fails the request")
+end)
+
 -- Providers WITHOUT web search (toggle is a no-op there) — root cause of issue #81
 -- (qwen moved OUT 2026-08-15: DashScope enable_search wired in qwen.lua; kimi's
 -- $web_search builtin is probed but unwired — it stays in this list until the
--- tool-loop integration lands.)
-for _idx, p in ipairs({ "deepseek", "xai", "mistral", "groq",
+-- tool-loop integration lands. deepseek moved OUT 2026-11-30, PR #128.)
+for _idx, p in ipairs({ "xai", "mistral", "groq",
                         "kimi", "together", "fireworks", "sambanova",
                         "cohere", "doubao", "ollama", "requesty" }) do
     TestRunner:test(p .. " does NOT support web search", function()
@@ -855,7 +991,7 @@ end)
 
 TestRunner:test("getWebSearchProvidersLabel lists supported providers (single source)", function()
     local label = ModelConstraints.getWebSearchProvidersLabel()
-    for _idx, name in ipairs({ "Anthropic", "Gemini", "OpenAI", "Perplexity", "OpenRouter", "Z.AI" }) do
+    for _idx, name in ipairs({ "Anthropic", "Gemini", "OpenAI", "Perplexity", "OpenRouter", "Z.AI", "DeepSeek" }) do
         TestRunner:assertNotNil(label:find(name, 1, true), name .. " should appear in label")
     end
 end)
@@ -989,6 +1125,210 @@ TestRunner:test("Z.AI web tool coexists with thinking param", function()
     })
     TestRunner:assertNotNil(result.body.thinking, "thinking kept")
     TestRunner:assertEqual(result.body.tools[1].type, "web_search", "web tool kept")
+end)
+
+-- DeepSeek's own web search (PR #128). The tool is declared on the flash ids
+-- only, and `thinking` is whatever the reasoning resolver decided, as on every
+-- other provider: DeepSeek gives its quick search with thinking off and its
+-- "deep thinking search" with thinking on (its default).
+TestRunner:suite("Request building: DeepSeek deepseek_web_search (chat wire)")
+
+local DeepSeekHandler = require("deepseek")
+local DS_MESSAGES = { { role = "user", content = "hi" } }
+
+TestRunner:test("DeepSeek declares deepseek_web_search when web search is on", function()
+    local result = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+        api_key = "test-key",
+        model = "deepseek-flash",
+        api_params = {},
+        features = { enable_web_search = true },
+    })
+    TestRunner:assertNotNil(result.body.tools, "tools should be present")
+    TestRunner:assertEqual(#result.body.tools, 1, "one tool")
+    TestRunner:assertEqual(result.body.tools[1].type, "deepseek_web_search", "DeepSeek's own tool")
+    TestRunner:assertNil(result.body.tool_choice, "no tool_choice (naming the tool is refused)")
+    TestRunner:assertNil(result.body.thinking, "nothing set for reasoning: thinking is not sent")
+end)
+
+TestRunner:test("DeepSeek web search leaves the reader's reasoning as set", function()
+    for _idx, state in ipairs({ "enabled", "disabled" }) do
+        local result = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+            api_key = "test-key",
+            model = "deepseek-flash",
+            api_params = { deepseek_thinking = { type = state } },
+            features = { enable_web_search = true },
+        })
+        TestRunner:assertEqual(result.body.thinking.type, state, "thinking " .. state .. " is sent as set")
+        TestRunner:assertEqual(result.body.tools[1].type, "deepseek_web_search", "the tool beside it")
+    end
+end)
+
+TestRunner:test("DeepSeek declares nothing when web search is off", function()
+    local result = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+        api_key = "test-key",
+        model = "deepseek-flash",
+        api_params = {},
+        features = {},
+    })
+    TestRunner:assertNil(result.body.tools, "tools should NOT be present")
+end)
+
+TestRunner:test("DeepSeek declares nothing on deepseek-v4-pro (it refuses the request)", function()
+    local result = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+        api_key = "test-key",
+        model = "deepseek-v4-pro",
+        api_params = {},
+        features = { enable_web_search = true },
+    })
+    TestRunner:assertNil(result.body.tools, "no tool on deepseek-v4-pro")
+end)
+
+TestRunner:test("DeepSeek declares the tool on the old name and on the default model", function()
+    local old = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+        api_key = "test-key",
+        model = "deepseek-v4-flash",
+        api_params = {},
+        features = { enable_web_search = true },
+    })
+    TestRunner:assertEqual(old.body.tools[1].type, "deepseek_web_search", "deepseek-v4-flash takes it")
+    local default = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+        api_key = "test-key",
+        api_params = {},
+        features = { enable_web_search = true },
+    })
+    TestRunner:assertEqual(default.body.model, "deepseek-flash", "the default model")
+    TestRunner:assertEqual(default.body.tools[1].type, "deepseek_web_search", "no model in the config")
+end)
+
+TestRunner:test("DeepSeek: the request's own web decision wins over the global one", function()
+    local off = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+        api_key = "test-key",
+        model = "deepseek-flash",
+        enable_web_search = false,
+        api_params = {},
+        features = { enable_web_search = true },
+    })
+    TestRunner:assertNil(off.body.tools, "off for this request beats the global on")
+    local on = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+        api_key = "test-key",
+        model = "deepseek-flash",
+        enable_web_search = true,
+        api_params = {},
+        features = {},
+    })
+    TestRunner:assertEqual(on.body.tools[1].type, "deepseek_web_search", "on for this request (the Web chip)")
+end)
+
+-- DeepSeek refuses client tools beside its web tool unless it is thinking
+-- (probed 2026-11-30), and a book-tools round runs with thinking off.
+TestRunner:test("DeepSeek: a book-tools round carries the book tools alone", function()
+    local result = DeepSeekHandler:buildRequestBody(DS_MESSAGES, {
+        api_key = "test-key",
+        model = "deepseek-flash",
+        api_params = { deepseek_thinking = { type = "enabled" } },
+        features = { enable_web_search = true },
+        tools = {
+            mode = "ANY",
+            specs = { { name = "toc", description = "contents", parameters = { type = "object", properties = {} } } },
+        },
+    })
+    TestRunner:assertEqual(#result.body.tools, 1, "one tool")
+    TestRunner:assertEqual(result.body.tools[1].type, "function", "the book tool")
+    TestRunner:assertEqual(result.body.tool_choice, "required", "the forced lookup")
+    TestRunner:assertEqual(result.body.thinking.type, "disabled", "thinking off in a tools round, as before")
+end)
+
+--------------------------------------------------------------------------------
+-- Test: DeepSeek whole (not streamed) answers: the web search's record
+-- message.server_tool_calls and message.annotations, as DeepSeek sent them on
+-- 2026-11-30 (cut to two sources)
+--------------------------------------------------------------------------------
+
+TestRunner:suite("Response Parser: DeepSeek web search (server_tool_calls)")
+
+TestRunner:test("a searched answer reports the queries and the sources", function()
+    local response = {
+        model = "deepseek-flash",
+        choices = { {
+            index = 0,
+            finish_reason = "stop",
+            message = {
+                role = "assistant",
+                content = "397,710 ",
+                annotations = { { type = "url_citation", url_citation = {
+                    url = "https://www.statice.is/population-q3", title = "Statistics Iceland: the third quarter",
+                    start_index = 0, end_index = 7 } } },
+                server_tool_calls = { { index = 0, calls = { {
+                    index = 0,
+                    id = "srvtoolu_s_00_a1",
+                    type = "deepseek_web_search",
+                    kind = "search",
+                    action = { type = "search", queries = { "Iceland population 2026", "Iceland population live count 2026" } },
+                    status = "completed",
+                    sources = {
+                        { type = "url", url = "https://www.statice.is/population-q3", title = "Statistics Iceland: the third quarter" },
+                        { type = "url", url = "https://example.org/iceland", title = "Iceland" },
+                    },
+                } } } },
+            },
+        } },
+    }
+    local success, content, reasoning, web = ResponseParser:parseResponse(response, "deepseek")
+    TestRunner:assertTrue(success, "parsed")
+    TestRunner:assertEqual(content, "397,710 ", "the answer, no citation marks added")
+    TestRunner:assertNil(reasoning, "no reasoning")
+    TestRunner:assertEqual(type(web), "table", "a provenance table")
+    TestRunner:assertEqual(web.web_search, true, "a search was used")
+    TestRunner:assertEqual(#web.queries, 2, "both queries")
+    TestRunner:assertEqual(#web.sources, 2, "both results, the cited one once")
+    TestRunner:assertEqual(web.sources[1].title, "Statistics Iceland: the third quarter", "title kept")
+end)
+
+TestRunner:test("a deep search's opened page is a source", function()
+    local response = { choices = { { finish_reason = "stop", message = {
+        role = "assistant",
+        reasoning_content = "I have enough to answer.",
+        content = "The tower is 330 metres tall.",
+        server_tool_calls = {
+            { index = 0, reasoning_content = "", calls = { {
+                index = 0, type = "deepseek_web_search", kind = "deep_search",
+                action = { type = "search", queries = { "Eiffel Tower height" } },
+                status = "completed",
+                sources = { { type = "url", url = "https://example.com/tower", title = "The tower" } },
+            } } },
+            { index = 1, reasoning_content = "Open the official page.", calls = { {
+                index = 0, type = "deepseek_web_search", kind = "deep_search",
+                action = { type = "open_page", url = "https://www.toureiffel.paris/en/key-figures" },
+                status = "completed",
+                page = { url = "https://www.toureiffel.paris/en/key-figures", title = "Key figures" },
+            } } },
+        },
+    } } } }
+    local success, content, reasoning, web = ResponseParser:parseResponse(response, "deepseek")
+    TestRunner:assertTrue(success, "parsed")
+    TestRunner:assertEqual(content, "The tower is 330 metres tall.", "the answer")
+    TestRunner:assertEqual(reasoning, "I have enough to answer.", "the last step's thinking")
+    TestRunner:assertEqual(#web.queries, 1, "the search's query")
+    TestRunner:assertEqual(#web.sources, 2, "the result and the opened page")
+    TestRunner:assertEqual(web.sources[2].url, "https://www.toureiffel.paris/en/key-figures", "the page")
+end)
+
+TestRunner:test("an answer without a search reports none, null fields included", function()
+    local sentinel = function() end
+    local plain = { choices = { { finish_reason = "stop", message = { role = "assistant", content = "Hello." } } } }
+    local _ok, _content, _reasoning, web = ResponseParser:parseResponse(plain, "deepseek")
+    TestRunner:assertNil(web, "no search, no flag")
+    local nulls = { choices = { { finish_reason = "stop", message = {
+        role = "assistant", content = "Hello.", server_tool_calls = sentinel, annotations = sentinel } } } }
+    local ok, content, _r, web2 = ResponseParser:parseResponse(nulls, "deepseek")
+    TestRunner:assertTrue(ok, "parsed")
+    TestRunner:assertEqual(content, "Hello.", "the answer")
+    TestRunner:assertNil(web2, "null fields are no search")
+    local failed = { choices = { { finish_reason = "stop", message = { role = "assistant", content = "Sorry.",
+        server_tool_calls = { { index = 0, calls = { { index = 0, type = "deepseek_web_search", kind = "search",
+            action = { type = "search", queries = sentinel }, status = "failed", error = { code = "unavailable" } } } } } } } } }
+    local _ok3, _c3, _r3, web3 = ResponseParser:parseResponse(failed, "deepseek")
+    TestRunner:assertEqual(web3, true, "a call without queries or results still says a search ran")
 end)
 
 --------------------------------------------------------------------------------
@@ -1279,6 +1619,51 @@ TestRunner:test("harvests OpenRouter delta annotations", function()
         } } } },
     }, prov)
     TestRunner:assertEqual(#prov.sources, 1, "annotation source harvested")
+end)
+
+TestRunner:test("harvests DeepSeek's search events, once each with the closing chunk", function()
+    local prov = newProv()
+    StreamHandler.harvestWebSources(DS_STARTED, prov)
+    TestRunner:assertEqual(#prov.queries, 2, "the queries come with call_started")
+    TestRunner:assertEqual(#prov.sources, 0, "no results yet")
+    StreamHandler.harvestWebSources(DS_COMPLETED, prov)
+    TestRunner:assertEqual(#prov.sources, 2, "the results come with call_completed")
+    TestRunner:assertEqual(prov.sources[1].title, "Statistics Iceland", "title kept")
+    -- the closing chunk lists every call again and carries the citations
+    StreamHandler.harvestWebSources({ choices = { { finish_reason = "stop", delta = {
+        content = "",
+        annotations = { { type = "url_citation", url_citation = {
+            url = "https://statice.is/population", title = "Statistics Iceland" } } },
+        server_tool_calls = { { index = 0, calls = { {
+            index = 0, type = "deepseek_web_search", kind = "search", status = "completed",
+            action = { type = "search", queries = { "Iceland population 2025", "Iceland population site:statice.is" } },
+            sources = DS_COMPLETED.choices[1].server_tool_event.call.sources,
+        } } } },
+    } } } }, prov)
+    TestRunner:assertEqual(#prov.queries, 2, "no query twice")
+    TestRunner:assertEqual(#prov.sources, 2, "no source twice")
+end)
+
+TestRunner:test("harvests a page DeepSeek's deep search opened, and the closing chunk alone", function()
+    local prov = newProv()
+    StreamHandler.harvestWebSources({ choices = { { delta = {}, server_tool_event = {
+        type = "call_completed", step = 1,
+        call = { index = 0, status = "completed",
+            page = { url = "https://www.toureiffel.paris/en/key-figures", title = "Key figures" } },
+    } } } }, prov)
+    TestRunner:assertEqual(#prov.sources, 1, "the opened page is a source")
+    -- a stream whose events were missed still yields everything from the closing chunk
+    local late = newProv()
+    StreamHandler.harvestWebSources({ choices = { { finish_reason = "stop", delta = {
+        content = "",
+        server_tool_calls = { { index = 0, calls = { {
+            index = 0, type = "deepseek_web_search", kind = "search", status = "completed",
+            action = { type = "search", queries = { "q" } },
+            sources = { { type = "url", url = "https://a.example", title = "A" } },
+        } } } },
+    } } } }, late)
+    TestRunner:assertEqual(#late.queries, 1, "query from the closing chunk")
+    TestRunner:assertEqual(#late.sources, 1, "source from the closing chunk")
 end)
 
 TestRunner:test("harvests Perplexity search_results", function()

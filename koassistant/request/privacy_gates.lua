@@ -443,17 +443,37 @@ end
 --- quick_model_fn resolves the Quick preset's model (the dialogs module's
 --- resolveQuickPresetModel); when absent, the loaded dialogs module's is used.
 function Gates.dispatchProvider(features, action, base_provider, quick_model_fn)
+    -- one copy of the precedence: the provider half of dispatchTarget
+    return (Gates.dispatchTarget(features, action, base_provider, nil, quick_model_fn))
+end
+
+--- The provider AND the model a request really goes to, the way the bake applies
+--- them (dispatchProvider's precedence, with each rung's model): what a question
+--- about the request's model asks before the bake has run (the message's web
+--- wording, B798). base_model = the config's own model before the bake (an
+--- action's pin included); a nil model = that provider's default.
+--- @return string|nil provider, string|nil model
+function Gates.dispatchTarget(features, action, base_provider, base_model, quick_model_fn)
     features = features or {}
     local rv = features._run_variant
     if type(rv) ~= "table" then rv = nil end
-    if rv and rv.provider then return rv.provider end
-    if action and action.provider then return base_provider end
+    if rv and rv.provider then return rv.provider, rv.model end
+    if action and action.provider then
+        -- the action's own provider; a tier hint without a model of its own
+        -- picks the model inside that provider
+        if not action.model and action.model_tier and features.use_action_tiers ~= false then
+            local m = require("koassistant.request.model_lists")
+                .resolveTierModel(action.provider, action.model_tier)
+            if m then return base_provider, m end
+        end
+        return base_provider, base_model
+    end
     -- The *_active consumables are set just-in-time at dispatch; before that
     -- point (the freeform Send's scope check) the same pending state lives in
     -- the _session_* chip keys. Direct entries drop inherited chip state, then
     -- may seed the quick consumable from the Quick Answer default.
     local override = features._model_override_active or features._session_model
-    if override and override.provider then return override.provider end
+    if override and override.provider then return override.provider, override.model end
     local quick = features._quick_answer_active or features._session_quick_answer
     if rv and rv.quick ~= nil
             and not require("koassistant.request.run_options").isModelOnly(action) then
@@ -467,17 +487,21 @@ function Gates.dispatchProvider(features, action, base_provider, quick_model_fn)
             resolver = D and D.resolveQuickPresetModel or nil
         end
         local preset = resolver and resolver(features, base_provider)
-        if preset and preset.provider then return preset.provider end
+        if preset and preset.provider then return preset.provider, preset.model end
     end
     -- Per-action tier hint (weakest rung): a usable GLOBAL tier pin re-points
     -- the dispatch provider; ladder hits return the base provider unchanged.
+    -- The bake switches the model only when the tier names one.
     if features.use_action_tiers ~= false and action and action.model_tier
             and not action.provider and not action.model then
-        local p2 = require("koassistant.request.model_lists")
+        local p2, m2 = require("koassistant.request.model_lists")
             .resolveTierTarget(base_provider, action.model_tier)
-        if p2 then return p2 end
+        if p2 then
+            if m2 then return p2, m2 end
+            return p2, (p2 == base_provider) and base_model or nil
+        end
     end
-    return base_provider
+    return base_provider, base_model
 end
 
 --- A privacy preset written onto a features table (ruling 10 of 2026-10-14;

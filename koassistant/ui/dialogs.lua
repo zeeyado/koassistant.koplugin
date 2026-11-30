@@ -444,7 +444,12 @@ end
 -- override, else the global default, else Perplexity's native search.
 -- Nothing is consumed here. tests/unit/test_run_options.lua checks it
 -- against the bake.
-local function webSearchPreview(action, features, provider)
+-- And only where the request can search at all (B798): the wording goes to the
+-- provider and model the bake will send to (Gates.dispatchTarget mirrors its
+-- model precedence; `model` = the config's own before the bake), never to a
+-- model that has no search: told to "search the web to verify" with no tool
+-- declared, one answered with its own tool-call markup.
+local function webSearchPreview(action, features, provider, model)
     features = features or {}
     local ws = action and action.enable_web_search
     local run_variant = features._run_variant
@@ -462,9 +467,19 @@ local function webSearchPreview(action, features, provider)
     if ws == nil then ws = features._web_search_active end
     if ws == nil then ws = bookWebSearchOverride(features) end
     if run_web == nil and quickPresetForces("web", quick, features, action) then ws = false end
-    if ws ~= nil then return ws == true end
-    if features.enable_web_search ~= nil then return features.enable_web_search == true end
-    return provider == "perplexity"
+    local on
+    if ws ~= nil then
+        on = ws == true
+    elseif features.enable_web_search ~= nil then
+        on = features.enable_web_search == true
+    else
+        on = provider == "perplexity"
+    end
+    if not on then return false end
+    local target_provider, target_model = require("koassistant.request.privacy_gates")
+        .dispatchTarget(features, action, provider, model, resolveQuickPresetModel)
+    return ModelConstraints.requestCanSearch({
+        provider = target_provider, model = target_model, features = features })
 end
 
 -- A request whose answer is saved as a result has no later turn (B728): the
@@ -858,6 +873,12 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         web_search_effective = features.enable_web_search == true
     else
         web_search_effective = (config.provider or config.default_provider) == "perplexity"
+    end
+    -- The nudge speaks of "running a web search": only for a provider and model
+    -- that can (B798; the provider and model are final here, the one-shot
+    -- override was applied above). The setting itself stays as the reader set it.
+    if web_search_effective and not ModelConstraints.requestCanSearch(config) then
+        web_search_effective = false
     end
 
     -- Quick preset identity components (A6, picker rework 2026-08-11 —
@@ -5451,8 +5472,10 @@ if prune_book_text then
     -- (the request's own copy, temp_config.features: the run option's pick
     -- and the Quick preset's flags were consumed from the source config at
     -- the dispatch entry and live only on the copy now).
+    -- With the request's own model (the copy's, an action's pin included):
+    -- the wording goes only where that provider and model can search (B798).
     message_data.web_search_active = webSearchPreview(prompt, temp_config.features,
-        temp_config.provider or config.provider or config.default_provider)
+        temp_config.provider or config.provider or config.default_provider, temp_config.model)
 
     -- Spoiler protection, message side (spoiler_posture_plan.md §3, B3/B4): resolve
     -- the request-layer posture for this action so prompts carrying

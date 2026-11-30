@@ -118,6 +118,31 @@ function DeepSeekHandler:buildRequestBody(message_history, config)
         else
             request_body.tool_choice = "auto"
         end
+    else
+        -- DeepSeek's own web search (their API of 2026-11-13; PR #128): the
+        -- deepseek_web_search server tool, declared when web search is on for
+        -- this request and the model takes it (the capability list: the flash
+        -- ids; deepseek-v4-pro refuses the whole request). The model decides
+        -- whether to search, the search runs on DeepSeek's side, and its
+        -- progress arrives as server_tool_event in a stream (stream_handler.lua)
+        -- and as message.server_tool_calls in a whole answer (response_parser.lua).
+        -- `thinking` stays what the reasoning resolver decided, as on every
+        -- other provider: off gives DeepSeek's quick search, on (its default)
+        -- its "deep thinking search" over several steps.
+        -- Never in a book-tools round (the branch above): DeepSeek refuses
+        -- client tools beside this one unless it is thinking, and those rounds
+        -- run with thinking off. tool_choice stays unset (naming this tool is
+        -- a 400). Override-first read, same layering as zai.lua.
+        local enable_web_search = false
+        if config.enable_web_search ~= nil then
+            enable_web_search = config.enable_web_search
+        elseif config.features and config.features.enable_web_search then
+            enable_web_search = true
+        end
+        if enable_web_search
+                and ModelConstraints.supportsCapability("deepseek", model, "deepseek_web_search") then
+            request_body.tools = { { type = "deepseek_web_search" } }
+        end
     end
 
     local headers = {
@@ -180,13 +205,14 @@ function DeepSeekHandler:query(message_history, config)
             DebugUtils.print("DeepSeek Parsed Response:", response, config)
         end
 
-        local parse_success, result, reasoning = ResponseParser:parseResponse(response, "deepseek")
+        local parse_success, result, reasoning, web_search_used = ResponseParser:parseResponse(response, "deepseek")
         if not parse_success then
             return false, "Error: " .. result
         end
 
-        -- Return with reasoning metadata if available (deepseek-reasoner)
-        return true, result, reasoning
+        -- Return with reasoning metadata if available (deepseek-reasoner), and
+        -- what a web search left (the used flag or its queries and sources)
+        return true, result, reasoning, web_search_used
     end
 
     return {

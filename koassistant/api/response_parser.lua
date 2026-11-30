@@ -943,17 +943,62 @@ local RESPONSE_TRANSFORMERS = {
                 }, reasoning
             end
 
+            -- DeepSeek's own web search (deepseek_web_search, PR #128): a whole
+            -- answer lists every step's calls in message.server_tool_calls (a
+            -- search's queries and results, a page the deep search opened) and
+            -- its citations in message.annotations; the text itself carries no
+            -- citation marks. A call is the proof that a search ran, with or
+            -- without results.
+            local web_search_used = nil
+            if type(message.server_tool_calls) == "table" then
+                local web_prov
+                for _idx, step in ipairs(message.server_tool_calls) do
+                    local step_calls = type(step) == "table" and step.calls
+                    if type(step_calls) == "table" then
+                        for _j, call in ipairs(step_calls) do
+                            if type(call) == "table" then
+                                web_prov = web_prov or {}
+                                if type(call.action) == "table" and type(call.action.queries) == "table" then
+                                    for _k, query in ipairs(call.action.queries) do
+                                        addProvQuery(web_prov, query)
+                                    end
+                                end
+                                if type(call.sources) == "table" then
+                                    for _k, source in ipairs(call.sources) do
+                                        if type(source) == "table" then
+                                            addProvSource(web_prov, source.url, source.title)
+                                        end
+                                    end
+                                end
+                                if type(call.page) == "table" then
+                                    addProvSource(web_prov, call.page.url, call.page.title)
+                                end
+                            end
+                        end
+                    end
+                end
+                if web_prov and type(message.annotations) == "table" then
+                    for _idx, annotation in ipairs(message.annotations) do
+                        if type(annotation) == "table" and annotation.type == "url_citation"
+                                and type(annotation.url_citation) == "table" then
+                            addProvSource(web_prov, annotation.url_citation.url, annotation.url_citation.title)
+                        end
+                    end
+                end
+                web_search_used = web_prov and finishProv(web_prov) or nil
+            end
+
             -- Check for truncation
             local finish_reason = response.choices[1].finish_reason
             if content and content ~= "" and ResponseParser.isCutReason(finish_reason) then
                 content = content .. ResponseParser.TRUNCATION_NOTICE
             end
             content = ResponseParser.withStopNotice(content, finish_reason)
-            return true, content, reasoning
+            return true, content, reasoning, web_search_used
         end
         return false, "Unexpected response format"
     end,
-    
+
     ollama = function(response)
         -- Check for error response
         if response.error then

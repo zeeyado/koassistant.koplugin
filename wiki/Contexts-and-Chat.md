@@ -12,7 +12,7 @@ KOAssistant works in four contexts: a passage you highlight, a book, your librar
 | **General** | Settings → General Chat/Action, the Quick Settings panel, or a gesture. See [General chat](#general-chat) | News Update |
 
 - **Twelve actions work with your library:** the eleven library actions (four scan-based, seven that work on books you select) and Suggest from Library, a book action that uses library data.
-- **Fact Check, Current Context, Reviews and News Update use web search**, which works with Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI and Qwen. See [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
+- **Fact Check, Current Context, Reviews and News Update use web search**, which works with Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI, Qwen and DeepSeek (`deepseek-flash`). See [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
 - What the other actions need is in each context's table below. You can change these actions, create your own, or turn off the ones you don't use: see [Actions and Menus](Actions-and-Menus).
 
 ## Highlight mode

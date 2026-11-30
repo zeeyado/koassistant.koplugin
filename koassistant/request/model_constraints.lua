@@ -179,6 +179,14 @@ ModelConstraints.capabilities = {
         -- thinking={type=disabled} on any tool session.
         -- ("deepseek" = family fallback — function calling universal since V3.2)
         tools = { "deepseek-v4", "deepseek" },
+        -- DeepSeek's own web search, the deepseek_web_search tool on the chat wire
+        -- (their API of 2026-11-13; PR #128). Probed 2026-11-30: deepseek-flash and
+        -- the old name deepseek-v4-flash (served as deepseek-flash) take it;
+        -- deepseek-v4-pro REFUSES any request that declares it (400 "unavailable for
+        -- model deepseek-v4-pro"), so no family fallback here. deepseek.lua declares
+        -- the tool on these ids only; also the web-search UI gate via
+        -- _web_search_providers below.
+        deepseek_web_search = { "deepseek-flash", "deepseek-v4-flash" },
     },
     gemini = {
         -- Gemini 3 models use thinkingLevel (minimal/low/medium/high).
@@ -1994,9 +2002,10 @@ ModelConstraints.reasoning_profiles = {
 -- APIs (the handlers route web-on requests to their Responses endpoints; see
 -- responses_api_plan.md), zai uses a web_search tool on the chat
 -- wire — server-side search, results array echoed back; verified live 2026-07-25 on
--- glm-5.2 + glm-4.7-flash). Everything else has NO web search via the Chat Completions
--- API the plugin uses (probed 2026-07-25: deepseek rejects the tool type outright,
--- mistral's WebSearchTool connector is agents-API-only).
+-- glm-5.2 + glm-4.7-flash), deepseek its own deepseek_web_search tool on the chat
+-- wire (server-side; the capable ids only, probed 2026-11-30). Everything else has
+-- NO web search via the Chat Completions API the plugin uses (mistral's
+-- WebSearchTool connector is agents-API-only).
 ModelConstraints._web_search_providers = {
     { id = "anthropic",  label = "Anthropic",  mode = "all" },
     { id = "gemini",     label = "Gemini",     mode = "capability:google_search" },
@@ -2010,6 +2019,9 @@ ModelConstraints._web_search_providers = {
     -- (no sources returned on the compatible-mode wire — grounded answers, no
     -- provenance). Wiring in qwen.lua.
     { id = "qwen",       label = "Qwen",       mode = "all" },
+    -- deepseek_web_search on the chat wire (PR #128): the capable ids only.
+    -- Wiring in deepseek.lua.
+    { id = "deepseek",   label = "DeepSeek",   mode = "capability:deepseek_web_search" },
 }
 
 --- Check if a provider/model can actually perform web search in this plugin.
@@ -2030,6 +2042,24 @@ function ModelConstraints.supportsWebSearch(provider, model)
         end
     end
     return false
+end
+
+--- Whether the request a config describes can search the web at all: its
+--- provider's own search, with the model it will be sent with (dispatchModel;
+--- an id the provider no longer serves is read as its replacement, as the wire
+--- maps it). The prompt's own words about searching ask this (B798): with web
+--- search on for a model that cannot search, the message said "search the web to
+--- verify" and the system text spoke of "running a web search" with no tool
+--- declared, and a model then answered with its own tool-call markup.
+--- @param config table|nil { provider | default_provider, model, features }
+--- @return boolean
+function ModelConstraints.requestCanSearch(config)
+    if type(config) ~= "table" then return false end
+    local provider = config.provider or config.default_provider
+    if type(provider) ~= "string" or provider == "" then return false end
+    local model = ModelConstraints.dispatchModel(config)
+    local replacement = require("koassistant.request.model_lists").retiredReplacement(provider, model)
+    return ModelConstraints.supportsWebSearch(provider, replacement or model)
 end
 
 --- Web search effort dial (report 3(a), 2026-07-12): one 3-level setting mapped to

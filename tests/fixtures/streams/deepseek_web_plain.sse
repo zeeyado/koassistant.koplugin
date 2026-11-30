@@ -1,0 +1,26 @@
+: DeepSeek chat completions stream, recorded 2026-11-30: deepseek-flash, thinking disabled,
+: the deepseek_web_search tool, a one-sentence answer with a citation on the closing chunk.
+: Cut for the tests: two search results kept, snippets shortened.
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{},"server_tool_event":{"type":"step_reasoning_done","step":0},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{},"server_tool_event":{"type":"call_started","step":0,"call":{"index":0,"id":"srvtoolu_s_00_961b50af04994628b317b56667c14c47","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["What is the population of Iceland as of 2024","Iceland population 2024 site:statice.is"]}}},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{},"server_tool_event":{"type":"call_completed","step":0,"call":{"index":0,"id":"srvtoolu_s_00_961b50af04994628b317b56667c14c47","status":"completed","sources":[{"type":"url","url":"https://statice.is/publications/news-archive/inhabitants/population-in-the-4th-quarter-2024/","title":"Statistics Iceland: The population grew by 660 in the fourth quarter","snippet":"NEWS RELEASE INHABITANTS 04 FEBRUARY 2025","site_name":"Statistics Iceland","site_icon":"https://cdn.deepseek.com/site-icons/statice.is","published_at":"2025-02-03T16:00:00+00:00"},{"type":"url","url":"https://exteriores.gob.es/Documents/FichasPais/ISLANDIA_FICHA%20PAIS.pdf#1#2#1","title":"Islandia","snippet":"# Islandia ## Islandia La Oficina","site_name":"Ministerio de Asuntos Exteriores, Uni\u00f3n Europea y Cooperaci\u00f3n","site_icon":"https://cdn.deepseek.com/site-icons/exteriores.gob.es","published_at":null}]}},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{"content":"According to Statistics Iceland, the"},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{"content":" population of Iceland was 389"},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{"content":",450 at the end of"},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{"content":" the fourth quarter of 202"},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{"content":"4."},"finish_reason":null}]}
+
+data: {"id":"recorded","object":"chat.completion.chunk","model":"deepseek-flash","choices":[{"index":0,"delta":{"content":"","annotations":[{"type":"url_citation","url_citation":{"url":"https://statice.is/publications/news-archive/inhabitants/population-in-the-4th-quarter-2024/","title":"Statistics Iceland: The population grew by 660 in the fourth quarter","start_index":0,"end_index":111}}],"server_tool_calls":[{"index":0,"calls":[{"index":0,"id":"srvtoolu_s_00_961b50af04994628b317b56667c14c47","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["What is the population of Iceland as of 2024","Iceland population 2024 site:statice.is"]},"status":"completed","sources":[{"type":"url","url":"https://statice.is/publications/news-archive/inhabitants/population-in-the-4th-quarter-2024/","title":"Statistics Iceland: The population grew by 660 in the fourth quarter","snippet":"NEWS RELEASE INHABITANTS 04 FEBRUARY 2025","site_name":"Statistics Iceland","site_icon":"https://cdn.deepseek.com/site-icons/statice.is","published_at":"2025-02-03T16:00:00+00:00"},{"type":"url","url":"https://exteriores.gob.es/Documents/FichasPais/ISLANDIA_FICHA%20PAIS.pdf#1#2#1","title":"Islandia","snippet":"# Islandia ## Islandia La Oficina","site_name":"Ministerio de Asuntos Exteriores, Uni\u00f3n Europea y Cooperaci\u00f3n","site_icon":"https://cdn.deepseek.com/site-icons/exteriores.gob.es","published_at":null}]}]}]},"finish_reason":"stop"}],"usage":{"prompt_tokens":3727,"completion_tokens":30,"total_tokens":3757,"prompt_tokens_details":{"cached_tokens":0},"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":3727,"server_tool_use":{"tool_search":2,"tool_fetch":0,"tool_image_search":0}}}
+
+data: [DONE]
+
