@@ -366,7 +366,7 @@ end
 --- written whole at every export into the export folder's "anki" folder (the
 --- folder asked for when the export setting says Ask every time), then a
 --- notice with the file's place, or with why there is none.
---- With `ctx.all_books` (Settings → Highlight Settings → Export All Books'
+--- With `ctx.all_books` (Settings → Saved Answers & Anki → Export All Books'
 --- Saved Answers for Anki; B788) it is ONE file for every book KOReader's
 --- history knows and that is still on this device, the same way.
 -- @param ctx table { plugin, ui, file, title } (the page's own context), or { plugin, ui, all_books = true }
@@ -423,11 +423,11 @@ function BookPage.exportForAnki(ctx)
             })
         elseif why == "none" and ctx.all_books then
             UIManager:show(InfoMessage:new{
-                text = _("No book has saved answers to export.\n\nAn answer is exported when it was saved as a highlight's note by an action ticked under Settings → Highlight Settings → Answers Exported for Anki."),
+                text = _("No book has saved answers to export.\n\nAn answer is exported when it was saved as a highlight's note by an action ticked under Settings → Saved Answers & Anki → Answers Exported for Anki."),
             })
         elseif why == "none" then
             UIManager:show(InfoMessage:new{
-                text = _("This book has no saved answers to export.\n\nAn answer is exported when it was saved as a highlight's note by an action ticked under Settings → Highlight Settings → Answers Exported for Anki."),
+                text = _("This book has no saved answers to export.\n\nAn answer is exported when it was saved as a highlight's note by an action ticked under Settings → Saved Answers & Anki → Answers Exported for Anki."),
             })
         else
             UIManager:show(InfoMessage:new{

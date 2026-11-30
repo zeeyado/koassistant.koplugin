@@ -159,10 +159,11 @@ TestRunner:test("Dictionary Settings and Translate Settings are grouped under th
     TestRunner:assertEqual(table.concat(dict_groups, " | "), "Starting a lookup | What is sent | The answer | Keeping")
     TestRunner:assertEqual(dict, table.concat({
         "dictionary_language",
-        "[Starting a lookup]", "dictionary_bypass_enabled", "dictionary_bypass_action", "dictionary_bypass_vocab_add",
+        "[Starting a lookup]", "dictionary_bypass_enabled", "dictionary_bypass_action", "dictionary_short_selection_words",
         "[What is sent]", "dictionary_context_mode", "dictionary_context_chars",
         "[The answer]", "dictionary_show_excerpt", "dictionary_enable_streaming", "dictionary_text_mode",
-        "[Keeping]", "dictionary_auto_note", "dictionary_note_content", "dictionary_copy_content", "dictionary_disable_auto_save",
+        "[Keeping]", "dictionary_auto_note", "dictionary_show_note", "dict_selection_saves_note",
+        "dictionary_note_content", "dictionary_copy_content", "dictionary_disable_auto_save", "dictionary_bypass_vocab_add",
     }, " "))
     local translate, translate_groups = layout("translate_settings")
     TestRunner:assertEqual(table.concat(translate_groups, " | "), "What is sent | The answer | Keeping")
@@ -175,7 +176,7 @@ TestRunner:test("Dictionary Settings and Translate Settings are grouped under th
     -- a group ends with a line under its last row; the last group needs none.
     -- And no header is the last row of a page of ten (KOReader's menu on an
     -- e-reader's screen): a heading alone at a page's foot names nothing.
-    for _i, id in ipairs({ "dictionary_settings", "translate_settings" }) do
+    for _i, id in ipairs({ "dictionary_settings", "translate_settings", "highlight_settings", "saved_answers_settings" }) do
         local items = row(id).items
         for i = 10, #items, 10 do
             TestRunner:assertTrue(items[i].type ~= "header", id .. ": row " .. i .. " closes a page and is a header")
@@ -197,6 +198,74 @@ TestRunner:test("Dictionary Settings and Translate Settings are grouped under th
     -- the door to the list of answers saved automatically: the list's own builder
     TestRunner:assertEqual(row("dictionary_auto_note").callback, row("auto_note_actions").callback)
     TestRunner:assertEqual(row("dictionary_auto_note").path, nil, "a second door, not a second value")
+end)
+
+-- Where the rows about selecting, keeping and Anki live (B796): a row that
+-- changes what a touch does stands with its feature, and what is kept of an
+-- answer has a section of its own. No key and no default changed.
+TestRunner:test("Highlight Settings under two headings, Saved Answers & Anki its own section, the second doors", function()
+    local function layout(id)
+        local out = {}
+        for _idx, item in ipairs(row(id).items) do
+            out[#out + 1] = item.type == "header" and ("[" .. item.text .. "]") or item.id
+        end
+        return table.concat(out, " ")
+    end
+    TestRunner:assertEqual(layout("highlight_settings"), table.concat({
+        "[What is sent]", "highlight_context_mode", "highlight_context_direction", "spoiler_context_limit",
+        "highlight_context_paragraphs", "highlight_context_chars",
+        "[Selecting text]", "highlight_bypass_enabled", "highlight_bypass_action", "short_selection_words",
+    }, " "))
+    TestRunner:assertEqual(#row("highlight_settings").items, 10, "one page on an e-reader")
+    TestRunner:assertEqual(layout("saved_answers_settings"), table.concat({
+        "auto_note_actions", "kept_answer_popup",
+        "[File for Anki]", "anki_export_actions", "anki_columns", "anki_export_all",
+    }, " "))
+    -- the section is a top-level row with its icon, right after Highlight Settings
+    for i, top in ipairs(Schema.items) do
+        if top.id == "saved_answers_settings" then
+            TestRunner:assertEqual(Schema.items[i - 1].id, "highlight_settings")
+            TestRunner:assertTrue(type(top.emoji) == "string" and top.emoji ~= "", "its icon")
+        end
+    end
+    -- the rows kept their keys and defaults
+    local defaults = Schema.getDefaults()
+    TestRunner:assertEqual(defaults["features.kept_answer_popup"], true)
+    TestRunner:assertEqual(defaults["features.dict_selection_saves_note"], false)
+    TestRunner:assertEqual(defaults["features.short_selection_words"], 1)
+    TestRunner:assertEqual(defaults["features.show_note_in_dictionary"], true)
+    TestRunner:assertEqual(defaults["features.dictionary_bypass_vocab_add"], true)
+    -- Selecting Part of a Definition Saves It: one row, with the dictionary's other keeping rows
+    TestRunner:assertEqual(row("dict_selection_saves_note", row("menus_and_buttons").items), nil, "no longer under Menus & Buttons")
+    TestRunner:assertTrue(row("dict_selection_saves_note", row("dictionary_settings").items) ~= nil)
+    -- a second door is the same key, the same choices and the same question as its row
+    local short, short_door = row("short_selection_words"), row("dictionary_short_selection_words")
+    TestRunner:assertEqual(short_door.path, short.path)
+    TestRunner:assertEqual(short_door.default, short.default)
+    TestRunner:assertEqual(short_door.options, short.options, "one list of choices")
+    TestRunner:assertEqual(short_door.on_change, short.on_change, "one question when turned on")
+    TestRunner:assertEqual(short_door.text, short.text)
+    local note, note_door = row("show_note_in_dictionary"), row("dictionary_show_note")
+    TestRunner:assertTrue(row("show_note_in_dictionary", row("menus_and_buttons").items) ~= nil, "Show +Note stays with the popup's other buttons")
+    TestRunner:assertEqual(note_door.path, note.path)
+    TestRunner:assertEqual(note_door.default, note.default)
+    TestRunner:assertEqual(note_door.text, note.text)
+    TestRunner:assertEqual(note_door.depends_on.id, note.depends_on.id, "greyed with the popup's buttons, as its row is")
+    -- each door says where its row is
+    TestRunner:assertTrue(short_door.help_text:find("The same setting as Highlight Settings", 1, true) ~= nil)
+    TestRunner:assertTrue(note_door.help_text:find("The same switch as Menus & Buttons", 1, true) ~= nil)
+    -- no id twice in the whole menu
+    local seen = {}
+    local function walk(items)
+        for _idx, item in ipairs(items) do
+            if item.id then
+                TestRunner:assertEqual(seen[item.id], nil, "the id " .. tostring(item.id) .. " twice")
+                seen[item.id] = true
+            end
+            if item.items then walk(item.items) end
+        end
+    end
+    walk(Schema.items)
 end)
 
 -- main.lua's list, cut and run

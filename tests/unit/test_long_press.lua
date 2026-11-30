@@ -1,15 +1,18 @@
--- A switch that cannot run says so (B792).
+-- The plugin's switches and KOReader's Long-press on text (B792, B799).
 --
--- KOReader's Long-press on text settings decide which of its own functions a
--- long-press ends in, and each of three switches of the plugin's takes over
--- one of those functions: the highlight bypass and Short Selections as a Word
--- the highlight menu, the dictionary bypass the lookup. Under any other
--- setting the switch was on and nothing happened, with nothing on screen to
--- say why. koassistant/core/long_press.lua reads KOReader's settings and says
--- which switch they keep from running; main.lua shows the notice where a
--- switch is turned on (its Settings row, its Quick Settings tile, its
--- gesture), with one button that changes KOReader's setting. Nothing of
--- KOReader's is changed without that tap.
+-- KOReader's settings decide which of its own functions a long-press ends in.
+-- Three switches of the plugin's take a long-press over: the dictionary
+-- bypass (a held word), Short Selections as a Word and the highlight bypass
+-- (selected text). A switch that is ON takes its touch whatever KOReader's
+-- Long-press action is, and turned off it gives the touch back: KOReader's
+-- own settings are never changed for it. Here: main.lua's wrappers, cut from
+-- the source, run over a copy of KOReader's own dispatch for every action,
+-- touch and combination of switches, against the rule written out in words.
+--
+-- The one thing no switch takes over is "Do nothing" (no long-press starts a
+-- selection then): the switch says so where it is turned on (its Settings
+-- row, its Quick Settings tile, its gesture), with one button that changes
+-- KOReader's setting. Nothing of KOReader's is changed without that tap.
 --
 -- Run: lua tests/unit/test_long_press.lua  (or lua tests/run_tests.lua --unit)
 
@@ -47,17 +50,6 @@ end
 
 local ACTIONS = { "ask", "nothing", "highlight", "select", "note", "translate", "wikipedia", "dictionary", "search" }
 
--- KOReader's own dispatch, as its source has it (ReaderHighlight:onHold and
--- onHoldRelease, without the very long press, which always opens the menu):
--- the function a long-press ends in.
-local function koreaderCalls(state, word_held)
-    if state.action == "nothing" then return "none" end              -- view.highlight.disabled: onHold returns at once
-    if word_held and not state.single_word then return "lookupDictWord" end
-    if state.action == "ask" then return "onShowHighlightMenu" end
-    if state.action == "dictionary" then return "lookupDict" end
-    return state.action                                              -- KOReader's own doing: highlight, note, translate, ...
-end
-
 -- KOReader's settings object, with its habit of storing a default it is asked with
 local function settings(data)
     local s = { data = data or {}, writes = 0 }
@@ -74,40 +66,262 @@ local function settings(data)
     return s
 end
 
-TestRunner:test("a switch is blocked exactly when KOReader's settings never call the function it takes over", function()
+local main_src = source("main.lua")
+local function cut(name)
+    local s = main_src:find("\nfunction AskGPT:" .. name .. "(", 1, true)
+    assert(s, "main.lua has no AskGPT:" .. name)
+    local e = assert(main_src:find("\nend\n", s, true))
+    return main_src:sub(s + 1, e + 4)
+end
+
+-- main.lua's wrappers of KOReader's release and of its highlight menu, on a
+-- stand-in reader whose release is KOReader's own (ReaderHighlight:
+-- onHoldRelease as the stable release and the nightly have it), each of
+-- KOReader's functions noting that it ran.
+local AC_NAME, GD_NAME = "koassistant.artifacts.action_cache", "device/gesturedetector"
+local saved_action_cache, saved_gesture_detector = package.loaded[AC_NAME], package.loaded[GD_NAME]
+package.loaded[AC_NAME] = { matchAnyXrayExact = function() return false end, hasAnyXray = function() return false end }
+package.loaded[GD_NAME] = { LONG_HOLD_INTERVAL_S = 3 }
+local saved_schedule = UIManager.scheduleIn
+UIManager.scheduleIn = function() end
+local saved_global_settings = rawget(_G, "G_reader_settings")
+
+local Wrapped = assert(load(table.concat({
+    "local UIManager, InfoMessage, _, logger = ...",
+    "local AskGPT = {}",
+    cut("syncHighlightBypass"),
+    "return AskGPT",
+}, "\n"), "=main.lua (cut)"))(UIManager, require("ui/widget/infomessage"), _, require("koassistant.core.logger"))
+
+local function reader(features, reader_settings, opts)
+    opts = opts or {}
+    local r = { calls = {}, features = features, settings = reader_settings }
+    local function note(what) r.calls[#r.calls + 1] = what end
+    r.hl = {
+        long_hold_reached = false,
+        onShowHighlightMenu = function() note("menu"); return true end,
+        lookupDictWord = function() note("lookupDictWord") end,
+        lookupDict = function() note("lookupDict") end,
+        showHighlightPrompt = function() note("highlight") end,
+        startSelection = function() note("select") end,
+        addNote = function() note("note") end,
+        translate = function() note("translate") end,
+        lookupWikipedia = function() note("wikipedia") end,
+        onHighlightSearch = function() note("search") end,
+        extendSelection = function() note("extend") end,
+        onClose = function() end,
+        clear = function() end,
+        long_hold_reached_action = function() end,
+        _resetHoldTimer = function(hl)
+            if opts.no_touch then return end  -- KOReader's own first line on a device without a touch screen
+            if hl.long_hold_reached then hl.long_hold_reached = false end
+        end,
+        onHoldRelease = function(hl)
+            if hl.clear_id then return true end
+            local long_final_hold = hl.long_hold_reached
+            hl:_resetHoldTimer(true)
+            local action = G_reader_settings:readSetting("default_highlight_action", "ask")
+            if hl.select_mode then
+                if hl.selected_text then
+                    hl.select_mode = false
+                    hl:extendSelection()
+                    hl:onShowHighlightMenu()
+                end
+                return true
+            end
+            if hl.is_word_selection then
+                if long_final_hold or G_reader_settings:isTrue("highlight_action_on_single_word") then
+                    hl.is_word_selection = false
+                end
+            end
+            if hl.selected_text then
+                if hl.is_word_selection then
+                    hl:lookupDictWord()
+                elseif long_final_hold or action == "ask" then
+                    hl:onShowHighlightMenu()
+                elseif action == "highlight" then hl:showHighlightPrompt()
+                elseif action == "select" then hl:startSelection(); hl:onClose()
+                elseif action == "note" then hl:addNote(); hl:onClose()
+                elseif action == "translate" then hl:translate()
+                elseif action == "wikipedia" then hl:lookupWikipedia(); hl:onClose()
+                elseif action == "dictionary" then hl:lookupDict()
+                elseif action == "search" then hl:onHighlightSearch()
+                end
+            end
+            return true
+        end,
+    }
+    r.plugin = setmetatable({
+        ui = { highlight = r.hl, document = { file = "/books/a.epub" } },
+        settings = { readSetting = function() return r.features end },
+        action_service = { getAction = function(_self, _context, id) return { id = id, text = id } end },
+        _xrayInterceptEnabled = function() return false end,
+        executeHighlightBypassAction = function() note("bypass") end,
+    }, { __index = Wrapped })
+    _G.G_reader_settings = reader_settings
+    r.plugin:syncHighlightBypass()
+    -- a touch: { text, held = a word held in place, long = a very long press }
+    r.release = function(touch)
+        _G.G_reader_settings = reader_settings
+        r.calls = {}
+        -- under "Do nothing" KOReader's onHold returns before any selection
+        local nothing = reader_settings.data.default_highlight_action == "nothing"
+        r.hl.selected_text = not nothing and { text = touch.text } or nil
+        r.hl.is_word_selection = (not nothing and touch.held) or false
+        r.hl.long_hold_reached = touch.long or false
+        r.hl:onHoldRelease()
+        return table.concat(r.calls, ",")
+    end
+    return r
+end
+
+local function words(text)
+    local n = 0
+    for _w in text:gmatch("%S+") do n = n + 1 end
+    return n
+end
+
+-- The rule, in words: where a release ends
+local function expected(action, single, touch, on)
+    if action == "nothing" then return "" end                              -- no long-press starts anything
+    if touch.long then return "menu" end                                   -- a very long press: KOReader's menu
+    if touch.held and not single then return "lookupDictWord" end          -- KOReader looks a held word up itself
+    if touch.held and on.dictionary then return "lookupDictWord" end       -- ... and the dictionary bypass takes one KOReader would not
+    if on.short > 1 and words(touch.text) <= on.short then return "lookupDict" end  -- a short selection goes where a word goes
+    if on.highlight then return "bypass" end                               -- the highlight bypass takes selected text
+    if action == "ask" then return "menu" end                              -- none of ours: KOReader's own action
+    if action == "dictionary" then return "lookupDict" end
+    return action
+end
+
+local TOUCHES = {
+    { text = "lantern", held = true, name = "a word held in place" },
+    { text = "lantern", name = "one word dragged over" },
+    { text = "ice cream", name = "two words" },
+    { text = "Morning came grey over the town.", name = "a passage" },
+}
+
+TestRunner:test("every release ends where the rule says: each action, touch and combination of switches", function()
+    local cases, lifted = 0, 0
+    for _i, action in ipairs(ACTIONS) do
+        for _j, single in ipairs({ false, true }) do
+            for _d, dictionary in ipairs({ false, true }) do
+                for _h, highlight in ipairs({ false, true }) do
+                    for _s, short in ipairs({ 1, 2 }) do
+                        local rs = settings({ default_highlight_action = action })
+                        if single then rs.data.highlight_action_on_single_word = true end
+                        local r = reader({
+                            dictionary_bypass_enabled = dictionary, highlight_bypass_enabled = highlight,
+                            highlight_bypass_action = "translate", short_selection_words = short,
+                        }, rs)
+                        for _t, touch in ipairs(TOUCHES) do
+                            for _l, long in ipairs({ false, true }) do
+                                local this = { text = touch.text, held = touch.held, long = long }
+                                local want = expected(action, single, this, { dictionary = dictionary, highlight = highlight, short = short })
+                                local got = r.release(this)
+                                TestRunner:assertEqual(got, want, string.format(
+                                    "%s%s, %s%s; dictionary bypass %s, highlight bypass %s, short selections %d",
+                                    action, single and " + a held word as selected text" or "", touch.name,
+                                    long and " (very long press)" or "", tostring(dictionary), tostring(highlight), short))
+                                TestRunner:assertEqual(r.hl.long_hold_reached, false, "the long hold never outlives its release")
+                                cases = cases + 1
+                                if want == "bypass" and action ~= "ask" then lifted = lifted + 1 end
+                            end
+                        end
+                        TestRunner:assertEqual(rs.writes, 0, "nothing of KOReader's is written (" .. action .. ")")
+                        TestRunner:assertEqual(rs.data.default_highlight_action, action)
+                    end
+                end
+            end
+        end
+    end
+    TestRunner:assertEqual(cases, 9 * 2 * 2 * 2 * 2 * 4 * 2)
+    TestRunner:assertTrue(lifted > 100, "the highlight bypass ran under KOReader's other actions (" .. lifted .. " cases)")
+end)
+
+TestRunner:test("the only thing flipped is the switch: off, KOReader does its own thing again", function()
+    local rs = settings({ default_highlight_action = "highlight" })
+    local r = reader({ highlight_bypass_enabled = true, highlight_bypass_action = "translate" }, rs)
+    TestRunner:assertEqual(r.release({ text = "Morning came grey." }), "bypass", "KOReader is on Highlight, the bypass on")
+    r.features.highlight_bypass_enabled = false
+    TestRunner:assertEqual(r.release({ text = "Morning came grey." }), "highlight", "the bypass off: KOReader highlights")
+    r.features.highlight_bypass_enabled = true
+    TestRunner:assertEqual(r.release({ text = "Morning came grey." }), "bypass", "and on again")
+    TestRunner:assertEqual(rs.data.default_highlight_action, "highlight", "KOReader's setting is as the reader left it")
+    TestRunner:assertEqual(rs.writes, 0)
+
+    -- KOReader's "Dictionary on single word selection" off: a held word is selected text to KOReader
+    rs = settings({ default_highlight_action = "highlight", highlight_action_on_single_word = true })
+    r = reader({ dictionary_bypass_enabled = true }, rs)
+    TestRunner:assertEqual(r.release({ text = "lantern", held = true }), "lookupDictWord", "the dictionary bypass takes the held word")
+    TestRunner:assertEqual(r.release({ text = "Morning came grey." }), "highlight", "a passage is not the dictionary bypass's")
+    r.features.dictionary_bypass_enabled = false
+    TestRunner:assertEqual(r.release({ text = "lantern", held = true }), "highlight", "off: KOReader's action for the word")
+    TestRunner:assertEqual(rs.data.highlight_action_on_single_word, true)
+end)
+
+TestRunner:test("a release KOReader ends early, a second fragment and a device without a touch screen", function()
+    local rs = settings({ default_highlight_action = "highlight" })
+    local r = reader({ highlight_bypass_enabled = true }, rs)
+    r.hl.clear_id = 7
+    TestRunner:assertEqual(r.release({ text = "Morning came grey." }), "", "a release KOReader ignores stays ignored")
+    TestRunner:assertEqual(r.hl.long_hold_reached, false, "and leaves no long hold behind")
+    r.hl.clear_id = nil
+    r.hl.select_mode = true
+    TestRunner:assertEqual(r.release({ text = "Morning came grey." }), "extend,bypass",
+        "the second fragment of Select and highlight is KOReader's own branch; it opens the menu itself")
+    TestRunner:assertEqual(r.hl.select_mode, false)
+    r = reader({ highlight_bypass_enabled = true }, rs, { no_touch = true })
+    TestRunner:assertEqual(r.release({ text = "Morning came grey." }), "bypass")
+    TestRunner:assertEqual(r.hl.long_hold_reached, false, "where KOReader's own reset does nothing, ours does")
+end)
+
+TestRunner:test("the plan: which switch takes a touch, and when KOReader must be handed a long hold", function()
+    local on = LongPress.switches({ highlight_bypass_enabled = true })
+    TestRunner:assertEqual(on.highlight_bypass, true)
+    TestRunner:assertEqual(on.dictionary_bypass, false)
+    TestRunner:assertEqual(on.short_words, 1)
+    TestRunner:assertEqual(LongPress.switches(nil).short_words, 1)
+    local passage = { held_word = false, as_word = false }
+    TestRunner:assertEqual(LongPress.takes(passage, on), "bypass")
+    TestRunner:assertEqual(LongPress.takes(passage, LongPress.switches({})), nil)
+    TestRunner:assertEqual(LongPress.takes({ held_word = true, as_word = true }, LongPress.switches({ dictionary_bypass_enabled = true, highlight_bypass_enabled = true })),
+        "word", "a word goes where a word goes, ahead of the highlight bypass")
+    TestRunner:assertEqual(LongPress.takes({ as_word = true }, LongPress.switches({ short_selection_words = 3, highlight_bypass_enabled = true })), "lookup")
+    TestRunner:assertEqual(LongPress.takes({ as_word = true }, on), "bypass", "with the count off one dragged word is a selection")
+
+    local plan = LongPress.plan({ action = "ask" }, passage, on)
+    TestRunner:assertEqual(plan.take, "bypass")
+    TestRunner:assertEqual(plan.lift, false, "under Ask KOReader opens the menu itself")
+    plan = LongPress.plan({ action = "translate" }, passage, on)
+    TestRunner:assertEqual(plan.lift, true, "under any other action it is handed a long hold")
+    plan = LongPress.plan({ action = "translate" }, { long = true }, on)
+    TestRunner:assertEqual(plan.take, nil, "a real very long press is the reader's way to the menu")
+    TestRunner:assertEqual(plan.lift, false)
+    plan = LongPress.plan({ action = "translate", single_word = false }, { held_word = true, as_word = true }, on)
+    TestRunner:assertEqual(plan.lift, false, "a held word KOReader looks up itself is left to it")
+    plan = LongPress.plan({ action = "translate" }, passage, LongPress.switches({}))
+    TestRunner:assertEqual(plan.lift, false, "nothing of ours on: KOReader's action")
+end)
+
+TestRunner:test("Do nothing is the one setting no switch takes over, and the only one that is said", function()
     local cases = 0
     for _i, action in ipairs(ACTIONS) do
         for _j, single in ipairs({ false, true }) do
-            local state = { action = action, single_word = single }
-            local where = action .. (single and ", a held word as selected text" or "")
-            -- selected text reaches the highlight menu: the highlight bypass, the short selections
-            local menu = koreaderCalls(state, false) == "onShowHighlightMenu"
-            TestRunner:assertEqual(LongPress.blocked("highlight", state) == nil, menu, "the highlight bypass under " .. where)
-            TestRunner:assertEqual(LongPress.blocked("short", state) == nil, menu, "short selections under " .. where)
-            -- a held word reaches a lookup: the dictionary bypass
-            local ends = koreaderCalls(state, true)
-            local lookup = ends == "lookupDictWord" or ends == "lookupDict"
-            TestRunner:assertEqual(LongPress.blocked("dictionary", state) == nil, lookup, "the dictionary bypass under " .. where)
-            cases = cases + 3
+            for _k, kind in ipairs({ "highlight", "dictionary", "short" }) do
+                local block = LongPress.blocked(kind, { action = action, single_word = single })
+                TestRunner:assertEqual(block ~= nil, action == "nothing", kind .. " under " .. action)
+                cases = cases + 1
+            end
         end
     end
     TestRunner:assertEqual(cases, 54)
-end)
-
-TestRunner:test("the defaults block nothing, and each block names its cause", function()
     local defaults = LongPress.read(settings())
     TestRunner:assertEqual(defaults.action, "ask")
     TestRunner:assertEqual(defaults.single_word, false)
-    for _i, kind in ipairs({ "highlight", "dictionary", "short" }) do
-        TestRunner:assertEqual(LongPress.blocked(kind, defaults), nil, kind)
-    end
-    TestRunner:assertEqual(LongPress.blocked("highlight", { action = "translate" }).why, "action")
-    TestRunner:assertEqual(LongPress.blocked("highlight", { action = "nothing" }).why, "nothing")
-    TestRunner:assertEqual(LongPress.blocked("dictionary", { action = "ask", single_word = true }).why, "single_word")
-    TestRunner:assertEqual(LongPress.blocked("dictionary", { action = "translate" }), nil,
-        "a held word is looked up whatever selected text does")
-    TestRunner:assertEqual(LongPress.blocked("dictionary", { action = "dictionary", single_word = true }), nil,
-        "under Dictionary every selection is looked up, a held word included")
+    local block = LongPress.blocked("highlight", { action = "nothing" })
+    TestRunner:assertEqual(block.why, "nothing")
+    TestRunner:assertEqual(block.fix.action, "ask")
 end)
 
 TestRunner:test("reading KOReader's settings writes nothing into them", function()
@@ -121,79 +335,45 @@ TestRunner:test("reading KOReader's settings writes nothing into them", function
 end)
 
 TestRunner:test("the one tap makes the switch run, and changes nothing else", function()
-    for _i, action in ipairs(ACTIONS) do
-        for _j, single in ipairs({ false, true }) do
-            for _k, kind in ipairs({ "highlight", "dictionary", "short" }) do
-                local s = settings({ default_highlight_action = action, other_setting = "kept" })
-                if single then s.data.highlight_action_on_single_word = true end
-                local block = LongPress.blocked(kind, LongPress.read(s))
-                if block then
-                    local view = { highlight = { disabled = action == "nothing" } }
-                    LongPress.apply(block.fix, s, view)
-                    local where = kind .. " under " .. action .. (single and " + single" or "")
-                    TestRunner:assertEqual(LongPress.blocked(kind, LongPress.read(s)), nil, where)
-                    TestRunner:assertEqual(view.highlight.disabled, false, where .. ": the open reader's own flag")
-                    TestRunner:assertEqual(s.data.other_setting, "kept")
-                    if kind ~= "dictionary" then
-                        TestRunner:assertEqual(s.data.highlight_action_on_single_word, single and true or nil,
-                            where .. ": the word switch is not this switch's to change")
-                    end
-                    if block.why == "single_word" then
-                        TestRunner:assertEqual(s.data.default_highlight_action, action, where .. ": the action is left alone")
-                    end
-                end
-            end
-        end
+    for _k, kind in ipairs({ "highlight", "dictionary", "short" }) do
+        local s = settings({ default_highlight_action = "nothing", highlight_action_on_single_word = true, other_setting = "kept" })
+        local view = { highlight = { disabled = true } }
+        LongPress.apply(LongPress.blocked(kind, LongPress.read(s)).fix, s, view)
+        TestRunner:assertEqual(LongPress.blocked(kind, LongPress.read(s)), nil, kind)
+        TestRunner:assertEqual(s.data.default_highlight_action, "ask")
+        TestRunner:assertEqual(view.highlight.disabled, false, kind .. ": the open reader's own flag")
+        TestRunner:assertEqual(s.data.other_setting, "kept")
+        TestRunner:assertEqual(s.data.highlight_action_on_single_word, true, kind .. ": the word switch is not ours to change")
     end
     -- with no book open there is no view
-    local s = settings({ default_highlight_action = "note" })
+    local s = settings({ default_highlight_action = "nothing" })
     LongPress.apply({ action = "ask" }, s, nil)
     TestRunner:assertEqual(s.data.default_highlight_action, "ask")
 end)
 
 TestRunner:test("the notice: what is on, KOReader's setting by its own names, the question", function()
-    local text = LongPress.notice("highlight", LongPress.blocked("highlight", { action = "translate" }))
+    local text = LongPress.notice("highlight", LongPress.blocked("highlight", { action = "nothing" }))
     TestRunner:assertTrue(text:find("The highlight bypass is on, but it cannot run yet.", 1, true) ~= nil)
     TestRunner:assertTrue(text:find("Taps and gestures → Long-press on text", 1, true) ~= nil, text)
-    TestRunner:assertTrue(text:find('is on "Translate"', 1, true) ~= nil, text)
+    TestRunner:assertTrue(text:find('is on "Do nothing", so a long-press on text does nothing', 1, true) ~= nil, text)
     TestRunner:assertTrue(text:find('Set it to "Ask with popup dialog"?', 1, true) ~= nil, text)
     local parts = 0
     for _p in (text .. "\n\n"):gmatch("(.-)\n\n") do parts = parts + 1 end
     TestRunner:assertEqual(parts, 3, "three short paragraphs")
-
-    local word = LongPress.notice("dictionary", LongPress.blocked("dictionary", { action = "ask", single_word = true }))
-    TestRunner:assertTrue(word:find("The dictionary bypass is on", 1, true) ~= nil)
-    TestRunner:assertTrue(word:find("Long-press on text → Dictionary on single word selection is off", 1, true) ~= nil, word)
-    TestRunner:assertTrue(word:find("Turn it on?", 1, true) ~= nil)
-
-    local nothing = LongPress.notice("short", LongPress.blocked("short", { action = "nothing" }))
-    TestRunner:assertTrue(nothing:find("Short Selections as a Word is on", 1, true) ~= nil)
-    TestRunner:assertTrue(nothing:find('is on "Do nothing", so a long-press on text does nothing', 1, true) ~= nil, nothing)
-
-    local both = LongPress.notice("dictionary", LongPress.blocked("dictionary", { action = "nothing", single_word = true }))
-    TestRunner:assertTrue(both:find('Set it to "Ask with popup dialog" and turn on Dictionary on single word selection?', 1, true) ~= nil, both)
-
-    for _i, action in ipairs(ACTIONS) do
-        for _j, kind in ipairs({ "highlight", "dictionary", "short" }) do
-            local block = LongPress.blocked(kind, { action = action, single_word = true })
-            if block then
-                local said = LongPress.notice(kind, block)
-                TestRunner:assertTrue(said:find("\u{2014}", 1, true) == nil, "no em dash")
-                TestRunner:assertTrue(said:find("%%%d") == nil, "every value filled in: " .. said)
-            end
-        end
+    for _j, kind in ipairs({ "highlight", "dictionary", "short" }) do
+        local said = LongPress.notice(kind, LongPress.blocked(kind, { action = "nothing", single_word = true }))
+        TestRunner:assertTrue(said:find("\u{2014}", 1, true) == nil, "no em dash")
+        TestRunner:assertTrue(said:find("%%%d") == nil, "every value filled in: " .. said)
     end
+    TestRunner:assertTrue(LongPress.notice("dictionary", { action = "nothing" }):find("The dictionary bypass is on", 1, true) ~= nil)
+    TestRunner:assertTrue(LongPress.notice("short", { action = "nothing" }):find("Short Selections as a Word is on", 1, true) ~= nil)
 end)
 
--- main.lua's two functions and the two gesture handlers, cut and run
-local main_src = source("main.lua")
-local function cut(name)
-    local s = main_src:find("\nfunction AskGPT:" .. name .. "(", 1, true)
-    assert(s, "main.lua has no AskGPT:" .. name)
-    local e = assert(main_src:find("\nend\n", s, true))
-    return main_src:sub(s + 1, e + 4)
-end
+package.loaded[AC_NAME], package.loaded[GD_NAME] = saved_action_cache, saved_gesture_detector
+UIManager.scheduleIn = saved_schedule
+_G.G_reader_settings = saved_global_settings
 
+-- main.lua's two functions and the two gesture handlers, cut and run
 local Recorder = require("ui_recorder")
 
 local function plugin(reader_data, features)
@@ -231,9 +411,9 @@ local function withReader(reader_settings, view, fn)
     if not ok then error(err, 0) end
 end
 
-TestRunner:test("turned on where it cannot run: the notice, and Change It sets KOReader's action to Ask", function()
-    local AskGPT, rs = plugin({ default_highlight_action = "translate" })
-    local view = { highlight = { disabled = false } }
+TestRunner:test("turned on under Do nothing: the notice, and Change It sets KOReader's action to Ask", function()
+    local AskGPT, rs = plugin({ default_highlight_action = "nothing" })
+    local view = { highlight = { disabled = true } }
     withReader(rs, view, function(ui)
         local after = 0
         local shown = AskGPT:warnIfLongPressBlocks("highlight", function() after = after + 1 end)
@@ -241,11 +421,12 @@ TestRunner:test("turned on where it cannot run: the notice, and Change It sets K
         local box = ui:top()
         TestRunner:assertEqual(box._widget, "ui/widget/confirmbox")
         TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Change It | Leave It")
-        TestRunner:assertTrue(box.text:find('is on "Translate"', 1, true) ~= nil, box.text)
-        TestRunner:assertEqual(rs.data.default_highlight_action, "translate", "nothing changed before the tap")
+        TestRunner:assertTrue(box.text:find('is on "Do nothing"', 1, true) ~= nil, box.text)
+        TestRunner:assertEqual(rs.data.default_highlight_action, "nothing", "nothing changed before the tap")
         TestRunner:assertEqual(after, 0)
         ui:tap("Change It")
         TestRunner:assertEqual(rs.data.default_highlight_action, "ask")
+        TestRunner:assertEqual(view.highlight.disabled, false, "the open book takes long-presses again")
         TestRunner:assertEqual(after, 1)
         TestRunner:assertEqual(AskGPT:_longPressBlocks("highlight"), nil)
     end)
@@ -264,8 +445,8 @@ TestRunner:test("Leave It, and a tap outside, change nothing of KOReader's", fun
     end)
 end)
 
-TestRunner:test("a switch that can run shows nothing and goes on at once", function()
-    local AskGPT, rs = plugin({})
+TestRunner:test("a switch that can run shows nothing and goes on at once, whatever KOReader's action", function()
+    local AskGPT, rs = plugin({ default_highlight_action = "highlight", highlight_action_on_single_word = true })
     withReader(rs, nil, function(ui)
         local after = 0
         local shown = AskGPT:warnIfLongPressBlocks("dictionary", function() after = after + 1 end)
@@ -276,16 +457,17 @@ TestRunner:test("a switch that can run shows nothing and goes on at once", funct
     end)
 end)
 
-TestRunner:test("the gestures: turned on where it cannot run shows the notice in place of the short one", function()
-    local AskGPT, rs, stored = plugin({ highlight_action_on_single_word = true })
-    withReader(rs, { highlight = { disabled = false } }, function(ui)
+TestRunner:test("the gestures: turned on under Do nothing shows the notice in place of the short one", function()
+    local AskGPT, rs, stored = plugin({ default_highlight_action = "nothing", highlight_action_on_single_word = true })
+    withReader(rs, { highlight = { disabled = true } }, function(ui)
         AskGPT:onKOAssistantToggleDictionaryBypass()
         TestRunner:assertEqual(stored.features.dictionary_bypass_enabled, true)
         TestRunner:assertEqual(AskGPT.synced, 1)
         TestRunner:assertEqual(#ui.shown, 1)
         TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
         ui:tap("Change It")
-        TestRunner:assertEqual(rs.data.highlight_action_on_single_word, nil, "KOReader's word switch is on again")
+        TestRunner:assertEqual(rs.data.default_highlight_action, "ask")
+        TestRunner:assertEqual(rs.data.highlight_action_on_single_word, true, "KOReader's word switch is left as it is: the bypass takes the word either way")
         -- turned off: the short notice as before
         AskGPT:onKOAssistantToggleDictionaryBypass()
         TestRunner:assertEqual(stored.features.dictionary_bypass_enabled, false)
@@ -299,6 +481,13 @@ TestRunner:test("the gestures: turned on where it cannot run shows the notice in
     withReader(rs2, nil, function(ui)
         Other:onKOAssistantToggleHighlightBypass()
         TestRunner:assertEqual(stored2.features.highlight_bypass_enabled, true)
+        TestRunner:assertEqual(ui:top()._widget, "ui/widget/notification", "KOReader on Highlight: the bypass runs, so the short notice")
+        TestRunner:assertEqual(ui:top().text, "Highlight bypass: ON")
+        TestRunner:assertEqual(rs2.data.default_highlight_action, "highlight")
+    end)
+    local Third, rs3 = plugin({ default_highlight_action = "nothing" })
+    withReader(rs3, nil, function(ui)
+        Third:onKOAssistantToggleHighlightBypass()
         TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
         TestRunner:assertTrue(ui:top().text:find("The highlight bypass is on", 1, true) ~= nil)
     end)

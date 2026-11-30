@@ -403,7 +403,7 @@ TestRunner:test("marks: the step sits in the chain, the topic menu, the probes a
     local n = select(2, src:gsub('key = "marks"', ""))
     TestRunner:assertEqual(n, 2, "CHAIN and the topic menu list the step")
     TestRunner:assertTrue(src:find("marks = true", 1, true) ~= nil, "PROBED lists it")
-    TestRunner:assertTrue(src:find('"icons", "marks", "gestures"', 1, true) ~= nil, "the probe inspector lists it")
+    TestRunner:assertTrue(src:find('"icons", "marks", "selection", "gestures"', 1, true) ~= nil, "the probe inspector lists it")
     TestRunner:assertTrue(src:find('elseif name == "marks" then', 1, true) ~= nil, "probeRaw answers it")
 end)
 

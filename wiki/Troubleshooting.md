@@ -126,12 +126,13 @@ Check the auto-save rows under **Settings → Chat & Export Settings**, or save 
 
 ## Bypass or highlight menu actions do not appear
 
-KOReader's own text selection settings can get in the way. In a book, open KOReader's gear menu → Taps and gestures → Long-press on text:
+KOReader's own text selection settings decide what a long-press does while no bypass is on. In a book, open KOReader's gear menu → Taps and gestures → Long-press on text:
 
-- **Dictionary on single word selection** must be on for dictionary bypass to work; off, a single word is handled like a longer selection (highlight bypass when that is on, otherwise the highlight menu).
-- The long-press action chosen below it must be **Ask with popup dialog** for the highlight menu actions and highlight bypass to work; with any other choice KOReader skips its highlight menu and KOAssistant's actions with it; holding the press a moment longer still opens the menu.
+- The long-press action must be **Ask with popup dialog** (the default) for KOReader's highlight menu, and KOAssistant's actions in it, to open. With any other choice KOReader does that instead (Highlight, Translate and so on); holding the press a moment longer still opens the menu.
+- **Dictionary on single word selection**, turned off, makes a held word selected text, so it gets the long-press action too.
+- **Do nothing** turns long-presses on text off altogether.
 
-KOAssistant never changes these settings by itself, but it tells you: turn a bypass (or **Short Selections as a Word**) on while KOReader's setting keeps it from running, and a notice names that setting and offers to change it (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's Quick Settings tile reads **ON (not running)**.
+A bypass does not depend on these. While Highlight Bypass, Dictionary Bypass or **Short Selections as a Word** is on, it takes its touch whatever KOReader's long-press action is, and when you turn it off KOReader does its own thing again. KOAssistant changes none of KOReader's settings for it. The one exception is **Do nothing**: no long-press starts a selection then, so there is nothing to take over. Turn a bypass on under it and a notice says so and offers to set the action to Ask with popup dialog (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's Quick Settings tile reads **ON (not running)**.
 
 ## I cannot find a setting
 
@@ -145,7 +146,7 @@ After a problematic update, or for a fresh start: **Settings → Backup & Reset 
 - **Action problems?** **Quick: Actions only** resets every action setting, keeps everything else.
 - **Strange behaviour after an update?** **Quick: Settings only** is the safest first step. After a manual update, restart KOReader and see [Manual update](Backups-and-Updates#manual-update): a clean install rules out files left from an older version.
 - **Many things broken?** **Quick: Fresh start** resets everything except your API keys and subscription sign-in, languages, gesture registrations and chats. It then offers the Setup Wizard's welcome chain; **Later** leaves it to **Run everything** in **Settings → Setup Wizard**.
-- **Want to redo the provider, privacy, language, icons, button marks or gestures?** **Settings → Setup Wizard** lists each topic with its state; a tap re-runs that step.
+- **Want to redo the provider, privacy, language, icons, button marks, text selection or gestures?** **Settings → Setup Wizard** lists each topic with its state; a tap re-runs that step.
 - **Exact control?** **Custom reset...** lists what to reset.
 
 A long press on any reset row shows exactly what it resets and keeps. The options are described on [Backups and Updates](Backups-and-Updates#reset-settings).

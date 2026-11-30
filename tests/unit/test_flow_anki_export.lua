@@ -238,7 +238,7 @@ TestRunner:test("all books and nothing saved anywhere: a notice that names the s
     os.remove(dir)
 end)
 
-TestRunner:test("the door: a row of Highlight Settings beside the two Anki rows, and it runs the export of all books", function()
+TestRunner:test("the door: a row of Saved Answers & Anki beside the two Anki rows, and it runs the export of all books", function()
     local Schema = require("koassistant.ui.settings_schema")
     local function find(id, items, parent)
         for i, item in ipairs(items or Schema.items) do
@@ -251,7 +251,7 @@ TestRunner:test("the door: a row of Highlight Settings beside the two Anki rows,
     end
     local row, parent, at = find("anki_export_all")
     TestRunner:assertTrue(row ~= nil, "the row")
-    TestRunner:assertEqual(parent.id, "highlight_settings")
+    TestRunner:assertEqual(parent.id, "saved_answers_settings")
     TestRunner:assertEqual(parent.items[at - 1].id, "anki_columns", "right after the other Anki rows")
     TestRunner:assertEqual(row.callback, "exportAllForAnki")
     TestRunner:assertEqual(row.keep_menu_open, true, "the notice shows over the menu")

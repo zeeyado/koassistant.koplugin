@@ -135,7 +135,7 @@ function DictButtons.canKeepDefinition(popup)
 end
 
 --- Whether the "+Note" button shows: the reader's switch for the button
---- (Menus & Buttons, Show +Note; on unless turned off) and something to keep.
+--- (Menus & Buttons and Dictionary Settings, Show +Note; on unless turned off) and something to keep.
 --- The switch is the button's alone: a selected part of a definition is saved
 --- by its own switch or its own row, whatever this one says. Pure.
 function DictButtons.showNoteButton(popup, features)

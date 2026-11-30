@@ -65,6 +65,7 @@ Gen.OWNERS = {
     translate_settings = "Dictionary-and-Translation",
     minimal_popup_settings = "Chat-Windows",
     highlight_settings = "Contexts-and-Chat",
+    saved_answers_settings = "Conversations-Notebooks-and-Export",
     actions_and_prompts = "Actions-and-Menus",
     notebooks = "Conversations-Notebooks-and-Export",
     privacy_data = "Privacy-and-Data",

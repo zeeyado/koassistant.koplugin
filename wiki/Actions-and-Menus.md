@@ -383,9 +383,9 @@ To give KOAssistant's panels and actions a gesture, use **Settings → Gestures*
 
 ### Text selection in viewers
 
-- **Enhance text selection** (off; needs a restart): dictionary lookup and an action popup for text you select in KOReader's own viewers (the dictionary popup, TextViewer and others). A single word goes to the dictionary; a long-press on a word, or a selection of several words, opens a popup with Copy, Dictionary and Translate. See [Chat Windows](Chat-Windows#selecting-text-in-a-window).
+- **Enhance text selection** (off; the Setup Wizard asks about it once): dictionary lookup and an action popup for text you select in KOReader's own viewers (the dictionary popup, TextViewer and others). A change applies to the next window you open. A single word goes to the dictionary; a long-press on a word, or a selection of several words, opens a popup with Copy, Dictionary and Translate. See [Chat Windows](Chat-Windows#selecting-text-in-a-window).
 
-**Restarts:** adding an action to the gesture menu, **Register gesture actions** and **Enhance text selection** need a KOReader restart, since they are registered when the plugin starts. Binding a gesture in **Settings → Gestures** does not while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
+**Restarts:** adding an action to the gesture menu and **Register gesture actions** need a KOReader restart, since they are registered when the plugin starts. Binding a gesture in **Settings → Gestures** does not while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
 
 ## The first rows of the KOAssistant menu
 

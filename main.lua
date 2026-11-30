@@ -6328,7 +6328,7 @@ function AskGPT:_toggleMinimalPopupAction(action_id)
   self:_toggleActionList("minimal_popup_actions", action_id)
 end
 
--- Highlight Settings, Export All Books' Saved Answers for Anki (B788): one
+-- Saved Answers & Anki, Export All Books' Saved Answers for Anki (B788): one
 -- file for every book of KOReader's history, through the Book Hub's own
 -- export (the same folder, the same notices)
 function AskGPT:exportAllForAnki()
@@ -6396,7 +6396,7 @@ end
 -- taken back when the note is gone). Then the popup: a note the plugin saved
 -- an answer in, whatever action it came from, opens in the plugin's own
 -- popup, as it is now, the reader's own changes included
--- (HighlightNote.piecesOf, popupParts; Highlight Settings, Show Saved
+-- (HighlightNote.piecesOf, popupParts; Saved Answers & Anki, Show Saved
 -- Answers in the Minimal Popup). A tap in it opens the note's menu: the
 -- buttons of KOReader's note window (through the note's one writer), that
 -- window itself, and under its title where the answers came from.
@@ -19202,7 +19202,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
 
   -- ⏩ = the bypass class icon; ⚡ is reserved for Quick Answer (A7b de-collision)
   button_defs["h_bypass"] = {
-    -- on, and KOReader's long-press settings keep it from running: the tile says so (B792)
+    -- on while KOReader's Long-press action is "Do nothing": the tile says so (B792, B799)
     text = E("\u{23E9}", not highlight_bypass and _("H.Bypass: OFF")
       or (self:_longPressBlocks("highlight") and _("H.Bypass: ON (not running)") or _("H.Bypass: ON"))),
     callback = function()
@@ -19786,17 +19786,18 @@ function AskGPT:onKOAssistantDictionaryPopupManager()
   return true
 end
 
--- KOReader's long-press settings decide which of its functions a touch ends
--- in, and each of these switches takes over one of them (B792,
--- koassistant/core/long_press.lua): "highlight" = the highlight bypass,
--- "dictionary" = the dictionary bypass, "short" = Short Selections as a Word.
+-- The switches that take a long-press over ("highlight" = the highlight
+-- bypass, "dictionary" = the dictionary bypass, "short" = Short Selections as
+-- a Word) run whatever KOReader's Long-press action is, with one exception:
+-- "Do nothing", under which no long-press starts a selection (B792, B799,
+-- koassistant/core/long_press.lua).
 -- @return table|nil why the switch cannot run now, nil when it can
 function AskGPT:_longPressBlocks(kind)
   local LongPress = require("koassistant.core.long_press")
   return LongPress.blocked(kind, LongPress.read(G_reader_settings))
 end
 
--- One of those switches was turned on: when KOReader's own settings keep it
+-- One of those switches was turned on: when KOReader's own setting keeps it
 -- from running, say which setting and offer the one tap that changes it.
 -- Nothing of KOReader's is changed without that tap. `after` runs once the
 -- reader has answered (either way, a tap outside included), or at once when
@@ -19838,7 +19839,7 @@ function AskGPT:onKOAssistantToggleDictionaryBypass()
   -- Re-sync the bypass
   self:syncDictionaryBypass()
 
-  -- turned on where KOReader's settings keep it from running: the notice says so
+  -- turned on while KOReader's Long-press action is "Do nothing": the notice says so
   if features.dictionary_bypass_enabled and self:warnIfLongPressBlocks("dictionary") then return true end
   UIManager:show(Notification:new{
     text = features.dictionary_bypass_enabled and _("Dictionary bypass: ON") or _("Dictionary bypass: OFF"),
@@ -21053,11 +21054,47 @@ function AskGPT:syncHighlightBypass()
   -- steps aside (bypass AND intercept), handing back the native menu. A
   -- release that never reaches the menu overwrites the stash on the next
   -- one — self-healing, no staleness.
+  --
+  -- A switch of ours that is on takes its touch whatever KOReader's Long-press
+  -- action is (B799; the maintainer, 2026-11-30: "they bypass what you have
+  -- chosen ... the only thing you flip is the bypass"). KOReader gives a
+  -- selection to that action and opens the highlight menu under "Ask" alone,
+  -- or after a long final hold; so for a release one of the switches takes
+  -- (LongPress.plan) KOReader is handed a long hold, its own way from any
+  -- action to the menu, and the menu wrapper below runs the switch. The real
+  -- hold is stashed first, so a real very long press is still the reader's
+  -- way to the menu. No setting of KOReader's is changed or read differently.
   if not highlight._koassistant_original_onHoldRelease then
     highlight._koassistant_original_onHoldRelease = highlight.onHoldRelease
     highlight.onHoldRelease = function(hl_self, ...)
-      hl_self._koassistant_long_final = hl_self.long_hold_reached or nil
-      return highlight._koassistant_original_onHoldRelease(hl_self, ...)
+      local long_final = hl_self.long_hold_reached or nil
+      hl_self._koassistant_long_final = long_final
+      hl_self._koassistant_held_word = nil
+      local lifted = false
+      local text = hl_self.selected_text and hl_self.selected_text.text
+      if type(text) == "string" and not hl_self.select_mode and not hl_self.clear_id then
+        local held = hl_self.is_word_selection and true or false
+        -- the menu wrapper cannot tell a held word from a one-word selection
+        -- any more: KOReader clears its own flag on the way there
+        hl_self._koassistant_held_word = held or nil
+        local LongPress = require("koassistant.core.long_press")
+        local features = self_ref.settings:readSetting("features") or {}
+        local plan = LongPress.plan(LongPress.read(G_reader_settings), {
+          held_word = held,
+          long = long_final and true or false,
+          as_word = require("koassistant.ui.chatgptviewer").countsAsWord(text, features),
+        }, LongPress.switches(features))
+        if plan.lift then
+          hl_self.long_hold_reached = true
+          lifted = true
+        end
+      end
+      local result = highlight._koassistant_original_onHoldRelease(hl_self, ...)
+      -- KOReader resets the flag itself on a touch screen; elsewhere, and for
+      -- a release it ended early, it must not outlive this release
+      if lifted then hl_self.long_hold_reached = false end
+      hl_self._koassistant_held_word = nil
+      return result
     end
   end
 
@@ -21075,6 +21112,7 @@ function AskGPT:syncHighlightBypass()
       if clear then return end
       local features = self_ref.settings:readSetting("features") or {}
       if not (features.highlight_bypass_enabled
+          or features.dictionary_bypass_enabled  -- takes a held word KOReader treats as selected text
           or (tonumber(features.short_selection_words) or 1) > 1
           or self_ref:_xrayInterceptEnabled(self_ref.ui
             and self_ref.ui.document and self_ref.ui.document.file)) then
@@ -21149,6 +21187,11 @@ function AskGPT:syncHighlightBypass()
       end
     end
 
+    -- The word rule, ahead of the highlight bypass (LongPress.takes, the one
+    -- decision the release wrapper above plans with too).
+    -- A word held in place that KOReader treats as selected text (its
+    -- "Dictionary on single word selection" off), with the dictionary bypass
+    -- on: KOReader's own lookup of a held word, which the bypass takes (B799).
     -- Short selections as a word (B791): a selection of up to the reader's
     -- number of words goes where a held word goes, KOReader's lookup (its
     -- dictionary, or the dictionary bypass's action when that is on), in
@@ -21156,9 +21199,18 @@ function AskGPT:syncHighlightBypass()
     -- for "Dictionary" on a selection does it; the wrapper beside it takes a
     -- lookup as the reader's pick of KOReader's dictionary only while the
     -- highlight menu is open, which it is not here.
-    if (tonumber(features.short_selection_words) or 1) > 1
-        and hl_self.selected_text and hl_self.selected_text.text and hl_self.lookupDict
-        and require("koassistant.ui.chatgptviewer").countsAsWord(hl_self.selected_text.text, features) then
+    local take
+    if hl_self.selected_text and type(hl_self.selected_text.text) == "string" then
+      take = require("koassistant.core.long_press").takes({
+        held_word = hl_self._koassistant_held_word == true,
+        as_word = require("koassistant.ui.chatgptviewer").countsAsWord(hl_self.selected_text.text, features),
+      }, require("koassistant.core.long_press").switches(features))
+    end
+    if take == "word" and hl_self.lookupDictWord then
+      hl_self:lookupDictWord()
+      return true
+    end
+    if take == "lookup" and hl_self.lookupDict then
       hl_self:lookupDict()
       return true
     end
@@ -24845,7 +24897,7 @@ end
 
 -- KOReader's dictionary window: a selected part of a definition saved at once
 -- as the looked-up word's note (B790), for the reader who turned the switch on
--- (Menus & Buttons; off by default). It takes the place of KOReader's own
+-- (Dictionary Settings, Keeping; off by default). It takes the place of KOReader's own
 -- answer to a selection there, a lookup of the selected text, which is the one
 -- function every such selection ends in; with the switch off, or for a lookup
 -- that was not made in the book, that function runs as before. Installed once,
@@ -24874,10 +24926,11 @@ end
 -- Single word + long hold → selection popup (Copy, Dictionary, Translate, Notebook)
 -- Multi-word → selection popup
 -- Long hold threshold matches user's ges_hold_interval_ms setting.
+-- Installed once at start whatever the reader's switch says (Menus & Buttons,
+-- Enhance text selection); the switch is read at each selection and at each
+-- window's start, so a change needs no restart (B795). Off, every patched
+-- function is KOReader's own.
 function AskGPT:patchTextSelectionHandlers()
-  local features = self.settings:readSetting("features") or {}
-  if features.enhance_text_selection ~= true then return end
-
   local TextViewer = require("ui/widget/textviewer")
   local DictQuickLookup = require("ui/widget/dictquicklookup")
   local ReaderUI = require("apps/reader/readerui")
@@ -24891,6 +24944,15 @@ function AskGPT:patchTextSelectionHandlers()
   local function getPlugin()
     local reader_ui = ReaderUI.instance
     return reader_ui and reader_ui.koassistant
+  end
+
+  -- The reader's switch, from the plugin instance on screen: the file
+  -- browser's and the reader's each hold their own copy of the settings
+  local self_ref = self
+  local function switchOn()
+    local plugin = getPlugin() or liveInstance(self_ref)
+    local f = plugin and plugin.settings and plugin.settings:readSetting("features")
+    return type(f) == "table" and f.enhance_text_selection == true
   end
 
   -- Helper: clear highlight from a TextViewer's scroll widget
@@ -24908,6 +24970,9 @@ function AskGPT:patchTextSelectionHandlers()
   -- Patch TextViewer: add dictionary lookup + selection popup
   local orig_tv_handleTextSelection = TextViewer.handleTextSelection
   function TextViewer:handleTextSelection(text, hold_duration, start_idx, end_idx, to_source_index_func)
+    if not switchOn() then
+      return orig_tv_handleTextSelection(self, text, hold_duration, start_idx, end_idx, to_source_index_func)
+    end
     -- Respect existing text_selection_callback (used by X-Ray browser etc.)
     if self.text_selection_callback then
       self.text_selection_callback(text, hold_duration, start_idx, end_idx, to_source_index_func)
@@ -24967,6 +25032,9 @@ function AskGPT:patchTextSelectionHandlers()
       local orig_args = self.ges_events.HoldReleaseText.args
       local dql_self = self
       self.ges_events.HoldReleaseText.args = function(text, hold_duration)
+        -- the switch off: KOReader's own answer to a selection here (a
+        -- lookup, which the one-step save still takes when that is on)
+        if not switchOn() then return orig_args(text, hold_duration) end
         -- the one word rule (one word, or up to the reader's number)
         local plugin_now = getPlugin()
         local features_now = plugin_now and plugin_now.settings and plugin_now.settings:readSetting("features") or nil
@@ -25038,6 +25106,7 @@ function AskGPT:patchTextSelectionHandlers()
   local orig_tv_init = TextViewer.init
   function TextViewer:init(re_init)
     orig_tv_init(self, re_init)
+    if not switchOn() then return end
 
     -- Enable highlight on text selection
     -- (scroll_widget = post-2026-07 KOReader field name, scroll_text_w = older)

@@ -3,7 +3,7 @@
 -- The file had eight fixed columns and one box for the first three names. A
 -- reader with a note type of their own has other field names in another
 -- order, and nobody could add what the record keeps (what answered, the day)
--- without changing every reader's file. Settings → Highlight Settings → Anki
+-- without changing every reader's file. Settings → Saved Answers & Anki → Anki
 -- Columns is one list for all books, on the list managers' screen: a tap
 -- ticks a column, a hold moves or names it, the menu resets. Driven here
 -- through the manager's real code; koassistant/chat/anki_export.lua's rules
@@ -215,7 +215,7 @@ TestRunner:test("the menu: Reset to defaults asks, then puts the shipped columns
     TestRunner:assertEqual(pm.anki_columns_menu.title, "Anki Columns (8 in the file)")
 end)
 
-TestRunner:test("the door: one row of Highlight Settings, named after the file's columns", function()
+TestRunner:test("the door: one row of Saved Answers & Anki, named after the file's columns", function()
     local Schema = require("koassistant.ui.settings_schema")
     local function find(id, items)
         for _idx, item in ipairs(items or Schema.items) do

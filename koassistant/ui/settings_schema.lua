@@ -106,6 +106,21 @@ local function getModelList(provider, capability)
     return table.concat(models, "\n")
 end
 
+-- Short Selections as a Word has two doors (Highlight Settings, Dictionary
+-- Settings): one list of choices and one question for both
+local SHORT_SELECTION_OPTIONS = {
+    { value = 1, label = _("Off") },
+    { value = 2, label = _("Up to 2 words") },
+    { value = 3, label = _("Up to 3 words") },
+    { value = 4, label = _("Up to 4 words") },
+    { value = 5, label = _("Up to 5 words") },
+}
+local function shortSelectionsChanged(new_value, plugin)
+    if (tonumber(new_value) or 1) > 1 and plugin.warnIfLongPressBlocks then
+        plugin:warnIfLongPressBlocks("short")
+    end
+end
+
 local SettingsSchema = {
     -- Menu items in display order (flat structure matching main menu)
     items = {
@@ -1555,7 +1570,7 @@ local SettingsSchema = {
                     text = _("Bypass KOReader Dictionary"),
                     path = "features.dictionary_bypass_enabled",
                     default = false,
-                    help_text = _("A long-press on a word runs the Bypass Action in place of KOReader's dictionary. It needs KOReader's own setting Taps and gestures → Long-press on text → Dictionary on single word selection, which is on by default. KOReader's Dictionary button in the highlight menu still opens its dictionary. Can also be toggled with a gesture."),
+                    help_text = _("A long-press on a word runs the Bypass Action in place of KOReader's dictionary, whatever KOReader's own Long-press on text settings say. Turn it off and KOReader does its own thing again. KOReader's Dictionary button in the highlight menu still opens its dictionary. Can also be toggled with a gesture."),
                     on_change = function(new_value, plugin)
                         -- Re-sync the bypass when setting changes
                         if plugin.syncDictionaryBypass then
@@ -1564,8 +1579,8 @@ local SettingsSchema = {
                                 plugin:syncDictionaryBypass()
                             end)
                         end
-                        -- turned on where KOReader's long-press settings keep
-                        -- it from running: say so, offer the one tap (B792)
+                        -- turned on while KOReader's Long-press action is "Do
+                        -- nothing": say so, offer the one tap (B792, B799)
                         if new_value and plugin.warnIfLongPressBlocks then
                             plugin:warnIfLongPressBlocks("dictionary")
                         end
@@ -1585,12 +1600,16 @@ local SettingsSchema = {
                     help_text = _("The action a long-pressed word runs while the dictionary bypass is on. With Look up in X-Ray, a word that has an X-Ray entry opens it directly; any other word goes to KOReader's dictionary."),
                 },
                 {
-                    id = "dictionary_bypass_vocab_add",
-                    type = "toggle",
-                    text = _("Bypass: Follow Vocab Builder Auto-add"),
-                    path = "features.dictionary_bypass_vocab_add",
-                    default = true,
-                    help_text = _("When enabled, dictionary bypass follows KOReader's Vocabulary Builder auto-add setting. Disable if you use bypass for analysis of words you already know and don't want them added."),
+                    -- A second door (B796) to Highlight Settings' row: the same
+                    -- key, list and question, so the two cannot differ
+                    id = "dictionary_short_selection_words",
+                    type = "dropdown",
+                    text = _("Short Selections as a Word"),
+                    path = "features.short_selection_words",
+                    default = 1,
+                    options = SHORT_SELECTION_OPTIONS,
+                    on_change = shortSelectionsChanged,
+                    help_text = _("A selection of up to this many words is looked up like a single long-pressed word: in KOReader's dictionary, or by the dictionary bypass's action when that is on. Off by default. The same setting as Highlight Settings, Short Selections as a Word."),
                     separator = true,
                 },
                 {
@@ -1668,7 +1687,7 @@ local SettingsSchema = {
                     text = _("Keeping"),
                 },
                 {
-                    -- One list, two doors: the same list as under Highlight Settings
+                    -- One list, two doors: the same list as under Saved Answers & Anki
                     id = "dictionary_auto_note",
                     type = "submenu",
                     text_func = function(plugin)
@@ -1679,7 +1698,25 @@ local SettingsSchema = {
                         return T(_("Auto-save Answers as Notes: %1"), n)
                     end,
                     callback = "buildAutoNoteActionsMenu",
-                    help_text = _("Tick Quick Define or Dictionary here and every such answer for a word you long-press is saved automatically as a note on that word, with no tap. The same list as under Highlight Settings, Auto-save Answers as Notes."),
+                    help_text = _("Tick Quick Define or Dictionary here and every such answer for a word you long-press is saved automatically as a note on that word, with no tap. The same list as under Saved Answers & Anki, Auto-save Answers as Notes."),
+                },
+                {
+                    -- A second door (B796) to Menus & Buttons' row: the same key
+                    id = "dictionary_show_note",
+                    type = "toggle",
+                    text = _("Show +Note"),
+                    path = "features.show_note_in_dictionary",
+                    default = true,
+                    depends_on = { id = "enable_dictionary_hook", value = true },
+                    help_text = _("A +Note button in KOReader's dictionary popup, for a word you looked up in a book: it saves the definition on screen as a note on that word. No AI is used. The same switch as Menus & Buttons, Dictionary popup, Show +Note."),
+                },
+                {
+                    id = "dict_selection_saves_note",
+                    type = "toggle",
+                    text = _("Selecting Part of a Definition Saves It"),
+                    path = "features.dict_selection_saves_note",
+                    default = false,
+                    help_text = _("In KOReader's dictionary popup, for a word you looked up in a book: selecting part of the definition saves that part at once as the note on the word and closes the popup. It takes the place of KOReader's lookup of the selected text there. Off by default."),
                 },
                 {
                     id = "dictionary_note_content",
@@ -1720,6 +1757,16 @@ local SettingsSchema = {
                     path = "features.dictionary_disable_auto_save",
                     default = true,
                     help_text = _("When enabled, dictionary lookups are not auto-saved. When disabled, dictionary chats follow your general chat saving settings. You can always save manually from an expanded view."),
+                },
+                {
+                    -- Under Keeping (B796): whether a looked-up word is kept
+                    -- in KOReader's Vocabulary Builder
+                    id = "dictionary_bypass_vocab_add",
+                    type = "toggle",
+                    text = _("Bypass: Follow Vocab Builder Auto-add"),
+                    path = "features.dictionary_bypass_vocab_add",
+                    default = true,
+                    help_text = _("When enabled, dictionary bypass follows KOReader's Vocabulary Builder auto-add setting. Disable if you use bypass for analysis of words you already know and don't want them added."),
                 },
             },
         },
@@ -1834,7 +1881,7 @@ local SettingsSchema = {
                 },
                 {
                     -- One value, two doors: Translate's place on the list under
-                    -- Highlight Settings (Auto-save Answers as Notes)
+                    -- Saved Answers & Anki (Auto-save Answers as Notes)
                     id = "translate_auto_note",
                     type = "action",
                     text_func = function(plugin)
@@ -1846,7 +1893,7 @@ local SettingsSchema = {
                     end,
                     callback = "toggleAutoNoteTranslate",
                     keep_menu_open = true,
-                    help_text = _("Every translation of text you select is saved automatically as a note on that text, with no tap. The same switch as Translate under Highlight Settings, Auto-save Answers as Notes."),
+                    help_text = _("Every translation of text you select is saved automatically as a note on that text, with no tap. The same switch as Translate under Saved Answers & Anki, Auto-save Answers as Notes."),
                 },
                 {
                     id = "translate_note_content",
@@ -1949,6 +1996,14 @@ local SettingsSchema = {
             text = _("Highlight Settings"),
             emoji = "✏️",
             items = {
+                -- Under two headings (B796): what goes along with a selection,
+                -- and what selecting text does. What is kept of an answer and
+                -- the file for Anki have their own section, Saved Answers & Anki.
+                {
+                    id = "highlight_sent_header",
+                    type = "header",
+                    text = _("What is sent"),
+                },
                 {
                     id = "highlight_context_mode",
                     type = "dropdown",
@@ -2021,12 +2076,17 @@ local SettingsSchema = {
                     separator = true,
                 },
                 {
+                    id = "highlight_selecting_header",
+                    type = "header",
+                    text = _("Selecting text"),
+                },
+                {
                     id = "highlight_bypass_enabled",
                     type = "toggle",
                     text = _("Enable Highlight Bypass"),
                     path = "features.highlight_bypass_enabled",
                     default = false,
-                    help_text = _("Selecting text runs the Bypass Action at once, in place of KOReader's highlight menu. It needs KOReader's own setting Taps and gestures → Long-press on text set to Ask with popup dialog, which is the default: with any other choice KOReader does that instead and the bypass does not run. A very long press still opens the menu. Can also be toggled with a gesture."),
+                    help_text = _("Selecting text runs the Bypass Action at once, in place of KOReader's highlight menu, or of whatever KOReader's own Long-press on text is set to (Highlight, Translate and so on). Turn it off and KOReader does its own thing again. A very long press still opens the highlight menu. Can also be toggled with a gesture."),
                     on_change = function(new_value, plugin)
                         if new_value and plugin.warnIfLongPressBlocks then
                             plugin:warnIfLongPressBlocks("highlight")
@@ -2055,21 +2115,24 @@ local SettingsSchema = {
                     text = _("Short Selections as a Word"),
                     path = "features.short_selection_words",
                     default = 1,
-                    options = {
-                        { value = 1, label = _("Off") },
-                        { value = 2, label = _("Up to 2 words") },
-                        { value = 3, label = _("Up to 3 words") },
-                        { value = 4, label = _("Up to 4 words") },
-                        { value = 5, label = _("Up to 5 words") },
-                    },
-                    on_change = function(new_value, plugin)
-                        if (tonumber(new_value) or 1) > 1 and plugin.warnIfLongPressBlocks then
-                            plugin:warnIfLongPressBlocks("short")
-                        end
-                    end,
-                    help_text = _("A selection of up to this many words is looked up like a single long-pressed word: in KOReader's dictionary, or by the dictionary bypass's action when that is on. Longer selections open the highlight menu, or run the highlight bypass, as before. It also counts for text you select inside KOAssistant's windows. Off by default. In the book it needs KOReader's own setting Taps and gestures → Long-press on text set to Ask with popup dialog; a very long press still opens the menu."),
-                    separator = true,
+                    options = SHORT_SELECTION_OPTIONS,
+                    on_change = shortSelectionsChanged,
+                    help_text = _("A selection of up to this many words is looked up like a single long-pressed word: in KOReader's dictionary, or by the dictionary bypass's action when that is on. Longer selections open the highlight menu, or run the highlight bypass, as before. It also counts for text you select inside KOAssistant's windows. Off by default. In the book it applies whatever KOReader's own Long-press on text is set to; a very long press still opens the highlight menu."),
                 },
+                -- (Highlight-menu visibility toggles + actions manager live in
+                -- Menus & Buttons; behavior settings stay here)
+            },
+        },
+
+        -- Saved Answers & Anki (B796): what is kept as a highlight's note, how
+        -- a kept answer is shown again, and the file for Anki. These rows stood
+        -- in Highlight Settings; their ids, keys and values are as they were.
+        {
+            id = "saved_answers_settings",
+            type = "submenu",
+            text = _("Saved Answers & Anki"),
+            emoji = "\u{1F516}",
+            items = {
                 {
                     id = "auto_note_actions",
                     type = "submenu",
@@ -2092,6 +2155,12 @@ local SettingsSchema = {
                     path = "features.kept_answer_popup",
                     default = true,
                     help_text = _("A tap on a highlighted passage whose note holds an answer KOAssistant saved shows the note in the minimal popup, beside the passage, with its formatting. It applies to every saved answer, whatever action it came from and whether or not the popup is on for new answers. Tap the popup for the note's menu: Edit note, Delete note, Highlight menu, KOReader's own note window, and where the answer came from. Off: KOReader's note window opens at once."),
+                    separator = true,
+                },
+                {
+                    id = "anki_file_header",
+                    type = "header",
+                    text = _("File for Anki"),
                 },
                 {
                     -- Which saved answers go into a book's file for Anki
@@ -2132,8 +2201,6 @@ local SettingsSchema = {
                     keep_menu_open = true,
                     help_text = _("Writes one file with the saved answers of every book in KOReader's history, for Anki's File > Import. Each row names its book and carries it as a tag, so you can filter or move the cards by book inside Anki. The rows and their ids are the same as in a book's own file (the Book Hub's menu), so importing both adds nothing twice."),
                 },
-                -- (Highlight-menu visibility toggles + actions manager live in
-                -- Menus & Buttons; behavior settings stay here)
             },
         },
 
@@ -2649,14 +2716,6 @@ local SettingsSchema = {
                     help_text = _("Add a +Note button to KOReader's dictionary popup, for a word you looked up in a book: it saves the definition on screen as a note on that word, the way Save to Note saves an AI answer. The word keeps one highlight, the note shows again when you tap the word, and it can be exported for Anki. No AI is used."),
                 },
                 {
-                    id = "dict_selection_saves_note",
-                    type = "toggle",
-                    text = _("Selecting Part of a Definition Saves It"),
-                    path = "features.dict_selection_saves_note",
-                    default = false,
-                    help_text = _("In KOReader's dictionary popup, for a word you looked up in a book: selecting part of the definition saves that part at once as the note on the word and closes the popup. It takes the place of KOReader's lookup of the selected text there. Off by default."),
-                },
-                {
                     id = "dictionary_popup_actions",
                     type = "action",
                     text = _("Dictionary Popup Actions"),
@@ -2873,14 +2932,7 @@ local SettingsSchema = {
                     text = _("Enhance text selection"),
                     path = "features.enhance_text_selection",
                     default = false,
-                    help_text = _("Add dictionary lookup and action popup to text selection in KOReader viewers (Dictionary, TextViewer, etc.). Single word → dictionary, long press single word or multi-word → popup with Copy, Dictionary, Translate. Requires restart."),
-                    on_change = function()
-                        local InfoMessage = require("ui/widget/infomessage")
-                        local UIManager = require("ui/uimanager")
-                        UIManager:show(InfoMessage:new{
-                            text = _("Please restart KOReader for this change to take effect."),
-                        })
-                    end,
+                    help_text = _("Text you select in KOReader's own windows (its dictionary popup, its text viewers) gets the menu a selection has in KOAssistant's windows: Copy, Dictionary, Wikipedia, Translate, and Save Selection to Note for a word you looked up in a book. One word is looked up in the dictionary at once; a longer selection, or a very long press, opens the menu. Off: KOReader does its own thing there. A change applies to the next window you open."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is
@@ -2907,7 +2959,7 @@ local SettingsSchema = {
             emoji = "🪄",
             callback = "rerunSetupWizard",
             keep_menu_open = true,
-            help_text = _("Re-run any part of the setup: the provider, privacy, your language, the emoji icons and their font, the (KOA) mark on the plugin's buttons, the panels' gestures. Each topic shows whether it is set up."),
+            help_text = _("Re-run any part of the setup: the provider, privacy, your language, the emoji icons and their font, the (KOA) mark on the plugin's buttons, text selection in KOReader's windows, the panels' gestures. Each topic shows whether it is set up."),
         },
         -- Backup & Reset submenu
         {

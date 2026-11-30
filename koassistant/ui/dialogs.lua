@@ -3468,7 +3468,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             mp_f.enable_streaming = nil
         end
     end
-    -- An answer kept as a note automatically (Highlight Settings: Auto-save
+    -- An answer kept as a note automatically (Saved Answers & Anki: Auto-save
     -- Answers as Notes): the actions the reader ticked, read now (the popup's
     -- own switch writes the same list). Saved before the answer is shown, so the popup's
     -- mark arrives ticked; a cut-off answer is not kept unasked.
@@ -4057,7 +4057,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             end
         end
         -- The action whose answer this is, for the seam that keeps an answer
-        -- as a note automatically (Highlight Settings: Auto-save Answers as Notes) and
+        -- as a note automatically (Saved Answers & Anki: Auto-save Answers as Notes) and
         -- for the popup's own switch of it. A highlight action's first answer
         -- only; a page translation has no selection to keep it with.
         if prompt.id and prompt.context == "highlight"
