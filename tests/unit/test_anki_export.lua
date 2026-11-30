@@ -67,6 +67,7 @@ local function noted(stretches, more)
             local shown = stretch.changed or stretch.text
             pieces[#pieces + 1] = {
                 kind = stretch.kind, action = stretch.action, action_name = stretch.action_name,
+                model = stretch.model, at = stretch.at,
                 from = #note + 1, len = #stretch.text,
                 text = not stretch.changed and stretch.text or nil,
             }
@@ -258,6 +259,22 @@ TestRunner:test("the cells: the highlight's creation time, the passage, the note
     eq(row[6], "3")
     eq(row[7], "Translate")
     eq(row[8], "KOAssistant translate The_Grey_Harbour")
+    eq(row[9], "", "an answer saved before the record kept its model")
+    eq(row[10], "", "and no day")
+end)
+
+TestRunner:test("what answered and the day, from the record: each model once, the newest answer's day", function()
+    local day = os.time({ year = 2026, month = 11, day = 24, hour = 12 })
+    local a, pieces = noted({
+        translation("Morning rose grey.", { model = "stub-model", at = day }),
+        definition("**mot**: a word", { model = "Test Dictionary", at = day + 3 * 86400 }),
+        translation("Again.", { model = "stub-model", at = day + 86400 }),
+        explanation("An explanation, left out."),
+    })
+    pieces[4].model, pieces[4].at = "other-model", day + 9 * 86400
+    local row = AnkiExport.row(a, pieces, opts())
+    eq(row[9], "stub-model, Test Dictionary", "the model, and a kept definition's dictionary")
+    eq(row[10], "2026-11-27", "the newest of the answers in the row, not of one left out")
 end)
 
 TestRunner:test("two answers on one passage: both named, each tagged once", function()
@@ -315,29 +332,111 @@ TestRunner:test("a book's rows come in the book's own order of highlights", func
     eq(rows[2][1], "2026-11-24 09:14:00")
 end)
 
-print("  the column names")
+print("  the columns")
 
-TestRunner:test("the reader's own names for the first three columns", function()
-    local own = AnkiExport.parseColumnNames(" NoteRef , phrase,english ")
-    eq(table.concat(own, "|"), "NoteRef|phrase|english")
-    eq(table.concat(AnkiExport.columnNames("NoteRef, phrase, english"), "|"),
-        "NoteRef|phrase|english|Book|Chapter|Page|Kind|Tags")
-    eq(table.concat(AnkiExport.columnNames(nil), "|"), "ID|Front|Back|Book|Chapter|Page|Kind|Tags", "none set")
-    eq(AnkiExport.columnNamesText(nil), "ID, Front, Back")
-    eq(AnkiExport.columnNamesText("NoteRef, phrase, english"), "NoteRef, phrase, english")
+local function names(columns)
+    local out = {}
+    for i, column in ipairs(columns) do out[i] = (column.on and "" or "-") .. column.name end
+    return table.concat(out, "|")
+end
+
+TestRunner:test("with nothing stored: the eight columns as before, Model and Saved left out", function()
+    eq(names(AnkiExport.columns(nil)), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|-Model|-Saved")
+    eq(names(AnkiExport.fileColumns({})), "ID|Front|Back|Book|Chapter|Page|Kind|Tags")
+    eq(#AnkiExport.COLUMNS, #AnkiExport.IDS, "a fixed id for every column")
+    for i, column in ipairs(AnkiExport.columns(nil)) do
+        eq(column.id, AnkiExport.IDS[i])
+        eq(column.cell, i, "each shows its own cell of a row")
+        ok(AnkiExport.holds(column.id) ~= "", "said in words what it holds: " .. column.id)
+    end
+    eq(AnkiExport.columnsSummary(nil), "ID, Front, Back +5")
+    eq(AnkiExport.storedColumns(AnkiExport.columns(nil)), nil, "the columns as shipped are stored as nothing")
 end)
 
-TestRunner:test("names that cannot be a file's columns are refused, and the defaults stand", function()
+TestRunner:test("the three names of the setting before the list carry over", function()
+    local own = AnkiExport.parseColumnNames(" NoteRef , phrase,english ")
+    eq(table.concat(own, "|"), "NoteRef|phrase|english")
+    local f = { anki_column_names = "NoteRef, phrase, english" }
+    eq(names(AnkiExport.fileColumns(f)), "NoteRef|phrase|english|Book|Chapter|Page|Kind|Tags")
+    eq(AnkiExport.columnsSummary(f), "NoteRef, phrase, english +5")
+    local stored = AnkiExport.storedColumns(AnkiExport.columns(f))
+    ok(stored ~= nil and stored[1].name == "NoteRef", "and are stored with the list at its first change")
+    -- three names the old box would have refused are not read
     local function why(text) return select(2, AnkiExport.parseColumnNames(text)) end
-    eq(why("a, b"), "count", "three names")
-    eq(why("a, b, c, d"), "count")
-    eq(why("a, , c"), "name", "an empty name")
+    eq(why("a, b"), "count")
+    eq(why("a, , c"), "name")
     eq(why("a, b\tb, c"), "name", "a tab would cut the header in two")
-    eq(why("a, \"b\", c"), "name")
-    eq(why("a, a, c"), "twice", "two columns of one name")
-    eq(why("ID, Front, Tags"), "twice", "a name one of the fixed columns has")
+    eq(why("a, a, c"), "twice")
+    eq(why("ID, Front, Tags"), "twice", "a name another column has")
     eq(why(nil), "empty")
-    eq(table.concat(AnkiExport.columnNames("a, a, c"), "|"), "ID|Front|Back|Book|Chapter|Page|Kind|Tags")
+    eq(names(AnkiExport.fileColumns({ anki_column_names = "a, a, c" })), "ID|Front|Back|Book|Chapter|Page|Kind|Tags")
+    -- once a list is stored the older setting is not read
+    eq(names(AnkiExport.fileColumns({ anki_column_names = "x, y, z", anki_columns = { { id = "front", name = "Front", on = true } } })), "Front")
+end)
+
+TestRunner:test("a stored list: its order, its names, its ticks, every column once", function()
+    local f = { anki_columns = {
+        { id = "front", name = "phrase", on = true },
+        { id = "back", name = "english", on = true },
+        { id = "id", name = "NoteRef", on = true },
+        { id = "model", name = "Model", on = true },
+        { id = "tags", name = "Tags", on = true },
+        { id = "book", name = "Book", on = false },
+    } }
+    eq(names(AnkiExport.columns(f)), "phrase|english|NoteRef|Model|Tags|-Book|-Chapter|-Page|-Kind|-Saved",
+        "a column the list does not hold comes last, unticked")
+    eq(names(AnkiExport.fileColumns(f)), "phrase|english|NoteRef|Model|Tags")
+    eq(AnkiExport.columns(f)[3].cell, 1, "a moved column still shows its own cell")
+    eq(AnkiExport.columnsSummary(f), "phrase, english, NoteRef +2")
+    -- what a hand-edited or older file may hold
+    local odd = { anki_columns = {
+        { id = "front", name = "  ", on = true },                 -- no name: the column's own
+        { id = "back", name = "Front", on = true },               -- another column's name: the column's own
+        { id = "front", name = "again", on = true },              -- a column twice: the first stands
+        { id = "nonsense", name = "x", on = true },               -- an id no release knows
+        "not a table",
+        { id = "id", name = 'a "b"', on = "yes" },                -- a name the file cannot carry; a tick that is no tick
+    } }
+    eq(names(AnkiExport.columns(odd)), "Front|Back|-ID|-Book|-Chapter|-Page|-Kind|-Tags|-Model|-Saved")
+end)
+
+TestRunner:test("ticking, moving and naming a column give a new list and leave the old one alone", function()
+    local columns = AnkiExport.columns(nil)
+    local ticked = AnkiExport.toggled(columns, "model")
+    eq(names(ticked), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|Model|-Saved")
+    eq(names(columns), "ID|Front|Back|Book|Chapter|Page|Kind|Tags|-Model|-Saved", "the list handed over is not written to")
+    eq(names(AnkiExport.toggled(ticked, "model")), names(columns), "and unticked again")
+    local up = AnkiExport.moved(ticked, "model", "up")
+    eq(names(up), "ID|Front|Back|Book|Chapter|Page|Kind|Model|Tags|-Saved")
+    eq(names(AnkiExport.moved(up, "id", "up")), names(up), "the first cannot go higher")
+    eq(names(AnkiExport.moved(up, "saved", "down")), names(up), "nor the last lower")
+    local named = AnkiExport.renamed(up, "front", "  phrase ")
+    eq(names(named), "ID|phrase|Back|Book|Chapter|Page|Kind|Model|Tags|-Saved")
+    eq(select(2, AnkiExport.renamed(named, "back", "phrase")), "twice", "two columns of one name")
+    eq(select(2, AnkiExport.renamed(named, "back", "Saved")), "twice", "an unticked column's name is taken too")
+    eq(select(2, AnkiExport.renamed(named, "back", "")), "name")
+    eq(select(2, AnkiExport.renamed(named, "back", 'a"b')), "name")
+    eq(select(2, AnkiExport.renamed(named, "back", "a\tb")), "name")
+    eq(names(AnkiExport.renamed(named, "front", "Front")), names(up), "its own name again")
+    -- a file needs one column
+    local one = { anki_columns = { { id = "front", name = "Front", on = true } } }
+    eq(select(2, AnkiExport.toggled(AnkiExport.columns(one), "front")), "last")
+    ok(AnkiExport.toggled(AnkiExport.columns(one), "back") ~= nil, "another one can be ticked")
+end)
+
+TestRunner:test("what is stored reads back as the same list", function()
+    local columns = AnkiExport.renamed(AnkiExport.moved(AnkiExport.toggled(AnkiExport.columns(nil), "saved"), "saved", "up"), "id", "NoteRef")
+    local stored = AnkiExport.storedColumns(columns)
+    eq(#stored, #AnkiExport.IDS, "every column, the unticked ones too: the order is theirs as well")
+    for _i, entry in ipairs(stored) do
+        local keys = 0
+        for _k in pairs(entry) do keys = keys + 1 end
+        eq(keys, 3, "id, name, on and nothing else")
+    end
+    eq(names(AnkiExport.columns({ anki_columns = stored })), names(columns))
+    -- back at the shipped list: nothing stored
+    local back = AnkiExport.renamed(AnkiExport.toggled(AnkiExport.moved(columns, "saved", "down"), "saved"), "id", "ID")
+    eq(AnkiExport.storedColumns(back), nil)
 end)
 
 print("  the file")
@@ -367,7 +466,7 @@ end
 
 TestRunner:test("Anki's header lines, then one line per row", function()
     local a, pieces = noted({ translation("Morning rose grey.") }, { chapter = "Chapter 1", pageno = 3 })
-    local text = AnkiExport.fileText({ AnkiExport.row(a, pieces, opts()) }, AnkiExport.columnNames(nil))
+    local text = AnkiExport.fileText({ AnkiExport.row(a, pieces, opts()) }, AnkiExport.fileColumns(nil))
     local lines = {}
     for line in text:gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
     eq(lines[1], "#separator:tab")
@@ -380,15 +479,62 @@ TestRunner:test("Anki's header lines, then one line per row", function()
 end)
 
 TestRunner:test("the header carries the reader's own column names", function()
-    local text = AnkiExport.fileText({}, AnkiExport.columnNames("NoteRef, phrase, english"))
+    local text = AnkiExport.fileText({}, AnkiExport.fileColumns({ anki_column_names = "NoteRef, phrase, english" }))
     ok(text:find("#columns:NoteRef\tphrase\tenglish\tBook\t", 1, true))
+end)
+
+TestRunner:test("the file follows the reader's list: the ticked columns, in their order, under their names", function()
+    local day = os.time({ year = 2026, month = 11, day = 27, hour = 12 })
+    local a, pieces = noted({ translation("Morning rose grey.", { model = "stub-model", at = day }) }, { chapter = "Chapter 1", pageno = 3 })
+    local f = { anki_columns = {
+        { id = "tags", name = "Tags", on = true },
+        { id = "front", name = "phrase", on = true },
+        { id = "back", name = "english", on = true },
+        { id = "saved", name = "added", on = true },
+        { id = "model", name = "Model", on = true },
+        { id = "id", name = "NoteRef", on = true },
+    } }
+    local text = AnkiExport.fileText({ AnkiExport.row(a, pieces, opts()) }, AnkiExport.fileColumns(f))
+    local lines = {}
+    for line in text:gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
+    eq(lines[3], "#columns:Tags\tphrase\tenglish\tadded\tModel\tNoteRef")
+    eq(lines[4], "#tags column:1", "the tags column named where it stands")
+    eq(lines[5], "KOAssistant translate The_Grey_Harbour\tLe matin se leva gris sur le port.\tMorning rose grey.\t2026-11-27\tstub-model\t2026-11-24 09:12:41")
+end)
+
+TestRunner:test("the tags column unticked: the file still names one, empty, so that Anki takes no other column for tags", function()
+    -- measured with Anki's own importer: a file that names no tags column (or
+    -- column 0) has its first column no field asks for read as tags
+    local a, pieces = noted({ translation("Morning rose grey.") }, { chapter = "Chapter 1", pageno = 3 })
+    local f = { anki_columns = {
+        { id = "front", name = "phrase", on = true },
+        { id = "back", name = "english", on = true },
+        { id = "book", name = "Book", on = true },
+        { id = "tags", name = "labels", on = false },
+    } }
+    local text = AnkiExport.fileFor({ AnkiExport.row(a, pieces, opts()) }, f)
+    local lines = {}
+    for line in text:gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
+    eq(lines[3], "#columns:phrase\tenglish\tBook\tlabels", "under the tags column's own name")
+    eq(lines[4], "#tags column:4")
+    eq(lines[5], "Le matin se leva gris sur le port.\tMorning rose grey.\tThe Grey Harbour\t", "and nothing in it")
+    -- ticked, the reader's tags column is the one named, wherever it stands
+    f.anki_columns[4].on = true
+    text = AnkiExport.fileFor({ AnkiExport.row(a, pieces, opts()) }, f)
+    ok(text:find("#columns:phrase\tenglish\tBook\tlabels\n#tags column:4\n", 1, true), text)
+    ok(text:find("\tThe Grey Harbour\tKOAssistant translate The_Grey_Harbour\n", 1, true), text)
+    -- the columns as shipped: the file as it always was
+    eq(AnkiExport.fileFor({ AnkiExport.row(a, pieces, opts()) }, {}),
+        AnkiExport.fileText({ AnkiExport.row(a, pieces, opts()) }, AnkiExport.fileColumns(nil)))
+    -- the pure writer alone adds nothing it is not told to
+    ok(not AnkiExport.fileText({}, AnkiExport.fileColumns({ anki_columns = { { id = "front", name = "Front", on = true } } })):find("#tags column", 1, true))
 end)
 
 TestRunner:test("a row is one line whatever its note holds: tabs, line breaks, a code block, a link", function()
     local a, pieces = noted({ explanation("A\ttab and a [link](https://example.org/a).\n\n```\nline one\nline two\n```") },
         { text = "passage\twith a tab\nand a break", note_format = "md" })
     local row = AnkiExport.row(a, pieces, opts({ wanted = AnkiExport.wanted({ explain = true }) }))
-    local text = AnkiExport.fileText({ row }, AnkiExport.columnNames(nil))
+    local text = AnkiExport.fileText({ row }, AnkiExport.fileColumns(nil))
     local data = {}
     for line in text:gmatch("([^\n]*)\n") do
         if line:sub(1, 1) ~= "#" then data[#data + 1] = line end
@@ -405,13 +551,13 @@ TestRunner:test("a cell that starts with a quotation mark cannot be mistaken for
     -- plain text writes the mark out as an entity; HTML that holds one is quoted whole
     local a, pieces = noted({ translation("\"Come here,\" she said.") }, { text = "\"Viens ici\", dit-elle." })
     local row = AnkiExport.row(a, pieces, opts())
-    local line = AnkiExport.fileText({ row }, AnkiExport.columnNames(nil)):match("\n(2026[^\n]*)\n")
+    local line = AnkiExport.fileText({ row }, AnkiExport.fileColumns(nil)):match("\n(2026[^\n]*)\n")
     local got = cells(line)
     eq(#got, 8)
     eq(got[2], "&quot;Viens ici&quot;, dit-elle.")
     eq(got[3], "&quot;Come here,&quot; she said.")
     local html = AnkiExport.fileText({ { "id", "front", '"quoted" <a href="x">y</a>', "", "", "", "", "" } },
-        AnkiExport.columnNames(nil)):match("\n(id[^\n]*)\n")
+        AnkiExport.fileColumns(nil)):match("\n(id[^\n]*)\n")
     got = cells(html)
     eq(#got, 8, "still eight cells")
     eq(got[3], '"quoted" <a href="x">y</a>', "read back as written")
@@ -595,7 +741,7 @@ TestRunner:test("a saved answer through the real conversion: drawn, on one line,
         ok(not back:find("**", 1, true) and not back:find("```", 1, true), "nothing shown as typed")
         -- the row is still one line with eight cells
         local row = AnkiExport.row(a, pieces, real)
-        local line = AnkiExport.fileText({ row }, AnkiExport.columnNames(nil)):match("\n(2026[^\n]*)\n")
+        local line = AnkiExport.fileText({ row }, AnkiExport.fileColumns(nil)):match("\n(2026[^\n]*)\n")
         ok(line ~= nil, "one data line")
     end)
     util.orderedPairs = ordered

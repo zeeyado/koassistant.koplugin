@@ -63,7 +63,7 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on; hold to set it for this book, or for its **Preset settings…**.
 - **Spoiler Protection:** turn it on or off globally; hold for the per-book and global picker.
 - **Minimal Popup:** turn the chrome-less anchored response popup on or off; hold for its mode and action list.
-- **H.Bypass and D.Bypass:** turn Highlight Bypass and Dictionary Bypass on or off; hold to pick the bypass action.
+- **H.Bypass and D.Bypass:** turn Highlight Bypass and Dictionary Bypass on or off; hold to pick the bypass action. A tile reads **ON (not running)** while one of KOReader's own long-press settings keeps that bypass from running; turning it on then shows a notice that names the setting and offers to change it ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
 - **Language, Translate and Dictionary:** your primary response language, translation language and dictionary language. With a book open, hold one for that book's languages.
 - **Privacy & Data:** the Privacy & Data screen (Book Settings → Privacy & Data). A tap opens it on the open book's tab, or the values for all books when no book is open; a hold opens its Global tab. See [Privacy and Data](Privacy-and-Data#per-book-values).
 - **Chat History, Browse Notebooks and Browse Artifacts:** quick access to saved chats (all books), notebooks and cached artifacts.
@@ -201,7 +201,7 @@ Skip the highlight menu when you select text. Useful when you always want the sa
 
 Turn it on in **Settings → Highlight Settings → Enable Highlight Bypass**.
 
-It replaces KOReader's highlight menu, so it runs when KOReader would open that menu: with KOReader's own long-press action on **Ask with popup dialog**, the default (KOReader's gear menu → Taps and gestures → Long-press on text). With any other choice there, KOReader does that instead and the bypass does not run.
+It replaces KOReader's highlight menu, so it runs when KOReader would open that menu: with KOReader's own long-press action on **Ask with popup dialog**, the default (KOReader's gear menu → Taps and gestures → Long-press on text). With any other choice there, KOReader does that instead and the bypass does not run: turn the bypass on under such a choice and a notice says so, with one button that sets KOReader's long-press action to Ask with popup dialog (**Change It**) and one that leaves it (**Leave It**).
 
 The bypass steps aside in four cases:
 

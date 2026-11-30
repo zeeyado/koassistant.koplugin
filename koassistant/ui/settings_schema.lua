@@ -201,6 +201,20 @@ local SettingsSchema = {
             separator = true,
         },
 
+        -- Finding a setting by a word of its name (B793): KOReader's own menu
+        -- search, run on the menu this row is shown in. In the plugin's own
+        -- Settings window that is the plugin's rows alone; under KOReader's
+        -- Tools menu it is KOReader's whole menu, as its own Menu search is.
+        {
+            id = "search_settings",
+            type = "action",
+            text = _("Search Settings"),
+            emoji = "\u{1F50D}",
+            callback = "searchSettings",
+            keep_menu_open = true,
+            help_text = _("Find a setting by a word of its name. The results say where each one is and can take you there. Opened from KOReader's Tools menu, the search covers KOReader's own menus too."),
+        },
+
         -- Provider & Model hub (top-level; merged from the old two rows,
         -- maintainer 2026-08-14 — one entry, providers unfold their model
         -- panels, model pick switches provider+model in one tap)
@@ -1550,6 +1564,11 @@ local SettingsSchema = {
                                 plugin:syncDictionaryBypass()
                             end)
                         end
+                        -- turned on where KOReader's long-press settings keep
+                        -- it from running: say so, offer the one tap (B792)
+                        if new_value and plugin.warnIfLongPressBlocks then
+                            plugin:warnIfLongPressBlocks("dictionary")
+                        end
                     end,
                 },
                 {
@@ -2008,6 +2027,11 @@ local SettingsSchema = {
                     path = "features.highlight_bypass_enabled",
                     default = false,
                     help_text = _("Selecting text runs the Bypass Action at once, in place of KOReader's highlight menu. It needs KOReader's own setting Taps and gestures → Long-press on text set to Ask with popup dialog, which is the default: with any other choice KOReader does that instead and the bypass does not run. A very long press still opens the menu. Can also be toggled with a gesture."),
+                    on_change = function(new_value, plugin)
+                        if new_value and plugin.warnIfLongPressBlocks then
+                            plugin:warnIfLongPressBlocks("highlight")
+                        end
+                    end,
                 },
                 {
                     id = "highlight_bypass_action",
@@ -2038,6 +2062,11 @@ local SettingsSchema = {
                         { value = 4, label = _("Up to 4 words") },
                         { value = 5, label = _("Up to 5 words") },
                     },
+                    on_change = function(new_value, plugin)
+                        if (tonumber(new_value) or 1) > 1 and plugin.warnIfLongPressBlocks then
+                            plugin:warnIfLongPressBlocks("short")
+                        end
+                    end,
                     help_text = _("A selection of up to this many words is looked up like a single long-pressed word: in KOReader's dictionary, or by the dictionary bypass's action when that is on. Longer selections open the highlight menu, or run the highlight bypass, as before. It also counts for text you select inside KOAssistant's windows. Off by default. In the book it needs KOReader's own setting Taps and gestures → Long-press on text set to Ask with popup dialog; a very long press still opens the menu."),
                     separator = true,
                 },
@@ -2080,16 +2109,18 @@ local SettingsSchema = {
                     help_text = _("A book's saved answers can be written as a file that Anki imports: open the book's Book Hub, tap the menu icon, then Export saved answers for Anki. Each highlight whose note holds a saved answer of a ticked action becomes one row: the passage, and the note as it reads. Translate, Quick Define and Dictionary by default. The whole file is written at every export, and Anki adds what is new."),
                 },
                 {
-                    id = "anki_column_names",
+                    -- The file's columns as one list (B789): ticked, ordered
+                    -- and named by the reader (AnkiExport.columns)
+                    id = "anki_columns",
                     type = "action",
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
-                        return T(_("Anki Column Names: %1"),
-                            require("koassistant.chat.anki_export").columnNamesText(f.anki_column_names))
+                        return T(_("Anki Columns: %1"),
+                            require("koassistant.chat.anki_export").columnsSummary(f))
                     end,
-                    callback = "showAnkiColumnNames",
+                    callback = "showAnkiColumns",
                     keep_menu_open = true,
-                    help_text = _("The names of the file's first three columns: the highlight's id, the passage, the note. Anki fills a note type's fields from the columns of the same name, so Front and Back fill Anki's own note types with no mapping. With a note type of your own, type its field names here."),
+                    help_text = _("The columns of the file for Anki: tick the ones you want in it, move them into your order, and give each the name of your note type's field. Anki fills a field from the column of the same name, so Front and Back fill Anki's own note types with no mapping. Model and Saved (what answered, and the day) are left out until you tick them. One setup for all books."),
                 },
                 {
                     -- One file for every book (B788); the per-book file stays in

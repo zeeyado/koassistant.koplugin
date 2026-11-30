@@ -6489,36 +6489,234 @@ end
 -- No title, shrinks to fit. Tap outside to dismiss (calls dismiss_fn).
 -- reshow_fn(item_id): refreshes parent menu in-place and re-shows this dialog.
 -- dismiss_fn: called when user taps outside to close (e.g. unbold item).
-function PromptsManager:showOrderItemOptions(item_id, index, total, move_fn, reshow_fn, dismiss_fn)
+-- extra: a manager's own rows under the arrows ({ { text, callback } }; a
+-- tap closes this dialog, then runs the row), e.g. the Anki columns' Rename.
+function PromptsManager:showOrderItemOptions(item_id, index, total, move_fn, reshow_fn, dismiss_fn, extra)
     if total <= 1 then return end
 
     local at_top = index <= 1
     local at_bottom = index >= total
+    local buttons = { {
+        {
+            text = "\u{2191}",
+            enabled = not at_top,
+            callback = function()
+                move_fn(item_id, "up")
+                UIManager:close(self.order_options_dialog)
+                reshow_fn(item_id)
+            end,
+        },
+        {
+            text = "\u{2193}",
+            enabled = not at_bottom,
+            callback = function()
+                move_fn(item_id, "down")
+                UIManager:close(self.order_options_dialog)
+                reshow_fn(item_id)
+            end,
+        },
+    } }
+    for _idx, row in ipairs(extra or {}) do
+        buttons[#buttons + 1] = { {
+            text = row.text,
+            callback = function()
+                UIManager:close(self.order_options_dialog)
+                row.callback()
+            end,
+        } }
+    end
     self.order_options_dialog = ButtonDialog:new{
-        buttons = { {
-            {
-                text = "\u{2191}",
-                enabled = not at_top,
-                callback = function()
-                    move_fn(item_id, "up")
-                    UIManager:close(self.order_options_dialog)
-                    reshow_fn(item_id)
-                end,
-            },
-            {
-                text = "\u{2193}",
-                enabled = not at_bottom,
-                callback = function()
-                    move_fn(item_id, "down")
-                    UIManager:close(self.order_options_dialog)
-                    reshow_fn(item_id)
-                end,
-            },
-        } },
+        buttons = buttons,
         shrink_unneeded_width = true,
         tap_close_callback = dismiss_fn,
     }
     UIManager:show(self.order_options_dialog)
+end
+
+-- ============================================================
+-- Anki Columns Manager (B789)
+-- ============================================================
+
+-- The columns of the file for Anki (koassistant/chat/anki_export.lua): which
+-- ones are in the file, in which order and under which names, one setup for
+-- all books. A list like the panels' own: a tap ticks, a hold moves, and here
+-- also names. Not one of the action menus, so its ☰ has no carousel.
+function PromptsManager:_ankiColumns()
+    local features = self.plugin.settings:readSetting("features") or {}
+    return require("koassistant.chat.anki_export").columns(features)
+end
+
+function PromptsManager:_saveAnkiColumns(columns)
+    local f = self.plugin.settings:readSetting("features") or {}
+    f.anki_columns = require("koassistant.chat.anki_export").storedColumns(columns)
+    -- the three names of the setting before the list are in the list now
+    f.anki_column_names = nil
+    self.plugin.settings:saveSetting("features", f)
+    self.plugin.settings:flush()
+    if self.plugin.updateConfigFromSettings then self.plugin:updateConfigFromSettings() end
+end
+
+function PromptsManager:_buildAnkiColumnItems(bold_id)
+    local AnkiExport = require("koassistant.chat.anki_export")
+    local columns = self:_ankiColumns()
+    local in_file = 0
+    local menu_items = { {
+        text = _("✓ = in the file | Tap = toggle | Hold = move, rename"),
+        dim = true,
+        callback = function() end,
+    } }
+    for pos, column in ipairs(columns) do
+        local position = ""
+        if column.on then
+            in_file = in_file + 1
+            position = string.format("[%d] ", in_file)
+        end
+        table.insert(menu_items, {
+            text = (column.on and "✓ " or "  ") .. position .. column.name,
+            -- what the column holds, whatever it is called
+            mandatory = AnkiExport.holds(column.id),
+            mandatory_dim = true,
+            column_id = column.id,
+            position = pos,
+            bold = (column.id == bold_id),
+            callback = function()
+                local changed, why = AnkiExport.toggled(self:_ankiColumns(), column.id)
+                if not changed then
+                    if why == "last" then
+                        UIManager:show(InfoMessage:new{ text = _("The file needs at least one column."), timeout = 3 })
+                    end
+                    return
+                end
+                self:_saveAnkiColumns(changed)
+                -- Defer: switchItemTable from within a MenuItem tap handler
+                -- destroys the MenuItem while it's still processing the event.
+                UIManager:nextTick(function() self:_refreshAnkiColumnsMenu() end)
+            end,
+        })
+    end
+    return menu_items, in_file, #columns
+end
+
+function PromptsManager:_refreshAnkiColumnsMenu(bold_id)
+    if not self.anki_columns_menu then return end
+    local menu_items, in_file = self:_buildAnkiColumnItems(bold_id)
+    self.anki_columns_menu:switchItemTable(T(_("Anki Columns (%1 in the file)"), in_file), menu_items, -1)
+end
+
+-- A column's name: the box, with the name refused in it when the file cannot carry it
+function PromptsManager:_renameAnkiColumn(column_id)
+    local AnkiExport = require("koassistant.chat.anki_export")
+    local self_ref = self
+    local current, own
+    for i, id in ipairs(AnkiExport.IDS) do
+        if id == column_id then own = AnkiExport.COLUMNS[i] end
+    end
+    for _idx, column in ipairs(self:_ankiColumns()) do
+        if column.id == column_id then current = column.name end
+    end
+    if not (current and own) then return end
+    local function save(name)
+        local changed, why = AnkiExport.renamed(self_ref:_ankiColumns(), column_id, name)
+        if not changed then
+            UIManager:show(InfoMessage:new{
+                text = why == "twice" and _("Another column has this name. Each column needs a name of its own.")
+                    or _("A name cannot be empty or hold a quotation mark."),
+                timeout = 4,
+            })
+            return false
+        end
+        self_ref:_saveAnkiColumns(changed)
+        return true
+    end
+    local dialog
+    dialog = InputDialog:new{
+        title = T(_("Column Name: %1"), own),
+        description = T(_("This column holds %1. Give it the name of your note type's field and Anki fills that field with no mapping."), AnkiExport.holds(column_id)),
+        input = current,
+        buttons = { {
+            {
+                text = _("Cancel"),
+                id = "close",
+                callback = function()
+                    UIManager:close(dialog)
+                    self_ref:_refreshAnkiColumnsMenu()
+                end,
+            },
+            {
+                text = _("Default"),
+                callback = function()
+                    if save(own) then
+                        UIManager:close(dialog)
+                        self_ref:_refreshAnkiColumnsMenu()
+                    end
+                end,
+            },
+            {
+                text = _("Save"),
+                is_enter_default = true,
+                callback = function()
+                    if save(dialog:getInputText()) then
+                        UIManager:close(dialog)
+                        self_ref:_refreshAnkiColumnsMenu()
+                    end
+                end,
+            },
+        } },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function PromptsManager:showAnkiColumnsManager(on_close_callback)
+    local menu_items, in_file = self:_buildAnkiColumnItems()
+    local self_ref = self
+    self.anki_columns_menu = Menu:new{
+        title = T(_("Anki Columns (%1 in the file)"), in_file),
+        title_bar_left_icon = "appbar.menu",
+        onLeftButtonTap = function()
+            self_ref:_showAnchoredMenu(self_ref.anki_columns_menu, {
+                {{ text = _("Reset to defaults"), align = "left", callback = function()
+                    self_ref:_confirmAndReset(
+                        _("Reset the Anki columns to defaults?\n\nThis restores the columns' own names, their order, and which ones are in the file."),
+                        function() self_ref:_saveAnkiColumns(require("koassistant.chat.anki_export").columns({})) end,
+                        "anki_columns_menu", function() self_ref:showAnkiColumnsManager(on_close_callback) end)
+                end }},
+            })
+        end,
+        item_table = menu_items,
+        width = self.width,
+        height = self.height,
+        covers_fullscreen = true,
+        is_borderless = true,
+        is_popout = false,
+        onMenuHold = function(_menu_widget, menu_item)
+            if not (menu_item and menu_item.column_id) then return end
+            local AnkiExport = require("koassistant.chat.anki_export")
+            self_ref:_refreshAnkiColumnsMenu(menu_item.column_id)
+            local move_fn = function(id, direction)
+                self_ref:_saveAnkiColumns(AnkiExport.moved(self_ref:_ankiColumns(), id, direction))
+            end
+            local dismiss_fn = function() self_ref:_refreshAnkiColumnsMenu() end
+            local function options(id)
+                local columns = self_ref:_ankiColumns()
+                for i, column in ipairs(columns) do
+                    if column.id == id then
+                        self_ref:showOrderItemOptions(id, i, #columns, move_fn, function(moved_id)
+                            self_ref:_refreshAnkiColumnsMenu(moved_id)
+                            options(moved_id)
+                        end, dismiss_fn, {
+                            { text = _("Rename…"), callback = function() self_ref:_renameAnkiColumn(id) end },
+                        })
+                        break
+                    end
+                end
+            end
+            options(menu_item.column_id)
+        end,
+        close_callback = on_close_callback,
+    }
+    self.anki_columns_menu.onMenuSelect = _sortingMenuOnSelect
+    UIManager:show(self.anki_columns_menu)
 end
 
 -- ============================================================

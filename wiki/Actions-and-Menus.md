@@ -401,6 +401,7 @@ The KOAssistant menu (Tools → KOAssistant) starts with rows that open somethin
 - **Browse Notebooks**: the Notebook Manager, with every notebook.
 - **Browse Artifacts**: the Artifact Browser, with every cached artifact ([Artifacts and Caching](Artifacts-and-Caching)).
 - **Groups**: the Groups list, one row per group ([Book Groups and Series](Book-Groups-and-Series)).
+- **Search Settings**: find a setting by a word of its name; the results say where each row is and can take you there ([Troubleshooting](Troubleshooting#i-cannot-find-a-setting)).
 
 ## Adding extra instructions to an action
 

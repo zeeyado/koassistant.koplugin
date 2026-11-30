@@ -9,7 +9,7 @@ appended.
 One row per highlight whose note holds an answer the plugin saved there
 (koassistant/chat/highlight_note.lua's record) from an action ticked for the
 export (features.anki_export_actions, Constants.resolveAnkiExportActions).
-Columns, AnkiExport.COLUMNS:
+Columns, AnkiExport.COLUMNS (every one the file can carry):
 
 - ID: the highlight's creation time. KOReader keeps it for the highlight's
   whole life, so the same highlight is the same row at every export, and the
@@ -18,24 +18,36 @@ Columns, AnkiExport.COLUMNS:
 - Back: the note as it reads NOW (a corrected answer and a line the reader
   added are on the card), without the saved answers of actions left unticked.
 - Book, Chapter, Page, Kind (the actions' names), Tags.
+- Model (what answered: the model, or the dictionary's name for a definition
+  kept from KOReader's dictionary) and Saved (the day the newest of the row's
+  answers was saved), both from the record and both left out until ticked.
 
 Anki fills a note type's fields from the columns of the same NAME, and gives
 an unmatched first field the first column: "Front" and "Back" fill Anki's
-stock note types by themselves, and the first three names can be the reader's
-own fields (features.anki_column_names).
+stock note types by themselves. Which columns are in the file, in which order
+and under which names is the reader's one setup for all books (B789;
+features.anki_columns, AnkiExport.columns): a note type of their own fills
+from columns named after its fields.
 
 The cells are HTML (`#html:true`): a translation is its lines, a chat or
 dictionary answer goes through the viewer's own Markdown conversion, the
 reader's own words follow what KOReader's note window makes of the note.
-Everything but forBook and markdown is pure.
+Everything but forBook, forAllBooks and markdown is pure.
 ]]
 
 local _ = require("koassistant.core.gettext")
 
 local AnkiExport = {}
 
-AnkiExport.COLUMNS = { "ID", "Front", "Back", "Book", "Chapter", "Page", "Kind", "Tags" }
---- How many of the columns the reader can name, counted from the first
+--- Every column the file can carry, by the name it has until the reader
+--- gives it another: a row's cells stand in this order (AnkiExport.row)
+AnkiExport.COLUMNS = { "ID", "Front", "Back", "Book", "Chapter", "Page", "Kind", "Tags", "Model", "Saved" }
+--- The columns' fixed ids, the same order: what the reader's setup is stored by
+AnkiExport.IDS = { "id", "front", "back", "book", "chapter", "page", "kind", "tags", "model", "saved" }
+--- The columns a file has only once the reader ticks them
+AnkiExport.OFF_BY_DEFAULT = { model = true, saved = true }
+--- How many columns the setting before the list could name, counted from the
+--- first (features.anki_column_names, "a, b, c": still read where no list is stored)
 AnkiExport.RENAMED = 3
 
 local ESCAPES = { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;" }
@@ -197,6 +209,18 @@ function AnkiExport.row(annotation, pieces, opts)
     if title ~= "" then tags[#tags + 1] = AnkiExport.tag(title) end
     local page = annotation.pageref or annotation.pageno
     if page == nil and type(annotation.page) == "number" then page = annotation.page end
+    -- from the record: what answered, and the day of the newest answer in the row
+    local models, known, newest = {}, {}, nil
+    for _idx, piece in ipairs(pieces) do
+        if opts.wanted(piece) then
+            local model = piece.model
+            if type(model) == "string" and model:find("%S") and not known[model] then
+                known[model] = true
+                models[#models + 1] = model
+            end
+            if type(piece.at) == "number" and (not newest or piece.at > newest) then newest = piece.at end
+        end
+    end
     return {
         tostring(annotation.datetime),
         AnkiExport.plainHtml(passage),
@@ -206,6 +230,8 @@ function AnkiExport.row(annotation, pieces, opts)
         page ~= nil and AnkiExport.plainHtml(tostring(page)) or "",
         AnkiExport.plainHtml(table.concat(kinds, ", ")),
         table.concat(tags, " "),
+        AnkiExport.plainHtml(table.concat(models, ", ")),
+        newest and os.date("%Y-%m-%d", newest) or "",
     }
 end
 
@@ -222,9 +248,9 @@ function AnkiExport.rows(annotations, pieces_of, opts)
     return rows
 end
 
---- The reader's own names for the first columns, pure: "a, b, c" as three
---- names, or nil and why. A name is a note type's field name: no comma, tab or
---- line break, and no two columns of the file may share one.
+--- The names the setting before the list could hold, pure: "a, b, c" as the
+--- first three columns' names, or nil and why. Read where no list is stored
+--- yet, so that a reader's three names carry over into the list.
 function AnkiExport.parseColumnNames(text)
     if type(text) ~= "string" then return nil, "empty" end
     local own = {}
@@ -243,21 +269,174 @@ function AnkiExport.parseColumnNames(text)
     return own
 end
 
---- The file's column names: the setting's for the first three, the fixed ones after
-function AnkiExport.columnNames(setting)
-    local names = {}
-    for i, name in ipairs(AnkiExport.COLUMNS) do names[i] = name end
-    local own = AnkiExport.parseColumnNames(setting)
-    if own then
-        for i, name in ipairs(own) do names[i] = name end
-    end
-    return names
+local CELL_OF = {}
+for i, id in ipairs(AnkiExport.IDS) do CELL_OF[id] = i end
+
+local HOLDS = {
+    id = function() return _("the highlight's id") end,
+    front = function() return _("the highlighted text") end,
+    back = function() return _("the note") end,
+    book = function() return _("the book's title") end,
+    chapter = function() return _("the chapter") end,
+    page = function() return _("the page") end,
+    kind = function() return _("the actions' names") end,
+    tags = function() return _("tags, the book among them") end,
+    model = function() return _("what answered") end,
+    saved = function() return _("the day it was saved") end,
+}
+
+--- What a column holds, in a few words: said beside each column of the list,
+--- since a column may carry any name
+function AnkiExport.holds(id)
+    local said = HOLDS[id]
+    return said and said() or ""
 end
 
---- The first three names as the setting's row and its box show them
-function AnkiExport.columnNamesText(setting)
-    local names = AnkiExport.columnNames(setting)
-    return table.concat(names, ", ", 1, AnkiExport.RENAMED)
+-- The columns as they are with nothing stored
+local function defaultColumns()
+    local list = {}
+    for i, id in ipairs(AnkiExport.IDS) do
+        list[i] = { id = id, name = AnkiExport.COLUMNS[i], on = not AnkiExport.OFF_BY_DEFAULT[id], cell = i }
+    end
+    return list
+end
+
+--- The reader's setup of the columns, pure: EVERY column once, in the file's
+--- order, each with its name, whether it is in the file (`on`) and which cell
+--- of a row it shows (`cell`). From `features.anki_columns` (a list of { id,
+--- name, on }) once the reader changed anything; before that the columns as
+--- shipped, with the three names of the older setting read through. A stored
+--- list that misses a column (one added by a later release) gets it at the
+--- end, unticked; an id it does not know is dropped; a name the file cannot
+--- carry or that another column has falls back to the column's own.
+function AnkiExport.columns(features)
+    features = features or {}
+    local stored = features.anki_columns
+    if type(stored) ~= "table" then
+        local list = defaultColumns()
+        local own = AnkiExport.parseColumnNames(features.anki_column_names)
+        if own then
+            for i, name in ipairs(own) do list[i].name = name end
+        end
+        return list
+    end
+    local list, seen, names = {}, {}, {}
+    -- a name no other column of the list has: the stored one where the file
+    -- can carry it, else the column's own
+    local function free(name, own)
+        name = type(name) == "string" and trim(name) or ""
+        if name == "" or name:find("[\t\r\n\"]") or names[name] then name = own end
+        while names[name] do name = name .. "_" end
+        names[name] = true
+        return name
+    end
+    for _idx, entry in ipairs(stored) do
+        local cell = type(entry) == "table" and CELL_OF[entry.id]
+        if cell and not seen[entry.id] then
+            seen[entry.id] = true
+            list[#list + 1] = { id = entry.id, name = free(entry.name, AnkiExport.COLUMNS[cell]),
+                on = entry.on == true, cell = cell }
+        end
+    end
+    for i, id in ipairs(AnkiExport.IDS) do
+        if not seen[id] then
+            list[#list + 1] = { id = id, name = free(nil, AnkiExport.COLUMNS[i]), on = false, cell = i }
+        end
+    end
+    return list
+end
+
+--- The columns of the file, pure: the ticked ones, in order
+function AnkiExport.fileColumns(features)
+    local out = {}
+    for _idx, column in ipairs(AnkiExport.columns(features)) do
+        if column.on then out[#out + 1] = column end
+    end
+    return out
+end
+
+--- What the setting's row says, pure: the first three names of the file's
+--- columns and how many more there are
+function AnkiExport.columnsSummary(features)
+    local names = {}
+    for _idx, column in ipairs(AnkiExport.fileColumns(features)) do names[#names + 1] = column.name end
+    local shown = table.concat(names, ", ", 1, math.min(3, #names))
+    if #names > 3 then shown = shown .. " +" .. (#names - 3) end
+    return shown
+end
+
+-- A copy of a setup the caller may change
+local function copyColumns(columns)
+    local out = {}
+    for i, column in ipairs(columns) do
+        out[i] = { id = column.id, name = column.name, on = column.on, cell = column.cell }
+    end
+    return out
+end
+
+local function indexOf(columns, id)
+    for i, column in ipairs(columns) do
+        if column.id == id then return i end
+    end
+end
+
+--- A column ticked or unticked, pure: the new setup, or nil and "last" (a
+--- file needs one column)
+function AnkiExport.toggled(columns, id)
+    local out = copyColumns(columns)
+    local at = indexOf(out, id)
+    if not at then return nil, "unknown" end
+    if out[at].on then
+        local others = 0
+        for i, column in ipairs(out) do
+            if i ~= at and column.on then others = others + 1 end
+        end
+        if others == 0 then return nil, "last" end
+    end
+    out[at].on = not out[at].on
+    return out
+end
+
+--- A column moved one place up or down the list, pure
+function AnkiExport.moved(columns, id, direction)
+    local out = copyColumns(columns)
+    local at = indexOf(out, id)
+    local to = at and (direction == "up" and at - 1 or at + 1)
+    if not at or to < 1 or to > #out then return out end
+    out[at], out[to] = out[to], out[at]
+    return out
+end
+
+--- A column given the reader's name, pure: the new setup, or nil and why
+--- ("name": empty, or a tab, a line break or a quotation mark in it; "twice":
+--- another column has it). An empty name is the column's own again where free.
+function AnkiExport.renamed(columns, id, name)
+    local out = copyColumns(columns)
+    local at = indexOf(out, id)
+    if not at then return nil, "unknown" end
+    name = type(name) == "string" and trim(name) or ""
+    if name == "" or name:find("[\t\r\n\"]") then return nil, "name" end
+    for i, column in ipairs(out) do
+        if i ~= at and column.name == name then return nil, "twice" end
+    end
+    out[at].name = name
+    return out
+end
+
+--- What is stored for a setup, pure: the list of { id, name, on }, or nil for
+--- the columns as shipped (nothing stored = the defaults, as before the list)
+function AnkiExport.storedColumns(columns)
+    local same = #columns == #AnkiExport.IDS
+    local out = {}
+    for i, column in ipairs(columns) do
+        out[i] = { id = column.id, name = column.name, on = column.on == true }
+        if same then
+            same = column.id == AnkiExport.IDS[i] and column.name == AnkiExport.COLUMNS[i]
+                and (column.on == true) == (not AnkiExport.OFF_BY_DEFAULT[column.id])
+        end
+    end
+    if same then return nil end
+    return out
 end
 
 -- One cell of a row: no tab and no line break can stand in it, and a cell
@@ -271,20 +450,53 @@ local function cell(value)
     return value
 end
 
---- The file's whole text, pure: Anki's header lines, then a row a line
-function AnkiExport.fileText(rows, names)
+--- The file's whole text, pure: Anki's header lines, then a row a line.
+-- @param rows table AnkiExport.row's results
+-- @param columns table AnkiExport.fileColumns' result: the file's columns in order
+-- @param empty_tags string|nil the tags column's name where it is NOT among
+--   `columns` (AnkiExport.fileFor hands it over): the file then ends with an
+--   empty column of that name, named as the tags. Anki takes the first column
+--   no field of the note type asks for as the tags when a file names no tags
+--   column or names column 0 (measured with its importer, 25.09: a book's
+--   title arrived as four tags), so "no tags" has to be said with a column.
+function AnkiExport.fileText(rows, columns, empty_tags)
+    local names, tags_at = {}, nil
+    for i, column in ipairs(columns) do
+        names[i] = column.name
+        if column.id == "tags" then tags_at = i end
+    end
+    local pad = not tags_at and type(empty_tags) == "string"
+    if pad then
+        names[#names + 1] = empty_tags
+        tags_at = #names
+    end
     local lines = {
         "#separator:tab",
         "#html:true",
         "#columns:" .. table.concat(names, "\t"),
-        "#tags column:" .. #names,
     }
+    if tags_at then lines[#lines + 1] = "#tags column:" .. tags_at end
     for _idx, row in ipairs(rows) do
         local cells = {}
-        for i = 1, #names do cells[i] = cell(row[i]) end
+        for i, column in ipairs(columns) do cells[i] = cell(row[column.cell]) end
+        if pad then cells[#cells + 1] = "" end
         lines[#lines + 1] = table.concat(cells, "\t")
     end
     return table.concat(lines, "\n") .. "\n"
+end
+
+--- The file's text for the reader's setup: its ticked columns, and "no tags"
+--- said Anki's way where the tags column is unticked
+function AnkiExport.fileFor(rows, features)
+    local file, tags_name = {}, nil
+    for _idx, column in ipairs(AnkiExport.columns(features)) do
+        if column.on then
+            file[#file + 1] = column
+        elseif column.id == "tags" then
+            tags_name = column.name
+        end
+    end
+    return AnkiExport.fileText(rows, file, tags_name)
 end
 
 --- A chat or dictionary answer's Markdown as HTML: the viewer's own
@@ -365,7 +577,7 @@ function AnkiExport.forAllBooks(opts)
     end
     if #rows == 0 then return nil, "none" end
     local path = opts.dir .. "/" .. require("koassistant.chat.export").getAnkiAllFilename()
-    local ok, err = writeWhole(path, AnkiExport.fileText(rows, AnkiExport.columnNames(features.anki_column_names)))
+    local ok, err = writeWhole(path, AnkiExport.fileFor(rows, features))
     if not ok then return nil, tostring(err) end
     return { path = path, count = #rows, books = books }
 end
@@ -381,7 +593,7 @@ function AnkiExport.forBook(opts)
     local rows = bookRows(opts.file, opts.title, opts.ui, ticked)
     if #rows == 0 then return nil, "none" end
     local path = opts.dir .. "/" .. require("koassistant.chat.export").getAnkiFilename(opts.title)
-    local ok, err = writeWhole(path, AnkiExport.fileText(rows, AnkiExport.columnNames(features.anki_column_names)))
+    local ok, err = writeWhole(path, AnkiExport.fileFor(rows, features))
     if not ok then return nil, tostring(err) end
     return { path = path, count = #rows }
 end

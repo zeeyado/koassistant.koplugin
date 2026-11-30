@@ -6328,14 +6328,14 @@ function AskGPT:_toggleMinimalPopupAction(action_id)
   self:_toggleActionList("minimal_popup_actions", action_id)
 end
 
--- The actions whose answers are saved as a note automatically (Highlight
--- Settings: Highlight Settings, Export All Books' Saved Answers for Anki
--- (B788): one file for every book of KOReader's history, through the Book
--- Hub's own export (the same folder, the same notices)
+-- Highlight Settings, Export All Books' Saved Answers for Anki (B788): one
+-- file for every book of KOReader's history, through the Book Hub's own
+-- export (the same folder, the same notices)
 function AskGPT:exportAllForAnki()
   require("koassistant.books.book_page").exportForAnki({ plugin = self, ui = self.ui, all_books = true })
 end
 
+-- The actions whose answers are saved as a note automatically (Highlight
 -- Settings: Auto-save Answers as Notes; features.auto_note_actions, none
 -- unless ticked). The seam is the dialogs module's showResponseDialog.
 function AskGPT:buildAutoNoteActionsMenu()
@@ -6353,67 +6353,14 @@ function AskGPT:buildAnkiExportActionsMenu()
   return self:_actionListMenu("anki_export_actions")
 end
 
--- The names of that file's first three columns (features.anki_column_names,
--- nil = ID, Front, Back): a reader's own note type fills from the columns
--- named after its fields. A box with the three names; names the file cannot
--- carry are refused in the box, which stays open.
-function AskGPT:showAnkiColumnNames(touchmenu_instance)
-  local AnkiExport = require("koassistant.chat.anki_export")
-  local InputDialog = require("ui/widget/inputdialog")
-  local self_ref = self
-  local f = self.settings:readSetting("features") or {}
-  local function store(value)
-    local ff = self_ref.settings:readSetting("features") or {}
-    ff.anki_column_names = value
-    self_ref.settings:saveSetting("features", ff)
-    self_ref.settings:flush()
-    self_ref:updateConfigFromSettings()
+-- That file's columns (B789; features.anki_columns, read through
+-- AnkiExport.columns): which ones are in it, in which order, under which
+-- names. One list for all books, on the list managers' screen.
+function AskGPT:showAnkiColumns(touchmenu_instance)
+  local prompts_manager = PromptsManager:new(self)
+  prompts_manager:showAnkiColumnsManager(function()
     if touchmenu_instance then touchmenu_instance:updateItems() end
-  end
-  local dialog
-  dialog = InputDialog:new{
-    title = _("Anki Column Names"),
-    description = _("Three names, separated by commas: the id, the passage, the note. Use the names of your own note type's fields and Anki fills them with no mapping."),
-    input = AnkiExport.columnNamesText(f.anki_column_names),
-    buttons = {{
-      {
-        text = _("Cancel"),
-        id = "close",
-        callback = function() UIManager:close(dialog) end,
-      },
-      {
-        text = _("Default"),
-        callback = function()
-          UIManager:close(dialog)
-          store(nil)
-        end,
-      },
-      {
-        text = _("Save"),
-        is_enter_default = true,
-        callback = function()
-          local own, why = AnkiExport.parseColumnNames(dialog:getInputText())
-          if not own then
-            local reasons = {
-              count = _("Three names are needed, separated by commas."),
-              twice = _("Each column needs a name of its own. Book, Chapter, Page, Kind and Tags are taken."),
-            }
-            UIManager:show(InfoMessage:new{
-              text = reasons[why] or _("A name cannot be empty or hold a quotation mark."),
-              timeout = 4,
-            })
-            return
-          end
-          UIManager:close(dialog)
-          local text = table.concat(own, ", ")
-          -- the defaults are stored as "nothing set"
-          if text == AnkiExport.columnNamesText(nil) then store(nil) else store(text) end
-        end,
-      },
-    }},
-  }
-  UIManager:show(dialog)
-  dialog:onShowKeyboard()
+  end)
 end
 
 -- Translate Settings' door to the same list: Translate's own place on it
@@ -18013,6 +17960,21 @@ function AskGPT:onKOAssistantSettings()
   return true
 end
 
+-- Settings → Search Settings (B793): KOReader's own menu search, on the menu
+-- the row is shown in. KOReader's search walks every table of that menu, the
+-- lists a row builds when asked included: the plugin's rows alone in the
+-- window above, KOReader's whole menu under Tools.
+function AskGPT:searchSettings(touchmenu_instance)
+  if touchmenu_instance and touchmenu_instance.onShowMenuSearch then
+    touchmenu_instance:onShowMenuSearch()
+  else
+    UIManager:show(InfoMessage:new{
+      text = _("Searching the menus needs a newer KOReader."),
+      timeout = 4,
+    })
+  end
+end
+
 --- Helper: Show a settings popup from menu items
 --- @param title string: Dialog title
 --- @param menu_items table: Array of menu items from build*Menu functions
@@ -19240,7 +19202,9 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
 
   -- ⏩ = the bypass class icon; ⚡ is reserved for Quick Answer (A7b de-collision)
   button_defs["h_bypass"] = {
-    text = E("\u{23E9}", highlight_bypass and _("H.Bypass: ON") or _("H.Bypass: OFF")),
+    -- on, and KOReader's long-press settings keep it from running: the tile says so (B792)
+    text = E("\u{23E9}", not highlight_bypass and _("H.Bypass: OFF")
+      or (self:_longPressBlocks("highlight") and _("H.Bypass: ON (not running)") or _("H.Bypass: ON"))),
     callback = function()
       local f = self_ref.settings:readSetting("features") or {}
       f.highlight_bypass_enabled = not f.highlight_bypass_enabled
@@ -19249,7 +19213,11 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       self_ref:syncHighlightBypass()
       opening_subdialog = true
       UIManager:close(dialog)
-      reopenQuickSettings()
+      if f.highlight_bypass_enabled then
+        self_ref:warnIfLongPressBlocks("highlight", reopenQuickSettings)
+      else
+        reopenQuickSettings()
+      end
     end,
     hold_callback = function()
       opening_subdialog = true
@@ -19259,7 +19227,8 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
   }
 
   button_defs["d_bypass"] = {
-    text = E("\u{23E9}", dict_bypass and _("D.Bypass: ON") or _("D.Bypass: OFF")),
+    text = E("\u{23E9}", not dict_bypass and _("D.Bypass: OFF")
+      or (self:_longPressBlocks("dictionary") and _("D.Bypass: ON (not running)") or _("D.Bypass: ON"))),
     callback = function()
       local f = self_ref.settings:readSetting("features") or {}
       f.dictionary_bypass_enabled = not f.dictionary_bypass_enabled
@@ -19268,7 +19237,11 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       self_ref:syncDictionaryBypass()
       opening_subdialog = true
       UIManager:close(dialog)
-      reopenQuickSettings()
+      if f.dictionary_bypass_enabled then
+        self_ref:warnIfLongPressBlocks("dictionary", reopenQuickSettings)
+      else
+        reopenQuickSettings()
+      end
     end,
     hold_callback = function()
       opening_subdialog = true
@@ -19813,6 +19786,47 @@ function AskGPT:onKOAssistantDictionaryPopupManager()
   return true
 end
 
+-- KOReader's long-press settings decide which of its functions a touch ends
+-- in, and each of these switches takes over one of them (B792,
+-- koassistant/core/long_press.lua): "highlight" = the highlight bypass,
+-- "dictionary" = the dictionary bypass, "short" = Short Selections as a Word.
+-- @return table|nil why the switch cannot run now, nil when it can
+function AskGPT:_longPressBlocks(kind)
+  local LongPress = require("koassistant.core.long_press")
+  return LongPress.blocked(kind, LongPress.read(G_reader_settings))
+end
+
+-- One of those switches was turned on: when KOReader's own settings keep it
+-- from running, say which setting and offer the one tap that changes it.
+-- Nothing of KOReader's is changed without that tap. `after` runs once the
+-- reader has answered (either way, a tap outside included), or at once when
+-- the switch can run.
+-- @return boolean whether the notice was shown
+function AskGPT:warnIfLongPressBlocks(kind, after)
+  local block = self:_longPressBlocks(kind)
+  if not block then
+    if after then after() end
+    return false
+  end
+  local LongPress = require("koassistant.core.long_press")
+  local ConfirmBox = require("ui/widget/confirmbox")
+  UIManager:show(ConfirmBox:new{
+    text = LongPress.notice(kind, block),
+    ok_text = _("Change It"),
+    cancel_text = _("Leave It"),
+    ok_callback = function()
+      local ok_ui, ReaderUI = pcall(require, "apps/reader/readerui")
+      local reader = ok_ui and ReaderUI and ReaderUI.instance
+      LongPress.apply(block.fix, G_reader_settings, reader and reader.view or nil)
+      if after then after() end
+    end,
+    cancel_callback = function()
+      if after then after() end
+    end,
+  })
+  return true
+end
+
 -- Toggle Dictionary Bypass gesture handler
 function AskGPT:onKOAssistantToggleDictionaryBypass()
   local features = self.settings:readSetting("features") or {}
@@ -19824,6 +19838,8 @@ function AskGPT:onKOAssistantToggleDictionaryBypass()
   -- Re-sync the bypass
   self:syncDictionaryBypass()
 
+  -- turned on where KOReader's settings keep it from running: the notice says so
+  if features.dictionary_bypass_enabled and self:warnIfLongPressBlocks("dictionary") then return true end
   UIManager:show(Notification:new{
     text = features.dictionary_bypass_enabled and _("Dictionary bypass: ON") or _("Dictionary bypass: OFF"),
     timeout = 1.5,
@@ -19838,6 +19854,7 @@ function AskGPT:onKOAssistantToggleHighlightBypass()
   self.settings:saveSetting("features", features)
   self.settings:flush()
 
+  if features.highlight_bypass_enabled and self:warnIfLongPressBlocks("highlight") then return true end
   UIManager:show(Notification:new{
     text = features.highlight_bypass_enabled and _("Highlight bypass: ON") or _("Highlight bypass: OFF"),
     timeout = 1.5,

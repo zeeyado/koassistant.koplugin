@@ -252,7 +252,7 @@ TestRunner:test("the door: a row of Highlight Settings beside the two Anki rows,
     local row, parent, at = find("anki_export_all")
     TestRunner:assertTrue(row ~= nil, "the row")
     TestRunner:assertEqual(parent.id, "highlight_settings")
-    TestRunner:assertEqual(parent.items[at - 1].id, "anki_column_names", "right after the other Anki rows")
+    TestRunner:assertEqual(parent.items[at - 1].id, "anki_columns", "right after the other Anki rows")
     TestRunner:assertEqual(row.callback, "exportAllForAnki")
     TestRunner:assertEqual(row.keep_menu_open, true, "the notice shows over the menu")
     local handle = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))

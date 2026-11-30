@@ -131,6 +131,12 @@ KOReader's own text selection settings can get in the way. In a book, open KORea
 - **Dictionary on single word selection** must be on for dictionary bypass to work; off, a single word is handled like a longer selection (highlight bypass when that is on, otherwise the highlight menu).
 - The long-press action chosen below it must be **Ask with popup dialog** for the highlight menu actions and highlight bypass to work; with any other choice KOReader skips its highlight menu and KOAssistant's actions with it; holding the press a moment longer still opens the menu.
 
+KOAssistant never changes these settings by itself, but it tells you: turn a bypass (or **Short Selections as a Word**) on while KOReader's setting keeps it from running, and a notice names that setting and offers to change it (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's Quick Settings tile reads **ON (not running)**.
+
+## I cannot find a setting
+
+**Settings → Search Settings**: type a word of the setting's name ("anki", "bypass", "streaming"). The results say where each row is; **Open** takes you there, and **Walk me there** shows the way step by step. It is KOReader's own menu search: in KOAssistant's own Settings window (the one **More Settings…** in the Quick Settings panel and the Settings gesture open) it covers KOAssistant's rows alone; opened from KOReader's Tools menu it covers KOReader's own menus too, as KOReader's **Menu search** does (which finds KOAssistant's rows as well). Every row is also listed on the [Settings Reference](Settings-Reference).
+
 ## Settings reset
 
 After a problematic update, or for a fresh start: **Settings → Backup & Reset → Reset Settings...**
