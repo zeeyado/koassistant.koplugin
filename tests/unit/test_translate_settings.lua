@@ -166,9 +166,13 @@ TestRunner:test("Dictionary Settings and Translate Settings are grouped under th
         "dictionary_note_content", "dictionary_copy_content", "dictionary_disable_auto_save", "dictionary_bypass_vocab_add",
     }, " "))
     local translate, translate_groups = layout("translate_settings")
-    TestRunner:assertEqual(table.concat(translate_groups, " | "), "What is sent | The answer | Keeping")
+    -- Translate's first group: who translates (B785) and into which language.
+    -- With its heading the screen's first page ends on a row and Keeping opens
+    -- the second (the page rule below)
+    TestRunner:assertEqual(table.concat(translate_groups, " | "),
+        "Translator and language | What is sent | The answer | Keeping")
     TestRunner:assertEqual(translate, table.concat({
-        "translation_language",
+        "[Translator and language]", "translate_engine", "translation_language",
         "[What is sent]", "translate_use_context",
         "[The answer]", "translate_enable_streaming", "translate_hide_highlight_mode", "translate_long_highlight_threshold", "translate_hide_full_page",
         "[Keeping]", "translate_auto_note", "translate_note_content", "translate_copy_content", "translate_disable_auto_save",

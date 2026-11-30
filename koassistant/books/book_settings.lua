@@ -811,6 +811,33 @@ end
 
 -- Per-book target-language overrides (string language id, or nil/"" = follow global).
 BookSettings.KEY_TRANSLATION_LANG = "koassistant_book_translation_language"
+-- Who translates for this book (B785): "machine" (KOReader's translator, no AI
+-- model) | "ai"; nil = follow global (features.translate_engine)
+BookSettings.KEY_TRANSLATE_ENGINE = "koassistant_book_translate_engine"
+
+--- Who translates when the plugin's own Translate runs: the run's own pick
+--- (a hold menu option; a model picked for the run means a model) > this
+--- book > all books (features.translate_engine) > the AI model. THE one
+--- resolver: the dispatch, Translate Page's question, the hold menu and the
+--- settings rows all ask it.
+--- @return "ai" | "machine"
+function BookSettings.resolveTranslateEngine(doc_settings, features)
+    local run = features and features._run_variant
+    if type(run) == "table" then
+        if run.engine == "ai" or run.engine == "machine" then return run.engine end
+        if run.provider then return "ai" end
+    end
+    doc_settings = BookStore.wrap(doc_settings)
+    local per_book = doc_settings and doc_settings:readSetting(BookSettings.KEY_TRANSLATE_ENGINE)
+    if per_book == "ai" or per_book == "machine" then return per_book end
+    return (features and features.translate_engine == "machine") and "machine" or "ai"
+end
+
+--- An engine's name on a row ("AI model", "Google Translate").
+function BookSettings.translateEngineLabel(value)
+    if value == "machine" then return require("koassistant.request.machine_translate").LABEL end
+    return _("AI model")
+end
 BookSettings.KEY_DICTIONARY_LANG = "koassistant_book_dictionary_language"
 -- Per-book MAIN AI response language (the "Always respond in X" system-prompt directive that
 -- applies to every action — distinct from the translate/dictionary target languages above).
@@ -990,6 +1017,7 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_DICTIONARY_LANG,
     BookSettings.KEY_RESPONSE_LANG,
     BookSettings.KEY_TEXT_LANG,
+    BookSettings.KEY_TRANSLATE_ENGINE,
     BookSettings.KEY_TOOLS,
     BookSettings.KEY_WEB_SEARCH,
     BookSettings.KEY_HIGHLIGHT_CONTEXT,
@@ -2010,6 +2038,24 @@ function BookSettings.showEffortPicker(opts)
         }
     end
     BookSettings.showLayeredPicker(spec, opts)
+end
+
+--- Who translates (For this book ↔ Global): the AI model, or KOReader's
+-- translator with no AI (B785). Reached from Book Settings ▸ Languages.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
+function BookSettings.showTranslateEnginePicker(opts)
+    BookSettings.showLayeredPicker({
+        title = _("Translate With") .. "\n"
+            .. _("Google Translate needs no AI model and no key: the text you translate goes to Google, nothing else."),
+        key = BookSettings.KEY_TRANSLATE_ENGINE,
+        field = "translate_engine",
+        global = function(f) return f.translate_engine == "machine" and "machine" or "ai" end,
+        value_label = BookSettings.translateEngineLabel,
+        options = {
+            { value = "ai", label = _("AI model") },
+            { value = "machine", label = _("Google Translate (no AI)") },
+        },
+    }, opts)
 end
 
 --- "Read short texts whole" size picker (For this book ↔ Global), reached from the
@@ -3415,6 +3461,7 @@ function BookSettings.show(opts)
     addButton(subScreenRow(_("Languages"), groupCount({
         BookSettings.KEY_RESPONSE_LANG, BookSettings.KEY_TRANSLATION_LANG,
         BookSettings.KEY_DICTIONARY_LANG, BookSettings.KEY_TEXT_LANG,
+        BookSettings.KEY_TRANSLATE_ENGINE,
     }), BookSettings.showLanguageConfig))
     flushPair()
 
@@ -4715,6 +4762,27 @@ function BookSettings.showLanguageConfig(opts)
             if on_close then on_close() end
         end }},
     }
+
+    -- Who translates, for this book (a group holds no such value): right under
+    -- the translation language it goes with
+    if not is_group then
+        local own_engine = doc_settings:readSetting(BookSettings.KEY_TRANSLATE_ENGINE)
+        local engine_label
+        if own_engine == "ai" or own_engine == "machine" then
+            engine_label = BookSettings.translateEngineLabel(own_engine)
+        else
+            engine_label = T(_("Follow global (%1)"), BookSettings.translateEngineLabel(
+                features.translate_engine == "machine" and "machine" or "ai"))
+        end
+        table.insert(buttons, 3, {{ text = T(_("Translate with: %1"), engine_label),
+            callback = function()
+                closeDialog()
+                BookSettings.showTranslateEnginePicker({
+                    plugin = plugin, ui = ui, document_path = book_path,
+                    on_close = function() BookSettings.showLanguageConfig(opts) end,
+                })
+            end }})
+    end
 
     dialog = ButtonDialog:new{ title = scoped(_("Languages (this book)"), _("Languages (this group)")), buttons = buttons,
         tap_close_callback = function() dialog = nil; if on_close then on_close() end end }

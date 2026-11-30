@@ -32,6 +32,10 @@ local RunOptions = {}
 -- The shipped options, in menu order. Each pair shows only the half that
 -- changes something for the run; list() puts the recent picks ahead of Fast.
 RunOptions.DEFAULTS = {
+    -- Who translates, for the plugin's own Translate alone (B785): the half
+    -- that is not the standing choice
+    { id = "engine_machine", engine = "machine" },
+    { id = "engine_ai", engine = "ai" },
     { id = "quick_on", quick = true },
     { id = "quick_off", quick = false },
     { id = "book_info_off", book_info = "none" },
@@ -80,7 +84,7 @@ function RunOptions.list(features, opts)
             for _idx2, f in ipairs(RunOptions.favoriteModels(features)) do out[#out + 1] = f end
             for _idx2, r in ipairs(RunOptions.recentModels(features)) do out[#out + 1] = r end
         end
-        if not (send and (e.quick ~= nil or e.web ~= nil or e.book_info ~= nil)) then
+        if not (send and (e.quick ~= nil or e.web ~= nil or e.book_info ~= nil or e.engine ~= nil)) then
             out[#out + 1] = e
         end
     end
@@ -204,6 +208,10 @@ end
 local function labelFor(v, st)
     if v.provider then
         return withIcon("\u{1F916}", v.model, st)
+    elseif v.engine == "machine" then
+        return withIcon("\u{1F30D}", _("With Google Translate"), st)
+    elseif v.engine == "ai" then
+        return withIcon("\u{1F916}", _("With AI"), st)
     elseif v.quick == true then
         return withIcon("\u{26A1}", _("Quick answer"), st)
     elseif v.quick == false then
@@ -236,6 +244,12 @@ function RunOptions.button(e, model_only, st)
         -- The model a normal tap already uses changes nothing
         if p == st.base.provider and m == st.base.model then return nil end
         v.provider, v.model = p, m
+    elseif e.engine ~= nil then
+        -- Who translates: the plugin's own Translate only, and the half that
+        -- is not what a plain tap already does
+        local g = st.engine
+        if not g or not g.applies or e.engine == g.current then return nil end
+        v.engine = e.engine
     elseif e.book_info ~= nil then
         -- Without / With book info (a stopgap of 2026-10-19 until the presets
         -- plan settles a chat without the book): the half that changes the
@@ -414,10 +428,18 @@ function RunOptions.stateFor(plugin, action, opts)
         book_info = { applies = true, level = BookSettings.resolveBookInfoLevel(ds, fv) }
     end
 
+    -- Who translates (B785): the plugin's own Translate, by the same resolver
+    -- the dispatch asks (this book, then all books)
+    local engine = { applies = false }
+    if require("koassistant.request.machine_translate").appliesTo(action) then
+        engine = { applies = true, current = BookSettings.resolveTranslateEngine(ds, features) }
+    end
+
     -- Key filter, as in every quick picker: disarmed while no real key exists
     local filter_on = plugin.hasAnyRealApiKey and plugin:hasAnyRealApiKey()
     return {
         base = base,
+        engine = engine,
         book_info = book_info,
         tier_base = (opts.base and opts.base.provider) or action.provider or global_provider,
         quick = { receptive = receptive, on = quick_on == true },

@@ -651,6 +651,14 @@ function MessageHistory:createResultText(highlightedText, config)
             table.insert(result, string.format("● Config: provider=%s, behavior=%s, domain=%s%s\n", provider, behavior, domain,
                 background and ", background=yes" or ""))
             table.insert(result, string.format("  model=%s, temp=%s%s\n\n", model, temp_display, reasoning_info))
+            -- A translation no model wrote (B785): the block below is the
+            -- chat's own record, and none of it left the device
+            if stored_debug and stored_debug.machine then
+                local sent = type(stored_debug.machine) == "table" and stored_debug.machine or {}
+                table.insert(result, string.format(
+                    "  no AI model: the text and two language codes (%s to %s) were sent, nothing of what is listed below\n\n",
+                    tostring(sent.source or "auto"), tostring(sent.target or "?")))
+            end
         end
 
         if display_level == "full" and config.system then

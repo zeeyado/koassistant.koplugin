@@ -2730,20 +2730,40 @@ function ChatGPTViewer:init()
     end,
   })
 
-  -- Translate Row 2: Open full chat button
-  table.insert(translate_button_row2, {
-    text = _("→ Chat"),
-    id = "expand_view",
-    callback = function()
-      self:expandToFullView()
-    end,
-    hold_callback = function()
-      UIManager:show(Notification:new{
-        text = _("Open full chat with all options"),
-        timeout = 2,
-      })
-    end,
-  })
+  -- Translate Row 2: Open full chat button. After a machine translation
+  -- (B785) no model has seen this text and there is no chat to go on with: a
+  -- reply typed there would hand the text to the AI provider unasked. The
+  -- button is the door to the model instead, through Translate's own run.
+  if self:isMachineTranslation() then
+    table.insert(translate_button_row2, {
+      text = _("With AI"),
+      id = "translate_with_ai",
+      enabled = self.configuration._rerun_action ~= nil,
+      callback = function()
+        self:translateAgainWithAI()
+      end,
+      hold_callback = function()
+        UIManager:show(Notification:new{
+          text = _("Translate this again with your AI model"),
+          timeout = 2,
+        })
+      end,
+    })
+  else
+    table.insert(translate_button_row2, {
+      text = _("→ Chat"),
+      id = "expand_view",
+      callback = function()
+        self:expandToFullView()
+      end,
+      hold_callback = function()
+        UIManager:show(Notification:new{
+          text = _("Open full chat with all options"),
+          timeout = 2,
+        })
+      end,
+    })
+  end
 
   -- Translate Row 2: Toggle Quote button
   -- ~= nil first: `X and X ~= ""` yields NIL (not false) when X is nil, and
@@ -5269,6 +5289,69 @@ end
 -- what answered (the chat's model and provider: where an answer came from,
 -- for a reader who asks later), and the chat itself: the id it is saved
 -- under, when it is saved (the way back)
+--- Whether this window's answer is a translation no model wrote (B785:
+--- KOReader's translator). Nothing of its chat went to an AI provider.
+function ChatGPTViewer:isMachineTranslation()
+  return self.configuration ~= nil and self.configuration._machine_answer ~= nil
+end
+
+--- The same text translated again by the AI model: the one door from a machine
+--- translation to a model. A new run of Translate with the engine set for
+--- that run, so everything a run asks first is asked (a page's text is the
+--- text around what you tap: its question names the AI provider this time;
+--- the allowance given for the machine translation is not carried over).
+-- @return boolean whether a run was started
+function ChatGPTViewer:translateAgainWithAI()
+  local cfg = self.configuration
+  if not (cfg and cfg._rerun_action and self.original_highlighted_text) then return false end
+  local new_config = {}
+  for k, v in pairs(cfg) do
+    if type(k) ~= "string" or not k:match("^_rerun_") then
+      new_config[k] = v
+    end
+  end
+  new_config.features = {}
+  for k, v in pairs(cfg.features or {}) do
+    new_config.features[k] = v
+  end
+  new_config._machine_answer = nil
+  new_config.features._data_once = nil
+  local variant = {}
+  for k, v in pairs(cfg._rerun_run_variant or {}) do
+    variant[k] = v
+  end
+  variant.engine = "ai"
+  local ui, action, plugin, text = cfg._rerun_ui, cfg._rerun_action, cfg._rerun_plugin, self.original_highlighted_text
+  local function run()
+    require("koassistant.ui.dialogs").executeDirectAction(ui, action, text, new_config, plugin,
+      { run_variant = variant })
+  end
+  UIManager:close(self)
+  if new_config.features.is_full_page_translate and plugin and plugin._withPageAccess then
+    new_config.features._run_variant = variant
+    plugin:_withPageAccess(action, new_config.features, new_config.provider, run)
+  else
+    run()
+  end
+  return true
+end
+
+--- The row that starts it, for a menu that belongs to this answer (the
+--- minimal popup's mark): nil for a model's answer.
+-- @param before function|nil run first (the popup closes itself)
+function ChatGPTViewer:translateAgainRow(before)
+  if not self:isMachineTranslation() or not (self.configuration and self.configuration._rerun_action) then
+    return nil
+  end
+  return {
+    text = _("Translate again with AI"),
+    callback = function()
+      if before then before() end
+      self:translateAgainWithAI()
+    end,
+  }
+end
+
 function ChatGPTViewer:_noteOrigin(history, spec, lead)
   local config = self.configuration or {}
   local features = config.features or {}

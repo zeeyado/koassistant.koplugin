@@ -1,6 +1,6 @@
 # Dictionary and Translation
 
-KOAssistant adds AI lookups to KOReader's dictionary and an AI translator for selected text and whole pages. This page covers the AI buttons in the dictionary popup, the dictionary bypass, the dictionary and translate windows, Translate Page, the Vocabulary builder, and the settings behind them.
+KOAssistant adds AI lookups to KOReader's dictionary and an AI translator for selected text and whole pages. Translate can also run on Google Translate, with no AI model ([Translate with Google instead of AI](#translate-with-google-instead-of-ai)). This page covers the AI buttons in the dictionary popup, the dictionary bypass, the dictionary and translate windows, Translate Page, the Vocabulary builder, and the settings behind them.
 
 ## How it works
 
@@ -164,7 +164,7 @@ Every translation action (Translate from the highlight menu, the highlight bypas
 | **MD ON** / **TXT ON** | Switches between Markdown and Plain Text |
 | **Copy** | Copies what **Copy Content** names (the translation only, by default). Long-press to choose this time |
 | **Save to Note** | Saves the translation at once as a note on your highlight and closes the translate window; a short notice says it is saved. A passage that is already highlighted keeps its one highlight and gets the note. Long-press to choose the note's content this time, or pick **Edit before saving…** for KOReader's note editor. Grayed out when the text did not come from a highlight (Translate Page) |
-| **→ Chat** | Opens the full chat window with every option (continue the conversation, save and the rest) |
+| **→ Chat** | Opens the full chat window with every option (continue the conversation, save and the rest). After a Google translation this button reads **With AI** and translates the same text again with your AI model ([Translate with Google instead of AI](#translate-with-google-instead-of-ai)) |
 | **Show Original** / **Hide Original** | Shows or hides the text you translated |
 | **Language** | Runs the translation again into another of your languages; your setting stays as it is |
 | **Close** | Closes the window. Long-press to close everything down to the page |
@@ -175,16 +175,36 @@ Translations are not auto-saved by default: like dictionary lookups, they are me
 
 ### Translate settings
 
-**Settings → Translate Settings** sets the language and shapes the translate window: the language first, then three groups, What is sent, The answer, Keeping. Every row with its default is on [Settings Reference](Settings-Reference#translate-settings).
+**Settings → Translate Settings** sets who translates, the language, and the translate window: four groups, Translator and language, What is sent, The answer, Keeping. Every row with its default is on [Settings Reference](Settings-Reference#translate-settings).
 
+- **Translate With:** **AI model** (the default) or **Google Translate (no AI)**. See [Translate with Google instead of AI](#translate-with-google-instead-of-ai).
 - **Translation Language:** translations go into your primary language until you pick another one under **Settings → Translate Settings → Translation Language**: one of your languages, or one you type (**Custom...**); **Follow Primary**, the list's first row, goes back. A book can have its own target: Book Settings → Languages → Translation language ([Languages](Languages#per-book)).
 - **Disable Auto-Save for Translate** (on): translations are not saved unless you save them through **→ Chat**.
 - **Enable Streaming** (on): shows the translation as it is written. A translation of selected text arrives whole while Translate is one of the [Minimal Popup](Chat-Windows#minimal-popup)'s actions and the popup is on, whatever this row says (also when the answer is too long for the popup and the translate window opens); the row counts for Translate Page, and for selected text once the popup is off or Translate is taken off its list.
-- **Include Surrounding Context** (off): sends the text around the highlight with the translation, so the AI can resolve pronouns, tone and ambiguous words. It uses the mode of **Settings → Highlight Settings → Surrounding Context**, or a sentence when that is off. It never applies to full-page translation.
+- **Include Surrounding Context** (off): sends the text around the highlight with the translation, so the AI can resolve pronouns, tone and ambiguous words. It uses the mode of **Settings → Highlight Settings → Surrounding Context**, or a sentence when that is off. It never applies to full-page translation, nor to a translation by Google Translate.
 - **Copy Content** and **Note Content:** what **Copy** and **Save to Note** take. **Translation only** by default; the other choices are Follow global setting, Ask every time (a picker each time, also when inherited from the global setting), Whole chat + metadata, Whole chat and Everything (debug). A saved translation shows in the Minimal Popup again when you tap the highlighted passage later ([Save to Note](Contexts-and-Chat#tapping-a-highlight-that-has-a-saved-answer)).
 - **Auto-save Translations as Notes** (off): every translation of text you select is saved automatically as a note on that text, with no tap. It is the same switch as Translate under **Settings → Saved Answers & Anki → Auto-save Answers as Notes** ([saving answers automatically](Contexts-and-Chat#saving-answers-automatically)).
 - **For Anki:** the translations and definitions you saved in a book can be written as a file Anki imports, one card per highlight: the book's Book Hub, its ☰ menu, **Export saved answers for Anki** ([Export saved answers for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki)).
 - **Original text:** **Original Text** decides whether the text you translated shows above the translation: **Hide Long** (the default; hidden when longer than **Long Text Threshold**, 280 characters by default), **Always Hide**, **Never Hide**, or **Follow Global**, which uses the quote settings of **Settings → Display Settings → Highlights** ([Chat Windows](Chat-Windows#quotes)). **Hide for Full Page Translate** (on) always hides it for Translate Page, whatever the other rows say. **Show Original** in the window changes it for one translation.
+
+### Translate with Google instead of AI
+
+**Settings → Translate Settings → Translate With** chooses who translates when you use Translate (KOA), Translate Page, a bypass set to Translate, or the **Translate** row you get when you select text inside a KOAssistant window:
+
+- **AI model** (the default): your AI provider, as you set Translate up.
+- **Google Translate (no AI):** the free service KOReader's own Translate button uses. It needs no AI provider and no key.
+
+Google Translate is fast and gives the same result every time. An AI model reads context, tone and idiom better.
+
+- **What is sent:** only the text you translate and the two languages (Google works out the language of the text itself). No prompt, no book title, no text around your selection, no key. It goes to the server KOReader's own translator is set to, and like any web request it carries the app's name and version.
+- **Where the answer shows:** in the same [Minimal Popup](Chat-Windows#minimal-popup) or translate window as a model's, with the same **+** to keep it, **Save to Note**, automatic saving and export for Anki. A saved translation's menu, and the Anki file's Model column, say **Google Translate**.
+- **The same text with AI:** in the translate window, the first button of the second row reads **With AI** in place of → Chat. In the Minimal Popup, long-press the **+** and pick **Translate again with AI**. No AI model has seen the text, so there is no chat to continue; this is the way to one.
+- **For one translation:** long-press **Translate (KOA)** in the highlight menu. It offers **With AI** or **With Google Translate**, whichever is not your setting ([Actions and Menus](Actions-and-Menus#the-action-hold-menu)).
+- **For one book:** Book Settings → Languages → **Translate with** ([Languages](Languages#per-book)).
+- **When it cannot translate:** if Google cannot be reached, refuses (too many translations in a short time), or has no translation for your language (Norwegian Nynorsk, Ancient Greek and Biblical Hebrew among the listed ones), a message says so and offers **Translate with AI**.
+- **Words you type along with Translate** in the input dialog are an instruction, so that translation goes to the AI model.
+- **Your own translating actions** are prompts for a model and stay with the AI model whatever this setting says.
+- **A PDF or DjVu page** comes as its printed lines; they are joined before Google translates them, so sentences are translated whole.
 
 ### Translate Page
 
@@ -193,6 +213,7 @@ Translations are not auto-saved by default: like dictionary lookups, they are me
 - Run it from a gesture (reader only; the gesture can be bound on **Settings → Gestures**) or from the **Translate Page** button of the Quick Actions panel ([Setup, Gestures and Panels](Setup-Gestures-and-Panels)).
 - The original text is hidden (**Hide for Full Page Translate**, on by default).
 - No surrounding context is added, the Minimal Popup is never used, and **Save to Note** is grayed out, since there is no highlight.
+- With **Translate With** on Google Translate the page goes to Google. The page is "the text around what you tap" ([Privacy and Data](Privacy-and-Data)): if you have that on Ask, the question names Google Translate, and **With AI** in the window asks again for your AI provider before the page goes there.
 - Good for academic reading and foreign-language texts.
 
 ## Language indicators

@@ -8,6 +8,8 @@ This is not privacy theater: the "threat model" is simply users including sensit
 
 ## What Gets Sent
 
+Everything below goes to the AI provider a request is sent to. One feature sends text somewhere else, and only when you choose it: **Settings → Translate Settings → Translate With → Google Translate (no AI)** sends the text you translate, and the two languages, to Google's translation service (the one KOReader's own Translate button uses) in place of your AI provider. Nothing else goes with it: no prompt, no book info, no text around your selection, no key. A page translated that way counts as the text around what you tap, and its question names Google Translate. See [Dictionary and Translation](Dictionary-and-Translation#translate-with-google-instead-of-ai).
+
 ### Always sent (cannot be disabled)
 
 - Your question or prompt.

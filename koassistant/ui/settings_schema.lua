@@ -1794,6 +1794,27 @@ local SettingsSchema = {
             text = _("Translate Settings"),
             emoji = "🌍",
             items = {
+                -- Who translates (B785): the AI model, or KOReader's translator
+                -- with no AI. One value for all books; a book's own is in Book
+                -- Settings ▸ Languages and one run's in the hold menu
+                -- (BookSettings.resolveTranslateEngine reads all three).
+                {
+                    id = "translate_engine_header",
+                    type = "header",
+                    text = _("Translator and language"),
+                },
+                {
+                    id = "translate_engine",
+                    type = "dropdown",
+                    text = _("Translate With"),
+                    path = "features.translate_engine",
+                    default = "ai",
+                    options = {
+                        { value = "ai", label = _("AI model") },
+                        { value = "machine", label = _("Google Translate (no AI)") },
+                    },
+                    help_text = _("Who translates when you use Translate (KOA), Translate Page or a bypass set to Translate.\n\nAI model: your AI provider.\n\nGoogle Translate: no AI and no key. The text you translate is sent to Google, through the service KOReader's own Translate uses. Nothing else is sent. It is fast and gives the same result every time; an AI model reads context and idiom better.\n\nA book can have its own choice (Book Settings, Languages), and a long-press on Translate offers the other one for a single translation."),
+                },
                 -- The translation language: ONE control, the list (its first row
                 -- follows the primary language). It was a switch plus the list
                 -- the switch revealed, and unticking the switch alone changed

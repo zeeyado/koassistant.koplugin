@@ -3748,6 +3748,22 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         end
     end
 
+    -- Who translates (B785). The plugin's own Translate on KOReader's
+    -- translator sends the text and two language codes to Google and nothing
+    -- else: the funnel below has nothing to ask (a page's text was asked for by
+    -- Translate Page, with Google named as where it goes), and nothing of the
+    -- prompt, the book or the text around the selection is gathered for it
+    -- Words typed along with Translate are an instruction, and that is a model's
+    local machine_run = false
+    if prompt.id == "translate" and not prompt.local_handler and config and config.features
+            and type(highlightedText) == "string" and highlightedText:find("%S")
+            and not (type(additional_input) == "string" and additional_input:find("%S")) then
+        local mfile = (ui and ui.document and ui.document.file)
+            or (config.features.book_metadata and config.features.book_metadata.file)
+        machine_run = require("koassistant.books.book_settings").resolveTranslateEngine(
+            mfile and SafeDocSettings.resolve(mfile, ui) or nil, config.features) == "machine"
+    end
+
     -- THE FUNNEL (B395 slice 2, data_access_picture.md 4.6): before anything is
     -- read or sent, every kind this run wants that is still on Ask is asked for,
     -- once, and a required kind on Never is a refusal with a door
@@ -3760,7 +3776,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     if config and config.features and not prompt.local_handler then
         local cf = config.features
         local skip = cf._background_request or cf._background_create or cf._ladder_build
-            or cf._data_no_question
+            or cf._data_no_question or machine_run
         cf._data_no_question = nil
         if not skip then
             local DataAccess = require("koassistant.ui.data_access")
@@ -3778,6 +3794,11 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- from an earlier one (a re-run from its window) must not bring them along
     temp_config._xray_nothing_built = nil
     temp_config._not_saved = nil
+    -- So does the mark of an answer no model wrote (a window's re-run copies
+    -- its config: "With AI" after a machine translation). The job itself is
+    -- set below on this request's own features and taken off by the router at
+    -- the send, so there is none to inherit.
+    temp_config._machine_answer = nil
     -- The per-chat Web value (if any) rode into temp_config with the features copy;
     -- consume it from the SOURCE config so it can't go stale on the shared table.
     -- The allowance for this run (Allow once, B395) the same: the copy in
@@ -4196,6 +4217,30 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- (temp_config.features is a separate copy from config.features)
     temp_config.features.dictionary_language = effective_dictionary_language
     temp_config.features.translation_language = effective_translation_language
+    -- A machine translation (B785): what the request sends is settled here,
+    -- where the target language is known. The router takes the job off the
+    -- config at the send, so nothing later in this window goes to Google;
+    -- `_machine_answer` stays, for whoever records or shows the answer
+    if machine_run then
+        local MachineTranslate = require("koassistant.request.machine_translate")
+        local job = MachineTranslate.job(highlightedText, effective_translation_language,
+            { printed_lines = temp_config.features.page_printed_lines })
+        if not job then
+            local no_language = MachineTranslate.noLanguageText(
+                require("koassistant.core.languages").getDisplay(effective_translation_language))
+            if on_complete then
+                on_complete(nil, no_language)
+                return nil
+            end
+            return nil, no_language
+        end
+        temp_config.features._machine_translate = job
+        temp_config._machine_answer = job
+        if not temp_config.features._minimal_popup_eligible then
+            -- the waiting box names who is asked (a model's names its provider)
+            temp_config.features.loading_message = MachineTranslate.LABEL .. "\n\n" .. _("Translating…")
+        end
+    end
     -- Response language for prompt-LOCAL naming ({response_language} — the
     -- X-Ray JSON tails): the SAME primary the system instruction announces,
     -- incl. the per-book response-language override. Named again at the JSON
@@ -4448,6 +4493,9 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         local sc_mode = PromptsActions.effectiveSurroundingContextMode(
             prompt, config.features,
             session_ctx or BookSettings.resolveHighlightContext(per_book_ds, config.features))
+        -- A machine translation sends the selection alone: the text around it
+        -- is not gathered into a chat that never asked for it (B785)
+        if machine_run then sc_mode = nil end
         if config.features._forced_surrounding_context then
             if prompt.use_surrounding_context then
                 message_data.surrounding_context = config.features._forced_surrounding_context
@@ -5848,7 +5896,14 @@ if prune_book_text then
             if has_additional_input then
                 history:addUserMessage(additional_input, false)
             end
-            history:addAssistantMessage(display_answer, ConfigHelper:getModelInfo(temp_config), reasoning, ConfigHelper:buildDebugInfo(temp_config), web_search_used)
+            if temp_config._machine_answer then
+                -- no model wrote it: the translator's name where a model's stands
+                local MachineTranslate = require("koassistant.request.machine_translate")
+                history:addAssistantMessage(display_answer, MachineTranslate.LABEL, nil,
+                    MachineTranslate.debugInfo(temp_config._machine_answer), nil)
+            else
+                history:addAssistantMessage(display_answer, ConfigHelper:getModelInfo(temp_config), reasoning, ConfigHelper:buildDebugInfo(temp_config), web_search_used)
+            end
 
             -- Determine if book text was provided (for cache metadata tracking)
             -- Includes incremental text for update scenarios
@@ -6345,6 +6400,21 @@ if prune_book_text then
             -- values then, and a pin made from the chat carries them as stamps
             history.data_kinds = require("koassistant.ui.data_access").carriedKinds(message_data)
             history.provider = temp_config.provider
+            -- A page that was translated is the text around what you tap, though
+            -- the request carried it as its selection: it goes on the chat's
+            -- record, so a chat saved from it and continued with another
+            -- provider asks for it (after a machine translation that is every
+            -- continuation: the first provider it reaches is an AI's)
+            if temp_config.features and temp_config.features.is_full_page_translate then
+                local with_page = {}
+                for k, v in pairs(message_data) do with_page[k] = v end
+                with_page.page_text = highlightedText
+                history.data_kinds = require("koassistant.ui.data_access").carriedKinds(with_page)
+            end
+            -- a translation no model wrote was answered by the translator (B785)
+            if temp_config._machine_answer then
+                history.provider = require("koassistant.request.machine_translate").PROVIDER
+            end
 
             -- Carry layer 3(iii): the pre-create fold ask already ran (Step 0)
             -- — an accepted fold now executes against the freshly written
@@ -13421,6 +13491,9 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- "Try again without web search" offer); assigned beside retryDirect below.
     local retryDirect
     local retry_web_was_on = false
+    -- Whether this run is a machine translation (B785; assigned at the dispatch
+    -- below): one that fails offers the AI model beside trying again
+    local machine_direct = false
 
     -- Callback for when response is ready
     local function onComplete(history, temp_config_or_error)
@@ -13710,6 +13783,50 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             showResponseDialog(action.text, history, highlighted_text, addMessage, temp_config, document_path, plugin, book_metadata, nil, ui)
         else
             local error_msg = temp_config_or_error or "Unknown error"
+            local cancelled = type(error_msg) == "string"
+                and (error_msg:find(_("Request cancelled by user."), 1, true)
+                    or error_msg:find("Request cancelled by user.", 1, true))
+            if machine_direct and not cancelled then
+                -- Google could not be reached, refused, or has no such
+                -- language: the way on is the AI model, one tap away
+                local failed
+                failed = ButtonDialog:new{
+                    title = error_msg,
+                    title_align = "left",
+                    buttons = {
+                        {
+                            { text = _("Close"), callback = function() UIManager:close(failed) end },
+                            { text = _("Try again"), callback = function()
+                                UIManager:close(failed)
+                                retryDirect()
+                            end },
+                        },
+                        {
+                            { text = _("Translate with AI"), callback = function()
+                                UIManager:close(failed)
+                                local again, variant = {}, {}
+                                for k, v in pairs(opts or {}) do again[k] = v end
+                                for k, v in pairs((opts and opts.run_variant) or {}) do variant[k] = v end
+                                variant.engine = "ai"
+                                again.run_variant = variant
+                                local function run()
+                                    executeDirectAction(ui, action, highlighted_text, configuration, plugin, again)
+                                end
+                                -- a page's text is asked for again: it goes to another recipient
+                                local cf = configuration and configuration.features
+                                if cf and cf.is_full_page_translate and plugin and plugin._withPageAccess then
+                                    cf._run_variant = variant
+                                    plugin:_withPageAccess(action, cf, configuration.provider, run)
+                                else
+                                    run()
+                                end
+                            end },
+                        },
+                    },
+                }
+                UIManager:show(failed)
+                return
+            end
             showRequestError(_("Error: ") .. error_msg, retryDirect, nil,
                 retry_web_was_on and { web = true } or nil)
         end
@@ -13934,6 +14051,13 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- Run option (B345): just-in-time, consumed from this config by handlePredefinedPrompt
     if opts and opts.run_variant and configuration and configuration.features then
         configuration.features._run_variant = opts.run_variant
+    end
+    -- Who translates this run (B785), by the dispatch's own resolver and book
+    if action.id == "translate" and configuration and configuration.features then
+        local mfile = (ui and ui.document and ui.document.file)
+            or (configuration.features.book_metadata and configuration.features.book_metadata.file)
+        machine_direct = require("koassistant.books.book_settings").resolveTranslateEngine(
+            mfile and SafeDocSettings.resolve(mfile, ui) or nil, configuration.features) == "machine"
     end
     handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil, plugin, nil, onComplete, book_metadata)
 end

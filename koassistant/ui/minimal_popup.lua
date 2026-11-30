@@ -901,6 +901,10 @@ function MinimalPopup.showForResponse(opts)
                         viewer.original_highlighted_text,
                         viewer.configuration and viewer.configuration.features, opts.ui, opts.selection_data)
                     if native then extra[#extra + 1] = native end
+                    -- another one-off: a machine translation again by the AI
+                    -- model (the popup closes, the new answer takes its place)
+                    local again = viewer.translateAgainRow and viewer:translateAgainRow(close)
+                    if again then extra[#extra + 1] = again end
                     if opts.auto then
                         -- a setting, under the double line: this action's
                         -- answers saved automatically from now on, this one too

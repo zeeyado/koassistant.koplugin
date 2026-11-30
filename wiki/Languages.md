@@ -37,10 +37,11 @@ The dictionary's and translator's other settings are on [Dictionary and Translat
 
 ## Per book
 
-[Book Settings](Book-Settings-and-Book-Hub) → Languages holds four overrides, each Follow global by default:
+[Book Settings](Book-Settings-and-Book-Hub) → Languages holds five overrides, each Follow global by default:
 
 - **AI response language**: the language the AI replies in for every action on this book (the "Always respond in X" directive). Keep your global answers in English and set a French novel to French; the book's language is added to your "understands" list, so the AI still switches if you write in one of your other languages.
 - **Translation language**: the Translate action's target for this book.
+- **Translate with**: who translates in this book, the AI model or Google Translate with no AI ([Dictionary and Translation](Dictionary-and-Translation#translate-with-google-instead-of-ai)). A book only; a group has no such value.
 - **Dictionary language**: the definition language for lookups in this book.
 - **Book text language**: what language the book's text is in, told to the AI in book-tool sessions: Off, From metadata, a language from the list, or Custom (typed, so "German and Latin" works). It follows the global "Tell the AI the Book's Language" unless set here or in a group.
 

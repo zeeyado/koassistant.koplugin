@@ -88,7 +88,7 @@ The global rows and the quiz itself: [Reading Analysis Actions](Reading-Analysis
 
 ### Languages
 
-Four overrides, each Follow global by default: the **AI response language** for every action on this book, the **Translation language**, the **Dictionary language**, and the **Book text language** told to the AI in book-tool sessions. They are explained on [Languages](Languages).
+Five overrides, each Follow global by default: the **AI response language** for every action on this book, the **Translation language**, **Translate with** (the AI model or Google Translate, for this book), the **Dictionary language**, and the **Book text language** told to the AI in book-tool sessions. They are explained on [Languages](Languages).
 
 ## Resolution and reset
 

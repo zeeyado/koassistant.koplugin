@@ -3194,6 +3194,9 @@ function AskGPT:getProviderDisplayName(provider_id)
     opencode = "OpenCode Zen",
     opencode_go = "OpenCode Go",
     a2agent = "A2Agent",
+    -- no AI provider: KOReader's translator, where one stands as who
+    -- answered or who is sent to (B785)
+    google_translate = "Google Translate",
   }
   if special[provider_id] then return special[provider_id] end
   -- Built-in provider: capitalize first letter
@@ -20184,17 +20187,10 @@ function AskGPT:translateCurrentPage()
   config_copy.features._selection_context_window = nil
 
   -- The current page is the text around what you tap (the eighth kind, ruled
-  -- 2026-10-14): asked on Ask, refused on Never, for the provider the
-  -- translation goes to, before anything is sent
+  -- 2026-10-14): asked on Ask, refused on Never, for whoever the translation
+  -- goes to, before anything is sent
   local self_ref = self
-  require("koassistant.ui.data_access").withAccess(self, translate_action, {
-    features = config_copy.features,
-    provider = Dialogs.effectiveDispatchProvider(config_copy.features, translate_action, config_copy.provider),
-    path = self.ui.document.file, ui = self.ui,
-    kinds = { "nearby_text" },
-    amounts = { nearby_text = _("the text of your current page") },
-    action_name = _("Translate Page"),
-  }, function()
+  self:_withPageAccess(translate_action, config_copy.features, config_copy.provider, function()
     logger.dbg("KOAssistant: translateCurrentPage calling executeDirectAction with page_text:", page_text and #page_text or "nil/empty")
     Dialogs.executeDirectAction(
       self_ref.ui,
@@ -20204,6 +20200,30 @@ function AskGPT:translateCurrentPage()
       self_ref
     )
   end)
+end
+
+--- The question before a page's text goes out to be translated, for whoever
+--- translates it: the AI provider, or Google when KOReader's translator does
+--- (B785: the dial's own resolver, a run's pick included). One copy for
+--- Translate Page and for a machine translation of a page done again by the
+--- model, whose question names another recipient than the first one's.
+-- @param features table the run's features (its _run_variant, if any, is read)
+-- @param run function called once the page's text may go
+function AskGPT:_withPageAccess(translate_action, features, provider, run)
+  local file = self.ui and self.ui.document and self.ui.document.file
+  local machine = require("koassistant.books.book_settings").resolveTranslateEngine(
+    self._openBookDS and self:_openBookDS() or nil, features) == "machine"
+  local MachineTranslate = require("koassistant.request.machine_translate")
+  require("koassistant.ui.data_access").withAccess(self, translate_action, {
+    features = features,
+    provider = machine and MachineTranslate.PROVIDER
+      or Dialogs.effectiveDispatchProvider(features, translate_action, provider),
+    provider_name = machine and MachineTranslate.LABEL or nil,
+    path = file, ui = self.ui,
+    kinds = { "nearby_text" },
+    amounts = { nearby_text = _("the text of your current page") },
+    action_name = _("Translate Page"),
+  }, run)
 end
 
 -- Change Dictionary Language gesture handler
