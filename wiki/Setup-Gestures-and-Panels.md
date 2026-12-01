@@ -63,9 +63,9 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Book Tools:** turn AI Book Tools on or off (off by default), so the AI can look things up in the book to answer. A tap changes the global default; hold to set it for this book, the lookup effort, and how much of a short text is read whole. Marked "N/A" when your model can't use them.
 - **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on; hold to set it for this book, or for its **Preset settings…**.
 - **Spoiler Protection:** turn it on or off globally; hold for the per-book and global picker.
-- **Minimal Popup:** turn the chrome-less anchored response popup on or off; hold for its mode, its shape, its font size and its action list.
+- **Minimal Popup:** turn the chrome-less anchored response popup on or off; hold for its view, its shape, its font size and its action list (**All Settings…** there opens Settings → Minimal Popup).
 - **H.Bypass and D.Bypass:** turn Highlight Bypass and Dictionary Bypass on or off; hold to pick the bypass action. A bypass runs whatever KOReader's own long-press action is set to, so the tile is all you flip. Only under KOReader's **Do nothing** a tile reads **ON (not running)**, and turning it on then shows a notice that offers to change that setting ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
-- **Language, Translate and Dictionary:** your primary response language, translation language and dictionary language. With a book open, hold **Language** for that book's languages. Hold **Translate** or **Dictionary** for that feature's settings as a panel: every row of Translate Settings or Dictionary Settings as a button that shows its value. A switch flips with a tap, a list opens with a tap, a held button shows the row's help, **All Settings…** opens the full screen, and with a book open **This Book's Languages…** leads to the book's own languages and translator.
+- **Language, Translate and Dictionary:** your primary response language, translation language and dictionary language. With a book open, hold **Language** for that book's languages. Hold **Translate** or **Dictionary** for that feature's quick panel: the few settings you change while reading, one to a row, each showing its value. For Translate: who translates (AI model or Google Translate, side by side), the translation language, the text around the selection, saving translations as notes. For Dictionary: the dictionary language, the bypass and its action, short selections as a word, the context, saving answers as notes. A switch flips with a tap, a list opens with a tap, a held row shows that setting's help, **All Settings…** opens the full screen with everything else, and with a book open **This Book's Languages…** leads to the book's own languages and translator.
 - **Privacy & Data:** the Privacy & Data screen (Book Settings → Privacy & Data). A tap opens it on the open book's tab, or the values for all books when no book is open; a hold opens its Global tab. See [Privacy and Data](Privacy-and-Data#per-book-values).
 - **Chat History, Browse Notebooks and Browse Artifacts:** quick access to saved chats (all books), notebooks and cached artifacts.
 - **Groups:** the Groups list (every group's hub, settings and management).
@@ -198,7 +198,7 @@ Skip the highlight menu when you select text. Useful when you always want the sa
 
 1. Select text by long-pressing and dragging.
 2. Instead of the highlight menu, the AI action runs immediately.
-3. The response appears in the action's own view: short translations land in the minimal popup next to your selection, longer ones open Translate View, and most other actions use the full chat viewer. See [Chat Windows](Chat-Windows).
+3. The response appears in the action's own view: translations land in the minimal popup next to your selection (a long one scrolls there, and a tap opens Translate View), and most other actions use the full chat viewer. See [Chat Windows](Chat-Windows).
 
 Turn it on in **Settings → Highlight Settings → Enable Highlight Bypass**.
 
@@ -260,7 +260,7 @@ A **shorter long-press interval** makes text selection easier. Go to KOReader's 
 After the basic setup, these pages show what else KOAssistant can do. For tips on getting better answers (models, behavior styles, domains), see [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains).
 
 - [Contexts and Chat](Contexts-and-Chat): the chips row under the input field (Domain, Web, Tools, Quick, Scope, Attach, Spoiler) sets up one chat, and a long press opens the per-book or global default behind a chip; the ⚡ Quick chip gets a fast, brief reply.
-- [Chat Windows](Chat-Windows): short answers (Translate, Quick Define and Quick Explain by default) land in a small Minimal Popup at your selection; tap it to expand.
+- [Chat Windows](Chat-Windows): the answers of Translate, Quick Define and Quick Explain land in a small Minimal Popup at your selection; tap it to expand.
 - [Using X-Ray](Using-X-Ray): a browsable guide to the book, with section X-Rays, AI Wiki, checkpoints and version history; names are underlined as you read, and a tap opens a short card.
 - [Spoiler Protection](Spoiler-Protection): on by default; replies and X-Ray checkpoint installs stay within your reading position.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recaps, summaries and a comprehension quiz, which can also be offered when you finish a chapter (off by default).

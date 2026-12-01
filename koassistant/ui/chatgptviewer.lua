@@ -3829,6 +3829,12 @@ function ChatGPTViewer:askAnotherQuestion()
             local base
             if type(sm) == "table" and sm.provider and not sm.follow then
               base = sm
+            elseif type(sm) == "table" and sm.follow and current_instance._plugin
+                and current_instance._plugin.getCurrentProvider then
+              -- a chat told to follow the reader's model (its gear's Follow
+              -- global, a pick on the Global tab): that model is the base
+              base = { provider = current_instance._plugin:getCurrentProvider(),
+                model = current_instance._plugin:getCurrentModel() }
             elseif type(cfg_features._run_model) == "table" and cfg_features._run_model.provider then
               base = cfg_features._run_model
             else
@@ -6600,9 +6606,11 @@ function ChatGPTViewer:hasReplyModel()
 end
 
 --- The rows this chat's gear and its reply box start with (B806): the model
---- the next reply goes to, where a pick is THIS chat's model (written on the
---- chat's own config, never the shared one), and Quick Settings. A window
---- with no reply gets Quick Settings alone.
+--- the next reply goes to, and Quick Settings. The model's list has two tabs:
+--- For this chat (a pick is THIS chat's model, written on the chat's own
+--- config, never the shared one) and Global (the reader's model for good,
+--- which the chat then follows). A window with no reply gets Quick Settings
+--- alone.
 -- @param close function that closes the menu the rows are in
 -- @param after function run after a pick or when the panel closes (may be nil)
 function ChatGPTViewer:chatGearRows(close, after)
@@ -6621,10 +6629,31 @@ function ChatGPTViewer:chatGearRows(close, after)
       target = function()
         return require("koassistant.ui.dialogs").replyTarget(viewer.configuration, plugin)
       end,
+      -- Whether the chat has no model of its own: it was told to follow, or
+      -- nothing was picked for it (in its gear, with a long-press on Send or
+      -- on the action that started it) and its next reply goes to the
+      -- reader's model anyway. A chat started on a model of its own (an
+      -- action's, the Quick preset's) is on a model of its own.
+      follows = function()
+        local f = type(viewer.configuration) == "table" and viewer.configuration.features or {}
+        local sm = f._session_model
+        if type(sm) == "table" then return sm.follow == true end
+        if type(f._run_model) == "table" and f._run_model.provider then return false end
+        local provider, model = require("koassistant.ui.dialogs").replyTarget(viewer.configuration, plugin)
+        return provider == plugin:getCurrentProvider() and model == plugin:getCurrentModel()
+      end,
       pick = function(provider, model)
         local cfg = require("koassistant.ui.dialogs").privateChatConfig(viewer)
         cfg.features = cfg.features or {}
         cfg.features._session_model = { provider = provider, model = model }
+      end,
+      -- the reply's own rule reads this as "the reader's model as it is at
+      -- the send" (applyQuickReplyOverrides), so a chat started on another
+      -- model follows too
+      follow = function()
+        local cfg = require("koassistant.ui.dialogs").privateChatConfig(viewer)
+        cfg.features = cfg.features or {}
+        cfg.features._session_model = { follow = true }
       end,
     },
   })

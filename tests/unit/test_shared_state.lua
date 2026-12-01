@@ -329,6 +329,76 @@ TestRunner:test("a model picked in a chat window's gear is on the chat's own con
     TestRunner:assertTrue(Dialogs.privateChatConfig(viewer) == held, "a private config is not copied again")
 end)
 
+-- The list's second tab, Global, and its row Follow global: the reader's model
+-- is the settings' (switched for good), and what the chat holds is a mark on
+-- its OWN config that says "follow", never anything on the shared table.
+TestRunner:test("Global in a chat's gear switches the reader's model; the chat follows through a mark on its own config", function()
+    local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+    local Dialogs = require("koassistant.ui.dialogs")
+    local ModelSwitch = require("koassistant.ui.model_switch")
+    local mine = { provider = "anthropic", model = "mine" }
+    local switched = {}
+    local plugin = {
+        settings = { readSetting = function() return {} end },
+        getCurrentProvider = function() return mine.provider end,
+        getCurrentModel = function() return mine.model end,
+        switchModel = function(_self, provider, model)
+            switched[#switched + 1] = provider .. "/" .. model
+            mine.provider, mine.model = provider, model
+        end,
+        onKOAssistantAISettings = function() end,
+    }
+    local function window(config)
+        return setmetatable({
+            configuration = config, _plugin = plugin, onAskQuestion = function() end,
+            isMachineTranslation = function() return false end,
+        }, { __index = ChatGPTViewer })
+    end
+    local saved_show = ModelSwitch.show
+    local list
+    ModelSwitch.show = function(_plugin, _on_switched, opts) list = opts end
+    local saved_notification = package.loaded["ui/widget/notification"]
+    package.loaded["ui/widget/notification"] = { new = function(_self, o) return o end }
+
+    -- a typed chat on the shared configuration
+    local shared = { provider = "anthropic", model = "mine", features = { is_general_context = true },
+        provider_settings = { anthropic = { model = "mine" } }, api_params = {} }
+    local viewer = window(shared)
+    local rows = viewer:chatGearRows(function() end)
+    TestRunner:assertEqual(rows[1][1].text, "Model: mine", "a chat on the reader's model: no mark of its own")
+    rows[1][1].callback()
+    TestRunner:assertEqual(list.lead[1].text, "● Follow global (mine)", "it follows")
+    list.tabs[2].callback()
+    list.pick("openai", "new-mine")
+    TestRunner:assertEqual(table.concat(switched, " "), "openai/new-mine", "the reader's model is switched for good")
+    TestRunner:assertTrue(viewer.configuration ~= shared, "the window holds a config of its own")
+    TestRunner:assertTrue(viewer.configuration.features._session_model.follow == true, "with the mark that says follow")
+    TestRunner:assertEqual(shared.features._session_model, nil, "the shared table holds no mark")
+    local provider, model = Dialogs.replyTarget(viewer.configuration, plugin)
+    TestRunner:assertEqual(tostring(provider) .. "/" .. tostring(model), "openai/new-mine", "the chat's next reply goes to the reader's new model")
+
+    -- a chat started on a model of its own (an action's): Follow global brings it to the reader's
+    local baked = { provider = "groq", model = "fast", features = {},
+        provider_settings = { groq = { model = "fast" } }, api_params = {} }
+    local second = window(baked)
+    rows = second:chatGearRows(function() end)
+    TestRunner:assertEqual(rows[1][1].text, "Model: fast (this chat)", "a chat on another model than the reader's says so")
+    rows[1][1].callback()
+    TestRunner:assertEqual(list.lead[1].text, "○ Follow global (new-mine)", "Follow global is offered, unmarked")
+    TestRunner:assertEqual(list.current.provider .. "/" .. list.current.model, "groq/fast", "its own model is the marked one")
+    list.lead[1].callback()
+    TestRunner:assertTrue(second.configuration.features._session_model.follow == true, "told to follow, on its own config")
+    TestRunner:assertEqual(baked.features._session_model, nil, "the config it was started with holds no mark")
+    provider, model = Dialogs.replyTarget(second.configuration, plugin)
+    TestRunner:assertEqual(tostring(provider) .. "/" .. tostring(model), "openai/new-mine", "its next reply goes to the reader's model")
+    TestRunner:assertEqual(#switched, 1, "Follow global switches nothing of the reader's")
+    rows = second:chatGearRows(function() end)
+    TestRunner:assertEqual(rows[1][1].text, "Model: new-mine", "and the row has no mark of its own again")
+
+    ModelSwitch.show = saved_show
+    package.loaded["ui/widget/notification"] = saved_notification
+end)
+
 TestRunner:test("windows without a Reply button get no model row: Quick Settings alone", function()
     local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
     local plugin = {

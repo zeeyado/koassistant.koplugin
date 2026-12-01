@@ -495,6 +495,26 @@ function Migrations.run(features)
     needs_save = true
   end
 
+  -- ONE-TIME migration (B809): the Minimal Popup's view became Always by
+  -- default (a long answer scrolls beside its selection; it was "short", When
+  -- it fits, where a long answer opened the full window). A stored "short" is
+  -- cleared so those installs follow the new default too, for the same reason
+  -- as above: a settings reset writes the schema default into the file, so a
+  -- stored "short" says nothing about a choice. The view remembered for the
+  -- tile's On is cleared with it. The stamp means that When it fits picked
+  -- afterwards sticks. A stored "off" and a stored "always" are untouched.
+  if not features._minimal_popup_always_migrated then
+    if features.minimal_popup_mode == "short" then
+      features.minimal_popup_mode = nil
+      logger.info("KOAssistant: Minimal Popup View moved to its new default, Always")
+    end
+    if features._minimal_popup_prev_mode == "short" then
+      features._minimal_popup_prev_mode = nil
+    end
+    features._minimal_popup_always_migrated = true
+    needs_save = true
+  end
+
   return needs_save
 end
 

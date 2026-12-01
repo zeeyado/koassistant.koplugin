@@ -43,7 +43,11 @@ Saving, tags, pinning and starring are explained on [Conversations, Notebooks an
 
 Tap the gear icon in the title bar:
 
-- **The chat's model**, first: 🤖 and its name (or "Model: …" without emoji icons), in a chat window that has a **Reply** button. It names the model your next reply goes to. Tap it for your [favorite models](Providers-and-Models#favorite-models), your recent picks and **More models…**; a pick is **this chat's model** from then on, for the next reply and the later ones, and a chat you resume keeps it. Your own model, the one new chats and actions use, stays as it is. See [Replying](#replying) for what happens when the pick is another provider's model.
+- **The chat's model**, first: 🤖 and its name (or "Model: …" without emoji icons), in a chat window that has a **Reply** button. It names the model your next reply goes to. Tap it for your [favorite models](Providers-and-Models#favorite-models), your recent picks and **More models…**, under two tabs:
+  - **For this chat** (the tab it opens on): a pick is this chat's model from then on, for the next reply and the later ones, and a chat you resume keeps it. Your own model, the one new chats and actions use, stays as it is, and the gear's row then reads "(this chat)". **Follow global** takes the chat's own model away again.
+  - **Global:** a pick is your model for everything from now on, as the model button and Quick Settings change it, and this chat follows it.
+
+  See [Replying](#replying) for what happens when the pick is another provider's model.
 - **Quick Settings**: the [Quick Settings panel](Setup-Gestures-and-Panels#quick-settings) over the window. A model you change there while it was opened from a chat becomes that chat's model too. Windows with no Reply button (dictionary, translate and artifact windows) have this row without the model row.
 - **Font Size**: 12 to 32 (default 20). It sizes the Markdown view (Plain Text uses a fixed size) and the text of the streaming window.
 - **Alignment** (Markdown view; Plain Text starts every paragraph at its own side): cycles **Auto → Left → Justify → Right**. Auto, the default, follows each paragraph's own direction (left for LTR, right for RTL) instead of forcing one side, so RTL answers align right; Left and Right put every paragraph on that side, right-to-left ones included.
@@ -67,7 +71,7 @@ Font size and alignment **persist across opens**, artifact and X-Ray windows inc
 
 A tap changes this chat only, without touching your saved settings, and keeps your draft. A long press opens the same pickers as the input dialog's chips: the per-book and global defaults for Web and Tools, the Quick answer default and **Preset settings…** for ⚡, and the staged items for Attach. What each chip does is on [Contexts and Chat](Contexts-and-Chat).
 
-**Change the model before you reply:** the Reply box has a gear of its own with the chat window's first two rows, **the chat's model** and **Quick Settings** ([the gear menu](#the-gear-menu)). A pick there keeps what you have typed. Or type your message and long-press **Send** for your model buttons, **No reasoning** and **More models…**. Either way the pick applies to this reply and the rest of the chat, and a chat you resume later keeps it. Favorite models are explained on [Providers and Models](Providers-and-Models).
+**Change the model before you reply:** the Reply box has a gear of its own with the chat window's first two rows, **the chat's model** and **Quick Settings** ([the gear menu](#the-gear-menu)). A pick there keeps what you have typed, and is this chat's model or your model for everything by the tab you pick it on. Or type your message and long-press **Send** for your model buttons, **No reasoning** and **More models…**: that pick applies to this reply and the rest of the chat, and a chat you resume later keeps it. Favorite models are explained on [Providers and Models](Providers-and-Models).
 
 **A reply to another provider asks first.** When the model you picked belongs to another provider than the one that has answered this chat so far, and the chat was given something of yours that is set to Ask (the book's text, your highlights, the text around a selection), KOAssistant asks before the reply goes out, naming the new provider. **Cancel** sends nothing and keeps your typed reply in the box. Something set to Never for that provider is not sent there: you can continue without the chat's stored context, or cancel. A model of the same provider never asks. See [Privacy and Data](Privacy-and-Data#where-it-is-asked).
 
@@ -127,10 +131,10 @@ Dictionary and translate lookups have their own switches (**Settings → Diction
 
 ## Minimal Popup
 
-Short answers can skip the full-screen window entirely. With the minimal popup on (default: **When it fits**), answers from its registered actions land in a small popup with no button row instead of opening their usual window.
+Short answers can skip the full-screen window entirely. With the minimal popup on (it is, by default), answers from its registered actions land in a small popup with no button row instead of opening their usual window.
 
 - **Which actions:** Translate, Quick Define and Quick Explain by default. Pick the set under **Settings → Minimal Popup** (its **Actions Using Minimal Popup** row). Any highlight action that answers with text can join.
-- **When** (the **Minimal Popup View** row): **When it fits** (default) uses the popup only when the whole answer fits in it (the popup is up to about half the screen tall); longer answers open the usual window directly. **Always** keeps even long answers in the popup, where they scroll: swipe up or down, or use the page-turn keys. A popup that scrolls stays **beside the text you selected, not over it**: it is as tall as the room above or below the selection allows, so the original stays in view while you read the answer (only where neither side leaves room for about four lines does it cover the selection). **Off** disables the feature.
+- **When** (the **Minimal Popup View** row): **Always** (the default) shows every answer in the popup (it is up to about half the screen tall), and a long one scrolls there: swipe up or down, or use the page-turn keys. A popup that scrolls stays **beside the text you selected, not over it**: it is as tall as the room above or below the selection allows, so the original stays in view while you read the answer (only where neither side leaves room for about four lines does it cover the selection). **When it fits** uses the popup only when the whole answer fits in it; longer answers open the usual window directly. **Off** disables the feature. (When it fits was the default until v0.26. The update moved everyone to Always once; pick When it fits again if you prefer it, and it stays.)
 - **Where** (the **Popup Style** row): **Floating box** (the default) sits right at your selection (in EPUBs; centered elsewhere) and is as wide as the chat window. **Footnote panel** sits at the bottom of the screen from edge to edge, like KOReader's footnote popups.
 - **What it shows:** the answer the way the window it opens would show it. In the Markdown view that is bold, italics, lists, each script in its own face and each paragraph in its own direction; with your view on Plain Text it is the plain text ([Markdown and plain text](#markdown-and-plain-text)).
 - **The selected text stays marked** while the answer is on its way and while the popup is open, and the mark goes when the popup closes. Once you save the answer the passage is a highlight, and the mark makes way for it.
@@ -144,7 +148,8 @@ Short answers can skip the full-screen window entirely. With the minimal popup o
 - **No streaming:** these requests skip the streaming window. A small notice in the corner ("Translating…", or the action's name) keeps the page visible while the request runs; a tap, a key press or a swipe cancels it. Replies in the expanded window follow your streaming setting again.
 - It applies only to actions run on a highlight, and never to full-page translation.
 - The popup stands aside automatically when a dictionary window is covering the book.
-- A Quick Settings tile (**Minimal Popup: On** / **Off**) toggles the whole feature and remembers whether you had When it fits or Always. Hold the tile for the mode, the style, the popup's font size and the per-action toggles.
+- A Quick Settings tile (**Minimal Popup: On** / **Off**) toggles the whole feature and remembers whether you had Always or When it fits. Hold the tile for the view, the style, the popup's font size and the per-action toggles; **All Settings…** there opens Settings → Minimal Popup.
+- **Saved answers** open in the popup too, whatever the view above says, unless you turn **Show Saved Answers in the Minimal Popup** off (Settings → Minimal Popup, or Saved Answers & Anki: the same switch).
 
 ## Markdown and plain text
 

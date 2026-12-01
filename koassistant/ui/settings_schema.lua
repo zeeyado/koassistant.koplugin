@@ -1539,6 +1539,7 @@ local SettingsSchema = {
                 {
                     id = "dictionary_language",
                     type = "submenu",
+                    quick = 1,
                     text_func = function(plugin)
                         -- One name on every screen: "Dictionary Language" (it read
                         -- "Response Language" here alone, which Book Settings uses
@@ -1567,6 +1568,7 @@ local SettingsSchema = {
                 {
                     id = "dictionary_bypass_enabled",
                     type = "toggle",
+                    quick = 2,
                     text = _("Bypass KOReader Dictionary"),
                     path = "features.dictionary_bypass_enabled",
                     default = false,
@@ -1589,6 +1591,7 @@ local SettingsSchema = {
                 {
                     id = "dictionary_bypass_action",
                     type = "submenu",
+                    quick = 2,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         local action_id = f.dictionary_bypass_action or "quick_define"
@@ -1604,6 +1607,7 @@ local SettingsSchema = {
                     -- key, list and question, so the two cannot differ
                     id = "dictionary_short_selection_words",
                     type = "dropdown",
+                    quick = 2,
                     text = _("Short Selections as a Word"),
                     path = "features.short_selection_words",
                     default = 1,
@@ -1620,6 +1624,7 @@ local SettingsSchema = {
                 {
                     id = "dictionary_context_mode",
                     type = "submenu",
+                    quick = 3,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         -- Must match BookSettings.resolveDictionaryContext (D1: "sentence")
@@ -1690,6 +1695,7 @@ local SettingsSchema = {
                     -- One list, two doors: the same list as under Saved Answers & Anki
                     id = "dictionary_auto_note",
                     type = "submenu",
+                    quick = 3,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         local n = 0
@@ -1806,12 +1812,14 @@ local SettingsSchema = {
                 {
                     id = "translate_engine",
                     type = "dropdown",
+                    quick = 1,
+                    quick_choices = true,
                     text = _("Translate With"),
                     path = "features.translate_engine",
                     default = "ai",
                     options = {
                         { value = "ai", label = _("AI model") },
-                        { value = "machine", label = _("Google Translate (no AI)") },
+                        { value = "machine", label = _("Google Translate (no AI)"), short = _("Google Translate") },
                     },
                     help_text = _("Who translates when you use Translate (KOA), Translate Page or a bypass set to Translate.\n\nAI model: your AI provider.\n\nGoogle Translate: no AI and no key. The text you translate is sent to Google, through the service KOReader's own Translate uses. Nothing else is sent. It is fast and gives the same result every time; an AI model reads context and idiom better.\n\nA book can have its own choice (Book Settings, Languages), and a long-press on Translate offers the other one for a single translation."),
                 },
@@ -1823,6 +1831,7 @@ local SettingsSchema = {
                 {
                     id = "translation_language",
                     type = "submenu",
+                    quick = 1,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         if require("koassistant.prompts.system_prompts").translationFollowsPrimary(f) then
@@ -1843,6 +1852,7 @@ local SettingsSchema = {
                 {
                     id = "translate_use_context",
                     type = "toggle",
+                    quick = 2,
                     text = _("Include Surrounding Context"),
                     path = "features.translate_use_context",
                     default = false,
@@ -1921,6 +1931,7 @@ local SettingsSchema = {
                     -- Saved Answers & Anki (Auto-save Answers as Notes)
                     id = "translate_auto_note",
                     type = "action",
+                    quick = 2,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         if Constants.resolveAutoNoteActions(f.auto_note_actions).translate then
@@ -1988,15 +1999,20 @@ local SettingsSchema = {
                     type = "dropdown",
                     text = _("Minimal Popup View"),
                     path = "features.minimal_popup_mode",
-                    -- Internal value "short" predates the fit-based rename; it now
-                    -- means "when it fits" (no migration — semantics only sharpened).
-                    default = "short",
+                    -- Internal value "short" predates the fit-based rename; it
+                    -- means "when it fits". The default is Always since v0.26
+                    -- (B809: a long answer scrolls beside its selection); it is
+                    -- written once, in Constants, and Constants.minimalPopupMode
+                    -- is the one read.
+                    default = Constants.DEFAULT_MINIMAL_POPUP_MODE,
+                    quick = 1,
+                    quick_choices = true,
                     options = {
                         { value = "off", label = _("Off") },
                         { value = "short", label = _("When it fits") },
                         { value = "always", label = _("Always") },
                     },
-                    help_text = _("Show responses from the actions below in a small popup: just the response, with a small mark to save it as a note. Tap the popup to open the full window; tap outside to dismiss. 'When it fits' shows the popup only when the whole response fits inside it; longer responses open the full window directly. 'Always' shows the popup for any response; one that is too long scrolls inside it (swipe up or down, or use the page-turn keys), in a box that stays beside the text you selected instead of covering it. The selected text stays marked while the popup is open. Streaming is skipped for these requests. Never applies to full-page translation."),
+                    help_text = _("Show responses from the actions below in a small popup: just the response, with a small mark to save it as a note. Tap the popup to open the full window; tap outside to dismiss. 'Always' shows the popup for any response; one that is too long scrolls inside it (swipe up or down, or use the page-turn keys), in a box that stays beside the text you selected instead of covering it. 'When it fits' shows the popup only when the whole response fits inside it; longer responses open the full window directly. The selected text stays marked while the popup is open. Streaming is skipped for these requests. Never applies to full-page translation."),
                 },
                 {
                     id = "minimal_popup_style",
@@ -2004,9 +2020,11 @@ local SettingsSchema = {
                     text = _("Popup Style"),
                     path = "features.minimal_popup_style",
                     default = "box",
+                    quick = 1,
+                    quick_choices = true,
                     options = {
-                        { value = "box", label = _("Floating box (near the selection)") },
-                        { value = "panel", label = _("Footnote panel (bottom of the screen)") },
+                        { value = "box", label = _("Floating box (near the selection)"), short = _("Floating box") },
+                        { value = "panel", label = _("Footnote panel (bottom of the screen)"), short = _("Footnote panel") },
                     },
                     help_text = _("Where the popup appears. The floating box sits next to the selected text and is as wide as the chat window. The footnote panel sits at the bottom of the screen from edge to edge, like KOReader's footnote popups. Either one is as tall as the response needs, up to about half the screen."),
                 },
@@ -2019,6 +2037,7 @@ local SettingsSchema = {
                     text = _("Popup Font Size"),
                     path = "features.minimal_popup_font_size",
                     default = "window",
+                    quick = 1,
                     options = {
                         { value = "window", label = _("As the chat window") },
                         { value = 14, label = "14" },
@@ -2033,6 +2052,21 @@ local SettingsSchema = {
                         { value = 32, label = "32" },
                     },
                     help_text = _("The text size in the Minimal Popup alone. 'As the chat window' uses the chat window's Font Size, so the popup's lines are the lines of the window a tap opens. The popup's own menus (a long-press on its + or tick, the menu of a saved answer) set it too, in steps of one."),
+                },
+                {
+                    -- A second door to the saved answers' switch (the row
+                    -- kept_answer_popup of Saved Answers & Anki: the same
+                    -- key): it is about this popup, and it holds whatever the
+                    -- view above says, which is why it stands beside it. Not
+                    -- on the popup's long-press screen (no `quick`): it is set
+                    -- once, and that screen is nearly as tall as an e-reader's
+                    -- with its list of actions
+                    id = "minimal_popup_kept_answers",
+                    type = "toggle",
+                    text = _("Show Saved Answers in the Minimal Popup"),
+                    path = "features.kept_answer_popup",
+                    default = true,
+                    help_text = _("A tap on a highlighted passage whose note holds an answer KOAssistant saved shows the note in the minimal popup, beside the passage. It applies to every saved answer, also while the view above is Off: that one is about new answers. Off: KOReader's note window opens at once. The same switch as Saved Answers & Anki → Show Saved Answers in the Minimal Popup."),
                 },
                 {
                     id = "minimal_popup_actions",

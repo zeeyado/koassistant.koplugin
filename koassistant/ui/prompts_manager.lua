@@ -2330,7 +2330,7 @@ function PromptsManager:_minimalPopupRegistered(state)
     local id = ref and ref.id
     if not id then return false end
     local f = self.plugin.settings:readSetting("features") or {}
-    return (f.minimal_popup_mode or "short") ~= "off"
+    return Constants.minimalPopupMode(f) ~= "off"
         and Constants.resolveMinimalPopupActions(f.minimal_popup_actions)[id] == true
 end
 

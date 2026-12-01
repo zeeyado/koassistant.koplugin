@@ -259,7 +259,7 @@ Add models not in the built-in list, for any provider (built-in or custom).
 
 Long-press a model in any model list (**Settings → Model**, the Quick Settings model button, **More models…** in a long-press menu, an action's model editor, the tier screens) to add it to or remove it from your favorites. ♥ marks a favorite (★ still marks a custom model). Favorites take the first model buttons of every long-press menu, for actions and for **Send**, in the order you added them (a menu has up to three model buttons: your favorites, then your recent picks, then your provider's fast model). **More models…** lists all of them first, and the model button (first in the highlight menu by default; the dictionary popup can show it too) switches between them. The long-press menus and the model button are on [Actions and Menus](Actions-and-Menus#the-action-hold-menu).
 
-**From inside a chat:** the chat window's gear and the Reply box's gear start with the chat's model. A pick there is that chat's model alone; your own model stays ([Chat Windows](Chat-Windows#the-gear-menu)).
+**From inside a chat:** the chat window's gear and the Reply box's gear start with the chat's model. Its list has two tabs: a pick under **For this chat** is that chat's model alone and your own model stays; a pick under **Global** is your model from now on, and the chat follows it ([Chat Windows](Chat-Windows#the-gear-menu)).
 
 ## Default models
 

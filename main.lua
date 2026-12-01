@@ -1619,6 +1619,8 @@ function AskGPT:initSettings()
       -- that stored the old one; a fresh install's configuration.lua value is
       -- the reader's own
       _stream_autoscroll_off_migrated = true,
+      -- The Minimal Popup's new default view (B809), the same way
+      _minimal_popup_always_migrated = true,
     }
     if user_config_loaded then
       for k, v in pairs(config_file_defaults.features) do
@@ -6527,116 +6529,45 @@ function AskGPT:_toggleActionList(key, action_id)
 end
 
 -- Minimal Popup quick settings (QS tile hold, maintainer design 2026-08-17):
--- the view mode as one radio row, the shape as a second, then, under a double
--- line, the action registry as tap-to-toggle rows, two per row. Self-rebuilding on every change (fresh marks); Close and
--- tap-outside both return to the caller via on_close.
+-- the view as one row of choices, the shape as a second, the popup's font
+-- size and the saved answers' switch, then, under a double line, the actions
+-- that answer in the popup as tap-to-toggle tiles, two to a row. The first
+-- part is the Settings screen's own rows on the quick panel's engine (B807:
+-- the long-press screens of the Translate and Dictionary tiles are the same
+-- engine); Close and a tap outside both return to the caller via on_close.
 function AskGPT:showMinimalPopupQuickSettings(on_close)
-  local ButtonDialog = require("ui/widget/buttondialog")
   local self_ref = self
   local function dot(active) return active and "\u{25CF} " or "\u{25CB} " end
-  local f = self.settings:readSetting("features") or {}
-  local mode = f.minimal_popup_mode or "short"
-  local style = f.minimal_popup_style == "panel" and "panel" or "box"
-  local set = Constants.resolveMinimalPopupActions(f.minimal_popup_actions)
-
-  local dialog
-  local function reshow()
-    UIManager:close(dialog)
-    self_ref:showMinimalPopupQuickSettings(on_close)
-  end
-  local function setStyle(new_style)
-    return function()
-      local ff = self_ref.settings:readSetting("features") or {}
-      ff.minimal_popup_style = new_style
-      self_ref.settings:saveSetting("features", ff)
-      self_ref.settings:flush()
-      self_ref:updateConfigFromSettings()
-      reshow()
-    end
-  end
-  local function setMode(new_mode)
-    return function()
-      local ff = self_ref.settings:readSetting("features") or {}
-      ff.minimal_popup_mode = new_mode
-      self_ref.settings:saveSetting("features", ff)
-      self_ref.settings:flush()
-      self_ref:updateConfigFromSettings()
-      reshow()
-    end
-  end
-
-  local buttons = {
-    {
-      { text = dot(mode == "off") .. _("Off"), callback = setMode("off") },
-      { text = dot(mode == "short") .. _("When it fits"), callback = setMode("short") },
-      { text = dot(mode == "always") .. _("Always"), callback = setMode("always") },
-    },
-    -- the shape (Settings: Minimal Popup, Popup Style)
-    {
-      { text = dot(style == "box") .. _("Floating box"), callback = setStyle("box") },
-      { text = dot(style == "panel") .. _("Footnote panel"), callback = setStyle("panel") },
-    },
-  }
-  -- the popup's own font size (B803): the Settings row itself, as a dial
-  do
-    local QuickPanel = require("koassistant.ui.quick_panel")
-    local size_item = SettingsSchema:getItemById("minimal_popup_font_size")
-    local size_row = size_item and SettingsManager:createMenuItem(self, size_item, SettingsSchema)
-    if size_row then
-      table.insert(buttons, {
-        { text = QuickPanel.dialText(size_item, size_row), callback = function()
-          self_ref:showQuickSettingsPopup(size_item.text, QuickPanel.popupItems(size_row.sub_item_table), true, reshow)
-        end },
-      })
-    end
-  end
-
-  -- Registered actions, same eligibility as the Settings screen picker above
-  local actions = self.action_service
-    and self.action_service:getAllActions("highlight", true, true) or {}
-  local action_rows = {}
-  local row = {}
-  for _idx, action in ipairs(actions) do
-    if (action.original_context or action.context) == "highlight" and action.id
-        and not action.local_handler then
-      local action_id = action.id
-      table.insert(row, {
-        text = dot(set[action_id] == true) .. (action.text or action_id),
-        callback = function()
-          self_ref:_toggleMinimalPopupAction(action_id)
-          reshow()
-        end,
-      })
-      if #row == 2 then
-        table.insert(action_rows, row)
-        row = {}
+  return require("koassistant.ui.quick_panel").show(self, "minimal_popup_settings", {
+    on_close = on_close,
+    rows = function(redraw)
+      -- Registered actions, same eligibility as the Settings screen's picker
+      local f = self_ref.settings:readSetting("features") or {}
+      local set = Constants.resolveMinimalPopupActions(f.minimal_popup_actions)
+      local actions = self_ref.action_service
+        and self_ref.action_service:getAllActions("highlight", true, true) or {}
+      local rows, row = {}, {}
+      for _idx, action in ipairs(actions) do
+        if (action.original_context or action.context) == "highlight" and action.id
+            and not action.local_handler then
+          local action_id = action.id
+          table.insert(row, {
+            text = dot(set[action_id] == true) .. (action.text or action_id),
+            callback = function()
+              self_ref:_toggleMinimalPopupAction(action_id)
+              redraw()
+            end,
+          })
+          if #row == 2 then
+            table.insert(rows, row)
+            row = {}
+          end
+        end
       end
-    end
-  end
-  if #row > 0 then table.insert(action_rows, row) end
-  if #action_rows > 0 then
-    -- KOReader's group separator (an empty row, the double line of the hold
-    -- menus): how the popup shows above it, which actions use it below
-    table.insert(buttons, {})
-    for _idx, action_row in ipairs(action_rows) do table.insert(buttons, action_row) end
-  end
-
-  table.insert(buttons, {
-    {
-      text = _("Close"),
-      callback = function()
-        UIManager:close(dialog)
-        if on_close then on_close() end
-      end,
-    },
+      if #row > 0 then table.insert(rows, row) end
+      return rows
+    end,
   })
-
-  dialog = ButtonDialog:new{
-    title = _("Minimal Popup"),
-    buttons = buttons,
-    tap_close_callback = on_close,
-  }
-  UIManager:show(dialog)
 end
 
 -- (buildDictionaryLanguageMenu lives further down, next to the gesture handler
@@ -19145,16 +19076,17 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       -- QS tile (maintainer 2026-08-17): tap = ON/OFF toggle, hold = view mode
       -- + action picker. Label is plain ON/OFF; which on-state is active
       -- (when-it-fits vs always) lives in the hold popup.
-      local mode = features.minimal_popup_mode or "short"
+      local mode = Constants.minimalPopupMode(features)
       local label = (mode == "off") and _("Off") or _("On")
       return E("\u{1F4AD}", T(_("Minimal Popup: %1"), label))
     end)(),
     callback = function()
       local f = self_ref.settings:readSetting("features") or {}
-      local mode = f.minimal_popup_mode or "short"
+      local mode = Constants.minimalPopupMode(f)
       if mode == "off" then
-        -- Restore the remembered on-state (a user on "always" round-trips)
-        f.minimal_popup_mode = f._minimal_popup_prev_mode or "short"
+        -- Restore the remembered on-state (a reader on "When it fits"
+        -- round-trips); with none remembered, the default view
+        f.minimal_popup_mode = f._minimal_popup_prev_mode or Constants.DEFAULT_MINIMAL_POPUP_MODE
       else
         f._minimal_popup_prev_mode = mode
         f.minimal_popup_mode = "off"
@@ -19249,14 +19181,16 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       UIManager:close(dialog)
       require("koassistant.ui.quick_panel").show(self_ref, screen_id, {
         on_close = reopenQuickSettings,
+        -- with a book open: the book's own languages and translator, the
+        -- last row of the panel's language group
         rows = has_document and function(redraw, close)
-          return { { text = _("This Book's Languages…"), callback = function()
+          return { { group = 1, { text = _("This Book's Languages…"), callback = function()
             close()
             BookSettingsQS.showLanguageConfig({
               plugin = self_ref, ui = self_ref.ui,
               on_close = redraw,
             })
-          end } }
+          end } } }
         end or nil,
       })
     end

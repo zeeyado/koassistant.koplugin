@@ -176,6 +176,7 @@ TestRunner:test("chain reports changes and stamps every post-0.20.0 guard", func
         "_web_search_effort_migrated", "_dict_bypass_default_migrated",
         "_highlight_context_migrated", "_session_chips_registry_v1",
         "_privacy_ask_migrated", "_stream_autoscroll_off_migrated",
+        "_minimal_popup_always_migrated",
     }) do
         TestRunner:assertEqual(f[stamp], true, stamp)
     end
@@ -525,6 +526,74 @@ TestRunner:test("the default and both readers agree: off unless the reader turne
     -- a build whose answer is data is followed whatever the setting
     TestRunner:assertTrue(router:find("or config.features.plain_streaming == true", 1, true) ~= nil,
         "an answer that is data is followed")
+end)
+
+TestRunner:suite("The Minimal Popup's new default view, Always (B809)")
+
+TestRunner:test("a stored When it fits is cleared once; picked again afterwards, it stays", function()
+    local Constants = require("koassistant.core.constants")
+    local f = { minimal_popup_mode = "short", _privacy_ask_migrated = true }
+    TestRunner:assertTrue(Migrations.run(f), "a change")
+    TestRunner:assertEqual(f.minimal_popup_mode, nil, "the old default leaves the file: the reader follows the new one")
+    TestRunner:assertEqual(Constants.minimalPopupMode(f), "always", "which is Always")
+    TestRunner:assertEqual(f._minimal_popup_always_migrated, true, "stamped")
+    f.minimal_popup_mode = "short"   -- the reader picks When it fits in Settings
+    Migrations.run(f)
+    TestRunner:assertEqual(f.minimal_popup_mode, "short", "the reader's own pick is kept")
+end)
+
+TestRunner:test("the popup turned off stays off, and its tile turns it on as Always; Always and an unset view are left", function()
+    local Constants = require("koassistant.core.constants")
+    local f = { minimal_popup_mode = "off", _minimal_popup_prev_mode = "short", _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.minimal_popup_mode, "off", "off stays off")
+    TestRunner:assertEqual(f._minimal_popup_prev_mode, nil, "the view remembered for the tile's On goes with the old default")
+    f = { minimal_popup_mode = "always", _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.minimal_popup_mode, "always")
+    f = { _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.minimal_popup_mode, nil, "nothing written")
+    TestRunner:assertEqual(f._minimal_popup_always_migrated, true, "stamped all the same")
+    TestRunner:assertEqual(Constants.minimalPopupMode(f), "always")
+end)
+
+TestRunner:test("the view's default is written once: the schema, the one read, and nobody else", function()
+    local Constants = require("koassistant.core.constants")
+    local Schema = require("koassistant.ui.settings_schema")
+    TestRunner:assertEqual(Constants.DEFAULT_MINIMAL_POPUP_MODE, "always")
+    TestRunner:assertEqual(Schema.getDefaults()["features.minimal_popup_mode"], Constants.DEFAULT_MINIMAL_POPUP_MODE,
+        "the schema's default is the constant")
+    TestRunner:assertEqual(Constants.minimalPopupMode(nil), "always")
+    TestRunner:assertEqual(Constants.minimalPopupMode({ minimal_popup_mode = "off" }), "off")
+    TestRunner:assertEqual(Constants.minimalPopupMode({ minimal_popup_mode = "short" }), "short")
+    TestRunner:assertEqual(Constants.minimalPopupMode({ minimal_popup_mode = "something else" }), "always", "an unknown value is the default")
+    -- no file spells a default of its own beside a read of the key
+    local list = io.popen("git ls-files '*.lua'")
+    local files = {}
+    for line in list:lines() do files[#files + 1] = line end
+    list:close()
+    TestRunner:assertTrue(#files > 100, "the tracked files were listed")
+    local readers = 0
+    for _idx, path in ipairs(files) do
+        if not path:find("^tests/") and not path:find("^docs/") then
+            local fh = io.open(path, "r")
+            if fh then
+                local src = fh:read("*a")
+                fh:close()
+                TestRunner:assertTrue(not src:find('minimal_popup_mode or "', 1, true),
+                    path .. " reads the view with a default of its own: ask Constants.minimalPopupMode")
+                local _s, n = src:gsub("minimalPopupMode%(", "")
+                if path ~= "koassistant/core/constants.lua" then readers = readers + n end
+            end
+        end
+    end
+    TestRunner:assertTrue(readers >= 5, "the dispatch, the response window, the tile and the editors ask the one function (" .. readers .. ")")
+    -- the fresh-install seed carries the stamp, or a new install's configuration.lua value would be cleared
+    local fh = assert(io.open("main.lua", "r"))
+    local main = fh:read("*a")
+    fh:close()
+    TestRunner:assertTrue(main:find("_minimal_popup_always_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
 end)
 
 return TestRunner:summary()

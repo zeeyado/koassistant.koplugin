@@ -244,6 +244,22 @@ Constants.DEFAULT_MINIMAL_POPUP_ACTIONS = {
     "translate", "quick_define", "quick_explain",
 }
 
+--- The Minimal Popup's view for a reader who never picked one: every answer of
+--- a listed action, a long one scrolling beside its selection. It was "short"
+--- (When it fits) until v0.26; migrations.lua moved the stored old default once.
+Constants.DEFAULT_MINIMAL_POPUP_MODE = "always"
+
+--- THE read of the Minimal Popup's view (features.minimal_popup_mode). PURE.
+--- Every place that asks whether the popup is on, or which view it has, asks
+--- here, so the default is written once.
+--- @param features table|nil
+--- @return string "off" | "short" (When it fits) | "always"
+function Constants.minimalPopupMode(features)
+    local mode = type(features) == "table" and features.minimal_popup_mode or nil
+    if mode == "off" or mode == "short" or mode == "always" then return mode end
+    return Constants.DEFAULT_MINIMAL_POPUP_MODE
+end
+
 --- Resolve the minimal-popup action registry into a lookup set. PURE.
 --- nil saved list = never customized → defaults (read-through, so new default
 --- registrations reach never-customized users automatically). A user-edited list

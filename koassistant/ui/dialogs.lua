@@ -3594,7 +3594,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             style = mp_f.minimal_popup_style,
             selection_data = selection_data,
             ui = ui_instance,
-            only_if_fits = (mp_f.minimal_popup_mode or "short") == "short",
+            only_if_fits = require("koassistant.core.constants").minimalPopupMode(mp_f) == "short",
             kept = kept_note,
             auto = auto_switch,
             on_expand = function()
@@ -4146,7 +4146,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- actions; never full-page translation.
     do
         local f = config.features or {}
-        if (f.minimal_popup_mode or "short") ~= "off"
+        if require("koassistant.core.constants").minimalPopupMode(f) ~= "off"
                 and prompt.id and prompt.context == "highlight"
                 and not (temp_config.features and temp_config.features.is_full_page_translate) then
             local registered = require("koassistant.core.constants")

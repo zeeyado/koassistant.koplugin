@@ -126,7 +126,7 @@ Dictionary actions open in one of these views, set per action in its editor (the
 - **Standard:** the full chat window with all its buttons (reply, save, tag, pin, export and the rest) and no dictionary buttons ([Chat Windows](Chat-Windows)).
 - **Translate:** the [translate window](#the-translate-window).
 
-An action in the [Minimal Popup](Chat-Windows#minimal-popup) list opens there first; the view above applies when you expand the popup or the answer does not fit.
+An action in the [Minimal Popup](Chat-Windows#minimal-popup) list opens there first; the view above applies when you expand the popup (or, with the popup set to When it fits, when the answer does not fit).
 
 ### The window's buttons
 
@@ -154,7 +154,7 @@ The gear menu of both windows has **Show Excerpt** ([Show Excerpt](#show-excerpt
 
 ### The translate window
 
-Every translation action (Translate from the highlight menu, the highlight bypass with Translate, [Translate Page](#translate-page)) opens the **translate window** (Translate View), a minimal window built for translations. Short translations from a highlight can land in the [Minimal Popup](Chat-Windows#minimal-popup) first; tapping it opens the translate window.
+Every translation action (Translate from the highlight menu, the highlight bypass with Translate, [Translate Page](#translate-page)) opens the **translate window** (Translate View), a minimal window built for translations. A translation of a highlight lands in the [Minimal Popup](Chat-Windows#minimal-popup) first while that is on (a long one scrolls there); tapping it opens the translate window.
 
 - **Row 1:** MD ON / TXT ON, Copy, Save to Note
 - **Row 2:** → Chat, Show Original / Hide Original, Language, Close
@@ -180,14 +180,14 @@ Translations are not auto-saved by default: like dictionary lookups, they are me
 - **Translate With:** **AI model** (the default) or **Google Translate (no AI)**. See [Translate with Google instead of AI](#translate-with-google-instead-of-ai).
 - **Translation Language:** translations go into your primary language until you pick another one under **Settings → Translate Settings → Translation Language**: one of your languages, or one you type (**Custom...**); **Follow Primary**, the list's first row, goes back. A book can have its own target: Book Settings → Languages → Translation language ([Languages](Languages#per-book)).
 - **Disable Auto-Save for Translate** (on): translations are not saved unless you save them through **→ Chat**.
-- **Enable Streaming** (on): shows the translation as it is written. A translation of selected text arrives whole while Translate is one of the [Minimal Popup](Chat-Windows#minimal-popup)'s actions and the popup is on, whatever this row says (also when the answer is too long for the popup and the translate window opens); the row counts for Translate Page, and for selected text once the popup is off or Translate is taken off its list.
+- **Enable Streaming** (on): shows the translation as it is written. A translation of selected text arrives whole while Translate is one of the [Minimal Popup](Chat-Windows#minimal-popup)'s actions and the popup is on, whatever this row says (also when the popup is set to When it fits and the answer is too long for it, so that the translate window opens); the row counts for Translate Page, and for selected text once the popup is off or Translate is taken off its list.
 - **Include Surrounding Context** (off): sends the text around the highlight with the translation, so the AI can resolve pronouns, tone and ambiguous words. It uses the mode of **Settings → Highlight Settings → Surrounding Context**, or a sentence when that is off. It never applies to full-page translation, nor to a translation by Google Translate.
 - **Copy Content** and **Note Content:** what **Copy** and **Save to Note** take. **Translation only** by default; the other choices are Follow global setting, Ask every time (a picker each time, also when inherited from the global setting), Whole chat + metadata, Whole chat and Everything (debug). A saved translation shows in the Minimal Popup again when you tap the highlighted passage later ([Save to Note](Contexts-and-Chat#tapping-a-highlight-that-has-a-saved-answer)).
 - **Auto-save Translations as Notes** (off): every translation of text you select is saved automatically as a note on that text, with no tap. It is the same switch as Translate under **Settings → Saved Answers & Anki → Auto-save Answers as Notes** ([saving answers automatically](Contexts-and-Chat#saving-answers-automatically)).
 - **For Anki:** the translations and definitions you saved in a book can be written as a file Anki imports, one card per highlight: the book's Book Hub, its ☰ menu, **Export saved answers for Anki** ([Export saved answers for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki)).
 - **Original text:** **Original Text** decides whether the text you translated shows above the translation: **Hide Long** (the default; hidden when longer than **Long Text Threshold**, 280 characters by default), **Always Hide**, **Never Hide**, or **Follow Global**, which uses the quote settings of **Settings → Display Settings → Highlights** ([Chat Windows](Chat-Windows#quotes)). **Hide for Full Page Translate** (on) always hides it for Translate Page, whatever the other rows say. **Show Original** in the window changes it for one translation.
 
-**All of it at hand:** hold the **Translate** tile of the [Quick Settings panel](Setup-Gestures-and-Panels#quick-settings) for Translate Settings as a panel of buttons, and the **Dictionary** tile for Dictionary Settings.
+**What you change most, at hand:** hold the **Translate** tile of the [Quick Settings panel](Setup-Gestures-and-Panels#quick-settings) for a short panel (who translates, the language, the text around the selection, saving translations as notes), and the **Dictionary** tile for the dictionary's (the language, the bypass and its action, short selections, the context, saving answers as notes). **All Settings…** in either opens the full screen.
 
 ### Translate with Google instead of AI
 

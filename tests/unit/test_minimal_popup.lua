@@ -268,17 +268,21 @@ TestRunner:test("the response dialog hands the popup its chat window and the rea
     local call = src:sub(a, src:find("\n        })\n", a, true))
     TestRunner:assertTrue(call:find("viewer = chatgpt_viewer,", 1, true) ~= nil, "the window a tap opens")
     TestRunner:assertTrue(call:find("style = mp_f.minimal_popup_style,", 1, true) ~= nil, "the shape setting")
-    TestRunner:assertTrue(call:find('only_if_fits = (mp_f.minimal_popup_mode or "short") == "short",', 1, true) ~= nil,
-        "When it fits is the mode's default")
+    TestRunner:assertTrue(call:find('only_if_fits = require("koassistant.core.constants").minimalPopupMode(mp_f) == "short",', 1, true) ~= nil,
+        "When it fits is read through the one function that knows the view's default")
     local schema = read("koassistant/ui/settings_schema.lua")
     local row = schema:match('id = "minimal_popup_style",(.-)help_text')
     TestRunner:assertTrue(row ~= nil and row:find('default = "box"', 1, true) ~= nil, "the box is the default shape")
     for style in pairs(MinimalPopup.STYLES) do
         TestRunner:assertTrue(row:find('value = "' .. style .. '"', 1, true) ~= nil, "the setting offers " .. style)
     end
+    -- the tile's hold menu is that Settings screen's own panel, the shape's
+    -- choices side by side there (koassistant/ui/quick_panel.lua)
+    TestRunner:assertTrue(row:find("quick = 1,", 1, true) ~= nil and row:find("quick_choices = true,", 1, true) ~= nil,
+        "and so does the tile's hold menu, from the same row")
     local main = read("main.lua")
-    TestRunner:assertTrue(main:find('setStyle("box")', 1, true) ~= nil and main:find('setStyle("panel")', 1, true) ~= nil,
-        "and so does the tile's hold menu")
+    TestRunner:assertTrue(main:find('require("koassistant.ui.quick_panel").show(self, "minimal_popup_settings", {', 1, true) ~= nil,
+        "which is the screen's panel")
 end)
 
 TestRunner:test("the popup builds no HTML of its own; the chat window has one builder per view", function()
