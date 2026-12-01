@@ -392,6 +392,8 @@ function AskGPT:init()
   -- A tap on a passage whose note the plugin wrote (the note's format for
   -- KOReader, the minimal popup again)
   self:syncKeptNotePopup()
+  -- KOReader's own Translate, when the reader hands it over (read per call)
+  self:syncTranslateTakeover()
 
   -- Register dictionary-popup AI buttons on KOReader's new addToDictButtons API
   -- (no-op on older builds, which use the legacy onDictButtonsReady event).
@@ -419,6 +421,7 @@ function AskGPT:init()
     self:syncDictionaryBypass()
     -- needs ui.highlight too (idempotent)
     self:syncKeptNotePopup()
+    self:syncTranslateTakeover()
     -- Ambient X-Ray marks (slice 2): install the paint module + first scan
     self:syncXrayMarks()
     -- Backup: ensure new-API dict buttons are registered (idempotent;
@@ -20113,7 +20116,18 @@ function AskGPT:onKOAssistantTranslatePage()
   return true
 end
 
-function AskGPT:translateCurrentPage()
+--- The reader's Translate: the edited copy (a model, a temperature or a
+--- behavior set in the action's editor), as the highlight menu and the bypass
+--- run it; the shipped definition only where the service has none (B438).
+function AskGPT:_translateAction()
+  local Actions = require("koassistant.prompts.actions")
+  return (self.action_service and self.action_service:getAction("highlight", "translate"))
+    or (Actions.special and Actions.special.translate)
+end
+
+-- @param run_variant table|nil a run option for this one translation (a
+--   take-over of KOReader's own Translate current page: its engine)
+function AskGPT:translateCurrentPage(run_variant)
   if not self.ui or not self.ui.document then
     UIManager:show(InfoMessage:new{
       text = _("No document open"),
@@ -20135,13 +20149,9 @@ function AskGPT:translateCurrentPage()
     return
   end
 
-  -- Get translate action: the reader's edited copy (a model, a temperature
-  -- or a behavior set in the action's editor), as the highlight menu and the
-  -- bypass run it; the shipped definition only where the service has none.
-  -- The page ran the shipped one whatever the reader had changed (B438).
-  local Actions = require("koassistant.prompts.actions")
-  local translate_action = (self.action_service and self.action_service:getAction("highlight", "translate"))
-    or (Actions.special and Actions.special.translate)
+  -- The reader's own Translate (the page ran the shipped one whatever the
+  -- reader had changed, B438)
+  local translate_action = self:_translateAction()
   if not translate_action then
     UIManager:show(InfoMessage:new{
       text = _("Translate action not found"),
@@ -20181,6 +20191,9 @@ function AskGPT:translateCurrentPage()
   -- Same hygiene for the surrounding-context window: no selection here, and the
   -- features copy above could carry a stale one from an earlier highlight
   config_copy.features._selection_context_window = nil
+  -- A run option for this one page: the question below names who translates
+  -- by it, and the run carries it
+  config_copy.features._run_variant = run_variant
 
   -- The current page is the text around what you tap (the eighth kind, ruled
   -- 2026-10-14): asked on Ask, refused on Never, for whoever the translation
@@ -20193,7 +20206,8 @@ function AskGPT:translateCurrentPage()
       translate_action,
       page_text,
       config_copy,
-      self_ref
+      self_ref,
+      run_variant and { run_variant = run_variant } or nil
     )
   end)
 end
@@ -20506,6 +20520,73 @@ function AskGPT:showNotebookPathPicker(revert_to)
   UIManager:show(path_chooser)
 end
 
+--- A highlight action run on the selection KOReader's highlight module
+--- holds, as a button of the highlight menu runs it: everything that needs
+--- the selection is read while it is alive (its text, the dictionary context,
+--- the window of text around it, its place for Save to Note), the menu and
+--- the selection are closed, then the action runs. One copy for the highlight
+--- menu's buttons and for KOReader's own Translate taken over (B785).
+-- @param hl KOReader's ReaderHighlight, holding a selected_text
+-- @param variant table|nil a run option (the hold menu's, a take-over's engine)
+-- @param features table|nil the settings as the caller already read them
+function AskGPT:runOnSelection(action, hl, variant, features)
+  features = features or self.settings:readSetting("features") or {}
+  -- Capture text and extract context BEFORE closing highlight overlay
+  local selected_text = hl.selected_text.text
+  local context = ""
+  -- Check if highlight module has the getSelectedWordContext method
+  -- Note: Method is on self.ui.highlight, not the instance handed over
+  if self.ui.highlight and self.ui.highlight.getSelectedWordContext then
+    local context_mode = require("koassistant.books.book_settings")
+      .resolveDictionaryContext(self.ui and self.ui.doc_settings, features)
+    -- Skip context extraction if mode is "none"
+    if context_mode ~= "none" then
+      local context_chars = features.dictionary_context_chars or 100
+      context = Dialogs.extractSurroundingContext(
+        self.ui,
+        selected_text,
+        context_mode,
+        context_chars,
+        nil,
+        -- the far side is clamped while spoiler protection is on (B436)
+        Dialogs.contextAfterLimit(features,
+          require("koassistant.books.book_settings").resolveSpoilerFree(self:_openBookDS(), features) or false)
+      )
+    end
+  end
+  -- Pre-extract the surrounding-context window while the selection is alive
+  -- (onClose clears it; handlePredefinedPrompt trims per the resolved mode)
+  local sc_window = Dialogs.fetchSelectionContextWindow(self.ui, selected_text)
+
+  -- Capture full selection data for "Save to Note" feature (before onClose clears it)
+  local st = hl.selected_text
+  local selection_data = {
+    text = st.text,
+    pos0 = st.pos0,
+    pos1 = st.pos1,
+    sboxes = st.sboxes,
+    pboxes = st.pboxes,
+    ext = st.ext,
+    drawer = st.drawer,
+    color = st.color,
+  }
+
+  -- Close highlight overlay to prevent darkening on saved highlights
+  hl:onClose()
+
+  if action.local_handler then
+    -- Local actions don't need network
+    self:updateConfigFromSettings()
+    self:executeQuickAction(action, selected_text, context, selection_data, sc_window, variant)
+  else
+    NetworkMgr:runWhenConnected(function()
+      self:updateConfigFromSettings()
+      -- Pass extracted context and selection data to executeQuickAction
+      self:executeQuickAction(action, selected_text, context, selection_data, sc_window, variant)
+    end)
+  end
+end
+
 -- Register quick-action shortcut SLOTS for the highlight menu.
 -- Called once during init. A fixed set of stable slot ids is always registered; each
 -- slot resolves "the i-th entry of the CURRENT ordered highlight-menu action list"
@@ -20576,63 +20657,7 @@ function AskGPT:registerHighlightMenuActions()
       -- run it once another way (B345) through the same capture, while the
       -- menu (and so the selection) is still open under the hold dialog
       local function runSlot(variant)
-        -- Capture text and extract context BEFORE closing highlight overlay
-        local selected_text = reader_highlight_instance.selected_text.text
-        local context = ""
-        -- Check if highlight module has the getSelectedWordContext method
-        -- Note: Method is on self.ui.highlight, not reader_highlight_instance
-        if self.ui.highlight and self.ui.highlight.getSelectedWordContext then
-          local context_mode = require("koassistant.books.book_settings")
-            .resolveDictionaryContext(self.ui and self.ui.doc_settings, cur_features)
-          -- Skip context extraction if mode is "none"
-          if context_mode ~= "none" then
-            local context_chars = cur_features.dictionary_context_chars or 100
-            context = Dialogs.extractSurroundingContext(
-              self.ui,
-              selected_text,
-              context_mode,
-              context_chars,
-              nil,
-              -- the far side is clamped while spoiler protection is on (B436)
-              Dialogs.contextAfterLimit(cur_features,
-                require("koassistant.books.book_settings").resolveSpoilerFree(self:_openBookDS(), cur_features) or false)
-            )
-          end
-        end
-        -- Pre-extract the surrounding-context window while the selection is alive
-        -- (onClose clears it; handlePredefinedPrompt trims per the resolved mode)
-        local sc_window = Dialogs.fetchSelectionContextWindow(self.ui, selected_text)
-
-        -- Capture full selection data for "Save to Note" feature (before onClose clears it)
-        local selection_data = nil
-        if reader_highlight_instance.selected_text then
-          local st = reader_highlight_instance.selected_text
-          selection_data = {
-            text = st.text,
-            pos0 = st.pos0,
-            pos1 = st.pos1,
-            sboxes = st.sboxes,
-            pboxes = st.pboxes,
-            ext = st.ext,
-            drawer = st.drawer,
-            color = st.color,
-          }
-        end
-
-        -- Close highlight overlay to prevent darkening on saved highlights
-        reader_highlight_instance:onClose()
-
-        if action.local_handler then
-          -- Local actions don't need network
-          self:updateConfigFromSettings()
-          self:executeQuickAction(action, selected_text, context, selection_data, sc_window, variant)
-        else
-          NetworkMgr:runWhenConnected(function()
-            self:updateConfigFromSettings()
-            -- Pass extracted context and selection data to executeQuickAction
-            self:executeQuickAction(action, selected_text, context, selection_data, sc_window, variant)
-          end)
-        end
+        self:runOnSelection(action, reader_highlight_instance, variant, cur_features)
       end
       return {
         text = Constants.koaLabel(ActionService.getActionDisplayText(action, cur_features), "highlight", cur_features),
@@ -21320,6 +21345,59 @@ function AskGPT:syncHighlightBypass()
   end
 
   logger.dbg("KOAssistant: Highlight bypass synced")
+end
+
+--- KOReader's own Translate taken over (B785; Translate Settings, Take Over
+--- KOReader's Translate, off by default). KOReader's translator has three
+--- doors in a book and two functions of its highlight module behind them:
+--- `translate` (the highlight menu's Translate button and the Long-press
+--- action "Translate") and `onTranslateCurrentPage` (its menu row and its
+--- gesture). With the switch on, each runs the plugin's own Translate with
+--- Google for that one run, whatever Translate With says: the answer in the
+--- plugin's popup or window, with its mark, its record and its place in the
+--- file for Anki. The switch is read at each call, so it needs no restart.
+--- Off, and for a selection with no text (a scanned page, which KOReader
+--- reads with OCR), both functions are KOReader's own. The Translate button
+--- of KOReader's dictionary window is not touched.
+function AskGPT:syncTranslateTakeover()
+  local hl = self.ui and self.ui.highlight
+  if not hl or hl._koassistant_original_translate or type(hl.translate) ~= "function" then return end
+  local self_ref = self
+  hl._koassistant_original_translate = hl.translate
+  hl.translate = function(hl_self, ...)
+    if self_ref:_takeOverTranslate(hl_self) then return end
+    return hl._koassistant_original_translate(hl_self, ...)
+  end
+  if type(hl.onTranslateCurrentPage) == "function" then
+    hl._koassistant_original_translatePage = hl.onTranslateCurrentPage
+    hl.onTranslateCurrentPage = function(hl_self, ...)
+      if self_ref:_takesOverTranslate() then
+        self_ref:translateCurrentPage({ engine = "machine" })
+        return
+      end
+      return hl._koassistant_original_translatePage(hl_self, ...)
+    end
+  end
+end
+
+--- Whether KOReader's own Translate is the plugin's now (the reader's switch)
+function AskGPT:_takesOverTranslate()
+  local features = self.settings:readSetting("features") or {}
+  return features.translate_takeover_koreader == true
+end
+
+--- KOReader's Translate of a selection, taken over: the plugin's Translate on
+--- that selection, with Google, as the highlight menu's Translate (KOA) runs.
+-- @param hl KOReader's ReaderHighlight at the moment its `translate` is called
+-- @return boolean true = the plugin ran it (false = KOReader's own is to run)
+function AskGPT:_takeOverTranslate(hl)
+  if not self:_takesOverTranslate() then return false end
+  local st = hl.selected_text
+  if not (st and type(st.text) == "string" and st.text ~= "") then return false end
+  local action = self:_translateAction()
+  if not action then return false end
+  self:runOnSelection(action, hl, { engine = "machine" })
+  return true
 end
 
 --- Ambient X-Ray marks (slice 2): install/refresh/remove the paint layer per

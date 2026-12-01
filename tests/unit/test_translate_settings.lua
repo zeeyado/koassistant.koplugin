@@ -166,13 +166,13 @@ TestRunner:test("Dictionary Settings and Translate Settings are grouped under th
         "dictionary_note_content", "dictionary_copy_content", "dictionary_disable_auto_save", "dictionary_bypass_vocab_add",
     }, " "))
     local translate, translate_groups = layout("translate_settings")
-    -- Translate's first group: who translates (B785) and into which language.
-    -- With its heading the screen's first page ends on a row and Keeping opens
-    -- the second (the page rule below)
+    -- Translate's first group: who translates (B785), into which language,
+    -- and whether KOReader's own Translate is shown in the plugin's windows.
+    -- No heading closes a page (the page rule below)
     TestRunner:assertEqual(table.concat(translate_groups, " | "),
         "Translator and language | What is sent | The answer | Keeping")
     TestRunner:assertEqual(translate, table.concat({
-        "[Translator and language]", "translate_engine", "translation_language",
+        "[Translator and language]", "translate_engine", "translation_language", "translate_takeover_koreader",
         "[What is sent]", "translate_use_context",
         "[The answer]", "translate_enable_streaming", "translate_hide_highlight_mode", "translate_long_highlight_threshold", "translate_hide_full_page",
         "[Keeping]", "translate_auto_note", "translate_note_content", "translate_copy_content", "translate_disable_auto_save",
@@ -356,12 +356,19 @@ TestRunner:test("the action service hands out Translate with the reader's edits"
 end)
 
 TestRunner:test("Translate Page and the selection popup's Translate ask the service first", function()
-    local page = cut("translateCurrentPage")
+    -- main.lua's one lookup of the reader's Translate, which Translate Page
+    -- and KOReader's own Translate taken over both ask
+    local lookup = cut("_translateAction")
     local ask = 'action_service:getAction("highlight", "translate")'
-    local at = page:find(ask, 1, true)
-    TestRunner:assertTrue(at ~= nil, "Translate Page reads the reader's Translate")
-    local shipped = page:find("Actions.special.translate", 1, true)
+    local at = lookup:find(ask, 1, true)
+    TestRunner:assertTrue(at ~= nil, "the lookup reads the reader's Translate")
+    local shipped = lookup:find("Actions.special.translate", 1, true)
     TestRunner:assertTrue(shipped ~= nil and shipped > at, "the shipped one only after it, as the fallback")
+    for _i, name in ipairs({ "translateCurrentPage", "_takeOverTranslate" }) do
+        local body = cut(name)
+        TestRunner:assertTrue(body:find("self:_translateAction()", 1, true) ~= nil, name .. " asks the lookup")
+        TestRunner:assertTrue(body:find("Actions.special", 1, true) == nil, name .. " reads no shipped table itself")
+    end
     local viewer = source("koassistant/ui/chatgptviewer.lua")
     local from = assert(viewer:find('text = _("Translate"),', 1, true), "the selection popup's Translate row")
     local body = viewer:sub(from, from + 900)

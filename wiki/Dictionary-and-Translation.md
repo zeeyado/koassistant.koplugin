@@ -179,6 +179,7 @@ Translations are not auto-saved by default: like dictionary lookups, they are me
 
 - **Translate With:** **AI model** (the default) or **Google Translate (no AI)**. See [Translate with Google instead of AI](#translate-with-google-instead-of-ai).
 - **Translation Language:** translations go into your primary language until you pick another one under **Settings → Translate Settings → Translation Language**: one of your languages, or one you type (**Custom...**); **Follow Primary**, the list's first row, goes back. A book can have its own target: Book Settings → Languages → Translation language ([Languages](Languages#per-book)).
+- **Take Over KOReader's Translate** (off): shows the translations of KOReader's own Translate in KOAssistant's popup and window. See [KOReader's own Translate in KOAssistant's windows](#koreaders-own-translate-in-koassistants-windows).
 - **Disable Auto-Save for Translate** (on): translations are not saved unless you save them through **→ Chat**.
 - **Enable Streaming** (on): shows the translation as it is written. A translation of selected text arrives whole while Translate is one of the [Minimal Popup](Chat-Windows#minimal-popup)'s actions and the popup is on, whatever this row says (also when the popup is set to When it fits and the answer is too long for it, so that the translate window opens); the row counts for Translate Page, and for selected text once the popup is off or Translate is taken off its list.
 - **Include Surrounding Context** (off): sends the text around the highlight with the translation, so the AI can resolve pronouns, tone and ambiguous words. It uses the mode of **Settings → Highlight Settings → Surrounding Context**, or a sentence when that is off. It never applies to full-page translation, nor to a translation by Google Translate.
@@ -208,6 +209,28 @@ Google Translate is fast and gives the same result every time. An AI model reads
 - **Your own translating actions** are prompts for a model and stay with the AI model whatever this setting says.
 - **A PDF or DjVu page** comes as its printed lines; they are joined before Google translates them, so sentences are translated whole.
 
+### KOReader's own Translate in KOAssistant's windows
+
+KOReader has a Translate of its own, which uses Google Translate and opens KOReader's translation window. It has three doors in a book:
+
+- the **Translate** button of the highlight menu, beside **Translate (KOA)**;
+- the long-press action **Translate** (KOReader's gear menu → Taps and gestures → Long-press on text), which translates whatever you select with no menu;
+- **Translate current page** (KOReader's menu and its gesture).
+
+**Settings → Translate Settings → Take Over KOReader's Translate** (off by default) makes all three answer in KOAssistant's [Minimal Popup](Chat-Windows#minimal-popup) or translate window instead:
+
+- **What you gain:** the popup beside the text you selected, the **+** that keeps the translation as a note with one tap, **Save to Note**, automatic saving, export for Anki, and the popup again when you tap the kept passage later.
+- **Who translates:** still Google Translate, whatever **Translate With** says. So the two buttons can be two translators: **Translate** asks Google, **Translate (KOA)** asks your AI model. **With AI** in the window and **Translate again with AI** on the popup's **+** work as after any Google translation.
+- **The language:** KOAssistant's **Translation Language** (and a book's own), not the **Translate to** language of KOReader's translation settings. Google works out the language of the text itself.
+- **No restart:** the switch works from the next translation, and turning it off gives KOReader's own window back.
+- **Translate current page** then behaves as [Translate Page](#translate-page) does, the question before a page is sent included.
+
+What stays KOReader's:
+
+- **The Translate button in KOReader's dictionary window.** It translates the word you looked up, in KOReader's window.
+- **A selection on a scanned page**, which KOReader reads with its own text recognition.
+- **Alternate translations and a definition.** For a single word KOReader's window lists them under the translation; KOAssistant's popup shows the translation alone. With the switch off you have KOReader's window again.
+
 ### Translate Page
 
 **KOAssistant: Translate Page** translates all the text on the page you see: it extracts the visible page's text, sends it to the Translate action, and opens the result in the translate window. It is the Translate action as you have set it up: a model, a behavior or a temperature you gave Translate in the action editor counts for the page too, and for the **Translate** row you get when you select text inside a KOAssistant window. It works with PDF, EPUB, DjVu and the other document formats KOReader opens.
@@ -215,6 +238,7 @@ Google Translate is fast and gives the same result every time. An AI model reads
 - Run it from a gesture (reader only; the gesture can be bound on **Settings → Gestures**) or from the **Translate Page** button of the Quick Actions panel ([Setup, Gestures and Panels](Setup-Gestures-and-Panels)).
 - The original text is hidden (**Hide for Full Page Translate**, on by default).
 - No surrounding context is added, the Minimal Popup is never used, and **Save to Note** is grayed out, since there is no highlight.
+- KOReader's own **Translate current page** opens this window too, with Google, once **Take Over KOReader's Translate** is on ([above](#koreaders-own-translate-in-koassistants-windows)).
 - With **Translate With** on Google Translate the page goes to Google. The page is "the text around what you tap" ([Privacy and Data](Privacy-and-Data)): if you have that on Ask, the question names Google Translate, and **With AI** in the window asks again for your AI provider before the page goes there.
 - Good for academic reading and foreign-language texts.
 

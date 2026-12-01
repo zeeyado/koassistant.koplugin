@@ -1842,6 +1842,18 @@ local SettingsSchema = {
                     end,
                     callback = "buildTranslationLanguageMenu",
                     help_text = _("The language Translate translates into. It follows your primary language unless you pick another one here."),
+                },
+                -- KOReader's own Translate in the plugin's popup and window
+                -- (B785): read at each call by main.lua's wrappers of
+                -- ReaderHighlight's translate and onTranslateCurrentPage
+                -- (AskGPT:syncTranslateTakeover). Set once: not on the panel.
+                {
+                    id = "translate_takeover_koreader",
+                    type = "toggle",
+                    text = _("Take Over KOReader's Translate"),
+                    path = "features.translate_takeover_koreader",
+                    default = false,
+                    help_text = _("KOReader has a Translate of its own: a button in the highlight menu, a long-press action and Translate current page. With this on, each of them shows its translation in KOAssistant's popup or window instead of KOReader's, where you can keep it as a note with one tap.\n\nIt still translates with Google Translate, whatever Translate With says, and into the Translation Language above. So Translate can be Google's and Translate (KOA) your AI model's, side by side.\n\nOff: KOReader's own translation window. The Translate button in KOReader's dictionary window always stays KOReader's."),
                     separator = true,
                 },
                 {
