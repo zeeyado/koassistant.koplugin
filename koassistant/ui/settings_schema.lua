@@ -1996,7 +1996,7 @@ local SettingsSchema = {
                         { value = "short", label = _("When it fits") },
                         { value = "always", label = _("Always") },
                     },
-                    help_text = _("Show responses from the actions below in a small popup: just the response, with a small mark to save it as a note. Tap the popup to open the full window; tap outside to dismiss. 'When it fits' shows the popup only when the whole response fits inside it; longer responses open the full window directly. 'Always' shows the popup for any response; one that is too long scrolls inside it (swipe up or down, or use the page-turn keys). Streaming is skipped for these requests. Never applies to full-page translation."),
+                    help_text = _("Show responses from the actions below in a small popup: just the response, with a small mark to save it as a note. Tap the popup to open the full window; tap outside to dismiss. 'When it fits' shows the popup only when the whole response fits inside it; longer responses open the full window directly. 'Always' shows the popup for any response; one that is too long scrolls inside it (swipe up or down, or use the page-turn keys), in a box that stays beside the text you selected instead of covering it. The selected text stays marked while the popup is open. Streaming is skipped for these requests. Never applies to full-page translation."),
                 },
                 {
                     id = "minimal_popup_style",
@@ -2009,6 +2009,30 @@ local SettingsSchema = {
                         { value = "panel", label = _("Footnote panel (bottom of the screen)") },
                     },
                     help_text = _("Where the popup appears. The floating box sits next to the selected text and is as wide as the chat window. The footnote panel sits at the bottom of the screen from edge to edge, like KOReader's footnote popups. Either one is as tall as the response needs, up to about half the screen."),
+                },
+                {
+                    -- The popup's own text size (B803). Unset = the chat
+                    -- window's (the popup's lines are then that window's);
+                    -- the popup's own menus set any size from 12 to 32
+                    id = "minimal_popup_font_size",
+                    type = "dropdown",
+                    text = _("Popup Font Size"),
+                    path = "features.minimal_popup_font_size",
+                    default = "window",
+                    options = {
+                        { value = "window", label = _("As the chat window") },
+                        { value = 14, label = "14" },
+                        { value = 16, label = "16" },
+                        { value = 18, label = "18" },
+                        { value = 20, label = "20" },
+                        { value = 22, label = "22" },
+                        { value = 24, label = "24" },
+                        { value = 26, label = "26" },
+                        { value = 28, label = "28" },
+                        { value = 30, label = "30" },
+                        { value = 32, label = "32" },
+                    },
+                    help_text = _("The text size in the Minimal Popup alone. 'As the chat window' uses the chat window's Font Size, so the popup's lines are the lines of the window a tap opens. The popup's own menus (a long-press on its + or tick, the menu of a saved answer) set it too, in steps of one."),
                 },
                 {
                     id = "minimal_popup_actions",

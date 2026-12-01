@@ -6577,6 +6577,19 @@ function AskGPT:showMinimalPopupQuickSettings(on_close)
       { text = dot(style == "panel") .. _("Footnote panel"), callback = setStyle("panel") },
     },
   }
+  -- the popup's own font size (B803): the Settings row itself, as a dial
+  do
+    local QuickPanel = require("koassistant.ui.quick_panel")
+    local size_item = SettingsSchema:getItemById("minimal_popup_font_size")
+    local size_row = size_item and SettingsManager:createMenuItem(self, size_item, SettingsSchema)
+    if size_row then
+      table.insert(buttons, {
+        { text = QuickPanel.dialText(size_item, size_row), callback = function()
+          self_ref:showQuickSettingsPopup(size_item.text, QuickPanel.popupItems(size_row.sub_item_table), true, reshow)
+        end },
+      })
+    end
+  end
 
   -- Registered actions, same eligibility as the Settings screen picker above
   local actions = self.action_service
@@ -15056,6 +15069,9 @@ end
 function AskGPT:onPageUpdate(pageno)
   self:_quizOnPageUpdate(pageno)
   self:_xrayAutoOnPageUpdate(pageno)
+  -- a selection kept marked for an answer does not outlive its page (the net
+  -- under a run that ended where nothing took the mark off; a no-op otherwise)
+  require("koassistant.ui.selection_mark").onPage(pageno)
   -- Ambient X-Ray marks (slice 2): scanning INSIDE the dispatch lets the
   -- marks ride the page's own repaint — no extra e-ink refresh. Nil state
   -- short-circuits when marking is off.
@@ -17979,7 +17995,11 @@ end
 
 --- Open KOAssistant settings via menu traversal
 --- Opens the main menu at the Tools tab and selects KOAssistant
-function AskGPT:onKOAssistantSettings()
+-- @param open_id string|nil a top-level screen's id in the schema
+--   ("translate_settings"): the window opens on that screen (a quick panel's
+--   All Settings… row, B807). Anything else (a gesture's event passes nothing)
+--   opens it at the top.
+function AskGPT:onKOAssistantSettings(open_id)
   -- Standalone settings menu built directly from our schema. The previous
   -- implementation crawled KOReader's main menu (hardcoded tab index + 0.2s timer +
   -- text match on private internals), which silently no-opped with user menu_order
@@ -17987,7 +18007,15 @@ function AskGPT:onKOAssistantSettings()
   self:ensureInitialized()
   local TouchMenu = require("ui/widget/touchmenu")
   local CenterContainer = require("ui/widget/container/centercontainer")
-  local items = SettingsManager:generateMenuFromSchema(self, SettingsSchema)
+  -- (generateMenuFromSchema's own loop, with the screen to open kept)
+  local items, open_item = {}, nil
+  for _idx, item in ipairs(SettingsSchema.items) do
+    local menu_item = SettingsManager:createMenuItem(self, item, SettingsSchema)
+    if menu_item then
+      table.insert(items, menu_item)
+      if type(open_id) == "string" and item.id == open_id then open_item = menu_item end
+    end
+  end
   items.icon = "appbar.settings"  -- TouchMenu builds its icon bar from each tab's .icon
   local menu_container = CenterContainer:new{
     covers_header = true,
@@ -18004,6 +18032,10 @@ function AskGPT:onKOAssistantSettings()
   end
   menu_container[1] = main_menu
   UIManager:show(menu_container)
+  -- on the asked screen: the row tapped as a reader taps it
+  if open_item and main_menu.onMenuSelect then
+    main_menu:onMenuSelect(open_item)
+  end
   return true
 end
 
@@ -19207,6 +19239,28 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
     })
   end or nil
   local BookSettingsQS = require("koassistant.books.book_settings")
+  -- A hold on the Translate and the Dictionary tile (B807): that feature's
+  -- settings as a quick panel, the Settings screen's own rows. With a book
+  -- open its last row leads to the book's own languages and translator,
+  -- which is where a hold on these tiles used to go.
+  local function holdPanel(screen_id)
+    return function()
+      opening_subdialog = true
+      UIManager:close(dialog)
+      require("koassistant.ui.quick_panel").show(self_ref, screen_id, {
+        on_close = reopenQuickSettings,
+        rows = has_document and function(redraw, close)
+          return { { text = _("This Book's Languages…"), callback = function()
+            close()
+            BookSettingsQS.showLanguageConfig({
+              plugin = self_ref, ui = self_ref.ui,
+              on_close = redraw,
+            })
+          end } }
+        end or nil,
+      })
+    end
+  end
 
   local resp_ov = bookLangOverride(BookSettingsQS.KEY_RESPONSE_LANG)
   button_defs["language"] = {
@@ -19231,7 +19285,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       local menu_items = self_ref:buildTranslationLanguageMenu()
       self_ref:showQuickSettingsPopup(_("Translation Language"), menu_items, true, reopenQuickSettings)
     end,
-    hold_callback = holdLanguageConfig,
+    hold_callback = holdPanel("translate_settings"),
   }
 
   local dict_ov = bookLangOverride(BookSettingsQS.KEY_DICTIONARY_LANG)
@@ -19244,7 +19298,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       local menu_items = self_ref:buildDictionaryLanguageMenu()
       self_ref:showQuickSettingsPopup(_("Dictionary Language"), menu_items, true, reopenQuickSettings)
     end,
-    hold_callback = holdLanguageConfig,
+    hold_callback = holdPanel("dictionary_settings"),
   }
 
   -- ⏩ = the bypass class icon; ⚡ is reserved for Quick Answer (A7b de-collision)
@@ -19486,6 +19540,10 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
             UIManager:close(dialog)
             reopenQuickSettings()
           end }},
+          -- what a tap and a hold do here, in a few sentences (B808)
+          require("koassistant.ui.quick_panel").helpRow("settings", function()
+            UIManager:close(qs_gear_dialog)
+          end),
         },
       }
       UIManager:show(qs_gear_dialog)
@@ -19690,6 +19748,10 @@ function AskGPT:onKOAssistantQuickActions()
             UIManager:close(dialog)
             self_ref:onKOAssistantQuickActions()
           end }},
+          -- what a tap and a hold do here, in a few sentences (B808)
+          require("koassistant.ui.quick_panel").helpRow("actions", function()
+            UIManager:close(chooser_dialog)
+          end),
         },
       }
       UIManager:show(chooser_dialog)

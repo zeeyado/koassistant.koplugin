@@ -1891,6 +1891,73 @@ local function applyQuickReplyOverrides(config, plugin)
     ensureReasoningHeadroom(config.api_params, provider, decision)
 end
 
+-- A chat's config made its own (B806; the rebase a reply's send has always
+-- done before it applies a pick, now one copy for every door that writes a
+-- pick): a chat's config can BE the module's shared table (a typed chat with
+-- nothing picked at Send), and a pick written there would reach whatever is
+-- sent next, and be cleared by it. The copy is two levels deep and marked
+-- `_quick_reply_private`, the picks are taken off the table it was copied
+-- from, and it becomes the window's configuration. A config that is private
+-- already comes back as it is.
+local function privateChatConfig(viewer, cfg)
+    cfg = cfg or (viewer and viewer.configuration)
+    if type(cfg) ~= "table" then return cfg end
+    local qf = cfg.features
+    if qf and qf._quick_reply_private then return cfg end
+    local copy = {}
+    for k, v in pairs(cfg) do
+        if type(v) ~= "table" then
+            copy[k] = v
+        else
+            copy[k] = {}
+            for k2, v2 in pairs(v) do copy[k][k2] = v2 end
+        end
+    end
+    copy.features = copy.features or {}
+    copy.features._quick_reply_private = true
+    if qf then
+        -- The picks now live on the copy: off the source, so a shared module
+        -- config cannot leak them into later chats (the fresh-open clears are
+        -- the backstop)
+        qf._session_quick_answer = nil
+        qf._chat_view_mode = nil
+        qf._session_reasoning = nil
+        qf._session_model = nil
+        qf._quick_reply_orig = nil
+    end
+    if viewer then viewer.configuration = copy end
+    return copy
+end
+
+-- A chat's config as its next reply will be sent with it (B806), by the
+-- reply's own rule run on a copy: the chat's pick, a run option's model, the
+-- Quick preset's, a chat that follows the reader's model, else what the chat
+-- was started with. Nothing of the chat is written. What reads it: the model
+-- row of the chat's gear, and the reply box's chips, whose "not available"
+-- must be about the provider the reply goes to.
+local function replyView(cfg, plugin)
+    if type(cfg) ~= "table" then return nil end
+    local copy = {}
+    for k, v in pairs(cfg) do
+        if type(v) ~= "table" then
+            copy[k] = v
+        else
+            copy[k] = {}
+            for k2, v2 in pairs(v) do copy[k][k2] = v2 end
+        end
+    end
+    copy.features = copy.features or {}
+    applyQuickReplyOverrides(copy, plugin)
+    return copy
+end
+
+-- The provider and the model a chat's next reply goes to.
+local function replyTarget(cfg, plugin)
+    local view = replyView(cfg, plugin)
+    if not view then return nil end
+    return view.provider or view.default_provider, ModelConstraints.dispatchModel(view)
+end
+
 local function getAllPrompts(configuration, plugin)
     local prompts = {}
     local prompt_keys = {}  -- Array to store keys in order
@@ -2667,7 +2734,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                 history.show_debug_in_chat = enabled
             end
         end,
-        onAskQuestion = function(viewer, question)
+        onAskQuestion = function(viewer, question, access_ok)
             -- Use the viewer's configuration (which may have been updated by expand)
             -- This is critical for compact→full view transition to work correctly
             local cfg = viewer.configuration or temp_config or CONFIGURATION
@@ -2675,8 +2742,9 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             -- Reply-time Quick overrides (parity §8c, "live parts"): the chat's
             -- cfg can share identity with the module config (freeform chats
             -- without Send-time overrides), so REBASE onto a private copy on
-            -- first use, then apply model/reasoning/preset picks. Runs BEFORE
-            -- the explicit Web/Tools reply toggles below so those still win.
+            -- first use (privateChatConfig, the one copy of that rule), then
+            -- apply model/reasoning/preset picks. Runs BEFORE the explicit
+            -- Web/Tools reply toggles below so those still win.
             do
                 local qf = cfg.features
                 -- Presence checks, NOT truthiness: ⚡ OFF is an EXPLICIT false
@@ -2687,33 +2755,26 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     or qf._session_reasoning ~= nil
                     or qf._session_model ~= nil
                     or qf._quick_reply_orig ~= nil) then
-                    if not qf._quick_reply_private then
-                        local copy = {}
-                        for k, v in pairs(cfg) do
-                            if type(v) ~= "table" then
-                                copy[k] = v
-                            else
-                                copy[k] = {}
-                                for k2, v2 in pairs(v) do copy[k][k2] = v2 end
-                            end
-                        end
-                        copy.features = copy.features or {}
-                        copy.features._quick_reply_private = true
-                        -- The picks now live on the copy — strip them from the
-                        -- source so a shared module config can't leak them into
-                        -- later chats (fresh-open clears are the backstop).
-                        qf._session_quick_answer = nil
-                        qf._chat_view_mode = nil
-                        qf._session_reasoning = nil
-                        qf._session_model = nil
-                        qf._quick_reply_orig = nil
-                        viewer.configuration = copy
-                        cfg = copy
-                    end
                     -- Runtime self-require on purpose (zero new upvalues — the
                     -- enclosing closures sit near LuaJIT's 60-upvalue cap).
-                    require("koassistant.ui.dialogs").applyQuickReplyOverrides(cfg, plugin)
+                    local D = require("koassistant.ui.dialogs")
+                    cfg = D.privateChatConfig(viewer, cfg)
+                    D.applyQuickReplyOverrides(cfg, plugin)
                 end
+            end
+
+            -- A reply that goes to another provider than the one that answered
+            -- this chat so far (B806: a model picked in the chat window, the
+            -- Quick preset's model) is asked first what a chat reopened from
+            -- the history is asked: the chat's stored context goes there too.
+            -- Cancel keeps what was typed in the reply box.
+            if not access_ok and require("koassistant.ui.data_access").beforeReply(plugin, {
+                    history = history, features = cfg.features,
+                    provider = cfg.provider or cfg.default_provider,
+                    path = document_path, ui = ui_instance,
+                    on_cancel = function() viewer.reply_draft = question end,
+                }, function() viewer.onAskQuestion(viewer, question, true) end) then
+                return
             end
 
             -- Apply session web search override if set on the viewer
@@ -2757,7 +2818,9 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                         to_last_question and true or false)
                     -- Create a new viewer with updated content
                     local new_viewer = ChatGPTViewer:new {
-                        title = title .. " (" .. model_info .. ")",
+                        -- the model that answered this reply (B806: a chat's
+                        -- model can be changed in the window)
+                        title = title .. " (" .. (ConfigHelper:getModelInfo(viewer_cfg) or model_info) .. ")",
                         text = history:createResultText(highlightedText, viewer_cfg),
                         configuration = viewer_cfg,  -- Use viewer's config to maintain state after expand
                         scroll_to_last_question = to_last_question,
@@ -2856,9 +2919,16 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             -- IMPORTANT: Use viewer's cfg for the query, not the closure-captured temp_config
             -- This ensures expanded views use large_stream_dialog=true
             history:addUserMessage(question, false)
-            BookToolRunner.queryWith(queryChatGPT, history:getMessages(), cfg, function(success, answer, err, reasoning, web_search_used)
+            BookToolRunner.queryWith(queryChatGPT,
+                require("koassistant.ui.data_access").sendableMessages(history:getMessages(), cfg.features),
+                cfg, function(success, answer, err, reasoning, web_search_used)
                 if success and answer and answer ~= "" then
                     history:addAssistantMessage(answer, ConfigHelper:getModelInfo(cfg), reasoning, ConfigHelper:buildDebugInfo(cfg), web_search_used)
+                    -- the provider that answered is now this one (B806: what
+                    -- the next reply's question and the saved chat go by)
+                    if history.provider then
+                        history.provider = cfg.provider or cfg.default_provider or history.provider
+                    end
 
                     -- Determine if auto-save should apply:
                     -- auto_save_all_chats = always, OR auto_save_chats + chat already saved once
@@ -3501,6 +3571,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             return Constants.resolveAutoNoteActions(gf.auto_note_actions)[note_action] == true
         end
         if autoOn() and not temp_config._not_saved then
+            -- the passage becomes a highlight: the selection's mark comes off first
+            require("koassistant.ui.selection_mark").clear()
             kept_note = chatgpt_viewer:keepAsNote()
         end
         auto_switch = {
@@ -3532,6 +3604,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         })
     end
     if not popup_shown then
+        -- the full window takes the answer: no mark is left on the page under it
+        require("koassistant.ui.selection_mark").clear()
         -- Set global reference
         _G.ActiveChatViewer = chatgpt_viewer
 
@@ -4096,6 +4170,11 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                 temp_config.features.loading_message = prompt.translate_view
                     and _("Translating…") or (prompt.text and (prompt.text .. "…")) or nil
                 temp_config.features._minimal_popup_eligible = true
+                -- The selection stays marked on the page while the answer is
+                -- on its way and while the popup shows it (B810): KOReader's
+                -- own selection was cleared when the action was tapped
+                require("koassistant.ui.selection_mark").show(ui,
+                    temp_config.features.selection_data or f.selection_data)
             end
         end
         -- The action whose answer this is, for the seam that keeps an answer
@@ -11324,15 +11403,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             input_dialog:onCloseKeyboard()
             local gear_menu
             local gear_buttons = {
-                {{ text = _("Quick Settings"), callback = function()
-                    UIManager:close(gear_menu)
-                    if plugin then
-                        plugin:onKOAssistantAISettings(function()
-                            plugin:updateConfigFromSettings()
-                            refreshInputDialog()
-                        end)
-                    end
-                end }},
                 {{ text = _("Choose and Sort Actions…"), callback = function()
                     UIManager:close(gear_menu)
                     if not plugin then return end
@@ -11355,15 +11425,14 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- Your model first (B346): the highlight menu's model button. The
             -- list stacks on this menu; a pick switches your model for good,
             -- then the menu closes and the dialog reopens on it (the chips can
-            -- change with the model)
+            -- change with the model). Quick Settings after it. The two rows
+            -- are every sending window's (ModelSwitch.gearRows, B806)
             if plugin then
-                local ModelSwitch = require("koassistant.ui.model_switch")
-                table.insert(gear_buttons, 1, {{ text = ModelSwitch.label(plugin), callback = function()
-                    ModelSwitch.show(plugin, function()
-                        UIManager:close(gear_menu)
-                        refreshInputDialog()
-                    end)
-                end }})
+                local top = require("koassistant.ui.model_switch").gearRows(plugin, {
+                    close = function() UIManager:close(gear_menu) end,
+                    after = function() refreshInputDialog() end,
+                })
+                for i = #top, 1, -1 do table.insert(gear_buttons, 1, top[i]) end
             end
             -- Input safety net: recover the last typed input after a failed/cancelled send
             -- or a wrong-options mistap (stashed on plugin._last_input at Send). Only shown
@@ -13782,6 +13851,8 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             end
             showResponseDialog(action.text, history, highlighted_text, addMessage, temp_config, document_path, plugin, book_metadata, nil, ui)
         else
+            -- no answer: the selection's mark has nothing left to stand for
+            require("koassistant.ui.selection_mark").clear()
             local error_msg = temp_config_or_error or "Unknown error"
             local cancelled = type(error_msg) == "string"
                 and (error_msg:find(_("Request cancelled by user."), 1, true)
@@ -14478,6 +14549,11 @@ return {
     showQuickPresetNudge = showQuickPresetNudge,
     quickPresetNudgeLabel = quickPresetNudgeLabel,
     applyQuickReplyOverrides = applyQuickReplyOverrides,
+    -- Exported for the chat window's model row (B806) and for the reply send's
+    -- runtime self-require
+    privateChatConfig = privateChatConfig,
+    replyView = replyView,
+    replyTarget = replyTarget,
     quickPresetForces = quickPresetForces,
     quickToolsOff = quickToolsOff,
     showAttachMenu = showAttachMenu,

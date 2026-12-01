@@ -195,7 +195,7 @@ TestRunner:test("every attachment message passes the send-time check", function(
 end)
 
 TestRunner:test("the resumed reply judges the notebook for the provider its overrides chose", function()
-    local body = history_src:match("onAskQuestion = function%(self_viewer, question%)(.-)\n%s*save_callback = ")
+    local body = history_src:match("onAskQuestion = function%(self_viewer, question, access_ok%)(.-)\n%s*save_callback = ")
     TestRunner:assertTrue(body, "the resumed chat's reply callback")
     local p_over = body:find("applyQuickReplyOverrides(config", 1, true)
     local call = body:match("local attach_msg = A%.buildMessage%((A%.forProvider%(A%.getList%(%),.-, ui%))%)")

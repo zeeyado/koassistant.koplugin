@@ -291,11 +291,12 @@ TestRunner:test("the popup builds no HTML of its own; the chat window has one bu
     TestRunner:assertEqual(plain_sites, 1, "the plain-text widget is built in one place")
     local _, plain_uses = viewer:gsub("self:_plainWidget%(", "")
     TestRunner:assertEqual(plain_uses, 5, "init, update, rebuild, the translate toggle, one answer for the popup")
-    local answer = viewer:match("function ChatGPTViewer:answerWidget%(text, width, height, dialog%)(.-)\nend\n")
+    local answer = viewer:match("function ChatGPTViewer:answerWidget%(text, width, height, dialog, opts%)(.-)\nend\n")
     TestRunner:assertTrue(answer ~= nil and answer:find("self:_markdownHtml(", 1, true) == nil,
         "one answer's drawing leaves the window's own state alone (its landing reads what its own pipeline call recorded)")
-    TestRunner:assertTrue(answer:find("return self:_htmlWidget(html_body, width, height, dialog)", 1, true) ~= nil
-        and answer:find("width, height, dialog)", 1, true) ~= nil, "both views are handed the window that shows them")
+    TestRunner:assertTrue(answer:find("return self:_htmlWidget(html_body, width, height, dialog, font_size)", 1, true) ~= nil
+        and answer:find("width, height, dialog, font_size)", 1, true) ~= nil,
+        "both views are handed the window that shows them, and that window's own size for the text")
     -- the X-Ray card's popup style is this popup
     local card = read("koassistant/xray/xray_card.lua")
     TestRunner:assertTrue(card:find("MinimalPopup:new{", 1, true) ~= nil, "the X-Ray card's popup style")
@@ -330,7 +331,7 @@ TestRunner:test("under a text that fits the frame pads only what the fit left ou
             "the frame's foot is the inset less that blank")
     end)
     local viewer_src = read("koassistant/ui/chatgptviewer.lua")
-    local answer = viewer_src:match("function ChatGPTViewer:answerWidget%(text, width, height, dialog%)(.-)\nend\n")
+    local answer = viewer_src:match("function ChatGPTViewer:answerWidget%(text, width, height, dialog, opts%)(.-)\nend\n")
     TestRunner:assertTrue(answer:find("flushTop(markdownHtml(", 1, true) ~= nil,
         "one answer's first block has no margin above it: the popup's frame is the blank above the text")
 end)
@@ -1337,6 +1338,156 @@ TestRunner:test("the answer handed over as text is shown without a chat's histor
         MinimalPopup.showForResponse({ text = "This one.", history = history("not this"), viewer = viewer })
         TestRunner:assertEqual(asked, "This one.")
         TestRunner:assertEqual(MinimalPopup.showForResponse({ text = "  ", viewer = viewer }), false)
+    end)
+end)
+
+-- ── Beside the selection, not over it (B809) ────────────────────────────────
+-- (the maintainer, 2026-12-01: "if its gonna scroll anyway ... that way you can
+-- see the original text the whole time")
+TestRunner:test("how tall the text may be beside the selection: the roomier side's room, never less than a few lines", function()
+    -- a cap of 650, a frame that adds 60, 170 as the least worth a box
+    local cap, lowered = MinimalPopup.capBeside(650, nil, 60, 170)
+    TestRunner:assertEqual(cap, 650, "no selection known: the cap as it is")
+    TestRunner:assertEqual(lowered, false)
+    cap, lowered = MinimalPopup.capBeside(650, { above = 300, below = 500 }, 60, 170)
+    TestRunner:assertEqual(cap, 440, "the roomier side's room less the frame")
+    TestRunner:assertEqual(lowered, true)
+    cap, lowered = MinimalPopup.capBeside(650, { above = 900, below = 200 }, 60, 170)
+    TestRunner:assertEqual(cap, 650, "room enough on one side: the cap as it is")
+    TestRunner:assertEqual(lowered, false)
+    cap, lowered = MinimalPopup.capBeside(650, { above = 200, below = 180 }, 60, 170)
+    TestRunner:assertEqual(cap, 650, "neither side leaves a few lines: the box covers the selection, as before")
+    TestRunner:assertEqual(lowered, false)
+    cap = MinimalPopup.capBeside(650, { above = 229, below = 230 }, 60, 170)
+    TestRunner:assertEqual(cap, 170, "just the least: a box of its own")
+    -- a panel stands at the foot of the screen: only the room under the selection is its
+    cap, lowered = MinimalPopup.capBeside(650, { above = 900, below = 400 }, 60, 170, true)
+    TestRunner:assertEqual(cap, 340)
+    TestRunner:assertEqual(lowered, true)
+end)
+
+TestRunner:test("Always: a long answer is as tall as the room beside its selection and scrolls there; When it fits is as it was", function()
+    withWidgets(function()
+        local H = Screen:getHeight()
+        -- a selected paragraph in the middle of the page: less room than the
+        -- cap above it and under it
+        local top, bottom = math.floor(H * 0.3), math.floor(H * 0.7)
+        local selection = { sboxes = { { x = 40, y = top, w = 300, h = 20 }, { x = 40, y = bottom - 20, w = 200, h = 20 } } }
+        local long = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h) return htmlWidget(5000)(w, h) end }
+        TestRunner:assertEqual(MinimalPopup.showForResponse({ history = history("long"), viewer = long,
+            selection_data = selection, ui = {} }), true)
+        local room = shown:selectionRoom()
+        TestRunner:assertTrue(room.above > 0 and room.below > 0, "the room on both sides is known")
+        TestRunner:assertEqual(shown.stands_beside, true, "the selection lowered the cap")
+        TestRunner:assertTrue(shown.cap < CAP, "under the screen's own cap (" .. shown.cap .. " < " .. CAP .. ")")
+        local frame_h = shown.text_h + shown.frame.padding + shown.frame.padding_bottom + 2 * shown.frame.bordersize
+        TestRunner:assertTrue(frame_h <= math.max(room.above, room.below),
+            "the whole frame fits on the roomier side (" .. frame_h .. " <= " .. math.max(room.above, room.below) .. ")")
+        TestRunner:assertTrue(shown:hasOverflow(), "and the answer scrolls in it")
+        -- an answer that fits beside the selection anyway is as tall as it is
+        local short = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h) return htmlWidget(60)(w, h) end }
+        MinimalPopup.showForResponse({ history = history("short"), viewer = short, selection_data = selection, ui = {} })
+        TestRunner:assertTrue(shown.text_h < shown.cap and not shown:hasOverflow(), "a short answer is not stretched")
+        -- When it fits: the whole answer or the full window; the box is not lowered for the selection
+        local middling = { markdown_font_size = 20,
+            answerWidget = function(_self, _text, w, h) return htmlWidget(CAP - 40)(w, h) end }
+        TestRunner:assertEqual(MinimalPopup.showForResponse({ history = history("middling"), viewer = middling,
+            selection_data = selection, ui = {}, only_if_fits = true }), true, "it fits the cap: shown")
+        TestRunner:assertTrue(shown.stands_beside ~= true and shown.cap == CAP, "as tall as the answer, up to the cap, as before")
+        -- no selection known (a paged document): the cap as it is
+        MinimalPopup.showForResponse({ history = history("long"), viewer = long, selection_data = selection, ui = { paging = {} } })
+        TestRunner:assertTrue(shown.stands_beside ~= true and shown.cap == CAP, "a PDF's popup is not placed by its selection")
+        -- a kept note shown again stands beside its passage too
+        MinimalPopup.showForResponse({ text = "a long note", viewer = long, selection_data = selection, ui = {},
+            cap_share = MinimalPopup.NOTE_CAP })
+        TestRunner:assertEqual(shown.stands_beside, true, "a kept note's popup")
+    end)
+end)
+
+-- ── The popup's own font size (B803) ────────────────────────────────────────
+TestRunner:test("the popup's own font size: the reader's number, else the chat window's", function()
+    TestRunner:assertEqual(MinimalPopup.ownFontSize(nil), nil)
+    TestRunner:assertEqual(MinimalPopup.ownFontSize({}), nil, "unset: the chat window's size")
+    TestRunner:assertEqual(MinimalPopup.ownFontSize({ minimal_popup_font_size = 24 }), 24)
+    TestRunner:assertEqual(MinimalPopup.ownFontSize({ minimal_popup_font_size = "22" }), 22)
+    TestRunner:assertEqual(MinimalPopup.ownFontSize({ minimal_popup_font_size = 11 }), nil, "below the range: not a size")
+    TestRunner:assertEqual(MinimalPopup.ownFontSize({ minimal_popup_font_size = 40 }), nil, "above it")
+    TestRunner:assertEqual(MinimalPopup.ownFontSize({ minimal_popup_font_size = false }), nil)
+    withWidgets(function()
+        local features = {}
+        local drawn_at
+        local viewer = {
+            markdown_font_size = 20,
+            _plugin = { settings = { readSetting = function() return features end } },
+            answerWidget = function(_self, _text, w, h, _dialog, opts)
+                drawn_at = opts and opts.font_size or "window"
+                return htmlWidget(100)(w, h)
+            end,
+            persistFeatureSetting = function(_self, key, value) features[key] = value end,
+        }
+        MinimalPopup.showForResponse({ history = history("an answer"), viewer = viewer })
+        TestRunner:assertEqual(drawn_at, "window", "nothing set: drawn at the chat window's size")
+        TestRunner:assertEqual(shown.font_size, 20)
+        local row = shown:fontRow()
+        TestRunner:assertEqual(row.text, "Popup font size: as the chat window", "the row says so")
+        -- the spinner sets a size: saved, and the same answer is shown again at it
+        local first = shown
+        local closed
+        local real_close = UIManager.close
+        UIManager.close = function(_self, w) closed = w end
+        local real_spin = package.loaded["ui/widget/spinwidget"]
+        local spinner
+        package.loaded["ui/widget/spinwidget"] = { new = function(_self, o) spinner = o return o end }
+        row.callback()
+        TestRunner:assertTrue(spinner ~= nil and spinner.value == 20 and spinner.default_value == 20,
+            "the spinner starts at the chat window's size")
+        spinner.callback({ value = 26 })
+        TestRunner:assertEqual(features.minimal_popup_font_size, 26, "the size is saved as the popup's own")
+        TestRunner:assertTrue(closed == first, "the popup at the old size is closed")
+        TestRunner:assertTrue(shown ~= first, "and a new one shown")
+        TestRunner:assertEqual(drawn_at, 26, "drawn at the new size")
+        TestRunner:assertEqual(shown.font_size, 26, "and measured at it")
+        TestRunner:assertEqual(shown:fontRow().text, "Popup font size: 26")
+        -- back to the chat window's
+        shown:fontRow().callback()
+        spinner.extra_callback()
+        TestRunner:assertEqual(features.minimal_popup_font_size, nil, "the popup's own size is cleared")
+        TestRunner:assertEqual(drawn_at, "window")
+        UIManager.close = real_close
+        package.loaded["ui/widget/spinwidget"] = real_spin
+    end)
+    -- a popup with no chat window behind it (the X-Ray card's) has no such row
+    TestRunner:assertEqual(MinimalPopup.fontRow({}), nil)
+end)
+
+TestRunner:test("a size change keeps the answer kept or not as it is, and never hands it to the full window", function()
+    withWidgets(function()
+        local features = {}
+        local saves = 0
+        local viewer = {
+            markdown_font_size = 20,
+            _plugin = { settings = { readSetting = function() return features end } },
+            answerWidget = function(_self, _text, w, h, _dialog, opts)
+                -- at 30 the answer is taller than the cap
+                return htmlWidget(opts and opts.font_size == 30 and 5000 or 100)(w, h)
+            end,
+            persistFeatureSetting = function(_self, key, value) features[key] = value end,
+            canKeepNote = function() return true end,
+            saveToNote = function(_self, _pick, o)
+                saves = saves + 1
+                o.on_saved({ index = 1 })
+            end,
+        }
+        TestRunner:assertEqual(MinimalPopup.showForResponse({ history = history("an answer"), viewer = viewer,
+            only_if_fits = true }), true)
+        shown.keep.toggle(function(kept) shown:setKept(kept) end)
+        TestRunner:assertEqual(shown.kept, true, "kept with a tap")
+        features.minimal_popup_font_size = 30
+        local first = shown
+        TestRunner:assertEqual(first:reopen(), true, "shown again though it no longer fits")
+        TestRunner:assertTrue(shown ~= first and shown.kept == true, "the new popup arrives ticked")
+        TestRunner:assertTrue(shown:hasOverflow(), "and scrolls")
+        TestRunner:assertEqual(saves, 1, "nothing was saved a second time")
     end)
 end)
 

@@ -1876,6 +1876,12 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     -- Get stored highlighted text for display toggle (available for chats saved after this feature)
     local chat_highlighted_text = chat.original_highlighted_text or ""
 
+    -- The provider this chat's stored context has gone to with the reader's
+    -- knowledge: the one the chat is continued with (asked at the resume,
+    -- below), then whichever answered last. A reply that goes to another one
+    -- is asked first (B806: a model picked in the chat window).
+    local answered_provider
+
     -- addMessage now accepts an optional callback for async streaming
     -- @param message string: The user's message
     -- @param is_context boolean: Whether this is a context message (hidden from display)
@@ -1909,6 +1915,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
             if success and answer and answer ~= "" then
                 -- Reasoning only passed for non-streaming responses when model actually used it
                 history:addAssistantMessage(answer, history:getModel() or (config and config.model), reasoning, ConfigHelper:buildDebugInfo(config), web_search_used)
+                answered_provider = config.provider or config.default_provider or answered_provider
 
                 -- Auto-save continued chats
                 if config.features.auto_save_all_chats ~= false or config.features.auto_save_chats ~= false then
@@ -2138,7 +2145,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                     history.show_debug_in_chat = show_debug
                 end
             end,
-            onAskQuestion = function(self_viewer, question)
+            onAskQuestion = function(self_viewer, question, access_ok)
                 -- Store session overrides before viewer is closed
                 local viewer_web_search = self_viewer.session_web_search_override
                 local viewer_tools = self_viewer.session_tools_override
@@ -2150,6 +2157,25 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 -- BEFORE the explicit Web/Tools toggles below so those win.
                 -- No-op when no ⚡/menu pick was made on this chat.
                 require("koassistant.ui.dialogs").applyQuickReplyOverrides(config, ui and ui.koassistant)
+
+                -- A reply that goes to another provider than the one this chat
+                -- was continued with or last answered by is asked first, as
+                -- the resume itself was (B806). Cancel keeps the typed reply.
+                if not access_ok and require("koassistant.ui.data_access").beforeReply(ui and ui.koassistant, {
+                        history = {
+                            data_kinds = chat.data_kinds,
+                            provider = answered_provider or chat.provider,
+                            getMessages = function() return history:getMessages() end,
+                        },
+                        features = config.features,
+                        provider = config.provider or config.default_provider,
+                        path = (document_path ~= "__GENERAL_CHATS__" and document_path ~= "__LIBRARY_CHATS__")
+                            and document_path or nil,
+                        ui = ui,
+                        on_cancel = function() self_viewer.reply_draft = question end,
+                    }, function() self_viewer.onAskQuestion(self_viewer, question, true) end) then
+                    return
+                end
 
                 -- Apply session web search override if set on the viewer
                 if viewer_web_search ~= nil then
@@ -2485,11 +2511,14 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
         and config.features._session_model.provider)
         or config.provider or config.default_provider
     local resume = DataAccess.resumeNeeds(chat, config.features, resume_provider, resume_path, ui)
+    -- every way on from here opens the chat with the reader's yes for this
+    -- provider (or without the stored context)
+    answered_provider = resume_provider
     if resume.refused then
         local ButtonDialog = require("ui/widget/buttondialog")
         local dlg
         dlg = ButtonDialog:new{
-            title = T(_("This chat was given %1, which is set to Never %2 now. Its stored context will not be sent again."),
+            title = T(_("This chat was given %1, which is set to Never for %2 now. Its stored context will not be sent again."),
                 DataAccess.kindLabel(resume.refused.kind), DataAccess.layerLabel(resume.refused.layer)),
             buttons = {
                 {{ text = _("Continue without the stored context"), callback = function()
@@ -2506,15 +2535,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
         DataAccess.withAccess(ui and ui.koassistant, nil, {
             features = config.features, provider = resume_provider,
             path = resume_path, ui = ui, kinds = resume.asked, action_name = _("Continue this chat"),
-            amounts = {
-                book_text = _("the book text this chat was given"),
-                highlights = _("the highlights this chat was given"),
-                annotations = _("the notes this chat was given"),
-                notebook = _("the notebook this chat was given"),
-                book_list = _("the library scan this chat was given"),
-                habits = _("the reading habits this chat was given"),
-                nearby_text = _("the text around the selection this chat was given"),
-            },
+            amounts = DataAccess.chatAmounts(),
         }, function() showChatViewer() end)
         return
     end

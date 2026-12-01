@@ -1613,13 +1613,14 @@ end
 -- loads a font a page's style sheet names from the page's resource folder
 -- only), the font size, the link handler. `dialog` = the window that shows
 -- the widget when that is not this viewer (the minimal popup)
-function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog)
+function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size)
   local font_css, font_dir = self:_scriptFontCSS(html_body)
   return ScrollHtmlWidget:new {
     html_body = html_body,
     css = getViewerCSS(self.text_align, font_css),
     html_resource_directory = font_dir,
-    default_font_size = Screen:scaleBySize(self.markdown_font_size),
+    -- `font_size`: another window's own size for this text (the minimal popup's)
+    default_font_size = Screen:scaleBySize(font_size or self.markdown_font_size),
     width = width,
     height = height,
     dialog = dialog or self,
@@ -1630,12 +1631,14 @@ end
 
 -- The content widget of the Plain Text view, one copy as well. `dialog` as
 -- above; the window's own widget also tells the button row where it scrolled
-function ChatGPTViewer:_plainWidget(display_text, width, height, dialog)
+function ChatGPTViewer:_plainWidget(display_text, width, height, dialog, font_size)
   local scroll_callback
   if not dialog then scroll_callback = self._buttons_scroll_callback end
   return ScrollTextWidget:new {
     text = display_text,
-    face = self.text_face,
+    -- `font_size`: another window's own size for this text (the minimal
+    -- popup's); the view's face at that size
+    face = font_size and Font:getFace("x_smallinfofont", font_size) or self.text_face,
     fgcolor = self.fgcolor,
     line_height = 0.2,  -- Denser than default 0.3 to match markdown view
     width = width,
@@ -1675,15 +1678,17 @@ ChatGPTViewer._flushTop = flushTop
 --- touched (its own pipeline call records where its reply breaks; this one
 --- does not). The text starts at the top of its area on every page (no
 --- margin above the first block): the frame around it is the other window's.
-function ChatGPTViewer:answerWidget(text, width, height, dialog)
+-- @param opts table|nil font_size = that other window's own size for the text (nil = this window's)
+function ChatGPTViewer:answerWidget(text, width, height, dialog, opts)
+  local font_size = opts and opts.font_size or nil
   if self.render_markdown then
     local html_body = flushTop(markdownHtml(self, text, { ipa_fix = self:_needsRtlFix() }))
-    return self:_htmlWidget(html_body, width, height, dialog)
+    return self:_htmlWidget(html_body, width, height, dialog, font_size)
   end
   local display_text = self.strip_markdown_in_text_mode and stripMarkdown(text, self.para_direction_rtl) or text
   if self:_needsRtlFix() then display_text = fixIPABidi(display_text) end
   -- a trailing line break would be a blank last line, and count against the fit
-  return self:_plainWidget((display_text:gsub("%s+$", "")), width, height, dialog)
+  return self:_plainWidget((display_text:gsub("%s+$", "")), width, height, dialog, font_size)
 end
 
 --- An artifact window is about its own book. Its creators build it on the
@@ -3068,6 +3073,24 @@ function ChatGPTViewer:init()
         end
         chat_input = InputDialog:new{
           title = self.launch_chat_title or _("Chat about this artifact"),
+          -- The gear (B806): your model, switched as in the main input
+          -- dialog (the chat does not exist yet), and Quick Settings
+          title_bar_left_icon = (artifact_viewer._plugin and artifact_viewer._plugin.settings)
+            and "appbar.settings" or nil,
+          title_bar_left_icon_tap_callback = function()
+            chat_input:onCloseKeyboard()
+            local gear_menu
+            gear_menu = ButtonDialog:new{
+              buttons = require("koassistant.ui.model_switch").gearRows(artifact_viewer._plugin, {
+                close = function() UIManager:close(gear_menu) end,
+              }),
+              shrink_unneeded_width = true,
+              anchor = function()
+                return chat_input.title_bar.left_button.image.dimen, true
+              end,
+            }
+            UIManager:show(gear_menu)
+          end,
           input = "",
           input_type = "text",
           input_hint = _("What would you like to discuss?"),
@@ -3478,10 +3501,15 @@ function ChatGPTViewer:askAnotherQuestion()
   local quick_on = cfg_features._session_quick_answer == true
   local quick_orig = cfg_features._quick_reply_orig
 
+  -- What the reply will be sent with (B806): the chat's model can be another
+  -- than the one it was started with, and what a chip says is not available
+  -- must be about the provider the reply goes to
+  local send_cfg = require("koassistant.ui.dialogs").replyView(cfg, self._plugin) or cfg
+
   -- Web toggle (state logic mirrors the viewer's row-2 web button)
   local ConfigHelper = require("koassistant.core.config_helper")
   local web_btn
-  if ConfigHelper:supportsWebSearch(cfg) then
+  if ConfigHelper:supportsWebSearch(send_cfg) then
     local web_state
     if self.session_web_search_override ~= nil then
       web_state = self.session_web_search_override
@@ -3515,7 +3543,7 @@ function ChatGPTViewer:askAnotherQuestion()
       callback = function()
         UIManager:show(InfoMessage:new{
           text = T(_("Web search isn't currently available for %1.\n\nSupported providers: %2."),
-            cfg.provider or _("this provider"),
+            send_cfg.provider or _("this provider"),
             ConfigHelper:getWebSearchProvidersLabel()),
         })
       end,
@@ -3544,7 +3572,7 @@ function ChatGPTViewer:askAnotherQuestion()
       }
     else
       local BookToolRunner = require("koassistant.tools.book_tool_runner")
-      local eligible, reason = BookToolRunner.sessionEligible(cfg, self._ui)
+      local eligible, reason = BookToolRunner.sessionEligible(send_cfg, self._ui)
       if not eligible then
         -- "no_book" is structural (nothing to search) — omit the button, like
         -- the input dialog does. Provider/consent blocks explain themselves.
@@ -3558,7 +3586,7 @@ function ChatGPTViewer:askAnotherQuestion()
                 msg = _("Book tools need \"Allow Text Extraction\" (Settings → Privacy & Data).")
               else
                 msg = T(_("Book tools aren't available for %1.\n\nThey need a provider and model that support tool calls (Test provider shows whether yours does)."),
-                  cfg.provider or _("this provider"))
+                  send_cfg.provider or _("this provider"))
               end
               UIManager:show(InfoMessage:new{ text = msg })
             end,
@@ -3728,6 +3756,23 @@ function ChatGPTViewer:askAnotherQuestion()
 
   input_dialog = InputDialog:new {
     title = _("Reply"),
+    -- The gear (B806): the model this reply goes to and Quick Settings, the
+    -- chat window's own two rows. A pick reopens the box with what was typed
+    -- (its buttons read the model)
+    title_bar_left_icon = current_instance:hasReplyModel() and "appbar.settings" or nil,
+    title_bar_left_icon_tap_callback = function()
+      input_dialog:onCloseKeyboard()
+      local gear_menu
+      gear_menu = ButtonDialog:new{
+        buttons = current_instance:chatGearRows(
+          function() UIManager:close(gear_menu) end, reopenWithDraft),
+        shrink_unneeded_width = true,
+        anchor = function()
+          return input_dialog.title_bar.left_button.image.dimen, true
+        end,
+      }
+      UIManager:show(gear_menu)
+    end,
     input = self.reply_draft or "",  -- Restore saved draft
     view_pos_callback = view_top and function(top_line_num, charpos)
       if top_line_num then
@@ -6543,10 +6588,56 @@ function ChatGPTViewer:persistFeatureSetting(feature_key, value)
 end
 
 -- Show viewer settings dialog (font size, text alignment)
+--- Whether this window is a chat with a Reply button (B806): the windows
+--- whose gear names the model the next reply goes to. A dictionary or
+--- translate window gets there through its way on to the chat; a translation
+--- no model wrote has no reply at all.
+function ChatGPTViewer:hasReplyModel()
+  if self.simple_view or self.minimal_buttons or self.translate_view then return false end
+  if not (self.onAskQuestion and self.configuration) then return false end
+  if not (self._plugin and self._plugin.settings) then return false end
+  return not self:isMachineTranslation()
+end
+
+--- The rows this chat's gear and its reply box start with (B806): the model
+--- the next reply goes to, where a pick is THIS chat's model (written on the
+--- chat's own config, never the shared one), and Quick Settings. A window
+--- with no reply gets Quick Settings alone.
+-- @param close function that closes the menu the rows are in
+-- @param after function run after a pick or when the panel closes (may be nil)
+function ChatGPTViewer:chatGearRows(close, after)
+  local plugin = self._plugin
+  if not (plugin and plugin.settings and plugin.onKOAssistantAISettings) then return {} end
+  local ModelSwitch = require("koassistant.ui.model_switch")
+  if not self:hasReplyModel() then
+    local rows = ModelSwitch.gearRows(plugin, { close = close, after = after })
+    return { rows[2] }
+  end
+  local viewer = self
+  return ModelSwitch.gearRows(plugin, {
+    close = close,
+    after = after,
+    chat = {
+      target = function()
+        return require("koassistant.ui.dialogs").replyTarget(viewer.configuration, plugin)
+      end,
+      pick = function(provider, model)
+        local cfg = require("koassistant.ui.dialogs").privateChatConfig(viewer)
+        cfg.features = cfg.features or {}
+        cfg.features._session_model = { provider = provider, model = model }
+      end,
+    },
+  })
+end
+
 function ChatGPTViewer:showViewerSettings()
   local dialog  -- declared first so the button closures below capture this local
 
-  local buttons = {
+  -- What the next message goes to, and the way to the settings, first and
+  -- above a double line: the rows under it are how this window looks
+  local buttons = self:chatGearRows(function() UIManager:close(dialog) end)
+  if #buttons > 0 then table.insert(buttons, {}) end
+  local display_rows = {
     {
       {
         text = _("Font Size") .. ": " .. self.markdown_font_size,
@@ -6577,6 +6668,7 @@ function ChatGPTViewer:showViewerSettings()
       },
     },
   }
+  for _idx, row in ipairs(display_rows) do table.insert(buttons, row) end
 
   -- Window Size is the global setting (Display Settings), surfaced here as a
   -- shortcut because this is where you notice you want the room. It sits BELOW

@@ -284,5 +284,79 @@ TestRunner:test("an X-Ray entry's chat or wiki reads the entry's book's settings
     TestRunner:assertEqual(features._xray_entry_book, nil, "an entry that scrubs drops the key")
 end)
 
+-- ── A model picked in a chat window, then anything else ─────────────────────
+-- A typed chat with nothing picked at Send runs on the module's shared
+-- configuration. The gear's model row writes the chat's pick: on the shared
+-- table it would send the next request of anything to that model, and the
+-- next entry point would clear it under the chat (B806).
+TestRunner:test("a model picked in a chat window's gear is on the chat's own config, never the shared one", function()
+    local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+    local Dialogs = require("koassistant.ui.dialogs")
+    local ModelSwitch = require("koassistant.ui.model_switch")
+    local shared = { provider = "anthropic", model = "mine", features = { is_general_context = true },
+        provider_settings = { anthropic = { model = "mine" } }, api_params = {} }
+    local plugin = {
+        settings = { readSetting = function() return {} end },
+        getCurrentProvider = function() return "anthropic" end,
+        getCurrentModel = function() return "mine" end,
+        onKOAssistantAISettings = function() end,
+    }
+    local viewer = setmetatable({
+        configuration = shared, _plugin = plugin, onAskQuestion = function() end,
+        isMachineTranslation = function() return false end,
+    }, { __index = ChatGPTViewer })
+    TestRunner:assertTrue(viewer:hasReplyModel(), "a chat window with a Reply button")
+    local saved_show = ModelSwitch.show
+    local list
+    ModelSwitch.show = function(_plugin, _on_switched, opts) list = opts end
+    local saved_notification = package.loaded["ui/widget/notification"]
+    package.loaded["ui/widget/notification"] = { new = function(_self, o) return o end }
+    local rows = viewer:chatGearRows(function() end)
+    rows[1][1].callback()
+    list.pick("openai", "picked")
+    ModelSwitch.show = saved_show
+    package.loaded["ui/widget/notification"] = saved_notification
+    TestRunner:assertTrue(viewer.configuration ~= shared, "the window now holds a config of its own")
+    TestRunner:assertEqual(viewer.configuration.features._session_model.model, "picked", "with the pick on it")
+    TestRunner:assertEqual(shared.features._session_model, nil, "the shared table holds no pick")
+    TestRunner:assertEqual(shared.model, "mine", "and its model is the reader's")
+    local provider, model = Dialogs.replyTarget(viewer.configuration, plugin)
+    TestRunner:assertEqual(tostring(provider) .. "/" .. tostring(model), "openai/picked", "the next reply goes to the pick")
+    provider, model = Dialogs.replyTarget(shared, plugin)
+    TestRunner:assertEqual(tostring(provider) .. "/" .. tostring(model), "anthropic/mine", "anything else goes where it went")
+    -- a second pick stays on the same private config
+    local held = viewer.configuration
+    TestRunner:assertTrue(Dialogs.privateChatConfig(viewer) == held, "a private config is not copied again")
+end)
+
+TestRunner:test("windows without a Reply button get no model row: Quick Settings alone", function()
+    local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+    local plugin = {
+        settings = { readSetting = function() return {} end },
+        getCurrentProvider = function() return "anthropic" end,
+        getCurrentModel = function() return "mine" end,
+        onKOAssistantAISettings = function() end,
+    }
+    local function window(fields)
+        fields.configuration = fields.configuration or { features = {} }
+        fields._plugin = plugin
+        fields.onAskQuestion = function() end
+        if fields.isMachineTranslation == nil then fields.isMachineTranslation = function() return false end end
+        return setmetatable(fields, { __index = ChatGPTViewer })
+    end
+    for _i, case in ipairs({
+        { name = "a saved result", w = window({ simple_view = true }) },
+        { name = "a dictionary window", w = window({ minimal_buttons = true }) },
+        { name = "a translate window", w = window({ translate_view = true }) },
+        { name = "a translation no model wrote", w = window({ isMachineTranslation = function() return true end }) },
+    }) do
+        TestRunner:assertTrue(not case.w:hasReplyModel(), case.name .. ": no reply model")
+        local rows = case.w:chatGearRows(function() end)
+        TestRunner:assertEqual(#rows, 1, case.name .. ": one row")
+        TestRunner:assertEqual(rows[1][1].text, "Quick Settings", case.name)
+    end
+    TestRunner:assertEqual(#window({ _no = true }):chatGearRows(function() end), 2, "a chat window: both rows")
+end)
+
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

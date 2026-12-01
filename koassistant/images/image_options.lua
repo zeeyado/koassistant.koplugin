@@ -37,14 +37,8 @@ local STYLE_MAX = 20
 --- A picker's items as the quick-settings popup shows them: a label for an
 --- item that only computes one (Custom…). Pure.
 function ImageOptions.popupItems(items)
-    local out = {}
-    for _idx, it in ipairs(items or {}) do
-        local copy = {}
-        for k, v in pairs(it) do copy[k] = v end
-        if not copy.text and copy.text_func then copy.text = copy.text_func() end
-        out[#out + 1] = copy
-    end
-    return out
+    -- one copy, with the quick panels (koassistant/ui/quick_panel.lua)
+    return require("koassistant.ui.quick_panel").popupItems(items)
 end
 
 -- A text on one line, cut on a whole character

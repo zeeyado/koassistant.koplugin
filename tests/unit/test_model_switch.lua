@@ -74,4 +74,88 @@ TestRunner:test("relabel: the held button gets the new label at its own width", 
     TestRunner:assertEqual(#calls, 2, "no call without a button")
 end)
 
+TestRunner:test("entries: a chat's own model and the reader's lead the list when they are listed nowhere (B806)", function()
+    local features = {
+        favorite_models = { { provider = "openai", model = "b" } },
+        run_recent_models = { { provider = "xai", model = "c" } },
+    }
+    local first = { { provider = "anthropic", model = "chat" }, { provider = "openai", model = "b" },
+        { provider = "groq", model = "mine" } }
+    TestRunner:assertEqual(names(ModelSwitch.entries(features, nil, first)), "chat | mine | b* | c",
+        "in their order, a favorite stays where it is and keeps its mark")
+    TestRunner:assertEqual(names(ModelSwitch.entries(features, function(p) return p ~= "groq" end, first)),
+        "chat | mine | b* | c", "the key filter is for favorites and recent picks")
+    TestRunner:assertEqual(names(ModelSwitch.entries({}, nil, { { provider = "a", model = "x" }, { provider = "a", model = "x" } })),
+        "x", "once")
+end)
+
+-- gearRows with the list and the panel stood in: what a pick and a changed
+-- model do, for the reader's own model and for a chat's
+local function gearHarness(chat)
+    local state = { provider = "anthropic", model = "mine", switched = {}, picked = {}, closed = 0, after = 0 }
+    local plugin = {
+        settings = { readSetting = function() return {} end },
+        getCurrentProvider = function() return state.provider end,
+        getCurrentModel = function() return state.model end,
+        switchModel = function(_self, provider, model)
+            state.switched[#state.switched + 1] = provider .. "/" .. model
+            state.provider, state.model = provider, model
+        end,
+        updateConfigFromSettings = function() end,
+        onKOAssistantAISettings = function(_self, on_close) state.panel_close = on_close end,
+    }
+    local saved_show = ModelSwitch.show
+    ModelSwitch.show = function(_plugin, on_switched, opts)
+        state.list = { on_switched = on_switched, opts = opts }
+    end
+    local rows = ModelSwitch.gearRows(plugin, {
+        close = function() state.closed = state.closed + 1 end,
+        after = function() state.after = state.after + 1 end,
+        chat = chat and {
+            target = function() return "openai", "chat-model" end,
+            pick = function(provider, model) state.picked[#state.picked + 1] = provider .. "/" .. model end,
+        } or nil,
+    })
+    return state, rows, function() ModelSwitch.show = saved_show end
+end
+
+TestRunner:test("gearRows: the reader's model, switched for good, then Quick Settings (B806)", function()
+    local state, rows, restore = gearHarness(false)
+    TestRunner:assertEqual(#rows, 2, "two rows")
+    TestRunner:assertEqual(rows[1][1].text, "Model: mine", "the model in effect first")
+    TestRunner:assertEqual(rows[2][1].text, "Quick Settings")
+    rows[1][1].callback()
+    TestRunner:assertEqual(state.list.opts, nil, "the plain list: a pick switches the reader's model")
+    state.list.on_switched()
+    TestRunner:assertEqual(state.closed .. "/" .. state.after, "1/1", "a pick closes the menu and redraws the window")
+    rows[2][1].callback()
+    TestRunner:assertEqual(state.closed, 2, "the menu closes before the panel opens")
+    state.provider, state.model = "openai", "other"
+    state.panel_close()
+    TestRunner:assertEqual(state.after, 2, "the window redraws when the panel closes")
+    TestRunner:assertEqual(#state.picked, 0)
+    restore()
+end)
+
+TestRunner:test("gearRows for a chat: the row names the chat's model and a pick is the chat's alone (B806)", function()
+    local state, rows, restore = gearHarness(true)
+    TestRunner:assertEqual(rows[1][1].text, "Model: chat-model", "the model the next reply goes to")
+    rows[1][1].callback()
+    local opts = state.list.opts
+    TestRunner:assertEqual(opts.current.provider .. "/" .. opts.current.model, "openai/chat-model", "the list marks the chat's model")
+    TestRunner:assertEqual(opts.first[1].model .. " " .. opts.first[2].model, "chat-model mine", "the chat's model and the reader's lead it")
+    opts.pick("xai", "picked")
+    TestRunner:assertEqual(table.concat(state.picked, " "), "xai/picked", "the chat gets the pick")
+    TestRunner:assertEqual(#state.switched, 0, "the reader's own model is not switched")
+    -- the reader's model changed in Quick Settings opened from the chat: the chat follows
+    rows[2][1].callback()
+    state.panel_close()
+    TestRunner:assertEqual(#state.picked, 1, "the panel closed with the model as it was: nothing")
+    rows[2][1].callback()
+    state.provider, state.model = "groq", "new-mine"
+    state.panel_close()
+    TestRunner:assertEqual(state.picked[2], "groq/new-mine", "a model changed from inside the chat is the chat's model")
+    restore()
+end)
+
 return TestRunner:summary()

@@ -187,6 +187,8 @@ Translations are not auto-saved by default: like dictionary lookups, they are me
 - **For Anki:** the translations and definitions you saved in a book can be written as a file Anki imports, one card per highlight: the book's Book Hub, its ☰ menu, **Export saved answers for Anki** ([Export saved answers for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki)).
 - **Original text:** **Original Text** decides whether the text you translated shows above the translation: **Hide Long** (the default; hidden when longer than **Long Text Threshold**, 280 characters by default), **Always Hide**, **Never Hide**, or **Follow Global**, which uses the quote settings of **Settings → Display Settings → Highlights** ([Chat Windows](Chat-Windows#quotes)). **Hide for Full Page Translate** (on) always hides it for Translate Page, whatever the other rows say. **Show Original** in the window changes it for one translation.
 
+**All of it at hand:** hold the **Translate** tile of the [Quick Settings panel](Setup-Gestures-and-Panels#quick-settings) for Translate Settings as a panel of buttons, and the **Dictionary** tile for Dictionary Settings.
+
 ### Translate with Google instead of AI
 
 **Settings → Translate Settings → Translate With** chooses who translates when you use Translate (KOA), Translate Page, a bypass set to Translate, or the **Translate** row you get when you select text inside a KOAssistant window:

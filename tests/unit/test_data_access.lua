@@ -137,6 +137,90 @@ TestRunner:test("resumeNeeds: Never refuses, another provider asks the Ask kinds
     TestRunner:assertEqual(#DataAccess.resumeNeeds({ data_kinds = {} }, {}, "anthropic", nil, nil).asked, 0)
 end)
 
+TestRunner:test("beforeReply: an open chat's reply to another provider is asked as a reopened chat is (B806)", function()
+    local history = { data_kinds = { "book_text" }, provider = "anthropic",
+        getMessages = function() return { {}, {}, {} } end }
+    local went, cancelled = 0, 0
+    local function spec(features, provider)
+        return { history = history, features = features, provider = provider, path = "/b/x.epub",
+            on_cancel = function() cancelled = cancelled + 1 end }
+    end
+    local function go() went = went + 1 end
+    local function button(dialog, text)
+        for _i, row in ipairs(dialog.buttons or {}) do
+            for _j, b in ipairs(row) do
+                if b.text == text then return b end
+            end
+        end
+    end
+    -- the provider that answered, a chat that carried nothing, a chat with no
+    -- provider on record: sent at once
+    shown = {}
+    TestRunner:assertFalse(DataAccess.beforeReply(nil, spec({}, "anthropic"), go), "the same provider")
+    TestRunner:assertFalse(DataAccess.beforeReply(nil,
+        { history = { provider = "anthropic" }, features = {}, provider = "openai" }, go), "nothing carried")
+    TestRunner:assertFalse(DataAccess.beforeReply(nil,
+        { history = { data_kinds = { "book_text" } }, features = {}, provider = "openai" }, go), "no provider on record")
+    TestRunner:assertEqual(#shown, 0, "nothing is shown for them")
+    -- another provider and the kind on Ask: the question, and nothing sent before its answer
+    TestRunner:assertTrue(DataAccess.beforeReply(nil, spec({}, "openai"), go), "another provider: held")
+    TestRunner:assertEqual(#shown, 1, "the question is up")
+    TestRunner:assertEqual(went, 0, "nothing is sent before the answer")
+    local allow = button(shown[1], "Allow once")
+    TestRunner:assertTrue(allow ~= nil, "it offers Allow once")
+    allow.callback()
+    TestRunner:assertEqual(went, 1, "Allow once sends the reply")
+    -- an Allow once given when the chat started was for the provider it went
+    -- to then: the new provider is still asked about
+    shown = {}
+    TestRunner:assertTrue(DataAccess.beforeReply(nil,
+        spec({ _data_once = { book = "/b/x.epub", kinds = { book_text = true } } }, "openai"), go),
+        "the first run's Allow once does not answer for another provider")
+    TestRunner:assertEqual(#shown, 1, "the question is up again")
+    -- allowed for all books: nothing to ask
+    shown = {}
+    TestRunner:assertFalse(DataAccess.beforeReply(nil, spec({ enable_book_text_extraction = true }, "openai"), go),
+        "Allow: sent at once")
+    -- Never for the new provider: the refusal, with the way on without the stored context
+    shown = {}
+    local features = { enable_book_text_extraction = "never" }
+    TestRunner:assertTrue(DataAccess.beforeReply(nil, spec(features, "openai"), go), "Never: held")
+    TestRunner:assertTrue(tostring(shown[1].title):find("Never for all books", 1, true) ~= nil, "it says where Never is set")
+    button(shown[1], "Cancel").callback()
+    TestRunner:assertEqual(cancelled, 1, "Cancel runs the hook (the typed reply is kept)")
+    TestRunner:assertEqual(went, 1, "and sends nothing")
+    button(shown[1], "Continue without the stored context").callback()
+    TestRunner:assertEqual(went, 2, "Continue sends")
+    TestRunner:assertEqual(features._drop_stored_context, 3, "without the messages the chat had")
+    -- from then on the chat sends none of it: not asked again
+    shown = {}
+    TestRunner:assertFalse(DataAccess.beforeReply(nil, spec(features, "openai"), go), "no second question")
+    TestRunner:assertEqual(#shown, 0)
+end)
+
+TestRunner:test("the two reply sends ask before a reply goes to another provider, and keep the answering provider (B806)", function()
+    local function read(rel)
+        local h = assert(io.open(rel, "r"))
+        local text = h:read("*a")
+        h:close()
+        return text
+    end
+    for _i, rel in ipairs({ "koassistant/ui/dialogs.lua", "koassistant/chat/chat_history_dialog.lua" }) do
+        local src = read(rel)
+        local from = src:find("onAskQuestion = function(", 1, true)
+        TestRunner:assertTrue(from ~= nil, rel .. " has the reply send")
+        local body = src:sub(from, from + 12000)
+        local override_at = body:find("applyQuickReplyOverrides(", 1, true)
+        local ask_at = body:find("beforeReply(", 1, true)
+        local send_at = body:find("addUserMessage(", 1, true) or body:find("addMessage(question", 1, true)
+        TestRunner:assertTrue(override_at ~= nil and ask_at ~= nil and send_at ~= nil, rel .. ": the three steps are there")
+        TestRunner:assertTrue(override_at < ask_at and ask_at < send_at,
+            rel .. ": the chat's model is settled, then the question, then the message")
+        TestRunner:assertTrue(src:find("sendableMessages(history:getMessages(), c", 1, true) ~= nil,
+            rel .. ": the send honours 'without the stored context'")
+    end
+end)
+
 TestRunner:test("sendableMessages drops only the context messages saved with the chat", function()
     local msgs = {
         { role = "user", content = "ctx", is_context = true },

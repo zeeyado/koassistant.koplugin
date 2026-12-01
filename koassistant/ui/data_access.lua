@@ -938,6 +938,97 @@ function DataAccess.resumeNeeds(chat, features, provider, path, ui)
     return out
 end
 
+--- What a chat was given, in the question's words (a chat reopened from the
+--- history, an open chat whose reply goes to another provider).
+function DataAccess.chatAmounts()
+    return {
+        book_text = _("the book text this chat was given"),
+        highlights = _("the highlights this chat was given"),
+        annotations = _("the notes this chat was given"),
+        notebook = _("the notebook this chat was given"),
+        book_list = _("the library scan this chat was given"),
+        habits = _("the reading habits this chat was given"),
+        nearby_text = _("the text around the selection this chat was given"),
+    }
+end
+
+--- Before an OPEN chat's reply goes to another provider than the one that
+--- answered it so far (B806: a model picked in the chat window, the Quick
+--- preset's model, a chat that follows the reader's model): the rule of a
+--- chat reopened from the history (resumeNeeds). A kind the chat carried that
+--- is Never for the new provider refuses, with the choice to go on without
+--- the stored context; the kinds on Ask are asked once. The same provider,
+--- and a chat that carried nothing, pass.
+--- spec: history (its data_kinds and provider), features (the chat's own),
+---   provider (where the reply goes), path, ui, on_cancel.
+--- @return boolean true when a question or a refusal is up (go runs after an
+---   Allow or a Continue, spec.on_cancel after anything else), false when
+---   nothing needs asking (the caller sends)
+function DataAccess.beforeReply(plugin, spec, go)
+    local history = spec.history
+    local kinds = history and history.data_kinds
+    local answered = history and history.provider
+    if type(kinds) ~= "table" or #kinds == 0 or not answered or not spec.provider
+        or answered == spec.provider then
+        return false
+    end
+    -- a chat that goes on without its stored context sends none of it
+    if spec.features and spec.features._drop_stored_context then return false end
+    -- An Allow once given earlier in this chat was given for the provider the
+    -- chat went to then (the question named it): what is judged here is what
+    -- stands, the book's values and the new provider's column
+    local standing = {}
+    for k, v in pairs(spec.features or {}) do standing[k] = v end
+    standing._data_once = nil
+    local needs = DataAccess.resumeNeeds({ data_kinds = kinds, provider = answered },
+        standing, spec.provider, spec.path, spec.ui)
+    if needs.refused then
+        logger.dbg("KOAssistant data access: reply to another provider refused,", needs.refused.kind)
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dlg
+        dlg = ButtonDialog:new{
+            title = T(_("This chat was given %1, which is set to Never for %2. This reply goes to another provider than the chat's earlier answers, and the stored context will not be sent there."),
+                DataAccess.kindLabel(needs.refused.kind), DataAccess.layerLabel(needs.refused.layer)),
+            buttons = {
+                {{ text = _("Continue without the stored context"), callback = function()
+                    UIManager:close(dlg)
+                    if spec.features then
+                        spec.features._drop_stored_context = #((history.getMessages and history:getMessages()) or {})
+                        -- and the earlier provider's allowance allows nothing here
+                        spec.features._data_once = nil
+                    end
+                    go()
+                end }},
+                {{ text = _("Cancel"), callback = function()
+                    UIManager:close(dlg)
+                    if spec.on_cancel then spec.on_cancel() end
+                end }},
+            },
+            tap_close_callback = spec.on_cancel,
+        }
+        UIManager:show(dlg)
+        return true
+    elseif #needs.asked > 0 then
+        -- The earlier allowance comes off for the question (it would answer
+        -- it) and is replaced by this one's; a Cancel puts it back
+        local features = spec.features
+        local prior = features and features._data_once
+        if features then features._data_once = nil end
+        DataAccess.withAccess(plugin, nil, {
+            features = features, provider = spec.provider,
+            path = spec.path, ui = spec.ui, kinds = needs.asked,
+            action_name = _("Continue this chat"),
+            amounts = DataAccess.chatAmounts(),
+            on_cancel = function()
+                if features then features._data_once = prior end
+                if spec.on_cancel then spec.on_cancel() end
+            end,
+        }, function() go() end)
+        return true
+    end
+    return false
+end
+
 --- The messages a resumed chat sends when the reader chose to go on without
 --- its stored context: the context messages saved with the chat
 --- (features._drop_stored_context = how many messages the chat had) stay
