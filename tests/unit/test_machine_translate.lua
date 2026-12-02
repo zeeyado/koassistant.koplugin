@@ -459,6 +459,17 @@ TestRunner:test("the dispatch decides who translates before it asks or gathers a
     TestRunner:assertTrue(lang ~= nil and job ~= nil and lang < job)
     local reset = body:find("temp_config._machine_answer = nil", 1, true)
     TestRunner:assertTrue(reset ~= nil and reset < job, "a window's re-run does not inherit the mark")
+    -- it waits as a popup run does, in the screen's corner, whatever window the
+    -- answer opens in (a page's translation too): one line, this request's own
+    local corner = body:find('temp_config.features.loading_message = _("Translating…")\n            temp_config.features._corner_notice = true', 1, true)
+    TestRunner:assertTrue(corner ~= nil and corner > job, "a machine translation asks for the corner notice")
+    local corner_reset = body:find("tf._corner_notice = nil", 1, true)
+    TestRunner:assertTrue(corner_reset ~= nil and corner_reset < corner, "and a window's re-run does not inherit it")
+    TestRunner:assertTrue(body:find("MachineTranslate.LABEL .. \"\\n\\n\"", 1, true) == nil,
+        "no box of two lines in the middle of the screen for it any more")
+    local router = source("koassistant/request/gpt_query.lua")
+    TestRunner:assertTrue(router:find("and (config.features._minimal_popup_eligible == true\n                or config.features._corner_notice == true)\n            and config.features.loading_message ~= nil", 1, true) ~= nil,
+        "the router shows the corner notice for it")
     -- who answered, on the record: the translator's name and id where a model's stand
     TestRunner:assertTrue(body:find("history:addAssistantMessage(display_answer, MachineTranslate.LABEL, nil,", 1, true) ~= nil)
     TestRunner:assertTrue(body:find('history.provider = require("koassistant.request.machine_translate").PROVIDER', 1, true) ~= nil)

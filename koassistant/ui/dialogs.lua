@@ -1055,7 +1055,7 @@ local DISPATCH_TRANSIENTS = {
         "_attachments_active", "_xray_context_prefix", "_non_document_selection",
         "_selection_context_window", "_highlight_context_active",
         "_source_mode", "_highlight_section_scope", "_forced_document_context",
-        "_smart_retrieval_lookups", "_complete_analysis",
+        "_smart_retrieval_lookups", "_complete_analysis", "_window_selection",
     },
     -- (the headless runs' own marks, _background_*, _ladder_* and _merge_payload,
     -- are consumed too, but those runs never reach the question)
@@ -3531,7 +3531,12 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
     local mp_f = temp_config and temp_config.features
     local use_minimal_popup = mp_f and mp_f._minimal_popup_eligible == true
         and not mp_f.is_full_page_translate
-    if use_minimal_popup then
+    -- Text selected in a window (B819): this answer's alone. It leaves the
+    -- config here, so that nothing run later from this chat's window stands
+    -- by a selection that is gone.
+    local window_selection = mp_f and mp_f._window_selection
+    if mp_f then mp_f._window_selection = nil end
+    if use_minimal_popup and not window_selection then
         -- Dict-window guard: a DictQuickLookup on screen covers the book, so an
         -- anchored popup buys nothing there (and drops the compact viewer's
         -- dict buttons for nothing) — skip whenever one is open at show time.
@@ -3593,6 +3598,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             viewer = chatgpt_viewer,
             style = mp_f.minimal_popup_style,
             selection_data = selection_data,
+            window_selection = window_selection,
             ui = ui_instance,
             only_if_fits = require("koassistant.core.constants").minimalPopupMode(mp_f) == "short",
             kept = kept_note,
@@ -3604,8 +3610,13 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         })
     end
     if not popup_shown then
-        -- the full window takes the answer: no mark is left on the page under it
-        require("koassistant.ui.selection_mark").clear()
+        -- the full window takes the answer: no mark is left on the page under
+        -- it, or in the window the text was selected in
+        if window_selection and type(window_selection.clear) == "function" then
+            window_selection.clear()
+        else
+            require("koassistant.ui.selection_mark").clear()
+        end
         -- Set global reference
         _G.ActiveChatViewer = chatgpt_viewer
 
@@ -3934,6 +3945,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         if tf then
             -- Per-request by nature: whoever wants a custom notice sets it below.
             tf.loading_message = nil
+            tf._corner_notice = nil
             -- The action a note of this request's answer comes from: set below
             -- for a highlight action, never inherited from the request before
             tf._note_action = nil
@@ -4146,6 +4158,17 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- actions; never full-page translation.
     do
         local f = config.features or {}
+        -- Text selected INSIDE a window (a chat window, the popup, one of
+        -- KOReader's viewers), not in the book (B819): where it stands on the
+        -- screen and the way its mark there comes off
+        -- (ChatGPTViewer.windowSelection), handed over by that window for
+        -- this one run. A run that ends in the popup keeps it on its own
+        -- config, for the popup's place; any other run takes the mark off now.
+        local window_selection = f._window_selection
+        if config.features then config.features._window_selection = nil end
+        temp_config.features = temp_config.features or {}
+        temp_config.features._window_selection = nil
+        local popup_run = false
         if require("koassistant.core.constants").minimalPopupMode(f) ~= "off"
                 and prompt.id and prompt.context == "highlight"
                 and not (temp_config.features and temp_config.features.is_full_page_translate) then
@@ -4164,18 +4187,30 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                     and #DictQuickLookup.window_list > 0 then
                 dict_open = true
             end
-            if registered[prompt.id] and not dict_open then
+            -- (the dictionary window's guard is for an answer about the word
+            -- that window covers; text selected inside a window is on screen,
+            -- in the dictionary window too)
+            if registered[prompt.id] and (not dict_open or window_selection ~= nil) then
+                popup_run = true
                 temp_config.features = temp_config.features or {}
                 temp_config.features.enable_streaming = false
                 temp_config.features.loading_message = prompt.translate_view
                     and _("Translating…") or (prompt.text and (prompt.text .. "…")) or nil
                 temp_config.features._minimal_popup_eligible = true
-                -- The selection stays marked on the page while the answer is
-                -- on its way and while the popup shows it (B810): KOReader's
-                -- own selection was cleared when the action was tapped
-                require("koassistant.ui.selection_mark").show(ui,
-                    temp_config.features.selection_data or f.selection_data)
+                if window_selection then
+                    -- its mark is the window's own, already drawn
+                    temp_config.features._window_selection = window_selection
+                else
+                    -- The selection stays marked on the page while the answer is
+                    -- on its way and while the popup shows it (B810): KOReader's
+                    -- own selection was cleared when the action was tapped
+                    require("koassistant.ui.selection_mark").show(ui,
+                        temp_config.features.selection_data or f.selection_data)
+                end
             end
+        end
+        if window_selection and not popup_run and type(window_selection.clear) == "function" then
+            window_selection.clear()
         end
         -- The action whose answer this is, for the seam that keeps an answer
         -- as a note automatically (Saved Answers & Anki: Auto-save Answers as Notes) and
@@ -4316,8 +4351,15 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         temp_config.features._machine_translate = job
         temp_config._machine_answer = job
         if not temp_config.features._minimal_popup_eligible then
-            -- the waiting box names who is asked (a model's names its provider)
-            temp_config.features.loading_message = MachineTranslate.LABEL .. "\n\n" .. _("Translating…")
+            -- A Google translation waits as a popup run does, whatever window
+            -- its answer opens in (a page's: the translate window): the small
+            -- notice in the screen's corner, the page left readable. It is
+            -- KOReader's own translator's way of waiting (the maintainer,
+            -- 2026-12-02, of the box in the middle of the screen: "why not
+            -- use the bottom left like the other quick ones?"). One line: the
+            -- corner's text is a single line
+            temp_config.features.loading_message = _("Translating…")
+            temp_config.features._corner_notice = true
         end
     end
     -- Response language for prompt-LOCAL naming ({response_language} — the
@@ -13546,8 +13588,18 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         book_metadata = require("koassistant.books.book_settings").applyMetadataOverride(book_metadata, override_ds)
     end
 
+    -- Text selected in a window, not in the book (B819), read here before the
+    -- dispatch consumes it: a run that ends with no answer, or that is no
+    -- request at all, takes that window's mark off
+    local window_selection = configuration and configuration.features
+        and configuration.features._window_selection
+
     -- Handle local-only actions (no AI call)
     if action.local_handler then
+        if window_selection then
+            configuration.features._window_selection = nil
+            if type(window_selection.clear) == "function" then window_selection.clear() end
+        end
         handleLocalAction(action.local_handler, ui, highlighted_text, document_path, book_metadata, configuration, plugin,
             opts and { note = opts.note } or nil)
         return
@@ -13852,7 +13904,12 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             showResponseDialog(action.text, history, highlighted_text, addMessage, temp_config, document_path, plugin, book_metadata, nil, ui)
         else
             -- no answer: the selection's mark has nothing left to stand for
-            require("koassistant.ui.selection_mark").clear()
+            -- (the page's, or the one in the window the text was selected in)
+            if window_selection and type(window_selection.clear) == "function" then
+                window_selection.clear()
+            else
+                require("koassistant.ui.selection_mark").clear()
+            end
             local error_msg = temp_config_or_error or "Unknown error"
             local cancelled = type(error_msg) == "string"
                 and (error_msg:find(_("Request cancelled by user."), 1, true)

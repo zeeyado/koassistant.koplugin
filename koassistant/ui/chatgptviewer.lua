@@ -4762,11 +4762,16 @@ function ChatGPTViewer:handleTextSelection(text, hold_duration, start_idx, end_i
       local book = self.configuration and self.configuration.document_path
       if book == "__GENERAL_CHATS__" or book == "__LIBRARY_CHATS__" then book = nil end
       ui.dictionary._koassistant_lookup_book = book
-      ui.dictionary:onLookupWord(text)
-      if elsewhere and elsewhere.clear_highlight then
-        elsewhere.clear_highlight()
-      else
-        self:clearTextHighlight()
+      -- The bypass's answer is shown beside the word where it stands in this
+      -- window, the word kept marked meanwhile (B819); a lookup nobody takes
+      -- over (KOReader's own dictionary) clears the mark at once, as before
+      local clear = elsewhere and elsewhere.clear_highlight or function() self:clearTextHighlight() end
+      local boxes = elsewhere and elsewhere.boxes
+      if not elsewhere then boxes = ChatGPTViewer.selectionBoxes(self:_selectionWidget()) end
+      if not ChatGPTViewer.lookupFromWindow(ui.dictionary, ChatGPTViewer.windowSelection(boxes, clear), function()
+        ui.dictionary:onLookupWord(text)
+      end) then
+        clear()
       end
       return
     end
@@ -4804,19 +4809,118 @@ function ChatGPTViewer:showTextSelectionPopup(text, elsewhere)
     clear_highlight = elsewhere and elsewhere.clear_highlight or function()
       self_ref:clearTextHighlight()
     end,
+    -- where the selection stands on the screen (B819): this window's own, or
+    -- the other window's that showed this chat's text
+    selection_boxes = (elsewhere and elsewhere.boxes)
+      or (not elsewhere and ChatGPTViewer.selectionBoxes(self:_selectionWidget()) or nil),
   })
+end
+
+--- The widget that draws this window's text and its selection
+-- (ScrollHtmlWidget holds htmlbox_widget, ScrollTextWidget text_widget)
+function ChatGPTViewer:_selectionWidget()
+  local scroll = self.scroll_text_w
+  return scroll and (scroll.htmlbox_widget or scroll.text_widget) or nil
 end
 
 --- Clear text selection highlight from the scroll widget
 function ChatGPTViewer:clearTextHighlight()
-  if not self.scroll_text_w then return end
-  -- ScrollHtmlWidget uses htmlbox_widget, ScrollTextWidget uses text_widget
-  local inner = self.scroll_text_w.htmlbox_widget or self.scroll_text_w.text_widget
+  local inner = self:_selectionWidget()
   if inner and inner.clearHighlight then
     if inner:clearHighlight() then
       inner:redrawHighlight()
     end
   end
+end
+
+--- The selection a text widget shows, as rectangles on the screen, top one
+--- first: what an answer about text selected INSIDE a window stands beside
+--- (B819; in the book the selection's own boxes serve). Both of KOReader's
+--- text widgets, the plain one and the HTML one, keep the rectangles they
+--- darken (`highlight_rects`, in their own coordinates); a KOReader older
+--- than 2025.04 keeps the hold's two points alone, which give the lines the
+--- finger touched. Pure.
+--- @param inner table|nil the text widget itself (not its scrolling container)
+--- @param line_h number|nil a line's height where the widget does not say (the two-point case)
+--- @return table|nil { { x, y, w, h }, ... }; nil = the place is not known
+function ChatGPTViewer.selectionBoxes(inner, line_h)
+  local d = type(inner) == "table" and inner.dimen or nil
+  if type(d) ~= "table" or type(d.x) ~= "number" or type(d.y) ~= "number" then return nil end
+  local out = {}
+  if type(inner.highlight_rects) == "table" then
+    for _idx, r in ipairs(inner.highlight_rects) do
+      if type(r) == "table" and type(r.x) == "number" and type(r.y) == "number"
+          and type(r.w) == "number" and type(r.h) == "number" and r.w > 0 and r.h > 0 then
+        out[#out + 1] = { x = d.x + r.x, y = d.y + r.y, w = r.w, h = r.h }
+      end
+    end
+  end
+  if #out == 0 then
+    local a, b = inner.hold_start_pos, inner.hold_end_pos
+    local w = tonumber(d.w)
+    if type(a) ~= "table" or type(b) ~= "table" or type(a.y) ~= "number" or type(b.y) ~= "number"
+        or not w or w <= 0 then
+      return nil
+    end
+    local h = tonumber(inner.line_height_px) or tonumber(line_h) or 0
+    if h <= 0 then return nil end
+    for _idx, point in ipairs({ a, b }) do
+      out[#out + 1] = { x = d.x, y = d.y + math.floor(point.y - h / 2), w = w, h = h }
+    end
+  end
+  table.sort(out, function(p, q)
+    if p.y ~= q.y then return p.y < q.y end
+    return p.x < q.x
+  end)
+  return out
+end
+
+--- A selection made inside a window, for the run or the lookup it starts:
+--- where it stands on the screen, and the ONE way its mark in that window
+--- comes off. Whoever ends up with it calls `clear` (the dispatch for a run
+--- that is no popup run, the popup that shows the answer when it closes, the
+--- full window that opens instead, a run that ends with no answer), any
+--- number of times. nil where the place is not known: the caller then clears
+--- the mark at once, as every window did before.
+--- @param boxes table|nil ChatGPTViewer.selectionBoxes'
+--- @param clear function|nil takes the window's mark off
+--- @return table|nil { boxes, clear }
+function ChatGPTViewer.windowSelection(boxes, clear)
+  if type(boxes) ~= "table" or #boxes == 0 then return nil end
+  local done = false
+  return {
+    boxes = boxes,
+    clear = function()
+      if done then return end
+      done = true
+      -- (the window may be gone by now, rebuilt for a turned screen while
+      -- the answer was on its way: its mark went with it, and a clear that
+      -- fails must not take the answer's own window down)
+      if clear then
+        local ok, err = pcall(clear)
+        if not ok then logger.dbg("KOAssistant: a window's selection mark was not cleared:", tostring(err)) end
+      end
+    end,
+  }
+end
+
+--- A dictionary lookup of text selected inside a window: the reader's
+--- dictionary flow is told where the text stands (`_koassistant_lookup_place`,
+--- which the dictionary bypass takes for its run: main.lua), for this one
+--- call, whatever the lookup does.
+--- @param dict table the dictionary module the lookup goes through
+--- @param selection table|nil ChatGPTViewer.windowSelection's
+--- @param lookup function starts the lookup
+--- @return boolean a run took the selection over: it takes the window's mark
+---   off when it ends. false = nobody did (KOReader's own dictionary window,
+---   an X-Ray card, no place known): the mark is still the caller's
+function ChatGPTViewer.lookupFromWindow(dict, selection, lookup)
+  dict._koassistant_lookup_place = selection
+  local ok, err = pcall(lookup)
+  local taken = selection ~= nil and dict._koassistant_lookup_place == nil
+  dict._koassistant_lookup_place = nil
+  if not ok then error(err, 0) end
+  return taken
 end
 
 --- The UI a word selected in a plugin window is looked up in: the reader or
@@ -4873,6 +4977,10 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     end
     if clear_highlight then clear_highlight() end
   end
+  -- Where the selection stands on the screen, with the one way its mark comes
+  -- off (B819): for the two rows whose answer can be a popup beside it. The
+  -- other rows clear the mark as they close the popup.
+  local selection = ChatGPTViewer.windowSelection(opts.selection_boxes, clear_highlight)
 
   -- Copy
   table.insert(flat_buttons, {
@@ -4910,9 +5018,12 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     table.insert(flat_buttons, {
       text = _("Dictionary"),
       callback = function()
-        close_and_clear()
         local dui = ChatGPTViewer.liveUI(ui)
-        if not (dui and dui.dictionary) then return end
+        if not (dui and dui.dictionary) then
+          close_and_clear()
+          return
+        end
+        if dialog_ref.dialog then UIManager:close(dialog_ref.dialog) end
         dui.dictionary._koassistant_non_reader_lookup = true
         -- Carry the surface's own book for bypass / dict-popup X-Ray lookups
         dui.dictionary._koassistant_lookup_book = book_path
@@ -4921,8 +5032,13 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
         -- "Look up in X-Ray" one row away). Set for this one call: the
         -- wrapper clears it, and so does this row when no wrapper is installed.
         dui.dictionary._koassistant_skip_xray = true
-        dui.dictionary:onLookupWord(text)
+        -- (the bypass's answer stands beside the selection, which stays
+        -- marked until then; any other lookup clears the mark at once)
+        local taken = ChatGPTViewer.lookupFromWindow(dui.dictionary, selection, function()
+          dui.dictionary:onLookupWord(text)
+        end)
         dui.dictionary._koassistant_skip_xray = nil
+        if not taken and clear_highlight then clear_highlight() end
       end,
     })
   end
@@ -4966,13 +5082,20 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     table.insert(flat_buttons, {
       text = _("Translate"),
       callback = function()
-        close_and_clear()
         local Actions = require("koassistant.prompts.actions")
         local Dialogs = require("koassistant.ui.dialogs")
         -- the reader's edited Translate, as the highlight menu runs it; the
         -- shipped definition only where the service has none (B438)
         local action = (plugin.action_service and plugin.action_service:getAction("highlight", "translate"))
           or Actions.getById("translate")
+        -- The selection stays marked in its window while the translation is
+        -- on its way and while a popup shows it beside it (B819): the run
+        -- takes the mark off. With no place known, or no run, it goes now.
+        if not (action and selection) then
+          close_and_clear()
+        elseif dialog_ref.dialog then
+          UIManager:close(dialog_ref.dialog)
+        end
         if action then
           -- This selection came from an in-plugin viewer / dictionary popup, never the
           -- open document. Mark it (on a private copy — never mutate the shared config)
@@ -4984,6 +5107,14 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
           cfg.features = {}
           for k, v in pairs((base_cfg or {}).features or {}) do cfg.features[k] = v end
           cfg.features._non_document_selection = true
+          -- Nor is it the passage the window it was selected in is about (a
+          -- chat about a selection carries that passage on its config): the
+          -- translation of a piece of an answer was kept on that passage, by
+          -- Auto-save unasked, and its popup stood by the passage under the
+          -- window (B819)
+          cfg.features.selection_data = nil
+          -- Where the selected text stands in its window: the popup's place
+          cfg.features._window_selection = selection
           -- Force highlight context (like executeDictAction does for dictionary): a
           -- selection translate must not inherit a book/library/general context from the
           -- originating chat, or it would resolve in the wrong branch and re-pull book

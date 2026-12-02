@@ -20819,7 +20819,9 @@ function AskGPT:syncDictionaryBypass()
             card_opts = { document_path = lookup_book, sboxes = card_boxes }
           end
           self_ref:openXrayCard(hit_word, card_opts)
-          return
+          -- handled, as KOReader's own function says of a lookup (see the
+          -- bypass's own return below)
+          return true
         end
       end
       -- The bypass settings per call, never frozen at install (B341: a wrapper
@@ -20916,8 +20918,13 @@ function AskGPT:syncDictionaryBypass()
       -- Context extraction from the book page would be irrelevant in these cases.
       local non_reader_lookup = dict_self._koassistant_non_reader_lookup
       local lookup_book_override = dict_self._koassistant_lookup_book
+      -- Where the word stands in the window it was selected in, and the way
+      -- its mark there comes off (B819; ChatGPTViewer.lookupFromWindow): this
+      -- run's from here on, whose answer is then shown beside the word
+      local lookup_place = dict_self._koassistant_lookup_place
       dict_self._koassistant_non_reader_lookup = nil  -- Consume flags
       dict_self._koassistant_lookup_book = nil
+      dict_self._koassistant_lookup_place = nil
 
       -- IMPORTANT: Extract context BEFORE clearing highlight
       -- The highlight object contains the selection state needed for context extraction.
@@ -20974,13 +20981,18 @@ function AskGPT:syncDictionaryBypass()
       if highlight and highlight.clear then
         highlight:clear()
       end
-      -- Also call the close callback if provided (for additional cleanup)
-      if dict_close_callback then
+      -- Also call the close callback if provided (for additional cleanup).
+      -- (KOReader's dictionary window clears its own mark of a word held in
+      -- a definition through it; a word that brought its place keeps the
+      -- mark until the answer's popup goes, and the run takes it off.)
+      if dict_close_callback and not lookup_place then
         dict_close_callback()
       end
 
       -- Execute the default action directly (context already captured above)
       if bypass_action.local_handler then
+        -- (no answer to stand beside the word: its mark goes now)
+        if lookup_place and type(lookup_place.clear) == "function" then lookup_place.clear() end
         -- Local actions don't need network or dictionary-specific config
         self_ref:updateConfigFromSettings()
         -- The same scrubbed copy as executeDictAction's local branch (sweep 2026-11-06)
@@ -21054,6 +21066,8 @@ function AskGPT:syncDictionaryBypass()
           dict_config.features._selection_context_window = sc_window
           -- Store selection_data for "Save to Note" feature (word position only)
           dict_config.features.selection_data = selection_data
+          -- A word selected in a window (set-or-clear): the popup's place
+          dict_config.features._window_selection = lookup_place
 
           -- Skip auto-save for dictionary if setting is enabled (default: true)
           if features.dictionary_disable_auto_save ~= false then
@@ -21099,6 +21113,13 @@ function AskGPT:syncDictionaryBypass()
           )
         end)
       end
+      -- The lookup is handled, as KOReader's own function says of every
+      -- lookup. A lookup sent as an EVENT (a word held inside KOReader's
+      -- dictionary window arrives so) goes on to the next module otherwise:
+      -- KOReader's Wikipedia module inherits the dictionary's function and
+      -- looked the word up a second time, leaving "Searching dictionary
+      -- for: ..." on screen over the answer and an error in the log (B819)
+      return true
     end
     logger.dbg("KOAssistant: Dictionary bypass enabled")
   else
@@ -25101,11 +25122,25 @@ function AskGPT:patchTextSelectionHandlers()
   -- (scroll_widget = post-2026-07 KOReader field name, scroll_text_w = older)
   -- (B612: the HTML mode of KOReader's TextViewer holds a ScrollHtmlWidget
   -- whose widget is htmlbox_widget, with the same two methods)
-  local function clearViewerHighlight(viewer)
+  local function viewerTextWidget(viewer)
     local sw = viewer and (viewer.scroll_widget or viewer.scroll_text_w)
-    local tw = sw and (sw.text_widget or sw.htmlbox_widget)
+    return sw and (sw.text_widget or sw.htmlbox_widget) or nil
+  end
+  local function clearViewerHighlight(viewer)
+    local tw = viewerTextWidget(viewer)
     if tw and tw.clearHighlight and tw:clearHighlight() then
       tw:redrawHighlight()
+    end
+  end
+  -- the same for KOReader's dictionary window (its text_widget is the scrolling one)
+  local function dictTextWidget(dql)
+    local sw = dql and dql.text_widget
+    return sw and (sw.htmlbox_widget or sw.text_widget) or nil
+  end
+  local function clearDictHighlight(dql)
+    local inner = dictTextWidget(dql)
+    if inner and inner.clearHighlight and inner:clearHighlight() then
+      inner:redrawHighlight()
     end
   end
 
@@ -25131,10 +25166,17 @@ function AskGPT:patchTextSelectionHandlers()
     local plugin_now = getPlugin()
     local features_now = plugin_now and plugin_now.settings and plugin_now.settings:readSetting("features") or nil
     if ChatGPTViewer.countsAsWord(text, features_now) and not ChatGPTViewer.isLongHold(hold_duration) then
-      -- Single word + short hold: dictionary lookup
+      -- Single word + short hold: dictionary lookup. The dictionary bypass's
+      -- answer is shown beside the word where it stands in this window, the
+      -- word kept marked meanwhile (B819); any other lookup clears the mark
       reader_ui.dictionary._koassistant_non_reader_lookup = true
-      reader_ui.dictionary:onLookupWord(text)
-      clearViewerHighlight(self)
+      local viewer = self
+      local function clear() clearViewerHighlight(viewer) end
+      if not ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,
+          ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(viewerTextWidget(self)), clear),
+          function() reader_ui.dictionary:onLookupWord(text) end) then
+        clear()
+      end
       return
     end
 
@@ -25158,6 +25200,7 @@ function AskGPT:patchTextSelectionHandlers()
       document_path = doc_path,
       append_to_notebook = append_to_notebook,
       clear_highlight = function() clearViewerHighlight(self) end,
+      selection_boxes = ChatGPTViewer.selectionBoxes(viewerTextWidget(self)),
     })
   end
 
@@ -25200,6 +25243,15 @@ function AskGPT:patchTextSelectionHandlers()
           local reader_ui = ReaderUI.instance
           if reader_ui and reader_ui.dictionary then
             reader_ui.dictionary._koassistant_non_reader_lookup = true
+            -- The dictionary bypass's answer is shown beside the word where
+            -- it stands in this window (B819). A lookup that stays KOReader's
+            -- own takes nothing over, and the word's mark stays KOReader's
+            -- (it comes off when the window of that lookup closes).
+            ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,
+              ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(dictTextWidget(dql_self)),
+                function() clearDictHighlight(dql_self) end),
+              function() orig_args(text, hold_duration) end)
+            return
           end
           orig_args(text, hold_duration)
           return
@@ -25232,14 +25284,8 @@ function AskGPT:patchTextSelectionHandlers()
           document_path = doc_path,
           append_to_notebook = append_to_notebook,
           save_selection = save_selection,
-          clear_highlight = function()
-            if dql_self.text_widget then
-              local inner = dql_self.text_widget.htmlbox_widget or dql_self.text_widget.text_widget
-              if inner and inner.clearHighlight and inner:clearHighlight() then
-                inner:redrawHighlight()
-              end
-            end
-          end,
+          clear_highlight = function() clearDictHighlight(dql_self) end,
+          selection_boxes = ChatGPTViewer.selectionBoxes(dictTextWidget(dql_self)),
         })
       end
     end

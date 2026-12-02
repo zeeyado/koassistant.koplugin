@@ -281,8 +281,12 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
         -- close in finish()). Gated on loading_message: the corner text is a
         -- single-line TextWidget, and the popup dispatch provides a one-line
         -- notice; an eligible request without one keeps the info-rich modal.
+        -- A Google translation asks for the corner whatever window its
+        -- answer opens in (`_corner_notice`, set by the dispatch with its
+        -- one line: a page's translation too).
         local minimal_trap = config and config.features
-            and config.features._minimal_popup_eligible == true
+            and (config.features._minimal_popup_eligible == true
+                or config.features._corner_notice == true)
             and config.features.loading_message ~= nil
         -- Either one keeps moving while it waits (B709, #126): some Android
         -- e-readers sleep about 5 s after the last screen update and the

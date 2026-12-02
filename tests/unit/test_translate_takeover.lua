@@ -295,7 +295,7 @@ TestRunner:test("the wrappers are installed at the plugin's start and at reader-
     TestRunner:assertEqual(row.type, "toggle")
     TestRunner:assertEqual(row.path, "features.translate_takeover_koreader")
     TestRunner:assertEqual(row.default, false, "off unless the reader turns it on")
-    TestRunner:assertEqual(row.quick, nil, "set once: not on the Translate tile's panel")
+    TestRunner:assertEqual(row.quick, 2, "on the Translate tile's panel too, with its switches")
     TestRunner:assertTrue(row.help_text:find("Google Translate", 1, true) ~= nil, "the help text says who translates")
     TestRunner:assertTrue(row.help_text:find("\u{2014}", 1, true) == nil, "no em dash")
 end)

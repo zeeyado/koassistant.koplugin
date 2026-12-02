@@ -1846,10 +1846,12 @@ local SettingsSchema = {
                 -- KOReader's own Translate in the plugin's popup and window
                 -- (B785): read at each call by main.lua's wrappers of
                 -- ReaderHighlight's translate and onTranslateCurrentPage
-                -- (AskGPT:syncTranslateTakeover). Set once: not on the panel.
+                -- (AskGPT:syncTranslateTakeover). On the Translate tile's panel
+                -- too, first of its switches (the maintainer, 2026-12-02).
                 {
                     id = "translate_takeover_koreader",
                     type = "toggle",
+                    quick = 2,
                     text = _("Take Over KOReader's Translate"),
                     path = "features.translate_takeover_koreader",
                     default = false,

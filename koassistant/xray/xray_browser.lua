@@ -919,15 +919,16 @@ local function handleTextSelection(text, hold_duration, opts)
         end
     end
 
-    local function clear_highlight()
+    local function text_widget()
         local viewer = opts.viewer
         -- KOReader renamed TextViewer.scroll_text_w to scroll_widget (2026-07)
         local sw = viewer and (viewer.scroll_widget or viewer.scroll_text_w)
-        if sw and sw.text_widget then
-            local tw = sw.text_widget
-            if tw.clearHighlight and tw:clearHighlight() then
-                tw:redrawHighlight()
-            end
+        return sw and sw.text_widget or nil
+    end
+    local function clear_highlight()
+        local tw = text_widget()
+        if tw and tw.clearHighlight and tw:clearHighlight() then
+            tw:redrawHighlight()
         end
     end
 
@@ -941,8 +942,13 @@ local function handleTextSelection(text, hold_duration, opts)
             -- Carry the X-Ray's SOURCE book so a bypass / dict-popup X-Ray
             -- lookup targets it, not whatever the reader has open
             dict_ui.dictionary._koassistant_lookup_book = opts.book_file or nil
-            dict_ui.dictionary:onLookupWord(text)
-            clear_highlight()
+            -- the dictionary bypass's answer is shown beside the word where it
+            -- stands in this window (B819); any other lookup clears the mark
+            if not ChatGPTViewer.lookupFromWindow(dict_ui.dictionary,
+                    ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(text_widget()), clear_highlight),
+                    function() dict_ui.dictionary:onLookupWord(text) end) then
+                clear_highlight()
+            end
             return
         end
     end
@@ -969,6 +975,7 @@ local function handleTextSelection(text, hold_duration, opts)
         document_path = doc_path,
         append_to_notebook = append_to_notebook,
         clear_highlight = clear_highlight,
+        selection_boxes = ChatGPTViewer.selectionBoxes(text_widget()),
     })
 end
 

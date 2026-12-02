@@ -415,6 +415,10 @@ TestRunner:test("a word or a passage held in the popup goes to the chat window's
         TestRunner:assertEqual(got.n, 6)
         got[6].clear_highlight()
         TestRunner:assertEqual(cleared, true, "the highlight to clear is the popup's")
+        -- and where the selection stands in the popup, for an answer shown beside it (B819)
+        local boxes = { { x = 300, y = 400, w = 80, h = 28 } }
+        shown.on_select("ledger", 123, function() end, boxes)
+        TestRunner:assertEqual(got[6].boxes, boxes, "the popup's own place of the selection")
     end)
     -- a caller with no chat window (the X-Ray card's popup style) is as before
     withWidgets(function()
@@ -442,6 +446,7 @@ TestRunner:test("the chat window does with a selection made elsewhere what it do
             onAskQuestion = function() end,  -- a window with a reply box
             clearTextHighlight = function() own_cleared = own_cleared + 1 end,
             showTextSelectionPopup = Viewer.showTextSelectionPopup,
+            _selectionWidget = Viewer._selectionWidget,
         }
         local elsewhere = { clear_highlight = function() popup_cleared = popup_cleared + 1 end }
         -- one word: looked up, in the book the chat is about
@@ -1492,6 +1497,80 @@ TestRunner:test("a size change keeps the answer kept or not as it is, and never 
         TestRunner:assertTrue(shown ~= first and shown.kept == true, "the new popup arrives ticked")
         TestRunner:assertTrue(shown:hasOverflow(), "and scrolls")
         TestRunner:assertEqual(saves, 1, "nothing was saved a second time")
+    end)
+end)
+
+-- ── An answer about text selected in a window (B819) ────────────────────────
+TestRunner:test("text selected in a window: the popup stands beside it there, whatever book is under the window", function()
+    withWidgets(function()
+        local H = Screen:getHeight()
+        local long = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h) return htmlWidget(5000)(w, h) end }
+        local function selection(y0, y1)
+            return { boxes = { { x = 60, y = y0, w = 300, h = 20 }, { x = 60, y = y1 - 20, w = 120, h = 20 } },
+                clear = function() end }
+        end
+        local top, bottom = math.floor(H * 0.3), math.floor(H * 0.7)
+        -- a PDF is open under the window (the book's own selections give a PDF's popup no place): the window's do
+        local SelectionMark = require("koassistant.ui.selection_mark")
+        local real_show, marked = SelectionMark.show, 0
+        SelectionMark.show = function() marked = marked + 1 return true end
+        local ok, err = pcall(function()
+            TestRunner:assertEqual(MinimalPopup.showForResponse({ history = history("long"), viewer = long,
+                window_selection = selection(top, bottom), ui = { paging = {} } }), true)
+            local room = shown:selectionRoom()
+            TestRunner:assertTrue(room ~= nil, "the place is known")
+            TestRunner:assertEqual(room.above, top, "the room over the first line of the selection")
+            TestRunner:assertEqual(room.below, H - bottom, "and under its last")
+            TestRunner:assertEqual(shown.stands_beside, true, "a long answer is as tall as the room beside it")
+            -- no reader at all (a chat opened from the file browser)
+            MinimalPopup.showForResponse({ history = history("long"), viewer = long, window_selection = selection(top, bottom) })
+            TestRunner:assertTrue(shown:selectionRoom() ~= nil, "no book is needed")
+            -- the window is about a passage of the book: the popup stands by the text selected in the WINDOW
+            local page_passage = { pos0 = "a", pos1 = "b", sboxes = { { x = 40, y = 20, w = 300, h = 20 } } }
+            MinimalPopup.showForResponse({ history = history("long"), viewer = long, ui = {},
+                selection_data = page_passage, window_selection = selection(top, bottom) })
+            TestRunner:assertEqual(shown:selectionRoom().above, top, "not by the page's passage under the window")
+            TestRunner:assertTrue(shown.marks_selection ~= true, "and the page's mark is not this popup's")
+            TestRunner:assertEqual(marked, 0, "nothing is marked on the page under the window")
+            -- a selection that left the screen (the window re-laid out meanwhile): the middle, as for a page turned
+            MinimalPopup.showForResponse({ history = history("long"), viewer = long,
+                window_selection = selection(H - 10, H + 60) })
+            TestRunner:assertEqual(shown:selectionRoom(), nil)
+        end)
+        SelectionMark.show = real_show
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("text selected in a window stays marked until its popup goes", function()
+    withWidgets(function()
+        local SelectionMark = require("koassistant.ui.selection_mark")
+        local real_clear, page_cleared = SelectionMark.clear, 0
+        SelectionMark.clear = function() page_cleared = page_cleared + 1 return false end
+        local ok, err = pcall(function()
+            local cleared = 0
+            local done = false
+            local selection = { boxes = { { x = 60, y = 200, w = 300, h = 20 } },
+                clear = function() if not done then done = true cleared = cleared + 1 end end }
+            local features = {}
+            local viewer = { markdown_font_size = 20, configuration = { features = features },
+                answerWidget = function(_self, _text, w, h) return htmlWidget(60)(w, h) end }
+            MinimalPopup.showForResponse({ history = history("short"), viewer = viewer, window_selection = selection })
+            TestRunner:assertEqual(cleared, 0, "shown: the selection is still marked in its window")
+            -- the same answer shown again at another font size: the mark stays
+            features.minimal_popup_font_size = 30
+            local first = shown
+            TestRunner:assertEqual(first:reopen(), true)
+            first:onCloseWidget()
+            TestRunner:assertEqual(cleared, 0, "a popup that is shown again takes nothing off")
+            TestRunner:assertTrue(shown ~= first and shown.window_selection == selection, "the new popup has the selection")
+            -- closed: the window's mark goes, the page's is not this popup's to touch
+            shown:onCloseWidget()
+            TestRunner:assertEqual(cleared, 1, "closed: the mark comes off")
+            TestRunner:assertEqual(page_cleared, 0, "the page's own mark belongs to another selection")
+        end)
+        SelectionMark.clear = real_clear
+        if not ok then error(err, 0) end
     end)
 end)
 

@@ -265,7 +265,9 @@ end)
 
 TestRunner:test("B612: the HTML text viewer's widget clears its highlight too", function()
     local src = read("main.lua")
-    TestRunner:assertTrue(src:find("local tw = sw and (sw.text_widget or sw.htmlbox_widget)", 1, true) ~= nil)
+    -- (one finder for the viewer's text widget: the clear and the selection's place both ask it, B819)
+    TestRunner:assertTrue(src:find("return sw and (sw.text_widget or sw.htmlbox_widget) or nil", 1, true) ~= nil)
+    TestRunner:assertTrue(src:find("local tw = viewerTextWidget(viewer)\n    if tw and tw.clearHighlight and tw:clearHighlight() then", 1, true) ~= nil)
     local bundle = "/Applications/KOReader.app/Contents/koreader/frontend/ui/widget/"
     local h = io.open(bundle .. "htmlboxwidget.lua", "r")
     if not h then

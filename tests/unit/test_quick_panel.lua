@@ -121,7 +121,8 @@ end
 
 TestRunner:test("each panel holds the rows the schema marks, in their groups, and stays short", function()
     local want = {
-        translate_settings = "translate_engine translation_language | translate_use_context translate_auto_note",
+        translate_settings = "translate_engine translation_language"
+            .. " | translate_takeover_koreader translate_use_context translate_auto_note",
         dictionary_settings = "dictionary_language | dictionary_bypass_enabled dictionary_bypass_action dictionary_short_selection_words"
             .. " | dictionary_context_mode dictionary_auto_note",
         -- (the saved answers' switch is on the Settings screen alone: set once, and
@@ -228,11 +229,12 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
     TestRunner:assertEqual(texts[1], "● AI model + ○ Google Translate", "who translates first, its choices side by side")
     TestRunner:assertTrue(texts[2]:find("^Translation Language: ") ~= nil and texts[2]:find(" ▾$") ~= nil, "then the language (" .. texts[2] .. ")")
     TestRunner:assertEqual(texts[3], "==", "a double line between the groups")
-    TestRunner:assertEqual(texts[4], "Include Surrounding Context: Off")
-    TestRunner:assertTrue(texts[5]:find("^Auto%-save Translations as Notes") ~= nil, texts[5])
-    TestRunner:assertEqual(texts[6], "==", "and one above the foot")
-    TestRunner:assertEqual(texts[7], "All Settings… + Close")
-    TestRunner:assertEqual(#texts, 7, "nothing else: " .. table.concat(texts, " / "))
+    TestRunner:assertEqual(texts[4], "Take Over KOReader's Translate: Off", "the switches: KOReader's own Translate first")
+    TestRunner:assertEqual(texts[5], "Include Surrounding Context: Off")
+    TestRunner:assertTrue(texts[6]:find("^Auto%-save Translations as Notes") ~= nil, texts[6])
+    TestRunner:assertEqual(texts[7], "==", "and one above the foot")
+    TestRunner:assertEqual(texts[8], "All Settings… + Close")
+    TestRunner:assertEqual(#texts, 8, "nothing else: " .. table.concat(texts, " / "))
     local foot = dialog.buttons[#dialog.buttons]
     foot[1].callback()
     TestRunner:assertEqual(p.opened[1], "translate_settings", "All Settings… opens the Settings window on this screen")

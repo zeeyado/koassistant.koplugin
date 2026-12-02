@@ -1,0 +1,435 @@
+-- Text selected INSIDE a window, and the answer about it (B819).
+--
+-- A reader selects words in a chat window, in the minimal popup, in
+-- KOReader's text viewer or dictionary window, and taps Translate or looks
+-- the word up. An action on the Minimal Popup's list answers in the popup:
+-- that popup stands beside the selected words, where they are in that window
+-- (it stood by the passage of the BOOK the window was about, which is under
+-- the window, or in the middle of the screen), and the words stay marked
+-- until the popup goes.
+--
+-- Here: where a selection stands (pure, from what KOReader's two text widgets
+-- keep), the one object that carries the place and the way the mark comes
+-- off, the lookup's hand-over, the chat window's two doors and its selection
+-- popup's rows on the real builder, and the wiring between the files. The
+-- popup's own side is tests/unit/test_minimal_popup.lua; the dictionary
+-- bypass's is tests/unit/test_dictionary_row.lua.
+--
+-- Run: lua tests/unit/test_window_selection.lua  (or lua tests/run_tests.lua --unit)
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    package.path = table.concat({
+        plugin_dir .. "/?.lua", tests_dir .. "/?.lua", tests_dir .. "/lib/?.lua", package.path,
+    }, ";")
+    return plugin_dir
+end
+local PLUGIN_DIR = setupPaths()
+require("mock_koreader")
+local TestRunner = require("test_runner"):new()
+
+print("")
+print(string.rep("=", 50))
+print("  Text selected inside a window")
+print(string.rep("=", 50))
+
+local Viewer = require("koassistant.ui.chatgptviewer")
+local Dialogs = require("koassistant.ui.dialogs")
+
+local function read(path)
+    local f = assert(io.open(PLUGIN_DIR .. "/" .. path, "r"))
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+-- what a function of the module captured when the module was loaded (one Lua
+-- process runs the suite, and other files swap the shared stand-ins)
+local function captured(fn, name)
+    for i = 1, 120 do
+        local n, v = debug.getupvalue(fn, i)
+        if not n then return nil end
+        if n == name then return v end
+    end
+end
+local function show(boxes)
+    local out = {}
+    for _i, b in ipairs(boxes or {}) do out[#out + 1] = string.format("%d,%d %dx%d", b.x, b.y, b.w, b.h) end
+    return table.concat(out, " | ")
+end
+
+TestRunner:test("where a selection stands: the widget's own rectangles, on the screen, top one first", function()
+    -- KOReader's text widgets keep what they darken, in their own coordinates
+    local widget = {
+        dimen = { x = 50, y = 150, w = 900, h = 1000 },
+        highlight_rects = {
+            { x = 300, y = 40, w = 500, h = 30 },   -- the first line's end
+            { x = 0, y = 70, w = 220, h = 30 },     -- the second line's start
+        },
+    }
+    TestRunner:assertEqual(show(Viewer.selectionBoxes(widget)), "350,190 500x30 | 50,220 220x30")
+    -- whatever order the widget lists them in
+    widget.highlight_rects = { widget.highlight_rects[2], widget.highlight_rects[1] }
+    TestRunner:assertEqual(show(Viewer.selectionBoxes(widget)), "350,190 500x30 | 50,220 220x30", "sorted by where they stand")
+    -- two on one line: left one first
+    widget.highlight_rects = { { x = 400, y = 40, w = 50, h = 30 }, { x = 100, y = 40, w = 50, h = 30 } }
+    TestRunner:assertEqual(show(Viewer.selectionBoxes(widget)), "150,190 50x30 | 450,190 50x30")
+    -- a rectangle with no area is none
+    widget.highlight_rects = { { x = 10, y = 40, w = 0, h = 30 }, { x = 10, y = 70, w = 80, h = 30 }, "junk" }
+    TestRunner:assertEqual(show(Viewer.selectionBoxes(widget)), "60,220 80x30")
+    -- the caller's table is never handed on (the popup's anchor code writes on what it is given)
+    local boxes = Viewer.selectionBoxes(widget)
+    TestRunner:assertTrue(boxes[1] ~= widget.highlight_rects[2], "copies")
+    -- nothing known: no widget, a widget not laid out yet, no selection
+    TestRunner:assertEqual(Viewer.selectionBoxes(nil), nil)
+    TestRunner:assertEqual(Viewer.selectionBoxes({ highlight_rects = { { x = 1, y = 1, w = 5, h = 5 } } }), nil, "no place on the screen yet")
+    TestRunner:assertEqual(Viewer.selectionBoxes({ dimen = { x = 0, y = 0, w = 10, h = 10 } }), nil, "nothing selected")
+    TestRunner:assertEqual(Viewer.selectionBoxes({ dimen = { x = 0, y = 0, w = 10, h = 10 }, highlight_rects = {} }), nil)
+end)
+
+TestRunner:test("a KOReader that keeps no rectangles: the lines the finger touched", function()
+    -- before 2025.04 a text widget kept the hold's two points alone
+    local widget = {
+        dimen = { x = 50, y = 150, w = 900, h = 1000 },
+        line_height_px = 40,
+        hold_start_pos = { x = 600, y = 300 },
+        hold_end_pos = { x = 100, y = 120 },
+    }
+    TestRunner:assertEqual(show(Viewer.selectionBoxes(widget)), "50,250 900x40 | 50,430 900x40",
+        "a line's band around each point, as wide as the text, the upper one first")
+    -- the HTML widget names no line height: the caller's
+    widget.line_height_px = nil
+    TestRunner:assertEqual(Viewer.selectionBoxes(widget), nil, "no height known: no place")
+    TestRunner:assertEqual(show(Viewer.selectionBoxes(widget, 30)), "50,255 900x30 | 50,435 900x30")
+    -- rectangles win where there are any
+    widget.highlight_rects = { { x = 0, y = 0, w = 10, h = 10 } }
+    TestRunner:assertEqual(show(Viewer.selectionBoxes(widget, 30)), "50,150 10x10")
+end)
+
+TestRunner:test("a window's selection: its place and the one way its mark comes off", function()
+    local cleared = 0
+    local boxes = { { x = 1, y = 2, w = 3, h = 4 } }
+    local selection = Viewer.windowSelection(boxes, function() cleared = cleared + 1 end)
+    TestRunner:assertEqual(selection.boxes, boxes)
+    selection.clear()
+    selection.clear()
+    selection.clear()
+    TestRunner:assertEqual(cleared, 1, "whoever ends up with it may clear it any number of times")
+    -- no place known: no object, and the caller clears the mark itself, as before
+    TestRunner:assertEqual(Viewer.windowSelection(nil, function() end), nil)
+    TestRunner:assertEqual(Viewer.windowSelection({}, function() end), nil)
+    -- a window that has no mark to take off still has a place
+    local bare = Viewer.windowSelection(boxes, nil)
+    TestRunner:assertTrue(bare ~= nil and pcall(bare.clear))
+    -- the window may be gone by the time the run ends (rebuilt for a turned
+    -- screen): a clear that fails does not take the answer's window down
+    local gone = Viewer.windowSelection(boxes, function() error("the widget was freed") end)
+    TestRunner:assertTrue(pcall(gone.clear), "a failed clear is not an error of the run")
+end)
+
+TestRunner:test("a lookup from a window says where the text stands, for that one call", function()
+    local selection = Viewer.windowSelection({ { x = 1, y = 2, w = 3, h = 4 } }, function() end)
+    -- a lookup that takes it (the dictionary bypass's run)
+    local dict = {}
+    local seen
+    local taken = Viewer.lookupFromWindow(dict, selection, function()
+        seen = dict._koassistant_lookup_place
+        dict._koassistant_lookup_place = nil
+    end)
+    TestRunner:assertEqual(seen, selection, "the lookup sees the place")
+    TestRunner:assertEqual(taken, true, "taken: the run clears the mark when it ends")
+    -- a lookup that does not (KOReader's own dictionary, an X-Ray card)
+    seen = nil
+    taken = Viewer.lookupFromWindow(dict, selection, function() seen = dict._koassistant_lookup_place end)
+    TestRunner:assertEqual(seen, selection)
+    TestRunner:assertEqual(taken, false, "not taken: the mark is still the caller's")
+    TestRunner:assertEqual(dict._koassistant_lookup_place, nil, "and nothing is left for the next lookup")
+    -- no place known: never taken
+    TestRunner:assertEqual(Viewer.lookupFromWindow(dict, nil, function() dict._koassistant_lookup_place = nil end), false)
+    -- a lookup that fails leaves no place behind and fails as it would have
+    local ok, err = pcall(Viewer.lookupFromWindow, dict, selection, function() error("no dictionary", 0) end)
+    TestRunner:assertEqual(ok, false)
+    TestRunner:assertEqual(err, "no dictionary")
+    TestRunner:assertEqual(dict._koassistant_lookup_place, nil)
+end)
+
+-- A chat window as its selection handler sees it: a text widget with a
+-- selection, a reader whose dictionary notes what it was asked
+local function window(bypass)
+    local state = { looked = {}, cleared = 0, places = {} }
+    local win
+    win = {
+        _ui = { dictionary = {} },
+        configuration = { document_path = "/books/a.epub", features = {} },
+        scroll_text_w = { htmlbox_widget = {
+            dimen = { x = 50, y = 150, w = 900, h = 1000 },
+            highlight_rects = { { x = 10, y = 40, w = 120, h = 30 } },
+        } },
+        _selectionWidget = Viewer._selectionWidget,
+        clearTextHighlight = function() state.cleared = state.cleared + 1 end,
+        showTextSelectionPopup = Viewer.showTextSelectionPopup,
+    }
+    win._ui.dictionary.onLookupWord = function(dict, word)
+        state.looked[#state.looked + 1] = word
+        state.places[#state.places + 1] = dict._koassistant_lookup_place or false
+        -- the dictionary bypass takes the place for its run; KOReader's own dictionary does not
+        if bypass then dict._koassistant_lookup_place = nil end
+    end
+    return win, state
+end
+
+TestRunner:test("a word held in a chat window: the bypass's run keeps the mark, KOReader's dictionary clears it", function()
+    -- KOReader's own dictionary: the mark goes at once, as it always did
+    local win, state = window(false)
+    Viewer.handleTextSelection(win, "ledger")
+    TestRunner:assertEqual(state.looked[1], "ledger")
+    TestRunner:assertEqual(show(state.places[1].boxes), "60,190 120x30", "the lookup is told where the word stands in the window")
+    TestRunner:assertEqual(state.cleared, 1, "nobody took it over: cleared")
+    TestRunner:assertEqual(win._ui.dictionary._koassistant_lookup_place, nil)
+    -- the dictionary bypass: its run has the mark now
+    win, state = window(true)
+    Viewer.handleTextSelection(win, "ledger")
+    TestRunner:assertEqual(state.cleared, 0, "the word stays marked while the answer is on its way")
+    state.places[1].clear()
+    state.places[1].clear()
+    TestRunner:assertEqual(state.cleared, 1, "and the run takes the mark off, once")
+    -- a window whose widget keeps no place (not laid out): the old way
+    win, state = window(true)
+    win.scroll_text_w.htmlbox_widget.dimen = nil
+    Viewer.handleTextSelection(win, "ledger")
+    TestRunner:assertEqual(state.places[1], false, "no place to hand on")
+    TestRunner:assertEqual(state.cleared, 1, "cleared at once")
+    -- the Plain Text view's widget serves the same way
+    win, state = window(false)
+    win.scroll_text_w = { text_widget = { dimen = { x = 5, y = 5, w = 100, h = 100 },
+        highlight_rects = { { x = 1, y = 2, w = 30, h = 12 } } } }
+    Viewer.handleTextSelection(win, "ledger")
+    TestRunner:assertEqual(show(state.places[1].boxes), "6,7 30x12")
+    -- a word held in ANOTHER window that shows this chat's text (the popup): that window's place and mark
+    win, state = window(true)
+    local other_cleared = 0
+    Viewer.handleTextSelection(win, "ledger", nil, nil, nil, nil, {
+        clear_highlight = function() other_cleared = other_cleared + 1 end,
+        boxes = { { x = 300, y = 700, w = 80, h = 28 } },
+    })
+    TestRunner:assertEqual(show(state.places[1].boxes), "300,700 80x28", "the other window's place, not this one's")
+    state.places[1].clear()
+    TestRunner:assertEqual(other_cleared, 1)
+    TestRunner:assertEqual(state.cleared, 0, "this window's own mark is not touched")
+end)
+
+TestRunner:test("a passage selected in a chat window: its menu is told where the passage stands", function()
+    local real_build = Viewer.buildTextSelectionPopup
+    local given
+    Viewer.buildTextSelectionPopup = function(text, opts) given = { text = text, opts = opts } end
+    local ok, err = pcall(function()
+        local win = window(false)
+        Viewer.handleTextSelection(win, "the toll ledger")
+        TestRunner:assertEqual(show(given.opts.selection_boxes), "60,190 120x30")
+        -- made in the popup: the popup's
+        Viewer.handleTextSelection(win, "the toll ledger", nil, nil, nil, nil, {
+            clear_highlight = function() end, boxes = { { x = 300, y = 700, w = 80, h = 28 } } })
+        TestRunner:assertEqual(show(given.opts.selection_boxes), "300,700 80x28")
+        -- made in another window that knows no place: none (never this window's own, which is not on screen)
+        Viewer.handleTextSelection(win, "the toll ledger", nil, nil, nil, nil, { clear_highlight = function() end })
+        TestRunner:assertEqual(given.opts.selection_boxes, nil)
+    end)
+    Viewer.buildTextSelectionPopup = real_build
+    if not ok then error(err, 0) end
+end)
+
+-- The real selection popup, its dialog caught and its rows tapped
+local function popup(opts)
+    local ButtonDialog = assert(captured(Viewer.buildTextSelectionPopup, "ButtonDialog"), "the viewer's dialog class")
+    local UIManager = assert(captured(Viewer.buildTextSelectionPopup, "UIManager"), "the viewer's UI manager")
+    local real_new, real_show, real_close = ButtonDialog.new, UIManager.show, UIManager.close
+    local dialog, closed = nil, 0
+    ButtonDialog.new = function(_self, o) dialog = o return o end
+    UIManager.show = function() end
+    UIManager.close = function(_self, w) if w == dialog then closed = closed + 1 end end
+    local ok, err = pcall(Viewer.buildTextSelectionPopup, opts.text or "the toll ledger", opts)
+    local function restore()
+        ButtonDialog.new, UIManager.show, UIManager.close = real_new, real_show, real_close
+    end
+    if not ok then restore() error(err, 0) end
+    local rows = {}
+    for _i, row in ipairs(dialog.buttons) do
+        for _j, b in ipairs(row) do rows[b.text] = b.callback end
+    end
+    return rows, function() return closed end, restore, dialog
+end
+
+TestRunner:test("the selection menu's Translate: the run gets the place, the passage stays marked", function()
+    local real_run = Dialogs.executeDirectAction
+    local runs = {}
+    Dialogs.executeDirectAction = function(_ui, action, text, cfg) runs[#runs + 1] = { action = action, text = text, cfg = cfg } end
+    local restore = function() end
+    local ok, err = pcall(function()
+        local cleared = 0
+        -- the window this text was selected in is a chat about a passage of the book
+        local base = { provider = "p", features = { selection_data = { pos0 = "a", pos1 = "b" }, is_book_context = true } }
+        local plugin = { configuration = base,
+            action_service = { getAction = function(_s, ctx, id) return { id = id, context = ctx } end } }
+        local boxes = { { x = 60, y = 190, w = 120, h = 30 } }
+        local rows, closed
+        rows, closed, restore = popup({ ui = {}, plugin = plugin, configuration = base,
+            clear_highlight = function() cleared = cleared + 1 end, selection_boxes = boxes })
+        TestRunner:assertTrue(type(rows["Translate"]) == "function", "the menu has Translate")
+        rows["Translate"]()
+        TestRunner:assertEqual(closed(), 1, "the menu closes")
+        TestRunner:assertEqual(cleared, 0, "the passage stays marked: the run takes the mark off")
+        TestRunner:assertEqual(#runs, 1)
+        local f = runs[1].cfg.features
+        TestRunner:assertEqual(runs[1].action.id, "translate")
+        TestRunner:assertEqual(f._window_selection.boxes, boxes, "the run knows where the passage stands")
+        TestRunner:assertEqual(f._non_document_selection, true, "it is not the book's text")
+        TestRunner:assertEqual(f.selection_data, nil,
+            "nor the book's passage the window is about: nothing of it is kept on that passage, and no popup stands by it")
+        TestRunner:assertEqual(f.is_book_context, nil)
+        TestRunner:assertTrue(runs[1].cfg ~= base and f ~= base.features, "on a copy")
+        TestRunner:assertTrue(base.features.selection_data ~= nil and base.features._window_selection == nil,
+            "the window's own config is as it was")
+        f._window_selection.clear()
+        f._window_selection.clear()
+        TestRunner:assertEqual(cleared, 1, "the run's clear is the window's, once")
+        restore()
+
+        -- no place known: the mark goes at the tap, as before, and the run has none
+        cleared, runs = 0, {}
+        rows, closed, restore = popup({ ui = {}, plugin = plugin, configuration = base,
+            clear_highlight = function() cleared = cleared + 1 end })
+        rows["Translate"]()
+        TestRunner:assertEqual(cleared, 1)
+        TestRunner:assertEqual(closed(), 1)
+        TestRunner:assertEqual(runs[1].cfg.features._window_selection, nil)
+        TestRunner:assertEqual(runs[1].cfg.features.selection_data, nil)
+        restore()
+
+        -- a run started from a window that was itself about a window's selection inherits none of it
+        cleared, runs = 0, {}
+        local stale = { features = { _window_selection = { boxes = boxes, clear = function() error("stale") end } } }
+        rows, closed, restore = popup({ ui = {}, plugin = plugin, configuration = stale,
+            clear_highlight = function() cleared = cleared + 1 end })
+        rows["Translate"]()
+        TestRunner:assertEqual(runs[1].cfg.features._window_selection, nil, "set or cleared, never inherited")
+        restore()
+
+        -- the rows that answer nothing beside the selection clear the mark as they close
+        cleared = 0
+        local saved_part
+        rows, closed, restore = popup({ ui = {}, plugin = plugin, configuration = base,
+            clear_highlight = function() cleared = cleared + 1 end, selection_boxes = boxes,
+            save_selection = function(part) saved_part = part end })
+        rows["Save Selection to Note"]()
+        TestRunner:assertEqual(cleared, 1, "Save Selection to Note")
+        TestRunner:assertEqual(closed(), 1)
+        TestRunner:assertEqual(saved_part, "the toll ledger")
+    end)
+    restore()
+    Dialogs.executeDirectAction = real_run
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the selection menu's Dictionary: the bypass's run keeps the mark, KOReader's dictionary clears it", function()
+    local restore = function() end
+    local ok, err = pcall(function()
+        local boxes = { { x = 60, y = 190, w = 120, h = 30 } }
+        for _i, bypass in ipairs({ false, true }) do
+            local cleared, place, marks = 0, nil, {}
+            local ui = { dictionary = {} }
+            ui.dictionary.onLookupWord = function(dict)
+                place = dict._koassistant_lookup_place
+                marks = { skip = dict._koassistant_skip_xray, non_reader = dict._koassistant_non_reader_lookup }
+                if bypass then dict._koassistant_lookup_place = nil end
+            end
+            local rows, closed
+            rows, closed, restore = popup({ ui = ui, clear_highlight = function() cleared = cleared + 1 end,
+                selection_boxes = boxes })
+            TestRunner:assertTrue(type(rows["Dictionary"]) == "function", "the menu has Dictionary")
+            rows["Dictionary"]()
+            TestRunner:assertEqual(closed(), 1, "the menu closes")
+            TestRunner:assertEqual(place and place.boxes, boxes, "the lookup is told where the text stands")
+            TestRunner:assertEqual(marks.skip, true, "still the reader's dictionary flow, never the X-Ray card")
+            TestRunner:assertEqual(marks.non_reader, true)
+            TestRunner:assertEqual(ui.dictionary._koassistant_skip_xray, nil)
+            TestRunner:assertEqual(ui.dictionary._koassistant_lookup_place, nil)
+            if bypass then
+                TestRunner:assertEqual(cleared, 0, "the bypass's run has the mark")
+                place.clear()
+                TestRunner:assertEqual(cleared, 1)
+            else
+                TestRunner:assertEqual(cleared, 1, "KOReader's own dictionary: cleared at once")
+            end
+            restore()
+        end
+    end)
+    restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the wiring: every window says where its selection stands, and the run carries it to the popup", function()
+    -- every caller of the selection menu hands the place over
+    local callers, with_place = 0, 0
+    for _i, path in ipairs({ "koassistant/ui/chatgptviewer.lua", "main.lua", "koassistant/xray/xray_browser.lua",
+            "koassistant/quiz/quiz_viewer.lua" }) do
+        local src = read(path)
+        local from = 1
+        while true do
+            local a = src:find("ChatGPTViewer.buildTextSelectionPopup(text, {", from, true)
+            if not a then break end
+            callers = callers + 1
+            -- its table closes at the call's own indentation
+            local line = a
+            while line > 1 and src:sub(line - 1, line - 1) ~= "\n" do line = line - 1 end
+            local indent = src:sub(line, a - 1):match("^%s*")
+            local b = assert(src:find("\n" .. indent .. "})", a, true), path .. ": the call's end")
+            if src:sub(a, b):find("selection_boxes = ", 1, true) then with_place = with_place + 1 end
+            from = b
+        end
+    end
+    TestRunner:assertEqual(callers, 5, "the chat window, KOReader's text viewer and dictionary window, the X-Ray browser, the quiz")
+    TestRunner:assertEqual(with_place, callers, "each hands its selection's place over")
+    -- and every word lookup made from a window goes through the one hand-over
+    local main = read("main.lua")
+    local _a, lookups = main:gsub("ChatGPTViewer%.lookupFromWindow%(", "")
+    TestRunner:assertEqual(lookups, 2, "KOReader's text viewer and its dictionary window")
+    TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find("ChatGPTViewer.lookupFromWindow(", 1, true) ~= nil)
+    TestRunner:assertTrue(read("koassistant/quiz/quiz_viewer.lua"):find("ChatGPTViewer.lookupFromWindow(", 1, true) ~= nil)
+    -- KOReader's dictionary window: a lookup that stays its own keeps its own way with the mark
+    local a = assert(main:find("function AskGPT:patchTextSelectionHandlers()", 1, true))
+    local patch = main:sub(a, assert(main:find("\nend\n", a, true)))
+    TestRunner:assertTrue(patch:find("function() clearDictHighlight(dql_self) end),\n              function() orig_args(text, hold_duration) end)\n            return", 1, true) ~= nil,
+        "nothing is cleared for it here")
+
+    -- the dispatch: consumed from the caller's config, kept for a popup run, cleared for any other
+    local dialogs = read("koassistant/ui/dialogs.lua")
+    local listed = false
+    for _i, k in ipairs(Dialogs.DISPATCH_TRANSIENTS.later) do listed = listed or k == "_window_selection" end
+    TestRunner:assertTrue(listed, "a question that is cancelled leaves none on the config")
+    TestRunner:assertTrue(dialogs:find("local window_selection = f._window_selection\n        if config.features then config.features._window_selection = nil end", 1, true) ~= nil)
+    TestRunner:assertTrue(dialogs:find("if registered[prompt.id] and (not dict_open or window_selection ~= nil) then", 1, true) ~= nil,
+        "text selected in a window is on screen, in KOReader's dictionary window too")
+    TestRunner:assertTrue(dialogs:find('if window_selection and not popup_run and type(window_selection.clear) == "function" then\n            window_selection.clear()', 1, true) ~= nil,
+        "a run that is no popup run takes the mark off at once")
+    -- the page's own mark is another selection's (a popup under this window may be showing it)
+    local d = assert(dialogs:find("if window_selection then\n                    -- its mark is the window's own, already drawn", 1, true))
+    TestRunner:assertTrue(dialogs:find('require("koassistant.ui.selection_mark").show(ui,', d, true) ~= nil)
+    -- the show seam: read once, off the config, handed to the popup, cleared where the full window opens instead
+    TestRunner:assertTrue(dialogs:find("local window_selection = mp_f and mp_f._window_selection\n    if mp_f then mp_f._window_selection = nil end\n    if use_minimal_popup and not window_selection then", 1, true) ~= nil,
+        "and the dictionary window's guard at show time stands down for it")
+    TestRunner:assertTrue(dialogs:find("            window_selection = window_selection,\n            ui = ui_instance,", 1, true) ~= nil)
+    local s = assert(dialogs:find("    if not popup_shown then", 1, true))
+    TestRunner:assertTrue(dialogs:sub(s, s + 500):find("window_selection.clear()", 1, true) ~= nil)
+    -- a run with no answer, and one that is no request at all
+    local e = assert(dialogs:find("\nlocal function executeDirectAction(", 1, true))
+    local direct = dialogs:sub(e, assert(dialogs:find("\nend\n", e, true)))
+    TestRunner:assertTrue(direct:find("local window_selection = configuration and configuration.features\n        and configuration.features._window_selection", 1, true) ~= nil,
+        "read before the dispatch consumes it")
+    local _b, clears = direct:gsub("window_selection%.clear%(%)", "")
+    TestRunner:assertEqual(clears, 2, "a local action, and a run that ends with no answer")
+end)
+
+return TestRunner:summary()

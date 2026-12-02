@@ -102,12 +102,13 @@ local MinimalPopup = InputContainer:extend{
     font_size = nil,        -- the content's font size (the fit leaves the last line its leading)
     style = "box",          -- "box" by the selection | "panel" at the foot of the screen
     selection_data = nil,   -- {sboxes, ...} captured at highlight time (read-only!)
+    window_selection = nil, -- { boxes, clear }: the answer is about text selected in a WINDOW (ChatGPTViewer.windowSelection)
     ui = nil,               -- ReaderUI-like (paging check only)
     para_direction_rtl = nil,  -- plain text only; nil = auto-detect per paragraph
     lang = nil,             -- BCP-ish language hint for xtext, optional (plain text only)
     on_expand = nil,        -- tap inside the popup
     on_close = nil,         -- dismissed without expanding
-    on_select = nil,        -- function(text, hold_duration, clear_highlight): a word or a passage held in the text
+    on_select = nil,        -- function(text, hold_duration, clear_highlight, boxes): a word or a passage held in the text
     keep = nil,             -- { kept, toggle = function(set), menu = function(set, close, anchor) }: the mark that keeps the answer
     more = nil,             -- { rows = { { text, callback } | { separator = true }, ... }, title }: a kept note's own menu
     cap_share = nil,        -- how tall the text may be, of the screen's height (CAP when nil)
@@ -325,14 +326,25 @@ function MinimalPopup.plainWidget(text, width, height, dialog, opts)
     }
 end
 
+-- The rectangles of what the answer is about, on the screen: text selected in
+-- a window (B819: that window's own rectangles, whatever book is under it,
+-- and none at all), else the book's selection
+local function anchorBoxes(self)
+    local in_window = self.window_selection and self.window_selection.boxes
+    if type(in_window) == "table" and #in_window > 0 then return in_window end
+    local boxes = self.selection_data and self.selection_data.sboxes
+    if not boxes or #boxes == 0 then return nil end
+    if not self.ui or self.ui.paging then return nil end -- EPUB only for now
+    return boxes
+end
+
 -- The selection's first and last rectangle on screen, top one first; nil
 -- where the popup has no selection it can stand by (none handed over, a
 -- paged document, rectangles off the screen: the page turned or the screen
 -- rotated while the request ran)
 local function selectionEnds(self)
-    local boxes = self.selection_data and self.selection_data.sboxes
-    if not boxes or #boxes == 0 then return nil end
-    if not self.ui or self.ui.paging then return nil end -- EPUB only for now
+    local boxes = anchorBoxes(self)
+    if not boxes then return nil end
     local box0, box1 = boxes[1], boxes[#boxes]
     if not (box0 and box0.y and box0.h and box1 and box1.y and box1.h) then return nil end
     if box0.y > box1.y then box0, box1 = box1, box0 end
@@ -355,16 +367,12 @@ end
 
 function MinimalPopup:buildAnchor()
     if not MovableContainer.ensureAnchor then return nil end -- older KOReader
-    local boxes = self.selection_data and self.selection_data.sboxes
-    if not boxes or #boxes == 0 then return nil end
-    if not self.ui or self.ui.paging then return nil end -- EPUB only for now
+    if not anchorBoxes(self) then return nil end
     return function()
-        local box0, box1 = boxes[1], boxes[#boxes]
-        if not (box0 and box0.y and box0.h and box1 and box1.y and box1.h) then return nil end
-        if box0.y > box1.y then box0, box1 = box1, box0 end
-        -- Stale-coordinates guard (rotation/page turn while the request was in
-        -- flight): off-screen boxes fall back to centered.
-        if box0.y < 0 or (box1.y + box1.h) > Screen:getHeight() then return nil end
+        -- (with its stale-coordinates guard: a rotation or a page turn while
+        -- the request was in flight; off-screen boxes fall back to centered)
+        local box0, box1 = selectionEnds(self)
+        if not box0 then return nil end
         -- Fresh table, never a live sbox: ensureAnchor writes onto the table
         -- it is given, and selection_data is shared by reference with KOReader
         -- (SKIP_DEEP_COPY). All four fields must be set: ensureAnchor only
@@ -513,7 +521,11 @@ function MinimalPopup:init()
                 GestureRange:new{ ges = "hold_release", range = whole },
                 args = function(text, hold_duration)
                     if self.on_select then
-                        self.on_select(text, hold_duration, function() self:clearHighlight() end)
+                        -- with where the selection stands on the screen: an
+                        -- answer about it is shown beside it (B819)
+                        local w = self.scroll_w
+                        self.on_select(text, hold_duration, function() self:clearHighlight() end,
+                            Viewer.selectionBoxes(w and (w.htmlbox_widget or w.text_widget)))
                     end
                 end,
             }
@@ -903,9 +915,13 @@ end
 
 function MinimalPopup:onCloseWidget()
     -- the selection's mark goes with the popup (not when the same answer is
-    -- about to be shown again, at another font size)
+    -- about to be shown again, at another font size): the page's, or the one
+    -- in the window the text was selected in
     if self.marks_selection and not self.reopening then
         require("koassistant.ui.selection_mark").clear()
+    end
+    if self.window_selection and not self.reopening and self.window_selection.clear then
+        self.window_selection.clear()
     end
     UIManager:setDirty(nil, function()
         return "partial", self:region()
@@ -976,7 +992,10 @@ end
 --- Convenience for the response flow: pull the latest assistant message out of
 -- a MessageHistory and show it.
 -- @param opts { history, viewer, style, selection_data, ui, only_if_fits,
---               on_expand, on_close, kept, auto; without a viewer also
+--               on_expand, on_close, kept, auto, window_selection (the
+--               answer is about text selected in a window: the popup stands
+--               beside it there and takes its mark off when it goes, B819);
+--               without a viewer also
 --               rtl_language, features, is_dictionary; text = the answer
 --               itself, for a caller that has no history (showForNote), whose
 --               are also more = a kept note's menu { rows, title } and
@@ -1019,6 +1038,7 @@ function MinimalPopup.showForResponse(opts)
     local spec = {
         style = MinimalPopup.STYLES[opts.style] and opts.style or "box",
         selection_data = opts.selection_data,
+        window_selection = opts.window_selection,
         ui = opts.ui,
         on_expand = opts.on_expand,
         on_close = opts.on_close,
@@ -1051,9 +1071,9 @@ function MinimalPopup.showForResponse(opts)
         end
         if viewer.handleTextSelection then
             -- what that window does with a held word or passage, here
-            spec.on_select = function(selected, hold_duration, clear_highlight)
+            spec.on_select = function(selected, hold_duration, clear_highlight, boxes)
                 viewer:handleTextSelection(selected, hold_duration, nil, nil, nil,
-                    { clear_highlight = clear_highlight })
+                    { clear_highlight = clear_highlight, boxes = boxes })
             end
         end
         if viewer.canKeepNote and viewer:canKeepNote() then
@@ -1154,8 +1174,11 @@ function MinimalPopup.showForResponse(opts)
     -- popup shows it (B810), unless the answer arrives kept (its passage is
     -- a highlight then). A kept note's popup hands no selection, only its
     -- highlight's rectangles: nothing to mark
+    -- An answer about text selected in a window has that window's own mark
+    -- (popup.window_selection, taken off at the close): the page is not its
     local SelectionMark = require("koassistant.ui.selection_mark")
-    if SelectionMark.plan(opts.ui and opts.ui.paging ~= nil, opts.selection_data) then
+    if not opts.window_selection
+            and SelectionMark.plan(opts.ui and opts.ui.paging ~= nil, opts.selection_data) then
         popup.marks_selection = true
         if popup.keep and popup.keep.kept then
             SelectionMark.clear()
