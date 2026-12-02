@@ -300,6 +300,8 @@ The dictionary windows (compact and full-size, from the bypass and from the popu
 - **Auto add on** (KOReader's Vocabulary builder has **Auto add new words** on): a word you look up through the dictionary bypass is added for you, and the window's button reads **Added**, grayed out. A word looked up from KOReader's dictionary popup is handled by KOReader itself, and the button shows the same state.
 - **Auto add off:** the window shows **+Vocab** to add the looked-up word by hand. The word is stored as KOReader's own lookups store it, the punctuation around the selection removed; both need the Vocabulary builder plugin enabled.
 
+**What the builder keeps:** the word, its book and, with its own **Save context** on, the sentence around the word (for a word the bypass adds too; **+Vocab** adds the word alone). It keeps no definition: at review it looks the word up in whatever dictionaries are installed then, so an AI answer never shows there. To keep a definition or an AI answer with the word, save it as the word's note ([Saving lookups and translations](#saving-lookups-and-translations)).
+
 **Settings → Dictionary Settings → Bypass: Follow Vocab Builder Auto-add** (on by default) decides whether the bypass follows KOReader's auto-add. Turn it off if you use the bypass to analyze words you already know and do not want them added; **+Vocab** still adds a word by hand.
 
 ## Keeping a definition from KOReader's dictionary

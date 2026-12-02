@@ -1427,10 +1427,13 @@ function SetupWizard.stepFinish(plugin, ctx, next_step)
         buttons = {
             {
                 {
-                    text = _("Open a chat"),
+                    -- The panel where everything just set up is changed later
+                    -- (the maintainer, 2026-12-02; it offered a general chat,
+                    -- which is not what a reader came to set the plugin up for)
+                    text = _("Open Quick Settings"),
                     callback = function()
                         UIManager:close(dialog)
-                        plugin:onKOAssistantGeneralChat()
+                        plugin:onKOAssistantAISettings()
                     end,
                 },
                 {

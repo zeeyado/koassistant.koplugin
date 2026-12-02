@@ -1941,6 +1941,10 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         book_author = chat.book_author,
                         prompt_action = history.prompt_action,
                         launch_context = chat.launch_context,
+                        -- where the chat was started (an X-Ray entry, a saved
+                        -- result): the store replaces the record whole, and
+                        -- without it a continued chat left the X-Ray chats row (B822)
+                        launched_from = chat.launched_from or history.launched_from,
                         domain = chat.domain,
                         tags = save_tags,
                         starred = save_starred,
@@ -2262,6 +2266,10 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         book_author = chat.book_author,
                         prompt_action = history.prompt_action,
                         launch_context = chat.launch_context,
+                        -- where the chat was started (an X-Ray entry, a saved
+                        -- result): the store replaces the record whole, and
+                        -- without it a continued chat left the X-Ray chats row (B822)
+                        launched_from = chat.launched_from or history.launched_from,
                         domain = chat.domain,
                         tags = save_tags,
                         starred = save_starred,

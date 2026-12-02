@@ -333,6 +333,105 @@ TestRunner:test("the selection menu's Translate: the run gets the place, the pas
     if not ok then error(err, 0) end
 end)
 
+TestRunner:test("a run started from the selection menu: the reader's settings as they are now, never the window's (B820)", function()
+    local real_run = Dialogs.executeDirectAction
+    -- (the artifact cache as the suite has it, or a stand-in: the menu asks it
+    -- whether the window's book has an X-Ray)
+    local cache_key = "koassistant.artifacts.action_cache"
+    local had_cache = package.loaded[cache_key]
+    local ActionCache = had_cache or {}
+    local real_has = ActionCache.hasAnyXray
+    package.loaded[cache_key] = ActionCache
+    local runs = {}
+    Dialogs.executeDirectAction = function(_ui, action, text, cfg, _plugin, opts)
+        runs[#runs + 1] = { action = action, text = text, cfg = cfg, opts = opts }
+    end
+    ActionCache.hasAnyXray = function() return true end
+    local restore = function() end
+    local ok, err = pcall(function()
+        -- the reader's settings now, on the shared table (another dialog's leftovers on it too)
+        local updates, scrubbed = 0, nil
+        local live = { provider = "now", model = "m-now", features = { minimal_popup_mode = "short",
+            translate_engine = "machine", is_library_context = true, book_metadata = { title = "another dialog's" },
+            _run_variant = { engine = "ai" }, selection_data = { pos0 = "x" } } }
+        local plugin = { configuration = live,
+            updateConfigFromSettings = function() updates = updates + 1 live.features.read_at_the_tap = true end,
+            _scrubContextFeatures = function(_s, f)
+                scrubbed = f
+                f.is_library_context, f.book_metadata, f._run_variant, f.selection_data = nil, nil, nil, nil
+            end,
+            action_service = { getAction = function(_s, ctx, id) return { id = id, context = ctx } end } }
+        -- the window: the copy its own request was made with, some time ago
+        local window = { provider = "then", model = "m-then", features = { minimal_popup_mode = "always",
+            translate_engine = "ai", _session_model = { provider = "then", model = "the chat's own" },
+            _quick_reply_orig = { provider = "then" }, selection_data = { pos0 = "a", pos1 = "b" } } }
+
+        local cfg = Viewer.selectionRunConfig(plugin, window)
+        TestRunner:assertEqual(updates, 1, "the settings are read when the row is tapped")
+        TestRunner:assertEqual(cfg.provider, "now")
+        TestRunner:assertEqual(cfg.model, "m-now")
+        TestRunner:assertEqual(cfg.features.minimal_popup_mode, "short", "the popup's view as it is now")
+        TestRunner:assertEqual(cfg.features.translate_engine, "machine", "who translates, as it is now")
+        TestRunner:assertEqual(cfg.features.read_at_the_tap, true)
+        TestRunner:assertEqual(cfg.features._session_model, nil, "nothing of the chat's own model")
+        TestRunner:assertEqual(cfg.features._quick_reply_orig, nil)
+        TestRunner:assertTrue(cfg ~= live and cfg.features ~= live.features, "on a copy of the run's own")
+        TestRunner:assertEqual(scrubbed, cfg.features, "the last dialog's context is scrubbed from the copy")
+        TestRunner:assertEqual(cfg.features.is_library_context, nil)
+        TestRunner:assertEqual(cfg.features.book_metadata, nil)
+        TestRunner:assertTrue(live.features.is_library_context == true and live.features.book_metadata ~= nil,
+            "the shared table is as it was")
+        -- a caller with no plugin: the window's own, still on a copy
+        local alone = Viewer.selectionRunConfig(nil, window)
+        TestRunner:assertEqual(alone.provider, "then")
+        TestRunner:assertTrue(alone ~= window and alone.features ~= window.features)
+        TestRunner:assertEqual(type(Viewer.selectionRunConfig(nil, nil).features), "table")
+
+        -- the menu's two rows that start a run
+        updates = 0
+        local rows
+        local _closed
+        rows, _closed, restore = popup({ ui = {}, plugin = plugin, configuration = window,
+            document_path = "/books/one.epub", clear_highlight = function() end,
+            selection_boxes = { { x = 60, y = 190, w = 120, h = 30 } } })
+        rows["Translate"]()
+        TestRunner:assertEqual(#runs, 1)
+        TestRunner:assertEqual(updates, 1)
+        TestRunner:assertEqual(runs[1].cfg.provider, "now", "Translate goes where the reader's settings say now")
+        TestRunner:assertEqual(runs[1].cfg.features.minimal_popup_mode, "short")
+        TestRunner:assertEqual(runs[1].cfg.features.translate_engine, "machine")
+        TestRunner:assertEqual(runs[1].cfg.features._session_model, nil)
+        TestRunner:assertEqual(runs[1].cfg.features._non_document_selection, true)
+        TestRunner:assertTrue(runs[1].cfg.features._window_selection ~= nil)
+        TestRunner:assertEqual(runs[1].cfg.features.selection_data, nil)
+        TestRunner:assertTrue(window.features._session_model ~= nil and window.features._window_selection == nil,
+            "the window's own config is as it was")
+        TestRunner:assertTrue(type(rows["Look up in X-Ray"]) == "function", "the menu has the X-Ray row for a book with an X-Ray")
+        rows["Look up in X-Ray"]()
+        TestRunner:assertEqual(#runs, 2)
+        TestRunner:assertEqual(runs[2].action.id, "xray_lookup")
+        TestRunner:assertEqual(runs[2].cfg.provider, "now")
+        TestRunner:assertEqual(runs[2].cfg.features.minimal_popup_mode, "short")
+        TestRunner:assertTrue(runs[2].cfg ~= live and runs[2].cfg.features ~= live.features, "on a copy too")
+        TestRunner:assertEqual(runs[2].opts and runs[2].opts.document_path, "/books/one.epub", "about the window's own book")
+    end)
+    restore()
+    Dialogs.executeDirectAction = real_run
+    ActionCache.hasAnyXray = real_has
+    package.loaded[cache_key] = had_cache
+    if not ok then error(err, 0) end
+
+    -- and no row of the menu reads the window's configuration for a run
+    local src = read("koassistant/ui/chatgptviewer.lua")
+    local a = assert(src:find("function ChatGPTViewer.buildTextSelectionPopup(text, opts)", 1, true))
+    local body = src:sub(a, assert(src:find("\nend\n", a, true)))
+    local _b, copies = body:gsub("ChatGPTViewer%.selectionRunConfig%(plugin, opts%.configuration%)", "")
+    TestRunner:assertEqual(copies, 2, "Look up in X-Ray and Translate")
+    local _c, runs_in_menu = body:gsub("Dialogs%.executeDirectAction%(", "")
+    TestRunner:assertEqual(runs_in_menu, copies, "every run the menu starts is built on that copy")
+    TestRunner:assertTrue(body:find("opts.configuration or", 1, true) == nil, "none on the window's own configuration")
+end)
+
 TestRunner:test("the selection menu's Dictionary: the bypass's run keeps the mark, KOReader's dictionary clears it", function()
     local restore = function() end
     local ok, err = pcall(function()

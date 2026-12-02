@@ -172,6 +172,8 @@ function QuizViewer:_buildUI()
         dialog = self,
         highlight_text_selection = true,
     }
+    -- (a word of a line that mixes Arabic and English, B821)
+    require("koassistant.ui.html_selection").install(html_widget.htmlbox_widget)
     self._html_widget = html_widget
 
     local text_frame = FrameContainer:new{
@@ -605,6 +607,8 @@ function QuizViewer:_buildCompletionUI()
         dialog = self,
         highlight_text_selection = true,
     }
+    -- (a word of a line that mixes Arabic and English, B821)
+    require("koassistant.ui.html_selection").install(html_widget.htmlbox_widget)
     self._html_widget = html_widget
 
     local text_frame = FrameContainer:new{

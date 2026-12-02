@@ -355,6 +355,62 @@ TestRunner:test("a word under the Vocabulary Builder's review gets KOReader's wi
     TestRunner:assertEqual(#ran, 2, "after the builder closed the word is the bypass's again")
 end)
 
+-- KOReader's Vocabulary builder is handed the word alone: it reads the
+-- sentence around the word itself, from KOReader's live selection, at that
+-- moment. The bypass sent the word after it had cleared the selection, so
+-- every word it added arrived with no sentence (B823; measured in the real
+-- app: "lantern | before: nil | after: nil").
+TestRunner:test("the bypass hands the word to the Vocabulary builder while the selection is still there", function()
+    local real_settings, real_event = rawget(_G, "G_reader_settings"), package.loaded["ui/event"]
+    local builder_on = true
+    _G.G_reader_settings = { readSetting = function(_s, key)
+        if key == "vocabulary_builder" then return { enabled = builder_on } end
+    end }
+    package.loaded["ui/event"] = { new = function(_s, name, ...) return { name = name, args = { ... } } end }
+    local ok, err = pcall(function()
+        local function run(features, local_action)
+            reset()
+            local plugin, ui = reader(features)
+            if not local_action then
+                plugin.action_service = { getAction = function(_s, _ctx, id) return { id = id } end }
+            end
+            plugin:syncDictionaryBypass()
+            ui.vocabbuilder = {}
+            ui.doc_props = { display_title = "A Book" }
+            local order = {}
+            ui.handleEvent = function(_s, event)
+                order[#order + 1] = event.name .. ":" .. tostring(event.args[1]) .. ":" .. tostring(event.args[2])
+                    .. (ui.highlight.selected_text and ":selection" or ":none")
+            end
+            ui.highlight.clear = function(hl) order[#order + 1] = "clear" hl.selected_text = nil end
+            ui.dictionary:onLookupWord("lantern", false, nil, ui.highlight)
+            return order
+        end
+        local on = { dictionary_bypass_enabled = true, dictionary_bypass_action = "quick_define" }
+        local order = run(on)
+        TestRunner:assertEqual(table.concat(order, " | "), "WordLookedUp:lantern:A Book:selection | clear",
+            "the word goes to the builder first, then the selection is cleared")
+        TestRunner:assertEqual(#ran, 1, "and the bypass's action runs")
+        TestRunner:assertEqual(ran[1].config.features.vocab_word_auto_added, true, "the window's button reads Added")
+        -- the bypass's own switch off: nothing is sent
+        order = run({ dictionary_bypass_enabled = true, dictionary_bypass_action = "quick_define",
+            dictionary_bypass_vocab_add = false })
+        TestRunner:assertEqual(table.concat(order, " | "), "clear")
+        TestRunner:assertEqual(ran[1].config.features.vocab_word_auto_added, nil)
+        -- the builder's own Auto add off: nothing is sent
+        builder_on = false
+        order = run(on)
+        TestRunner:assertEqual(table.concat(order, " | "), "clear")
+        builder_on = true
+        -- a local action (the X-Ray lookup as the bypass's action) asks nobody: no word added, as before
+        order = run(on, true)
+        TestRunner:assertEqual(table.concat(order, " | "), "clear")
+    end)
+    _G.G_reader_settings = real_settings
+    package.loaded["ui/event"] = real_event
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("switching the bypass and the X-Ray lookup off puts both of KOReader's functions back", function()
     local features = { dictionary_bypass_enabled = true }
     local plugin, ui = reader(features)

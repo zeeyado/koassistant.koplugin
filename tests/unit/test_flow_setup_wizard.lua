@@ -212,6 +212,40 @@ TestRunner:test("the text-selection question: asked once, each answer writes the
     ui:restore()
 end)
 
+-- The last screen (B826; the maintainer, 2026-12-02: "should we be offering to
+-- open a general chat after it? seems strange? maybe should offer to show
+-- quick settings panel instead?")
+TestRunner:test("the last screen offers Quick Settings, not a general chat", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    for _i, face in ipairs({ { mark_complete = true }, { update = true } }) do
+        local ui = Recorder.install()
+        local plugin, stored = selectionPlugin({})
+        local opened, chats = 0, 0
+        plugin.onKOAssistantAISettings = function() opened = opened + 1 end
+        plugin.onKOAssistantGeneralChat = function() chats = chats + 1 end
+        local ctx = { results = { "Provider: one" }, mark_complete = face.mark_complete, update = face.update }
+        SetupWizard.stepFinish(plugin, ctx)
+        local box = ui:top()
+        TestRunner:assertTrue(box ~= nil and box.title:find(face.update and "UPDATE CHECK COMPLETE" or "SETUP COMPLETE", 1, true) ~= nil,
+            "the last screen is shown")
+        TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Open Quick Settings | Done")
+        TestRunner:assertTrue(type(stored.features._wizard_version) == "string", "the version's stamp is written")
+        ui:tap("Open Quick Settings")
+        TestRunner:assertEqual(opened, 1, "the panel opens")
+        TestRunner:assertEqual(chats, 0, "and no chat")
+        TestRunner:assertTrue(ui:top() ~= box, "the last screen is closed")
+        ui:restore()
+    end
+    -- a single topic run from the menu has no last screen
+    local ui = Recorder.install()
+    local plugin = selectionPlugin({})
+    local went_on = 0
+    SetupWizard.stepFinish(plugin, { results = {}, single = true }, function() went_on = went_on + 1 end)
+    TestRunner:assertEqual(went_on, 1)
+    TestRunner:assertEqual(ui:top(), nil)
+    ui:restore()
+end)
+
 TestRunner:test("the text-selection step: its probe, its place in the chain, the topic menu and this release's update check", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local decided, detail = SetupWizard.probeSelectionF({})

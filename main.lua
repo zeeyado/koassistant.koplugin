@@ -20976,6 +20976,25 @@ function AskGPT:syncDictionaryBypass()
         }
       end
 
+      -- Vocab builder auto-add in bypass mode, ALSO before the selection is
+      -- cleared (B823): the builder is handed the word alone and reads the
+      -- sentence around it itself, from KOReader's live selection. Sent after
+      -- the clear below, every word the bypass added arrived without one.
+      -- Only when the builder's own Auto add is on AND the bypass's switch
+      -- allows it; never for a local action (its lookup asks nobody).
+      local vocab_added = false
+      if not bypass_action.local_handler then
+        local vocab_settings = G_reader_settings and G_reader_settings:readSetting("vocabulary_builder") or {}
+        if vocab_settings.enabled and self_ref.ui.vocabbuilder  -- the plugin, by its folder name
+            and features.dictionary_bypass_vocab_add ~= false then
+          local book_title = (self_ref.ui.doc_props and self_ref.ui.doc_props.display_title) or _("AI Dictionary lookup")
+          local Event = require("ui/event")
+          self_ref.ui:handleEvent(Event:new("WordLookedUp", clean_word, book_title, false))
+          vocab_added = true
+          logger.dbg("KOAssistant: Auto-added word to vocabulary builder (bypass): " .. clean_word)
+        end
+      end
+
       -- NOW clear the selection highlight (after context and selection_data extraction)
       -- KOReader uses highlight:clear() to remove the selection highlight
       if highlight and highlight.clear then
@@ -21091,16 +21110,10 @@ function AskGPT:syncDictionaryBypass()
             dict_config.features.enable_streaming = false
           end
 
-          -- Vocab builder auto-add in bypass mode:
-          -- Only add if both vocab builder is enabled AND the bypass vocab setting allows it
-          local vocab_settings = G_reader_settings and G_reader_settings:readSetting("vocabulary_builder") or {}
-          if vocab_settings.enabled and self_ref.ui.vocabbuilder  -- the plugin, by its folder name
-              and features.dictionary_bypass_vocab_add ~= false then
-            local book_title = (self_ref.ui.doc_props and self_ref.ui.doc_props.display_title) or _("AI Dictionary lookup")
-            local Event = require("ui/event")
-            self_ref.ui:handleEvent(Event:new("WordLookedUp", clean_word, book_title, false))
+          -- (the word went to the Vocabulary builder above, while the
+          -- selection was there: the window's button then reads "Added")
+          if vocab_added then
             dict_config.features.vocab_word_auto_added = true
-            logger.dbg("KOAssistant: Auto-added word to vocabulary builder (bypass): " .. clean_word)
           end
 
           -- Execute the action

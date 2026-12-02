@@ -1615,7 +1615,7 @@ end
 -- the widget when that is not this viewer (the minimal popup)
 function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size)
   local font_css, font_dir = self:_scriptFontCSS(html_body)
-  return ScrollHtmlWidget:new {
+  local widget = ScrollHtmlWidget:new {
     html_body = html_body,
     css = getViewerCSS(self.text_align, font_css),
     html_resource_directory = font_dir,
@@ -1627,6 +1627,10 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size)
     highlight_text_selection = true,
     html_link_tapped_callback = handleLinkTap,
   }
+  -- a finger on a word of a line that mixes Arabic and English finds that
+  -- word (B821: KOReader's own hit test gives another one there)
+  require("koassistant.ui.html_selection").install(widget.htmlbox_widget)
+  return widget
 end
 
 -- The content widget of the Plain Text view, one copy as well. `dialog` as
@@ -4923,6 +4927,36 @@ function ChatGPTViewer.lookupFromWindow(dict, selection, lookup)
   return taken
 end
 
+--- The configuration a run started from a window's selection menu goes out
+--- with: the reader's settings as they are NOW, on a copy of the run's own
+--- (B820). The window's configuration is the copy its own request was made
+--- with: a run built on it went out with the Minimal Popup's view, the
+--- translator and the model of the moment that chat was started, whatever the
+--- reader had changed since with the chat open (its gear leads to Quick
+--- Settings), and after a reply on a model of the chat's own it went to that
+--- model. Nothing of the window is needed: the text is the selection's, and
+--- the run is a new one, as a highlight action's is (the same copy and scrub
+--- as the highlight bypass's).
+--- @param plugin table|nil the plugin instance (its configuration is the shared one)
+--- @param fallback table|nil the window's configuration, for a caller with no plugin
+--- @return table a configuration of the run's own, with its own features table
+function ChatGPTViewer.selectionRunConfig(plugin, fallback)
+  local base = plugin and plugin.configuration
+  if base and plugin.updateConfigFromSettings then
+    plugin:updateConfigFromSettings()
+  end
+  base = base or fallback or {}
+  local cfg = {}
+  for k, v in pairs(base) do cfg[k] = v end
+  cfg.features = {}
+  for k, v in pairs(base.features or {}) do cfg.features[k] = v end
+  -- whatever context the last dialog left on the shared table is not this run's
+  if plugin and plugin._scrubContextFeatures then
+    plugin:_scrubContextFeatures(cfg.features)
+  end
+  return cfg
+end
+
 --- The UI a word selected in a plugin window is looked up in: the reader or
 --- file browser on screen now, else the one the window was opened with. A
 --- window keeps its UI, which can close under it (B341: an artifact window
@@ -5069,8 +5103,10 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
         local Dialogs = require("koassistant.ui.dialogs")
         local action = Actions.getById("xray_lookup")
         if action then
+          -- (the reader's settings as they are now, B820; the book is the
+          -- surface's own, handed over)
           Dialogs.executeDirectAction(ui, action, text,
-            opts.configuration or (plugin and plugin.configuration), plugin,
+            ChatGPTViewer.selectionRunConfig(plugin, opts.configuration), plugin,
             { document_path = book_path })
         end
       end,
@@ -5100,12 +5136,9 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
           -- This selection came from an in-plugin viewer / dictionary popup, never the
           -- open document. Mark it (on a private copy — never mutate the shared config)
           -- so handlePredefinedPrompt won't pull the open book's surrounding context or
-          -- identity into the translation (B3).
-          local base_cfg = opts.configuration or (plugin and plugin.configuration)
-          local cfg = {}
-          for k, v in pairs(base_cfg or {}) do cfg[k] = v end
-          cfg.features = {}
-          for k, v in pairs((base_cfg or {}).features or {}) do cfg.features[k] = v end
+          -- identity into the translation (B3). The copy is of the reader's
+          -- settings as they are now, never of the window's own (B820).
+          local cfg = ChatGPTViewer.selectionRunConfig(plugin, opts.configuration)
           cfg.features._non_document_selection = true
           -- Nor is it the passage the window it was selected in is about (a
           -- chat about a selection carries that passage on its config): the
