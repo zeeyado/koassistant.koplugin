@@ -374,7 +374,7 @@ TestRunner:test("Translate Page and the selection popup's Translate ask the serv
     local body = viewer:sub(from, from + 900)
     local v_at = body:find('plugin.' .. ask, 1, true)
     TestRunner:assertTrue(v_at ~= nil, "the selection popup's Translate reads it too")
-    local v_shipped = body:find('Actions.getById("translate")', 1, true)
+    local v_shipped = body:find('require("koassistant.prompts.actions").getById("translate")', 1, true)
     TestRunner:assertTrue(v_shipped ~= nil and v_shipped > v_at, "the shipped one only as the fallback")
 end)
 

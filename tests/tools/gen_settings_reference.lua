@@ -133,6 +133,7 @@ Gen.DYNAMIC_LABELS = {
     auto_note_actions = "Auto-save Answers as Notes: …",
     dictionary_auto_note = "Auto-save Answers as Notes: …",
     anki_export_actions = "Answers Exported for Anki: …",
+    selection_menu_actions = "Selection Menu Actions: …",
     anki_columns = "Anki Columns: ID, Front, Back +5",
     translate_auto_note = "Auto-save Translations as Notes: …",
     manage_behaviors = "Manage Behaviors (N)",

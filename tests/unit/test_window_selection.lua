@@ -432,6 +432,118 @@ TestRunner:test("a run started from the selection menu: the reader's settings as
     TestRunner:assertTrue(body:find("opts.configuration or", 1, true) == nil, "none on the window's own configuration")
 end)
 
+TestRunner:test("the selection menu offers the reader's quick actions, each run on the selected text alone (B824)", function()
+    local Constants = require("koassistant.core.constants")
+    -- the list: the Minimal Popup's until it is changed, then its own (an empty one included)
+    local function ids(set)
+        local t = {}
+        for id in pairs(set) do t[#t + 1] = id end
+        table.sort(t)
+        return table.concat(t, " ")
+    end
+    TestRunner:assertEqual(ids(Constants.resolveSelectionMenuActions(nil, nil)), "quick_define quick_explain translate")
+    TestRunner:assertEqual(ids(Constants.resolveSelectionMenuActions(nil, { "explain" })), "explain", "the popup's list as the reader has it")
+    TestRunner:assertEqual(ids(Constants.resolveSelectionMenuActions({ "grammar" }, { "explain" })), "grammar")
+    TestRunner:assertEqual(ids(Constants.resolveSelectionMenuActions({}, { "explain" })), "", "none is a choice")
+
+    local real_run = Dialogs.executeDirectAction
+    local runs = {}
+    Dialogs.executeDirectAction = function(_ui, action, text, cfg) runs[#runs + 1] = { action = action, text = text, cfg = cfg } end
+    local restore = function() end
+    local ok, err = pcall(function()
+        local features = {}
+        local all = {
+            { id = "dictionary", text = "Dictionary", context = "highlight", dictionary_view = true },
+            { id = "explain", text = "Explain", context = "highlight" },
+            { id = "quick_define", text = "Quick Define", context = "highlight", compact_view = true },
+            { id = "quick_explain", text = "Quick Explain", context = "highlight" },
+            { id = "translate", text = "Translate", context = "highlight", translate_view = true },
+            { id = "xray_lookup", text = "Look up in X-Ray", context = "highlight", local_handler = "xray_lookup" },
+            { id = "ask", text = "Ask about it", context = "highlight", requires_input = true },
+            { id = "summary", text = "Summary", context = "book" },
+        }
+        local asked = {}
+        local base = { provider = "p", features = { selection_data = { pos0 = "a" }, is_book_context = true } }
+        local plugin = { configuration = base,
+            settings = { readSetting = function() return features end },
+            action_service = {
+                getAction = function(_s, ctx, id) return { id = id, context = ctx } end,
+                getAllActions = function(_s, ctx, include_disabled, has_book)
+                    asked = { ctx = ctx, include_disabled = include_disabled, has_book = has_book }
+                    return all
+                end,
+            } }
+        local boxes = { { x = 60, y = 190, w = 120, h = 30 } }
+        local cleared = 0
+        local function menu(ui)
+            restore()
+            local rows, closed, r, dialog = popup({ ui = ui or { document = {} }, plugin = plugin, configuration = base,
+                clear_highlight = function() cleared = cleared + 1 end, selection_boxes = boxes })
+            restore = r
+            local order = {}
+            for _i, row in ipairs(dialog.buttons) do
+                for _j, b in ipairs(row) do order[#order + 1] = b.text end
+            end
+            return rows, table.concat(order, " | "), closed
+        end
+
+        -- a reader who never changed the list: the Minimal Popup's (Translate has its row already)
+        local rows, order, closed = menu()
+        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain")
+        TestRunner:assertEqual(asked.ctx, "highlight")
+        TestRunner:assertEqual(asked.include_disabled, false, "an action the reader turned off is no row")
+        TestRunner:assertEqual(asked.has_book, true)
+        rows["Quick Explain"]()
+        TestRunner:assertEqual(closed(), 1, "the menu closes")
+        TestRunner:assertEqual(cleared, 0, "the selection stays marked: the run takes the mark off")
+        TestRunner:assertEqual(#runs, 1)
+        TestRunner:assertEqual(runs[1].action.id, "quick_explain")
+        TestRunner:assertEqual(runs[1].text, "the toll ledger")
+        local f = runs[1].cfg.features
+        TestRunner:assertEqual(f._non_document_selection, true, "it is not the book's text: nothing about the book goes along")
+        TestRunner:assertEqual(f._window_selection.boxes, boxes, "the answer's place is the selection's")
+        TestRunner:assertEqual(f.selection_data, nil, "and nothing is kept on the passage the window is about")
+        TestRunner:assertEqual(f.is_book_context, nil)
+        TestRunner:assertEqual(f._no_context_available, nil)
+        TestRunner:assertTrue(runs[1].cfg ~= base and f ~= base.features, "on a copy")
+        -- a dictionary-type action: no sentence of the book around a word of a window
+        rows = menu()
+        rows["Quick Define"]()
+        TestRunner:assertEqual(runs[2].action.id, "quick_define")
+        TestRunner:assertEqual(runs[2].cfg.features.dictionary_context, "")
+        TestRunner:assertEqual(runs[2].cfg.features._no_context_available, true)
+        TestRunner:assertEqual(runs[2].cfg.features._non_document_selection, true)
+
+        -- the popup's list as the reader has it
+        features.minimal_popup_actions = { "explain", "translate" }
+        rows, order = menu()
+        TestRunner:assertEqual(order, "Copy | Translate | Explain")
+
+        -- a list of its own: an action named like a row of the menu is told apart,
+        -- and what cannot run from here is no row (no request, typed words wanted, a book action)
+        features.selection_menu_actions = { "dictionary", "explain", "xray_lookup", "ask", "summary" }
+        rows, order = menu({ document = {}, dictionary = {} })
+        TestRunner:assertEqual(order, "Copy | Dictionary | Translate | Dictionary (KOA) | Explain")
+        rows["Dictionary (KOA)"]()
+        TestRunner:assertEqual(runs[3].action.id, "dictionary", "the reader's AI dictionary, not KOReader's lookup")
+        TestRunner:assertEqual(runs[3].cfg.features._no_context_available, true)
+
+        -- none ticked: the menu as it was
+        features.selection_menu_actions = {}
+        rows, order = menu()
+        TestRunner:assertEqual(order, "Copy | Translate")
+        -- no book open: the service is asked for what runs without one
+        features.selection_menu_actions = nil
+        menu({})
+        TestRunner:assertEqual(asked.has_book, false)
+        -- a window with no plugin behind it has no such rows (and no Translate)
+        TestRunner:assertEqual(#Viewer.selectionActionRows(nil, {}), 0)
+    end)
+    restore()
+    Dialogs.executeDirectAction = real_run
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("the selection menu's Dictionary: the bypass's run keeps the mark, KOReader's dictionary clears it", function()
     local restore = function() end
     local ok, err = pcall(function()
@@ -489,12 +601,13 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
             from = b
         end
     end
-    TestRunner:assertEqual(callers, 5, "the chat window, KOReader's text viewer and dictionary window, the X-Ray browser, the quiz")
+    TestRunner:assertEqual(callers, 6,
+        "the chat window, KOReader's text viewer, dictionary window and footnote popup, the X-Ray browser, the quiz")
     TestRunner:assertEqual(with_place, callers, "each hands its selection's place over")
     -- and every word lookup made from a window goes through the one hand-over
     local main = read("main.lua")
     local _a, lookups = main:gsub("ChatGPTViewer%.lookupFromWindow%(", "")
-    TestRunner:assertEqual(lookups, 2, "KOReader's text viewer and its dictionary window")
+    TestRunner:assertEqual(lookups, 3, "KOReader's text viewer, its dictionary window and its footnote popup")
     TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find("ChatGPTViewer.lookupFromWindow(", 1, true) ~= nil)
     TestRunner:assertTrue(read("koassistant/quiz/quiz_viewer.lua"):find("ChatGPTViewer.lookupFromWindow(", 1, true) ~= nil)
     -- KOReader's dictionary window: a lookup that stays its own keeps its own way with the mark
@@ -502,6 +615,20 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
     local patch = main:sub(a, assert(main:find("\nend\n", a, true)))
     TestRunner:assertTrue(patch:find("function() clearDictHighlight(dql_self) end),\n              function() orig_args(text, hold_duration) end)\n            return", 1, true) ~= nil,
         "nothing is cleared for it here")
+
+    -- KOReader's footnote popup (B825): the same rule, its own lookup for a word, the menu for more
+    local fa = assert(patch:find("function FootnoteWidget:init(...)", 1, true), "the footnote popup's start is wrapped")
+    local footnote = patch:sub(fa)
+    TestRunner:assertTrue(footnote:find("if not switchOn() or not (reader_ui and reader_ui.dictionary) then\n        return orig_args(text, hold_duration)", 1, true) ~= nil,
+        "the switch off: KOReader's own answer to a selection there")
+    TestRunner:assertTrue(footnote:find("ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(textWidget()), clear),\n          function() orig_args(text, hold_duration) end)", 1, true) ~= nil,
+        "a word: the popup's own lookup, told where the word stands")
+    TestRunner:assertTrue(footnote:find("selection_boxes = ChatGPTViewer.selectionBoxes(textWidget()),", 1, true) ~= nil)
+    -- and KOReader's three windows select as the plugin's own do, under the switch (B821, B828)
+    local _f, fixes = patch:gsub("fixSelection%(", "")
+    TestRunner:assertEqual(fixes, 4, "its definition, then the dictionary window, the footnote popup and the text viewer")
+    TestRunner:assertTrue(patch:find("local inner = scroll_widget and scroll_widget.htmlbox_widget\n    if inner and switchOn() then", 1, true) ~= nil,
+        "the HTML text alone, and only while the switch is on")
 
     -- the dispatch: consumed from the caller's config, kept for a popup run, cleared for any other
     local dialogs = read("koassistant/ui/dialogs.lua")

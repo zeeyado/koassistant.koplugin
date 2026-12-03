@@ -6361,6 +6361,33 @@ function AskGPT:buildAnkiExportActionsMenu()
   return self:_actionListMenu("anki_export_actions")
 end
 
+-- The actions offered as rows of the menu a text selection gets inside a
+-- window (Menus & Buttons: Selection Menu Actions; features.selection_menu_actions,
+-- nil = the Minimal Popup's list; ChatGPTViewer.buildTextSelectionPopup, B824).
+-- Its first row gives a list of its own back to following the popup's.
+function AskGPT:buildSelectionMenuActionsMenu()
+  local self_ref = self
+  local items = self:_actionListMenu("selection_menu_actions")
+  table.insert(items, 1, {
+    text = _("Same as the Minimal Popup"),
+    checked_func = function()
+      local f = self_ref.settings:readSetting("features") or {}
+      return type(f.selection_menu_actions) ~= "table"
+    end,
+    keep_menu_open = true,
+    separator = true,
+    callback = function()
+      local f = self_ref.settings:readSetting("features") or {}
+      if type(f.selection_menu_actions) ~= "table" then return end
+      f.selection_menu_actions = nil
+      self_ref.settings:saveSetting("features", f)
+      self_ref.settings:flush()
+      self_ref:updateConfigFromSettings()
+    end,
+  })
+  return items
+end
+
 -- That file's columns (B789; features.anki_columns, read through
 -- AnkiExport.columns): which ones are in it, in which order, under which
 -- names. One list for all books, on the list managers' screen.
@@ -6482,6 +6509,8 @@ function AskGPT:_actionListSet(key)
     return Constants.resolveMinimalPopupActions(f[key])
   elseif key == "anki_export_actions" then
     return Constants.resolveAnkiExportActions(f[key])
+  elseif key == "selection_menu_actions" then
+    return Constants.resolveSelectionMenuActions(f[key], f.minimal_popup_actions)
   end
   return Constants.resolveAutoNoteActions(f[key])
 end
@@ -25097,7 +25126,8 @@ function AskGPT:patchDictionarySelectionSave()
   end
 end
 
--- Patch TextViewer and DictQuickLookup for unified text selection behavior:
+-- Patch TextViewer, DictQuickLookup and FootnoteWidget (KOReader's three
+-- windows in which text can be selected) for unified text selection behavior:
 -- Single word + short hold → dictionary lookup
 -- Single word + long hold → selection popup (Copy, Dictionary, Translate, Notebook)
 -- Multi-word → selection popup
@@ -25304,6 +25334,92 @@ function AskGPT:patchTextSelectionHandlers()
     end
   end
 
+  -- The corrected selection of lines that mix directions (B821, B828) for the
+  -- HTML text of a KOReader window, under the reader's switch: text is
+  -- selected there as it is in the plugin's own windows (whose widgets get it
+  -- where they are built). Never the plain-text widget, which is right.
+  local function fixSelection(scroll_widget)
+    local inner = scroll_widget and scroll_widget.htmlbox_widget
+    if inner and switchOn() then
+      require("koassistant.ui.html_selection").install(inner)
+    end
+  end
+  -- KOReader's dictionary window builds its HTML text at its start and again
+  -- when a result of the other kind is shown
+  local orig_dql_scroll = DictQuickLookup._instantiateScrollWidget
+  if type(orig_dql_scroll) == "function" then
+    function DictQuickLookup:_instantiateScrollWidget(...)
+      local result = orig_dql_scroll(self, ...)
+      fixSelection(self.is_html and self.shw_widget or nil)
+      return result
+    end
+  end
+
+  -- KOReader's footnote popup (a book's footnotes, and any plugin's popup
+  -- built on it): the rule of its two other windows with selectable text
+  -- (B825). KOReader's own answer to a selection there is a lookup of
+  -- whatever was selected, made inside the popup's start for each popup, so
+  -- the start is the one place to take it over.
+  local FootnoteWidget = require("ui/widget/footnotewidget")
+  local orig_fn_init = FootnoteWidget.init
+  function FootnoteWidget:init(...)
+    orig_fn_init(self, ...)
+    local release = self.ges_events and self.ges_events.HoldReleaseText
+    if not (release and type(release.args) == "function") then return end
+    fixSelection(self.htmlwidget)
+    local orig_args = release.args
+    local popup = self
+    local function textWidget()
+      return popup.htmlwidget and popup.htmlwidget.htmlbox_widget or nil
+    end
+    local function clear()
+      local inner = textWidget()
+      if inner and inner.clearHighlight and inner:clearHighlight() then
+        inner:redrawHighlight()
+      end
+    end
+    release.args = function(text, hold_duration)
+      -- the switch off, or no reader to look a word up in: KOReader's own
+      local reader_ui = ReaderUI.instance
+      if not switchOn() or not (reader_ui and reader_ui.dictionary) then
+        return orig_args(text, hold_duration)
+      end
+      local plugin = getPlugin()
+      local features_now = plugin and plugin.settings and plugin.settings:readSetting("features") or nil
+      if ChatGPTViewer.countsAsWord(text, features_now) and not ChatGPTViewer.isLongHold(hold_duration) then
+        -- A word, a short hold: the popup's own lookup, as before (its close
+        -- callback takes the mark off). The word is selected in the popup,
+        -- not on the page, so an action that takes the lookup over gets no
+        -- sentence of the book, and its answer stands beside the word (B819).
+        reader_ui.dictionary._koassistant_non_reader_lookup = true
+        ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,
+          ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(textWidget()), clear),
+          function() orig_args(text, hold_duration) end)
+        return
+      end
+      -- more than a word, or a long hold: the menu
+      local doc_path = reader_ui.document and reader_ui.document.file
+      local append_to_notebook
+      if doc_path then
+        append_to_notebook = function(sel_text)
+          ChatGPTViewer.appendSnippetToNotebook(doc_path, sel_text, {
+            book_title = reader_ui.doc_props
+              and (reader_ui.doc_props.display_title or reader_ui.doc_props.title),
+          })
+        end
+      end
+      ChatGPTViewer.buildTextSelectionPopup(text, {
+        ui = reader_ui,
+        plugin = plugin,
+        configuration = plugin and plugin.configuration,
+        document_path = doc_path,
+        append_to_notebook = append_to_notebook,
+        clear_highlight = clear,
+        selection_boxes = ChatGPTViewer.selectionBoxes(textWidget()),
+      })
+    end
+  end
+
   -- Patch TextViewer to enable text selection highlighting by default
   -- and fix HoldPanText gesture (uses "hold" instead of "hold_pan")
   local orig_tv_init = TextViewer.init
@@ -25317,6 +25433,7 @@ function AskGPT:patchTextSelectionHandlers()
     if sw and sw.text_widget then
       sw.text_widget.highlight_text_selection = true
     end
+    fixSelection(sw)
 
     -- Fix live highlight during drag: TextViewer uses ges="hold" for HoldPanText
     -- (fires once) instead of ges="hold_pan" (fires continuously during drag)

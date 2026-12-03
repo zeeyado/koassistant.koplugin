@@ -3041,7 +3041,25 @@ local SettingsSchema = {
                     text = _("Enhance text selection"),
                     path = "features.enhance_text_selection",
                     default = false,
-                    help_text = _("Text you select in KOReader's own windows (its dictionary popup, its text viewers) gets the menu a selection has in KOAssistant's windows: Copy, Dictionary, Wikipedia, Translate, and Save Selection to Note for a word you looked up in a book. One word is looked up in the dictionary at once; a longer selection, or a very long press, opens the menu. Off: KOReader does its own thing there. A change applies to the next window you open."),
+                    help_text = _("Text you select in KOReader's own windows (its dictionary popup, its text viewers, its footnote popups) gets the menu a selection has in KOAssistant's windows: Copy, Dictionary, Wikipedia, Translate, your quick actions, and Save Selection to Note for a word you looked up in a book. One word is looked up in the dictionary at once; a longer selection, or a very long press, opens the menu. Off: KOReader does its own thing there. A change applies to the next window you open."),
+                },
+                {
+                    -- Which actions the selection's menu offers as rows (B824):
+                    -- KOAssistant's own windows and, with the switch above,
+                    -- KOReader's
+                    id = "selection_menu_actions",
+                    type = "submenu",
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        local n = 0
+                        for _k in pairs(Constants.resolveSelectionMenuActions(f.selection_menu_actions, f.minimal_popup_actions)) do n = n + 1 end
+                        if type(f.selection_menu_actions) ~= "table" then
+                            return T(_("Selection Menu Actions: %1 (as the Minimal Popup)"), n)
+                        end
+                        return T(_("Selection Menu Actions: %1"), n)
+                    end,
+                    callback = "buildSelectionMenuActionsMenu",
+                    help_text = _("The actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text alone: nothing about the book goes along, and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it is the Minimal Popup's own (Translate, Quick Define and Quick Explain by default)."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is

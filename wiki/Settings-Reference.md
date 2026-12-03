@@ -374,7 +374,8 @@ Explained on [Actions and Menus](Actions-and-Menus).
 | **Gestures** | | | | | |
 | Register gesture actions | toggle | Register KOAssistant actions in KOReader's gesture dispatcher. Requires restart. | On |  | [Actions and Menus](Actions-and-Menus) |
 | **Text selection in viewers** | | | | | |
-| Enhance text selection | toggle | Text you select in KOReader's own windows (its dictionary popup, its text viewers) gets the menu a selection has in KOAssistant's windows: Copy, Dictionary, Wikipedia, Translate, and Save Selection to Note for a word you looked up in a book. One word is looked up in the dictionary at once; a longer selection, or a very long press, opens the menu. Off: KOReader does its own thing there. A change applies to the next window you open. | Off |  | [Actions and Menus](Actions-and-Menus) |
+| Enhance text selection | toggle | Text you select in KOReader's own windows (its dictionary popup, its text viewers, its footnote popups) gets the menu a selection has in KOAssistant's windows: Copy, Dictionary, Wikipedia, Translate, your quick actions, and Save Selection to Note for a word you looked up in a book. One word is looked up in the dictionary at once; a longer selection, or a very long press, opens the menu. Off: KOReader does its own thing there. A change applies to the next window you open. | Off |  | [Actions and Menus](Actions-and-Menus) |
+| Selection Menu Actions: … | submenu | The actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text alone: nothing about the book goes along, and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it is the Minimal Popup's own (Translate, Quick Define and Quick Explain by default). |  |  | [Actions and Menus](Actions-and-Menus) |
 
 ## Backup & Reset
 

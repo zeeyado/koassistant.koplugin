@@ -1238,7 +1238,9 @@ end
 -- KOAssistant's selection menu in KOReader's own windows (B795; the
 -- maintainer, 2026-11-30: off by default, asked once). One answer writes the
 -- switch of Menus & Buttons and the stamp its probe reads. A CONFIGURE step:
--- the welcome chain, the topic menu, and the update check of 0.26.0.
+-- the welcome chain, the topic menu, and the update check of 0.26.0. The
+-- step says what the menu gives and names turning it on as the recommended
+-- answer; the default stays off (B826).
 function SetupWizard.stepSelection(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "selection") then
         return next_step()
@@ -1267,12 +1269,12 @@ function SetupWizard.stepSelection(plugin, ctx, next_step)
     local on_now = feats(plugin).enhance_text_selection == true
     dialog = ButtonDialog:new{
         title = _("TEXT SELECTION") .. "\n" ..
-            _("Text you select inside a KOAssistant window opens a small menu: Copy, Dictionary, Wikipedia, Translate, Save Selection to Note.") .. "\n" ..
-            _("KOAssistant can add this menu to KOReader's own dictionary popup and text viewers too. There KOReader otherwise looks a selection up or copies it at once.") .. "\n" ..
+            _("Text you select inside a KOAssistant window opens a small menu: Copy, Dictionary, Wikipedia, Translate and your quick actions (Quick Explain, Quick Define).") .. "\n" ..
+            _("KOAssistant can give the same menu to KOReader's own dictionary popup, text viewers and footnote popups. You can then translate or explain a few words of a definition or a footnote right where you are, and one held word is still looked up in the dictionary. Without it KOReader looks any selection up, or copies it, at once.") .. "\n" ..
             (on_now and _("The menu is on there now.") or _("The menu is off there now.")),
         buttons = {
             {
-                { text = on_now and _("Keep it on") or _("Turn it on"), callback = function() pick(true) end },
+                { text = on_now and _("Keep it on") or _("Turn it on (recommended)"), callback = function() pick(true) end },
                 { text = on_now and _("Turn it off") or _("Leave it off"), callback = function() pick(false) end },
             },
             {

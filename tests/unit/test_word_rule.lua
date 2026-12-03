@@ -319,7 +319,7 @@ TestRunner:test("a window and KOReader's own viewers read the same rule; the set
         "a selection inside a KOAssistant window")
     local n = 0
     for _hit in main_src:gmatch("ChatGPTViewer%.countsAsWord%(") do n = n + 1 end
-    TestRunner:assertEqual(n, 2, "KOReader's text viewer and its dictionary window, under Enhance text selection")
+    TestRunner:assertEqual(n, 3, "KOReader's text viewer, its dictionary window and its footnote popup, under Enhance text selection")
     TestRunner:assertEqual(main_src:find("isSingleWord(", 1, true), nil, "no second rule in main.lua")
     local Schema = require("koassistant.ui.settings_schema")
     local function row(id, items)

@@ -184,8 +184,11 @@ TestRunner:test("the text-selection question: asked once, each answer writes the
     TestRunner:assertTrue(box ~= nil and box.title:find("TEXT SELECTION", 1, true) ~= nil, "the question is shown")
     TestRunner:assertTrue(box.title:find("The menu is off there now.", 1, true) ~= nil, box.title)
     TestRunner:assertTrue(box.title:find("\u{2014}", 1, true) == nil, "no em dash")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Turn it on | Leave it off | Decide later")
-    ui:tap("Turn it on")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Turn it on (recommended) | Leave it off | Decide later",
+        "the question names the answer most readers will want; the default itself stays off (B826)")
+    TestRunner:assertTrue(box.title:find("footnote popups", 1, true) ~= nil and box.title:find("right where you are", 1, true) ~= nil,
+        "and says what the menu gives")
+    ui:tap("Turn it on (recommended)")
     TestRunner:assertEqual(stored.features.enhance_text_selection, true)
     TestRunner:assertEqual(stored.features._selection_menu_decided, true)
     TestRunner:assertEqual(went_on, 1, "the chain goes on, once")
@@ -278,7 +281,10 @@ TestRunner:test("the selection menu's switch is read at each selection: no resta
     local body = src:sub(s, e)
     TestRunner:assertEqual(body:find("if features.enhance_text_selection ~= true then return end", 1, true), nil,
         "the patch is installed whatever the switch says")
-    TestRunner:assertEqual(select(2, body:gsub("switchOn%(%)", "")), 4, "its helper, and a read in each of the three patched functions")
+    TestRunner:assertEqual(select(2, body:gsub("switchOn%(%)", "")), 6,
+        "its helper, a read in each of the four patched functions (the footnote popup's since B825), and the selection fix's")
+    TestRunner:assertTrue(body:find("if not switchOn() or not (reader_ui and reader_ui.dictionary) then\n        return orig_args(text, hold_duration)", 1, true) ~= nil,
+        "KOReader's footnote popup: its own answer to a selection when off")
     TestRunner:assertTrue(body:find("if not switchOn() then return orig_args(text, hold_duration) end", 1, true) ~= nil,
         "KOReader's dictionary window: its own answer to a selection when off")
     TestRunner:assertTrue(body:find("return orig_tv_handleTextSelection(self, text, hold_duration, start_idx, end_idx, to_source_index_func)", 1, true) ~= nil,

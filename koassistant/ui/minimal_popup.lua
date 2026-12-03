@@ -1109,6 +1109,10 @@ function MinimalPopup.showForResponse(opts)
                         viewer.original_highlighted_text,
                         viewer.configuration and viewer.configuration.features, opts.ui, opts.selection_data)
                     if native then extra[#extra + 1] = native end
+                    -- another: the word into KOReader's Vocabulary builder,
+                    -- for a dictionary answer about a word (B827)
+                    local vocab = viewer.vocabularyRow and viewer:vocabularyRow()
+                    if vocab then extra[#extra + 1] = vocab end
                     -- another one-off: a machine translation again by the AI
                     -- model (the popup closes, the new answer takes its place)
                     local again = viewer.translateAgainRow and viewer:translateAgainRow(close)

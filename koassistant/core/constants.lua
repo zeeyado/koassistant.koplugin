@@ -305,6 +305,21 @@ function Constants.resolveAutoNoteActions(saved)
     return set
 end
 
+--- The actions offered as rows of the menu a text selection gets inside a
+--- window (Menus & Buttons: Selection Menu Actions; B824) as a lookup set. PURE.
+--- nil = never customized: the Minimal Popup's own list, as it is at that
+--- moment (the quick answers are what a selection in a window is for); an
+--- edited list is taken as it is, an empty one included.
+--- @param saved table|nil features.selection_menu_actions (array of action ids)
+--- @param popup_saved table|nil features.minimal_popup_actions
+--- @return table set: { [action_id] = true }
+function Constants.resolveSelectionMenuActions(saved, popup_saved)
+    if type(saved) ~= "table" then return Constants.resolveMinimalPopupActions(popup_saved) end
+    local set = {}
+    for _idx, id in ipairs(saved) do set[id] = true end
+    return set
+end
+
 --- Get display text for a Quick Settings item
 --- @param id string: QS item ID
 --- @param _ function: gettext function
