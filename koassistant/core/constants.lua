@@ -305,19 +305,37 @@ function Constants.resolveAutoNoteActions(saved)
     return set
 end
 
---- The actions offered as rows of the menu a text selection gets inside a
---- window (Menus & Buttons: Selection Menu Actions; B824) as a lookup set. PURE.
---- nil = never customized: the Minimal Popup's own list, as it is at that
---- moment (the quick answers are what a selection in a window is for); an
---- edited list is taken as it is, an empty one included.
+--- The action rows of the menu a text selection gets inside a window, in
+--- their order (Menus & Buttons: Selection Menu Actions; B824). PURE.
+--- nil = never customized: the menu FOLLOWS the Minimal Popup's list, as it
+--- is at that moment (the quick answers are what a selection in a window is
+--- for), with Translate first and always there (a selection could always be
+--- translated; the popup's list says how a translation is SHOWN, not whether
+--- one is offered). The caller puts the followed actions in name order. An
+--- own list is taken as it is, in its order, an empty one included.
 --- @param saved table|nil features.selection_menu_actions (array of action ids)
 --- @param popup_saved table|nil features.minimal_popup_actions
---- @return table set: { [action_id] = true }
-function Constants.resolveSelectionMenuActions(saved, popup_saved)
-    if type(saved) ~= "table" then return Constants.resolveMinimalPopupActions(popup_saved) end
-    local set = {}
-    for _idx, id in ipairs(saved) do set[id] = true end
-    return set
+--- @return table list (array of action ids)
+--- @return boolean following (the list is the popup's, not the reader's own)
+function Constants.resolveSelectionMenuList(saved, popup_saved)
+    local list, seen = {}, {}
+    if type(saved) == "table" then
+        for _idx, id in ipairs(saved) do
+            if type(id) == "string" and id ~= "" and not seen[id] then
+                seen[id] = true
+                list[#list + 1] = id
+            end
+        end
+        return list, false
+    end
+    list[1] = "translate"
+    local rest = {}
+    for id in pairs(Constants.resolveMinimalPopupActions(popup_saved)) do
+        if id ~= "translate" then rest[#rest + 1] = id end
+    end
+    table.sort(rest)
+    for _idx, id in ipairs(rest) do list[#list + 1] = id end
+    return list, true
 end
 
 --- Get display text for a Quick Settings item

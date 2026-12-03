@@ -1,0 +1,280 @@
+-- The selection menu's action rows as a list the reader ticks and orders (B824).
+--
+-- Text selected inside a window (a chat, an X-Ray page, KOReader's dictionary,
+-- text viewers and footnote popups) gets a menu. Its action rows were a tick
+-- list in name order, with Translate fixed in front. They are one of the list
+-- managers now: a tap ticks an action, a hold moves it, the menu icon leads to
+-- every other manager and back, and Reset to defaults is the list's start:
+-- following the Minimal Popup's actions, Translate first. The first row says
+-- whether the list still follows, and takes it back there.
+-- Driven here through the manager's real code and the action service's real
+-- list functions; the menu's own rows are in test_window_selection.lua.
+--
+-- Run: lua tests/unit/test_flow_selection_menu_manager.lua  (or lua tests/run_tests.lua --unit)
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    package.path = table.concat({
+        plugin_dir .. "/?.lua", tests_dir .. "/?.lua", tests_dir .. "/lib/?.lua", package.path,
+    }, ";")
+    return plugin_dir
+end
+local PLUGIN_DIR = setupPaths()
+require("mock_koreader")
+local TestRunner = require("test_runner"):new()
+local Recorder = require("ui_recorder")
+
+print("")
+print(string.rep("=", 50))
+print("  The selection menu's actions: one list to tick and order")
+print(string.rep("=", 50))
+
+-- The list window is KOReader's Menu: a stand-in that keeps its rows and title
+local MENU = "ui/widget/menu"
+local saved_menu = package.loaded[MENU]
+package.loaded[MENU] = {
+    new = function(_cls, o)
+        o = o or {}
+        o.title_bar = { left_button = { image = { dimen = { x = 0, y = 0, w = 10, h = 10 } } } }
+        o.switchItemTable = function(self, title, items) self.title, self.item_table = title, items end
+        return o
+    end,
+    extend = function(_cls, o) return o or {} end,
+}
+local UIManager = require("ui/uimanager")
+local saved_tick = rawget(UIManager, "nextTick")
+UIManager.nextTick = function(_um, fn) fn() end
+
+local PM = "koassistant.ui.prompts_manager"
+local saved_pm = package.loaded[PM]
+package.loaded[PM] = nil
+local ui = Recorder.install()
+local PromptsManager = require(PM)
+local ActionService = require("koassistant.prompts.action_service")
+
+local function source(rel)
+    local handle = assert(io.open(PLUGIN_DIR .. "/" .. rel, "r"))
+    local text = handle:read("*a")
+    handle:close()
+    return text
+end
+
+-- The actions a reader has, as the service lists them (by name)
+local ACTIONS = {
+    { id = "ask", text = "Ask about it", context = "highlight", requires_input = true, enabled = true },
+    { id = "dictionary", text = "Dictionary", context = "highlight", dictionary_view = true, enabled = true },
+    { id = "explain", text = "Explain", context = "highlight", enabled = true },
+    { id = "xray_lookup", text = "Look up in X-Ray", context = "highlight", local_handler = "xray_lookup", enabled = true },
+    { id = "model_switch", text = "Model", context = "highlight", menu_button = true, local_handler = "model_switch", enabled = true },
+    { id = "quick_define", text = "Quick Define", context = "highlight", compact_view = true, enabled = true },
+    { id = "quick_explain", text = "Quick Explain", context = "highlight", enabled = true },
+    { id = "translate", text = "Translate", context = "highlight", translate_view = true, enabled = true },
+}
+
+local function world(features)
+    local data = { features = features or {} }
+    local flushed, synced = 0, 0
+    local settings = {
+        readSetting = function(_s, k) return data[k] end,
+        saveSetting = function(_s, k, v) data[k] = v end,
+        flush = function() flushed = flushed + 1 end,
+    }
+    local service = setmetatable({
+        settings = settings,
+        getAction = function(_s, _ctx, id)
+            for _i, a in ipairs(ACTIONS) do if a.id == id then return a end end
+            return nil
+        end,
+        getAllActions = function() return ACTIONS end,
+    }, { __index = ActionService })
+    local plugin = {
+        settings = settings,
+        action_service = service,
+        updateConfigFromSettings = function() synced = synced + 1 end,
+    }
+    for i = #ui.stack, 1, -1 do ui.stack[i] = nil end
+    for i = #ui.shown, 1, -1 do ui.shown[i] = nil end
+    local pm = PromptsManager:new(plugin)
+    return pm, data, function() return flushed, synced end
+end
+local function rows(pm)
+    local out = {}
+    for i, item in ipairs(pm.selection_menu_manager.item_table) do
+        if i > 1 then out[#out + 1] = item.text end
+    end
+    return table.concat(out, " / ")
+end
+local function row(pm, id)
+    for _i, item in ipairs(pm.selection_menu_manager.item_table) do
+        if (id == "follow" and item.follow_row) or (item.action and item.action.id == id) then return item end
+    end
+    error("no row for " .. tostring(id))
+end
+local function hold(pm, id)
+    pm.selection_menu_manager.onMenuHold(pm.selection_menu_manager, row(pm, id))
+end
+local function stored(data)
+    local list = data.features.selection_menu_actions
+    return type(list) == "table" and table.concat(list, " ") or tostring(list)
+end
+
+TestRunner:test("the list as shipped: it follows the Minimal Popup's actions, Translate first", function()
+    local pm = world()
+    pm:showSelectionMenuManager()
+    local menu = pm.selection_menu_manager
+    TestRunner:assertEqual(menu.title, "Selection Menu (3 enabled)")
+    TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].action == nil, "the help line is no action")
+    TestRunner:assertEqual(rows(pm),
+        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain /   Dictionary /   Explain",
+        "what can be a row: no action that wants typed words, no local action, no button that is no action")
+    -- the popup's list as the reader has it
+    local pm2 = world({ minimal_popup_actions = { "explain" } })
+    pm2:showSelectionMenuManager()
+    TestRunner:assertEqual(rows(pm2),
+        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Explain /   Dictionary /   Quick Define /   Quick Explain")
+end)
+
+TestRunner:test("a tap ticks an action in and out; the first change makes the list the menu's own", function()
+    local pm, data, counts = world()
+    pm:showSelectionMenuManager()
+    row(pm, "explain").callback()
+    TestRunner:assertEqual(stored(data), "translate quick_define quick_explain explain", "it starts from what the menu showed")
+    TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (4 enabled)")
+    TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions / ✓ [1] Translate", 1, true) ~= nil, rows(pm))
+    TestRunner:assertTrue(rows(pm):find("✓ [4] Explain", 1, true) ~= nil, rows(pm))
+    local flushed, synced = counts()
+    TestRunner:assertEqual(flushed, 1, "stored")
+    TestRunner:assertEqual(synced, 1, "and the plugin's configuration follows")
+    -- Translate is the reader's to take off
+    row(pm, "translate").callback()
+    TestRunner:assertEqual(stored(data), "quick_define quick_explain explain")
+    TestRunner:assertTrue(rows(pm):find("  Translate", 1, true) ~= nil, rows(pm))
+    -- a change in the Minimal Popup's list no longer reaches this menu
+    data.features.minimal_popup_actions = { "dictionary" }
+    pm:_refreshSelectionMenu()
+    TestRunner:assertTrue(rows(pm):find("✓ [1] Quick Define / ✓ [2] Quick Explain / ✓ [3] Explain", 1, true) ~= nil, rows(pm))
+end)
+
+TestRunner:test("a hold: the arrows move the action, and stay up for the next move", function()
+    local pm, data = world()
+    pm:showSelectionMenuManager()
+    hold(pm, "quick_explain")
+    TestRunner:assertTrue(row(pm, "quick_explain").bold == true, "the held row is marked")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓")
+    ui:tap("↑")
+    TestRunner:assertEqual(stored(data), "translate quick_explain quick_define", "moving is a change too: the list is the menu's own")
+    TestRunner:assertTrue(rows(pm):find("✓ [1] Translate / ✓ [2] Quick Explain / ✓ [3] Quick Define", 1, true) ~= nil, rows(pm))
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓", "the arrows again, for the same action")
+    ui:tap("↑")
+    TestRunner:assertEqual(stored(data), "quick_explain translate quick_define")
+    local up
+    for _i, b in ipairs(ui:top().buttons[1]) do if b.text == "↑" then up = b end end
+    TestRunner:assertEqual(up.enabled, false, "at the top the up arrow is off")
+    ui:tapOutside()
+    TestRunner:assertTrue(row(pm, "quick_explain").bold ~= true, "a tap outside takes the mark off")
+    -- a hold on an action that is not in the menu says how to add it
+    hold(pm, "explain")
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
+    TestRunner:assertTrue(ui:top().text:find("Tap to add to the selection menu.", 1, true) ~= nil)
+end)
+
+TestRunner:test("the first row: unticked by a tap with the same rows kept, ticked again after a question", function()
+    local pm, data = world()
+    pm:showSelectionMenuManager()
+    row(pm, "follow").callback()
+    TestRunner:assertEqual(stored(data), "translate quick_define quick_explain", "the same rows, the menu's own from here on")
+    TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions", 1, true) ~= nil, rows(pm))
+    row(pm, "explain").callback()
+    -- back to following: the reader's own order goes, so it asks
+    row(pm, "follow").callback()
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
+    TestRunner:assertTrue(ui:top().text:find("Follow the Minimal Popup's actions again?", 1, true) ~= nil)
+    TestRunner:assertEqual(stored(data), "translate quick_define quick_explain explain", "nothing changes before the answer")
+    ui:tap("OK")
+    TestRunner:assertEqual(data.features.selection_menu_actions, nil, "nothing stored: it follows")
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain",
+        1, true) ~= nil, rows(pm))
+    -- a hold on the row says what it means
+    hold(pm, "follow")
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
+    TestRunner:assertTrue(ui:top().text:find("Translate and whatever the Minimal Popup's own list holds", 1, true) ~= nil)
+end)
+
+TestRunner:test("the menu icon: every manager and this one's place, then Reset to defaults", function()
+    local pm, data = world({ selection_menu_actions = { "explain" } })
+    pm:showSelectionMenuManager()
+    pm.selection_menu_manager.onLeftButtonTap()
+    local texts = table.concat(ui:texts(), " | ")
+    TestRunner:assertTrue(texts:find("Dictionary Popup → | ● Selection Menu | Input Dialog Actions →", 1, true) ~= nil, texts)
+    TestRunner:assertTrue(texts:find("Reset to defaults", 1, true) ~= nil, texts)
+    ui:tap("Reset to defaults")
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
+    ui:tap("OK")
+    TestRunner:assertEqual(data.features.selection_menu_actions, nil, "the list as shipped follows the Minimal Popup's")
+    -- every other manager's menu leads here
+    local src = source("koassistant/ui/prompts_manager.lua")
+    TestRunner:assertTrue(src:find('{ group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function() self_ref:showSelectionMenuManager() end },',
+        1, true) ~= nil, "one of the reader popups' managers, in the loop every manager's menu shows")
+end)
+
+TestRunner:test("the resets know this menu: its own row among the menus' resets, and the reset of every action menu", function()
+    local pm, data = world({ selection_menu_actions = { "explain" } })
+    local resets = 0
+    pm.plugin.resetSelectionMenuActions = function() resets = resets + 1 end
+    pm.refreshMenu = function() end
+    pm:showResetMenusDialog()
+    local texts = table.concat(ui:texts(), " | ")
+    TestRunner:assertTrue(texts:find("Reset Dictionary Popup | Reset Selection Menu | Reset Quick Actions", 1, true) ~= nil, texts)
+    ui:tap("Reset Selection Menu")
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
+    TestRunner:assertTrue(ui:top().text:find("follows the Minimal Popup's actions again", 1, true) ~= nil)
+    TestRunner:assertEqual(resets, 0, "nothing before the answer")
+    ui:tap("OK")
+    TestRunner:assertEqual(resets, 1)
+    TestRunner:assertEqual(stored(data), "explain", "(the plugin's own function does the write)")
+    -- that function, and the reset of every action menu, clear the list through the service
+    local main = source("main.lua")
+    local a = assert(main:find("function AskGPT:resetSelectionMenuActions(touchmenu_instance)", 1, true))
+    TestRunner:assertTrue(main:sub(a, a + 200):find("self.action_service:setSelectionMenuActions(nil)", 1, true) ~= nil)
+    local b = assert(main:find("function AskGPT:resetActionMenus(silent)", 1, true))
+    local c = assert(main:find("\nend\n", b, true))
+    TestRunner:assertTrue(main:sub(b, c):find("self.action_service:setSelectionMenuActions(nil)", 1, true) ~= nil,
+        "Reset All Menus and Quick: Actions only take it back to following too")
+end)
+
+TestRunner:test("the wiring: the Settings row opens the manager; the menu and the manager read one list", function()
+    local schema = source("koassistant/ui/settings_schema.lua")
+    local a = assert(schema:find('id = "selection_menu_actions",', 1, true))
+    local b = assert(schema:find("separator = true,", a, true))
+    local row_src = schema:sub(a, b)
+    TestRunner:assertTrue(row_src:find('type = "action",', 1, true) ~= nil)
+    TestRunner:assertTrue(row_src:find('callback = "showSelectionMenuManager",', 1, true) ~= nil)
+    TestRunner:assertTrue(row_src:find("keep_menu_open = true,", 1, true) ~= nil, "a manager opens over the Settings menu")
+    local main = source("main.lua")
+    TestRunner:assertTrue(main:find("function AskGPT:showSelectionMenuManager()", 1, true) ~= nil)
+    -- one reader of the stored list: the service, which the menu asks too
+    local viewer = source("koassistant/ui/chatgptviewer.lua")
+    TestRunner:assertTrue(viewer:find("list = service:getSelectionMenuActions()", 1, true) ~= nil)
+    for _i, file in ipairs({ "main.lua", "koassistant/ui/chatgptviewer.lua", "koassistant/ui/prompts_manager.lua",
+            "koassistant/ui/settings_schema.lua" }) do
+        TestRunner:assertTrue(source(file):find("features.selection_menu_actions", 1, true) == nil
+            and source(file):find("f.selection_menu_actions", 1, true) == nil,
+            file .. " reads the list through the action service")
+    end
+    local registry = source("koassistant/storage/storage_registry.lua")
+    TestRunner:assertTrue(registry:find('"selection_menu_actions",', 1, true) ~= nil, "the key is registered")
+end)
+
+-- everything replaced goes back: one Lua process runs the whole suite
+ui:restore()
+UIManager.nextTick = saved_tick
+package.loaded[MENU] = saved_menu
+package.loaded[PM] = saved_pm
+
+print("")
+print(string.format("Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
+return TestRunner.failed == 0

@@ -6361,33 +6361,6 @@ function AskGPT:buildAnkiExportActionsMenu()
   return self:_actionListMenu("anki_export_actions")
 end
 
--- The actions offered as rows of the menu a text selection gets inside a
--- window (Menus & Buttons: Selection Menu Actions; features.selection_menu_actions,
--- nil = the Minimal Popup's list; ChatGPTViewer.buildTextSelectionPopup, B824).
--- Its first row gives a list of its own back to following the popup's.
-function AskGPT:buildSelectionMenuActionsMenu()
-  local self_ref = self
-  local items = self:_actionListMenu("selection_menu_actions")
-  table.insert(items, 1, {
-    text = _("Same as the Minimal Popup"),
-    checked_func = function()
-      local f = self_ref.settings:readSetting("features") or {}
-      return type(f.selection_menu_actions) ~= "table"
-    end,
-    keep_menu_open = true,
-    separator = true,
-    callback = function()
-      local f = self_ref.settings:readSetting("features") or {}
-      if type(f.selection_menu_actions) ~= "table" then return end
-      f.selection_menu_actions = nil
-      self_ref.settings:saveSetting("features", f)
-      self_ref.settings:flush()
-      self_ref:updateConfigFromSettings()
-    end,
-  })
-  return items
-end
-
 -- That file's columns (B789; features.anki_columns, read through
 -- AnkiExport.columns): which ones are in it, in which order, under which
 -- names. One list for all books, on the list managers' screen.
@@ -6509,8 +6482,6 @@ function AskGPT:_actionListSet(key)
     return Constants.resolveMinimalPopupActions(f[key])
   elseif key == "anki_export_actions" then
     return Constants.resolveAnkiExportActions(f[key])
-  elseif key == "selection_menu_actions" then
-    return Constants.resolveSelectionMenuActions(f[key], f.minimal_popup_actions)
   end
   return Constants.resolveAutoNoteActions(f[key])
 end
@@ -6857,7 +6828,9 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
           interaction_languages = features.interaction_languages,
           user_languages = features.user_languages,
           primary_language = features.primary_language,
-        }, self.ui and self.ui.doc_settings))
+        }, (non_reader_lookup and lookup_book
+            and require("koassistant.storage.doc_settings").resolve(lookup_book, self.ui))
+          or (self.ui and self.ui.doc_settings)))
 
       -- Create a shallow copy of configuration to avoid polluting global state
       local dict_config = {}
@@ -6937,6 +6910,14 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
       local vocab_settings = G_reader_settings and G_reader_settings:readSetting("vocabulary_builder") or {}
       if vocab_settings.enabled and self.ui and self.ui.vocabbuilder then
         dict_config.features.vocab_word_auto_added = true
+      end
+
+      -- A word looked up from a window of another book than the open one
+      -- (a chat, an X-Ray, a quiz) is that book's: its settings, its chat
+      -- where dictionary answers are saved (B829)
+      if non_reader_lookup and lookup_book then
+        dict_config.features._xray_entry_book = lookup_book
+        dict_config.document_path = lookup_book
       end
 
       -- Execute the action
@@ -20435,6 +20416,13 @@ function AskGPT:showDictionaryPopupManager()
   prompts_manager:showDictionaryPopupManager()
 end
 
+-- The action rows of the menu that text selected inside a window gets
+-- (Menus & Buttons: Selection Menu Actions; B824)
+function AskGPT:showSelectionMenuManager()
+  local prompts_manager = PromptsManager:new(self)
+  prompts_manager:showSelectionMenuManager()
+end
+
 function AskGPT:showQuickActionsManager()
   local prompts_manager = PromptsManager:new(self)
   prompts_manager:showQuickActionsManager()
@@ -21068,7 +21056,9 @@ function AskGPT:syncDictionaryBypass()
               interaction_languages = features.interaction_languages,
               user_languages = features.user_languages,
               primary_language = features.primary_language,
-            }, self_ref.ui and self_ref.ui.doc_settings))
+            }, (non_reader_lookup and lookup_book_override
+                and require("koassistant.storage.doc_settings").resolve(lookup_book_override, self_ref.ui))
+              or (self_ref.ui and self_ref.ui.doc_settings)))
 
           -- Create a shallow copy of configuration to avoid polluting global state
           local dict_config = {}
@@ -21143,6 +21133,13 @@ function AskGPT:syncDictionaryBypass()
           -- selection was there: the window's button then reads "Added")
           if vocab_added then
             dict_config.features.vocab_word_auto_added = true
+          end
+
+          -- A word held in a window of another book than the open one is
+          -- that book's (B829, as the dictionary popup's buttons)
+          if non_reader_lookup and lookup_book_override then
+            dict_config.features._xray_entry_book = lookup_book_override
+            dict_config.document_path = lookup_book_override
           end
 
           -- Execute the action
@@ -22543,6 +22540,8 @@ function AskGPT:resetActionMenus(silent)
   -- File browser actions
   self.settings:delSetting("file_browser_actions")
   self.settings:delSetting("_dismissed_file_browser_actions")
+  -- The selection menu's own list (B824): it follows the Minimal Popup's again
+  if self.action_service then self.action_service:setSelectionMenuActions(nil) end
   -- the gesture defaults the reader removed come back with a reset (B581;
   -- the queue audit of 2026-11-06)
   self.settings:delSetting("_dismissed_gesture_actions")
@@ -22569,6 +22568,18 @@ function AskGPT:resetDictionaryPopupActions(touchmenu_instance)
   self.settings:flush()
   UIManager:show(Notification:new{
     text = _("Dictionary popup actions reset"),
+    timeout = 2,
+  })
+  if touchmenu_instance then touchmenu_instance:updateItems() end
+end
+
+-- Reset the selection menu's actions only (B824): the list follows the
+-- Minimal Popup's actions again
+function AskGPT:resetSelectionMenuActions(touchmenu_instance)
+  if self.action_service then self.action_service:setSelectionMenuActions(nil) end
+  self:updateConfigFromSettings()
+  UIManager:show(Notification:new{
+    text = _("Selection menu actions reset"),
     timeout = 2,
   })
   if touchmenu_instance then touchmenu_instance:updateItems() end
@@ -25303,8 +25314,11 @@ function AskGPT:patchTextSelectionHandlers()
         -- Multi-word, or single word + long hold: show our popup
         local reader_ui = ReaderUI.instance
         local plugin = getPlugin()
-        -- Same open-book targeting as the TextViewer patch (Q3 decision)
-        local doc_path = reader_ui and reader_ui.document and reader_ui.document.file
+        -- The book of the window the looked-up word was selected in, where
+        -- the lookup carried one (a chat, an X-Ray or a quiz of another book:
+        -- B829), else the open book, as the TextViewer patch (Q3 decision)
+        local doc_path = dql_self._koassistant_lookup_book
+          or (reader_ui and reader_ui.document and reader_ui.document.file)
         local append_to_notebook
         if doc_path then
           append_to_notebook = function(sel_text)

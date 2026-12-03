@@ -832,6 +832,16 @@ function PromptsManager:showResetMenusDialog()
                     end,
                 })
             end }},
+            {{ text = _("Reset Selection Menu"), callback = function()
+                UIManager:close(dialog)
+                UIManager:show(ConfirmBox:new{
+                    text = _("Reset the selection menu's actions to defaults?\n\nThe menu then follows the Minimal Popup's actions again, with Translate first."),
+                    ok_callback = function()
+                        self_ref.plugin:resetSelectionMenuActions()
+                        self_ref:refreshMenu()
+                    end,
+                })
+            end }},
             {{ text = _("Reset Quick Actions"), callback = function()
                 UIManager:close(dialog)
                 UIManager:show(ConfirmBox:new{
@@ -5929,6 +5939,7 @@ function PromptsManager:_managerNavButtons(from)
         { group = 1, field = "prompts_menu", label = _("Manage Actions"), show = function() self_ref:showPromptsMenu() end },
         { group = 2, field = "highlight_menu_manager", label = _("Highlight Menu"), show = function() self_ref:showHighlightMenuManager() end },
         { group = 2, field = "dictionary_popup_menu", label = _("Dictionary Popup"), show = function() self_ref:showDictionaryPopupManager() end },
+        { group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function() self_ref:showSelectionMenuManager() end },
         { group = 2, field = "input_actions_menu", label = _("Input Dialog Actions"), chooser = true },
         { group = 3, field = "quick_actions_menu", label = _("QA Panel Actions"), show = function() self_ref:showQuickActionsManager() end },
         { group = 3, field = "qa_utilities_menu", label = _("QA Panel Utilities"), show = function() self_ref:showQaUtilitiesManager() end },
@@ -6111,6 +6122,168 @@ function PromptsManager:showHighlightMenuManager()
         end,
     }
     UIManager:show(self.highlight_menu_manager)
+end
+
+-- ============================================================
+-- Selection Menu Actions Manager (B824): the action rows of the menu that
+-- text selected inside a window gets. The highlight menu manager's shape,
+-- with one row more: until the reader changes the list it follows the
+-- Minimal Popup's actions (Translate first), and that row says so and takes
+-- the list back to following.
+-- ============================================================
+
+function PromptsManager:_buildSelectionMenuItems(bold_id)
+    local features = self.plugin.settings:readSetting("features") or {}
+    local all_actions, following = self.plugin.action_service:getAllHighlightActionsWithSelectionMenuState()
+    local menu_count = 0
+    local menu_items = {}
+
+    table.insert(menu_items, {
+        text = _("✓ = in menu | Tap = toggle | Hold = move | ☰ = navigate"),
+        dim = true,
+        callback = function() end,
+    })
+    table.insert(menu_items, {
+        text = (following and "✓ " or "  ") .. _("Follow the Minimal Popup's actions"),
+        follow_row = true,
+        callback = function()
+            if following then
+                -- the same rows, as the reader's own list from here on
+                local list = self.plugin.action_service:getSelectionMenuActions()
+                self.plugin.action_service:setSelectionMenuActions(list)
+                self:_selectionMenuChanged()
+            else
+                self:_followPopupForSelectionMenu()
+            end
+        end,
+    })
+
+    for _idx, item in ipairs(all_actions) do
+        local action = item.action
+        if item.in_menu then menu_count = menu_count + 1 end
+        local prefix = item.in_menu and "✓ " or "  "
+        local position = item.in_menu and string.format("[%d] ", item.menu_position) or ""
+        local source_indicator = ""
+        if action.source == "ui" then source_indicator = " ★"
+        elseif action.source == "config" then source_indicator = " ◆" end
+
+        table.insert(menu_items, {
+            text = prefix .. position .. ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action),
+            action = action,
+            in_menu = item.in_menu,
+            menu_position = item.menu_position,
+            bold = (item.in_menu and action.id == bold_id),
+            callback = function()
+                self.plugin.action_service:toggleSelectionMenuAction(action.id)
+                self:_selectionMenuChanged()
+            end,
+        })
+    end
+    return menu_items, menu_count
+end
+
+-- After a write: the plugin's configuration follows, the list is drawn again
+function PromptsManager:_selectionMenuChanged(bold_id)
+    if self.plugin.updateConfigFromSettings then self.plugin:updateConfigFromSettings() end
+    UIManager:nextTick(function() self:_refreshSelectionMenu(bold_id) end)
+end
+
+-- Back to following the Minimal Popup's actions: the reader's own list and
+-- its order go, so it asks first
+function PromptsManager:_followPopupForSelectionMenu()
+    local self_ref = self
+    self:_confirmAndReset(
+        _("Follow the Minimal Popup's actions again?\n\nThe selection menu then offers Translate and the actions of the Minimal Popup's list, whatever that list holds. Your own selection and order for this menu are dropped."),
+        function()
+            self_ref.plugin.action_service:setSelectionMenuActions(nil)
+            if self_ref.plugin.updateConfigFromSettings then self_ref.plugin:updateConfigFromSettings() end
+        end,
+        "selection_menu_manager", function() self_ref:showSelectionMenuManager() end)
+end
+
+function PromptsManager:_refreshSelectionMenu(bold_id)
+    if not self.selection_menu_manager then return end
+    local menu_items, menu_count = self:_buildSelectionMenuItems(bold_id)
+    self.selection_menu_manager:switchItemTable(
+        T(_("Selection Menu (%1 enabled)"), menu_count), menu_items, -1)
+end
+
+function PromptsManager:showSelectionMenuManager()
+    if not self.plugin.action_service then
+        UIManager:show(InfoMessage:new{ text = _("Action service not available.") })
+        return
+    end
+
+    local menu_items, menu_count = self:_buildSelectionMenuItems()
+    local self_ref = self
+    self.selection_menu_manager = Menu:new{
+        title = T(_("Selection Menu (%1 enabled)"), menu_count),
+        title_bar_left_icon = "appbar.menu",
+        onLeftButtonTap = function()
+            local from = "selection_menu_manager"
+            local buttons = self_ref:_managerNavButtons(from)
+            table.insert(buttons,
+                {{ text = _("Reset to defaults"), align = "left", callback = function()
+                    self_ref:_followPopupForSelectionMenu()
+                end }})
+            self_ref:_showAnchoredMenu(self_ref.selection_menu_manager, buttons)
+        end,
+        item_table = menu_items,
+        width = self.width,
+        height = self.height,
+        covers_fullscreen = true,
+        is_borderless = true,
+        is_popout = false,
+        onMenuHold = function(_menu_widget, menu_item)
+            if not menu_item then return end
+            if menu_item.follow_row then
+                UIManager:show(InfoMessage:new{
+                    text = _("While this is ticked, the selection menu offers Translate and whatever the Minimal Popup's own list holds. Changing anything here makes the list this menu's own."),
+                })
+                return
+            end
+            if not menu_item.action then return end
+            if menu_item.in_menu then
+                self_ref:_refreshSelectionMenu(menu_item.action.id)
+                local service = self_ref.plugin.action_service
+                local move_fn = function(id, dir)
+                    service:moveSelectionMenuAction(id, dir)
+                    if self_ref.plugin.updateConfigFromSettings then self_ref.plugin:updateConfigFromSettings() end
+                end
+                local function find_pos(target_id)
+                    local total, pos = 0, nil
+                    for _i, a in ipairs((service:getAllHighlightActionsWithSelectionMenuState())) do
+                        if a.in_menu then
+                            total = total + 1
+                            if a.action.id == target_id then pos = a.menu_position end
+                        end
+                    end
+                    return pos, total
+                end
+                local function reshow(moved_id)
+                    self_ref:_refreshSelectionMenu(moved_id)
+                    local pos, total = find_pos(moved_id)
+                    if pos then
+                        self_ref:showOrderItemOptions(moved_id, pos, total,
+                            move_fn, reshow, function() self_ref:_refreshSelectionMenu() end)
+                    end
+                end
+                local pos, total = find_pos(menu_item.action.id)
+                if pos then
+                    self_ref:showOrderItemOptions(menu_item.action.id, pos, total,
+                        move_fn, reshow, function() self_ref:_refreshSelectionMenu() end)
+                end
+            else
+                UIManager:show(InfoMessage:new{
+                    text = string.format("%s\n\nSource: %s\n\nTap to add to the selection menu.",
+                        menu_item.action.text or menu_item.action.id,
+                        menu_item.action.source or "builtin"),
+                    timeout = 3,
+                })
+            end
+        end,
+    }
+    UIManager:show(self.selection_menu_manager)
 end
 
 -- ============================================================

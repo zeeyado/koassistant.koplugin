@@ -3048,18 +3048,11 @@ local SettingsSchema = {
                     -- KOAssistant's own windows and, with the switch above,
                     -- KOReader's
                     id = "selection_menu_actions",
-                    type = "submenu",
-                    text_func = function(plugin)
-                        local f = plugin.settings:readSetting("features") or {}
-                        local n = 0
-                        for _k in pairs(Constants.resolveSelectionMenuActions(f.selection_menu_actions, f.minimal_popup_actions)) do n = n + 1 end
-                        if type(f.selection_menu_actions) ~= "table" then
-                            return T(_("Selection Menu Actions: %1 (as the Minimal Popup)"), n)
-                        end
-                        return T(_("Selection Menu Actions: %1"), n)
-                    end,
-                    callback = "buildSelectionMenuActionsMenu",
-                    help_text = _("The actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text alone: nothing about the book goes along, and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it is the Minimal Popup's own (Translate, Quick Define and Quick Explain by default)."),
+                    type = "action",
+                    text = _("Selection Menu Actions"),
+                    callback = "showSelectionMenuManager",
+                    keep_menu_open = true,
+                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text alone: nothing about the book goes along, and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define and Quick Explain by default)."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is
@@ -3188,9 +3181,9 @@ local SettingsSchema = {
                             id = "quick_reset_actions",
                             type = "action",
                             text = _("Quick: Actions only"),
-                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
                             confirm = true,
-                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
                             callback = "quickResetActions",
                         },
                         -- Quick: Fresh start

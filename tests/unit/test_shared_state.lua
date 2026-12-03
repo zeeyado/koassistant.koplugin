@@ -284,6 +284,88 @@ TestRunner:test("an X-Ray entry's chat or wiki reads the entry's book's settings
     TestRunner:assertEqual(features._xray_entry_book, nil, "an entry that scrubs drops the key")
 end)
 
+-- ── Text selected in a window of one book, beside another open book ─────────
+-- The selection menu's runs (Translate, the quick actions) named no book, so
+-- the request took the open book's settings and saved its chat there; with no
+-- book open the chat was saved nowhere (B829). The run's configuration now
+-- names the window's book, or says "no book" for a general chat's window.
+TestRunner:test("a run from a window's selection menu reads and saves for the window's book, not the open one (B829)", function()
+    local BookSettings = require("koassistant.books.book_settings")
+    local ui = { document = { file = OPEN_BOOK } }
+    -- THE read of the run's book
+    TestRunner:assertEqual(BookSettings.highlightRunBook({ _xray_entry_book = OTHER_BOOK }, ui), OTHER_BOOK)
+    TestRunner:assertEqual(BookSettings.highlightRunBook({ _xray_entry_book = OTHER_BOOK }, nil), OTHER_BOOK, "with no book open")
+    TestRunner:assertEqual(BookSettings.highlightRunBook({ _xray_entry_book = false }, ui), nil,
+        "a general chat's window: no book, whatever is open")
+    TestRunner:assertEqual(BookSettings.highlightRunBook({}, ui), OPEN_BOOK, "a highlight is the open book's")
+    TestRunner:assertEqual(BookSettings.highlightRunBook(nil, nil), nil)
+
+    -- the request's per-book settings
+    local dialogs = read("koassistant/ui/dialogs.lua")
+    local a = dialogs:find("\n    local per_book_file\n", 1, true)
+    local b = a and dialogs:find("\n    local per_book_ds = nil", a, true)
+    local perBookFile = assert(loadChunk("return function(context, ui, config)\n" .. dialogs:sub(a, b)
+        .. "\nreturn per_book_file\nend", "per_book_file"))()
+    TestRunner:assertEqual(perBookFile("highlight", ui, { features = { _xray_entry_book = OTHER_BOOK } }), OTHER_BOOK,
+        "the window's book's domain, languages and Background")
+    TestRunner:assertEqual(perBookFile("highlight", ui, { features = { _xray_entry_book = false } }), nil,
+        "none of the open book's for a general chat's window")
+
+    -- the run's book and its chat's store (executeDirectAction's own block)
+    local c = assert(dialogs:find("    local forced_path = opts and opts.document_path\n", 1, true))
+    local d = assert(dialogs:find("forced_path = target end\n    end\n", c, true))
+    local owner = assert(loadChunk("return function(opts, ui, configuration)\n"
+        .. dialogs:sub(c, d + #"forced_path = target end\n    end\n" - 1)
+        .. "\nreturn forced_path, no_book_store\nend", "forced_path"))()
+    local forced, store = owner(nil, ui, { features = { _xray_entry_book = OTHER_BOOK } })
+    TestRunner:assertEqual(forced, OTHER_BOOK, "the chat is saved under the window's book")
+    TestRunner:assertEqual(store, nil)
+    forced, store = owner(nil, ui, { document_path = "__GENERAL_CHATS__", features = { _xray_entry_book = false } })
+    TestRunner:assertEqual(forced, nil, "no book")
+    TestRunner:assertEqual(store, "__GENERAL_CHATS__", "the general chats")
+    forced, store = owner(nil, ui, { document_path = "__LIBRARY_CHATS__", features = { _xray_entry_book = false } })
+    TestRunner:assertEqual(store, "__LIBRARY_CHATS__")
+    forced, store = owner(nil, ui, { features = { _xray_entry_book = false,
+        is_book_context = true, book_metadata = { file = OTHER_BOOK } } })
+    TestRunner:assertEqual(forced, nil, "no book stays no book")
+    TestRunner:assertEqual(store, "__GENERAL_CHATS__")
+    forced, store = owner({ document_path = "/books/third.epub" }, ui, { features = { _xray_entry_book = OTHER_BOOK } })
+    TestRunner:assertEqual(forced, "/books/third.epub", "a caller's explicit book still wins")
+    forced, store = owner(nil, ui, { features = {} })
+    TestRunner:assertEqual(forced, nil, "nothing named: the open book, as before")
+    TestRunner:assertEqual(store, nil)
+    -- the open document's identity is not read for a run of no book's, and
+    -- the answer's window and saved chat are that store's
+    TestRunner:assertTrue(dialogs:find("if not no_book_store and ui and ui.document and (not forced_path or ui.document.file == forced_path) then",
+        1, true) ~= nil)
+    TestRunner:assertTrue(dialogs:find("document_path or no_book_store, plugin, book_metadata, nil, ui)", 1, true) ~= nil)
+
+    -- who translates and the Quick default ask the same book
+    local _n, reads = dialogs:gsub("%.highlightRunBook%(", "")
+    TestRunner:assertEqual(reads, 5, "the per-book settings, the request config's own block (Background, answer language, effort dials), who translates (twice: the dispatch and the direct run), the Quick default")
+    -- the request config's block: a request that names its book, or none, never takes the open one
+    local e = assert(dialogs:find("    local lang_file = features.book_metadata and features.book_metadata.file\n", 1, true))
+    local f = assert(dialogs:find("\n    if lang_file then\n", e, true))
+    local langFile = assert(loadChunk("return function(features, plugin)\n" .. dialogs:sub(e, f)
+        .. "\nreturn lang_file\nend", "lang_file"))()
+    local plugin = { ui = ui }
+    TestRunner:assertEqual(langFile({ _xray_entry_book = OTHER_BOOK }, plugin), OTHER_BOOK,
+        "the window's book's Background and answer language (an X-Ray entry's chat had the open book's)")
+    TestRunner:assertEqual(langFile({ _xray_entry_book = false }, plugin), nil, "none for a general chat's window")
+    TestRunner:assertEqual(langFile({}, plugin), OPEN_BOOK, "a highlight in the open book: the open book's, as before")
+    TestRunner:assertEqual(langFile({ is_book_context = true, book_metadata = { file = OTHER_BOOK } }, plugin), OTHER_BOOK,
+        "a book request: its named book, as before")
+    TestRunner:assertEqual(langFile({ is_general_context = true }, plugin), nil, "a general request: none, as before")
+
+    -- a word looked up from a window of another book: the dictionary popup's
+    -- buttons and the bypass name that book on the run's own copy
+    local main = read("main.lua")
+    TestRunner:assertTrue(main:find("dict_config.features._xray_entry_book = lookup_book\n", 1, true) ~= nil)
+    TestRunner:assertTrue(main:find("dict_config.features._xray_entry_book = lookup_book_override\n", 1, true) ~= nil)
+    -- and KOReader's dictionary window hands its menu the book the lookup came from
+    TestRunner:assertTrue(main:find("local doc_path = dql_self._koassistant_lookup_book\n", 1, true) ~= nil)
+end)
+
 -- ── A model picked in a chat window, then anything else ─────────────────────
 -- A typed chat with nothing picked at Send runs on the module's shared
 -- configuration. The gear's model row writes the chat's pick: on the shared

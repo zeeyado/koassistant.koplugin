@@ -48,7 +48,7 @@ Below them sit the placement buttons: **+ Highlight Menu**, **+ Dict. Popup**, *
 ### The footer and the menu button
 
 - **Restore Defaults**, at the bottom, resets everything about actions ([Resetting actions and menus](#resetting-actions-and-menus)). **Import** and **Export** are not available yet.
-- The **☰** button at the top left jumps to the other action lists (Highlight Menu, Dictionary Popup, Input Dialog Actions, QA Panel Actions, QA Panel Utilities, QS Panel Items, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with **Reset to defaults** for that list.
+- The **☰** button at the top left jumps to the other action lists (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, QA Panel Actions, QA Panel Utilities, QS Panel Items, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with **Reset to defaults** for that list.
 
 ### Input dialog actions
 
@@ -272,6 +272,7 @@ See `custom_actions.lua.sample` for more examples.
 |---|---|---|---|
 | Highlight menu | Highlight actions | **+ Highlight Menu**, the **Highlight Menu** box in step 1 of the editor, or a long-press in the menu | Settings → Menus & Buttons → Highlight Menu Actions |
 | Dictionary popup | Highlight actions | **+ Dict. Popup**, the **Dictionary Popup** box in step 1, or a long-press in the popup | Settings → Menus & Buttons → Dictionary Popup Actions |
+| Selection menu (text selected inside a window) | Highlight actions that need nothing typed | its list alone | Settings → Menus & Buttons → Selection Menu Actions |
 | Input dialogs | Each context its own list | **+ Input Dialog** (**+ General Input** for a general action), a long-press in the dialog, or its gear → **Choose and Sort Actions…** | Settings → Menus & Buttons → Input Dialog Actions |
 | Quick Actions panel | Book actions | **+ Quick Actions**, or a long-press on the panel | Settings → Menus & Buttons → Panel Actions, or the panel's gear |
 | File browser long-press menu | Book actions that need no open book | **+ File Browser**, or a long-press in that menu | Settings → Menus & Buttons → File Browser Items |
@@ -385,7 +386,7 @@ To give KOAssistant's panels and actions a gesture, use **Settings → Gestures*
 ### Text selection in viewers
 
 - **Enhance text selection** (off; the Setup Wizard asks about it once and recommends it): dictionary lookup and KOAssistant's selection menu for text you select in KOReader's own windows: its dictionary popup, its text viewers and its footnote popups (a book's footnotes, and popups other plugins show the same way). A change applies to the next window you open. A single word goes to the dictionary; a long-press on a word, or a selection of several words, opens the menu with Copy, Dictionary, Translate and your quick actions. Text in those windows is then also selected as in KOAssistant's own: in a line that mixes Arabic and English the word under your finger is the one taken. See [Chat Windows](Chat-Windows#selecting-text-in-a-window).
-- **Selection Menu Actions**: which actions that menu offers as rows, in KOAssistant's windows and, with the switch above, in KOReader's. Until you change the list it is the Minimal Popup's own (Translate, Quick Define and Quick Explain by default); **Same as the Minimal Popup**, the list's first row, goes back to that. Translate always has its row.
+- **Selection Menu Actions**: which actions that menu offers as rows, and in which order, in KOAssistant's windows and, with the switch above, in KOReader's. It is a list like the Highlight Menu's: tap an action to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. Until you change it, the list follows the Minimal Popup's own actions with Translate first (Translate, Quick Define and Quick Explain by default); its first row, **Follow the Minimal Popup's actions**, shows that and takes you back there. Once the list is your own, Translate is a row like the others: move it or take it off.
 
 **Restarts:** adding an action to the gesture menu and **Register gesture actions** need a KOReader restart, since they are registered when the plugin starts. Binding a gesture in **Settings → Gestures** does not while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
 
@@ -422,7 +423,7 @@ Your typed text is combined with the action's prompt template; a prompt can also
 - The **☰** menu of Manage Actions resets one part at a time:
   - **Reset custom actions** deletes the actions you created; built-in actions and their edits stay.
   - **Reset action edits** reverts your changes to built-in actions and turns disabled actions back on; your own actions stay.
-  - **Reset action menus…** offers Reset Highlight Menu, Reset Dictionary Popup, Reset Quick Actions, Reset File Browser Actions, Reset QA Utilities, Reset QS Panel Items, Reset Input Dialog Actions (every input dialog but the general one) and Reset All Menus. Your actions stay.
+  - **Reset action menus…** offers Reset Highlight Menu, Reset Dictionary Popup, Reset Selection Menu, Reset Quick Actions, Reset File Browser Actions, Reset QA Utilities, Reset QS Panel Items, Reset Input Dialog Actions (every input dialog but the general one) and Reset All Menus. Your actions stay.
 - Every action list's ☰ menu has **Reset to defaults** for that list alone.
 - **Settings → Backup & Reset → Reset Settings... → Quick: Actions only** resets the same as Restore Defaults and keeps everything else: your settings, API keys, custom behaviors and domains, custom providers and models, gesture registrations and chat history ([Backups and Updates](Backups-and-Updates)).
 

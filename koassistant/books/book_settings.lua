@@ -821,6 +821,23 @@ BookSettings.KEY_TRANSLATE_ENGINE = "koassistant_book_translate_engine"
 --- resolver: the dispatch, Translate Page's question, the hold menu and the
 --- settings rows all ask it.
 --- @return "ai" | "machine"
+--- The book a highlight-shaped request belongs to (B829). A highlight is a
+--- passage of the open book, unless the request names its own book
+--- (`features._xray_entry_book`, on the request's own copy): an X-Ray entry's
+--- book, or the book of the window its text was selected in, neither of which
+--- need be the open one; `false` there = no book at all (text selected in a
+--- general or a library chat's window). THE one read of that key: the per-book
+--- settings, who translates and the Quick default all ask here.
+--- @param features table|nil the request's features
+--- @param ui table|nil
+--- @return string|nil the book's file, nil for none
+function BookSettings.highlightRunBook(features, ui)
+    local named = features and features._xray_entry_book
+    if named == false then return nil end
+    if type(named) == "string" and named ~= "" then return named end
+    return ui and ui.document and ui.document.file or nil
+end
+
 function BookSettings.resolveTranslateEngine(doc_settings, features)
     local run = features and features._run_variant
     if type(run) == "table" then

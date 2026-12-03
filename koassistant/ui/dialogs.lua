@@ -733,6 +733,12 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
             and plugin.ui.document.file
         if features.is_book_context then
             lang_file = lang_file or doc_file   -- explicit target (file browser) wins
+        elseif features._xray_entry_book ~= nil then
+            -- a highlight-shaped request that names its own book (an X-Ray
+            -- entry's, the book of the window its text was selected in), or
+            -- says it has none: that book's Background, response language,
+            -- effort dials and spoiler posture, never the open book's (B829)
+            lang_file = require("koassistant.books.book_settings").highlightRunBook(features, plugin and plugin.ui)
         else
             lang_file = doc_file or lang_file   -- highlight: the open book wins
         end
@@ -2490,6 +2496,13 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
     local view_features = temp_config and temp_config.features or {}
     local is_utility_view = view_features.compact_view or view_features.dictionary_view
         or view_features.translate_view
+    -- So does any answer about text selected INSIDE a window (B829): the
+    -- window it was selected in stays open under the answer and gets the
+    -- slot back when the answer closes. A quick action that answers as a chat
+    -- (Quick Explain) closed the chat it was started in: its popup stood over
+    -- the bare page, and the reader's place in that chat was gone. (The mark
+    -- stays on the request's own copy: the dispatch consumes the caller's.)
+    if view_features._non_document_selection == true then is_utility_view = true end
     local restore_active_viewer = nil
     if _G.ActiveChatViewer then
         if is_utility_view then
@@ -3843,8 +3856,15 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     if prompt.id == "translate" and not prompt.local_handler and config and config.features
             and type(highlightedText) == "string" and highlightedText:find("%S")
             and not (type(additional_input) == "string" and additional_input:find("%S")) then
-        local mfile = (ui and ui.document and ui.document.file)
-            or (config.features.book_metadata and config.features.book_metadata.file)
+        -- (the run's own book where it names one: text selected in a window
+        -- of another book, or of no book, B829)
+        local mfile
+        if config.features._xray_entry_book ~= nil then
+            mfile = require("koassistant.books.book_settings").highlightRunBook(config.features, ui)
+        else
+            mfile = (ui and ui.document and ui.document.file)
+                or (config.features.book_metadata and config.features.book_metadata.file)
+        end
         machine_run = require("koassistant.books.book_settings").resolveTranslateEngine(
             mfile and SafeDocSettings.resolve(mfile, ui) or nil, config.features) == "machine"
     end
@@ -4289,17 +4309,18 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- sidecar. Other contexts keep preferring book_metadata.file (file browser/artifact
     -- target); book-level entries repopulate it for their target before reaching here.
     local per_book_file
-    if context == "highlight" and config.features and config.features._xray_entry_book then
+    if context == "highlight" then
         -- A chat or an AI Wiki article about an X-Ray entry is a highlight
         -- request whose "highlight" belongs to the entry's book, which need not
         -- be the open one (a Book Hub's or a group's X-Ray beside another open
         -- book): the request took the open book's domain, languages, research
         -- mode and spoiler posture, and judged the nearby-text gate for it,
         -- while its text came from the entry's book (the shared-state map,
-        -- 2026-11-12). The entry's own entry points name the book.
-        per_book_file = config.features._xray_entry_book
-    elseif context == "highlight" and ui and ui.document and ui.document.file then
-        per_book_file = ui.document.file
+        -- 2026-11-12). The same for text selected inside a window (B829): the
+        -- run is the window's book's, or no book's for a general or a library
+        -- chat's window. Such a request names its book; any other highlight is
+        -- a passage of the open book.
+        per_book_file = require("koassistant.books.book_settings").highlightRunBook(config.features, ui)
     elseif context == "general" or context == "library" then
         -- no book: a general or library action beside an open book took that
         -- book's domain, background and research mode (B453)
@@ -13504,16 +13525,31 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- different book than the open one, so its identity beats the live
     -- document (device 2026-08-13: wrong-book lookups)
     local forced_path = opts and opts.document_path
+    -- A run whose configuration names its own book (B829: text selected in a
+    -- window is that window's book's, whatever book is open; a re-run from the
+    -- answer's window copies the configuration and so stays that book's). And
+    -- one that belongs to NO book (text selected in a general or a library
+    -- chat's window): the open book is not its book, and its chat goes to
+    -- that store.
+    local named_book = configuration and configuration.features and configuration.features._xray_entry_book
+    local no_book_store = nil
+    if named_book == false then
+        no_book_store = configuration.document_path == "__LIBRARY_CHATS__" and "__LIBRARY_CHATS__"
+            or "__GENERAL_CHATS__"
+        forced_path = nil
+    elseif not forced_path and type(named_book) == "string" and named_book ~= "" then
+        forced_path = named_book
+    end
     -- A book-level request about another book than the open one (a Regenerate
     -- or an action from a Book Hub or group hub beside an open book) is that
     -- book's: book-level entries set book_metadata for their target (B387)
-    if not forced_path and ui and ui.document and configuration and configuration.features
+    if not forced_path and not no_book_store and ui and ui.document and configuration and configuration.features
             and configuration.features.is_book_context then
         local target = configuration.features.book_metadata and configuration.features.book_metadata.file
         if target and target ~= ui.document.file then forced_path = target end
     end
 
-    if ui and ui.document and (not forced_path or ui.document.file == forced_path) then
+    if not no_book_store and ui and ui.document and (not forced_path or ui.document.file == forced_path) then
         local props = ui.doc_props or {}
         document_path = ui.document.file
 
@@ -13547,7 +13583,8 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     end
 
     -- Fallback for file browser actions: no open document but book metadata has file path
-    local cfg_metadata = configuration and configuration.features and configuration.features.book_metadata
+    local cfg_metadata = not no_book_store and configuration and configuration.features
+        and configuration.features.book_metadata or nil
     if not document_path and cfg_metadata and cfg_metadata.file then
         document_path = cfg_metadata.file
     end
@@ -13901,7 +13938,9 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 end
                 return nil
             end
-            showResponseDialog(action.text, history, highlighted_text, addMessage, temp_config, document_path, plugin, book_metadata, nil, ui)
+            -- (a run of no book's: the window and the saved chat are that store's)
+            showResponseDialog(action.text, history, highlighted_text, addMessage, temp_config,
+                document_path or no_book_store, plugin, book_metadata, nil, ui)
         else
             -- no answer: the selection's mark has nothing left to stand for
             -- (the page's, or the one in the window the text was selected in)
@@ -14152,9 +14191,17 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             quick_direct = rv.quick == true
         else
             local gf = (gather_config and gather_config.features) or {}
-            quick_direct = require("koassistant.books.book_settings").resolveQuickAnswerDefault(
-                require("koassistant.storage.doc_settings").resolve((gf.book_metadata or {}).file, ui)
-                    or (ui and ui.doc_settings), gf) == true
+            -- (the run's own book where it names one, B829: a window's book
+            -- beside another open book, or no book)
+            local quick_ds
+            if gf._xray_entry_book ~= nil then
+                local own = require("koassistant.books.book_settings").highlightRunBook(gf, ui)
+                quick_ds = own and require("koassistant.storage.doc_settings").resolve(own, ui) or nil
+            else
+                quick_ds = require("koassistant.storage.doc_settings").resolve((gf.book_metadata or {}).file, ui)
+                    or (ui and ui.doc_settings)
+            end
+            quick_direct = require("koassistant.books.book_settings").resolveQuickAnswerDefault(quick_ds, gf) == true
         end
     end
     if action.smart_retrieval == true
@@ -14182,8 +14229,13 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     end
     -- Who translates this run (B785), by the dispatch's own resolver and book
     if action.id == "translate" and configuration and configuration.features then
-        local mfile = (ui and ui.document and ui.document.file)
-            or (configuration.features.book_metadata and configuration.features.book_metadata.file)
+        local mfile
+        if configuration.features._xray_entry_book ~= nil then
+            mfile = require("koassistant.books.book_settings").highlightRunBook(configuration.features, ui)
+        else
+            mfile = (ui and ui.document and ui.document.file)
+                or (configuration.features.book_metadata and configuration.features.book_metadata.file)
+        end
         machine_direct = require("koassistant.books.book_settings").resolveTranslateEngine(
             mfile and SafeDocSettings.resolve(mfile, ui) or nil, configuration.features) == "machine"
     end

@@ -434,17 +434,17 @@ end)
 
 TestRunner:test("the selection menu offers the reader's quick actions, each run on the selected text alone (B824)", function()
     local Constants = require("koassistant.core.constants")
-    -- the list: the Minimal Popup's until it is changed, then its own (an empty one included)
-    local function ids(set)
-        local t = {}
-        for id in pairs(set) do t[#t + 1] = id end
-        table.sort(t)
-        return table.concat(t, " ")
+    -- the list: it follows the Minimal Popup's until it is changed (Translate
+    -- first and always), then it is its own, in its order (an empty one included)
+    local function list(saved, popup)
+        local ids, following = Constants.resolveSelectionMenuList(saved, popup)
+        return table.concat(ids, " ") .. (following and " (following)" or "")
     end
-    TestRunner:assertEqual(ids(Constants.resolveSelectionMenuActions(nil, nil)), "quick_define quick_explain translate")
-    TestRunner:assertEqual(ids(Constants.resolveSelectionMenuActions(nil, { "explain" })), "explain", "the popup's list as the reader has it")
-    TestRunner:assertEqual(ids(Constants.resolveSelectionMenuActions({ "grammar" }, { "explain" })), "grammar")
-    TestRunner:assertEqual(ids(Constants.resolveSelectionMenuActions({}, { "explain" })), "", "none is a choice")
+    TestRunner:assertEqual(list(nil, nil), "translate quick_define quick_explain (following)")
+    TestRunner:assertEqual(list(nil, { "explain" }), "translate explain (following)",
+        "the popup's list as the reader has it; a selection can still be translated")
+    TestRunner:assertEqual(list({ "grammar", "translate", "grammar" }, { "explain" }), "grammar translate", "its own, in its order, each once")
+    TestRunner:assertEqual(list({}, { "explain" }), "", "none is a choice")
 
     local real_run = Dialogs.executeDirectAction
     local runs = {}
@@ -464,15 +464,21 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
         }
         local asked = {}
         local base = { provider = "p", features = { selection_data = { pos0 = "a" }, is_book_context = true } }
-        local plugin = { configuration = base,
-            settings = { readSetting = function() return features end },
-            action_service = {
-                getAction = function(_s, ctx, id) return { id = id, context = ctx } end,
-                getAllActions = function(_s, ctx, include_disabled, has_book)
-                    asked = { ctx = ctx, include_disabled = include_disabled, has_book = has_book }
-                    return all
-                end,
-            } }
+        -- the real service's list functions over a service that knows these actions
+        local settings = { readSetting = function() return features end,
+            saveSetting = function(_s, _key, value) features = value end, flush = function() end }
+        local service = setmetatable({
+            settings = settings,
+            getAction = function(_s, _ctx, id)
+                for _i, a in ipairs(all) do if a.id == id then return a end end
+                return nil
+            end,
+            getAllActions = function(_s, ctx, include_disabled, has_book)
+                asked = { ctx = ctx, include_disabled = include_disabled, has_book = has_book }
+                return all
+            end,
+        }, { __index = require("koassistant.prompts.action_service") })
+        local plugin = { configuration = base, settings = settings, action_service = service }
         local boxes = { { x = 60, y = 190, w = 120, h = 30 } }
         local cleared = 0
         local function menu(ui)
@@ -487,7 +493,7 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
             return rows, table.concat(order, " | "), closed
         end
 
-        -- a reader who never changed the list: the Minimal Popup's (Translate has its row already)
+        -- a reader who never changed the list: Translate, then the Minimal Popup's others by name
         local rows, order, closed = menu()
         TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain")
         TestRunner:assertEqual(asked.ctx, "highlight")
@@ -523,25 +529,162 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
         -- and what cannot run from here is no row (no request, typed words wanted, a book action)
         features.selection_menu_actions = { "dictionary", "explain", "xray_lookup", "ask", "summary" }
         rows, order = menu({ document = {}, dictionary = {} })
-        TestRunner:assertEqual(order, "Copy | Dictionary | Translate | Dictionary (KOA) | Explain")
+        TestRunner:assertEqual(order, "Copy | Dictionary | Dictionary (KOA) | Explain",
+            "the reader's own list, in its order: Translate is theirs to keep or not")
         rows["Dictionary (KOA)"]()
         TestRunner:assertEqual(runs[3].action.id, "dictionary", "the reader's AI dictionary, not KOReader's lookup")
         TestRunner:assertEqual(runs[3].cfg.features._no_context_available, true)
+        -- the order is the list's
+        features.selection_menu_actions = { "quick_explain", "translate", "explain" }
+        rows, order = menu()
+        TestRunner:assertEqual(order, "Copy | Quick Explain | Translate | Explain")
+        rows["Translate"]()
+        TestRunner:assertEqual(runs[4].action.id, "translate")
+        TestRunner:assertEqual(runs[4].action.translate_view, true, "the reader's own Translate, from the service")
 
-        -- none ticked: the menu as it was
+        -- the manager's writes, through the service (what a tap and a hold's arrows do)
+        features.selection_menu_actions = nil
+        features.minimal_popup_actions = nil
+        local state, following = service:getAllHighlightActionsWithSelectionMenuState()
+        local function shown()
+            local t = {}
+            for _i, item in ipairs(state) do
+                t[#t + 1] = (item.in_menu and (item.menu_position .. ":") or "-") .. item.action.id
+            end
+            return table.concat(t, " ")
+        end
+        TestRunner:assertEqual(following, true)
+        TestRunner:assertEqual(shown(), "1:translate 2:quick_define 3:quick_explain -dictionary -explain",
+            "what can be a row: no local action, none that wants typed words, no book action")
+        TestRunner:assertEqual(service:toggleSelectionMenuAction("explain"), true, "a tap adds it")
+        TestRunner:assertEqual(table.concat(features.selection_menu_actions, " "),
+            "translate quick_define quick_explain explain", "and the list is the menu's own from there, starting from what it showed")
+        service:moveSelectionMenuAction("explain", "up")
+        service:moveSelectionMenuAction("explain", "up")
+        service:moveSelectionMenuAction("translate", "up")
+        TestRunner:assertEqual(table.concat(features.selection_menu_actions, " "),
+            "translate explain quick_define quick_explain", "moved up twice; the first row does not move up")
+        TestRunner:assertEqual(service:toggleSelectionMenuAction("translate"), false, "Translate can be taken off")
+        state, following = service:getAllHighlightActionsWithSelectionMenuState()
+        TestRunner:assertEqual(following, false)
+        TestRunner:assertEqual(shown(), "1:explain 2:quick_define 3:quick_explain -dictionary -translate")
+        rows, order = menu()
+        TestRunner:assertEqual(order, "Copy | Explain | Quick Define | Quick Explain")
+        -- an id whose action is gone keeps its place and is stepped over
+        features.selection_menu_actions = { "explain", "gone_action", "quick_define" }
+        service:moveSelectionMenuAction("quick_define", "up")
+        TestRunner:assertEqual(table.concat(features.selection_menu_actions, " "), "quick_define gone_action explain")
+        -- back to following
+        service:setSelectionMenuActions(nil)
+        rows, order = menu()
+        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain")
+
+        -- none ticked: no action rows
         features.selection_menu_actions = {}
         rows, order = menu()
-        TestRunner:assertEqual(order, "Copy | Translate")
+        TestRunner:assertEqual(order, "Copy")
         -- no book open: the service is asked for what runs without one
         features.selection_menu_actions = nil
         menu({})
         TestRunner:assertEqual(asked.has_book, false)
         -- a window with no plugin behind it has no such rows (and no Translate)
         TestRunner:assertEqual(#Viewer.selectionActionRows(nil, {}), 0)
+        -- a plugin whose service has no list yet (an old caller): Translate alone, as before
+        local bare = Viewer.selectionActionRows({ action_service = { getAction = function() return { id = "translate" } end } }, {})
+        TestRunner:assertEqual(#bare, 1)
+        TestRunner:assertEqual(bare[1].text, "Translate")
     end)
     restore()
     Dialogs.executeDirectAction = real_run
     if not ok then error(err, 0) end
+end)
+
+-- Whose a run from the menu is (B829). The menu's runs named no book: the
+-- request took the OPEN book for its per-book settings and its saved chat,
+-- whatever the window was (another book's X-Ray, a chat of another book, a
+-- general chat), and with no book open the chat was saved nowhere.
+TestRunner:test("a run from the selection menu belongs to the window's book, whatever is open (B829)", function()
+    -- the rule, pure
+    TestRunner:assertEqual(Viewer.selectionOwner("/books/other.epub").book, "/books/other.epub")
+    TestRunner:assertEqual(Viewer.selectionOwner("/books/other.epub").store, nil)
+    TestRunner:assertEqual(Viewer.selectionOwner("__GENERAL_CHATS__").store, "__GENERAL_CHATS__", "a general chat's window: no book")
+    TestRunner:assertEqual(Viewer.selectionOwner("__GENERAL_CHATS__").book, nil)
+    TestRunner:assertEqual(Viewer.selectionOwner("__LIBRARY_CHATS__").store, "__LIBRARY_CHATS__")
+    TestRunner:assertEqual(next(Viewer.selectionOwner(nil)), nil, "a window that names nothing: the open book's, as a highlight")
+    TestRunner:assertEqual(next(Viewer.selectionOwner("")), nil)
+
+    -- what a window says it belongs to
+    local function window(cfg) return setmetatable({ configuration = cfg }, { __index = Viewer }) end
+    TestRunner:assertEqual(window({ document_path = "/books/other.epub", features = {} }):ownerPath(), "/books/other.epub")
+    TestRunner:assertEqual(window({ document_path = "__GENERAL_CHATS__", features = {} }):ownerPath(), "__GENERAL_CHATS__",
+        "a continued general chat")
+    TestRunner:assertEqual(window({ features = { is_general_context = true } }):ownerPath(), "__GENERAL_CHATS__",
+        "a new general chat names no store yet: its context says so")
+    TestRunner:assertEqual(window({ features = { is_library_context = true } }):ownerPath(), "__LIBRARY_CHATS__")
+    TestRunner:assertEqual(window({ features = {} }):ownerPath(), nil)
+    TestRunner:assertEqual(window(nil):ownerPath(), nil)
+
+    -- the menu's own runner, on the real menu
+    local real_run = Dialogs.executeDirectAction
+    local runs = {}
+    Dialogs.executeDirectAction = function(_ui, action, text, cfg, _plugin, opts)
+        runs[#runs + 1] = { action = action, cfg = cfg, opts = opts }
+    end
+    -- (the menu asks whether the window's book has an X-Ray, for its lookup row)
+    local cache_key = "koassistant.artifacts.action_cache"
+    local had_cache = package.loaded[cache_key]
+    package.loaded[cache_key] = { hasAnyXray = function() return false end }
+    local restore = function() end
+    local ok, err = pcall(function()
+        -- the shared table as an earlier chat left it: another book named at its top
+        local base = { provider = "p", document_path = "/books/stale.epub", features = {} }
+        local plugin = { configuration = base,
+            action_service = { getAction = function(_s, ctx, id) return { id = id, context = ctx } end } }
+        local function translateFrom(document_path)
+            local rows, _closed
+            rows, _closed, restore = popup({ ui = { document = { file = "/books/open.epub" } }, plugin = plugin,
+                configuration = base, document_path = document_path })
+            rows["Translate"]()
+            restore()
+            return runs[#runs].cfg
+        end
+        local cfg = translateFrom("/books/other.epub")
+        TestRunner:assertEqual(cfg.features._xray_entry_book, "/books/other.epub", "the window's book, beside another open book")
+        TestRunner:assertEqual(cfg.document_path, "/books/other.epub")
+        cfg = translateFrom("/books/open.epub")
+        TestRunner:assertEqual(cfg.features._xray_entry_book, "/books/open.epub", "KOReader's windows hand the open book")
+        cfg = translateFrom("__GENERAL_CHATS__")
+        TestRunner:assertEqual(cfg.features._xray_entry_book, false, "a general chat's window: no book's, whatever is open")
+        TestRunner:assertEqual(cfg.document_path, "__GENERAL_CHATS__", "and that chat store")
+        cfg = translateFrom(nil)
+        TestRunner:assertEqual(cfg.features._xray_entry_book, nil, "nothing named: the open book's")
+        TestRunner:assertEqual(cfg.document_path, nil, "and never what an earlier chat left on the shared table")
+        TestRunner:assertEqual(base.document_path, "/books/stale.epub", "the shared table is not written to")
+        TestRunner:assertEqual(base.features._xray_entry_book, nil)
+    end)
+    restore()
+    Dialogs.executeDirectAction = real_run
+    package.loaded[cache_key] = had_cache
+    if not ok then error(err, 0) end
+
+    -- the rows offered: an action that needs the OPEN book only where the open book is the window's
+    local asked = {}
+    local plugin = {
+        settings = { readSetting = function() return { selection_menu_actions = { "quick_explain" } } end },
+        action_service = { getAllActions = function(_s, _ctx, _disabled, has_open_book)
+            asked[#asked + 1] = has_open_book
+            return { { id = "quick_explain", context = "highlight", text = "Quick Explain" } }
+        end },
+    }
+    local open = { document = { file = "/books/open.epub" } }
+    Viewer.selectionActionRows(plugin, open, {}, Viewer.selectionOwner("/books/open.epub"))
+    Viewer.selectionActionRows(plugin, open, {}, Viewer.selectionOwner(nil))
+    Viewer.selectionActionRows(plugin, open, {}, nil)
+    Viewer.selectionActionRows(plugin, open, {}, Viewer.selectionOwner("/books/other.epub"))
+    Viewer.selectionActionRows(plugin, open, {}, Viewer.selectionOwner("__GENERAL_CHATS__"))
+    Viewer.selectionActionRows(plugin, {}, {}, Viewer.selectionOwner("/books/other.epub"))
+    TestRunner:assertEqual(table.concat({ tostring(asked[1]), tostring(asked[2]), tostring(asked[3]),
+        tostring(asked[4]), tostring(asked[5]), tostring(asked[6]) }, " "), "true true true false false false")
 end)
 
 TestRunner:test("the selection menu's Dictionary: the bypass's run keeps the mark, KOReader's dictionary clears it", function()

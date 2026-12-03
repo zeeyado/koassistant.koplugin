@@ -4836,7 +4836,7 @@ end
 
 function ChatGPTViewer:showTextSelectionPopup(text, elsewhere)
   local ui = self._ui or (self.configuration and self.configuration._rerun_ui)
-  local document_path = self.configuration and self.configuration.document_path
+  local document_path = ChatGPTViewer.ownerPath(self)
   local plugin = self._plugin
   local self_ref = self
 
@@ -5037,32 +5037,105 @@ function ChatGPTViewer.isLongHold(hold_duration)
   return hold_duration >= time.ms(threshold_ms * 2)
 end
 
---- The quick actions a selection's menu offers (B824), by name: the enabled
---- highlight actions ticked for this menu
---- (`Constants.resolveSelectionMenuActions`), without Translate (it has its
---- row), without an action that asks for typed words, without one that is no
---- request and, with no book open, without one that needs the open book. A
---- label a row of the menu already has is told apart by the plugin's mark
+--- Whose a run started from a window's selection menu is (B829): the book the
+--- window belongs to, whatever book is open (an X-Ray, a saved result or a
+--- chat of another book; a window KOReader opened over a book hands that
+--- book), or, for a general or a library chat's window, no book at all and
+--- that chat store. Pure.
+--- @param document_path string|nil what the window handed the menu
+--- @return table { book = path|nil, store = "__GENERAL_CHATS__"|"__LIBRARY_CHATS__"|nil }
+function ChatGPTViewer.selectionOwner(document_path)
+  if document_path == "__GENERAL_CHATS__" or document_path == "__LIBRARY_CHATS__" then
+    return { store = document_path }
+  end
+  if type(document_path) == "string" and document_path ~= "" then
+    return { book = document_path }
+  end
+  return {}
+end
+
+--- The owner a run's configuration carries (B829), written in one place: the
+--- per-book settings, the saved chat and the answer's own window all follow
+--- it (BookSettings.highlightRunBook, the dialogs module's executeDirectAction).
+--- A window that handed no owner leaves the configuration as it is: the run
+--- is the open book's, as a highlight's is.
+--- @param cfg table the run's own configuration (never the shared one)
+--- @param owner table ChatGPTViewer.selectionOwner's
+function ChatGPTViewer.applySelectionOwner(cfg, owner)
+  if owner.book then
+    cfg.features._xray_entry_book = owner.book
+    cfg.document_path = owner.book
+  elseif owner.store then
+    cfg.features._xray_entry_book = false
+    cfg.document_path = owner.store
+  else
+    cfg.features._xray_entry_book = nil
+    cfg.document_path = nil
+  end
+end
+
+--- The book this window belongs to, as its selection menu and the windows
+--- opened from it take it (B829): the chat's own book, or the store of a chat
+--- that belongs to none (a general or a library chat names its store only
+--- once it is saved or continued; its context says so from the start).
+--- @return string|nil
+function ChatGPTViewer:ownerPath()
+  local cfg = self.configuration
+  if type(cfg) ~= "table" then return nil end
+  if cfg.document_path then return cfg.document_path end
+  local f = cfg.features or {}
+  if f.is_general_context then return "__GENERAL_CHATS__" end
+  if f.is_library_context then return "__LIBRARY_CHATS__" end
+  return nil
+end
+
+--- The action rows a selection's menu offers (B824), in the reader's order:
+--- the highlight actions of the menu's own list (Menus & Buttons, Selection
+--- Menu Actions; `ActionService:getSelectionMenuActions`: until the reader
+--- changes it, Translate and then the Minimal Popup's other actions by name),
+--- each enabled, a request, with nothing to type, and none that needs the
+--- open book where the open book is not the window's (no book open, another
+--- book's window, a general chat's: B829). Translate is the reader's edited
+--- copy, the shipped one only where the service has none (B438). A label a
+--- row of the menu already has is told apart by the plugin's mark
 --- ("Dictionary" is KOReader's lookup there).
 --- @param plugin table|nil
 --- @param ui table|nil
 --- @param taken table|nil the rows the menu already has ({ text = ... })
+--- @param owner table|nil ChatGPTViewer.selectionOwner's (nil = the open book's)
 --- @return table { { action, text }, ... }
-function ChatGPTViewer.selectionActionRows(plugin, ui, taken)
+function ChatGPTViewer.selectionActionRows(plugin, ui, taken, owner)
   local rows = {}
-  if not (plugin and ui and plugin.action_service and plugin.settings) then return rows end
-  local features = plugin.settings:readSetting("features") or {}
-  local set = Constants.resolveSelectionMenuActions(features.selection_menu_actions, features.minimal_popup_actions)
-  if next(set) == nil then return rows end
+  if not (plugin and ui) then return rows end
+  local service = plugin.action_service
+  local list
+  if service and service.getSelectionMenuActions and plugin.settings then
+    list = service:getSelectionMenuActions()
+  else
+    list = { "translate" }
+  end
   local labels = {}
   for _idx, button in ipairs(taken or {}) do
     if button.text then labels[button.text] = true end
   end
-  for _idx, action in ipairs(plugin.action_service:getAllActions("highlight", false, ui.document ~= nil) or {}) do
-    if action.id and set[action.id] and action.id ~= "translate"
-        and (action.original_context or action.context) == "highlight"
-        and not action.local_handler and not action.requires_input then
-      local label = action.text or action.id
+  local owner_is_open = ui.document ~= nil
+    and not (owner and (owner.store or (owner.book and owner.book ~= ui.document.file)))
+  local offered = {}
+  if service and service.getAllActions then
+    local ActionService = require("koassistant.prompts.action_service")
+    for _idx, action in ipairs(service:getAllActions("highlight", false, owner_is_open) or {}) do
+      if ActionService.fitsSelectionMenu(action) then offered[action.id] = action end
+    end
+  end
+  for _idx, id in ipairs(list) do
+    local action, label = offered[id], nil
+    if id == "translate" then
+      action = (service and service.getAction and service:getAction("highlight", "translate"))
+        or require("koassistant.prompts.actions").getById("translate")
+      label = _("Translate")
+    end
+    if action then
+      label = label or action.text or id
       if labels[label] then label = Constants.koaLabel(label) end
       labels[label] = true
       rows[#rows + 1] = { action = action, text = label }
@@ -5222,6 +5295,9 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     -- Auto-save unasked, and its popup stood by the passage under the
     -- window (B819)
     cfg.features.selection_data = nil
+    -- The run is the window's book's, whatever book is open, or no book's
+    -- (B829): its per-book settings, its saved chat, its answer's window
+    ChatGPTViewer.applySelectionOwner(cfg, ChatGPTViewer.selectionOwner(document_path))
     -- Where the selected text stands in its window: the popup's place
     cfg.features._window_selection = selection
     -- Force highlight context (like executeDictAction does for dictionary): a
@@ -5241,23 +5317,12 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     Dialogs.executeDirectAction(ui, action, text, cfg, plugin)
   end
 
-  -- Translate
-  if plugin and ui then
-    table.insert(flat_buttons, {
-      text = _("Translate"),
-      callback = function()
-        -- the reader's edited Translate, as the highlight menu runs it; the
-        -- shipped definition only where the service has none (B438)
-        runOnSelectedText((plugin.action_service and plugin.action_service:getAction("highlight", "translate"))
-          or require("koassistant.prompts.actions").getById("translate"))
-      end,
-    })
-  end
-
-  -- The reader's quick actions (B824): the highlight actions ticked for this
-  -- menu (Menus & Buttons, Selection Menu Actions; the Minimal Popup's list
-  -- until the reader changes it), each run on the selected text alone
-  for _idx, row in ipairs(ChatGPTViewer.selectionActionRows(plugin, ui, flat_buttons)) do
+  -- The menu's action rows (B824): Translate and the reader's quick actions,
+  -- in the order of the menu's own list (Menus & Buttons, Selection Menu
+  -- Actions; Translate and the Minimal Popup's actions until the reader
+  -- changes it), each run on the selected text alone
+  for _idx, row in ipairs(ChatGPTViewer.selectionActionRows(plugin, ui, flat_buttons,
+      ChatGPTViewer.selectionOwner(document_path))) do
     local action = row.action
     table.insert(flat_buttons, {
       text = row.text,

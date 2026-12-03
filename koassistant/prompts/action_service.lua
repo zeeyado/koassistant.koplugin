@@ -999,6 +999,118 @@ function ActionService:toggleHighlightMenuAction(action_id)
 end
 
 -- ============================================================
+-- Selection Menu Actions (B824): the action rows of the menu that text
+-- selected inside a window gets. One list, read here and by the menu itself
+-- (ChatGPTViewer.selectionActionRows); `features.selection_menu_actions`,
+-- nil = the menu follows the Minimal Popup's list (Translate first).
+-- ============================================================
+
+-- Whether an action can be a row of that menu: a highlight action that is a
+-- request and runs on the selected text alone (nothing to type, no button
+-- that is no action)
+function ActionService.fitsSelectionMenu(action)
+    return type(action) == "table" and action.id ~= nil
+        and (action.original_context or action.context) == "highlight"
+        and not action.local_handler and not action.requires_input
+        and not action.menu_button
+end
+
+-- The menu's action ids in their order, and whether the list follows the
+-- Minimal Popup's. A followed list is Translate, then the popup's other
+-- actions by name.
+function ActionService:getSelectionMenuActions()
+    local f = self.settings:readSetting("features") or {}
+    local list, following = Constants.resolveSelectionMenuList(f.selection_menu_actions, f.minimal_popup_actions)
+    if following and #list > 2 then
+        local names, rest = {}, {}
+        for i = 2, #list do
+            local action = self:getAction("highlight", list[i])
+            names[list[i]] = ((action and action.text) or list[i]):lower()
+            rest[#rest + 1] = list[i]
+        end
+        table.sort(rest, function(a, b)
+            if names[a] == names[b] then return a < b end
+            return names[a] < names[b]
+        end)
+        for i, id in ipairs(rest) do list[i + 1] = id end
+    end
+    return list, following
+end
+
+-- Every action that can be a row, with its place in the menu
+-- Returns array of { action, in_menu, menu_position }, and whether the list follows
+function ActionService:getAllHighlightActionsWithSelectionMenuState()
+    local menu_ids, following = self:getSelectionMenuActions()
+    local positions = {}
+    for i, id in ipairs(menu_ids) do positions[id] = i end
+    local result = {}
+    for _idx, action in ipairs(self:getAllActions("highlight", true) or {}) do
+        if ActionService.fitsSelectionMenu(action) then
+            table.insert(result, {
+                action = action,
+                in_menu = positions[action.id] ~= nil,
+                menu_position = positions[action.id],
+            })
+        end
+    end
+    table.sort(result, membershipFirstComparator("in_menu", "menu_position"))
+    -- positions as the manager shows them: 1..n over the rows that exist
+    local n = 0
+    for _idx, item in ipairs(result) do
+        if item.in_menu then
+            n = n + 1
+            item.menu_position = n
+        end
+    end
+    return result, following
+end
+
+-- Write the reader's own list (nil = follow the Minimal Popup's again)
+function ActionService:setSelectionMenuActions(list)
+    local f = self.settings:readSetting("features") or {}
+    f.selection_menu_actions = list
+    self.settings:saveSetting("features", f)
+    self.settings:flush()
+end
+
+-- Toggle an action's row. A followed list becomes the reader's own at the
+-- first change, starting from what the menu shows.
+-- Returns: true if now in the menu, false if removed
+function ActionService:toggleSelectionMenuAction(action_id)
+    local list = self:getSelectionMenuActions()
+    for i, id in ipairs(list) do
+        if id == action_id then
+            table.remove(list, i)
+            self:setSelectionMenuActions(list)
+            return false
+        end
+    end
+    list[#list + 1] = action_id
+    self:setSelectionMenuActions(list)
+    return true
+end
+
+-- Move an action's row up or down among the rows the manager shows (an id
+-- whose action is gone keeps its place in the stored list and is stepped over)
+function ActionService:moveSelectionMenuAction(action_id, direction)
+    local list = self:getSelectionMenuActions()
+    local shown = {}
+    for i, id in ipairs(list) do
+        if ActionService.fitsSelectionMenu(self:getAction("highlight", id)) then shown[#shown + 1] = i end
+    end
+    for k, i in ipairs(shown) do
+        if list[i] == action_id then
+            local j = shown[direction == "up" and k - 1 or k + 1]
+            if j then
+                list[i], list[j] = list[j], list[i]
+                self:setSelectionMenuActions(list)
+            end
+            return
+        end
+    end
+end
+
+-- ============================================================
 -- Dictionary Popup Actions (similar to highlight menu)
 -- ============================================================
 
