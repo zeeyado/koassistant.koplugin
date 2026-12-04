@@ -4409,8 +4409,13 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     if config.features then config.features._xray_context_prefix = nil end
     -- A chat about an X-Ray entry started by one of the dialog's actions is an
     -- X-Ray chat like one started by a typed question (the Send sets the same
-    -- tag): the X-Ray browser's "X-Ray chats" row counts both
-    if xray_prefix then history.launched_from = "xray_chat" end
+    -- tag): the X-Ray browser's "X-Ray chats" row counts both. A run on text
+    -- selected in any other window carries that window's kind (B824: a
+    -- footnote, a dictionary entry, an answer), with or without the note
+    local window_chat = config.features and config.features._window_chat
+    if xray_prefix or window_chat then
+        history.launched_from = require("koassistant.ui.window_chat").launchedFrom(window_chat)
+    end
 
     local message_data = {
         highlighted_text = highlightedText,
@@ -4436,7 +4441,8 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         -- Recon 2e (2026-08-16): the entry body is not book prose — label it.
         -- Only the X-Ray chat prefix flows through request_prefix, so the gate
         -- is exact. Model-facing string, untranslated like the prefix.
-        selection_label = xray_prefix and "From the X-Ray entry:" or nil,
+        -- (a selection made in a window is a selection: the note says where)
+        selection_label = (xray_prefix and not window_chat) and "From the X-Ray entry:" or nil,
         -- Background auto-update marker (read by the abort/guard/pre-send checks)
         _background_request = background_request or nil,
         -- Auto-create marker (§5 decision 1): permits the fresh path in the §4 abort
@@ -7638,10 +7644,19 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- For file browser context, get the document path from configuration
         if configuration.features.book_metadata.file then
             document_path = configuration.features.book_metadata.file
+            -- a chat about a book that is not the one on screen records what
+            -- was: another book, or the file browser (as a general chat does)
+            launch_context = require("koassistant.ui.window_chat").launchContext(document_path)
         end
         logger.dbg("KOAssistant: File browser context - title: " .. (book_metadata.title or "nil") .. ", author: " .. (book_metadata.author or "nil"))
     else
         logger.dbg("KOAssistant: No metadata available in either context")
+        -- a chat about text selected in a window of no book (a general or a
+        -- library chat's): its record says which book was open, as a general
+        -- chat's does
+        if configuration and configuration.features and configuration.features._xray_entry_book == false then
+            launch_context = require("koassistant.ui.window_chat").launchContext(nil)
+        end
     end
 
     -- AI-facing copy of the book identity: apply the per-book AI title/author override
@@ -7984,7 +7999,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             end
                         end
 
-                        showResponseDialog(_(action.text), history, highlighted_text, addMessage, temp_config, document_path, plugin, book_metadata, launch_context, ui_instance)
+                        -- (a chat about text selected in a general or a library
+                        -- chat's window is that store's: B829)
+                        showResponseDialog(_(action.text), history, highlighted_text, addMessage, temp_config,
+                            document_path or (configuration.features._xray_entry_book == false
+                                and configuration.document_path or nil),
+                            plugin, book_metadata, launch_context, ui_instance)
                     else
                         closeLoadingDialog()
                         local error_msg = temp_config_or_error or "Unknown error"
@@ -7996,6 +8016,16 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 if xray_context_prefix then
                     configuration.features = configuration.features or {}
                     configuration.features._xray_context_prefix = xray_context_prefix
+                    -- (text selected in a window: the note with as much of the
+                    -- window's text as the context chip says now, where that
+                    -- may go to the provider this action runs on)
+                    if configuration.features._window_chat then
+                        configuration.features._xray_context_prefix =
+                            require("koassistant.ui.window_chat").requestPrefix(configuration.features,
+                                require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                                    configuration.features, action, configuration.provider),
+                                document_path, ui_instance)
+                    end
                 end
 
                 -- Thread the session Web chip into this action dispatch: actions with
@@ -9392,6 +9422,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- State is CONFIG-RESIDENT (_session_scope / _session_highlight_context —
                 -- no dialog locals, 60-upvalue cap). Structural inapplicability hides the
                 -- chip; consent problems explain at row level (Tools-chip pattern).
+                -- A chat about text selected in a window (B824): how much of the
+                -- WINDOW's text goes along, whatever book is open or none
+                if configuration.features._window_chat then
+                    return require("koassistant.ui.window_chat").chip(configuration, {
+                        plugin = plugin, ui = ui_instance, path = document_path,
+                        emoji = enable_emoji, refresh = refreshInputDialog })
+                end
                 if not (chips_book_or_highlight and has_open_book) then return nil end
                 -- X-Ray chat: pseudo-selection — ambient context and book scope are both
                 -- excluded there by design (structural, like the highlight branch's
@@ -10316,7 +10353,22 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         end
                         -- Inject X-Ray context framing before selected text (explains source)
                         if xray_context_prefix then
-                            table.insert(parts, xray_context_prefix)
+                            local send_prefix = xray_context_prefix
+                            -- Text selected in a window (B824): the note with as
+                            -- much of the window's text as the context chip says
+                            -- now, where that may go to this Send's provider; the
+                            -- kinds that text was made from go on the chat's record
+                            if configuration.features._window_chat then
+                                local wc_prefix, wc_kinds = require("koassistant.ui.window_chat").requestPrefix(
+                                    configuration.features,
+                                    send_rv and send_rv.provider
+                                        or require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                                            configuration.features, nil, configuration.provider),
+                                    document_path, ui_instance)
+                                send_prefix = wc_prefix or send_prefix
+                                configuration.features._xray_chat_kinds = wc_kinds
+                            end
+                            table.insert(parts, send_prefix)
                             table.insert(parts, "")
                         end
                         table.insert(parts, "Selected text:")
@@ -10605,7 +10657,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     configuration.features._xray_chat_active = is_xray_chat or nil
                     -- Launch tag (device round 2): lets future surfaces group
                     -- X-Ray-launched chats; persisted with the chat, restored on resume
-                    history.launched_from = is_xray_chat and "xray_chat" or nil
+                    -- (a chat about text selected in another window names that window's kind)
+                    history.launched_from = is_xray_chat
+                        and require("koassistant.ui.window_chat").launchedFrom(configuration.features._window_chat) or nil
                     -- The chat's record: the kinds its context carried (a tools run
                     -- reads the book's text) and the provider it goes to
                     do
@@ -10666,7 +10720,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             end
 
                             closeLoadingDialog()
-                            showResponseDialog(_("Chat"), history, highlighted_text, addMessage, configuration, document_path, plugin, book_metadata, launch_context, ui_instance)
+                            -- (a chat about text selected in a general or a library
+                            -- chat's window is that store's: B829)
+                            showResponseDialog(_("Chat"), history, highlighted_text, addMessage, configuration,
+                                document_path or (configuration.features._xray_entry_book == false
+                                    and configuration.document_path or nil),
+                                plugin, book_metadata, launch_context, ui_instance)
                         else
                             closeLoadingDialog()
                             -- Input safety net S2: on a failure OR a user cancel, point at
@@ -11426,7 +11485,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         elseif input_context == "book_filebrowser" then
             dialog_title = _("KOAssistant: Book (not open)")
         elseif input_context == "xray_chat" then
-            dialog_title = _("KOAssistant: X-Ray Chat")
+            dialog_title = configuration.features._window_chat
+                and require("koassistant.ui.window_chat").dialogTitle(configuration.features._window_chat)
+                or _("KOAssistant: X-Ray Chat")
         else
             dialog_title = _("KOAssistant Actions")
         end
@@ -11450,6 +11511,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     end
     input_dialog = InputDialog:new{
         title = dialog_title,
+        -- a chat about text selected in a window shows the words it is about
+        -- (the window they were selected in is under this one, its mark gone)
+        description = (highlighted_text and configuration and configuration.features
+                and configuration.features._window_chat)
+            and require("koassistant.ui.window_chat").selectionLine(highlighted_text) or nil,
         input = initial_input or "",
         input_hint = input_hint_text,
         input_type = "text",
@@ -13938,9 +14004,12 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 end
                 return nil
             end
-            -- (a run of no book's: the window and the saved chat are that store's)
+            -- (a run of no book's: the window and the saved chat are that store's.
+            -- A chat that is not the open book's records what was on screen
+            -- when it was started: another book, or the file browser)
             showResponseDialog(action.text, history, highlighted_text, addMessage, temp_config,
-                document_path or no_book_store, plugin, book_metadata, nil, ui)
+                document_path or no_book_store, plugin, book_metadata,
+                require("koassistant.ui.window_chat").launchContext(document_path), ui)
         else
             -- no answer: the selection's mark has nothing left to stand for
             -- (the page's, or the one in the window the text was selected in)

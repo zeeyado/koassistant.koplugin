@@ -317,6 +317,13 @@ end
 --- @param popup_saved table|nil features.minimal_popup_actions
 --- @return table list (array of action ids)
 --- @return boolean following (the list is the popup's, not the reader's own)
+--- The id of the row "Chat about this…" in that list (B824 step 3). No action:
+--- it opens the input window on the selection. Its tick is a switch of its
+--- own (features.selection_menu_chat, on unless false), so that ticking it
+--- never changes whether the list follows the Minimal Popup's; the list only
+--- says where the row stands (last, until the reader moves it).
+Constants.SELECTION_MENU_CHAT_ID = "chat_about"
+
 function Constants.resolveSelectionMenuList(saved, popup_saved)
     local list, seen = {}, {}
     if type(saved) == "table" then

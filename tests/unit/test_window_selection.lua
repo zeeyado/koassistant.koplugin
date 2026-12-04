@@ -451,7 +451,8 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
     Dialogs.executeDirectAction = function(_ui, action, text, cfg) runs[#runs + 1] = { action = action, text = text, cfg = cfg } end
     local restore = function() end
     local ok, err = pcall(function()
-        local features = {}
+        -- (the row "Chat about this…" has a test of its own below: off here)
+        local features = { selection_menu_chat = false }
         local all = {
             { id = "dictionary", text = "Dictionary", context = "highlight", dictionary_view = true },
             { id = "explain", text = "Explain", context = "highlight" },
@@ -549,7 +550,9 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
         local function shown()
             local t = {}
             for _i, item in ipairs(state) do
-                t[#t + 1] = (item.in_menu and (item.menu_position .. ":") or "-") .. item.action.id
+                if not item.action.menu_row then
+                    t[#t + 1] = (item.in_menu and (item.menu_position .. ":") or "-") .. item.action.id
+                end
             end
             return table.concat(t, " ")
         end
@@ -799,6 +802,168 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
         "read before the dispatch consumes it")
     local _b, clears = direct:gsub("window_selection%.clear%(%)", "")
     TestRunner:assertEqual(clears, 2, "a local action, and a run that ends with no answer")
+end)
+
+-- B824 steps 2 and 3: "Chat about this…" is a row of the menu, and every run
+-- started there knows what kind of window the words were selected in.
+TestRunner:test("Chat about this is a row of the menu; a quick row's run says where the words were selected", function()
+    local WindowChat = require("koassistant.ui.window_chat")
+    local real_run, real_start = Dialogs.executeDirectAction, WindowChat.start
+    local runs, starts = {}, {}
+    -- (the menu asks whether the window's book has an X-Ray: a stand-in for
+    -- the module that reads KOReader's sidecar files)
+    local cache_key = "koassistant.artifacts.action_cache"
+    local had_cache = package.loaded[cache_key]
+    package.loaded[cache_key] = { hasAnyXray = function() return false end }
+    Dialogs.executeDirectAction = function(_ui, action, text, cfg) runs[#runs + 1] = { action = action, text = text, cfg = cfg } end
+    WindowChat.start = function(text, o) starts[#starts + 1] = { text = text, o = o } end
+    local restore = function() end
+    local ok, err = pcall(function()
+        local features = {}
+        local all = {
+            { id = "quick_define", text = "Quick Define", context = "highlight", compact_view = true },
+            { id = "quick_explain", text = "Quick Explain", context = "highlight" },
+            { id = "translate", text = "Translate", context = "highlight", translate_view = true },
+        }
+        local base = { provider = "p", features = {} }
+        local settings = { readSetting = function() return features end,
+            saveSetting = function(_s, _key, value) features = value end, flush = function() end }
+        local service = setmetatable({
+            settings = settings,
+            getAction = function(_s, _ctx, id)
+                for _i, a in ipairs(all) do if a.id == id then return a end end
+                return nil
+            end,
+            getAllActions = function() return all end,
+        }, { __index = require("koassistant.prompts.action_service") })
+        local plugin = { configuration = base, settings = settings, action_service = service }
+        local ui = { document = { file = "/books/open.epub" } }
+        local window = { kind = "footnote", text = "A lantern still burns on the table, so the night was a long one.",
+            kinds = { "nearby_text" } }
+        local cleared = 0
+        local function menu(opts)
+            restore()
+            local o = { ui = ui, plugin = plugin, configuration = base, document_path = "/books/open.epub",
+                clear_highlight = function() cleared = cleared + 1 end, window = window }
+            for k, v in pairs(opts or {}) do o[k] = v end
+            local rows, closed, r, dialog = popup(o)
+            restore = r
+            local order = {}
+            for _i, row in ipairs(dialog.buttons) do
+                for _j, b in ipairs(row) do order[#order + 1] = b.text end
+            end
+            return rows, table.concat(order, " | "), closed
+        end
+        -- as shipped: the row is there, last of the action rows
+        local rows, order, closed = menu()
+        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain | Chat about this…")
+        rows["Chat about this…"]()
+        TestRunner:assertEqual(closed(), 1, "the menu closes")
+        TestRunner:assertEqual(cleared, 1, "the selection's mark goes: the input window covers it")
+        TestRunner:assertEqual(#starts, 1)
+        TestRunner:assertEqual(starts[1].text, "the toll ledger", "on the selected words")
+        TestRunner:assertEqual(starts[1].o.document_path, "/books/open.epub", "the window's book")
+        TestRunner:assertEqual(starts[1].o.window, window, "and what the window is")
+        TestRunner:assertEqual(starts[1].o.ui, ui)
+        TestRunner:assertEqual(#runs, 0, "nothing is asked of a model to open it")
+        -- a quick row that answers about the words: the window's kind on its copy, one sentence for the model
+        rows = menu()
+        rows["Quick Explain"]()
+        local f = runs[1].cfg.features
+        TestRunner:assertEqual(f._window_chat.kind, "footnote")
+        TestRunner:assertEqual(f._window_chat.sel, "the toll ledger")
+        TestRunner:assertEqual(f._window_chat.mode, "none", "a quick row takes no more of the window's text along")
+        TestRunner:assertEqual(f._xray_context_prefix,
+            "(Note: The reader selected the text below in a footnote or note popup of this book.)")
+        -- a translation and a dictionary-shaped answer are about the words alone
+        rows = menu()
+        rows["Translate"]()
+        TestRunner:assertEqual(runs[2].cfg.features._xray_context_prefix, nil, "no note before a text to translate")
+        TestRunner:assertEqual(runs[2].cfg.features._window_chat.kind, "footnote", "the kind is on record all the same")
+        rows = menu()
+        rows["Quick Define"]()
+        TestRunner:assertEqual(runs[3].cfg.features._xray_context_prefix, nil)
+        -- a general chat's window: no book to speak of
+        rows = menu({ document_path = "__GENERAL_CHATS__", window = { kind = "chat", text = "An answer." } })
+        rows["Quick Explain"]()
+        TestRunner:assertEqual(runs[4].cfg.features._xray_context_prefix,
+            "(Note: The reader selected the text below in a chat with an AI assistant. It may be the assistant's own earlier answer, not text from the book itself.)")
+        -- a window that says nothing of itself: the run is as before
+        rows = menu({ window = false })
+        rows["Quick Explain"]()
+        TestRunner:assertEqual(runs[5].cfg.features._window_chat, nil)
+        TestRunner:assertEqual(runs[5].cfg.features._xray_context_prefix, nil)
+        -- the switch off: no row
+        features.selection_menu_chat = false
+        rows, order = menu()
+        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain")
+        -- every caller of the menu hands over what its window is, or has none to chat about
+        local main = read("main.lua")
+        for _i, kind in ipairs({ 'kind = "viewer"', 'kind = dql_self.is_wiki and "wikipedia" or "dictionary"', 'kind = "footnote"' }) do
+            TestRunner:assertTrue(main:find(kind, 1, true) ~= nil, "main.lua: " .. kind)
+        end
+        TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find('kind = "xray"', 1, true) ~= nil)
+        TestRunner:assertTrue(read("koassistant/ui/chatgptviewer.lua"):find("window = ChatGPTViewer.windowDescription(self),", 1, true) ~= nil)
+    end)
+    restore()
+    Dialogs.executeDirectAction, WindowChat.start = real_run, real_start
+    package.loaded[cache_key] = had_cache
+    if not ok then error(err, 0) end
+end)
+
+-- B829, the windows KOReader opens: its dictionary and Wikipedia window, a
+-- footnote popup and a text viewer carry no book. One opened from a window of
+-- another book than the open one, or of a general chat, belongs with that
+-- window, and so does everything opened from there in turn (the maintainer,
+-- 2026-12-03: "once a book's owned window is opened, the rest belongs to it").
+TestRunner:test("a window that names no owner belongs to the nearest window under it that does (B829)", function()
+    local UIManager = require("ui/uimanager")
+    local saved = UIManager._window_stack
+    local function chat(path) return { ownerPath = function() return path end } end
+    local reader, wiki, dict, viewer = {}, {}, {}, {}
+    local function under(stack, widget)
+        local entries = {}
+        for i, w in ipairs(stack) do entries[i] = { widget = w } end
+        UIManager._window_stack = entries
+        local owner = Viewer.ownerUnder(widget)
+        UIManager._window_stack = saved
+        return owner
+    end
+    local b_chat = chat("/books/b.epub")
+    TestRunner:assertEqual(under({ reader, b_chat, wiki }, wiki), "/books/b.epub", "a Wikipedia article opened from another book's chat")
+    TestRunner:assertEqual(under({ reader, b_chat, wiki, dict }, dict), "/books/b.epub", "a word held in that article: the same book")
+    TestRunner:assertEqual(under({ reader, b_chat, wiki, dict, viewer }, viewer), "/books/b.epub", "and on, whatever is opened from there")
+    TestRunner:assertEqual(under({ reader, chat("__GENERAL_CHATS__"), dict }, dict), "__GENERAL_CHATS__", "a general chat's window: its store")
+    TestRunner:assertEqual(under({ reader, dict }, dict), nil, "a window over the open book: nobody says, the open book's")
+    TestRunner:assertEqual(under({ reader, chat(nil), dict }, dict), nil, "a chat that names nothing leaves it so")
+    -- a window asked about is never its own owner; the one on top is asked when none is named
+    TestRunner:assertEqual(under({ reader, b_chat }, b_chat), nil, "under it, not itself")
+    TestRunner:assertEqual(under({ reader, b_chat, wiki }, nil), "/books/b.epub", "from the window on top")
+    TestRunner:assertEqual(under({ reader, b_chat }, {}), "/books/b.epub", "a window not shown yet: from the top")
+    -- the two other ways a window names its owner
+    TestRunner:assertEqual(under({ reader, { _koassistant_owner = "/books/x.epub" }, viewer }, viewer), "/books/x.epub",
+        "an X-Ray's own page")
+    TestRunner:assertEqual(under({ reader, { _koassistant_lookup_book = "/books/c.epub" }, dict }, dict), "/books/c.epub",
+        "a dictionary window that carried its lookup's book")
+    -- the nearest one wins
+    TestRunner:assertEqual(under({ reader, b_chat, chat("/books/c.epub"), dict }, dict), "/books/c.epub")
+    -- and the X-Ray browser tags its page and its entry's window
+    local xb = read("koassistant/xray/xray_browser.lua")
+    TestRunner:assertTrue(xb:find("self.menu._koassistant_owner = self.metadata.book_file", 1, true) ~= nil)
+    TestRunner:assertTrue(xb:find("viewer._koassistant_owner = self_ref.metadata.book_file", 1, true) ~= nil)
+end)
+
+TestRunner:test("hasLetter: a number, a mark or a font's own glyph is no word to look up", function()
+    for _i, text in ipairs({ "lantern", "4th", "caf\u{00E9}", "\u{0633}\u{0628}\u{064A}\u{0644}", "\u{05E9}\u{05DC}\u{05D5}\u{05DD}",
+        "\u{6771}\u{4EAC}", "\u{0E44}\u{0E17}\u{0E22}", "\u{0915}", "(a)", "\u{0645}\u{064F}" }) do
+        TestRunner:assertTrue(Viewer.hasLetter(text), text)
+    end
+    for _i, text in ipairs({ "", "12", "3.14", "\u{0662}", "\u{06F5}", "\u{FD3F}\u{0667}\u{FD3E}", "\u{06DD}\u{0661}\u{0662}",
+        "\u{2014}", "...", "\u{201C}\u{201D}", "\u{E01A}", "\u{064E}", "\u{0967}", "\u{FF11}\u{FF12}", "\u{1F600}", "\u{3002}" }) do
+        TestRunner:assertFalse(Viewer.hasLetter(text), "no letter in: " .. text)
+    end
+    TestRunner:assertFalse(Viewer.hasLetter(nil))
+    TestRunner:assertFalse(Viewer.hasLetter(12))
 end)
 
 return TestRunner:summary()

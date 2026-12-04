@@ -1034,7 +1034,25 @@ function ActionService:getSelectionMenuActions()
         end)
         for i, id in ipairs(rest) do list[i + 1] = id end
     end
+    -- "Chat about this…" (step 3): there unless its own switch is off, where
+    -- the reader's list puts it, else last
+    local chat_id, at = Constants.SELECTION_MENU_CHAT_ID, nil
+    for i, id in ipairs(list) do
+        if id == chat_id then at = i break end
+    end
+    if f.selection_menu_chat == false then
+        if at then table.remove(list, at) end
+    elseif not at then
+        list[#list + 1] = chat_id
+    end
     return list, following
+end
+
+-- The row "Chat about this…" as the manager lists it (no action: a row of the
+-- menu that opens the input window on the selection; the manager and the
+-- menu word it)
+function ActionService.selectionMenuChatRow()
+    return { id = Constants.SELECTION_MENU_CHAT_ID, menu_row = true }
 end
 
 -- Every action that can be a row, with its place in the menu
@@ -1053,6 +1071,12 @@ function ActionService:getAllHighlightActionsWithSelectionMenuState()
             })
         end
     end
+    local chat_id = Constants.SELECTION_MENU_CHAT_ID
+    table.insert(result, {
+        action = ActionService.selectionMenuChatRow(),
+        in_menu = positions[chat_id] ~= nil,
+        menu_position = positions[chat_id],
+    })
     table.sort(result, membershipFirstComparator("in_menu", "menu_position"))
     -- positions as the manager shows them: 1..n over the rows that exist
     local n = 0
@@ -1065,9 +1089,16 @@ function ActionService:getAllHighlightActionsWithSelectionMenuState()
     return result, following
 end
 
--- Write the reader's own list (nil = follow the Minimal Popup's again)
+-- Write the reader's own list (nil = follow the Minimal Popup's again).
+-- "Chat about this…" is stored only where the reader moved it: at the end it
+-- stands there anyway, and an action added later goes before it.
 function ActionService:setSelectionMenuActions(list)
     local f = self.settings:readSetting("features") or {}
+    if type(list) == "table" and list[#list] == Constants.SELECTION_MENU_CHAT_ID then
+        local kept = {}
+        for i = 1, #list - 1 do kept[i] = list[i] end
+        list = kept
+    end
     f.selection_menu_actions = list
     self.settings:saveSetting("features", f)
     self.settings:flush()
@@ -1077,6 +1108,20 @@ end
 -- first change, starting from what the menu shows.
 -- Returns: true if now in the menu, false if removed
 function ActionService:toggleSelectionMenuAction(action_id)
+    -- "Chat about this…" has a switch of its own: the list, and whether it
+    -- follows the Minimal Popup's, stay as they are
+    if action_id == Constants.SELECTION_MENU_CHAT_ID then
+        local f = self.settings:readSetting("features") or {}
+        local was_off = f.selection_menu_chat == false
+        if was_off then
+            f.selection_menu_chat = nil   -- on is the default: nothing stored
+        else
+            f.selection_menu_chat = false
+        end
+        self.settings:saveSetting("features", f)
+        self.settings:flush()
+        return was_off
+    end
     local list = self:getSelectionMenuActions()
     for i, id in ipairs(list) do
         if id == action_id then
@@ -1085,7 +1130,12 @@ function ActionService:toggleSelectionMenuAction(action_id)
             return false
         end
     end
-    list[#list + 1] = action_id
+    -- (before "Chat about this…" where that still stands last)
+    if list[#list] == Constants.SELECTION_MENU_CHAT_ID then
+        table.insert(list, #list, action_id)
+    else
+        list[#list + 1] = action_id
+    end
     self:setSelectionMenuActions(list)
     return true
 end
@@ -1096,7 +1146,10 @@ function ActionService:moveSelectionMenuAction(action_id, direction)
     local list = self:getSelectionMenuActions()
     local shown = {}
     for i, id in ipairs(list) do
-        if ActionService.fitsSelectionMenu(self:getAction("highlight", id)) then shown[#shown + 1] = i end
+        if id == Constants.SELECTION_MENU_CHAT_ID
+            or ActionService.fitsSelectionMenu(self:getAction("highlight", id)) then
+            shown[#shown + 1] = i
+        end
     end
     for k, i in ipairs(shown) do
         if list[i] == action_id then

@@ -70,9 +70,18 @@ local Dialogs = {
     end,
 }
 local NetworkMgr = { runWhenConnected = function(_self, fn) fn() end }
+-- (a helper written with a dot: no self)
+local function cutStatic(name)
+    local s = main_src:find("\nfunction AskGPT." .. name .. "(", 1, true)
+    assert(s, "main.lua has no AskGPT." .. name)
+    local e = assert(main_src:find("\nend\n", s, true))
+    return main_src:sub(s + 1, e + 4)
+end
 local chunk = table.concat({
     "local UIManager, InfoMessage, _, logger, Dialogs, NetworkMgr, configuration = ...",
     "local AskGPT = {}",
+    cutStatic("nativeMethod"),
+    cut("_lookupOwner"),
     cut("syncDictionaryBypass"),
     "return AskGPT",
 }, "\n")
@@ -196,6 +205,169 @@ TestRunner:test("the pick is for that one lookup: the next held word is the bypa
     TestRunner:assertTrue(ui.dictionary._koassistant_explicit_dictionary == nil, "no mark is left by a pick that looked nothing up")
     ui.dictionary:onLookupWord("table", false, nil, ui.highlight)
     TestRunner:assertEqual(#ran, 1, "so the next held word still runs the action")
+end)
+
+-- The wrapper sits on the reader's dictionary OBJECT; KOReader's own function
+-- lives on its class. Another plugin may put its own function on the class
+-- AFTER our wrapper went in (plugins start in name order; a plugin that
+-- patches the module at its own start comes later for the first book of a
+-- session). A copy kept at install was KOReader's from before that patch, and
+-- every lookup the wrapper did not take itself skipped the other plugin.
+TestRunner:test("KOReader's own lookup is looked up at each call: a function put on the class later is the one asked", function()
+    reset()
+    local plugin, ui = reader({ dictionary_bypass_enabled = true, dictionary_bypass_action = "quick_define" })
+    local calls = {}
+    local Class = { onLookupWord = function(_self, word) calls[#calls + 1] = "koreader:" .. word; return true end }
+    Class.__index = Class
+    ui.dictionary = setmetatable({ ui = ui, cleanSelection = function(_self, word) return word end }, Class)
+    plugin:syncDictionaryBypass()
+    TestRunner:assertTrue(rawget(ui.dictionary, "onLookupWord") ~= nil, "the wrapper is on the object")
+    -- another plugin patches the module now, as a patch at its own start does
+    local before = Class.onLookupWord
+    Class.onLookupWord = function(self, word, ...)
+        calls[#calls + 1] = "other plugin:" .. word
+        return before(self, word, ...)
+    end
+    pickDictionaryRow(ui)   -- a lookup the wrapper hands to KOReader's own function
+    TestRunner:assertEqual(table.concat(calls, " "), "other plugin:lantern koreader:lantern",
+        "the other plugin's function is asked, and it reaches KOReader's")
+    TestRunner:assertEqual(#ran, 0)
+    -- that plugin's own lookups ask the class's function directly: never the bypass
+    calls = {}
+    Class.onLookupWord(ui.dictionary, "chapter 78 2")
+    TestRunner:assertEqual(#ran, 0, "a lookup made through the class is not the bypass's")
+    TestRunner:assertEqual(calls[#calls], "koreader:chapter 78 2")
+    -- everything off: nothing of ours stays on the object
+    plugin.settings = { readSetting = function() return { xray_selection_intercept = false } end }
+    plugin:syncDictionaryBypass()
+    TestRunner:assertTrue(rawget(ui.dictionary, "onLookupWord") == nil, "the object is as it was: the class's function shows again")
+    TestRunner:assertTrue(ui.dictionary._koassistant_original_onLookupWord == nil)
+end)
+
+TestRunner:test("KOReader's own dictionary window function is looked up at each call too", function()
+    local chunk2 = table.concat({
+        "local AskGPT = {}",
+        cutStatic("nativeMethod"),
+        cut("installDictButtonRegistration"),
+        "return AskGPT",
+    }, "\n")
+    local Cut = assert(load(chunk2, "=main.lua (cut 2)"))()
+    local calls = {}
+    local Class = {
+        showDict = function(_self, word) calls[#calls + 1] = "koreader:" .. tostring(word); return "shown" end,
+        addToDictButtons = function() end,
+    }
+    Class.__index = Class
+    local dictionary = setmetatable({}, Class)
+    local synced = 0
+    local plugin = setmetatable({ ui = { dictionary = dictionary }, syncDictButtons = function() synced = synced + 1 end },
+        { __index = Cut })
+    plugin:installDictButtonRegistration()
+    TestRunner:assertTrue(rawget(dictionary, "showDict") ~= nil, "the wrapper is on the object")
+    local before = Class.showDict
+    Class.showDict = function(self, word, ...)
+        calls[#calls + 1] = "other plugin:" .. tostring(word)
+        return before(self, word, ...)
+    end
+    TestRunner:assertEqual(dictionary:showDict("lantern"), "shown", "KOReader's own answer comes back")
+    TestRunner:assertEqual(table.concat(calls, " "), "other plugin:lantern koreader:lantern",
+        "a function put on the class after our wrapper is the one asked")
+    TestRunner:assertTrue(synced >= 2, "and the buttons were brought up to date before the window was built")
+end)
+
+TestRunner:test("a function another plugin put on the object itself before ours is kept and put back", function()
+    reset()
+    local plugin, ui, looked = reader({ dictionary_bypass_enabled = true })
+    local theirs = ui.dictionary.onLookupWord   -- the stand-in's own field: on the object
+    plugin:syncDictionaryBypass()
+    pickDictionaryRow(ui)
+    TestRunner:assertEqual(#looked, 1, "it is the one a handed-over lookup reaches")
+    plugin.settings = { readSetting = function() return { xray_selection_intercept = false } end }
+    plugin:syncDictionaryBypass()
+    TestRunner:assertTrue(ui.dictionary.onLookupWord == theirs, "and it is back where it stood")
+end)
+
+-- A held "word" with no letter in it (a number, a verse mark, a glyph from a
+-- font's private range) is nothing a dictionary action can define, and
+-- KOReader's own lookup is what another plugin answers such a hold through.
+TestRunner:test("a held word with no letter in it goes to KOReader's lookup, bypass or not", function()
+    reset()
+    local plugin, ui, looked = reader({ dictionary_bypass_enabled = true, dictionary_bypass_action = "quick_define" })
+    plugin:syncDictionaryBypass()
+    for _i, word in ipairs({ "12", "\u{0662}", "\u{FD3F}\u{0667}\u{FD3E}", "\u{06DD}", "\u{2014}", "\u{E01A}" }) do
+        ui.dictionary:onLookupWord(word, false, nil, ui.highlight)
+    end
+    TestRunner:assertEqual(#looked, 6, "each went to KOReader's lookup")
+    TestRunner:assertEqual(#ran, 0, "none to the bypass action")
+    for _i, word in ipairs({ "lantern", "\u{0633}\u{0628}\u{064A}\u{0644}", "caf\u{00E9}", "\u{6771}\u{4EAC}", "4th" }) do
+        ui.dictionary:onLookupWord(word, false, nil, ui.highlight)
+    end
+    TestRunner:assertEqual(#ran, 5, "a word of any script still runs the action")
+    TestRunner:assertEqual(#looked, 6)
+end)
+
+-- B829: whose a lookup is. A word looked up in a window is that window's
+-- book's: the mark a window sends along, else the nearest window under the
+-- one on top that names its owner (a KOReader window opened from another
+-- book's chat carries no mark of its own), else the open book.
+TestRunner:test("a lookup made in a window belongs to that window's owner, with a mark or through the windows under it", function()
+    local saved_stack = UIManager._window_stack
+    -- the settings of a book that is not open are read through the store's
+    -- resolver (KOReader's own settings class, which this harness has not):
+    -- a stand-in that notes whose settings were asked for
+    local DS_NAME = "koassistant.storage.doc_settings"
+    local real_ds = require(DS_NAME)
+    local resolved = {}
+    local function run(stack, mark)
+        reset()
+        resolved = {}
+        local plugin, ui = reader({ dictionary_bypass_enabled = true, dictionary_bypass_action = "quick_define" })
+        plugin.action_service = { getAction = function(_s, _ctx, id) return { id = id } end }
+        plugin:syncDictionaryBypass()
+        UIManager._window_stack = stack
+        package.loaded[DS_NAME] = setmetatable({
+            resolve = function(path)
+                resolved[#resolved + 1] = path
+                return { readSetting = function() end }
+            end,
+        }, { __index = real_ds })
+        ui.dictionary._koassistant_lookup_book = mark
+        local ok, err = pcall(ui.dictionary.onLookupWord, ui.dictionary, "lantern")
+        UIManager._window_stack = saved_stack
+        package.loaded[DS_NAME] = real_ds
+        assert(ok, err)
+        return ran[1] and ran[1].config
+    end
+    local function chat(path) return { widget = { ownerPath = function() return path end } } end
+    local koreader_window = { widget = {} }   -- a dictionary or Wikipedia window, a text viewer: no owner of its own
+    -- a held word on the page: nobody says, the open book's as ever
+    local cfg = run({ { widget = {} } })
+    TestRunner:assertTrue(cfg ~= nil, "the action ran")
+    TestRunner:assertTrue(cfg.features._xray_entry_book == nil and cfg.document_path == nil, "no owner named: the open book")
+    TestRunner:assertTrue(cfg.features._non_document_selection == nil, "and a word of the page")
+    -- a KOReader window over another book's chat window
+    cfg = run({ { widget = {} }, chat("/books/b.epub"), koreader_window })
+    TestRunner:assertEqual(cfg.features._xray_entry_book, "/books/b.epub", "the chat's book, through the window under")
+    TestRunner:assertEqual(cfg.document_path, "/books/b.epub")
+    TestRunner:assertEqual(cfg.features._non_document_selection, true, "a word of a window, not of the page")
+    TestRunner:assertEqual(resolved[1], "/books/b.epub", "and the dictionary language is that book's")
+    -- two KOReader windows deep (a word held in a Wikipedia article opened from that chat)
+    cfg = run({ { widget = {} }, chat("/books/b.epub"), koreader_window, { widget = {} } })
+    TestRunner:assertEqual(cfg.document_path, "/books/b.epub", "everything opened from there in turn")
+    -- a dictionary window that carried its lookup's book says so itself
+    cfg = run({ { widget = {} }, { widget = { _koassistant_lookup_book = "/books/c.epub" } }, koreader_window })
+    TestRunner:assertEqual(cfg.document_path, "/books/c.epub")
+    -- a general chat's window: no book at all
+    cfg = run({ { widget = {} }, chat("__GENERAL_CHATS__"), koreader_window })
+    TestRunner:assertEqual(cfg.features._xray_entry_book, false, "a general chat's window: no book")
+    TestRunner:assertEqual(cfg.document_path, "__GENERAL_CHATS__")
+    TestRunner:assertEqual(#resolved, 0, "and no book's languages")
+    -- the mark a window sends along wins over the windows under
+    cfg = run({ { widget = {} }, chat("/books/b.epub") }, "/books/c.epub")
+    TestRunner:assertEqual(cfg.document_path, "/books/c.epub", "the mark first")
+    -- a chat window that names nothing (a chat about the open book) leaves it the open book's
+    cfg = run({ { widget = {} }, chat(nil) })
+    TestRunner:assertTrue(cfg.document_path == nil)
 end)
 
 TestRunner:test("KOReader's default highlight action Dictionary (no menu) stays the bypass's", function()

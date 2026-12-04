@@ -20,6 +20,15 @@ local logger = require("koassistant.core.logger")
 -- Helper function for string formatting with translations
 local T = require("ffi/util").template
 
+-- A chat's title as a list shows it: a chat started from a window says which
+-- kind of window, before its title ("Footnote · ...": B824). The title on
+-- record is untouched.
+local function listTitle(chat, fallback)
+    local title = chat.title or fallback
+    local label = require("koassistant.ui.window_chat").listLabel(chat.launched_from)
+    return label and (label .. " \u{00B7} " .. title) or title
+end
+
 local ChatHistoryDialog = {
     -- Track currently open dialogs to ensure proper cleanup
     current_menu = nil,
@@ -408,7 +417,7 @@ function ChatHistoryDialog:showChatsForDomain(ui, domain_key, chats, all_domains
         local chat = chat_entry.chat
         local document_path = chat_entry.document_path
 
-        local title = chat.title or _("Untitled Chat")
+        local title = listTitle(chat, _("Untitled Chat"))
         local date_str = chat.timestamp and os.date("%Y-%m-%d", chat.timestamp) or ""
         local msg_count = chat.messages and #chat.messages or 0
 
@@ -725,7 +734,7 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
         logger.dbg("Chat " .. i .. " ID: " .. (chat.id or "unknown") .. " - " .. (chat.title or "Untitled"))
 
         local date_str = os.date("%Y-%m-%d %H:%M", chat.timestamp or 0)
-        local title = chat.title or "Untitled"
+        local title = listTitle(chat, "Untitled")
         local model = chat.model or "Unknown"
         -- Shorten model name for display (strip date suffix)
         local short_model = model:gsub("%-20%d%d%d%d%d%d$", "")
@@ -1877,10 +1886,15 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     local chat_highlighted_text = chat.original_highlighted_text or ""
 
     -- The provider this chat's stored context has gone to with the reader's
-    -- knowledge: the one the chat is continued with (asked at the resume,
-    -- below), then whichever answered last. A reply that goes to another one
-    -- is asked first (B806: a model picked in the chat window).
+    -- knowledge: the one that answered it when it was saved (chat.provider),
+    -- then whichever answers a reply made here. A reply that goes to another
+    -- one is asked first (B806: a model picked in the chat window).
     local answered_provider
+    -- A chat reopened from the history is judged at its FIRST REPLY, never
+    -- when it is opened (opening it sends nothing): until a reply has passed
+    -- the question, the next one is checked by the resume's whole rule
+    -- (DataAccess.beforeReply, spec.resumed).
+    local resume_pending = true
 
     -- addMessage now accepts an optional callback for async streaming
     -- @param message string: The user's message
@@ -2162,9 +2176,10 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 -- No-op when no ⚡/menu pick was made on this chat.
                 require("koassistant.ui.dialogs").applyQuickReplyOverrides(config, ui and ui.koassistant)
 
-                -- A reply that goes to another provider than the one this chat
-                -- was continued with or last answered by is asked first, as
-                -- the resume itself was (B806). Cancel keeps the typed reply.
+                -- The first reply of a reopened chat, and any reply that goes to
+                -- another provider than the one that answered this chat last,
+                -- is asked first (B395 slice 5, B806): what the chat was given
+                -- is about to go out again. Cancel keeps the typed reply.
                 if not access_ok and require("koassistant.ui.data_access").beforeReply(ui and ui.koassistant, {
                         history = {
                             data_kinds = chat.data_kinds,
@@ -2176,10 +2191,13 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         path = (document_path ~= "__GENERAL_CHATS__" and document_path ~= "__LIBRARY_CHATS__")
                             and document_path or nil,
                         ui = ui,
+                        resumed = resume_pending,
                         on_cancel = function() self_viewer.reply_draft = question end,
                     }, function() self_viewer.onAskQuestion(self_viewer, question, true) end) then
                     return
                 end
+                -- (this reply goes out with the reader's yes, or needed none)
+                resume_pending = false
 
                 -- Apply session web search override if set on the viewer
                 if viewer_web_search ~= nil then
@@ -2504,50 +2522,12 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
         UIManager:show(viewer)
     end
 
-    -- Stored context follows the book's values at resume (B395 slice 5): a
-    -- kind this chat carried that is Never now is refused, with the choice to
-    -- go on without the stored context; toward another provider than the one
-    -- that answered, the kinds still on Ask are asked once (the allowance on
-    -- this chat's private config). Chats saved before the kinds were recorded
-    -- pass as before.
-    local resume_path = (document_path ~= "__GENERAL_CHATS__" and document_path ~= "__LIBRARY_CHATS__")
-        and document_path or nil
-    local DataAccess = require("koassistant.ui.data_access")
-    -- The provider the chat's replies go to: the model the chat restored
-    -- (its control state) before the main provider (2026-10-20)
-    local resume_provider = (type(config.features._session_model) == "table"
-        and config.features._session_model.provider)
-        or config.provider or config.default_provider
-    local resume = DataAccess.resumeNeeds(chat, config.features, resume_provider, resume_path, ui)
-    -- every way on from here opens the chat with the reader's yes for this
-    -- provider (or without the stored context)
-    answered_provider = resume_provider
-    if resume.refused then
-        local ButtonDialog = require("ui/widget/buttondialog")
-        local dlg
-        dlg = ButtonDialog:new{
-            title = T(_("This chat was given %1, which is set to Never for %2 now. Its stored context will not be sent again."),
-                DataAccess.kindLabel(resume.refused.kind), DataAccess.layerLabel(resume.refused.layer)),
-            buttons = {
-                {{ text = _("Continue without the stored context"), callback = function()
-                    UIManager:close(dlg)
-                    config.features._drop_stored_context = #(chat.messages or {})
-                    showChatViewer()
-                end }},
-                {{ text = _("Cancel"), callback = function() UIManager:close(dlg) end }},
-            },
-        }
-        UIManager:show(dlg)
-        return
-    elseif #resume.asked > 0 then
-        DataAccess.withAccess(ui and ui.koassistant, nil, {
-            features = config.features, provider = resume_provider,
-            path = resume_path, ui = ui, kinds = resume.asked, action_name = _("Continue this chat"),
-            amounts = DataAccess.chatAmounts(),
-        }, function() showChatViewer() end)
-        return
-    end
-
+    -- Opening a saved chat sends nothing and asks nothing. What the chat was
+    -- given follows the book's values when it is about to go out again: at
+    -- the first reply (the reply send above: a kind that is Never now is
+    -- refused there, with the choice to go on without the stored context;
+    -- toward another provider than the one that answered, the kinds still on
+    -- Ask are asked once). B395 slice 5, moved from here 2026-12-04.
     showChatViewer()
 end
 
@@ -2866,7 +2846,7 @@ function ChatHistoryDialog:showStarredChats(ui, chat_history_manager, config, na
         local captured_path = doc_path
 
         local date_str = os.date("%Y-%m-%d %H:%M", chat.timestamp or 0)
-        local title = chat.title or "Untitled"
+        local title = listTitle(chat, "Untitled")
         local short_model = (chat.model or ""):gsub("%-20%d%d%d%d%d%d$", "")
 
         -- Show book context info
@@ -3127,7 +3107,7 @@ function ChatHistoryDialog:showChatsForTag(ui, tag, chat_history_manager, config
         local chat = chat_entry.chat
         local document_path = chat_entry.document_path
 
-        local title = chat.title or _("Untitled Chat")
+        local title = listTitle(chat, _("Untitled Chat"))
         local date_str = chat.timestamp and os.date("%Y-%m-%d", chat.timestamp) or ""
         local msg_count = chat.messages and #chat.messages or 0
 

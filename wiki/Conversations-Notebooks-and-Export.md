@@ -14,7 +14,9 @@ The document view lists, in order: a **Starred** folder with every starred chat 
 
 **A chat's options** (select it): **Continue Chat**, **Rename**, **Tags**, **Star / Unstar**, **Pin Last Response as Artifact / Unpin from Artifacts**, **Export** (clipboard or file), **Open Book** (books only), **Delete Chat**. Chats get a 💬 prefix and tag entries a 🏷️ prefix with emoji icons on.
 
-**Continue Chat** checks what the chat was given before its stored context goes out again: a kind set to Never for the book since the chat stops it, with **Continue without the stored context** (your turns stay; the context saved with the chat is left out of the replies); continuing toward another provider than the one that answered asks once for the kinds still on Ask. Chats saved before v0.24.0 carry no record and open as before.
+**Continue Chat** opens the chat at once and asks nothing: opening a chat sends nothing. What the chat was given is checked when its stored context is about to go out again, at your **first reply**: a kind set to Never for the book since then stops it, with **Continue without the stored context** (your turns stay; the context saved with the chat is left out of the replies); a reply toward another provider than the one that answered asks once for the kinds still on Ask, and **Cancel** keeps what you typed. When the chat belongs to another book than the one on screen, the question says which book its answers are for. Chats saved before v0.24.0 carry no record and are not asked about.
+
+A chat that was started from text selected in a window carries a label before its title in the lists: **Footnote**, **Dictionary**, **Wikipedia**, **Chat**, **Saved result** or **Text window** ([Chat about this](Chat-Windows#chat-about-this)).
 
 ## Export and save to file
 

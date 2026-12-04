@@ -976,6 +976,8 @@ local function handleTextSelection(text, hold_duration, opts)
         append_to_notebook = append_to_notebook,
         clear_highlight = clear_highlight,
         selection_boxes = ChatGPTViewer.selectionBoxes(text_widget()),
+        -- what this window is, for a chat about the selection (B824)
+        window = opts.window,
     })
 end
 
@@ -1206,6 +1208,9 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
         end
         return orig_onMenuSelect(menu_self, sel_item, pos)
     end
+    -- The browser is its X-Ray's own book's: whatever KOReader window is
+    -- opened over it belongs with it (ChatGPTViewer.ownerUnder, B829)
+    self.menu._koassistant_owner = self.metadata.book_file
     -- Hook into onCloseWidget for cleanup (only fires when widget is actually removed)
     local orig_onCloseWidget = self.menu.onCloseWidget
     self.menu.onCloseWidget = function(menu_self)
@@ -3476,9 +3481,25 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
                 viewer = viewer,
                 book_file = self_ref.metadata.book_file,
                 book_title = self_ref.metadata.title,
+                -- the entry this page shows: a chat about words selected here
+                -- is a chat about this entry (its text, built from what the
+                -- X-Ray was built from)
+                window = {
+                    kind = "xray",
+                    text = detail_text,
+                    entry = {
+                        name = XrayParser.getItemName(item, category_key),
+                        category = (nav_context and nav_context.category_label) or category_key,
+                    },
+                    kinds = require("koassistant.request.privacy_gates").stampedList(self_ref.metadata or {}),
+                },
             })
         end,
     }
+    -- The page is the X-Ray's own book's: a KOReader window opened from it (a
+    -- Wikipedia article, a dictionary window, a word held in one of those)
+    -- belongs with it, whatever book is open (ChatGPTViewer.ownerUnder, B829)
+    viewer._koassistant_owner = self_ref.metadata.book_file
     -- highlight_text_selection and HoldPanText gesture fix are handled globally
     -- by patchTextSelectionHandlers() in main.lua
     -- Hook page-turn keys for prev/next navigation when at scroll boundaries,

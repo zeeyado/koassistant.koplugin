@@ -217,7 +217,13 @@ TestRunner:test("an X-Ray lookup from a card or the bypass is about the open boo
     local body = fnBody(main, "_openXrayEntityDirect")
     TestRunner:assertTrue(body:find("document_path = (opts and opts.document_path)\n      or (self.ui and self.ui.document and self.ui.document.file),", 1, true) ~= nil, "the card's opener")
     local bypass = fnBody(main, "syncDictionaryBypass")
-    TestRunner:assertTrue(bypass:find("document_path = lookup_book_override\n            or (self_ref.ui.document and self_ref.ui.document.file),", 1, true) ~= nil, "the bypass's local branch")
+    -- (the window's own book where the word stood in a window, else the open
+    -- one: AskGPT:_lookupOwner, B829; tests/unit/test_dictionary_row.lua runs it)
+    TestRunner:assertTrue(bypass:find("local lookup_owner, owner_file = self_ref:_lookupOwner(dict_self._koassistant_lookup_book)", 1, true) ~= nil)
+    TestRunner:assertTrue(bypass:find("document_path = owner_file,", 1, true) ~= nil, "the bypass's local branch")
+    local owner = fnBody(main, "_lookupOwner")
+    TestRunner:assertTrue(owner:find("file = self.ui and self.ui.document and self.ui.document.file or nil", 1, true) ~= nil,
+        "nobody says otherwise: the open book")
 end)
 
 TestRunner:test("no surface reads the provider as features.provider or anthropic (the main provider is one read)", function()
@@ -320,12 +326,17 @@ TestRunner:test("a chat about an X-Ray entry is tagged whichever way it starts: 
     -- dialog's actions run through handlePredefinedPrompt, which makes its own
     -- history, and a chat started that way was missing from the row
     local dialogs = read("koassistant/ui/dialogs.lua")
-    TestRunner:assertTrue(dialogs:find('history.launched_from = is_xray_chat and "xray_chat" or nil', 1, true) ~= nil,
+    -- (the tag's words are WindowChat.launchedFrom's: "xray_chat" for an
+    -- entry's chat, the window's kind for text selected in another window, B824)
+    local WindowChat = require("koassistant.ui.window_chat")
+    TestRunner:assertEqual(WindowChat.launchedFrom(nil), "xray_chat", "an entry's chat names no window: the X-Ray's tag")
+    TestRunner:assertEqual(WindowChat.launchedFrom({ kind = "xray" }), "xray_chat", "words selected on an entry's page too")
+    TestRunner:assertTrue(dialogs:find('history.launched_from = is_xray_chat\n                        and require("koassistant.ui.window_chat").launchedFrom(configuration.features._window_chat) or nil', 1, true) ~= nil,
         "the Send path tags the chat")
     local a = dialogs:find("local xray_prefix = config.features and config.features._xray_context_prefix", 1, true)
     TestRunner:assertTrue(a ~= nil, "the action path reads the entry's framing")
-    local near = dialogs:sub(a, a + 700)
-    TestRunner:assertTrue(near:find('if xray_prefix then history.launched_from = "xray_chat" end', 1, true) ~= nil,
+    local near = dialogs:sub(a, a + 1100)
+    TestRunner:assertTrue(near:find('if xray_prefix or window_chat then\n        history.launched_from = require("koassistant.ui.window_chat").launchedFrom(window_chat)', 1, true) ~= nil,
         "and tags its history when the framing is there")
     -- the framing is set for a chat about an entry and for nothing else
     local browser = read("koassistant/xray/xray_browser.lua")

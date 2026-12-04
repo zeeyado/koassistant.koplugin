@@ -6166,9 +6166,14 @@ function PromptsManager:_buildSelectionMenuItems(bold_id)
         local source_indicator = ""
         if action.source == "ui" then source_indicator = " ★"
         elseif action.source == "config" then source_indicator = " ◆" end
+        -- "Chat about this…" is a row of the menu, no action: it opens the
+        -- input window on the selection. Its tick is its own switch.
+        local name = action.menu_row and _("Chat about this…")
+            or (ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action))
+        if action.menu_row then action.text = name end
 
         table.insert(menu_items, {
-            text = prefix .. position .. ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action),
+            text = prefix .. position .. name,
             action = action,
             in_menu = item.in_menu,
             menu_position = item.menu_position,
@@ -6274,6 +6279,13 @@ function PromptsManager:showSelectionMenuManager()
                         move_fn, reshow, function() self_ref:_refreshSelectionMenu() end)
                 end
             else
+                if menu_item.action.menu_row then
+                    UIManager:show(InfoMessage:new{
+                        text = _("Chat about this…\n\nOpens the input window on the selected text: type a question or pick an action. The chat is saved with the book the window belongs to.\n\nTap to add it to the selection menu."),
+                        timeout = 5,
+                    })
+                    return
+                end
                 UIManager:show(InfoMessage:new{
                     text = string.format("%s\n\nSource: %s\n\nTap to add to the selection menu.",
                         menu_item.action.text or menu_item.action.id,

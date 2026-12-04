@@ -100,6 +100,8 @@ Dictionary, Quick Define, Deep Analysis and Translate do not carry the [spoiler 
 
 With the bypass on, selecting a word skips KOReader's dictionary popup and runs your chosen AI action at once. The Bypass Action row names your own actions too. If the action a bypass points at was deleted, KOReader's own dictionary (or the highlight menu) opens, with a one-time notice, until you pick another; deleting an action clears a bypass that pointed at it.
 
+Something held that has no letter in it (a number, a verse or footnote mark, a lone symbol) is left to KOReader's own lookup: a dictionary action has nothing to define there, and a plugin that answers such a hold with a window of its own keeps doing so. A lookup another plugin starts itself is never the bypass's either.
+
 1. **Settings → Dictionary Settings → Bypass KOReader Dictionary**: on.
 2. **Settings → Dictionary Settings → Bypass Action**: choose the action (Quick Define by default).
 

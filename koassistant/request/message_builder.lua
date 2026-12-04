@@ -712,7 +712,10 @@ function MessageBuilder.build(params)
 
         -- Build context section
         -- Only include highlighted_text in context if the prompt doesn't already have the variable
-        local has_context = data.book_title or (data.highlighted_text and not prompt_has_highlight_var)
+        -- (or a note about the selection: with no book named and a prompt that
+        -- quotes the selection itself, the note had no block to stand in)
+        local has_context = data.book_title or data.request_prefix
+            or (data.highlighted_text and not prompt_has_highlight_var)
 
         -- Book-info level gates the generic "From ..." line (per-book "Book info" setting);
         -- the selected text + explicit {title} placeholders are unaffected.

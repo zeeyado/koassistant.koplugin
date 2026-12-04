@@ -526,6 +526,27 @@ TestRunner:test("the question lists the library scan before the reading habits r
         "the books the habits are read from")
 end)
 
+-- "Allow for this book" while another book is on screen (a chat of another
+-- book continued beside the open one), or none (the file browser): the
+-- question says which book its answers are for.
+TestRunner:test("a question about another book than the one on screen names that book", function()
+    local text = DataAccess.questionText({ action_name = "Continue this chat", provider_name = "Anthropic",
+        asked = { { kind = "book_text" } }, book_title = "The Other Book" })
+    TestRunner:assertTrue(text:find("\n\nThis book: The Other Book", 1, true) ~= nil, text)
+    TestRunner:assertTrue(DataAccess.questionText({ asked = { { kind = "book_text" } } }):find("This book:", 1, true) == nil,
+        "the open book's question is as it was")
+    -- which book that is
+    local BG_NAME = "koassistant.books.book_groups"
+    local saved = package.loaded[BG_NAME]
+    package.loaded[BG_NAME] = { displayTitle = function(path) return "Title of " .. path end }
+    local open_ui = { document = { file = "/b/open.epub" } }
+    TestRunner:assertEqual(DataAccess.otherBookTitle("/b/open.epub", open_ui), nil, "the open book: not named")
+    TestRunner:assertEqual(DataAccess.otherBookTitle("/b/other.epub", open_ui), "Title of /b/other.epub", "another book: named")
+    TestRunner:assertEqual(DataAccess.otherBookTitle("/b/other.epub", {}), "Title of /b/other.epub", "no book open: named")
+    TestRunner:assertEqual(DataAccess.otherBookTitle(nil, open_ui), nil, "no book at all: nothing")
+    package.loaded[BG_NAME] = saved
+end)
+
 TestRunner:test("the library boxes: Library Scan on every editor screen, reading habits under it", function()
     local pm = source("koassistant/ui/prompts_manager.lua")
     local _a, any_ctx = pm:gsub("if state%.context and state%.use_library then", "")

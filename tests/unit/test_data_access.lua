@@ -198,6 +198,72 @@ TestRunner:test("beforeReply: an open chat's reply to another provider is asked 
     TestRunner:assertEqual(#shown, 0)
 end)
 
+-- A saved chat OPENS with no question: opening it sends nothing (the
+-- maintainer, 2026-12-03: "Continue is just to open the chat ... we are being
+-- forced to agree to something just to open a chat"). What it was given is
+-- judged when it is about to go out again, at the first reply, by the
+-- resume's whole rule.
+TestRunner:test("a reopened chat is asked at its first reply, by the resume's whole rule", function()
+    local went, cancelled = 0, 0
+    local function go() went = went + 1 end
+    local function spec(history, features, provider, resumed)
+        history.getMessages = history.getMessages or function() return { {}, {} } end
+        return { history = history, features = features, provider = provider, path = "/b/x.epub",
+            resumed = resumed, on_cancel = function() cancelled = cancelled + 1 end }
+    end
+    local function button(dialog, text)
+        for _i, row in ipairs(dialog.buttons or {}) do
+            for _j, b in ipairs(row) do
+                if b.text == text then return b end
+            end
+        end
+    end
+    local kinds = { "book_text" }
+    -- the provider that answered it, everything on Ask: it has the text already, nothing asked
+    shown = {}
+    TestRunner:assertFalse(DataAccess.beforeReply(nil,
+        spec({ data_kinds = kinds, provider = "anthropic" }, {}, "anthropic", true), go), "the same provider: sent")
+    TestRunner:assertEqual(#shown, 0)
+    -- another provider: the question, at the reply
+    TestRunner:assertTrue(DataAccess.beforeReply(nil,
+        spec({ data_kinds = kinds, provider = "openai" }, {}, "anthropic", true), go), "another provider: held")
+    TestRunner:assertEqual(#shown, 1, "the question is up")
+    TestRunner:assertTrue(tostring(shown[1].title):find("Continue this chat will send to", 1, true) ~= nil)
+    button(shown[1], "Allow once").callback()
+    TestRunner:assertEqual(went, 1, "Allow once sends the reply")
+    -- the same provider, but the kind is Never now: refused, in the resume's words
+    shown = {}
+    local features = { enable_book_text_extraction = "never" }
+    TestRunner:assertTrue(DataAccess.beforeReply(nil,
+        spec({ data_kinds = kinds, provider = "anthropic" }, features, "anthropic", true), go), "Never: held whatever the provider")
+    TestRunner:assertTrue(tostring(shown[1].title):find("Never for all books now. Its stored context will not be sent again.", 1, true) ~= nil,
+        "no other provider is named: " .. tostring(shown[1].title))
+    button(shown[1], "Continue without the stored context").callback()
+    TestRunner:assertEqual(went, 2)
+    TestRunner:assertEqual(features._drop_stored_context, 2, "without the messages the chat was saved with")
+    -- a chat with no provider on record: asked at the resume (an open chat's reply passes it)
+    shown = {}
+    TestRunner:assertTrue(DataAccess.beforeReply(nil, spec({ data_kinds = kinds }, {}, "anthropic", true), go),
+        "no provider on record: asked once")
+    TestRunner:assertFalse(DataAccess.beforeReply(nil, spec({ data_kinds = kinds }, {}, "anthropic", false), go),
+        "the same chat once a reply has gone: not again")
+    -- a chat that carried nothing: never
+    TestRunner:assertFalse(DataAccess.beforeReply(nil, spec({ provider = "openai" }, {}, "anthropic", true), go))
+    -- the hand-off: Continue opens the chat at once, and the reply send says the chat is a reopened one
+    local h = assert(io.open("koassistant/chat/chat_history_dialog.lua", "r"))
+    local src = h:read("*a")
+    h:close()
+    local from = assert(src:find("\nfunction ChatHistoryDialog:continueChat(", 1, true))
+    local body = src:sub(from, assert(src:find("\nend\n", from, true)))
+    TestRunner:assertTrue(body:find("resumeNeeds(", 1, true) == nil, "nothing is judged when the chat is opened")
+    TestRunner:assertTrue(body:find("withAccess(", 1, true) == nil, "and nothing is asked there")
+    TestRunner:assertTrue(body:find("resumed = resume_pending,", 1, true) ~= nil, "the first reply is judged as a resume")
+    local ask_at = body:find("beforeReply(", 1, true)
+    local clear_at = body:find("resume_pending = false", 1, true)
+    TestRunner:assertTrue(ask_at ~= nil and clear_at ~= nil and ask_at < clear_at,
+        "and only a reply that passed the question ends the resume")
+end)
+
 TestRunner:test("the two reply sends ask before a reply goes to another provider, and keep the answering provider (B806)", function()
     local function read(rel)
         local h = assert(io.open(rel, "r"))

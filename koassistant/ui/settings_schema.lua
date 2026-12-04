@@ -3053,6 +3053,23 @@ local SettingsSchema = {
                     callback = "showSelectionMenuManager",
                     keep_menu_open = true,
                     help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text alone: nothing about the book goes along, and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define and Quick Explain by default)."),
+                },
+                {
+                    -- How much of a window's own text goes along with a chat
+                    -- about words selected in it (B824 step 3;
+                    -- koassistant/ui/window_chat.lua reads it)
+                    id = "window_selection_context",
+                    type = "dropdown",
+                    text = _("Chat About This: Text Sent Along"),
+                    path = "features.window_selection_context",
+                    default = "auto",
+                    options = {
+                        { value = "auto", label = _("Whole text when short, else the paragraph") },
+                        { value = "paragraph", label = _("Paragraph") },
+                        { value = "sentence", label = _("Sentence") },
+                        { value = "none", label = _("Nothing") },
+                    },
+                    help_text = _("When you choose Chat about this… for words selected in a window (a footnote, a dictionary entry, an answer, an X-Ray entry), this much of that window's own text goes along as context: the whole text when it is short (up to 2000 characters), the paragraph or the sentence around the words, or nothing. Change it for one chat with the Ctx chip of the input window. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) stays out until you pick it there."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is

@@ -338,7 +338,9 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
     -- the answer's window and saved chat are that store's
     TestRunner:assertTrue(dialogs:find("if not no_book_store and ui and ui.document and (not forced_path or ui.document.file == forced_path) then",
         1, true) ~= nil)
-    TestRunner:assertTrue(dialogs:find("document_path or no_book_store, plugin, book_metadata, nil, ui)", 1, true) ~= nil)
+    -- (with what was on screen when it was started, where that is not its own book)
+    TestRunner:assertTrue(dialogs:find("document_path or no_book_store, plugin, book_metadata,\n"
+        .. '                require("koassistant.ui.window_chat").launchContext(document_path), ui)', 1, true) ~= nil)
 
     -- who translates and the Quick default ask the same book
     local _n, reads = dialogs:gsub("%.highlightRunBook%(", "")
@@ -359,11 +361,21 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
 
     -- a word looked up from a window of another book: the dictionary popup's
     -- buttons and the bypass name that book on the run's own copy
+    -- (through the one writer, which also knows a general chat's window; the
+    -- owner is the lookup's mark or the nearest window under it that names
+    -- one: tests/unit/test_dictionary_row.lua runs the bypass's half)
     local main = read("main.lua")
-    TestRunner:assertTrue(main:find("dict_config.features._xray_entry_book = lookup_book\n", 1, true) ~= nil)
-    TestRunner:assertTrue(main:find("dict_config.features._xray_entry_book = lookup_book_override\n", 1, true) ~= nil)
-    -- and KOReader's dictionary window hands its menu the book the lookup came from
-    TestRunner:assertTrue(main:find("local doc_path = dql_self._koassistant_lookup_book\n", 1, true) ~= nil)
+    TestRunner:assertTrue(main:find("applySelectionOwner(dict_config, owner)\n", 1, true) ~= nil)
+    TestRunner:assertTrue(main:find("applySelectionOwner(dict_config, lookup_owner)\n", 1, true) ~= nil)
+    TestRunner:assertTrue(main:find("local owner = self:_lookupOwner(lookup_book, dict_popup)\n", 1, true) ~= nil,
+        "the dictionary popup's buttons ask whose the popup is")
+    -- and KOReader's dictionary window hands its menu the book the lookup
+    -- came from, else the owner of the window it was opened from
+    TestRunner:assertTrue(main:find("local doc_path = dql_self._koassistant_lookup_book\n"
+        .. "          or ChatGPTViewer.ownerUnder(dql_self) or open_path\n", 1, true) ~= nil)
+    -- KOReader's text viewer and its footnote popup ask the same
+    TestRunner:assertTrue(main:find("local doc_path = ChatGPTViewer.ownerUnder(self) or open_path\n", 1, true) ~= nil)
+    TestRunner:assertTrue(main:find("local doc_path = ChatGPTViewer.ownerUnder(popup) or open_path\n", 1, true) ~= nil)
 end)
 
 -- ── A model picked in a chat window, then anything else ─────────────────────

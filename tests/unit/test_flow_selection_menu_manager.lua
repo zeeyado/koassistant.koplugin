@@ -126,16 +126,16 @@ TestRunner:test("the list as shipped: it follows the Minimal Popup's actions, Tr
     local pm = world()
     pm:showSelectionMenuManager()
     local menu = pm.selection_menu_manager
-    TestRunner:assertEqual(menu.title, "Selection Menu (3 enabled)")
+    TestRunner:assertEqual(menu.title, "Selection Menu (4 enabled)")
     TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].action == nil, "the help line is no action")
     TestRunner:assertEqual(rows(pm),
-        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain /   Dictionary /   Explain",
-        "what can be a row: no action that wants typed words, no local action, no button that is no action")
+        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain / ✓ [4] Chat about this… /   Dictionary /   Explain",
+        "what can be a row: no action that wants typed words, no local action, no button that is no action; the chat row last")
     -- the popup's list as the reader has it
     local pm2 = world({ minimal_popup_actions = { "explain" } })
     pm2:showSelectionMenuManager()
     TestRunner:assertEqual(rows(pm2),
-        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Explain /   Dictionary /   Quick Define /   Quick Explain")
+        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Explain / ✓ [3] Chat about this… /   Dictionary /   Quick Define /   Quick Explain")
 end)
 
 TestRunner:test("a tap ticks an action in and out; the first change makes the list the menu's own", function()
@@ -143,9 +143,10 @@ TestRunner:test("a tap ticks an action in and out; the first change makes the li
     pm:showSelectionMenuManager()
     row(pm, "explain").callback()
     TestRunner:assertEqual(stored(data), "translate quick_define quick_explain explain", "it starts from what the menu showed")
-    TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (4 enabled)")
+    TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (5 enabled)")
     TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions / ✓ [1] Translate", 1, true) ~= nil, rows(pm))
-    TestRunner:assertTrue(rows(pm):find("✓ [4] Explain", 1, true) ~= nil, rows(pm))
+    TestRunner:assertTrue(rows(pm):find("✓ [4] Explain / ✓ [5] Chat about this…", 1, true) ~= nil,
+        "an action added goes before the chat row, which stays last: " .. rows(pm))
     local flushed, synced = counts()
     TestRunner:assertEqual(flushed, 1, "stored")
     TestRunner:assertEqual(synced, 1, "and the plugin's configuration follows")
@@ -202,6 +203,55 @@ TestRunner:test("the first row: unticked by a tap with the same rows kept, ticke
     hold(pm, "follow")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
     TestRunner:assertTrue(ui:top().text:find("Translate and whatever the Minimal Popup's own list holds", 1, true) ~= nil)
+end)
+
+-- "Chat about this…" (B824 step 3) is a row of the menu and no action. It is
+-- on unless switched off, and its tick is a switch of its own (the
+-- maintainer, 2026-12-04: it "wont interfere with checking or unchecking
+-- Follow the Minimal popup"); the list only says where it stands.
+TestRunner:test("Chat about this: a switch of its own, last until it is moved, and the list keeps following", function()
+    local pm, data = world()
+    pm:showSelectionMenuManager()
+    -- off: the list still follows, nothing of the list is stored
+    row(pm, "chat_about").callback()
+    TestRunner:assertEqual(data.features.selection_menu_chat, false, "its own switch")
+    TestRunner:assertEqual(data.features.selection_menu_actions, nil, "the list still follows the Minimal Popup's")
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain /   Chat about this…", 1, true) ~= nil, rows(pm))
+    TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (3 enabled)")
+    -- a hold on it while it is off says what it is
+    hold(pm, "chat_about")
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
+    TestRunner:assertTrue(ui:top().text:find("Opens the input window on the selected text", 1, true) ~= nil)
+    ui:tapOutside()
+    -- on again: the key is cleared, the list still follows
+    row(pm, "chat_about").callback()
+    TestRunner:assertEqual(data.features.selection_menu_chat, nil, "on is the default: nothing stored")
+    TestRunner:assertEqual(data.features.selection_menu_actions, nil)
+    -- moved: the list is the menu's own, with the row where the reader put it
+    hold(pm, "chat_about")
+    ui:tap("↑")
+    TestRunner:assertEqual(stored(data), "translate quick_define chat_about quick_explain", "its place is on the list once it is moved")
+    TestRunner:assertTrue(rows(pm):find("✓ [3] Chat about this… / ✓ [4] Quick Explain", 1, true) ~= nil, rows(pm))
+    ui:tapOutside()
+    -- back to the end: the list is stored without it again
+    hold(pm, "chat_about")
+    ui:tap("↓")
+    TestRunner:assertEqual(stored(data), "translate quick_define quick_explain", "at the end it is stored nowhere: it stands there anyway")
+    ui:tapOutside()
+    -- the service's list is what the menu reads
+    local service = pm.plugin.action_service
+    TestRunner:assertEqual(table.concat((service:getSelectionMenuActions()), " "), "translate quick_define quick_explain chat_about")
+    data.features.selection_menu_chat = false
+    TestRunner:assertEqual(table.concat((service:getSelectionMenuActions()), " "), "translate quick_define quick_explain")
+    -- an own list stored before the row existed gets it last
+    data.features.selection_menu_chat = nil
+    data.features.selection_menu_actions = { "explain", "translate" }
+    TestRunner:assertEqual(table.concat((service:getSelectionMenuActions()), " "), "explain translate chat_about")
+    -- the key is registered
+    local registry = require("koassistant.storage.storage_registry")
+    local found = false
+    for _i, key in ipairs(registry.SETTINGS_SUBKEYS.preferences) do found = found or key == "selection_menu_chat" end
+    TestRunner:assertTrue(found, "selection_menu_chat is in the storage registry")
 end)
 
 TestRunner:test("the menu icon: every manager and this one's place, then Reset to defaults", function()

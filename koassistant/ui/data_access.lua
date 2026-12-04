@@ -103,7 +103,10 @@ end
 --- Pure: the question's text. spec.action_name, spec.provider_name,
 --- spec.amounts = { kind = line } (a line per kind, else the plain label),
 --- spec.asked = the plan's list, spec.note = an extra sentence (the spoiler
---- reach, the books left out), spec.optional_only.
+--- reach, the books left out), spec.optional_only, spec.book_title = the book
+--- the answers are for when it is not the one on screen (a chat of another
+--- book continued beside the open one, or from the file browser: "this book"
+--- in the answers is the chat's).
 function DataAccess.questionText(spec)
     local lines = {}
     lines[#lines + 1] = T(_("%1 will send to %2:"), spec.action_name or _("This action"),
@@ -129,7 +132,24 @@ function DataAccess.questionText(spec)
         lines[#lines + 1] = ""
         lines[#lines + 1] = spec.note
     end
+    if spec.book_title and spec.book_title ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = T(_("This book: %1"), spec.book_title)
+    end
     return table.concat(lines, "\n")
+end
+
+--- The title the question names its book by, when that book is not the one
+--- on screen: nil for the open book (the reader is looking at it) and for a
+--- question about no single book.
+function DataAccess.otherBookTitle(path, ui)
+    if type(path) ~= "string" or path == "" then return nil end
+    local open_file = ui and ui.document and ui.document.file
+    if open_file == path then return nil end
+    local ok, title = pcall(function()
+        return require("koassistant.books.book_groups").displayTitle(path, ui)
+    end)
+    return ok and type(title) == "string" and title ~= "" and title or nil
 end
 
 --- Show the question. on_answer(choice): "once" | "once_without" | "book" |
@@ -843,6 +863,7 @@ function DataAccess.withAccess(plugin, action, opts, run_fn)
             action_name = opts.action_name or action.text,
             provider_name = opts.provider_name or providerName(plugin, opts.provider),
             asked = display, plan = eff, amounts = opts.amounts, note = spec_note,
+            book_title = opts.books == nil and DataAccess.otherBookTitle(opts.path, opts.ui) or nil,
             set = opts.books ~= nil, standing_only = opts.standing_only, decline_once = opts.decline_once,
             -- no book to hold a value (a picture made outside a book): the
             -- per-book answers could store nothing
@@ -959,8 +980,15 @@ end
 --- is Never for the new provider refuses, with the choice to go on without
 --- the stored context; the kinds on Ask are asked once. The same provider,
 --- and a chat that carried nothing, pass.
+---
+--- A chat REOPENED from the history is asked here too, at its first reply
+--- (spec.resumed), never when it is opened: opening a saved chat sends
+--- nothing, and a question there made the reader agree to a send just to read
+--- their own chat (the maintainer, 2026-12-03). For that first reply the
+--- resume's whole rule holds: a kind that is Never now refuses whatever the
+--- provider, and a chat with no provider on record is asked.
 --- spec: history (its data_kinds and provider), features (the chat's own),
----   provider (where the reply goes), path, ui, on_cancel.
+---   provider (where the reply goes), path, ui, on_cancel, resumed.
 --- @return boolean true when a question or a refusal is up (go runs after an
 ---   Allow or a Continue, spec.on_cancel after anything else), false when
 ---   nothing needs asking (the caller sends)
@@ -968,10 +996,9 @@ function DataAccess.beforeReply(plugin, spec, go)
     local history = spec.history
     local kinds = history and history.data_kinds
     local answered = history and history.provider
-    if type(kinds) ~= "table" or #kinds == 0 or not answered or not spec.provider
-        or answered == spec.provider then
-        return false
-    end
+    if type(kinds) ~= "table" or #kinds == 0 or not spec.provider then return false end
+    local same_provider = answered ~= nil and answered == spec.provider
+    if not spec.resumed and (not answered or same_provider) then return false end
     -- a chat that goes on without its stored context sends none of it
     if spec.features and spec.features._drop_stored_context then return false end
     -- An Allow once given earlier in this chat was given for the provider the
@@ -986,8 +1013,13 @@ function DataAccess.beforeReply(plugin, spec, go)
         logger.dbg("KOAssistant data access: reply to another provider refused,", needs.refused.kind)
         local ButtonDialog = require("ui/widget/buttondialog")
         local dlg
+        -- (a reopened chat that still goes to the provider that answered it:
+        -- the kind was set to Never since, and no other provider is involved)
+        local title = (spec.resumed and (same_provider or not answered))
+            and _("This chat was given %1, which is set to Never for %2 now. Its stored context will not be sent again.")
+            or _("This chat was given %1, which is set to Never for %2. This reply goes to another provider than the chat's earlier answers, and the stored context will not be sent there.")
         dlg = ButtonDialog:new{
-            title = T(_("This chat was given %1, which is set to Never for %2. This reply goes to another provider than the chat's earlier answers, and the stored context will not be sent there."),
+            title = T(title,
                 DataAccess.kindLabel(needs.refused.kind), DataAccess.layerLabel(needs.refused.layer)),
             buttons = {
                 {{ text = _("Continue without the stored context"), callback = function()
