@@ -35,7 +35,7 @@ OpenAI Subscription can write the prompt. To draw with OpenAI's public Images AP
 
 Use your existing LocalAI or other OpenAI-compatible custom provider. A chat URL ending in `/v1/chat/completions` also gives KOAssistant the image URL, `/v1/images/generations` on the same server. The image request uses the same API key setting, including keyless servers.
 
-Select the server as your main AI provider and leave **Follow main provider** selected under **Settings → Advanced → Image Generation → Provider**. Under **Custom image model**, leave **Server default** selected for LocalAI to pick an installed image model. For a model gateway, you can select **Same as chat model** or enter the exact model ID the server expects. The existing prompt, style, and shape settings apply. Detail and response format use server defaults. KOAssistant accepts inline base64, base64 image data URLs, and HTTP(S) download URLs.
+Select the server as your main AI provider and leave **Follow main provider** selected under **Settings → Advanced → Image Generation → Provider**. Under **Custom image model**, leave **Server default** selected for LocalAI to pick an installed image model. For a model gateway, you can select **Same as chat model** or enter the exact model ID the server expects. The existing prompt, style, and shape settings apply. KOAssistant requests JPEG and accepts inline base64, base64 image data URLs, and HTTP(S) download URLs. Detail uses the server default.
 
 If the custom server reports that the image route is unavailable, KOAssistant offers its configured image providers. Choosing one saves it as your image provider and checks the book's data permissions for that provider before retrying.
 

@@ -238,6 +238,7 @@ local function runAll()
             TestRunner:assertEquals(request.body.prompt, "A lighthouse")
             TestRunner:assertEquals(request.body.size, "1536x1024")
             TestRunner:assertEquals(request.body.quality, nil)
+            TestRunner:assertEquals(request.body.output_format, "jpeg")
             request = ImageGenerator.buildRequest(id, nil, "A lighthouse", {
                 custom_providers = { entry }, image_gen_shape = "auto",
             })

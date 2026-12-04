@@ -1678,6 +1678,7 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     if endpoint.custom_provider then
         -- The server chooses its model when no custom image model was selected.
         body.size = ratio and openaiSize(ratio, shape, false) or nil
+        body.output_format = "jpeg"
     elseif provider == "openai" then
         if ratio then body.size = openaiSize(ratio, shape, facts.custom_size) end
         body.quality = (detail == "best") and facts.best_quality
