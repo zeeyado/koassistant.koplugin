@@ -237,6 +237,10 @@ local function runAll()
             TestRunner:assertEquals(request.body.prompt, "A lighthouse")
             TestRunner:assertEquals(request.body.size, "1536x1024")
             TestRunner:assertEquals(request.body.quality, nil)
+            request = ImageGenerator.buildRequest(id, nil, "A lighthouse", {
+                custom_providers = { entry }, image_gen_shape = "auto",
+            })
+            TestRunner:assertEquals(request.body.size, nil)
             local parsed = ImageGenerator.parseResponse(id, '{"data":[{"b64_json":"T0s="}]}')
             TestRunner:assertEquals(parsed.bytes, "T0s=") -- mime.unb64 is stubbed above
             parsed = ImageGenerator.parseResponse(id, '{"data":[{"url":"/generated-images/flux.png"}]}')
@@ -835,14 +839,18 @@ local function runAll()
     print("  [The run: the question, the writer, the picture (S5)]")
     -- The run with the requests stubbed: the writer's router call is
     -- answered here, the image request is captured where it is built
-    local function withRun(answer, fn)
+    local function withRun(answer, fn, respond)
         local UIManager = require("ui/uimanager")
         local ffiutil = require("ffi/util")
+        local ffi = require("ffi")
         local saved = {
             gq = package.loaded["koassistant.request.gpt_query"],
             sh = package.loaded["koassistant.request.stream_handler"],
             show = UIManager.show, unschedule = UIManager.unschedule,
             run = ffiutil.runInSubProcess, build = ImageGenerator.buildRequest,
+            schedule = UIManager.scheduleIn, read = ffi.C.read, ffi_string = ffi.string,
+            fetch = BaseHandler.fetchInSubprocess, write = BaseHandler.writeAllToFD,
+            time = package.loaded["ui/time"],
         }
         UIManager.unschedule = function() end
         local cap = { shown = {} }
@@ -863,6 +871,28 @@ local function runAll()
         }
         UIManager.show = function(_self, w) cap.shown[#cap.shown + 1] = w end
         ffiutil.runInSubProcess = function() return nil end
+        if respond then
+            local pipe
+            cap.requests = {}
+            package.loaded["ui/time"] = { now = function() return 0 end, to_ms = function(t) return t * 1000 end }
+            BaseHandler.fetchInSubprocess = function(url, request)
+                cap.requests[#cap.requests + 1] = { url = url, headers = request.headers, redirect = request.redirect }
+                return respond(url, request)
+            end
+            BaseHandler.writeAllToFD = function(_fd, data) pipe = data end
+            ffiutil.runInSubProcess = function(child)
+                child(1, 2)
+                return 1, 3
+            end
+            ffi.C.read = function(_fd, buf)
+                buf.data, pipe = pipe, nil
+                return buf.data and #buf.data or 0
+            end
+            ffi.string = function(buf) return buf.data end
+            UIManager.scheduleIn = function(_self, delay, task)
+                if delay == 0.15 then cap.poll = task end
+            end
+        end
         ImageGenerator.buildRequest = function(provider, model, prompt, ...)
             cap.image = { provider = provider, model = model, prompt = prompt }
             return saved.build(provider, model, prompt, ...)
@@ -872,6 +902,9 @@ local function runAll()
         package.loaded["koassistant.request.stream_handler"] = saved.sh
         UIManager.show, ffiutil.runInSubProcess, ImageGenerator.buildRequest = saved.show, saved.run, saved.build
         UIManager.unschedule = saved.unschedule
+        UIManager.scheduleIn, ffi.C.read, ffi.string = saved.schedule, saved.read, saved.ffi_string
+        BaseHandler.fetchInSubprocess, BaseHandler.writeAllToFD = saved.fetch, saved.write
+        package.loaded["ui/time"] = saved.time
         if not ok then error(err, 0) end
     end
     local function config(features)
@@ -889,6 +922,99 @@ local function runAll()
             TestRunner:assertEquals(cap.image.provider, id)
             TestRunner:assertEquals(cap.image.model, nil)
         end)
+    end)
+    TestRunner:test("A missing custom image route offers another provider before retrying", function()
+        local id = "custom_localai"
+        local features = { image_gen_writer = false, custom_providers = { {
+            id = id, base_url = "http://localhost:8080/v1/chat/completions", api_key_required = false,
+        } } }
+        withApikeys({ openai = "sk-real-key" }, function()
+            for _idx, http_status in ipairs({ 200, 401, 404, 405, 501 }) do
+                features.image_gen_provider = nil
+                local settings = { readSetting = function() return features end,
+                    saveSetting = function() end, flush = function() end }
+                withRun("unused", function(cap)
+                    ImageGenerator._generateImpl("Mara ran.", { provider = id, features = features }, settings, nil, {})
+                    cap.poll()
+                    TestRunner:assert(cap.closed, "the old status dialog was closed")
+                    TestRunner:assertEquals(#cap.requests, 1)
+                    TestRunner:assertEquals(cap.requests[1].headers.Authorization, nil)
+                    TestRunner:assertEquals(cap.requests[1].redirect, false)
+                    TestRunner:assertEquals(features.image_gen_provider, nil)
+                    local dialog = cap.shown[#cap.shown]
+                    if http_status == 401 then
+                        TestRunner:assert(dialog.text:find("HTTP 401", 1, true), dialog.text)
+                    else
+                        TestRunner:assertEquals(dialog.buttons[1][1].text, "OpenAI")
+                        dialog.buttons[1][1].callback()
+                        TestRunner:assertEquals(features.image_gen_provider, "openai")
+                        TestRunner:assertEquals(#cap.requests, 2)
+                        TestRunner:assertEquals(cap.requests[2].url, "https://api.openai.com/v1/images/generations")
+                    end
+                end, function()
+                    local body = http_status == 200
+                        and '{"error":"Unexpected endpoint or method. (POST /v1/images/generations)"}' or "server reply"
+                    return http_status, body
+                end)
+            end
+        end)
+    end)
+    TestRunner:test("The fallback provider asks again for nearby text after a local one-time grant", function()
+        local id = "custom_localai"
+        local features = { image_gen_writer = false, nearby_text_sharing = "ask", custom_providers = { {
+            id = id, base_url = "http://localhost:8080/v1/chat/completions", api_key_required = false,
+        } } }
+        local settings = { readSetting = function() return features end,
+            saveSetting = function() end, flush = function() end }
+        withApikeys({ openai = "sk-real-key" }, function()
+            withRun("unused", function(cap)
+                ImageGenerator._generateImpl("Mara ran.", { provider = id, features = features }, settings, nil,
+                    { window = { prev = "Nearby text allowed for the local request." } })
+                cap.shown[1].buttons[1][1].callback() -- Allow once
+                TestRunner:assert(cap.image.prompt:find("Nearby text allowed", 1, true), cap.image.prompt)
+                cap.poll()
+                local picker = cap.shown[#cap.shown]
+                picker.buttons[1][1].callback()
+                TestRunner:assertEquals(#cap.requests, 1)
+                local consent = cap.shown[#cap.shown]
+                TestRunner:assert(consent.title:find("OpenAI", 1, true), consent.title)
+                local without
+                for _idx, row in ipairs(consent.buttons) do
+                    if row[1].text == "Continue without" then without = row[1].callback end
+                end
+                TestRunner:assert(without, "the retry can omit nearby text")
+                without()
+                TestRunner:assertEquals(#cap.requests, 2)
+                TestRunner:assertEquals(cap.image.prompt:find("Nearby text allowed", 1, true), nil)
+            end, function() return 404, "server reply" end)
+        end)
+    end)
+    TestRunner:test("Custom image downloads authenticate only to the configured origin", function()
+        local id = "custom_localai"
+        local features = { image_gen_writer = false, api_keys = { [id] = "local-auth-token" },
+            custom_providers = { { id = id, base_url = "http://local.test/v1/chat/completions" } } }
+        local cases = {
+            { "/image.png", "http://local.test/image.png", "Bearer local-auth-token" },
+            { "http://LOCAL.test:80/image.png", "http://LOCAL.test:80/image.png", "Bearer local-auth-token" },
+            { "http://local.test:8080/image.png", "http://local.test:8080/image.png" },
+            { "https://cdn.test/image.png", "https://cdn.test/image.png" },
+            { "http://local.test @cdn.test/image.png" },
+        }
+        for _idx, case in ipairs(cases) do
+            withRun("unused", function(cap)
+                ImageGenerator._generateImpl("Mara ran.", { provider = id, features = features }, mockSettings(features), nil, {})
+                cap.poll()
+                local request = cap.requests[2]
+                TestRunner:assertEquals(request and request.url, case[2])
+                TestRunner:assertEquals(request and request.headers and request.headers.Authorization, case[3])
+                if case[3] then TestRunner:assertEquals(request.redirect, false) end
+            end, function(url)
+                if url:match("/images/generations$") then
+                    return 200, require("json").encode({ data = { { url = case[1] } } })
+                end
+                return 401, "test download response"
+            end)
+        end
     end)
     TestRunner:test("writer on: the writer's request, then its paragraph as the image prompt", function()
         withApikeys({ openai = "sk-real-key" }, function()

@@ -37,6 +37,8 @@ Use your existing LocalAI or other OpenAI-compatible custom provider. A chat URL
 
 Select the server as your main AI provider and leave **Follow main provider** selected under **Settings → Advanced → Image Generation → Provider**. The existing prompt, style, and shape settings apply. Detail uses the server default. KOAssistant accepts base64 images and download URLs.
 
+If the custom server reports that the image route is unavailable, KOAssistant offers its configured image providers. Choosing one saves it as your image provider and checks the book's data permissions for that provider before retrying.
+
 ## The prompt writer
 
 Image models draw what a prompt describes, and a passage from the middle of a book often names people and places the model knows nothing about. So, unless you turn **Write the prompt with AI** off, a text model writes the prompt first, from material it is told where each piece comes from:
