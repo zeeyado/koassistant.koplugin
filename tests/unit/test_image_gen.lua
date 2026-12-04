@@ -220,6 +220,36 @@ local function runAll()
         TestRunner:assertEquals(reason, "no_endpoint")
     end)
 
+    TestRunner:test("custom image provider reuses its chat URL and lets the server select a model", function()
+        local id = "custom_localai"
+        local entry = { id = id, name = "LocalAI", base_url = "http://192.168.1.10:8080/local/v1/chat/completions",
+            default_model = "chat-model", api_key_required = false }
+        local features = { custom_providers = { entry }, image_gen_shape = "landscape" }
+        withApikeys({}, function()
+            local settings = mockSettings({})
+            TestRunner:assertEquals(ImageGenerator.effectiveProvider(features, id, settings), id)
+            TestRunner:assertEquals(ImageGenerator.offered(features, id, settings), true)
+            TestRunner:assertEquals(ImageGenerator.offered(features, "anthropic", settings), false)
+            TestRunner:assertEquals(ImageGenerator.pictureFacts(id, nil, features).detail, false)
+            local request = ImageGenerator.buildRequest(id, entry.default_model, "A lighthouse", features)
+            TestRunner:assertEquals(request.url, "http://192.168.1.10:8080/local/v1/images/generations")
+            TestRunner:assertEquals(request.body.model, nil)
+            TestRunner:assertEquals(request.body.prompt, "A lighthouse")
+            TestRunner:assertEquals(request.body.size, "1536x1024")
+            TestRunner:assertEquals(request.body.quality, nil)
+            local parsed = ImageGenerator.parseResponse(id, '{"data":[{"b64_json":"T0s="}]}')
+            TestRunner:assertEquals(parsed.bytes, "T0s=") -- mime.unb64 is stubbed above
+            parsed = ImageGenerator.parseResponse(id, '{"data":[{"url":"/generated-images/flux.png"}]}')
+            TestRunner:assertEquals(parsed.url, "/generated-images/flux.png")
+            entry.api_key_required = true
+            local _, reason = ImageGenerator.effectiveProvider(features, id, settings)
+            TestRunner:assertEquals(reason, "no_key")
+            TestRunner:assertEquals(ImageGenerator.offered(features, "anthropic", settings), false)
+            local keyed_settings = mockSettings({ api_keys = { [id] = "local-auth-token" } })
+            TestRunner:assertEquals(ImageGenerator.effectiveProvider(features, id, keyed_settings), id)
+        end)
+    end)
+
     print("  [When the chat provider cannot draw (S4)]")
     TestRunner:test("offered: the button shows for a text-only chat provider when an image key exists", function()
         withApikeys({ gemini = "gm-real-key", openrouter = "sk-or-real-key" }, function()
@@ -847,6 +877,19 @@ local function runAll()
     local function config(features)
         return { provider = "anthropic", features = features or {} }
     end
+    TestRunner:test("Generate Image follows the custom chat provider with existing settings", function()
+        local id = "custom_localai"
+        local features = { image_gen_writer = false, custom_providers = { {
+            id = id, base_url = "http://localhost:8080/v1/chat/completions", api_key_required = false,
+        } } }
+        withRun("unused", function(cap)
+            ImageGenerator._generateImpl("Mara ran.", { provider = id, features = features },
+                mockSettings(features), nil, {})
+            TestRunner:assert(cap.image, "the local image request was built")
+            TestRunner:assertEquals(cap.image.provider, id)
+            TestRunner:assertEquals(cap.image.model, nil)
+        end)
+    end)
     TestRunner:test("writer on: the writer's request, then its paragraph as the image prompt", function()
         withApikeys({ openai = "sk-real-key" }, function()
             withRun("A girl in a red scarf on black rocks.", function(cap)
