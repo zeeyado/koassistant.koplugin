@@ -66,10 +66,11 @@ end
 -- Lite) grays it
 local function imageDetailApplies(plugin)
     local provider = imageRowsProvider(plugin)
-    if not ModelLists.getImageModels(provider) then return true end
     local f = plugin.settings:readSetting("features") or {}
+    local generator = require("koassistant.images.image_generator")
+    if not ModelLists.getImageModels(provider) and not generator.customEndpoint(provider, f) then return true end
     local model = ModelLists.resolveImageModel(provider, f["image_gen_model_" .. provider])
-    return require("koassistant.images.image_generator").pictureFacts(provider, model, f).detail
+    return generator.pictureFacts(provider, model, f).detail
 end
 
 -- Shape and Detail: one pair for every image provider (image round S2)
@@ -3434,7 +3435,7 @@ local SettingsSchema = {
                                 }
                                 return T(_("Provider: %1"), labels[v] or v)
                             end,
-                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it supports images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider can't make images, it appears when any image provider has a key, and the first tap asks which one to use (the answer is saved here)."),
+                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it supports images, including a custom OpenAI-compatible server with an image endpoint. A custom server uses its existing URL and key settings.\n\nYou can also pick a dedicated image provider with its own API key. If your chat provider can't make images, the first tap can ask which available image provider to use."),
                             path = "features.image_gen_provider",
                             default = "auto",
                             options = {
@@ -3498,6 +3499,25 @@ local SettingsSchema = {
                             end,
                             help_text = _("OpenRouter draws with many makers' models through one key. GPT Image 2.5 Flare is fast and the cheapest (about half a cent at Draft); Nano Banana 2.1 is Google's everyday model; FLUX 3 (Black Forest Labs, about 5 cents), its small model FLUX 3 Klein (about a cent, and quick) and Seedream 5.0 Flash (ByteDance, about 2 cents) are other makers'; Recraft v4.1 Flash (under a cent) leans to illustration.\n\nMore models… lists OpenRouter's whole image catalog. Shape and Detail adapt to what the picked model takes."),
                             enabled_func = function(plugin) return imageRowsProvider(plugin) == "openrouter" end,
+                            separator = true,
+                        },
+                        {
+                            id = "image_gen_model_custom",
+                            type = "submenu",
+                            callback = "customImageModelItems",
+                            text_func = function(plugin)
+                                local features = plugin.settings:readSetting("features") or {}
+                                local provider = imageRowsProvider(plugin)
+                                local label = require("koassistant.images.image_options").customModelLabel(
+                                    features["image_gen_model_" .. provider])
+                                return T(_("Custom image model: %1"), label)
+                            end,
+                            help_text = _("Server default lets your custom provider choose an image model. For a model gateway, choose Same as chat model or enter an image model ID."),
+                            enabled_func = function(plugin)
+                                local features = plugin.settings:readSetting("features") or {}
+                                return require("koassistant.images.image_generator").customEndpoint(
+                                    imageRowsProvider(plugin), features) ~= nil
+                            end,
                             separator = true,
                         },
                         {

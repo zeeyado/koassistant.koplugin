@@ -41,6 +41,62 @@ function ImageOptions.popupItems(items)
     return require("koassistant.ui.quick_panel").popupItems(items)
 end
 
+function ImageOptions.customModelLabel(choice)
+    if choice == true then return _("Same as chat model") end
+    if type(choice) == "string" and choice:find("%S") then return choice end
+    return _("Server default")
+end
+
+function ImageOptions.customModelItems(plugin, provider, on_change)
+    local settings = plugin.settings
+    local features = settings:readSetting("features") or {}
+    if not require("koassistant.images.image_generator").customEndpoint(provider, features) then return {} end
+    local key = "image_gen_model_" .. provider
+    local function get()
+        return (settings:readSetting("features") or {})[key]
+    end
+    local function save(choice)
+        local current = settings:readSetting("features") or {}
+        current[key] = choice
+        settings:saveSetting("features", current)
+        settings:flush()
+        plugin:updateConfigFromSettings()
+    end
+    local function edit(touchmenu)
+        local UIManager = require("ui/uimanager")
+        local InputDialog = require("ui/widget/inputdialog")
+        local current = get()
+        local dialog
+        dialog = InputDialog:new{
+            title = _("Image model ID"),
+            input = type(current) == "string" and current or "",
+            input_hint = _("Enter the model ID expected by the server"),
+            buttons = { {
+                { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+                { text = _("Save"), is_enter_default = true, callback = function()
+                    local model = dialog:getInputText():match("^%s*(.-)%s*$")
+                    UIManager:close(dialog)
+                    save(model ~= "" and model or false)
+                    if touchmenu then touchmenu:updateItems() end
+                    if on_change then on_change() end
+                end },
+            } },
+        }
+        UIManager:show(dialog)
+        dialog:onShowKeyboard()
+    end
+    return {
+        { text = _("Server default"), radio = true, keep_menu_open = true,
+            checked_func = function() return not get() end,
+            callback = function() save(false) end },
+        { text = _("Same as chat model"), radio = true, keep_menu_open = true,
+            checked_func = function() return get() == true end,
+            callback = function() save(true) end },
+        { text = _("Enter image model ID…"), radio = true, keep_menu_open = true, opens_dialog = true,
+            checked_func = function() return type(get()) == "string" end, callback = edit },
+    }
+end
+
 -- A text on one line, cut on a whole character
 local function shown(text, max)
     local flat = text:gsub("%s+", " "):match("^%s*(.-)%s*$")
@@ -280,7 +336,12 @@ function ImageOptions.rows(plugin, spec, rebuild)
     end
     local model_id = MODEL_ROW[drawing]
     local model_mi = model_id and menuItem(model_id)
-    if model_mi then
+    if ImageGenerator.customEndpoint(drawing, features) then
+        local value = ImageOptions.customModelLabel(features["image_gen_model_" .. drawing])
+        drawn[#drawn + 1] = { id = "model", text = T(_("Model: %1 ▾"), shown(value, SHOWN_MAX)), callback = function()
+            picker(_("Image model"), ImageOptions.customModelItems(plugin, drawing, rebuild))
+        end }
+    elseif model_mi then
         local value = require("koassistant.request.model_lists").resolveImageModel(drawing,
             features["image_gen_model_" .. drawing])
         local title = titleOf(model_mi)

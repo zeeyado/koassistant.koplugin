@@ -29,7 +29,15 @@ Four providers offer image generation, each with its own models (the first is th
 
 A model you picked that has left this list keeps working (`gpt-image-1.5`, `chatgpt-image-latest`, `gemini-3.1-flash-image`); a pick of `gpt-image-1`, which OpenAI shut down, or of `gpt-image-1-mini`, which it shuts down on December 1, 2026, draws with `gpt-image-2.5-flare`. xAI retired `grok-imagine-image-quality` on November 2, 2026; a pick of it goes out as `grok-imagine-image-2.0`, the model xAI answers it with.
 
-KOAssistant generates images only through these four; Anthropic (Claude), DeepSeek, OpenAI Subscription and the other chat providers are not used for images (they write the prompt: see below). With one of them as your main provider, the first tap of Generate Image asks which image provider to use, or pick one yourself under Provider below (OpenAI there needs an OpenAI API key: the subscription sign-in does not cover images).
+OpenAI Subscription can write the prompt. To draw with OpenAI's public Images API, enter a separate OpenAI API key.
+
+### Local image generation
+
+Use your existing LocalAI or other OpenAI-compatible custom provider. A chat URL ending in `/v1/chat/completions` also gives KOAssistant the image URL, `/v1/images/generations` on the same server. The image request uses the same API key setting, including keyless servers.
+
+Select the server as your main AI provider and leave **Follow main provider** selected under **Settings → Advanced → Image Generation → Provider**. Under **Custom image model**, leave **Server default** selected for LocalAI to pick an installed image model. For a model gateway, you can select **Same as chat model** or enter the exact model ID the server expects. The existing prompt, style, and shape settings apply. KOAssistant requests JPEG and accepts inline base64, base64 image data URLs, and HTTP(S) download URLs. Detail uses the server default.
+
+If the custom server reports that the image route is unavailable, KOAssistant offers its configured image providers. Choosing one saves it as your image provider and checks the book's data permissions for that provider before retrying.
 
 ## The prompt writer
 

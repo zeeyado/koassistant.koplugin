@@ -646,7 +646,7 @@ end
 --- @param url string
 --- @param opts table: { method = "GET"|"POST" (default GET), headers = table,
 ---                      body = string|nil, resolved_ip = string|nil,
----                      timeout = seconds (default 120) }
+---                      timeout = seconds (default 120), redirect = boolean|nil }
 --- @return number|nil status_code (nil = transport error), string body_or_error
 function BaseHandler.fetchInSubprocess(url, opts)
     opts = opts or {}
@@ -690,6 +690,7 @@ function BaseHandler.fetchInSubprocess(url, opts)
         method = method,
         headers = req_headers,
         sink = ltn12.sink.table(chunks),
+        redirect = opts.redirect,
     }
     if opts.body then
         request.source = ltn12.source.string(opts.body)

@@ -104,8 +104,38 @@ local IMAGE_ENDPOINTS = {
 -- Internal helpers
 -- ---------------------------------------------------------------------------
 
---- Resolve the API key for a provider (GUI keys > apikeys.lua, placeholder-
---- aware). Shared logic lives in koassistant/api/base.lua.
+-- Use the full authority, rejecting characters that URL parsers can interpret
+-- differently, before deciding where a provider's credentials may be sent.
+local function httpOrigin(url)
+    if url:find("[%s%c\\]") then return nil end
+    local scheme, authority = url:match("^(https?)://([^/?#]+)")
+    if not authority or authority:find("[@%%]") then return nil end
+    local default_port = scheme == "https" and ":443$" or ":80$"
+    return scheme .. "://" .. authority, scheme .. "://" .. authority:lower():gsub(default_port, "")
+end
+
+--- The image route is a sibling of the configured chat route.
+function ImageGenerator.customEndpoint(provider, features)
+    for _idx, entry in ipairs(features and features.custom_providers or {}) do
+        if entry.id == provider and type(entry.base_url) == "string" then
+            local url = entry.base_url:match("^%s*(.-)%s*$"):gsub("/+$", "")
+            local origin, origin_key = httpOrigin(url)
+            if origin and not url:find("[?#]") then
+                local root, count = url:gsub("/chat/completions$", "")
+                if count > 0 or url:match("/v1$") then
+                    return { url = root .. "/images/generations", key_header = "Authorization",
+                        custom_provider = entry, origin = origin, origin_key = origin_key }
+                end
+            end
+        end
+    end
+end
+
+local function imageEndpoint(provider, features)
+    return IMAGE_ENDPOINTS[provider] or ImageGenerator.customEndpoint(provider, features)
+end
+
+--- Resolve the API key for a provider. Shared logic lives in koassistant/api/base.lua.
 local function resolveApiKey(provider, settings)
     return BaseHandler.getApiKey(provider, settings)
 end
@@ -127,10 +157,10 @@ function ImageGenerator.effectiveProvider(features, main_provider, settings)
     else
         provider = main_provider
     end
-    if not provider or not IMAGE_ENDPOINTS[provider] then
-        return nil, "no_endpoint"
-    end
-    if not resolveApiKey(provider, settings) then
+    local endpoint = imageEndpoint(provider, features)
+    if not endpoint then return nil, "no_endpoint" end
+    local custom = endpoint.custom_provider
+    if not (custom and custom.api_key_required == false) and not resolveApiKey(provider, settings) then
         return nil, "no_key"
     end
     return provider
@@ -171,9 +201,9 @@ end
 --- follows a chat provider that cannot draw while an image provider has a
 --- key, and the first tap asks which one (askProvider).
 function ImageGenerator.offered(features, main_provider, settings)
-    if ImageGenerator.effectiveProvider(features, main_provider, settings) then return true end
-    return followsMain(features) and not (main_provider and IMAGE_ENDPOINTS[main_provider])
-        and #ImageGenerator.keyedProviders(settings) > 0
+    local provider, unavailable = ImageGenerator.effectiveProvider(features, main_provider, settings)
+    return provider ~= nil or (followsMain(features) and unavailable ~= "no_key"
+        and #ImageGenerator.keyedProviders(settings) > 0)
 end
 
 --- The question when the chat provider cannot draw (S4): which of the keyed
@@ -223,6 +253,13 @@ local function saveAskedProvider(settings, features, plugin, picked)
     logger.info("KOAssistant: image provider set by the first-tap question:", picked)
 end
 
+local function askAndSaveProvider(main_provider, keyed, settings, features, plugin, on_ready)
+    ImageGenerator.askProvider(main_provider, keyed, plugin, function(picked)
+        saveAskedProvider(settings, features, plugin, picked)
+        on_ready()
+    end)
+end
+
 --- The S4 question at the tap, before a picture's popup (B537): when Provider
 --- follows a chat provider that cannot draw and an image provider has a key,
 --- ask which one makes the images first (the answer saved as Provider), then
@@ -240,10 +277,7 @@ function ImageGenerator.providerFirst(plugin, on_ready)
         on_ready()
         return
     end
-    ImageGenerator.askProvider(main_provider, keyed, plugin, function(picked)
-        saveAskedProvider(settings, nil, plugin, picked)
-        on_ready()
-    end)
+    askAndSaveProvider(main_provider, keyed, settings, nil, plugin, on_ready)
 end
 
 --- The note for one picture (S5, D9; the picture popup's Add a note…, B537):
@@ -379,8 +413,18 @@ end
 
 --- Resolve the image model: explicit per-provider setting (a retired id sent
 --- as its replacement) > list default.
-local function resolveImageModel(provider, features)
-    return ModelLists.resolveImageModel(provider, features and features["image_gen_model_" .. provider])
+function ImageGenerator.resolveImageModel(provider, features, chat_config)
+    features = features or {}
+    local choice = features["image_gen_model_" .. provider]
+    if ImageGenerator.customEndpoint(provider, features) then
+        if choice == true then
+            return require("koassistant.request.model_constraints").dispatchModel({
+                provider = provider, model = (chat_config and chat_config.model) or features.model, features = features,
+            })
+        end
+        return type(choice) == "string" and choice:find("%S") and choice or nil
+    end
+    return ModelLists.resolveImageModel(provider, choice)
 end
 
 --- Show a simple error / informational notice.
@@ -435,13 +479,15 @@ function ImageGenerator.errorMessage(code, body)
                 head = _("OpenAI's moderation refused this request.")
             end
             if text ~= "" then head = head .. "\n\n" .. text:sub(1, 300) end
-            return head
+            return head, str(err.code)
         end
         if text ~= "" then msg = text end
     elseif type(err) == "string" and err ~= "" then
         msg = err
+    elseif type(parsed) == "table" and str(parsed.detail) then
+        msg = parsed.detail
     end
-    return "HTTP " .. tostring(code) .. ": " .. msg:sub(1, 300)
+    return "HTTP " .. tostring(code) .. ": " .. msg:sub(1, 300), type(err) == "table" and str(err.code) or nil, msg
 end
 
 -- ---------------------------------------------------------------------------
@@ -939,11 +985,17 @@ end
 -- Background subprocess fetches (transport shared with base.lua)
 -- ---------------------------------------------------------------------------
 
---- Build a background function for ffiutil.runInSubProcess that runs `fetch`
---- (returning status_code, body) and writes "OK:<body>" / "ERR:<message>" to
---- the pipe. Transport lives in BaseHandler.fetchInSubprocess (macOS raw-SSL
---- + standard paths); writes go through the looped BaseHandler.writeAllToFD.
-local function makePipeFetchFn(fetch, err_prefix)
+local function missingImageRoute(code, api_code, detail)
+    if code == 405 or code == 501 then return true end
+    if code ~= 404 then return false end
+    if api_code then return api_code == "unknown_url" or api_code == "unsupported_endpoint" end
+    local reason = (detail or ""):match("^%s*(.-)%s*$"):lower()
+    return reason == "" or reason == "not found" or reason == "404 page not found"
+end
+
+--- Build a background function for ffiutil.runInSubProcess that runs `fetch`.
+--- The pipe carries OK, ERR, or ERR_ROUTE for a missing custom image route.
+local function makePipeFetchFn(fetch, err_prefix, custom_image_request)
     return function(pid, child_write_fd)
         if not pid or not child_write_fd then return end
         local ok, err = pcall(function()
@@ -951,7 +1003,9 @@ local function makePipeFetchFn(fetch, err_prefix)
             if code ~= 200 then
                 -- a refusal arrives as JSON with error.message (an OpenAI
                 -- moderation refusal is a 400): show the message, not the body (B459)
-                BaseHandler.writeAllToFD(child_write_fd, "ERR:" .. ImageGenerator.errorMessage(code, body))
+                local message, api_code, detail = ImageGenerator.errorMessage(code, body)
+                local missing_route = custom_image_request and missingImageRoute(code, api_code, detail)
+                BaseHandler.writeAllToFD(child_write_fd, (missing_route and "ERR_ROUTE:" or "ERR:") .. message)
             else
                 BaseHandler.writeAllToFD(child_write_fd, "OK:" .. (body or ""))
             end
@@ -971,15 +1025,14 @@ local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_
     -- Pre-resolve DNS in parent (needed on macOS after fork)
     local resolved_ip = BaseHandler.resolveForSubprocess(url)
 
-    local auth_header_name  = (endpoint and endpoint.key_header) or "Authorization"
-    local auth_header_value = (auth_header_name == "Authorization")
-        and ("Bearer " .. api_key)
-        or api_key
     local headers = {
         ["Content-Type"]   = "application/json",
-        [auth_header_name] = auth_header_value,
         ["Content-Length"] = tostring(#request_body_str),
     }
+    if api_key then
+        local name = endpoint.key_header
+        headers[name] = name == "Authorization" and ("Bearer " .. api_key) or api_key
+    end
     for name, value in pairs(extra_headers or {}) do headers[name] = value end
 
     return makePipeFetchFn(function()
@@ -988,18 +1041,21 @@ local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_
             headers = headers,
             body = request_body_str,
             resolved_ip = resolved_ip,
+            redirect = not endpoint.custom_provider,
             -- OpenAI: "complex prompts may take up to 2 minutes"
             timeout = 180,
         })
-    end, "Subprocess error: ")
+    end, "Subprocess error: ", endpoint.custom_provider ~= nil)
 end
 
 --- GET binary content from a URL; pipe carries "OK:<binary>" or "ERR:<msg>".
-local function makeDownloadFn(image_url)
+local function makeDownloadFn(image_url, api_key)
     local resolved_ip = BaseHandler.resolveForSubprocess(image_url)
 
     return makePipeFetchFn(function()
         return BaseHandler.fetchInSubprocess(image_url, {
+            headers = api_key and { Authorization = "Bearer " .. api_key } or nil,
+            redirect = not api_key,
             resolved_ip = resolved_ip,
             timeout = 60,
         })
@@ -1506,7 +1562,9 @@ function ImageGenerator.pictureFacts(provider, model, features)
             detail = graded or #resolutions > 1,
         }
     end
-    if provider == "openai" then
+    if ImageGenerator.customEndpoint(provider, features) then
+        return { detail = false }
+    elseif provider == "openai" then
         local v25 = model:find("^gpt%-image%-2%.5") ~= nil
         return { custom_size = v25, best_quality = v25 and "xhigh" or "high", detail = true }
     elseif provider == "xai" then
@@ -1559,7 +1617,7 @@ end
 ---   for a provider with no image endpoint)
 function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     features = features or {}
-    local endpoint = IMAGE_ENDPOINTS[provider]
+    local endpoint = imageEndpoint(provider, features)
     if not endpoint then return nil end
     local shape = SHAPES[features.image_gen_shape] and features.image_gen_shape or "fit"
     local detail = DETAILS[features.image_gen_detail] and features.image_gen_detail or "draft"
@@ -1617,7 +1675,11 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     -- response_format (b64_json is their default output); xAI rejects
     -- size/quality/style but honors response_format.
     local body = { model = model, prompt = prompt, n = 1 }
-    if provider == "openai" then
+    if endpoint.custom_provider then
+        -- The server chooses its model when no custom image model was selected.
+        body.size = ratio and openaiSize(ratio, shape, false) or nil
+        body.output_format = "jpeg"
+    elseif provider == "openai" then
         if ratio then body.size = openaiSize(ratio, shape, facts.custom_size) end
         body.quality = (detail == "best") and facts.best_quality
             or (detail == "standard") and "medium" or "low"
@@ -1677,7 +1739,9 @@ function ImageGenerator.parseResponse(provider, body)
         local err_msg = str(resp.error)
             or (type(resp.error) == "table" and str(resp.error.message))
             or _("Unknown API error")
-        return nil, T(_("Image generation API error:\n\n%1"), err_msg)
+        -- LM Studio has returned this route error in successful HTTP responses.
+        local unavailable = err_msg:match("^Unexpected endpoint or method%.") and "no_endpoint" or nil
+        return nil, T(_("Image generation API error:\n\n%1"), err_msg), unavailable
     end
     local endpoint = IMAGE_ENDPOINTS[provider]
     if endpoint and endpoint.is_gemini then
@@ -1720,6 +1784,12 @@ function ImageGenerator.parseResponse(provider, body)
     end
     local image_url = str(entry.url)
     if image_url and image_url ~= "" then
+        if image_url:sub(1, 5):lower() == "data:" then
+            local header, encoded = image_url:match("^([^,]+),([%w+/=%s]+)$")
+            local bytes = header and header:lower():match("^data:image/[%w.+-]+;base64$") and mime.unb64(encoded)
+            if bytes and bytes ~= "" then return { bytes = bytes } end
+            return nil, _("Failed to decode image data.")
+        end
         return { url = image_url }
     end
     return nil, _("No image URL in response.")
@@ -1759,10 +1829,7 @@ local function withImageProvider(config_table, settings, opts, retry, run_fn)
         local keyed = ImageGenerator.keyedProviders(settings)
         if #keyed > 0 then
             local plugin = opts and opts.plugin
-            ImageGenerator.askProvider(main_provider, keyed, plugin, function(picked)
-                saveAskedProvider(settings, features, plugin, picked)
-                retry()
-            end)
+            askAndSaveProvider(main_provider, keyed, settings, features, plugin, retry)
             return
         end
     end
@@ -1770,17 +1837,17 @@ local function withImageProvider(config_table, settings, opts, retry, run_fn)
         if unavailable == "no_key" then
             showNotice(_("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings."))
         else
-            showNotice(_("Image generation is not available for the current provider.\n\nSupported: OpenAI, xAI (Grok), Gemini, OpenRouter. You can also pick a dedicated image provider in KOAssistant settings (Advanced)."))
+            showNotice(_("Image generation is not available for the current provider.\n\nFollow main provider supports OpenAI-compatible custom providers with an image endpoint. You can also pick a dedicated image provider in KOAssistant settings (Advanced)."))
         end
         return
     end
-    run_fn(provider)
+    run_fn(provider, retry)
 end
 
 function ImageGenerator._generateImpl(word, config_table, settings, book_info, opts)
     withImageProvider(config_table, settings, opts, function()
         ImageGenerator.generate(word, config_table, settings, book_info, opts)
-    end, function(provider)
+    end, function(provider, retry)
         -- The subject: the selection, or (Illustrate from X-Ray, S8) an entry
         -- of the book's X-Ray
         opts = opts or {}
@@ -1794,7 +1861,7 @@ function ImageGenerator._generateImpl(word, config_table, settings, book_info, o
             showNotice(_("No description selected."))
             return
         end
-        ImageGenerator._askAndRun(provider, description, config_table, settings, book_info, opts)
+        ImageGenerator._askAndRun(provider, description, config_table, settings, book_info, opts, retry)
     end)
 end
 
@@ -1832,7 +1899,7 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
     end
     withImageProvider(config_table, settings, opts, function()
         ImageGenerator.regenerate(spec, config_table, settings)
-    end, function(provider)
+    end, function(provider, retry)
         local PromptWriter = require("koassistant.images.prompt_writer")
         local features = (config_table and config_table.features) or {}
         local entry = type(spec.entry) == "table" and spec.entry or {}
@@ -1870,7 +1937,7 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
         local st = {
             provider = provider, description = description, config_table = config_table, settings = settings,
             book_info = path and { file = path, title = entry.book_title } or nil, opts = opts,
-            features = run_features, writer_on = false, recipients = recipients, entries = {}, path = path,
+            features = run_features, writer_on = false, recipients = recipients, entries = {}, path = path, retry = retry,
             fixed_prompt = (restyle and not writer_provider) and ImageGenerator.restyleFramed(prompt, style_text, style_default)
                 or prompt,
             fixed_head = head,
@@ -1942,7 +2009,7 @@ end
 --- image provider's, whose prompt carries what the writer took from them), so
 --- each kind must be allowed for both and one question names both. Kinds on
 --- Never are left out (an X-Ray entry to draw is required, so Never refuses).
-function ImageGenerator._askAndRun(provider, description, config_table, settings, book_info, opts)
+function ImageGenerator._askAndRun(provider, description, config_table, settings, book_info, opts, retry)
     local PromptWriter = require("koassistant.images.prompt_writer")
     local Gates = require("koassistant.request.privacy_gates")
     local features = (config_table and config_table.features) or {}
@@ -2030,7 +2097,7 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         provider = provider, description = description, config_table = config_table, settings = settings,
         book_info = book_info, opts = opts, features = run_features, writer_on = writer_on,
         writer_provider = writer_provider, writer_model = writer_model, recipients = recipients,
-        entries = entries, stored = stored, window = window, path = path, about = about,
+        entries = entries, stored = stored, window = window, path = path, about = about, retry = retry,
     }
     if #kinds == 0 then
         ImageGenerator._run(st)
@@ -2077,9 +2144,17 @@ function ImageGenerator._run(st)
     local description = st.description
     local book_info = st.book_info
     local settings = st.settings
-    local endpoint = IMAGE_ENDPOINTS[provider]
+    local endpoint = imageEndpoint(provider, features)
     local api_key = resolveApiKey(provider, settings)
-    local resolved_model = resolveImageModel(provider, features)
+    if not endpoint then
+        showNotice(_("The image provider is no longer configured."))
+        return
+    end
+    if not api_key and not (endpoint.custom_provider and endpoint.custom_provider.api_key_required == false) then
+        showNotice(_("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings."))
+        return
+    end
+    local resolved_model = ImageGenerator.resolveImageModel(provider, features, st.config_table)
     local Screen = require("device").screen
     local screen = { w = Screen:getWidth(), h = Screen:getHeight() }
 
@@ -2216,6 +2291,19 @@ function ImageGenerator._run(st)
         showNotice(msg)
     end
 
+    -- A chat endpoint does not guarantee an image endpoint. On an unavailable
+    -- image route, offer the usual provider picker. Retry through the original
+    -- entry point so the new provider gets its own data-access checks.
+    local function offerFallback()
+        if not endpoint.custom_provider or not st.retry or not followsMain(features) then return false end
+        local keyed = ImageGenerator.keyedProviders(settings)
+        if #keyed == 0 then return false end
+        stopTicker()
+        status.close()
+        askAndSaveProvider(provider, keyed, settings, st.config_table and st.config_table.features, opts.plugin, st.retry)
+        return true
+    end
+
     -- The picture: the request as the provider takes it (OpenAI-style images
     -- API, or Gemini's generateContent with image output); Fit my screen fits
     -- the screen as it is held now. note = a line above the phase (the
@@ -2239,9 +2327,11 @@ function ImageGenerator._run(st)
         end
         local request = ImageGenerator.buildRequest(provider, resolved_model, final_prompt, features, screen)
         local request_body_str = BaseHandler.encodeBody(request.body)
-        setPhase((note and (note .. "\n\n") or "")
-            .. T(_("Generating image with %1 / %2…"), ImageGenerator.providerName(provider), resolved_model))
-        logger.dbg("KOAssistant: image gen request:", provider, resolved_model, "prompt", #final_prompt, "bytes")
+        local name = ImageGenerator.providerName(provider, opts.plugin)
+        local phase = resolved_model and T(_("Generating image with %1 / %2…"), name, resolved_model)
+            or T(_("Generating image with %1…"), name)
+        setPhase((note and (note .. "\n\n") or "") .. phase)
+        logger.dbg("KOAssistant: image gen request:", provider, resolved_model or "server default", "prompt", #final_prompt, "bytes")
         local bg_fn = makeBackgroundFn(request.url, api_key, request_body_str, endpoint, request.headers)
         local pid, parent_read_fd = ffiutil.runInSubProcess(bg_fn, true)
         if not pid then
@@ -2257,8 +2347,18 @@ function ImageGenerator._run(st)
                 return
             end
             -- Check for error prefix
+            if raw:sub(1, 10) == "ERR_ROUTE:" then
+                if not offerFallback() then fail(T(_("Image generation failed:\n\n%1"), raw:sub(11))) end
+                return
+            end
             if raw:sub(1, 4) == "ERR:" then
-                fail(T(_("Image generation failed:\n\n%1"), raw:sub(5)))
+                local code = raw:match("^ERR:HTTP (%d+):") -- makePipeFetchFn / errorMessage
+                local message = raw:sub(5)
+                if code == "403" and endpoint.custom_provider then
+                    message = api_key and T(_("The provider refused image generation for this API key.\n\n%1"), message)
+                        or T(_("The provider denied access to image generation.\n\n%1"), message)
+                end
+                fail(T(_("Image generation failed:\n\n%1"), message))
                 return
             end
             if raw:sub(1, 3) ~= "OK:" then
@@ -2268,8 +2368,9 @@ function ImageGenerator._run(st)
             end
             -- Strip "OK:" prefix and read the answer: the image's bytes, a link
             -- to it, or the reason there is none
-            local result, parse_err = ImageGenerator.parseResponse(provider, raw:sub(4))
+            local result, parse_err, unavailable = ImageGenerator.parseResponse(provider, raw:sub(4))
             if not result then
+                if unavailable == "no_endpoint" and offerFallback() then return end
                 fail(parse_err)
                 return
             end
@@ -2279,7 +2380,17 @@ function ImageGenerator._run(st)
             end
             -- Download phase: same window, same elapsed clock
             setPhase(_("Downloading generated image…"))
-            local dl_pid, dl_fd = ffiutil.runInSubProcess(makeDownloadFn(result.url), true)
+            local image_url = result.url
+            if endpoint.origin and image_url:match("^/[^/]") then
+                image_url = endpoint.origin .. image_url
+            end
+            local origin, origin_key = httpOrigin(image_url)
+            if not origin then
+                fail(_("The image server returned an invalid download URL."))
+                return
+            end
+            local download_key = origin_key == endpoint.origin_key and api_key or nil
+            local dl_pid, dl_fd = ffiutil.runInSubProcess(makeDownloadFn(image_url, download_key), true)
             if not dl_pid then
                 fail(_("Failed to download generated image."))
                 return

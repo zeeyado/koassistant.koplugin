@@ -3386,6 +3386,7 @@ function AskGPT:removeCustomProvider(provider_id)
       if features.custom_models and features.custom_models[provider_id] then
         features.custom_models[provider_id] = nil
       end
+      features["image_gen_model_" .. provider_id] = nil
 
       -- Remove API key for this provider
       if features.api_keys and features.api_keys[provider_id] then
@@ -4082,6 +4083,7 @@ function AskGPT:showManageCustomProvidersMenu(on_change)
             if features.custom_models and features.custom_models[cp.id] then
               features.custom_models[cp.id] = nil
             end
+            features["image_gen_model_" .. cp.id] = nil
             -- Remove API key
             if features.api_keys and features.api_keys[cp.id] then
               features.api_keys[cp.id] = nil
@@ -7318,6 +7320,12 @@ function AskGPT:showImageGenPromptTemplate()
     text = ImageGenerator.promptTemplateText(features)
         .. "\n\n" .. _("Book title/author and surrounding text are included only when available for the request."),
   })
+end
+
+function AskGPT:customImageModelItems()
+  local features = self.settings:readSetting("features") or {}
+  local provider = require("koassistant.core.config_helper").mainProvider(features)
+  return require("koassistant.images.image_options").customModelItems(self, provider)
 end
 
 -- The OpenRouter image model row's submenu (image round S3): Default, the
