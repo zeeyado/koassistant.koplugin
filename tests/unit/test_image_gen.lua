@@ -231,7 +231,8 @@ local function runAll()
             TestRunner:assertEquals(ImageGenerator.offered(features, id, settings), true)
             TestRunner:assertEquals(ImageGenerator.offered(features, "anthropic", settings), false)
             TestRunner:assertEquals(ImageGenerator.pictureFacts(id, nil, features).detail, false)
-            local request = ImageGenerator.buildRequest(id, entry.default_model, "A lighthouse", features)
+            local model = ImageGenerator.resolveImageModel(id, features, { model = entry.default_model })
+            local request = ImageGenerator.buildRequest(id, model, "A lighthouse", features)
             TestRunner:assertEquals(request.url, "http://192.168.1.10:8080/local/v1/images/generations")
             TestRunner:assertEquals(request.body.model, nil)
             TestRunner:assertEquals(request.body.prompt, "A lighthouse")
@@ -243,6 +244,10 @@ local function runAll()
             TestRunner:assertEquals(request.body.size, nil)
             local parsed = ImageGenerator.parseResponse(id, '{"data":[{"b64_json":"T0s="}]}')
             TestRunner:assertEquals(parsed.bytes, "T0s=") -- mime.unb64 is stubbed above
+            parsed = ImageGenerator.parseResponse(id, '{"data":[{"url":"data:image/png;base64,T0s="}]}')
+            TestRunner:assertEquals(parsed.bytes, "T0s=")
+            parsed = ImageGenerator.parseResponse(id, '{"data":[{"url":"DATA:IMAGE/PNG;BASE64,T0s="}]}')
+            TestRunner:assertEquals(parsed.bytes, "T0s=")
             parsed = ImageGenerator.parseResponse(id, '{"data":[{"url":"/generated-images/flux.png"}]}')
             TestRunner:assertEquals(parsed.url, "/generated-images/flux.png")
             entry.api_key_required = true
@@ -915,21 +920,59 @@ local function runAll()
         local features = { image_gen_writer = false, custom_providers = { {
             id = id, base_url = "http://localhost:8080/v1/chat/completions", api_key_required = false,
         } } }
-        withRun("unused", function(cap)
-            ImageGenerator._generateImpl("Mara ran.", { provider = id, features = features },
-                mockSettings(features), nil, {})
-            TestRunner:assert(cap.image, "the local image request was built")
-            TestRunner:assertEquals(cap.image.provider, id)
-            TestRunner:assertEquals(cap.image.model, nil)
-        end)
+        local cases = {
+            { choice = false },
+            { choice = true, expected = "gateway-chat-model" },
+            { choice = "gateway/image-model", expected = "gateway/image-model" },
+        }
+        for _idx, case in ipairs(cases) do
+            features["image_gen_model_" .. id] = case.choice
+            withRun("unused", function(cap)
+                ImageGenerator._generateImpl("Mara ran.", { provider = id, features = features, model = "gateway-chat-model" },
+                    mockSettings(features), nil, {})
+                TestRunner:assert(cap.image, "the local image request was built")
+                TestRunner:assertEquals(cap.image.provider, id)
+                TestRunner:assertEquals(cap.image.model, case.expected)
+                local request = ImageGenerator.buildRequest(id, cap.image.model, cap.image.prompt, features)
+                TestRunner:assertEquals(request.body.model, case.expected)
+            end)
+        end
+    end)
+    TestRunner:test("The custom model menu saves to the existing per-provider model setting", function()
+        local id = "custom_gateway"
+        local key = "image_gen_model_" .. id
+        local features = { custom_providers = { { id = id, base_url = "http://localhost/v1/chat/completions" } } }
+        local settings = { readSetting = function() return features end,
+            saveSetting = function() end, flush = function() end }
+        local plugin = { settings = settings, updateConfigFromSettings = function() end }
+        local options = require("koassistant.images.image_options").customModelItems(plugin, id)
+        TestRunner:assert(options[1].checked_func(), "existing providers start on the server default")
+        options[2].callback()
+        TestRunner:assertEquals(features[key], true)
+        TestRunner:assert(options[2].checked_func(), "chat model follows the existing provider")
+        TestRunner:assertEquals(options[3].opens_dialog, true)
+        options[1].callback()
+        TestRunner:assertEquals(features[key], false)
+        TestRunner:assert(options[1].checked_func(), "the server default can be restored")
     end)
     TestRunner:test("A missing custom image route offers another provider before retrying", function()
         local id = "custom_localai"
         local features = { image_gen_writer = false, custom_providers = { {
             id = id, base_url = "http://localhost:8080/v1/chat/completions", api_key_required = false,
         } } }
+        local responses = {
+            { 200, '{"error":"Unexpected endpoint or method. (POST /v1/images/generations)"}', true },
+            { 401, '{"error":{"message":"Invalid key"}}' },
+            { 403, '{"error":{"message":"Images not enabled"}}' },
+            { 404, '{"error":{"code":"unknown_url","message":"Unknown route"}}', true },
+            { 404, '{"detail":"Not Found"}', true },
+            { 404, '{"error":{"code":"model_not_found","message":"No such image model"}}' },
+            { 405, "Method not allowed", true },
+            { 501, "Not implemented", true },
+            { 502, '{"error":{"message":"Model produced no image"}}' },
+        }
         withApikeys({ openai = "sk-real-key" }, function()
-            for _idx, http_status in ipairs({ 200, 401, 404, 405, 501 }) do
+            for _idx, response in ipairs(responses) do
                 features.image_gen_provider = nil
                 local settings = { readSetting = function() return features end,
                     saveSetting = function() end, flush = function() end }
@@ -942,20 +985,20 @@ local function runAll()
                     TestRunner:assertEquals(cap.requests[1].redirect, false)
                     TestRunner:assertEquals(features.image_gen_provider, nil)
                     local dialog = cap.shown[#cap.shown]
-                    if http_status == 401 then
-                        TestRunner:assert(dialog.text:find("HTTP 401", 1, true), dialog.text)
-                    else
+                    if response[3] then
                         TestRunner:assertEquals(dialog.buttons[1][1].text, "OpenAI")
                         dialog.buttons[1][1].callback()
                         TestRunner:assertEquals(features.image_gen_provider, "openai")
                         TestRunner:assertEquals(#cap.requests, 2)
                         TestRunner:assertEquals(cap.requests[2].url, "https://api.openai.com/v1/images/generations")
+                    else
+                        local detail = require("json").decode(response[2]).error.message
+                        TestRunner:assert(dialog.text:find(detail, 1, true), dialog.text)
+                        if response[1] == 403 then
+                            TestRunner:assert(dialog.text:find("denied access to image generation", 1, true), dialog.text)
+                        end
                     end
-                end, function()
-                    local body = http_status == 200
-                        and '{"error":"Unexpected endpoint or method. (POST /v1/images/generations)"}' or "server reply"
-                    return http_status, body
-                end)
+                end, function() return response[1], response[2] end)
             end
         end)
     end)
@@ -986,7 +1029,7 @@ local function runAll()
                 without()
                 TestRunner:assertEquals(#cap.requests, 2)
                 TestRunner:assertEquals(cap.image.prompt:find("Nearby text allowed", 1, true), nil)
-            end, function() return 404, "server reply" end)
+            end, function() return 404, '{"error":{"code":"unknown_url","message":"Unknown route"}}' end)
         end)
     end)
     TestRunner:test("Custom image downloads authenticate only to the configured origin", function()
