@@ -1349,7 +1349,29 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
         action_name = action.text or action.id, source = sm, stamps = stamps, nearby = nearby,
         amounts = amounts, hint = action.blocked_hint, exists = exists,
         folders = not (picked or library_run) and { defaults = folders } or nil }
+    -- An action run from a chat about an X-Ray entry sends the entry (B839):
+    -- what its X-Ray was built from joins what the action itself wants, for
+    -- the entry's own book
+    local entry_kinds, entry_amounts = DataAccess.xrayChatKinds(cf)
+    local function withEntry(list)
+        if not entry_kinds then return list end
+        local at = {}
+        for i, n in ipairs(list) do at[n.kind] = i end
+        local entry_path = type(cf._xray_entry_book) == "string" and cf._xray_entry_book or path
+        for _idx, n in ipairs(DataAccess.needsFor(nil, { features = cf, provider = provider,
+                path = entry_path, ui = ui, kinds = entry_kinds })) do
+            if at[n.kind] then
+                if n.required then list[at[n.kind]].required = true end
+            else
+                list[#list + 1] = n
+                -- (the action sends none of this kind itself: the line names the entry)
+                amounts[n.kind] = entry_amounts[n.kind] or amounts[n.kind]
+            end
+        end
+        return list
+    end
     local needs, never_books = DataAccess.needsFor(action, opts)
+    needs = withEntry(needs)
     local window = opts.folders and DataAccess.folderWindowNeed(needs)
     if not window and #folders == 0 then
         -- no window and no folder (a run that only can use the list, on
@@ -1357,6 +1379,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
         -- nor the reading habits read from its books
         exists.book_list, exists.habits = false, false
         needs, never_books = DataAccess.needsFor(action, opts)
+        needs = withEntry(needs)
         -- the library dialog greys an action that needs the list until a
         -- folder is ticked there; one that gets through is refused
         for _idx, n in ipairs(library_run and needs or {}) do
@@ -1375,6 +1398,39 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     opts.on_cancel, opts.on_refused = drop, drop
     DataAccess.withAccess(plugin, action, opts, run_fn)
     return true
+end
+
+--- What a chat about an X-Ray entry sends beyond the reader's words (B839):
+--- the entry's own text, which is what the X-Ray was built from (required:
+--- the entry IS the chat's subject), and the reader's highlights that mention
+--- it, where its page added them (optional: the send goes on without the
+--- block). Asked where the entry is sent, the input window's Send and the
+--- dispatch of an action run from it, never to open the chat. Nothing for any
+--- other configuration, a chat about text selected in a window among them
+--- (its window's text is optional context with a chip of its own).
+--- @param features table the chat's own (reads _xray_context_prefix, _window_chat, _xray_chat_kinds, _xray_chat_highlights)
+--- @return table|nil kinds ({ kind, required } entries), table|nil amounts
+function DataAccess.xrayChatKinds(features)
+    local f = features
+    if type(f) ~= "table" or not f._xray_context_prefix or f._window_chat then return nil end
+    local kinds, seen = {}, {}
+    for _idx, kind in ipairs(type(f._xray_chat_kinds) == "table" and f._xray_chat_kinds or {}) do
+        if type(kind) == "string" and not seen[kind] then
+            kinds[#kinds + 1] = { kind = kind, required = true }
+            seen[kind] = true
+        end
+    end
+    local hl = f._xray_chat_highlights
+    if type(hl) == "table" and type(hl.block) == "string" and hl.block ~= "" and not seen.highlights then
+        kinds[#kinds + 1] = { kind = "highlights", required = false }
+    end
+    if #kinds == 0 then return nil end
+    return kinds, {
+        book_text = _("this X-Ray entry, built from the book's text"),
+        highlights = _("your highlights that mention this entry"),
+        annotations = _("this X-Ray entry, built with your notes"),
+        notebook = _("this X-Ray entry, built with your notebook"),
+    }
 end
 
 --- A one-time notice after the upgrade that made Ask the default (ruling 2

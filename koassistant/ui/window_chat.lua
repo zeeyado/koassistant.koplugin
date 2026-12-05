@@ -13,12 +13,23 @@ book (B829) and a mark that says what kind of window it came from.
 What a window hands over (`opts.window` of ChatGPTViewer.buildTextSelectionPopup):
 
     { kind  = "footnote" | "dictionary" | "wikipedia" | "chat" | "saved_result" | "xray" | "viewer",
-      text  = the window's text as shown, or a function that returns it,
+      text  = the text the selection stands in, or a function that returns it:
+              the window's text as shown, or the whole of what it shows a part
+              of (an X-Ray card shows an entry's first sentence: the entry),
       word  = the looked-up word (dictionary, wikipedia),
-      title = the window's title (a saved result, a text viewer),
-      entry = { name, category } (an X-Ray entry),
-      kinds = the kinds of the reader's data the window's text was made from
-              (what a request that takes that text along is judged by) }
+      title = the window's title (a saved result, a text viewer), the
+              dictionary's name (a dictionary entry),
+      entry = { name, category, elsewhere } (an X-Ray entry; elsewhere = it
+              is carried from another book's X-Ray),
+      kinds = the kinds of the reader's data that text was made from
+              (what a request that takes it along is judged by) }
+
+The kind says what the CONTENT is wherever the one who shows it knows (a
+dictionary entry, a Wikipedia article, an answer, a saved result, an X-Ray
+entry in whatever window shows it), and the window's type only where nobody
+does (a footnote popup, a text viewer). A KOReader window the plugin fills
+itself says what it shows with `_koassistant_window` on the widget (the X-Ray
+card in the footnote panel); main.lua's wrappers hand that on as it is.
 
 The description that rides a run is `features._window_chat` on the run's OWN
 configuration copy: the window's description plus `sel` (the selection) and
@@ -79,19 +90,28 @@ function WindowChat.locate(text, sel)
     return text:sub(1, s - 1), text:sub(e + 1)
 end
 
---- The mode a pick resolves to for this window: "auto" is the whole text
---- where that is short, else the paragraph; "whole" where the text is too
---- long is the paragraph too.
-function WindowChat.effectiveMode(wc, mode)
-    mode = mode or (wc and wc.mode) or WindowChat.DEFAULT_MODE
-    if mode == "none" or mode == "sentence" or mode == "paragraph" then return mode end
-    return #WindowChat.textOf(wc) <= limit() and "whole" or "paragraph"
-end
-
---- Whether the whole text can go along (it is within the cap on text around a selection)
-function WindowChat.wholeFits(wc)
+--- Whether the window's text is short: what "auto" sends whole (the cap on
+--- text around a selection in a book, the same measure)
+function WindowChat.isShort(wc)
     local n = #WindowChat.textOf(wc)
     return n > 0 and n <= limit()
+end
+
+--- How long the window's text is, in characters (the row that sends a long
+--- text whole says so)
+function WindowChat.size(wc)
+    return (select(2, WindowChat.textOf(wc):gsub("[^\128-\191]", "")))
+end
+
+--- The mode a pick resolves to for this window. "auto" (the default) is the
+--- whole text where that is short, else the paragraph. "whole" is the whole
+--- text whatever its length: the reader picked it, and its row says how long
+--- it is (the maintainer, 2026-12-05: "I thought we limited it to paragraph
+--- for long text by default, not permanently disabling the whole text").
+function WindowChat.effectiveMode(wc, mode)
+    mode = mode or (wc and wc.mode) or WindowChat.DEFAULT_MODE
+    if mode == "none" or mode == "sentence" or mode == "paragraph" or mode == "whole" then return mode end
+    return #WindowChat.textOf(wc) <= limit() and "whole" or "paragraph"
 end
 
 -- Marks that end a sentence. An ASCII one counts where white space (or the
@@ -120,7 +140,9 @@ end
 --- is no cut of a book), so the cut is made here and nothing is marked as
 --- left out. "" when the mode is none, when there is nothing but the
 --- selection, or when the selection cannot be found for a mode that needs
---- its place. Never longer than the cap on text around a selection.
+--- its place. The paragraph and the sentence are never longer than the cap
+--- on text around a selection (cut on both sides of it, the cuts marked);
+--- the whole text is the whole text.
 function WindowChat.contextText(wc, mode)
     if type(wc) ~= "table" then return "" end
     local eff = WindowChat.effectiveMode(wc, mode)
@@ -156,10 +178,13 @@ function WindowChat.where(wc, no_book)
     if kind == "footnote" then
         return "a footnote or note popup" .. of_book
     elseif kind == "dictionary" then
+        -- the dictionary's own name says what the entry is (a plugin that
+        -- shows its content through KOReader's lookup names its source there)
+        local from = (wc.title and wc.title ~= "") and string.format(' in "%s"', wc.title) or ""
         if wc.word and wc.word ~= "" then
-            return string.format('a dictionary entry for "%s"', wc.word)
+            return string.format('a dictionary entry for "%s"%s', wc.word, from)
         end
-        return "a dictionary entry"
+        return "a dictionary entry" .. from
     elseif kind == "wikipedia" then
         if wc.word and wc.word ~= "" then
             return string.format('the Wikipedia article "%s"', wc.word)
@@ -175,7 +200,8 @@ function WindowChat.where(wc, no_book)
     elseif kind == "xray" then
         local entry = wc.entry
         if type(entry) == "table" and entry.name then
-            return string.format('the X-Ray entry for "%s" (%s)%s', entry.name, entry.category or "entry", of_book)
+            return string.format('the X-Ray entry for "%s" (%s)%s', entry.name, entry.category or "entry",
+                entry.elsewhere and ", carried from another book's X-Ray" or of_book)
         end
         return "an entry of the X-Ray" .. of_book
     end
@@ -279,17 +305,6 @@ function WindowChat.launchContext(document_path)
     return { title = props and (props.display_title or props.title) or nil, author = author, file = file }
 end
 
---- The selected words as the input window shows them above its box: in
---- quotes, one line's worth, cut on a whole character
-function WindowChat.selectionLine(text)
-    text = type(text) == "string" and text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "") or ""
-    if text == "" then return nil end
-    local ScopeResolver = require("koassistant.request.scope_resolver")
-    local head = ScopeResolver.utf8Head(text, 140)
-    if #head < #text then head = head .. "\u{2026}" end
-    return "\u{201C}" .. head .. "\u{201D}"
-end
-
 --- The row that sends the whole text along, named by what the window shows
 function WindowChat.wholeLabel(kind)
     if kind == "footnote" then return _("Whole footnote")
@@ -297,6 +312,17 @@ function WindowChat.wholeLabel(kind)
     elseif kind == "wikipedia" then return _("Whole article text shown")
     end
     return _("Whole text")
+end
+
+--- The same row for this window: a long text says how long it is, since it
+--- all goes along
+function WindowChat.wholeRow(wc)
+    local label = WindowChat.wholeLabel(known(wc and wc.kind))
+    if WindowChat.isShort(wc) then return label end
+    local n = tostring(WindowChat.size(wc))
+    -- (digits in threes)
+    local grouped = n:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+    return T(_("%1 (%2 characters)"), label, grouped)
 end
 
 --- A mode's name, for the settings row and the chip's rows
@@ -471,9 +497,7 @@ function WindowChat.pickContext(cfg, o)
             callback = function() set(mode) end,
         } }
     end
-    local fits = WindowChat.wholeFits(wc)
-    row("whole", fits and WindowChat.wholeLabel(kind)
-        or T(_("%1 (too long)"), WindowChat.wholeLabel(kind)), fits)
+    row("whole", WindowChat.wholeRow(wc))
     local located = WindowChat.locate(WindowChat.textOf(wc), wc.sel or "") ~= nil
     row("paragraph", _("Paragraph"), located)
     row("sentence", _("Sentence"), located)

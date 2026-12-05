@@ -2849,8 +2849,9 @@ local function runNearbyTextTests()
         TestRunner:assert(dialogs:find('.allows("nearby_text",', 1, true) ~= nil
             and dialogs:find('{ kind = "nearby_text", required = false }', 1, true) ~= nil,
             "the freeform Send gates and asks for its ambient context")
-        TestRunner:assert(dialogs:find("if not is_xray_chat then\n                configuration.features._data_once = nil", 1, true) ~= nil,
-            "a new dialog starts without the last chat's allowance (the X-Ray chat keeps its own)")
+        TestRunner:assert(dialogs:find("at its Send, not before this dialog opens (B839)\n            configuration.features._data_once = nil", 1, true) ~= nil
+            and dialogs:find("if not is_xray_chat then\n                configuration.features._data_once = nil", 1, true) == nil,
+            "a new dialog starts without the last chat's allowance (the X-Ray chat's too: it is asked at its Send)")
         -- The chat's allowance ends with it
         TestRunner:assert(dialogs:find("shared_features._data_once = nil", 1, true) ~= nil,
             "the Send's private copy takes the chat's allowance; the shared table drops it")

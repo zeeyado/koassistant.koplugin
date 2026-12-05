@@ -3048,14 +3048,24 @@ function ChatGPTViewer:init()
         -- (B345 step 3) rides it and the chat's replies
         local function launch(run_variant)
           local input_text = chat_input:getInputText()
-          UIManager:close(chat_input)
-          if input_text and input_text ~= "" then
-            local launch_fn = artifact_viewer.on_launch_chat
-            artifact_viewer:onClose()
-            UIManager:scheduleIn(0.1, function()
-              launch_fn(input_text, run_variant)
-            end)
+          if not (input_text and input_text ~= "") then
+            UIManager:close(chat_input)
+            return
           end
+          -- Nothing closes before the chat's question about what this result
+          -- was built from is answered (B839): it is asked over this box, a
+          -- Cancel or a refusal leaves the typed words and the window as they
+          -- are, and a yes closes both and sends
+          chat_input:onCloseKeyboard()
+          artifact_viewer.on_launch_chat(input_text, run_variant, {
+            proceed = function()
+              UIManager:close(chat_input)
+              artifact_viewer:onClose()
+            end,
+            cancelled = function()
+              chat_input:onShowKeyboard()
+            end,
+          })
         end
         chat_input = InputDialog:new{
           title = self.launch_chat_title or _("Chat about this artifact"),

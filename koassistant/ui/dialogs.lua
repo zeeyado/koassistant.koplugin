@@ -7503,12 +7503,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             configuration.features._session_ctx_spoiler_limit = nil
             configuration.features._session_ctx_label_stale = nil
             -- An allowance for one chat (the Send's question) is that chat's: a
-            -- new dialog starts
-            -- without it. The X-Ray chat grants its own right before it opens
-            -- this dialog, on a config of its own, and keeps it
-            if not is_xray_chat then
-                configuration.features._data_once = nil
-            end
+            -- new dialog starts without it. The X-Ray chat's too: it is asked
+            -- at its Send, not before this dialog opens (B839)
+            configuration.features._data_once = nil
             -- Quick-controls chip state (controls_parity_plan.md §2/§9): same
             -- config-resident lifecycle as the scope pick — survives a refresh
             -- via the marker, cleared on a fresh open — then SEEDED from the
@@ -9990,6 +9987,22 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     if require("koassistant.request.attachments").hasType("notebook") then
                         da_kinds[#da_kinds + 1] = "notebook"
                     end
+                    -- A chat about an X-Ray entry sends the entry: what its X-Ray
+                    -- was built from is asked for here, where it goes out, never
+                    -- to open this window (B839); Cancel keeps what was typed
+                    do
+                        local xr_kinds, xr_amounts = require("koassistant.ui.data_access").xrayChatKinds(
+                            xray_context_prefix and highlighted_text and {
+                                _xray_context_prefix = xray_context_prefix,
+                                _window_chat = configuration.features._window_chat,
+                                _xray_chat_kinds = configuration.features._xray_chat_kinds,
+                                _xray_chat_highlights = configuration.features._xray_chat_highlights,
+                            } or nil)
+                        for _k, need in ipairs(xr_kinds or {}) do
+                            da_kinds[#da_kinds + 1] = need
+                            da_amounts[need.kind] = xr_amounts[need.kind]
+                        end
+                    end
                     -- The text around the selection (a highlight chat's ambient
                     -- context), optional: the Send goes on without it
                     local amb_w = configuration.features._selection_context_window
@@ -11511,11 +11524,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     end
     input_dialog = InputDialog:new{
         title = dialog_title,
-        -- a chat about text selected in a window shows the words it is about
-        -- (the window they were selected in is under this one, its mark gone)
-        description = (highlighted_text and configuration and configuration.features
-                and configuration.features._window_chat)
-            and require("koassistant.ui.window_chat").selectionLine(highlighted_text) or nil,
         input = initial_input or "",
         input_hint = input_hint_text,
         input_type = "text",
@@ -14531,6 +14539,7 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
                 features = configuration.features, provider = nb_provider, path = document_path, ui = ui,
                 book = nb_book, kinds = { "notebook" }, action_name = _("Chat about this notebook"),
                 amounts = { notebook = _("your notebook for this book") },
+                on_cancel = opts.on_cancel,
             }, function()
                 configuration.features._run_variant = run_variant
                 launchArtifactChat(user_question, artifact_content, artifact_type_name, ui,
@@ -14565,6 +14574,7 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
                     annotations = T(_("this %1, built with your notes"), what),
                     notebook = T(_("this %1, built with your notebook"), what),
                 },
+                on_cancel = opts.on_cancel,
             }, function()
                 configuration.features._run_variant = run_variant
                 launchArtifactChat(user_question, artifact_content, artifact_type_name, ui,
@@ -14572,6 +14582,21 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
             end)
             return
         end
+    end
+
+    -- Every question is answered: what the caller kept open for a Cancel (the
+    -- box the question was typed in, the result's window) closes now, and the
+    -- request starts once that is off the screen (B839)
+    if opts and opts.before_send then
+        local close = opts.before_send
+        opts.before_send = nil
+        close()
+        UIManager:scheduleIn(0.1, function()
+            configuration.features._run_variant = run_variant
+            launchArtifactChat(user_question, artifact_content, artifact_type_name, ui,
+                configuration, plugin, book_metadata, opts)
+        end)
+        return
     end
 
     -- Create history with artifact type as prompt_action for title generation

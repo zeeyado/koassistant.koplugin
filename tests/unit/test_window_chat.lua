@@ -82,17 +82,39 @@ TestRunner:test("the text that goes along: the whole text of a short window, els
     local num = WindowChat.describe({ kind = "chat", text = "It cost 3.50 for the ledger and more. Next." }, "the ledger")
     TestRunner:assertEqual(WindowChat.contextText(num, "sentence"), "It cost 3.50 for >>>the ledger<<< and more.")
     TestRunner:assertEqual(WindowChat.contextText(wc, "none"), "")
-    -- a long window: the default is the paragraph, and the whole text is no choice
+    -- a long window: the default is the paragraph; the whole text is still a
+    -- choice, all of it, and its row says how long it is (the maintainer,
+    -- 2026-12-05: "why should it be unselectable? I thought we limited it to
+    -- paragraph for long text by default, not permanently disabling the whole text")
     local long = {}
     for i = 1, 60 do long[i] = "A line of an answer that goes on for a while, number " .. i .. "." end
     local long_text = table.concat(long, " ") .. "\n\nThe harbour master keeps a ledger of every lantern.\n\n" .. table.concat(long, " ")
     local wl = WindowChat.describe({ kind = "chat", text = long_text }, "keeps a ledger")
     TestRunner:assertTrue(#long_text > ScopeResolver.MAX_CONTEXT_CHARS)
     TestRunner:assertEqual(WindowChat.effectiveMode(wl), "paragraph")
-    TestRunner:assertEqual(WindowChat.wholeFits(wl), false)
-    TestRunner:assertEqual(WindowChat.effectiveMode(wl, "whole"), "paragraph", "a pick of the whole text of a long window is its paragraph")
+    TestRunner:assertEqual(WindowChat.isShort(wl), false)
+    TestRunner:assertEqual(WindowChat.isShort(wc), true)
     local lp = WindowChat.contextText(wl)
     TestRunner:assertTrue(lp:find(">>>keeps a ledger<<<", 1, true) ~= nil and #lp <= ScopeResolver.MAX_CONTEXT_CHARS, "within the cap on text around a selection")
+    TestRunner:assertEqual(WindowChat.effectiveMode(wl, "whole"), "whole", "a pick of the whole text is the whole text, whatever its length")
+    local all = WindowChat.contextText(wl, "whole")
+    TestRunner:assertTrue(all:find("number 1.", 1, true) ~= nil and all:find(">>>keeps a ledger<<<", 1, true) ~= nil
+        and all:sub(-10) == "number 60.", "from its first line to its last, the selection marked")
+    TestRunner:assertEqual(#all, #long_text + 6, "nothing left out")
+    -- the reader's default set to the whole text: a long window's too
+    wl.mode = "whole"
+    TestRunner:assertEqual(WindowChat.contextText(wl), all)
+    -- the row that sends it: a long text says how long it is, a short one does not
+    TestRunner:assertEqual(WindowChat.wholeRow(wc), "Whole footnote")
+    local n = WindowChat.size(wl)
+    TestRunner:assertEqual(n, #long_text, "plain letters: a character each")
+    local row = WindowChat.wholeRow(wl)
+    TestRunner:assertTrue(row:find("^Whole text %(%d,%d%d%d characters%)$") ~= nil, row)
+    TestRunner:assertEqual(row, "Whole text (" .. tostring(n):gsub("^(%d)(%d%d%d)$", "%1,%2") .. " characters)")
+    -- characters, not bytes: Arabic letters are two bytes each
+    local arabic = WindowChat.describe({ kind = "footnote", text = string.rep("\u{0645}\u{0636}\u{0627}\u{0641} ", 600) }, "x")
+    TestRunner:assertEqual(WindowChat.size(arabic), 3000)
+    TestRunner:assertEqual(WindowChat.wholeRow(arabic), "Whole footnote (3,000 characters)")
     -- the selection is the whole text: nothing to add
     TestRunner:assertEqual(WindowChat.contextText(WindowChat.describe({ kind = "viewer", text = "only this" }, "only this")), "")
     -- a selection that cannot be found: the whole text all the same, no paragraph to cut
@@ -113,12 +135,20 @@ TestRunner:test("the note says where the words were selected, in the model's lan
     local function where(window, no_book) return WindowChat.where(WindowChat.describe(window, "x"), no_book) end
     TestRunner:assertEqual(where({ kind = "footnote" }), "a footnote or note popup of this book")
     TestRunner:assertEqual(where({ kind = "dictionary", word = "lantern" }), 'a dictionary entry for "lantern"')
+    -- the dictionary's own name says what the entry is (a plugin that shows
+    -- its content through KOReader's lookup names its source there)
+    TestRunner:assertEqual(where({ kind = "dictionary", word = "lantern", title = "Harbour Glossary" }),
+        'a dictionary entry for "lantern" in "Harbour Glossary"')
+    TestRunner:assertEqual(where({ kind = "dictionary", title = "Harbour Glossary" }), 'a dictionary entry in "Harbour Glossary"')
     TestRunner:assertEqual(where({ kind = "wikipedia", word = "Lantern" }), 'the Wikipedia article "Lantern"')
     TestRunner:assertEqual(where({ kind = "chat" }), "a chat with an AI assistant about this book")
     TestRunner:assertEqual(where({ kind = "chat" }, true), "a chat with an AI assistant", "a general chat's window: no book")
     TestRunner:assertEqual(where({ kind = "saved_result", title = "Summary" }), 'a saved AI-generated result ("Summary") about this book')
     TestRunner:assertEqual(where({ kind = "xray", entry = { name = "The Toll House", category = "World" } }),
         'the X-Ray entry for "The Toll House" (World) of this book')
+    TestRunner:assertEqual(where({ kind = "xray", entry = { name = "Orrin Blackwood", category = "Cast", elsewhere = true } }),
+        'the X-Ray entry for "Orrin Blackwood" (Cast), carried from another book\'s X-Ray',
+        "an entry carried from another book is not this book's")
     TestRunner:assertEqual(where({ kind = "viewer", title = "Harbour rules" }), 'a text window ("Harbour rules")')
     TestRunner:assertEqual(where({ kind = "something new" }), "a text window", "an unknown kind is a text window")
     -- the note alone, and with the window's text
@@ -149,8 +179,6 @@ TestRunner:test("the mark on the chat's record, and the labels made from it", fu
     TestRunner:assertEqual(WindowChat.dialogTitle({ kind = "xray" }), "KOAssistant: X-Ray Chat")
     TestRunner:assertEqual(WindowChat.wholeLabel("footnote"), "Whole footnote")
     TestRunner:assertEqual(WindowChat.wholeLabel("xray"), "Whole entry")
-    TestRunner:assertEqual(WindowChat.selectionLine("  night was\n a long  "), "\u{201C}night was a long\u{201D}")
-    TestRunner:assertTrue(#WindowChat.selectionLine(string.rep("word ", 100)) < 160, "one line's worth")
     -- every chat list words a chat through the one helper
     local chd = read("koassistant/chat/chat_history_dialog.lua")
     local _a, lists = chd:gsub("local title = listTitle%(chat, ", "")
@@ -170,6 +198,7 @@ TestRunner:test("which runs take the note, and the reader's default", function()
     TestRunner:assertFalse(WindowChat.takesNote(nil))
     TestRunner:assertEqual(WindowChat.defaultMode({}), "auto")
     TestRunner:assertEqual(WindowChat.defaultMode({ window_selection_context = "sentence" }), "sentence")
+    TestRunner:assertEqual(WindowChat.defaultMode({ window_selection_context = "whole" }), "whole")
     TestRunner:assertEqual(WindowChat.defaultMode({ window_selection_context = "nonsense" }), "auto")
     -- the setting: its row, its default, its values
     local Schema = require("koassistant.ui.settings_schema")
@@ -186,7 +215,7 @@ TestRunner:test("which runs take the note, and the reader's default", function()
     TestRunner:assertEqual(row.default, WindowChat.DEFAULT_MODE)
     local values = {}
     for _i, o in ipairs(row.options) do values[#values + 1] = o.value end
-    TestRunner:assertEqual(table.concat(values, " "), "auto paragraph sentence none")
+    TestRunner:assertEqual(table.concat(values, " "), "auto whole paragraph sentence none")
 end)
 
 -- A window's text made from the reader's data (an X-Ray entry built from the
@@ -261,9 +290,12 @@ TestRunner:test("the wiring: the request, the input window's Send, its chip and 
     local c = assert(dialogs:find('return require("koassistant.ui.window_chat").chip(configuration, {', 1, true))
     local gate = assert(dialogs:find("if not (chips_book_or_highlight and has_open_book) then return nil end", c, true))
     TestRunner:assertTrue(gate > c, "whatever book is open or none")
-    -- the title and the selected words above the box
+    -- the title; the selected words are NOT shown above the box (no input
+    -- window of a highlight action shows its selection: the maintainer, 2026-12-05)
     TestRunner:assertTrue(dialogs:find('require("koassistant.ui.window_chat").dialogTitle(configuration.features._window_chat)', 1, true) ~= nil)
-    TestRunner:assertTrue(dialogs:find('require("koassistant.ui.window_chat").selectionLine(highlighted_text)', 1, true) ~= nil)
+    TestRunner:assertEqual(WindowChat.selectionLine, nil)
+    local d0 = assert(dialogs:find("input_dialog = InputDialog:new{\n        title = dialog_title,", 1, true))
+    TestRunner:assertTrue(dialogs:sub(d0, d0 + 400):find("description", 1, true) == nil, "the input window has no line above its box")
     -- a window of no book: its chats are its store's, from both sends of the input window
     local _a, stores = dialogs:gsub("document_path or %(configuration%.features%._xray_entry_book == false", "")
     TestRunner:assertEqual(stores, 2, "the typed Send and an action's run")
@@ -273,6 +305,63 @@ TestRunner:test("the wiring: the request, the input window's Send, its chip and 
     -- where a chat was started when that is not over its own book
     TestRunner:assertTrue(dialogs:find('launch_context = require("koassistant.ui.window_chat").launchContext(document_path)', 1, true) ~= nil)
     TestRunner:assertTrue(dialogs:find('require("koassistant.ui.window_chat").launchContext(document_path), ui)', 1, true) ~= nil)
+end)
+
+-- The kind says what the CONTENT is where the one who shows it knows: the
+-- X-Ray card in KOReader's footnote panel is an X-Ray entry, not a footnote
+-- (the maintainer, 2026-12-05: "the dynamic footnote like the truncated x ray
+-- entry, it doesnt actually go to x ray chat (the type of content) or get the
+-- full content, but rather footnote and the truncated part, including 'tap
+-- for the full entry'").
+TestRunner:test("the X-Ray card says what it shows: an X-Ray entry, its whole text for an entry of this book", function()
+    local XrayCard = require("koassistant.xray.xray_card")
+    local item = { name = "The Toll House", description = "A stone house on the east road. Travellers pay their toll there.",
+        significance = "Where the ledger was kept." }
+    local function hit(source, extra)
+        local h = { source = source, name = "The Toll House", category_key = "locations", category_label = "World", item = item }
+        for k, v in pairs(extra or {}) do h[k] = v end
+        return h
+    end
+    local live = hit("live", { built_from = { "book_text", "highlights" } })
+    local c = XrayCard._cardContent(live, {})
+    TestRunner:assertEqual(c.body, "A stone house on the east road.", "the card shows the first sentence")
+    local w = XrayCard._windowFor(live, c)
+    TestRunner:assertEqual(w.kind, "xray")
+    TestRunner:assertEqual(w.entry.name, "The Toll House")
+    TestRunner:assertEqual(w.entry.category, "World")
+    TestRunner:assertTrue(w.text:find("Travellers pay their toll there.", 1, true) ~= nil, "the WHOLE entry, not the card's sentence")
+    TestRunner:assertTrue(w.text:find("Where the ledger was kept.", 1, true) ~= nil)
+    TestRunner:assertTrue(w.text:find("Tap for the full entry", 1, true) == nil, "none of the card's own hint")
+    TestRunner:assertEqual(table.concat(w.kinds, ","), "book_text,highlights", "what its X-Ray was built from")
+    -- so a chat about words selected on the card is an X-Ray chat, with the entry to pick as context
+    local wc = WindowChat.describe(w, "stone house")
+    TestRunner:assertEqual(WindowChat.launchedFrom(wc), "xray_chat")
+    TestRunner:assertEqual(WindowChat.dialogTitle(wc), "KOAssistant: X-Ray Chat")
+    TestRunner:assertTrue(WindowChat.contextText(wc):find("A >>>stone house<<< on the east road. Travellers pay their toll there.", 1, true) ~= nil)
+    TestRunner:assertFalse((WindowChat.contextAllowed(wc, {}, "anthropic", "/b/x.epub", nil)), "the book's text on Ask: out until picked")
+    -- a section's entry the same; stamps unknown: the book's text at least
+    w = XrayCard._windowFor(hit("section"), c)
+    TestRunner:assertEqual(table.concat(w.kinds, ","), "book_text")
+    -- a carried entry and an earlier book's: an X-Ray entry, no text of another book's X-Ray
+    for _i, source in ipairs({ "carried", "predecessor" }) do
+        w = XrayCard._windowFor(hit(source, { source_title = "Vol 1" }), XrayCard._cardContent(hit(source, { source_title = "Vol 1" }), {}))
+        TestRunner:assertEqual(w.kind, "xray")
+        TestRunner:assertEqual(w.text, nil, source .. ": the note alone")
+        TestRunner:assertEqual(w.entry.elsewhere, true)
+    end
+    -- an upcoming entry: the name the card shows (the entry's own may be the reveal), no text
+    local ahead = hit("ahead", { query = "the House", ahead_progress = 0.5 })
+    w = XrayCard._windowFor(ahead, XrayCard._cardContent(ahead, {}))
+    TestRunner:assertEqual(w.entry.name, "the House", "the tapped word, as the card's own name line")
+    TestRunner:assertEqual(w.text, nil, "the full entry stays behind its confirm")
+    TestRunner:assertEqual(w.entry.elsewhere, nil)
+    -- the hand-off: the panel carries it, and the footnote popup's wrapper hands it to the menu
+    local card = read("koassistant/xray/xray_card.lua")
+    TestRunner:assertTrue(card:find("_koassistant_window = windowFor(hit, c),", 1, true) ~= nil)
+    local main = read("main.lua")
+    TestRunner:assertTrue(main:find('window = type(popup._koassistant_window) == "table" and popup._koassistant_window or {\n          kind = "footnote",', 1, true) ~= nil)
+    -- KOReader's dictionary window names its dictionary
+    TestRunner:assertTrue(main:find('title = (not dql_self.is_wiki and type(from) == "table"', 1, true) ~= nil)
 end)
 
 TestRunner:test("where a chat was started, when that is not over its own book", function()

@@ -365,6 +365,15 @@ function XrayCard.resolve(file, query, opts)
         return hit
     end
 
+    -- what an X-Ray was built from (its stamps): what a request that takes an
+    -- entry's text along is judged by
+    local function builtFrom(entry)
+        local ok, kinds = pcall(function()
+            return require("koassistant.request.privacy_gates").stampedList(entry)
+        end)
+        return ok and type(kinds) == "table" and kinds or { "book_text" }
+    end
+
     local live = ActionCache.getXrayCache(file)
     local live_p = 0
     local live_data
@@ -376,7 +385,11 @@ function XrayCard.resolve(file, query, opts)
                 XrayParser.mergeUserAliases(data, user_aliases)
                 live_data = data
                 local results = XrayParser.searchAll(data, query, { exact = true })
-                if results and #results > 0 then return withAlsoIn(makeHit(results[1], "live")) end
+                if results and #results > 0 then
+                    local hit = makeHit(results[1], "live")
+                    hit.built_from = builtFrom(live)
+                    return withAlsoIn(hit)
+                end
             end
         end
     end
@@ -386,6 +399,7 @@ function XrayCard.resolve(file, query, opts)
             if r then
                 local hit = makeHit(r, "section")
                 hit.section_label = sec.label
+                hit.built_from = builtFrom(sec.data)
                 return withAlsoIn(hit)
             end
         end
@@ -486,6 +500,33 @@ function XrayCard.resolve(file, query, opts)
     end
     return nil
 end
+
+--- What a card is, for a chat or a run about words selected in it
+--- (koassistant/ui/window_chat.lua): an X-Ray entry, whatever window shows it.
+--- The card of an entry of this book's own X-Ray (the live one, a section's)
+--- hands over the WHOLE entry as the text the selection stands in, with what
+--- that X-Ray was built from: the card may show the first sentence alone, and
+--- its last line is the plugin's own hint. A carried entry, an earlier book's
+--- and an upcoming one hand over no text: another book's data is judged by
+--- that book's own values, and an upcoming entry's full text stays behind its
+--- confirm. The name is the one the card shows (an upcoming entry's own name
+--- may be the reveal).
+--- @return table the window's description
+local function windowFor(hit, c)
+    local window = { kind = "xray", entry = {
+        name = c.name, category = hit.category_label,
+        elsewhere = (hit.source == "carried" or hit.source == "predecessor") or nil,
+    } }
+    if hit.source == "live" or hit.source == "section" then
+        local ok, text = pcall(require("koassistant.xray.xray_parser").formatItemDetail, hit.item, hit.category_key)
+        if ok and type(text) == "string" and text:find("%S") then
+            window.text = (text:gsub("%s+$", ""))
+            window.kinds = hit.built_from or { "book_text" }
+        end
+    end
+    return window
+end
+XrayCard._windowFor = windowFor  -- test seam
 
 --- Floating-popup style: the plugin's MinimalPopup, anchored at the tapped
 --- word when opts.sboxes carries geometry (EPUB; centered fallback). Tap
@@ -615,6 +656,9 @@ local function showFootnoteCard(hit, opts)
         css = css,
         dialog = ui and ui.dialog,
         follow_callback = nil, -- set below (needs the popup upvalue)
+        -- what this panel shows, for the selection menu's chat and runs
+        -- (main.lua's wrapper of the footnote popup hands it on, B824)
+        _koassistant_window = windowFor(hit, c),
     }
     -- The doc_* fields tune the panel to the book (ReaderLink does the same).
     -- Rolling (crengine) docs only: a PDF's configurable.font_size is a

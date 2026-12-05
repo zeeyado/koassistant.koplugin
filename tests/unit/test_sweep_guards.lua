@@ -166,7 +166,7 @@ TestRunner:test("an artifact chat's run option survives the question's re-entry"
     local bake = body:find("buildUnifiedRequestConfig(configuration, domain_context, nil, plugin)", 1, true)
     TestRunner:assertTrue(take ~= nil and bake ~= nil and take < bake, "taken before the bake consumes it")
     local n = select(2, body:gsub("configuration%.features%._run_variant = run_variant\n%s*launchArtifactChat%(", ""))
-    TestRunner:assertEqual(n, 2, "put back before both re-entries (the notebook's and the stamps' question)")
+    TestRunner:assertEqual(n, 3, "put back before every re-entry (the notebook's question, the stamps', the close before the send)")
 end)
 
 print("")

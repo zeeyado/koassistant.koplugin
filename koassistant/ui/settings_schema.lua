@@ -3065,11 +3065,12 @@ local SettingsSchema = {
                     default = "auto",
                     options = {
                         { value = "auto", label = _("Whole text when short, else the paragraph") },
+                        { value = "whole", label = _("Whole text") },
                         { value = "paragraph", label = _("Paragraph") },
                         { value = "sentence", label = _("Sentence") },
                         { value = "none", label = _("Nothing") },
                     },
-                    help_text = _("When you choose Chat about this… for words selected in a window (a footnote, a dictionary entry, an answer, an X-Ray entry), this much of that window's own text goes along as context: the whole text when it is short (up to 2000 characters), the paragraph or the sentence around the words, or nothing. Change it for one chat with the Ctx chip of the input window. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) stays out until you pick it there."),
+                    help_text = _("When you choose Chat about this… for words selected in a window (a footnote, a dictionary entry, an answer, an X-Ray entry), this much of that window's own text goes along as context: the whole text when it is short (up to 2000 characters) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) stays out until you pick it there."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is

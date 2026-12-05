@@ -7918,7 +7918,9 @@ function AskGPT:_buildLaunchChatCallback(artifact_file, artifact_book_title, art
   if not artifact_file then return nil end
   local self_ref = self
   -- run_variant: a pick from the chat input's long-press on Send (B345 step 3)
-  return function(user_question, run_variant)
+  -- hooks: { proceed = closes what the caller kept open, run once every
+  -- question is answered and before the request; cancelled = after a Cancel }
+  return function(user_question, run_variant, hooks)
     self_ref:updateConfigFromSettings()
 
     -- Build a fresh config copy for the chat (book context)
@@ -7938,7 +7940,16 @@ function AskGPT:_buildLaunchChatCallback(artifact_file, artifact_book_title, art
     }
     config_copy.features.book_metadata = book_metadata
 
-    Dialogs.launchArtifactChat(user_question, artifact_content or "", artifact_type_name or _("Artifact"), self_ref.ui, config_copy, self_ref, book_metadata, opts)
+    -- this launch's own options: what a question marks as asked is this
+    -- try's, never the next one's from the same window (a Cancel leaves the
+    -- window open since B839)
+    local call_opts = {}
+    for k, v in pairs(opts or {}) do call_opts[k] = v end
+    call_opts.notebook_asked, call_opts.stamps_asked = nil, nil
+    if type(hooks) == "table" then
+      call_opts.before_send, call_opts.on_cancel = hooks.proceed, hooks.cancelled
+    end
+    Dialogs.launchArtifactChat(user_question, artifact_content or "", artifact_type_name or _("Artifact"), self_ref.ui, config_copy, self_ref, book_metadata, call_opts)
   end
 end
 
@@ -25419,15 +25430,21 @@ function AskGPT:patchTextSelectionHandlers()
           clear_highlight = function() clearDictHighlight(dql_self) end,
           selection_boxes = ChatGPTViewer.selectionBoxes(dictTextWidget(dql_self)),
           -- what this window is, for a chat about the selection (B824): the
-          -- entry on screen, of a dictionary or of Wikipedia
-          window = {
-            kind = dql_self.is_wiki and "wikipedia" or "dictionary",
-            word = dql_self.displayword or dql_self.lookupword or dql_self.word,
-            text = function()
-              return (require("koassistant.ui.dict_buttons").shownDefinition(dql_self,
-                require("util").htmlToPlainTextIfHtml))
-            end,
-          },
+          -- entry on screen, of a dictionary (named: its name says what the
+          -- entry is, a plugin's own source included) or of Wikipedia
+          window = (function()
+            local DictButtons = require("koassistant.ui.dict_buttons")
+            local to_plain = require("util").htmlToPlainTextIfHtml
+            -- (the name alone: no conversion of the entry's text for it)
+            local _shown, from = DictButtons.shownDefinition(dql_self)
+            return {
+              kind = dql_self.is_wiki and "wikipedia" or "dictionary",
+              word = dql_self.displayword or dql_self.lookupword or dql_self.word,
+              title = (not dql_self.is_wiki and type(from) == "table"
+                and type(from.dictionary) == "string") and from.dictionary or nil,
+              text = function() return (DictButtons.shownDefinition(dql_self, to_plain)) end,
+            }
+          end)(),
         })
       end
     end
@@ -25516,9 +25533,11 @@ function AskGPT:patchTextSelectionHandlers()
         append_to_notebook = append_to_notebook,
         clear_highlight = clear,
         selection_boxes = ChatGPTViewer.selectionBoxes(textWidget()),
-        -- what this window is, for a chat about the selection (B824): a
-        -- footnote's text is the book's own, the text around what you tap
-        window = {
+        -- what this window is, for a chat about the selection (B824): what
+        -- the one who filled the panel says it shows (the X-Ray card: an
+        -- X-Ray entry), else a footnote, whose text is the book's own, the
+        -- text around what you tap
+        window = type(popup._koassistant_window) == "table" and popup._koassistant_window or {
           kind = "footnote",
           kinds = { "nearby_text" },
           text = function()

@@ -5242,40 +5242,14 @@ function XrayBrowser:chatAboutItem(detail_text, entity)
     config.features._xray_context_prefix = framing
 
     -- The entry's text follows the X-Ray's stamps and the highlights block
-    -- rides along (B395 slices 2 and 5): one question for what is still on
-    -- Ask, for the provider this chat goes to; a Never on a kind the X-Ray
-    -- was built from refuses with the door; the allowance lives on this
-    -- chat's own config, so every send re-judges with it
-    if self.metadata.book_file then
-        local Gates = require("koassistant.request.privacy_gates")
-        local ctx = Gates.context(config.features, config.provider,
-            { path = self.metadata.book_file, ui = self.ui })
-        local kinds, seen, pending = {}, {}, false
-        for _idx, kind in ipairs(Gates.stampedList(self.metadata)) do
-            kinds[#kinds + 1] = { kind = kind, required = true }
-            seen[kind] = true
-            if Gates.resolve(kind, ctx) ~= "allow" then pending = true end
-        end
-        if entity and entity.highlights and not seen.highlights then
-            kinds[#kinds + 1] = { kind = "highlights", required = false }
-            if Gates.resolve("highlights", ctx) ~= "allow" then pending = true end
-        end
-        if pending then
-            local self_ref = self
-            require("koassistant.ui.data_access").withAccess(self.metadata.plugin, nil, {
-                features = config.features, provider = config.provider,
-                path = self.metadata.book_file, ui = self.ui,
-                kinds = kinds, action_name = _("Chat about this"),
-                amounts = { book_text = _("this X-Ray entry, built from the book's text"),
-                    highlights = _("your highlights that mention this entry"),
-                    annotations = _("this X-Ray entry, built with your notes") },
-            }, function()
-                Dialogs.showChatGPTDialog(self_ref.ui, detail_text, config, nil, self_ref.metadata.plugin)
-            end)
-            return
-        end
-    end
-
+    -- rides along (B395 slices 2 and 5). NOTHING is asked here: opening the
+    -- input window sends nothing (B839; the maintainer of the same question
+    -- at Continue Chat, 2026-12-03: "we are being forced to agree to
+    -- something ... just to open a chat"). The kinds recorded above
+    -- (_xray_chat_kinds, and the highlights block) are asked for where the
+    -- entry is sent: the input window's Send and the dispatch of an action
+    -- run from it (DataAccess.xrayChatKinds), for the provider it goes to; a
+    -- Never on a kind the X-Ray was built from refuses there with the door.
     Dialogs.showChatGPTDialog(self.ui, detail_text, config, nil, self.metadata.plugin)
 end
 
