@@ -7141,7 +7141,12 @@ function AskGPT:keepDictionaryDefinition(popup, part)
   -- (a window whose buttons the plugin did not build has not settled its passage yet)
   DictButtons.takeKeepSelection(popup, nil, windows)
   local text, from = DictButtons.shownDefinition(popup, require("util").htmlToPlainTextIfHtml)
-  if type(part) == "string" and part:find("%S") then text = part end
+  if type(part) == "string" and part:find("%S") then
+    -- the selected words as the entry writes them: a text widget hands a
+    -- selection over as the words it drew, a paragraph break as a space (B847)
+    local WindowChat = require("koassistant.ui.window_chat")
+    text = WindowChat.asWritten(DictButtons.windowOf(popup, WindowChat.htmlText), part)
+  end
   -- a definition's lines are lines: each a paragraph of the note (a saved
   -- dictionary answer is drawn as Markdown, where one line break is a space)
   text = text and HighlightNote.linesAsParagraphs(text) or nil
@@ -7191,7 +7196,14 @@ function AskGPT:keepDictionaryDefinition(popup, part)
   for _idx, window in ipairs(type(windows) == "table" and windows or {}) do
     window.save_highlight = nil
   end
-  if popup.onHoldClose then popup:onHoldClose() else UIManager:close(popup) end
+  -- (another plugin's lookup card hands its buttons a stand-in for the window:
+  -- a table that is no widget has nothing to close, and KOReader's close
+  -- fails on it; B831)
+  if popup.onHoldClose then
+    popup:onHoldClose()
+  elseif type(popup.handleEvent) == "function" then
+    UIManager:close(popup)
+  end
   if saved.already then
     notify(_("Already in this highlight's note"))
   elseif saved.created then

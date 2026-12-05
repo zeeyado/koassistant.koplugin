@@ -478,6 +478,62 @@ TestRunner:test("the headword above a kept definition: where it differs, always 
     TestRunner:assertEqual(Schema.getDefaults()["features.dict_note_headword"], "differs")
 end)
 
+TestRunner:test("a selected part is saved as the entry writes it, not as the text widget hands it over (B847)", function()
+    -- KOReader's HTML widget hands a selection over as the words it drew,
+    -- joined by spaces: a word ends after a typographic apostrophe, and a
+    -- paragraph break is a space
+    local LEDGER = { { dict = "Test Dictionary", word = "ledger",
+        definition = "<p>the harbour master\u{2019}s ledger</p><p>kept daily at the quay</p>", is_html = true } }
+    local r = newReader()
+    local popup = window(r, "ledger", LEDGER)
+    TestRunner:assertEqual(r.plugin:keepDictionaryDefinition(popup, "master\u{2019} s ledger kept daily"), true)
+    TestRunner:assertEqual(r.ui.annotation.annotations[1].note, "master\u{2019}s ledger\n\nkept daily",
+        "the apostrophe's word in one piece, the paragraph break a break")
+    -- words that are not in the entry are saved as handed over
+    r = newReader()
+    popup = window(r, "ledger", LEDGER)
+    r.plugin:keepDictionaryDefinition(popup, "something else")
+    TestRunner:assertEqual(r.ui.annotation.annotations[1].note, "something else")
+    -- every door to the save goes through it: the function itself does it
+    local keep = cut("keepDictionaryDefinition")
+    TestRunner:assertTrue(keep:find("WindowChat.asWritten(DictButtons.windowOf(popup, WindowChat.htmlText), part)", 1, true) ~= nil)
+end)
+
+TestRunner:test("a stand-in for the window (another plugin's lookup card) is kept from and never handed to KOReader's close (B831)", function()
+    local saved_close = rawget(UIManager, "close")
+    local closed = {}
+    -- KOReader's own close sends the widget an event: a table that is no widget fails there
+    UIManager.close = function(_um, widget)
+        closed[#closed + 1] = widget
+        return widget:handleEvent({ name = "CloseWidget" })
+    end
+    local r = newReader()
+    r.ui.highlight.selected_text = { pos0 = "/p[1]/text().4", pos1 = "/p[1]/text().4+", text = "lantern" }
+    OPEN.window_list = {}
+    -- what Floating Dictionary 6.2.0 hands a button's callback: the fields of
+    -- the window, close functions that do nothing, no widget behind them
+    local standin = { word = "lantern", lookupword = "lantern", results = LANTERN, dict_index = 1,
+        highlight = r.ui.highlight, is_wiki = false,
+        close = function() end, onClose = function() end, closeWidget = function() end }
+    notices = {}
+    local ok, kept = pcall(r.plugin.keepDictionaryDefinition, r.plugin, standin)
+    TestRunner:assertTrue(ok, "no error: " .. tostring(kept))
+    TestRunner:assertEqual(kept, true)
+    TestRunner:assertEqual(#r.ui.annotation.annotations, 1, "the definition is the word's note")
+    TestRunner:assertEqual(#closed, 0, "nothing handed to KOReader's close")
+    TestRunner:assertEqual(notices[#notices], "Saved as a note", "and the reader is told")
+    -- a real window with no hold-close of its own is still closed
+    r = newReader()
+    r.ui.highlight.selected_text = { pos0 = "/p[2]/text().1", pos1 = "/p[2]/text().1+", text = "lantern" }
+    local events = {}
+    local real = { word = "lantern", results = LANTERN, dict_index = 1, highlight = r.ui.highlight,
+        handleEvent = function(_w, event) events[#events + 1] = event.name end }
+    TestRunner:assertEqual(r.plugin:keepDictionaryDefinition(real), true)
+    TestRunner:assertEqual(#closed, 1, "a widget is closed")
+    TestRunner:assertEqual(events[1], "CloseWidget")
+    UIManager.close = saved_close
+end)
+
 TestRunner:test("the button is registered on both paths, and the selection popup offers the part where a window can keep it", function()
     TestRunner:assertTrue(main_src:find('DictButtons.specId(note_index, "keep_note")', 1, true) ~= nil, "KOReader's button registry")
     local legacy = cut("onDictButtonsReady")
