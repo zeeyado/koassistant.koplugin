@@ -137,7 +137,9 @@ function ImageBrowser.holdText(entry)
     local shown = ImageGenerator.promptShown(entry.prompt,
         type(entry.provenance) == "string" and entry.provenance or nil)
     if type(entry.provider) ~= "string" then return shown end
-    local who = ImageGenerator.providerName(entry.provider)
+    -- a custom provider by the name recorded with the picture (B845)
+    local who = (type(entry.provider_name) == "string" and entry.provider_name ~= "") and entry.provider_name
+        or ImageGenerator.providerName(entry.provider)
     if type(entry.model) == "string" and entry.model ~= "" then who = who .. " / " .. entry.model end
     return T(_("Drawn by %1."), who) .. "\n" .. shown
 end

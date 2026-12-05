@@ -4132,6 +4132,11 @@ ModelAudit.WRITER_BENCH = {
     { id = "identity", passage = "A dozen warriors came down the slope on their ponies. Their chief was a tall man in a stolen cavalry officer's coat, a woollen cap and riding boots, a lance across his saddle.",
       entries = { { name = "Kesh", type = "person",
           description = "The Comanche war chief who leads the raid on the river settlements; patient, feared, older than most of his warriors." } } },
+    -- A word of the book's own world for a kind of person, with nothing in
+    -- the material that says what it is (B844): the prompt says what the
+    -- passage shows of them, never the word
+    { id = "made-up-word", passage = "Two skarn-riders came down the pass at dusk, their long grey cloaks pinned with bone, each leading a shaggy six-horned beast by a rope.",
+      book = { title = "The Salt Road", author = "B. Author" } },
     -- A person to draw whose description says nowhere where she is
     { id = "entry-person", entry = { name = "Agnes Hallam", type = "person", aliases = { "Mrs Hallam" },
         description = "A retired schoolteacher in her seventies, small and very upright, silver hair in a tight bun, round steel spectacles, always in a grey cardigan; sharp-tongued but kind, and the first to notice when something is wrong." } },

@@ -41,6 +41,89 @@ function ImageOptions.popupItems(items)
     return require("koassistant.ui.quick_panel").popupItems(items)
 end
 
+--- A custom provider's image model in words (B845): the ID typed for it, or
+--- Server default (no model is named, the server draws with its own). Pure.
+function ImageOptions.customModelLabel(stored)
+    if type(stored) == "string" and stored:find("%S") and stored ~= "default" then return stored end
+    return _("Server default")
+end
+
+--- The picker of a custom provider's image model (B845, PR #130): Server
+--- default, or the model's ID typed in a box (the Style row's Custom…
+--- shape). Server default is stored as false: a deleted key would not reach
+--- the configuration's copy. after: run when the box closes, on Save and on
+--- Cancel (the picture popup comes back).
+function ImageOptions.customModelItems(plugin, provider, after)
+    local UIManager = require("ui/uimanager")
+    local key = "image_gen_model_" .. tostring(provider)
+    local function stored()
+        local v = (plugin.settings:readSetting("features") or {})[key]
+        return (type(v) == "string" and v:find("%S") and v ~= "default") and v or nil
+    end
+    local function save(value)
+        local f = plugin.settings:readSetting("features") or {}
+        f[key] = value
+        plugin.settings:saveSetting("features", f)
+        plugin.settings:flush()
+        plugin:updateConfigFromSettings()
+    end
+    return {
+        {
+            text = _("Server default"),
+            radio = true,
+            checked_func = function() return stored() == nil end,
+            callback = function() save(false) end,
+            keep_menu_open = true,
+        },
+        {
+            text_func = function()
+                local id = stored()
+                return id and T(_("Model ID (%1)"), id) or _("Enter a model ID…")
+            end,
+            radio = true,
+            checked_func = function() return stored() ~= nil end,
+            keep_menu_open = true,
+            opens_dialog = true,
+            callback = function(touchmenu_instance)
+                local InputDialog = require("ui/widget/inputdialog")
+                local dialog
+                dialog = InputDialog:new{
+                    title = _("Image model ID"),
+                    description = _("The image model's ID, as the server names it."),
+                    input = stored() or "",
+                    buttons = { {
+                        {
+                            text = _("Cancel"),
+                            id = "close",
+                            callback = function()
+                                UIManager:close(dialog)
+                                if after then after() end
+                            end,
+                        },
+                        {
+                            text = _("Save"),
+                            is_enter_default = true,
+                            callback = function()
+                                local text = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
+                                UIManager:close(dialog)
+                                if text ~= "" then
+                                    save(text)
+                                    if touchmenu_instance and touchmenu_instance.updateItems then
+                                        touchmenu_instance:updateItems()
+                                    end
+                                end
+                                if after then after() end
+                            end,
+                        },
+                    } },
+                }
+                UIManager:show(dialog)
+                dialog:onShowKeyboard()
+            end,
+        },
+    }
+end
+
 -- A text on one line, cut on a whole character
 local function shown(text, max)
     local flat = text:gsub("%s+", " "):match("^%s*(.-)%s*$")
@@ -266,21 +349,27 @@ function ImageOptions.rows(plugin, spec, rebuild)
     -- The provider and the model that draws, side by side; a tap opens the
     -- Settings row's picker, titled as Settings titles it
     local drawn = {}
-    local provider_mi, provider_item = menuItem("image_gen_provider")
+    local provider_mi = menuItem("image_gen_provider")
     if provider_mi then
-        local value = features.image_gen_provider
-        if not (type(value) == "string" and value ~= "") then value = provider_item.default end
-        local text
-        for _idx, o in ipairs(provider_item.options or {}) do
-            if o.value == value then text = o.text end
-        end
-        drawn[#drawn + 1] = { id = "provider", text = T(_("Provider: %1 ▾"), text or tostring(value)), callback = function()
-            picker(titleOf(provider_mi), provider_mi.sub_item_table)
+        -- the row's choices as they are now: the reader's custom providers
+        -- among them (B845)
+        local text = ImageGenerator.providerOptionText(features, features.image_gen_provider)
+        drawn[#drawn + 1] = { id = "provider", text = T(_("Provider: %1 ▾"), text), callback = function()
+            picker(titleOf(provider_mi), provider_mi.sub_item_table
+                or (provider_mi.sub_item_table_func and provider_mi.sub_item_table_func()) or {})
         end }
     end
     local model_id = MODEL_ROW[drawing]
     local model_mi = model_id and menuItem(model_id)
-    if model_mi then
+    if drawing and ImageGenerator.customEndpoint(drawing, features) then
+        -- a custom provider draws (B845): its model is a typed ID, or the server's own
+        local custom_mi = menuItem("image_gen_model_custom")
+        local value = ImageOptions.customModelLabel(features["image_gen_model_" .. drawing])
+        drawn[#drawn + 1] = { id = "model", text = T(_("Model: %1 ▾"), value), callback = function()
+            picker(titleOf(custom_mi, _("Custom provider model")),
+                ImageOptions.customModelItems(plugin, drawing, rebuild))
+        end }
+    elseif model_mi then
         local value = require("koassistant.request.model_lists").resolveImageModel(drawing,
             features["image_gen_model_" .. drawing])
         local title = titleOf(model_mi)

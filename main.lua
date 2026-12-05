@@ -3386,6 +3386,9 @@ function AskGPT:removeCustomProvider(provider_id)
       if features.custom_models and features.custom_models[provider_id] then
         features.custom_models[provider_id] = nil
       end
+      -- Its image model, and the image Provider when it was this one (B845)
+      features["image_gen_model_" .. provider_id] = nil
+      if features.image_gen_provider == provider_id then features.image_gen_provider = "auto" end
 
       -- Remove API key for this provider
       if features.api_keys and features.api_keys[provider_id] then
@@ -4082,6 +4085,9 @@ function AskGPT:showManageCustomProvidersMenu(on_change)
             if features.custom_models and features.custom_models[cp.id] then
               features.custom_models[cp.id] = nil
             end
+            -- Its image model, and the image Provider when it was this one (B845)
+            features["image_gen_model_" .. cp.id] = nil
+            if features.image_gen_provider == cp.id then features.image_gen_provider = "auto" end
             -- Remove API key
             if features.api_keys and features.api_keys[cp.id] then
               features.api_keys[cp.id] = nil
@@ -7318,6 +7324,20 @@ function AskGPT:showImageGenPromptTemplate()
     text = ImageGenerator.promptTemplateText(features)
         .. "\n\n" .. _("Book title/author and surrounding text are included only when available for the request."),
   })
+end
+
+-- The Custom provider model row's submenu (B845): Server default or a typed
+-- model ID, for the custom provider picked as the image provider (nothing
+-- for any other Provider). after (the picture popup): run when the ID's box
+-- closes. No argument needed and no side effect: the menu search calls it.
+function AskGPT:customImageModelItems(after)
+  local features = self.settings:readSetting("features") or {}
+  local pick = features.image_gen_provider
+  if type(pick) ~= "string"
+      or not require("koassistant.images.image_generator").customEndpoint(pick, features) then
+    return {}
+  end
+  return require("koassistant.images.image_options").customModelItems(self, pick, after)
 end
 
 -- The OpenRouter image model row's submenu (image round S3): Default, the

@@ -63,8 +63,10 @@ function SettingsManager:createMenuItem(plugin, item, schema)
         menu_item.text = item.text or item.id
     end
 
-    -- Support for separator line after this item
-    if item.separator then
+    -- Support for separator line after this item (separator_func(plugin):
+    -- decided when the menu is built, for a row that ends its group only
+    -- while the row after it is hidden)
+    if item.separator or (item.separator_func and item.separator_func(plugin)) then
         menu_item.separator = true
     end
 
@@ -170,32 +172,46 @@ function SettingsManager:createMenuItem(plugin, item, schema)
                 return item.text_func(plugin)
             end
         end
-        menu_item.sub_item_table = {}
-        for _idx, option in ipairs(item.options) do
-            table.insert(menu_item.sub_item_table, {
-                text = option.text,
-                radio = true,
-                checked_func = function()
-                    local value = self:getSettingValue(plugin, item.path or item.id)
-                    -- If value is nil, use the default from the schema
-                    if value == nil then
-                        value = item.default
-                    end
-                    return value == option.value
-                end,
-                callback = function()
-                    local old_value = self:getSettingValue(plugin, item.path or item.id)
-                    if old_value == nil then old_value = item.default end
-                    self:setSettingValue(plugin, item.path or item.id, option.value)
-                    plugin:updateConfigFromSettings()
-                    -- on_change as the dropdown branch calls it (B585: the
-                    -- X-Ray marking rows redraw the marks through it)
-                    if item.on_change then
-                        item.on_change(option.value, plugin, old_value)
-                    end
-                end,
-                keep_menu_open = true,
-            })
+        local function radioItems(options)
+            local items = {}
+            for _idx, option in ipairs(options or {}) do
+                table.insert(items, {
+                    text = option.text,
+                    radio = true,
+                    checked_func = function()
+                        local value = self:getSettingValue(plugin, item.path or item.id)
+                        -- If value is nil, use the default from the schema
+                        if value == nil then
+                            value = item.default
+                        end
+                        return value == option.value
+                    end,
+                    callback = function()
+                        local old_value = self:getSettingValue(plugin, item.path or item.id)
+                        if old_value == nil then old_value = item.default end
+                        self:setSettingValue(plugin, item.path or item.id, option.value)
+                        plugin:updateConfigFromSettings()
+                        -- on_change as the dropdown branch calls it (B585: the
+                        -- X-Ray marking rows redraw the marks through it)
+                        if item.on_change then
+                            item.on_change(option.value, plugin, old_value)
+                        end
+                    end,
+                    keep_menu_open = true,
+                })
+            end
+            return items
+        end
+        if item.options_func then
+            -- Choices that depend on the settings (the image Provider row
+            -- lists the reader's custom providers, B845): the list as it is
+            -- when it opens. No argument and no side effect: KOReader's menu
+            -- search calls it too
+            menu_item.sub_item_table_func = function()
+                return radioItems(item.options_func(plugin))
+            end
+        else
+            menu_item.sub_item_table = radioItems(item.options)
         end
 
     elseif item.type == "dropdown" then

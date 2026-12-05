@@ -10,6 +10,10 @@ Currently supported providers and their image-generation endpoints:
   • xai        → https://api.x.ai/v1/images/generations         (grok-imagine-image)
   • gemini     → generateContent with IMAGE modality             (gemini-*-image)
   • openrouter → https://openrouter.ai/api/v1/images             (its Image API: many makers)
+  • a custom OpenAI-compatible provider the reader picks as Provider (B845,
+    PR #130): <its chat address's root>/images/generations (customEndpoint),
+    its own key or none, a typed model id or the server's default, and a
+    field the server refuses left out of a second send (refusedField)
 
 Model inventory lives in koassistant/request/model_lists.lua (`_image_models`);
 this file holds only wire/endpoint facts. Generated images are kept in
@@ -104,6 +108,59 @@ local IMAGE_ENDPOINTS = {
 -- Internal helpers
 -- ---------------------------------------------------------------------------
 
+-- A URL's origin, for deciding where a provider's key may be sent: the scheme
+-- and the authority as written, and a key to compare two origins by
+-- (lowercase, the scheme's own port dropped). nil for anything a URL parser
+-- could read two ways: white space, a control character, a backslash, and an
+-- authority that is not a plain host with an optional port. The authority is
+-- taken up to the first slash and must hold nothing else (no "?", "#", "@" or
+-- "%"): LuaSocket releases differ in where they end it, and
+-- "https://server?@elsewhere/x" must never count as the server (PR #130; the
+-- review of 2026-12-05).
+local function httpOrigin(url)
+    if type(url) ~= "string" or url:find("[%s%c\\]") then return nil end
+    local scheme, authority = url:match("^(https?)://([^/]+)")
+    if not authority then return nil end
+    if not (authority:match("^[%w%._%-]+$") or authority:match("^[%w%._%-]+:%d+$")
+            or authority:match("^%[[%x:%.]+%]$") or authority:match("^%[[%x:%.]+%]:%d+$")) then
+        return nil
+    end
+    local default_port = scheme == "https" and ":443$" or ":80$"
+    return scheme .. "://" .. authority, scheme .. "://" .. (authority:lower():gsub(default_port, ""))
+end
+
+--- A custom provider's image endpoint (B845, PR #130): the OpenAI-style
+--- images route beside the chat route the reader typed for it
+--- (".../v1/chat/completions" or ".../v1" give ".../v1/images/generations"),
+--- so the key is only ever sent to the server it was entered for. nil for an
+--- id that is no custom provider, and for an address that gives no such route
+--- (a query string, a path that ends elsewhere, an address httpOrigin
+--- refuses). Pure.
+--- @return table|nil { url, key_header, custom_provider (its settings entry), origin, origin_key }
+function ImageGenerator.customEndpoint(provider, features)
+    -- never one of the four, whatever a settings file says
+    if type(provider) ~= "string" or IMAGE_ENDPOINTS[provider] then return nil end
+    for _idx, entry in ipairs(type(features) == "table" and type(features.custom_providers) == "table"
+            and features.custom_providers or {}) do
+        if type(entry) == "table" and entry.id == provider and type(entry.base_url) == "string" then
+            local url = entry.base_url:match("^%s*(.-)%s*$"):gsub("/+$", "")
+            local origin, origin_key = httpOrigin(url)
+            if origin and not url:find("[?#]") then
+                local root, count = url:gsub("/chat/completions$", "")
+                if count > 0 or url:match("/v1$") then
+                    return { url = root .. "/images/generations", key_header = "Authorization",
+                        custom_provider = entry, origin = origin, origin_key = origin_key }
+                end
+            end
+        end
+    end
+end
+
+-- A provider's image endpoint: one of the four, or a custom provider's own
+local function imageEndpoint(provider, features)
+    return IMAGE_ENDPOINTS[provider] or ImageGenerator.customEndpoint(provider, features)
+end
+
 --- Resolve the API key for a provider (GUI keys > apikeys.lua, placeholder-
 --- aware). Shared logic lives in koassistant/api/base.lua.
 local function resolveApiKey(provider, settings)
@@ -114,23 +171,30 @@ end
 --- Chain (maintainer decision 2026-07-16): explicit `image_gen_provider`
 --- ("auto"/nil = follow the main provider) > main provider when image-capable.
 --- No fallback hunting through other configured keys — never spend on a
---- provider the user didn't pick for the job.
+--- provider the user didn't pick for the job. A custom provider draws only
+--- as an explicit pick (B845, the maintainer 2026-12-05): Follow main provider
+--- follows the four image providers alone, since a chat server's address says
+--- nothing about whether it can draw.
 --- @param features table       resolved config features (image_gen_* keys)
 --- @param main_provider string the active chat provider
 --- @param settings table       LuaSettings instance (for GUI API keys)
 --- @return string|nil provider, nil|"no_endpoint"|"no_key" reason
 function ImageGenerator.effectiveProvider(features, main_provider, settings)
     local pick = features and features.image_gen_provider
+    local endpoint
     local provider
     if type(pick) == "string" and pick ~= "" and pick ~= "auto" then
         provider = pick
+        endpoint = imageEndpoint(provider, features)
     else
         provider = main_provider
+        endpoint = provider and IMAGE_ENDPOINTS[provider]
     end
-    if not provider or not IMAGE_ENDPOINTS[provider] then
+    if not provider or not endpoint then
         return nil, "no_endpoint"
     end
-    if not resolveApiKey(provider, settings) then
+    local custom = endpoint.custom_provider
+    if not (custom and custom.api_key_required == false) and not resolveApiKey(provider, settings) then
         return nil, "no_key"
     end
     return provider
@@ -141,14 +205,52 @@ ImageGenerator.PROVIDERS = { "openai", "xai", "gemini", "openrouter" }
 local PROVIDER_NAMES = { openai = "OpenAI", xai = "xAI (Grok)", gemini = "Gemini", openrouter = "OpenRouter" }
 
 --- A provider's name on the image surfaces: an image provider by its brand
---- (as the Provider row names it), any other by the plugin's display name.
-function ImageGenerator.providerName(provider, plugin)
+--- (as the Provider row names it), a custom provider by the name the reader
+--- gave it (read from `features` where the caller has no plugin), any other
+--- by the plugin's display name.
+function ImageGenerator.providerName(provider, plugin, features)
     if PROVIDER_NAMES[provider] then return PROVIDER_NAMES[provider] end
     if provider and plugin and plugin.getProviderDisplayName then
         local ok, name = pcall(plugin.getProviderDisplayName, plugin, provider)
         if ok and type(name) == "string" and name ~= "" then return name end
     end
+    for _idx, entry in ipairs(type(features) == "table" and type(features.custom_providers) == "table"
+            and features.custom_providers or {}) do
+        if type(entry) == "table" and entry.id == provider and type(entry.name) == "string" and entry.name ~= "" then
+            return entry.name
+        end
+    end
     return tostring(provider)
+end
+
+--- The Provider row's choices (Settings → Advanced → Image Generation, and
+--- the picture popup): Follow main provider, the four image providers, then
+--- each custom provider whose address gives an image route (B845), by the
+--- name the reader gave it. Pure: { { value, text }, ... }.
+function ImageGenerator.providerOptions(features)
+    local out = { { value = "auto", text = _("Follow main provider") } }
+    for _idx, p in ipairs(ImageGenerator.PROVIDERS) do
+        out[#out + 1] = { value = p, text = PROVIDER_NAMES[p] }
+    end
+    for _idx, entry in ipairs(type(features) == "table" and type(features.custom_providers) == "table"
+            and features.custom_providers or {}) do
+        if type(entry) == "table" and type(entry.id) == "string"
+                and ImageGenerator.customEndpoint(entry.id, features) then
+            out[#out + 1] = { value = entry.id, custom = true,
+                text = (type(entry.name) == "string" and entry.name ~= "") and entry.name or entry.id }
+        end
+    end
+    return out
+end
+
+--- A Provider value in words: its choice's text, or the value itself for one
+--- that is no longer a choice (a custom provider that was removed).
+function ImageGenerator.providerOptionText(features, value)
+    if not (type(value) == "string" and value ~= "") then value = "auto" end
+    for _idx, o in ipairs(ImageGenerator.providerOptions(features)) do
+        if o.value == value then return o.text end
+    end
+    return tostring(value)
 end
 
 -- Provider on Follow main provider (unset, empty or "auto")
@@ -413,11 +515,120 @@ function ImageGenerator.imageExtension(bytes)
     return "png"
 end
 
+-- What a refusal by an image provider's safety check carries (B844): OpenAI's
+-- code, its older one, Azure's, and the words such a sentence uses whoever
+-- words it (a custom server may pass another provider's refusal on, or word
+-- its own)
+local REFUSAL_CODES = { moderation_blocked = true, content_policy_violation = true, content_filter = true }
+local REFUSAL_WORDS = { "safety system", "content policy", "content moderation", "content filter", "moderation" }
+-- Statuses that are never a refusal of the picture: the key, the balance,
+-- the address, the rate
+local NEVER_REFUSALS = { [401] = true, [402] = true, [404] = true, [429] = true }
+
+--- Whether a failed image request (status other than 200) is the provider's
+--- safety check refusing (B844), as against a wrong request, a missing key or
+--- a server's fault, and what it refused: "picture" = the picture it made, or
+--- it did not say what (a plainer description can be tried); "prompt" = the
+--- prompt itself, where the provider says so (OpenAI's input stage: the
+--- passage's own words, which a plainer person does not change); nil = no
+--- safety refusal. The sentence is read by BaseHandler.errorSentence. Pure.
+function ImageGenerator.safetyRefusal(code, body)
+    if NEVER_REFUSALS[tonumber(code) or 0] then return nil end
+    local okj, parsed = pcall(json.decode, type(body) == "string" and body or "")
+    if not okj or type(parsed) ~= "table" then return nil end
+    local sentence, err = BaseHandler.errorSentence(parsed)
+    local coded = type(err) == "table" and (REFUSAL_CODES[str(err.code) or ""] or REFUSAL_CODES[str(err.type) or ""])
+    if not coded then
+        local text = (sentence or ""):lower()
+        local worded = false
+        for _idx, word in ipairs(REFUSAL_WORDS) do
+            if text:find(word, 1, true) then worded = true end
+        end
+        if not worded then return nil end
+    end
+    local details = type(err) == "table" and type(err.moderation_details) == "table" and err.moderation_details
+        or (type(parsed.moderation_details) == "table" and parsed.moderation_details) or {}
+    return str(details.moderation_stage) == "input" and "prompt" or "picture"
+end
+
+-- The fields of a custom server's image request it may not take (B845)
+local OPTIONAL_FIELDS = { "output_format", "quality", "size" }
+local OPTIONAL_SET = { output_format = true, quality = true, size = true }
+
+--- The optional field a custom server's refusal names (B845): a 400 or 422
+--- that says it will not take `size`, `quality` or `output_format` while the
+--- request carried it. Read where the answer SAYS it, never in the whole
+--- body (a server may echo the request back): the error's `param`; a FastAPI
+--- server's list of problems, each with its place in the body; else the
+--- error's own sentence, where the field named first, as a word, is the one
+--- ("Argument not supported: size", "Unknown name \"output_format\": Cannot
+--- find field."). Never for a refusal by the safety check: a refused prompt
+--- is not sent again. Pure.
+--- @param sent table the request body as it was sent
+--- @return string|nil the field
+function ImageGenerator.refusedField(code, body, sent)
+    code = tonumber(code)
+    if code ~= 400 and code ~= 422 then return nil end
+    if type(sent) ~= "table" or type(body) ~= "string" then return nil end
+    if ImageGenerator.safetyRefusal(code, body) then return nil end
+    local sentence
+    local okj, parsed = pcall(json.decode, body)
+    if okj and type(parsed) == "table" then
+        local err
+        sentence, err = BaseHandler.errorSentence(parsed)
+        -- the field the error itself names: that one, or (another field's) none
+        local param = type(err) == "table" and str(err.param) or nil
+        if param then
+            return (OPTIONAL_SET[param] and sent[param] ~= nil) and param or nil
+        end
+        if type(parsed.detail) == "table" then
+            for _idx, problem in ipairs(parsed.detail) do
+                local loc = type(problem) == "table" and type(problem.loc) == "table" and problem.loc or {}
+                local name = loc[#loc]
+                if type(name) == "string" and OPTIONAL_SET[name] and sent[name] ~= nil then return name end
+            end
+            return nil
+        end
+    else
+        -- a server that answers in plain words
+        sentence = body:sub(1, 600)
+    end
+    local text = (sentence or ""):lower()
+    local first, first_at
+    for _idx, field in ipairs(OPTIONAL_FIELDS) do
+        if sent[field] ~= nil then
+            local at = text:find("%f[%w_]" .. field .. "%f[^%w_]")
+            if at and (not first_at or at < first_at) then first, first_at = field, at end
+        end
+    end
+    return first
+end
+
+--- The request body to send again after a custom server refused it (B845):
+--- the first refusal that names an optional field loses that field, a second
+--- one every optional field still there (a server that takes none of them is
+--- told so in two sends, not four). nil when the refusal names nothing that
+--- was sent: the answer then stands. Changes `body` in place and returns it.
+--- @param round number how many times the body was already sent again
+function ImageGenerator.dropRefused(body, code, answer, round)
+    local field = ImageGenerator.refusedField(code, answer, body)
+    if not field then return nil end
+    if (round or 0) >= 1 then
+        for _idx, f in ipairs(OPTIONAL_FIELDS) do body[f] = nil end
+    else
+        body[field] = nil
+    end
+    return body
+end
+
 --- What a refused or failed request (status other than 200) shows (B459): the
 --- provider's own message where the body carries one, and OpenAI's moderation
---- refusal named as such, with the stage it refused at. Runs in the fetch child.
+--- refusal named as such, with the stage it refused at. Second value: whether
+--- the safety check refused the picture (safetyRefusal's "picture": a plainer
+--- description can be tried). Runs in the fetch child.
 function ImageGenerator.errorMessage(code, body)
     local msg = type(body) == "string" and body or ""
+    local refused = ImageGenerator.safetyRefusal(code, msg) == "picture"
     local okj, parsed = pcall(json.decode, msg)
     local err = okj and type(parsed) == "table" and parsed.error or nil
     if type(err) == "table" then
@@ -435,13 +646,16 @@ function ImageGenerator.errorMessage(code, body)
                 head = _("OpenAI's moderation refused this request.")
             end
             if text ~= "" then head = head .. "\n\n" .. text:sub(1, 300) end
-            return head
+            return head, refused
         end
         if text ~= "" then msg = text end
     elseif type(err) == "string" and err ~= "" then
         msg = err
+    elseif okj and type(parsed) == "table" and str(parsed.detail) then
+        -- a FastAPI server's own shape ({"detail": "Not Found"})
+        msg = parsed.detail
     end
-    return "HTTP " .. tostring(code) .. ": " .. msg:sub(1, 300)
+    return "HTTP " .. tostring(code) .. ": " .. msg:sub(1, 300), refused
 end
 
 -- ---------------------------------------------------------------------------
@@ -497,6 +711,9 @@ function ImageGenerator.recordImage(filename, book_info, prompt, provenance, met
         provenance = provenance,
         description = description,
         provider = meta.provider,
+        -- a custom provider by the name it had when it drew (B845): its id
+        -- says nothing, and the provider may be removed later
+        provider_name = type(meta.provider_name) == "string" and meta.provider_name ~= "" and meta.provider_name or nil,
         model = meta.model,
         kinds = meta.kinds,
         style = type(meta.style) == "string" and meta.style or nil,
@@ -941,9 +1158,11 @@ end
 
 --- Build a background function for ffiutil.runInSubProcess that runs `fetch`
 --- (returning status_code, body) and writes "OK:<body>" / "ERR:<message>" to
---- the pipe. Transport lives in BaseHandler.fetchInSubprocess (macOS raw-SSL
---- + standard paths); writes go through the looped BaseHandler.writeAllToFD.
-local function makePipeFetchFn(fetch, err_prefix)
+--- the pipe; with mark_refusals (the image request), a refusal by the
+--- provider's safety check is "REFUSED:<message>" (B844). Transport lives in
+--- BaseHandler.fetchInSubprocess (macOS raw-SSL + standard paths); writes go
+--- through the looped BaseHandler.writeAllToFD.
+local function makePipeFetchFn(fetch, err_prefix, mark_refusals)
     return function(pid, child_write_fd)
         if not pid or not child_write_fd then return end
         local ok, err = pcall(function()
@@ -951,7 +1170,9 @@ local function makePipeFetchFn(fetch, err_prefix)
             if code ~= 200 then
                 -- a refusal arrives as JSON with error.message (an OpenAI
                 -- moderation refusal is a 400): show the message, not the body (B459)
-                BaseHandler.writeAllToFD(child_write_fd, "ERR:" .. ImageGenerator.errorMessage(code, body))
+                local message, refused = ImageGenerator.errorMessage(code, body)
+                BaseHandler.writeAllToFD(child_write_fd,
+                    ((mark_refusals and refused) and "REFUSED:" or "ERR:") .. message)
             else
                 BaseHandler.writeAllToFD(child_write_fd, "OK:" .. (body or ""))
             end
@@ -964,42 +1185,67 @@ local function makePipeFetchFn(fetch, err_prefix)
     end
 end
 
---- POST the image-generation request; pipe carries "OK:<json>" or "ERR:<msg>".
---- @param endpoint table: IMAGE_ENDPOINTS entry (used for key_header)
+--- POST the image-generation request; pipe carries "OK:<json>", "ERR:<msg>"
+--- or "REFUSED:<msg>".
+--- @param api_key string|nil: nil for a custom server that takes none
+--- @param endpoint table: the provider's endpoint (key_header; custom_provider
+---   for a custom server, whose key follows no redirect)
 --- @param extra_headers table|nil: the request's own headers (buildRequest)
-local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_headers)
+--- @param resend function|nil: resend(status, answer, round) -> the body to
+---   send again as a string, or nil (a custom server that refused a field of
+---   the request: B845); runs in the child, twice at most
+local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_headers, resend)
     -- Pre-resolve DNS in parent (needed on macOS after fork)
     local resolved_ip = BaseHandler.resolveForSubprocess(url)
 
-    local auth_header_name  = (endpoint and endpoint.key_header) or "Authorization"
-    local auth_header_value = (auth_header_name == "Authorization")
-        and ("Bearer " .. api_key)
-        or api_key
-    local headers = {
-        ["Content-Type"]   = "application/json",
-        [auth_header_name] = auth_header_value,
-        ["Content-Length"] = tostring(#request_body_str),
-    }
-    for name, value in pairs(extra_headers or {}) do headers[name] = value end
+    local function headersFor(body_str)
+        local headers = {
+            ["Content-Type"]   = "application/json",
+            ["Content-Length"] = tostring(#body_str),
+        }
+        if api_key then
+            local name = (endpoint and endpoint.key_header) or "Authorization"
+            headers[name] = (name == "Authorization") and ("Bearer " .. api_key) or api_key
+        end
+        for name, value in pairs(extra_headers or {}) do headers[name] = value end
+        return headers
+    end
+    local redirect
+    if endpoint and endpoint.custom_provider then redirect = false end
 
     return makePipeFetchFn(function()
-        return BaseHandler.fetchInSubprocess(url, {
-            method = "POST",
-            headers = headers,
-            body = request_body_str,
-            resolved_ip = resolved_ip,
-            -- OpenAI: "complex prompts may take up to 2 minutes"
-            timeout = 180,
-        })
-    end, "Subprocess error: ")
+        local body_str = request_body_str
+        local code, body
+        for round = 0, 2 do
+            code, body = BaseHandler.fetchInSubprocess(url, {
+                method = "POST",
+                headers = headersFor(body_str),
+                body = body_str,
+                resolved_ip = resolved_ip,
+                redirect = redirect,
+                -- OpenAI: "complex prompts may take up to 2 minutes"
+                timeout = 180,
+            })
+            local again = resend and code and code ~= 200 and resend(code, body, round) or nil
+            if not again then break end
+            body_str = again
+        end
+        return code, body
+    end, "Subprocess error: ", true)
 end
 
 --- GET binary content from a URL; pipe carries "OK:<binary>" or "ERR:<msg>".
-local function makeDownloadFn(image_url)
+--- api_key: a custom server's own link is fetched with its key, and then
+--- follows no redirect (PR #130).
+local function makeDownloadFn(image_url, api_key)
     local resolved_ip = BaseHandler.resolveForSubprocess(image_url)
+    local redirect
+    if api_key then redirect = false end
 
     return makePipeFetchFn(function()
         return BaseHandler.fetchInSubprocess(image_url, {
+            headers = api_key and { Authorization = "Bearer " .. api_key } or nil,
+            redirect = redirect,
             resolved_ip = resolved_ip,
             timeout = 60,
         })
@@ -1509,6 +1755,10 @@ function ImageGenerator.pictureFacts(provider, model, features)
     if provider == "openai" then
         local v25 = model:find("^gpt%-image%-2%.5") ~= nil
         return { custom_size = v25, best_quality = v25 and "xhigh" or "high", detail = true }
+    elseif ImageGenerator.customEndpoint(provider, features) then
+        -- a custom server (B845): the images API's three qualities and its
+        -- three common sizes, whatever model it runs
+        return { best_quality = "high", detail = true }
     elseif provider == "xai" then
         -- 2.0 and its point releases; a dated id (grok-imagine-image-2026-…) is 1.0
         if model:find("^grok%-imagine%-image%-%d+%.%d") then
@@ -1559,7 +1809,7 @@ end
 ---   for a provider with no image endpoint)
 function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     features = features or {}
-    local endpoint = IMAGE_ENDPOINTS[provider]
+    local endpoint = imageEndpoint(provider, features)
     if not endpoint then return nil end
     local shape = SHAPES[features.image_gen_shape] and features.image_gen_shape or "fit"
     local detail = DETAILS[features.image_gen_detail] and features.image_gen_detail or "draft"
@@ -1617,7 +1867,18 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     -- response_format (b64_json is their default output); xAI rejects
     -- size/quality/style but honors response_format.
     local body = { model = model, prompt = prompt, n = 1 }
-    if provider == "openai" then
+    if endpoint.custom_provider then
+        -- A custom OpenAI-compatible server (B845, PR #130): the images API's
+        -- own fields, and no model when the reader named none (the server
+        -- then draws with its own). Nothing says which of them this server
+        -- takes, so one it refuses is left out of a second send (dropRefused);
+        -- no response_format, since servers differ on it and both answers
+        -- (the picture, or a link to it) are read
+        if ratio then body.size = openaiSize(ratio, shape, false) end
+        body.quality = (detail == "best") and facts.best_quality
+            or (detail == "standard") and "medium" or "low"
+        body.output_format = "jpeg"
+    elseif provider == "openai" then
         if ratio then body.size = openaiSize(ratio, shape, facts.custom_size) end
         body.quality = (detail == "best") and facts.best_quality
             or (detail == "standard") and "medium" or "low"
@@ -1640,10 +1901,16 @@ end
 -- A Gemini answer without a picture, worded with its reason (B459): the
 -- prompt's blockReason, else the candidate's finishReason, then whatever the
 -- model said in text.
+-- Second value: whether the safety check refused what the model made (B844;
+-- a prompt it blocked outright, blockReason, is not that: the passage's own
+-- words, which a plainer description of the people does not change).
+local GEMINI_REFUSALS = { SAFETY = true, IMAGE_SAFETY = true, PROHIBITED_CONTENT = true,
+    IMAGE_PROHIBITED_CONTENT = true, BLOCKLIST = true, SPII = true, RECITATION = true, IMAGE_RECITATION = true }
 local function geminiNoImageMessage(resp, candidate, texts)
     local feedback = type(resp.promptFeedback) == "table" and resp.promptFeedback or {}
     local block = str(feedback.blockReason)
     local finish = str(candidate.finishReason)
+    local refused = block == nil and finish ~= nil and GEMINI_REFUSALS[finish] == true
     local head
     if block then
         head = T(_("Gemini refused the prompt (%1)."), block)
@@ -1660,12 +1927,15 @@ local function geminiNoImageMessage(resp, candidate, texts)
         if #said > 300 then said = require("util").fixUtf8(said:sub(1, 300), "") .. "…" end
         head = head .. "\n\n" .. said
     end
-    return head
+    return head, refused
 end
 
 --- Read an image provider's answer (B064): { bytes = <binary> }, or
 --- { url = <string> } when an OpenAI-style answer links the image, or nil and
 --- the message to show. A Gemini answer without a picture names its reason.
+--- Third value with no picture: true when the provider's safety check
+--- refused the picture (B844: Gemini's reasons for what it made, or an error
+--- body that says so), so that a plainer description can be tried.
 function ImageGenerator.parseResponse(provider, body)
     local ok_parse, resp = pcall(json.decode, body or "")
     if not ok_parse or type(resp) ~= "table" then
@@ -1677,7 +1947,8 @@ function ImageGenerator.parseResponse(provider, body)
         local err_msg = str(resp.error)
             or (type(resp.error) == "table" and str(resp.error.message))
             or _("Unknown API error")
-        return nil, T(_("Image generation API error:\n\n%1"), err_msg)
+        return nil, T(_("Image generation API error:\n\n%1"), err_msg),
+            (ImageGenerator.safetyRefusal(200, body) == "picture") or nil
     end
     local endpoint = IMAGE_ENDPOINTS[provider]
     if endpoint and endpoint.is_gemini then
@@ -1702,7 +1973,8 @@ function ImageGenerator.parseResponse(provider, body)
                 table.insert(texts, part.text)
             end
         end
-        return nil, geminiNoImageMessage(resp, first, texts)
+        local message, refused = geminiNoImageMessage(resp, first, texts)
+        return nil, message, refused or nil
     end
     -- OpenAI-style answer: data[1].b64_json (preferred) or data[1].url
     local data_list = type(resp.data) == "table" and resp.data or nil
@@ -1720,6 +1992,13 @@ function ImageGenerator.parseResponse(provider, body)
     end
     local image_url = str(entry.url)
     if image_url and image_url ~= "" then
+        if image_url:sub(1, 5):lower() == "data:" then
+            -- the picture inside the link itself (some servers answer so; PR #130)
+            local header, encoded = image_url:match("^([^,]+),([%w+/=%s]+)$")
+            local bytes = header and header:lower():match("^data:image/[%w.+-]+;base64$") and mime.unb64(encoded)
+            if bytes and bytes ~= "" then return { bytes = bytes } end
+            return nil, _("Failed to decode image data.")
+        end
         return { url = image_url }
     end
     return nil, _("No image URL in response.")
@@ -2077,9 +2356,20 @@ function ImageGenerator._run(st)
     local description = st.description
     local book_info = st.book_info
     local settings = st.settings
-    local endpoint = IMAGE_ENDPOINTS[provider]
+    local endpoint = imageEndpoint(provider, features)
+    if not endpoint then
+        -- a custom provider removed between the tap and the run
+        showNotice(_("The image provider is no longer set up.\n\nPick one under Settings → Advanced → Image Generation → Provider."))
+        return
+    end
     local api_key = resolveApiKey(provider, settings)
+    if not api_key and not (endpoint.custom_provider and endpoint.custom_provider.api_key_required == false) then
+        showNotice(_("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings."))
+        return
+    end
+    -- nil for a custom server the reader named no model for: it draws with its own
     local resolved_model = resolveImageModel(provider, features)
+    local provider_name = ImageGenerator.providerName(provider, opts.plugin, features)
     local Screen = require("device").screen
     local screen = { w = Screen:getWidth(), h = Screen:getHeight() }
 
@@ -2216,14 +2506,89 @@ function ImageGenerator._run(st)
         showNotice(msg)
     end
 
+    -- What a custom server's failure most likely means, said under its own
+    -- sentence (B845): nothing at the images address, or no model named
+    local function customHint(message)
+        if not endpoint.custom_provider then return "" end
+        local code = tonumber(tostring(message):match("^HTTP (%d+):"))
+        if code == 404 or code == 405 or code == 501 then
+            return "\n\n" .. _("This server may not make images. Another provider can be picked under Settings → Advanced → Image Generation → Provider.")
+        end
+        if (code == 400 or code == 422) and not resolved_model then
+            return "\n\n" .. _("No image model is set for this provider. If the server needs one, enter it under Settings → Advanced → Image Generation → Custom provider model.")
+        end
+        return ""
+    end
+
+    -- A picture the provider's safety check refused (B844, #129). Where the
+    -- prompt writer wrote the prompt, the notice offers one more try with the
+    -- people in it described more plainly: a likeness of a well-known
+    -- character is the usual cause, and the writer leaves out what makes one
+    -- recognizable. The reader decides (a button, never by itself): it is one
+    -- more request to the writer and one more picture. Once per run.
+    local askWriter, draw
+    local plainer_tried = false
+    local function refusedPicture(message, final_prompt, provenance, kinds, written, style)
+        if plainer_tried or written ~= true or st.fixed_prompt or not (st.writer_on and st.writer_provider) then
+            fail(message)
+            return
+        end
+        stopTicker()
+        if status then status.close() end
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dialog
+        dialog = ButtonDialog:new{
+            title = message .. "\n\n" .. _("A picture is often refused because it looks like a well-known character from a film or a game. The prompt can be written again with the people in it described more plainly."),
+            buttons = {
+                { {
+                    text = _("Try a plainer description"),
+                    callback = guarded(function()
+                        UIManager:close(dialog)
+                        if plainer_tried then return end
+                        -- The notice may have stood for minutes (a reader
+                        -- that slept, Wi-Fi off): the network first, as every
+                        -- run's start asks, and nothing of the second try
+                        -- before it is there
+                        require("ui/network/manager"):runWhenConnected(guarded(function()
+                            if plainer_tried then return end
+                            plainer_tried = true
+                            -- a new status window and clock; the first try's process is over
+                            status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
+                            askWriter(st.writer_provider, st.writer_model, PromptWriter.plainerSystemText(),
+                                PromptWriter.restyleMaterial(final_prompt), _("Rewriting the prompt with %1 / %2…"),
+                                function(prompt, failure, model_id)
+                                    if not prompt then
+                                        logger.warn("KOAssistant: image prompt rewrite failed:", tostring(failure))
+                                        fail(T(_("The prompt writer failed (%1), so the picture was not tried again."),
+                                            PromptWriter.failureText(failure)))
+                                        return
+                                    end
+                                    draw(prompt, (provenance and (provenance .. "\n") or "")
+                                        .. T(_("Written again in plainer words by %1 after the image provider refused the picture."),
+                                            model_id or "?"),
+                                        nil, kinds, true, style)
+                                end)
+                        end))
+                    end),
+                } },
+                { {
+                    text = _("Close"),
+                    id = "close",
+                    callback = function() UIManager:close(dialog) end,
+                } },
+            },
+        }
+        UIManager:show(dialog)
+    end
+
     -- The picture: the request as the provider takes it (OpenAI-style images
     -- API, or Gemini's generateContent with image output); Fit my screen fits
     -- the screen as it is held now. note = a line above the phase (the
     -- writer's failure); kinds = what the prompt carries, written = the
     -- writer wrote it, style = its style in the prompt's words, for the index
-    local function draw(final_prompt, provenance, note, kinds, written, style)
+    draw = function(final_prompt, provenance, note, kinds, written, style)
         local meta = { provider = provider, model = resolved_model, kinds = kinds, written = written, style = style,
-            entries = st.about }
+            entries = st.about, provider_name = endpoint.custom_provider and provider_name or nil }
         -- The answer in hand: the picture is decoded, saved and shown on the UI
         -- thread, a few seconds on a slow reader while the clock cannot tick,
         -- so the window says so first
@@ -2240,9 +2605,21 @@ function ImageGenerator._run(st)
         local request = ImageGenerator.buildRequest(provider, resolved_model, final_prompt, features, screen)
         local request_body_str = BaseHandler.encodeBody(request.body)
         setPhase((note and (note .. "\n\n") or "")
-            .. T(_("Generating image with %1 / %2…"), ImageGenerator.providerName(provider), resolved_model))
-        logger.dbg("KOAssistant: image gen request:", provider, resolved_model, "prompt", #final_prompt, "bytes")
-        local bg_fn = makeBackgroundFn(request.url, api_key, request_body_str, endpoint, request.headers)
+            .. (resolved_model and T(_("Generating image with %1 / %2…"), provider_name, resolved_model)
+                or T(_("Generating image with %1…"), provider_name)))
+        logger.dbg("KOAssistant: image gen request:", provider, resolved_model or "(the server's model)",
+            "prompt", #final_prompt, "bytes")
+        -- A custom server may refuse a field of the request (B845): the child
+        -- sends it again without the field the refusal names
+        local resend
+        if endpoint.custom_provider then
+            local body = request.body
+            resend = function(code, answer, round)
+                local again = ImageGenerator.dropRefused(body, code, answer, round)
+                return again and BaseHandler.encodeBody(again) or nil
+            end
+        end
+        local bg_fn = makeBackgroundFn(request.url, api_key, request_body_str, endpoint, request.headers, resend)
         local pid, parent_read_fd = ffiutil.runInSubProcess(bg_fn, true)
         if not pid then
             fail(_("Failed to start image generation subprocess."))
@@ -2256,9 +2633,15 @@ function ImageGenerator._run(st)
                 fail(_("Empty response from image generation API."))
                 return
             end
+            -- The safety check's refusal: a plainer description can be tried (B844)
+            if raw:sub(1, 8) == "REFUSED:" then
+                refusedPicture(T(_("Image generation failed:\n\n%1"), raw:sub(9)), final_prompt, provenance,
+                    kinds, written, style)
+                return
+            end
             -- Check for error prefix
             if raw:sub(1, 4) == "ERR:" then
-                fail(T(_("Image generation failed:\n\n%1"), raw:sub(5)))
+                fail(T(_("Image generation failed:\n\n%1"), raw:sub(5)) .. customHint(raw:sub(5)))
                 return
             end
             if raw:sub(1, 3) ~= "OK:" then
@@ -2268,9 +2651,13 @@ function ImageGenerator._run(st)
             end
             -- Strip "OK:" prefix and read the answer: the image's bytes, a link
             -- to it, or the reason there is none
-            local result, parse_err = ImageGenerator.parseResponse(provider, raw:sub(4))
+            local result, parse_err, was_refused = ImageGenerator.parseResponse(provider, raw:sub(4))
             if not result then
-                fail(parse_err)
+                if was_refused then
+                    refusedPicture(parse_err, final_prompt, provenance, kinds, written, style)
+                else
+                    fail(parse_err)
+                end
                 return
             end
             if result.bytes then
@@ -2279,7 +2666,19 @@ function ImageGenerator._run(st)
             end
             -- Download phase: same window, same elapsed clock
             setPhase(_("Downloading generated image…"))
-            local dl_pid, dl_fd = ffiutil.runInSubProcess(makeDownloadFn(result.url), true)
+            local image_url, download_key = result.url, nil
+            if endpoint.custom_provider then
+                -- A custom server's link (PR #130): one without a host is on
+                -- the server itself; the key goes along only to that server
+                if image_url:match("^/[^/]") then image_url = endpoint.origin .. image_url end
+                local origin, origin_key = httpOrigin(image_url)
+                if not origin then
+                    fail(_("The image server answered with a link that cannot be fetched."))
+                    return
+                end
+                if origin_key == endpoint.origin_key then download_key = api_key end
+            end
+            local dl_pid, dl_fd = ffiutil.runInSubProcess(makeDownloadFn(image_url, download_key), true)
             if not dl_pid then
                 fail(_("Failed to download generated image."))
                 return
@@ -2304,7 +2703,7 @@ function ImageGenerator._run(st)
     -- One request to the prompt writer (S5, and S9's restyle): its own
     -- system text and material, the phase naming it; on_done(prompt, failure,
     -- model) once (the answer made a prompt by finish(), or the failure)
-    local function askWriter(w_provider, w_model, system, material, phase_fmt, on_done)
+    askWriter = function(w_provider, w_model, system, material, phase_fmt, on_done)
         local cfg, model_id = ImageGenerator.writerConfig(st.config_table, w_provider, w_model, system)
         cfg._register_cancel = function(fn) writer_cancel = fn end
         setPhase(T(phase_fmt, ImageGenerator.providerName(w_provider, opts.plugin), model_id or "?"))
