@@ -351,16 +351,44 @@ end)
 TestRunner:test("systemText: the setting from the passage's moment, none invented where none is given", function()
     local s = PromptWriter.systemText({})
     TestRunner:assert(has(s, "Take the setting from the moment of the passage, not from another scene"), "the moment's setting")
-    TestRunner:assert(has(s, "keep the background simple instead of inventing rooms, furniture or objects"), "no invented interior")
+    TestRunner:assert(has(s, 'Where the material does not say where the moment takes place, the background is plain: write "against a plain, softly lit background" and invent no rooms, furniture or objects.'),
+        "no invented interior")
     TestRunner:assert(has(s, "Use it for who they are and how they look, not for where the moment takes place."), "an entry is not the setting")
     TestRunner:assert(has(s, "then the setting as far as the material gives it,"), "the length line")
     local e = PromptWriter.systemText({ subject = "entry" })
     TestRunner:assert(not has(e, "moment of the passage"), "an entry to draw has no passage")
-    TestRunner:assert(has(e, "Where the description does not say where the subject is, keep the background simple")
+    TestRunner:assert(has(e, 'Where the description does not say where the subject is, the background is plain: write "against a plain, softly lit background" and invent no rooms, furniture or objects.')
         and has(e, "A place is its own setting.") and has(e, "then the setting as far as the material gives it,"),
         "an entry's background as far as its description gives it")
     TestRunner:assert(has(e, "If the subject is abstract (an idea, an argument, a feeling), choose a scene"),
         "an idea still gets its scene")
+end)
+TestRunner:test("systemText: the prompt describes, it gives no orders; a person's entry is a portrait (B848)", function()
+    for _idx, subject in ipairs({ "passage", "entry" }) do
+        local s = PromptWriter.systemText({ subject = subject })
+        TestRunner:assert(has(s, "- The prompt is a description of the finished picture: every sentence says what is seen in it."),
+            subject .. ": a description")
+        TestRunner:assert(has(s, "Never tell the image model what to leave out, avoid or not invent, and never repeat one of these rules to it: what is not in the picture is not mentioned."),
+            subject .. ": no orders, no rule passed on")
+        -- right under the rule about what may be described, above the setting
+        local only = s:find("- Describe only what the material says", 1, true)
+        local describes = s:find("- The prompt is a description of the finished picture", 1, true)
+        local plain = s:find("the background is plain", 1, true)
+        TestRunner:assert(only and describes and plain and only < describes and describes < plain, subject .. ": its place")
+        -- the background is given as the words to write, not as an order a
+        -- writer can hand on ("keep the background simple, with no invented ...")
+        TestRunner:assert(not has(s, "keep the background simple"), subject .. ": no order to hand on")
+    end
+    local e = PromptWriter.systemText({ subject = "entry" })
+    TestRunner:assert(has(e, "- A person is shown as a portrait (a group as a group portrait): from the front or in three-quarter view, the face clearly seen."),
+        "a person's entry: the person, the face seen")
+    TestRunner:assert(has(e, "Where the description tells what they did, draw the person, not those events."), "not the deed")
+    local background = e:find("- Where the description does not say where the subject is", 1, true)
+    local portrait = e:find("- A person is shown as a portrait", 1, true)
+    local people = e:find("- Describe people by how they look", 1, true)
+    TestRunner:assert(background and portrait and people and background < portrait and portrait < people, "its place")
+    -- a passage shows its moment: no portrait rule there
+    TestRunner:assert(not has(PromptWriter.systemText({}), "shown as a portrait"), "a passage is no portrait")
 end)
 TestRunner:test("systemText for an X-Ray entry (S8): the entry to draw, no passage", function()
     local s = PromptWriter.systemText({ subject = "entry", spoiler = true })

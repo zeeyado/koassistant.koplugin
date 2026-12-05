@@ -4140,6 +4140,12 @@ ModelAudit.WRITER_BENCH = {
     -- A person to draw whose description says nowhere where she is
     { id = "entry-person", entry = { name = "Agnes Hallam", type = "person", aliases = { "Mrs Hallam" },
         description = "A retired schoolteacher in her seventies, small and very upright, silver hair in a tight bun, round steel spectacles, always in a grey cardigan; sharp-tongued but kind, and the first to notice when something is wrong." } },
+    -- A person whose description tells what she does and nothing of how she
+    -- looks (B848): a portrait with the face seen, in sentences that describe
+    -- the picture, with no order to the image model about what to leave out
+    { id = "entry-person-thin", entry = { name = "Maren Olt", type = "person", aliases = { "the harbour master" },
+        description = "The harbour master of Varn, who keeps the tide tables and decides which ships may land; stubborn, fair, and owed favours by half the town." },
+      book = { title = "The Salt Road", author = "B. Author" } },
     { id = "entry-place", entry = { name = "the Black Rocks", type = "place",
         description = "Jagged basalt at the mouth of the bay where the lighthouse stands; covered at high tide, black and slick with weed." } },
     { id = "entry-idea", entry = { name = "Solitude", type = "idea",

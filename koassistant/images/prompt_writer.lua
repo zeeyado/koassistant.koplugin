@@ -524,10 +524,20 @@ function PromptWriter.systemText(opts)
     lines[#lines + 1] = ""
     lines[#lines + 1] = "Rules:"
     lines[#lines + 1] = "- Describe only what the material says or plainly implies: appearance, clothing, setting, light, mood. Add no events, people or facts from your own knowledge of the book."
+    -- The prompt as a description (B848): a writer handed the rules about what
+    -- to leave out on to the image model as orders ("without specifying details
+    -- of his face", "Keep the doorway simple, with no invented furnishings"): one
+    -- chat model in 4 of 4 prompts for an entry that gives no looks, none of the
+    -- four tried in 44 prompts with this line. The plain background is given as
+    -- the words to write for the same reason.
+    lines[#lines + 1] = "- The prompt is a description of the finished picture: every sentence says what is seen in it. Never tell the image model what to leave out, avoid or not invent, and never repeat one of these rules to it: what is not in the picture is not mentioned."
     if entry then
-        lines[#lines + 1] = "- Where the description does not say where the subject is, keep the background simple instead of inventing rooms, furniture or objects. A place is its own setting."
+        lines[#lines + 1] = "- Where the description does not say where the subject is, the background is plain: write \"against a plain, softly lit background\" and invent no rooms, furniture or objects. A place is its own setting."
+        -- An entry tells what a person did more often than how they look, and a
+        -- writer drew the deed: a figure at a door, seen from behind (B848)
+        lines[#lines + 1] = "- A person is shown as a portrait (a group as a group portrait): from the front or in three-quarter view, the face clearly seen. Where the description tells what they did, draw the person, not those events."
     else
-        lines[#lines + 1] = "- Take the setting from the moment of the passage, not from another scene in the text around it. Where the material does not say where the moment takes place, keep the background simple instead of inventing rooms, furniture or objects."
+        lines[#lines + 1] = "- Take the setting from the moment of the passage, not from another scene in the text around it. Where the material does not say where the moment takes place, the background is plain: write \"against a plain, softly lit background\" and invent no rooms, furniture or objects."
     end
     lines[#lines + 1] = "- Describe people by how they look and who they are, never by name. Whenever the material says who they are, say it: their people or nation, age and role (\"an elderly Englishwoman\", \"a Roman centurion\", \"Benedictine monks\"). The image model draws only what the prompt says, and clothes alone can make a person look like someone else. A name means nothing to it: write \"a young man\", never \"a young man named X\" or \"X, a young man\". Do not ask for the likeness of a real person."
     -- The book's own made-up words (B844, #129): four chat models wrote one into
