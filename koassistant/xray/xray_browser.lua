@@ -976,6 +976,7 @@ local function handleTextSelection(text, hold_duration, opts)
         append_to_notebook = append_to_notebook,
         clear_highlight = clear_highlight,
         selection_boxes = ChatGPTViewer.selectionBoxes(text_widget()),
+        text_widget = text_widget(),
         -- what this window is, for a chat about the selection (B824)
         window = opts.window,
     })
@@ -1570,8 +1571,11 @@ function XrayBrowser:buildCategoryItems()
     -- pages save as ordinary book chats and were hard to find again — count
     -- the launch-tagged ones and open the book's chat list narrowed to them
     -- (chats saved before the tag existed stay in the full Chat History).
-    -- One sidecar read; main live views only, the browsing home.
-    if not self.scope and not self.metadata.checkpoint
+    -- One sidecar read; live views only, the browsing home: the book's own
+    -- X-Ray and a section X-Ray's (a book that has only section X-Rays had no
+    -- way to its X-Ray chats; the maintainer, 2026-12-05). The chats are the
+    -- book's, whichever X-Ray an entry was opened from.
+    if not self.metadata.checkpoint
             and self.metadata.plugin and self.metadata.book_file then
         local xchat_n = 0
         local ok_list, chats = pcall(function()
@@ -5226,18 +5230,22 @@ function XrayBrowser:chatAboutItem(detail_text, entity)
     -- The book is named by the chat's own book line, which follows Book info
     -- (B500); the framing never names it
     local book_name = " of this book"
+    -- How the note ends, one copy with the note of text selected in a window:
+    -- what an X-Ray is (the name alone was read as another product's feature
+    -- and answered about), and that the note is background, never the
+    -- answer's subject (the maintainer's report of 2026-12-05)
+    local WindowChat = require("koassistant.ui.window_chat")
+    local closing = " " .. WindowChat.XRAY_IS .. " " .. WindowChat.NOTE_RULE .. ")"
     local framing
     if self.scope then
         framing = "(Note: The following is " .. subject .. " from a Section X-Ray" .. book_name
             .. ' covering "' .. (self.scope.label or "") .. '" (' .. (self.scope.page_summary or "")
-            .. "). It is AI-generated analysis, not text from the book itself.)"
+            .. ")." .. closing
     elseif not self.metadata.full_document and self.metadata.progress then
-        framing = "(Note: The following is " .. subject .. " from an AI-generated X-Ray" .. book_name
-            .. ", built at " .. self.metadata.progress .. " reading progress."
-            .. " It is analysis, not text from the book itself.)"
+        framing = "(Note: The following is " .. subject .. " from the X-Ray" .. book_name
+            .. ", built at " .. self.metadata.progress .. " reading progress." .. closing
     else
-        framing = "(Note: The following is " .. subject .. " from an AI-generated X-Ray" .. book_name
-            .. ". It is analysis, not text from the book itself.)"
+        framing = "(Note: The following is " .. subject .. " from the X-Ray" .. book_name .. "." .. closing
     end
     config.features._xray_context_prefix = framing
 

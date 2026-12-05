@@ -4987,6 +4987,19 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             message_data.highlighted_text, config.features, effective_provider)
     end
 
+    -- Text selected in a window (B824): the note is written here, for the
+    -- provider the request goes to and with what the reader answered at the
+    -- funnel (an Allow once rides temp_config; Continue without leaves the
+    -- window's text out), as much of that text as the run's own mode says;
+    -- the kinds that went along go on the chat's record
+    if window_chat and xray_prefix then
+        local wc_prefix, wc_kinds = require("koassistant.ui.window_chat").requestPrefix(
+            temp_config.features or {}, effective_provider,
+            BookSettings.highlightRunBook(temp_config.features or {}, ui), ui)
+        if wc_prefix then message_data.request_prefix = wc_prefix end
+        if #wc_kinds > 0 then message_data._window_kinds = wc_kinds end
+    end
+
     -- The text around what you tap (the eighth kind, ruled 2026-10-14) goes only
     -- where it may: the context around a selection and the dictionary's context.
     -- The funnel asked on Ask (Allow once rides temp_config); a Never for all
@@ -8013,15 +8026,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 if xray_context_prefix then
                     configuration.features = configuration.features or {}
                     configuration.features._xray_context_prefix = xray_context_prefix
-                    -- (text selected in a window: the note with as much of the
-                    -- window's text as the context chip says now, where that
-                    -- may go to the provider this action runs on)
+                    -- (text selected in a window: the note, for an action
+                    -- that answers about the words; a translation and a
+                    -- dictionary-shaped answer take none, as from the menu's
+                    -- own rows. How much of the window's text goes with it is
+                    -- settled at the dispatch, after its question.)
                     if configuration.features._window_chat then
-                        configuration.features._xray_context_prefix =
-                            require("koassistant.ui.window_chat").requestPrefix(configuration.features,
-                                require("koassistant.ui.dialogs").effectiveDispatchProvider(
-                                    configuration.features, action, configuration.provider),
-                                document_path, ui_instance)
+                        local WC = require("koassistant.ui.window_chat")
+                        configuration.features._xray_context_prefix = WC.takesNote(action)
+                            and WC.prefix(configuration.features._window_chat, nil, document_path == nil) or nil
                     end
                 end
 

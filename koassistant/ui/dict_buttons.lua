@@ -68,6 +68,12 @@ end
 --- action needs an X-Ray cache (so the lookup is skipped for normal actions).
 --- Non-reader-lookup flag consumption is a side-effect handled by the caller.
 function DictButtons.shouldShow(popup, action, has_document, has_xray_fn)
+    -- (the chat button is about what the window shows, a Wikipedia article
+    -- too, where there is something shown; the actions are about the
+    -- looked-up word and stay off Wikipedia popups)
+    if action.local_handler == "lookup_chat" then
+        return DictButtons.shownDefinition(popup) ~= nil
+    end
     if popup.is_wiki then return false end                       -- never on Wikipedia popups
     if not popup.word or popup.word == "" then return false end  -- skip no-result windows
     if action.requires_open_book and not has_document then return false end
@@ -194,6 +200,23 @@ function DictButtons.shownDefinition(popup, to_plain)
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
     if text == "" then return nil end
     return text, { dictionary = result.dict, headword = result.word }
+end
+
+--- What KOReader's lookup window shows, for a chat about it or about words
+--- selected in it (B824, B842): the entry on screen, of a lookup source
+--- (named: its name says what the entry is, a dictionary, a commentary, a
+--- plugin's own source) or of Wikipedia. `to_plain` turns an HTML entry into
+--- text; the text is read when it is asked for.
+function DictButtons.windowOf(popup, to_plain)
+    -- (the name alone: no conversion of the entry's text for it)
+    local _shown, from = DictButtons.shownDefinition(popup)
+    return {
+        kind = popup.is_wiki and "wikipedia" or "dictionary",
+        word = popup.displayword or popup.lookupword or popup.word,
+        title = (not popup.is_wiki and type(from) == "table"
+            and type(from.dictionary) == "string") and from.dictionary or nil,
+        text = function() return (DictButtons.shownDefinition(popup, to_plain)) end,
+    }
 end
 
 -- Marks that stand around a word in running text, beyond the ASCII ones

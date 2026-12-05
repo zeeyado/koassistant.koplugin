@@ -716,6 +716,7 @@ function QuizViewer:handleTextSelection(text, hold_duration)
             self_ref:clearTextHighlight()
         end,
         selection_boxes = ChatGPTViewer.selectionBoxes(self._html_widget and self._html_widget.htmlbox_widget),
+        text_widget = self._html_widget and self._html_widget.htmlbox_widget or nil,
     })
 end
 

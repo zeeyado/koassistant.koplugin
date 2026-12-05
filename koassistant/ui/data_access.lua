@@ -913,6 +913,11 @@ function DataAccess.carriedKinds(md)
     for kind, used in pairs(md._inherited_stamps or {}) do
         if used then set[kind] = true end
     end
+    -- the text of the window the words were selected in (B824): the kinds it
+    -- was made from, where it went along
+    for _idx, kind in ipairs(type(md._window_kinds) == "table" and md._window_kinds or {}) do
+        set[kind] = true
+    end
     local out = {}
     for _idx, kind in ipairs(Gates.KINDS) do
         if set[kind] then out[#out + 1] = kind end
@@ -1352,7 +1357,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     -- An action run from a chat about an X-Ray entry sends the entry (B839):
     -- what its X-Ray was built from joins what the action itself wants, for
     -- the entry's own book
-    local entry_kinds, entry_amounts = DataAccess.xrayChatKinds(cf)
+    local entry_kinds, entry_amounts = DataAccess.xrayChatKinds(cf, action)
     local function withEntry(list)
         if not entry_kinds then return list end
         local at = {}
@@ -1405,14 +1410,22 @@ end
 --- the entry IS the chat's subject), and the reader's highlights that mention
 --- it, where its page added them (optional: the send goes on without the
 --- block). Asked where the entry is sent, the input window's Send and the
---- dispatch of an action run from it, never to open the chat. Nothing for any
---- other configuration, a chat about text selected in a window among them
---- (its window's text is optional context with a chip of its own).
+--- dispatch of an action run from it, never to open the chat. A chat about
+--- text selected in a window sends the window's text where its context chip
+--- says so: what that text was made from is asked for at the same two places,
+--- optional as the text around a selection on a page is (the Send goes on
+--- without it; nothing is asked to open the chat or at a pick in the chip).
+--- Nothing for any other configuration.
 --- @param features table the chat's own (reads _xray_context_prefix, _window_chat, _xray_chat_kinds, _xray_chat_highlights)
+--- @param action table|nil the action about to run (nil = a typed message)
 --- @return table|nil kinds ({ kind, required } entries), table|nil amounts
-function DataAccess.xrayChatKinds(features)
+function DataAccess.xrayChatKinds(features, action)
     local f = features
-    if type(f) ~= "table" or not f._xray_context_prefix or f._window_chat then return nil end
+    if type(f) ~= "table" then return nil end
+    if f._window_chat then
+        return require("koassistant.ui.window_chat").neededKinds(f, action)
+    end
+    if not f._xray_context_prefix then return nil end
     local kinds, seen = {}, {}
     for _idx, kind in ipairs(type(f._xray_chat_kinds) == "table" and f._xray_chat_kinds or {}) do
         if type(kind) == "string" and not seen[kind] then

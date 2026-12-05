@@ -158,7 +158,16 @@ function HtmlSelection.select(lines, start_pos, end_pos)
     elseif start_line == end_line and start_word > end_word then
         start_word, end_word = end_word, start_word
     end
+    return HtmlSelection.between(lines, start_line, start_word, end_line, end_word)
+end
 
+--- The words from one word of the page to another, both named by their line
+--- and their place in it, in reading order, and the rectangles that mark
+--- them: `select`'s own build, for a caller that knows the two words (a
+--- selection made longer over the window's pages, B841).
+--- @return string|nil the text, table|nil rectangles
+function HtmlSelection.between(lines, start_line, start_word, end_line, end_word)
+    if type(lines) ~= "table" or #lines == 0 then return nil, nil end
     local found_start = false
     local words, rects = {}, {}
     for line_index = start_line, end_line do

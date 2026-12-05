@@ -370,7 +370,9 @@ TestRunner:test("what a chat about an X-Ray entry sends: the entry required, its
     -- no highlights on the entry's page
     kinds = DA.xrayChatKinds({ _xray_context_prefix = "x", _xray_chat_kinds = { "book_text" } })
     TestRunner:assertEqual(list(kinds), "book_text!")
-    -- not an X-Ray chat; a chat about text selected in a window (its chip asks); nothing recorded
+    -- not an X-Ray chat; a chat about text selected in a window with none of the
+    -- window's text to send (with text: the window's own kinds, optional,
+    -- test_window_chat.lua); nothing recorded
     TestRunner:assertEqual(DA.xrayChatKinds({ _xray_chat_kinds = { "book_text" } }), nil)
     TestRunner:assertEqual(DA.xrayChatKinds({ _xray_context_prefix = "x", _window_chat = { kind = "xray" },
         _xray_chat_kinds = { "book_text" } }), nil)

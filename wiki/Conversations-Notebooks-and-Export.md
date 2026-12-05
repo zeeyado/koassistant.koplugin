@@ -16,7 +16,7 @@ The document view lists, in order: a **Starred** folder with every starred chat 
 
 **Continue Chat** opens the chat at once and asks nothing: opening a chat sends nothing. What the chat was given is checked when its stored context is about to go out again, at your **first reply**: a kind set to Never for the book since then stops it, with **Continue without the stored context** (your turns stay; the context saved with the chat is left out of the replies); a reply toward another provider than the one that answered asks once for the kinds still on Ask, and **Cancel** keeps what you typed. When the chat belongs to another book than the one on screen, the question says which book its answers are for. Chats saved before v0.24.0 carry no record and are not asked about.
 
-A chat that was started from text selected in a window carries a label before its title in the lists: **Footnote**, **Dictionary**, **Wikipedia**, **Chat**, **Saved result** or **Text window** ([Chat about this](Chat-Windows#chat-about-this)).
+A chat that was started from text selected in a window carries a label before its title in the lists: **Footnote**, **Lookup** (KOReader's dictionary window, whatever its source holds), **Wikipedia**, **Chat**, **Saved result** or **Text window** ([Chat about this](Chat-Windows#chat-about-this)); a chat about an X-Ray entry is labelled **X-Ray**.
 
 ## Export and save to file
 

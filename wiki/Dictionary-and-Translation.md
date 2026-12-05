@@ -37,6 +37,7 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 - Dictionary, Quick Define and Deep Analysis answer in your dictionary language ([Dictionary settings](#dictionary-settings)). Dictionary and Quick Define are in the highlight menu by default too.
 - AI Wiki keeps its entry with the book: looking the same text up again reopens the saved entry, whose window has **Regenerate** and **Delete** ([Artifacts and Caching](Artifacts-and-Caching)).
 - You can also add **Switch model**, the model button: it goes first among the AI buttons, shows your model, and switches it without closing the popup. To run one lookup on another model, long-press the action instead.
+- **Chat (KOA)**, last of the buttons by default, is no action either: it opens the input window on the whole entry shown, to ask about it or run an action on it ([Chat Windows](Chat-Windows#chat-about-this)). KOReader's Wikipedia window has this button too, and none of the word's actions.
 - After the actions comes **+Note (KOA)**, which is no AI action: it keeps the dictionary's own definition as a note on the word ([keeping a definition](#keeping-a-definition-from-koreaders-dictionary)).
 
 ### Choosing the popup's buttons

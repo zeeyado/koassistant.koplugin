@@ -874,7 +874,8 @@ TestRunner:test("Chat about this is a row of the menu; a quick row's run says wh
         TestRunner:assertEqual(f._window_chat.sel, "the toll ledger")
         TestRunner:assertEqual(f._window_chat.mode, "none", "a quick row takes no more of the window's text along")
         TestRunner:assertEqual(f._xray_context_prefix,
-            "(Note: The reader selected the text below in a footnote or note popup of this book.)")
+            "(Note: The reader selected the text below in a footnote or note popup of this book. "
+            .. require("koassistant.ui.window_chat").NOTE_RULE .. ")")
         -- a translation and a dictionary-shaped answer are about the words alone
         rows = menu()
         rows["Translate"]()
@@ -887,7 +888,8 @@ TestRunner:test("Chat about this is a row of the menu; a quick row's run says wh
         rows = menu({ document_path = "__GENERAL_CHATS__", window = { kind = "chat", text = "An answer." } })
         rows["Quick Explain"]()
         TestRunner:assertEqual(runs[4].cfg.features._xray_context_prefix,
-            "(Note: The reader selected the text below in a chat with an AI assistant. It may be the assistant's own earlier answer, not text from the book itself.)")
+            "(Note: The reader selected the text below in a chat with an AI assistant. It may be the assistant's own earlier answer, not text from the book itself. "
+            .. require("koassistant.ui.window_chat").NOTE_RULE .. ")")
         -- a window that says nothing of itself: the run is as before
         rows = menu({ window = false })
         rows["Quick Explain"]()
@@ -899,9 +901,10 @@ TestRunner:test("Chat about this is a row of the menu; a quick row's run says wh
         TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain")
         -- every caller of the menu hands over what its window is, or has none to chat about
         local main = read("main.lua")
-        for _i, kind in ipairs({ 'kind = "viewer"', 'kind = dql_self.is_wiki and "wikipedia" or "dictionary"', 'kind = "footnote"' }) do
+        for _i, kind in ipairs({ 'kind = "viewer"', 'window = require("koassistant.ui.dict_buttons").windowOf(dql_self,', 'kind = "footnote"' }) do
             TestRunner:assertTrue(main:find(kind, 1, true) ~= nil, "main.lua: " .. kind)
         end
+        TestRunner:assertTrue(read("koassistant/ui/dict_buttons.lua"):find('kind = popup.is_wiki and "wikipedia" or "dictionary",', 1, true) ~= nil)
         TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find('kind = "xray"', 1, true) ~= nil)
         TestRunner:assertTrue(read("koassistant/ui/chatgptviewer.lua"):find("window = ChatGPTViewer.windowDescription(self),", 1, true) ~= nil)
     end)

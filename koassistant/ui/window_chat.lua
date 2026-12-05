@@ -73,21 +73,241 @@ function WindowChat.textOf(wc)
     return type(text) == "string" and text or ""
 end
 
+--- A text without what is never content: the soft hyphens KOReader has the
+--- page engine put into the words of a footnote it shows (wherever a word may
+--- be broken, by the book's hyphenation), a byte order mark.
+function WindowChat.cleanText(text)
+    if type(text) ~= "string" then return "" end
+    if text:find("\u{00AD}", 1, true) then text = text:gsub("\u{00AD}", "") end
+    if text:find("\u{FEFF}", 1, true) then text = text:gsub("\u{FEFF}", "") end
+    return text
+end
+
+-- Tags that end a line of text (a paragraph, a list item, a heading)
+local BLOCK_TAGS = {}
+for tag in ("p div li ul ol dl dt dd h1 h2 h3 h4 h5 h6 blockquote section article aside header footer "
+        .. "tr table pre hr figure figcaption body html br"):gmatch("%S+") do
+    BLOCK_TAGS[tag] = true
+end
+
+local function codepoint(n)
+    if n < 0x80 then
+        return string.char(n)
+    elseif n < 0x800 then
+        return string.char(0xC0 + math.floor(n / 0x40), 0x80 + n % 0x40)
+    elseif n < 0x10000 then
+        return string.char(0xE0 + math.floor(n / 0x1000), 0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
+    elseif n < 0x110000 then
+        return string.char(0xF0 + math.floor(n / 0x40000), 0x80 + math.floor(n / 0x1000) % 0x40,
+            0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
+    end
+    return nil
+end
+
+local NAMED_ENTITIES = { amp = "&", lt = "<", gt = ">", quot = '"', apos = "'", nbsp = " ", shy = "\u{00AD}",
+    hellip = "\u{2026}", mdash = "\u{2014}", ndash = "\u{2013}",
+    lsquo = "\u{2018}", rsquo = "\u{2019}", ldquo = "\u{201C}", rdquo = "\u{201D}" }
+
+-- (KOReader's own table of named entities where the app is there)
+local function entities(s)
+    if not s:find("&", 1, true) then return s end
+    local ok, util = pcall(require, "util")
+    if ok and type(util) == "table" and type(util.htmlEntitiesToUtf8) == "function" then
+        local ok_u, out = pcall(util.htmlEntitiesToUtf8, s)
+        if ok_u and type(out) == "string" then return out end
+    end
+    return (s:gsub("&(#?)(%w+);", function(hash, body)
+        if hash == "#" then
+            local hex = body:match("^[xX](%x+)$")
+            local n = hex and tonumber(hex, 16) or tonumber(body)
+            return n and codepoint(n) or nil
+        end
+        return NAMED_ENTITIES[body]
+    end))
+end
+
+--- A window's HTML as the text a reader sees there: a line break where a
+--- block ends (a paragraph, a list item, a heading) or a line is broken, the
+--- source's own white space as one space (HTML's rule: a line break in the
+--- source is no paragraph), entities as their characters. KOReader's own
+--- helper keeps the source's line breaks and puts nothing between two blocks
+--- that are not paragraphs, so a paragraph could not be told there.
+function WindowChat.htmlText(html)
+    if type(html) ~= "string" then return "" end
+    local text = html:gsub("<!%-%-.-%-%->", "")
+    text = text:gsub("<[sS][tT][yY][lL][eE][^>]*>.-</[sS][tT][yY][lL][eE]%s*>", "")
+    text = text:gsub("<[sS][cC][rR][iI][pP][tT][^>]*>.-</[sS][cC][rR][iI][pP][tT]%s*>", "")
+    text = text:gsub("<[!%?][^>]*>", "")
+    text = text:gsub("%s+", " ")
+    text = text:gsub("<%s*/?%s*(%a%w*)[^>]*>", function(tag)
+        tag = tag:lower()
+        if BLOCK_TAGS[tag] then return "\n" end
+        if tag == "td" or tag == "th" then return " " end
+        return ""
+    end)
+    text = entities(text):gsub("\u{00A0}", " ")
+    text = text:gsub("[ \t]*\n[ \t\n]*", "\n"):gsub("[ \t]+", " ")
+    text = text:gsub("^%s+", ""):gsub("%s+$", "")
+    return WindowChat.cleanText(text)
+end
+
+-- What a character is to a comparison of two renderings of the same words:
+-- a letter or a digit (compared), white space or something that cannot be
+-- seen (soft hyphens, joiners, direction marks: left out), or a mark that is
+-- drawn (punctuation: left out too, but part of what was selected)
+local function classOf(s, i, size)
+    local b = s:byte(i)
+    if size == 1 then
+        if b >= 0x80 then return "letter" end
+        local ch = string.char(b)
+        if ch:find("[%s%c]") then return "space" end
+        if ch:find("%p") then return "mark" end
+        return "letter"
+    elseif size == 2 then
+        -- U+00A0 no-break space, U+00AD soft hyphen
+        local b2 = s:byte(i + 1)
+        if b == 0xC2 and (b2 == 0xA0 or b2 == 0xAD) then return "space" end
+        return "letter"
+    elseif size == 3 then
+        local b2, b3 = s:byte(i + 1), s:byte(i + 2)
+        if b == 0xEF and b2 == 0xBB and b3 == 0xBF then return "space" end  -- U+FEFF
+        if b == 0xE2 and (b2 == 0x80 or b2 == 0x81) and b3 then
+            -- U+2000 to U+207F: spaces, joiners and direction marks (U+2000 to
+            -- U+200F, U+2028 to U+202F, U+205F to U+206F) are not drawn;
+            -- dashes, quotes, the ellipsis and the like are
+            local cp = (b2 - 0x80) * 0x40 + (b3 - 0x80)  -- its place after U+2000
+            if cp <= 0x0F or (cp >= 0x28 and cp <= 0x2F) or (cp >= 0x5F and cp <= 0x6F) then return "space" end
+            return "mark"
+        end
+    end
+    return "letter"
+end
+
+local function charSize(b)
+    return b < 0xC0 and 1 or b < 0xE0 and 2 or b < 0xF0 and 3 or 4
+end
+
+-- A text as the letters and digits it holds, with where each of their bytes
+-- stands in the text. What two renderings of the same words differ in is left
+-- out: white space (a line the widget wrapped, two blocks with nothing
+-- between them), punctuation (KOReader's HTML widget ends a word after a
+-- typographic quote or dash, so a selection has a space there where the text
+-- has none; a word broken at a line's end has a hyphen) and what cannot be
+-- seen (soft hyphens, joiners, direction marks).
+local function skeleton(s)
+    local out, map, n = {}, {}, 0
+    local i, len = 1, #s
+    while i <= len do
+        local size = charSize(s:byte(i))
+        if classOf(s, i, size) == "letter" then
+            for k = i, math.min(i + size - 1, len) do
+                n = n + 1
+                out[n] = s:sub(k, k)
+                map[n] = k
+            end
+        end
+        i = i + size
+    end
+    return table.concat(out), map
+end
+
+-- How many drawn marks a selection starts with and ends with (a quote before
+-- its first word, a full stop after its last): they are part of it
+local function edgeMarks(sel)
+    local classes = {}
+    local i, len = 1, #sel
+    while i <= len do
+        local size = charSize(sel:byte(i))
+        classes[#classes + 1] = classOf(sel, i, size)
+        i = i + size
+    end
+    local head, tail = 0, 0
+    for k = 1, #classes do
+        if classes[k] == "letter" then break end
+        if classes[k] == "mark" then head = head + 1 end
+    end
+    for k = #classes, 1, -1 do
+        if classes[k] == "letter" then break end
+        if classes[k] == "mark" then tail = tail + 1 end
+    end
+    return head, tail
+end
+
+-- A stretch of the text found by its letters, widened over the marks the
+-- selection itself starts and ends with, where the text has marks there
+local function widen(text, s, e, head, tail)
+    while tail > 0 and e < #text do
+        local size = charSize(text:byte(e + 1))
+        if classOf(text, e + 1, size) ~= "mark" then break end
+        e = e + size
+        tail = tail - 1
+    end
+    while head > 0 and s > 1 do
+        local i = s - 1
+        while i > 1 and text:byte(i) >= 0x80 and text:byte(i) < 0xC0 do i = i - 1 end
+        if classOf(text, i, charSize(text:byte(i))) ~= "mark" then break end
+        s = i
+        head = head - 1
+    end
+    return s, e
+end
+
+-- Whether what was found stands as whole words (selected text always does):
+-- no ASCII letter or digit right before it or right after it
+local function wholeWords(text, s, e)
+    return not (s > 1 and text:sub(s - 1, s - 1):find("%w")) and not (e < #text and text:sub(e + 1, e + 1):find("%w"))
+end
+
+-- The first place `needle` stands in `hay` as whole words, else the first
+-- place it stands at all. `ends(a, b)` gives a find's two ends as places in
+-- the text the words are checked in.
+local function findWords(hay, needle, text, ends)
+    local first_s, first_e
+    local init = 1
+    while true do
+        local a, b = hay:find(needle, init, true)
+        if not a then break end
+        local s, e = ends(a, b)
+        if not first_s then first_s, first_e = s, e end
+        if wholeWords(text, s, e) then return s, e end
+        init = a + 1
+    end
+    return first_s, first_e
+end
+
+-- How many letters of a selection's start and of its end place it when its
+-- whole run of letters is not in the text
+local ANCHOR = 24
+
 --- Where the selection stands in the window's text: what is before it and
---- what is after. The text as shown and the text as selected can differ in
---- their white space (a line break where the widget wrapped a line), so a
---- second try matches any run of white space for each run in the selection.
---- @return string|nil prev, string|nil next (nil, nil when it is not found)
+--- what is after, and its two ends there. The text as shown and the words as
+--- selected are two renderings: they differ in white space, in the marks
+--- around words and in what cannot be seen (a real footnote's words hold
+--- soft hyphens), so what is compared is the letters and digits alone, and a
+--- selection whose letters differ somewhere inside (a note's number, a
+--- picture's caption) is placed by its first and its last words.
+--- @return string|nil prev, string|nil next, number|nil first byte, number|nil last byte (nils when it is not found)
 function WindowChat.locate(text, sel)
     if type(text) ~= "string" or type(sel) ~= "string" or sel == "" or text == "" then return nil, nil end
-    local s, e = text:find(sel, 1, true)
+    local s, e = findWords(text, sel, text, function(a, b) return a, b end)
     if not s then
-        local pattern = sel:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("%s+", "%%s+")
-        local ok, a, b = pcall(string.find, text, pattern)
-        if ok and a then s, e = a, b end
+        local sel_letters = skeleton(sel)
+        if sel_letters ~= "" then
+            local letters, map = skeleton(text)
+            s, e = findWords(letters, sel_letters, text, function(a, b) return map[a], map[b] end)
+            if not s and #sel_letters >= 2 * ANCHOR then
+                local a = letters:find(sel_letters:sub(1, ANCHOR), 1, true)
+                local _b0, b
+                if a then _b0, b = letters:find(sel_letters:sub(-ANCHOR), a + ANCHOR, true) end
+                -- (never a stretch far longer than what was selected)
+                if a and b and (b - a + 1) <= 2 * #sel_letters then s, e = map[a], map[b] end
+            end
+            -- the marks the selection starts and ends with are part of it
+            if s then s, e = widen(text, s, e, edgeMarks(sel)) end
+        end
     end
     if not s then return nil, nil end
-    return text:sub(1, s - 1), text:sub(e + 1)
+    return text:sub(1, s - 1), text:sub(e + 1), s, e
 end
 
 --- Whether the window's text is short: what "auto" sends whole (the cap on
@@ -114,46 +334,113 @@ function WindowChat.effectiveMode(wc, mode)
     return #WindowChat.textOf(wc) <= limit() and "whole" or "paragraph"
 end
 
+--- The selected words as the window's text writes them. The widget that
+--- shows an HTML text hands a selection over as the words it drew, joined by
+--- spaces: a word it ended after a typographic apostrophe or dash comes apart
+--- (master' s), a word broken at a line's end keeps its hyphen (em- bankment),
+--- and the text's own line breaks are gone. Where the same letters are found
+--- in the window's text, that stretch of the text is the selection (what is
+--- copied, translated, asked about); else the words as handed over.
+function WindowChat.asWritten(window, sel)
+    if type(sel) ~= "string" or sel == "" then return sel end
+    local text = WindowChat.cleanText(WindowChat.textOf(window))
+    if text == "" then return sel end
+    local _prev, _nxt, s, e = WindowChat.locate(text, sel)
+    if not s then return sel end
+    local own = text:sub(s, e)
+    -- (never a stretch placed by its two ends alone: its letters are the selection's)
+    if own ~= sel and skeleton(own) ~= skeleton(sel) then return sel end
+    return own
+end
+
 -- Marks that end a sentence. An ASCII one counts where white space (or the
 -- text's end) follows it; the others need nothing after them.
 local SENTENCE_ENDS = { ".", "!", "?", "\u{2026}", "\u{3002}", "\u{FF01}", "\u{FF1F}", "\u{061F}", "\u{06D4}", "\u{0964}" }
 
--- The part of `before` that belongs to the selection's own sentence
-local function sentenceStart(before)
-    local best = 0
+-- Where the sentence ends of a text end: the first one's last byte and the
+-- last one's (nil, 0 when it holds none)
+local function sentenceEnds(s)
+    local first, last = nil, 0
     for _i, mark in ipairs(SENTENCE_ENDS) do
         local init = 1
         while true do
-            local s, e = before:find(mark, init, true)
-            if not s then break end
-            local after = before:sub(e + 1, e + 1)
-            if (#mark > 1 or after == "" or after:find("%s")) and e > best then best = e end
+            local a, e = s:find(mark, init, true)
+            if not a then break end
+            local after = s:sub(e + 1, e + 1)
+            if #mark > 1 or after == "" or after:find("%s") then
+                if e > last then last = e end
+                if not first or e < first then first = e end
+            end
             init = e + 1
         end
     end
-    return (before:sub(best + 1):gsub("^%s+", ""))
+    return first, last
+end
+
+-- The part of `before` that belongs to the selection's own sentence
+local function sentenceStart(before)
+    local _first, last = sentenceEnds(before)
+    return (before:sub(last + 1):gsub("^%s+", ""))
+end
+
+-- A cut made at a count of bytes, moved to where a reader would make it:
+-- the text before the selection starts with a whole sentence where one
+-- starts inside it (else with a whole word), the text after it ends with one
+local function snapStart(s)
+    local first = sentenceEnds(s)
+    if first and first < #s and s:sub(first + 1):find("%S") then
+        return (s:sub(first + 1):gsub("^%s+", ""))
+    end
+    return (s:gsub("^%S*%s+", "", 1))
+end
+local function snapEnd(s)
+    local _first, last = sentenceEnds(s)
+    if last > 0 and s:sub(1, last):find("%S") then return s:sub(1, last) end
+    return (s:gsub("%s+%S*$", "", 1))
+end
+
+-- Where the selection stands in a description's text, found once (the
+-- description is made once and neither its text nor its selection changes)
+local function placeOf(wc, text, sel)
+    local at = rawget(wc, "_place")
+    if not (at and at.text == text and at.sel == sel) then
+        local prev, nxt, s, e = WindowChat.locate(text, sel)
+        at = { text = text, sel = sel, prev = prev, nxt = nxt, s = s, e = e }
+        wc._place = at
+    end
+    return at.prev, at.nxt, at.s, at.e
+end
+
+--- Whether the selected words were found in the window's text: the sentence
+--- and the paragraph around them need their place
+function WindowChat.placed(wc)
+    if type(wc) ~= "table" then return false end
+    return (placeOf(wc, WindowChat.textOf(wc), wc.sel or "")) ~= nil
 end
 
 --- The text that goes along as context, the selection marked >>>like this<<<
 --- in it: the whole text, the paragraph the selection stands in (from line
 --- break to line break), or its sentence. The window's text is all there (it
---- is no cut of a book), so the cut is made here and nothing is marked as
---- left out. "" when the mode is none, when there is nothing but the
---- selection, or when the selection cannot be found for a mode that needs
---- its place. The paragraph and the sentence are never longer than the cap
---- on text around a selection (cut on both sides of it, the cuts marked);
---- the whole text is the whole text.
+--- is no cut of a book), so the cut is made here. "" when the mode is none,
+--- when there is nothing but the selection, or when the selection cannot be
+--- found for a mode that needs its place. The paragraph and the sentence are
+--- never longer than the cap on text around a selection: a longer one is cut
+--- on both sides of the selection, at a sentence's end where there is one,
+--- the cuts marked; the whole text is the whole text. The marked words are
+--- the text's own (the selection as the window's widget hands it over can
+--- differ from them in its white space).
 function WindowChat.contextText(wc, mode)
     if type(wc) ~= "table" then return "" end
     local eff = WindowChat.effectiveMode(wc, mode)
     if eff == "none" then return "" end
     local text, sel = WindowChat.textOf(wc), wc.sel or ""
     if text == "" then return "" end
-    local prev, nxt = WindowChat.locate(text, sel)
+    local prev, nxt, s, e = placeOf(wc, text, sel)
+    local marked = prev and text:sub(s, e) or sel
     if eff == "whole" then
         if not prev then return text end
         if not (prev .. nxt):find("%S") then return "" end
-        return prev .. ">>>" .. sel .. "<<<" .. nxt
+        return prev .. ">>>" .. marked .. "<<<" .. nxt
     end
     if not prev then return "" end
     local ScopeResolver = require("koassistant.request.scope_resolver")
@@ -163,11 +450,32 @@ function WindowChat.contextText(wc, mode)
         after = ScopeResolver.limitAfter(after, "sentence") or after
     end
     if not (before .. after):find("%S") then return "" end
-    local half = math.floor((limit() - #sel) / 2)
-    if half < 0 then half = 0 end
-    if #before > half then before = "\u{2026}" .. ScopeResolver.utf8Tail(before, half) end
-    if #after > half then after = ScopeResolver.utf8Head(after, half) .. "\u{2026}" end
-    return before .. ">>>" .. sel .. "<<<" .. after
+    local budget = limit() - #marked
+    if budget < 0 then budget = 0 end
+    if #before + #after > budget then
+        -- half of the room on each side; a side that needs less leaves the
+        -- rest to the other (a selection near a long paragraph's start)
+        local half = math.floor(budget / 2)
+        local keep_before, keep_after = half, half
+        if #before < half then
+            keep_after = budget - #before
+        elseif #after < half then
+            keep_before = budget - #after
+        end
+        if #before > keep_before then before = "\u{2026}" .. snapStart(ScopeResolver.utf8Tail(before, keep_before)) end
+        if #after > keep_after then after = snapEnd(ScopeResolver.utf8Head(after, keep_after)) .. "\u{2026}" end
+    end
+    return before .. ">>>" .. marked .. "<<<" .. after
+end
+
+--- The mode whose text really goes along: the mode in effect, or "none"
+--- where that has nothing to send (the selected words were not found in a
+--- long text, there is nothing but the selection). What the context chip
+--- marks as picked.
+function WindowChat.sentMode(wc, mode)
+    if type(wc) ~= "table" then return "none" end
+    if WindowChat.contextText(wc, mode) == "" then return "none" end
+    return WindowChat.effectiveMode(wc, mode)
 end
 
 --- Where the words were selected, for the model (English, untranslated, as
@@ -178,13 +486,17 @@ function WindowChat.where(wc, no_book)
     if kind == "footnote" then
         return "a footnote or note popup" .. of_book
     elseif kind == "dictionary" then
-        -- the dictionary's own name says what the entry is (a plugin that
-        -- shows its content through KOReader's lookup names its source there)
+        -- KOReader's lookup window shows whatever its source holds: a
+        -- dictionary, and just as well a commentary or a translation that a
+        -- plugin or the reader installed as one (the maintainer, 2026-12-05:
+        -- "I dont think dictionary content is smart to use for things like
+        -- tafseer"). So the window is named in general terms and the
+        -- source's own title says what the entry is.
         local from = (wc.title and wc.title ~= "") and string.format(' in "%s"', wc.title) or ""
         if wc.word and wc.word ~= "" then
-            return string.format('a dictionary entry for "%s"%s', wc.word, from)
+            return string.format('a lookup popup: the entry for "%s"%s', wc.word, from)
         end
-        return "a dictionary entry" .. from
+        return "a lookup popup: an entry" .. from
     elseif kind == "wikipedia" then
         if wc.word and wc.word ~= "" then
             return string.format('the Wikipedia article "%s"', wc.word)
@@ -211,12 +523,30 @@ function WindowChat.where(wc, no_book)
     return "a text window"
 end
 
+--- What a model is told an X-Ray is, wherever a note names one: the name
+--- alone was read as another product's feature and answered about (the
+--- maintainer's report of 2026-12-05, an answer that began to explain "Kindle's
+--- X-Ray feature").
+WindowChat.XRAY_IS = "An X-Ray here is a reader's guide to a book, written by an AI from that book's text: "
+    .. "an entry is analysis, not text from the book itself."
+
+--- How every such note ends (the X-Ray chat's own framing too): what a model
+--- is told about where words come from is there to be used, not answered
+--- about.
+WindowChat.NOTE_RULE = "This note is background only: answer what the reader asks about the text below, "
+    .. "and do not mention this note or where the text comes from unless the reader asks."
+
 -- What the text of such a window is, said once more where it matters
 local function nature(kind)
-    if kind == "xray" or kind == "saved_result" then
+    if kind == "xray" then
+        return " " .. WindowChat.XRAY_IS
+    elseif kind == "saved_result" then
         return " It is AI-generated analysis, not text from the book itself."
     elseif kind == "chat" then
         return " It may be the assistant's own earlier answer, not text from the book itself."
+    elseif kind == "dictionary" then
+        return " It is reference material the reader looked up (a dictionary, a commentary, a translation"
+            .. " or the like, as its title says), not the page being read."
     end
     return ""
 end
@@ -229,8 +559,12 @@ end
 --- @return string
 function WindowChat.prefix(wc, context, no_book)
     local kind = known(wc and wc.kind)
-    local note = "(Note: The reader selected the text below in " .. WindowChat.where(wc, no_book) .. "."
-        .. nature(kind) .. ")"
+    -- (`whole`: the chat is about everything the window shows, B842: nothing
+    -- was selected)
+    local lead = (wc and wc.whole) and "(Note: The text below is everything shown in "
+        or "(Note: The reader selected the text below in "
+    local note = lead .. WindowChat.where(wc, no_book) .. "."
+        .. nature(kind) .. " " .. WindowChat.NOTE_RULE .. ")"
     if type(context) == "string" and context ~= "" then
         note = note .. "\n\nThe text it stands in, for context"
             .. (context:find(">>>", 1, true) and " (the selection is marked >>>like this<<<)" or "")
@@ -258,7 +592,9 @@ end
 --- input window's title, the context chip's rows)
 function WindowChat.kindLabel(kind)
     if kind == "footnote" then return _("Footnote")
-    elseif kind == "dictionary" then return _("Dictionary")
+    -- (KOReader's lookup window, whatever its source holds: a dictionary, a
+    -- commentary, a translation; never named by one of them)
+    elseif kind == "dictionary" then return _("Lookup")
     elseif kind == "wikipedia" then return _("Wikipedia")
     elseif kind == "chat" then return _("Chat")
     elseif kind == "saved_result" then return _("Saved result")
@@ -268,8 +604,10 @@ function WindowChat.kindLabel(kind)
 end
 
 --- The label a chat list puts before the title of a chat started from a
---- window ("Footnote · …"); nil for any other chat
+--- window ("Footnote · …") or about an X-Ray entry ("X-Ray · …"); nil for any
+--- other chat
 function WindowChat.listLabel(launched_from)
+    if launched_from == "xray_chat" then return WindowChat.kindLabel("xray") end
     local kind = WindowChat.kindOf(launched_from)
     return kind and WindowChat.kindLabel(kind) or nil
 end
@@ -354,22 +692,74 @@ function WindowChat.kinds(wc)
     return out
 end
 
---- Whether the window's text may go to this provider without a question:
---- every kind it was made from is allowed (the book's values, the provider's
---- column, an allowance given in this chat). A window whose text was made
---- from none of the reader's data (a dictionary entry, a Wikipedia article)
---- always may.
---- @return boolean allowed, string|nil the first kind that is not, string|nil its state
-function WindowChat.contextAllowed(wc, features, provider, path, ui)
+local STATE_RANK = { allow = 1, ask = 2, never = 3 }
+
+--- Where the window's text stands for this provider: "allow" (it goes),
+--- "ask" (it goes once the reader says yes, asked where it is sent) or
+--- "never" (it stays out), the strictest of the kinds it was made from (the
+--- book's values, the provider's column, an answer given in this chat). A
+--- window whose text was made from none of the reader's data (a reference
+--- entry, a Wikipedia article) is always "allow".
+--- @return string state, string|nil the kind that decides it
+function WindowChat.contextState(wc, features, provider, path, ui)
     local kinds = WindowChat.kinds(wc)
-    if #kinds == 0 then return true end
+    if #kinds == 0 then return "allow" end
     local Gates = require("koassistant.request.privacy_gates")
     local ctx = Gates.context(features or {}, provider, { path = path, ui = ui })
+    local worst, at = "allow", nil
     for _i, kind in ipairs(kinds) do
         local state = Gates.resolve(kind, ctx)
-        if state ~= "allow" then return false, kind, state end
+        if (STATE_RANK[state] or STATE_RANK.ask) > STATE_RANK[worst] then worst, at = state, kind end
     end
-    return true
+    return worst, at
+end
+
+--- Whether the window's text may go to this provider now, with no question
+--- left to ask
+--- @return boolean allowed, string|nil the kind that is not, string|nil its state
+function WindowChat.contextAllowed(wc, features, provider, path, ui)
+    local state, kind = WindowChat.contextState(wc, features, provider, path, ui)
+    if state == "allow" then return true end
+    return false, kind, state
+end
+
+--- The question's line for each kind the window's text was made from
+function WindowChat.amounts(wc)
+    local kind = known(wc and wc.kind)
+    local line = T(_("the text of this window (%1)"), WindowChat.kindLabel(kind))
+    local amounts = {}
+    for _i, k in ipairs(WindowChat.kinds(wc)) do amounts[k] = line end
+    if kind == "xray" then
+        -- (the X-Ray chat's own words for the same text)
+        amounts.book_text = _("this X-Ray entry, built from the book's text")
+        amounts.annotations = _("this X-Ray entry, built with your notes")
+        amounts.highlights = _("this X-Ray entry, built with your highlights")
+        amounts.notebook = _("this X-Ray entry, built with your notebook")
+    elseif kind == "footnote" then
+        amounts.nearby_text = _("the text of this footnote")
+    end
+    return amounts
+end
+
+--- What a request from this configuration would send of the reader's data
+--- beyond the selected words: the kinds the window's text was made from,
+--- where the mode sends that text and the action takes it. Optional, as the
+--- text around a selection on a page is: the request goes on without it. It
+--- is asked for where it is sent (the input window's Send, an action's run),
+--- as the text around a selection in the book is; nothing is asked to open
+--- the chat or to pick how much goes along.
+--- @param features table the run's own (reads _window_chat)
+--- @param action table|nil the action about to run (nil = a typed message)
+--- @return table|nil kinds ({ kind, required = false } entries), table|nil amounts
+function WindowChat.neededKinds(features, action)
+    local wc = features and features._window_chat
+    if type(wc) ~= "table" then return nil end
+    if action and not WindowChat.takesNote(action) then return nil end
+    if WindowChat.contextText(wc) == "" then return nil end
+    local kinds = {}
+    for _i, kind in ipairs(WindowChat.kinds(wc)) do kinds[#kinds + 1] = { kind = kind, required = false } end
+    if #kinds == 0 then return nil end
+    return kinds, WindowChat.amounts(wc)
 end
 
 --- What a request from this configuration carries before its selected text:
@@ -415,7 +805,9 @@ function WindowChat.describe(window, sel, mode)
     for k, v in pairs(type(window) == "table" and window or {}) do wc[k] = v end
     wc.kind = known(wc.kind)
     -- the text itself, read now: the description outlives the window
-    wc.text = WindowChat.textOf(window)
+    -- (without the soft hyphens a real footnote's words hold)
+    wc.text = WindowChat.cleanText(WindowChat.textOf(window))
+    wc._place = nil
     wc.sel = sel
     wc.mode = mode or WindowChat.DEFAULT_MODE
     return wc
@@ -429,8 +821,12 @@ end
 function WindowChat.chip(cfg, o)
     local wc = cfg and cfg.features and cfg.features._window_chat
     if type(wc) ~= "table" or WindowChat.textOf(wc) == "" then return nil end
+    -- a chat about the whole of a window has nothing more of it to take along
+    if wc.whole then return nil end
+    -- on = something goes along unless the reader said Never (text on Ask
+    -- is asked for at Send, as the text around a selection on a page is)
     local on = WindowChat.contextText(wc) ~= ""
-        and WindowChat.contextAllowed(wc, cfg.features, cfg.provider, o.path, o.ui)
+        and WindowChat.contextState(wc, cfg.features, cfg.provider, o.path, o.ui) ~= "never"
     local label
     if on then
         label = o.emoji and "\u{1F3AF} 1" or T(_("Ctx (%1)"), 1)
@@ -441,17 +837,18 @@ function WindowChat.chip(cfg, o)
     return { text = label, callback = pick, hold_callback = pick }
 end
 
---- The chip's choices: nothing, the sentence, the paragraph, the whole text.
---- A pick whose text needs the reader's yes for this provider asks first.
+--- The chip's choices: the whole text, the paragraph, the sentence, nothing.
+--- A pick asks nothing: text the reader has not allowed yet is asked for
+--- where it is sent (the Send, an action's run), and the Send goes on without
+--- it on a no. Text the reader set to Never stays out: a pick of it says so,
+--- with the door to that setting. The row marked is what really goes along.
 function WindowChat.pickContext(cfg, o)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
     local features = cfg.features
     local wc = features._window_chat
-    local kind = known(wc.kind)
-    local current = WindowChat.effectiveMode(wc)
-    local allowed = WindowChat.contextAllowed(wc, features, cfg.provider, o.path, o.ui)
-    if not allowed then current = "none" end
+    local current = WindowChat.sentMode(wc)
+    if WindowChat.contextState(wc, features, cfg.provider, o.path, o.ui) == "never" then current = "none" end
     local dialog
     local function done()
         if o.refresh then o.refresh() end
@@ -467,26 +864,19 @@ function WindowChat.pickContext(cfg, o)
             wc.mode = mode
             done()
         end
-        if WindowChat.contextAllowed(wc, features, cfg.provider, o.path, o.ui) then
+        if WindowChat.contextState(wc, features, cfg.provider, o.path, o.ui) ~= "never" then
             apply()
             return
         end
-        -- the window's text was made from something of the reader's that is
-        -- not allowed for this provider yet: asked for now, where it was picked
+        -- Never, for this book, for all books or said in this chat: the
+        -- refusal names where it is set (an answer given in this chat is
+        -- asked again)
         local kinds = {}
         for _i, k in ipairs(WindowChat.kinds(wc)) do kinds[#kinds + 1] = { kind = k, required = true } end
-        local line = T(_("the text of this window (%1)"), WindowChat.kindLabel(kind))
-        local amounts = {}
-        for _i, k in ipairs(WindowChat.kinds(wc)) do amounts[k] = line end
-        if kind == "xray" then
-            -- (the X-Ray chat's own words for the same text)
-            amounts.book_text = _("this X-Ray entry, built from the book's text")
-            amounts.annotations = _("this X-Ray entry, built with your notes")
-        end
         require("koassistant.ui.data_access").withAccess(o.plugin, nil, {
             features = features, provider = cfg.provider, path = o.path, ui = o.ui,
-            kinds = kinds, action_name = _("Chat about this"), amounts = amounts,
-            on_cancel = done,
+            kinds = kinds, action_name = _("Chat about this"), amounts = WindowChat.amounts(wc),
+            on_cancel = done, on_refused = done,
         }, apply)
     end
     local rows = {}
@@ -498,9 +888,10 @@ function WindowChat.pickContext(cfg, o)
         } }
     end
     row("whole", WindowChat.wholeRow(wc))
-    local located = WindowChat.locate(WindowChat.textOf(wc), wc.sel or "") ~= nil
-    row("paragraph", _("Paragraph"), located)
-    row("sentence", _("Sentence"), located)
+    -- (the paragraph and the sentence need the selection's place in the text)
+    local placed = WindowChat.placed(wc)
+    row("paragraph", _("Paragraph"), placed)
+    row("sentence", _("Sentence"), placed)
     row("none", _("Nothing"))
     rows[#rows + 1] = { { text = _("Close"), callback = function() UIManager:close(dialog) end } }
     dialog = ButtonDialog:new{
@@ -514,8 +905,8 @@ end
 --- chat's opens on an entry. The chat is the window's book's (B829), its
 --- action list the X-Ray Chat list, its request says where the words were
 --- selected, and the window's text goes along as the reader's default says.
---- Nothing is asked to open it: text that needs the reader's yes stays out
---- until it is picked in the context chip.
+--- Nothing is asked to open it: text that needs the reader's yes is asked
+--- for at the Send (or at an action's run), as everywhere.
 --- @param text string the selected words
 --- @param o table { ui, plugin, configuration, document_path, window }
 function WindowChat.start(text, o)

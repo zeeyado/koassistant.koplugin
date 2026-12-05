@@ -524,8 +524,10 @@ function MinimalPopup:init()
                         -- with where the selection stands on the screen: an
                         -- answer about it is shown beside it (B819)
                         local w = self.scroll_w
+                        local inner = w and (w.htmlbox_widget or w.text_widget)
+                        -- (and the widget itself: Select and Select all, B841)
                         self.on_select(text, hold_duration, function() self:clearHighlight() end,
-                            Viewer.selectionBoxes(w and (w.htmlbox_widget or w.text_widget)))
+                            Viewer.selectionBoxes(inner), inner)
                     end
                 end,
             }
@@ -1071,9 +1073,9 @@ function MinimalPopup.showForResponse(opts)
         end
         if viewer.handleTextSelection then
             -- what that window does with a held word or passage, here
-            spec.on_select = function(selected, hold_duration, clear_highlight, boxes)
+            spec.on_select = function(selected, hold_duration, clear_highlight, boxes, widget)
                 viewer:handleTextSelection(selected, hold_duration, nil, nil, nil,
-                    { clear_highlight = clear_highlight, boxes = boxes })
+                    { clear_highlight = clear_highlight, boxes = boxes, widget = widget })
             end
         end
         if viewer.canKeepNote and viewer:canKeepNote() then

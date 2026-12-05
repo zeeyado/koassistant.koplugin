@@ -21,10 +21,13 @@ local logger = require("koassistant.core.logger")
 local T = require("ffi/util").template
 
 -- A chat's title as a list shows it: a chat started from a window says which
--- kind of window, before its title ("Footnote · ...": B824). The title on
--- record is untouched.
-local function listTitle(chat, fallback)
+-- kind of window, and a chat about an X-Ray entry that it is one, before its
+-- title ("Footnote · ...", "X-Ray · ...": B824). The title on record is
+-- untouched. A list of one kind alone (the X-Ray browser's X-Ray chats)
+-- shows no label: its own title says it.
+local function listTitle(chat, fallback, only_kind)
     local title = chat.title or fallback
+    if only_kind and only_kind == chat.launched_from then return title end
     local label = require("koassistant.ui.window_chat").listLabel(chat.launched_from)
     return label and (label .. " \u{00B7} " .. title) or title
 end
@@ -734,7 +737,7 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
         logger.dbg("Chat " .. i .. " ID: " .. (chat.id or "unknown") .. " - " .. (chat.title or "Untitled"))
 
         local date_str = os.date("%Y-%m-%d %H:%M", chat.timestamp or 0)
-        local title = listTitle(chat, "Untitled")
+        local title = listTitle(chat, "Untitled", nav_context.filter_launched_from)
         local model = chat.model or "Unknown"
         -- Shorten model name for display (strip date suffix)
         local short_model = model:gsub("%-20%d%d%d%d%d%d$", "")

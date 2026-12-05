@@ -66,6 +66,8 @@ local Constants = require("koassistant.core.constants")
 --   local_note       - Details-view note replacing the generic "local action: no AI
 --                      call is made" line — for local handlers that DO call an API
 --                      (image_gen); translated string (optional)
+--   popup_only       - With menu_button: a button of the dictionary popup alone
+--                      (lookup_chat); the highlight menu's manager does not list it.
 --   menu_button      - A button of the highlight menu and the dictionary popup, not an
 --                      action on the selection (model_switch): it goes first when added,
 --                      and the input dialogs and the bypass pickers leave it out
@@ -745,6 +747,28 @@ Use plain language first, adding the technical term in parentheses when it helps
         in_highlight_menu = 1,
         local_note = _("A button, not an action: it sends nothing. A pick changes your model for everything after, as Settings → Model does. The highlight menu and the dictionary popup can show it."),
         menu_button = true,
+        exclude_from_compact = true,
+        no_duplicate = true,
+        builtin = true,
+    },
+    -- The chat button of KOReader's lookup window (B842; the maintainer,
+    -- 2026-12-05: "we have no way to chat about the whole entry as it shows"):
+    -- the input window on the entry the window shows (a dictionary entry, a
+    -- commentary, a Wikipedia article), for a typed question or an action
+    -- about all of it (main.lua draws it, AskGPT:chatAboutLookup). A member of
+    -- the Dictionary Popup list alone (`popup_only`): placed, moved and
+    -- removed in that list's manager, which is its setting; there by default,
+    -- after the actions.
+    lookup_chat = {
+        id = "lookup_chat",
+        text = _("Chat"),
+        description = _("Opens the input window on the entry this window shows (a dictionary entry, a commentary, a Wikipedia article): type a question about it or pick an action."),
+        context = "highlight",
+        local_handler = "lookup_chat",
+        in_dictionary_popup = 7,
+        local_note = _("A button, not an action: nothing is sent until you send a message or run an action in the window it opens. The chat is about the whole entry as shown; to ask about a few words of it, select them in the window. KOReader's dictionary and Wikipedia window show it."),
+        menu_button = true,
+        popup_only = true,
         exclude_from_compact = true,
         no_duplicate = true,
         builtin = true,

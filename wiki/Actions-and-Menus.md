@@ -349,7 +349,7 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 
 - **Show AI buttons** (on): AI buttons in KOReader's dictionary popup.
 - **Show (KOA) on KOAssistant's buttons** (on): the same mark in the dictionary popup; takes effect on the next lookup.
-- **Dictionary Popup Actions**: which actions appear and their order, custom ones and the model button included. The dictionary actions themselves are in [Dictionary and Translation](Dictionary-and-Translation).
+- **Dictionary Popup Actions**: which actions appear and their order, custom ones, the model button and the **Chat** button included (Chat opens the input window on the whole entry the window shows, and is the one button KOReader's Wikipedia window gets: [Chat Windows](Chat-Windows#chat-about-this)). The dictionary actions themselves are in [Dictionary and Translation](Dictionary-and-Translation).
 
 ### Input dialogs
 

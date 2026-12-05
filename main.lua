@@ -7044,6 +7044,9 @@ function AskGPT:syncDictButtons()
           ModelSwitch.relabel(self_ref, popup.button_table, spec_id)
         end)
       end
+    elseif act.local_handler == "lookup_chat" then
+      -- The chat button (B842): the input window on the entry shown
+      spec.callback = function(popup) self_ref:chatAboutLookup(popup) end
     else
       spec.callback = function(popup)
         self_ref:executeDictAction(act, popup.word, popup, popup._koassistant_non_reader,
@@ -7085,6 +7088,34 @@ function AskGPT:syncDictButtons()
       return DictButtons.showNoteButton(popup, self_ref.settings:readSetting("features") or {})
     end,
     callback = function(popup) self_ref:keepDictionaryDefinition(popup) end,
+  })
+end
+
+--- KOReader's lookup window (a dictionary entry, a commentary a plugin shows
+--- there, a Wikipedia article): the input window on the entry it shows, for a
+--- typed question or an action about ALL of it (B842; the maintainer,
+--- 2026-12-05: "what about a chat about this for the whole entry ... we have
+--- no way to chat about the whole entry as it shows"). The chat is the
+--- window's owner's, as a chat about words selected in it is (B829), marked
+--- with the window's kind; nothing is sent to open it.
+-- @param popup KOReader's DictQuickLookup
+function AskGPT:chatAboutLookup(popup)
+  local DictButtons = require("koassistant.ui.dict_buttons")
+  local WindowChat = require("koassistant.ui.window_chat")
+  local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+  local window = DictButtons.windowOf(popup, WindowChat.htmlText)
+  local text = WindowChat.cleanText(WindowChat.textOf(window))
+  if not text:find("%S") then return end
+  -- the whole of what is shown: nothing was selected, and there is nothing
+  -- more of the window to take along
+  window.text, window.whole = text, true
+  local ReaderUI = require("apps/reader/readerui")
+  local reader_ui = ReaderUI.instance or self.ui
+  local open_path = reader_ui and reader_ui.document and reader_ui.document.file or nil
+  WindowChat.start(text, {
+    ui = reader_ui, plugin = self, configuration = self.configuration,
+    document_path = popup._koassistant_lookup_book or ChatGPTViewer.ownerUnder(popup) or open_path,
+    window = window,
   })
 end
 
@@ -7272,6 +7303,14 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
             ModelSwitch.relabel(self_ref, dict_popup.button_table, "koassistant_model")
           end)
         end,
+      }
+    end
+    if action.local_handler == "lookup_chat" then
+      -- The chat button (B842), as on the new API
+      return {
+        text = Constants.koaLabel(ActionService.getActionDisplayText(action, features), "dictionary", features),
+        font_bold = true,
+        callback = function() self_ref:chatAboutLookup(dict_popup) end,
       }
     end
     return {
@@ -25356,6 +25395,7 @@ function AskGPT:patchTextSelectionHandlers()
       append_to_notebook = append_to_notebook,
       clear_highlight = function() clearViewerHighlight(self) end,
       selection_boxes = ChatGPTViewer.selectionBoxes(viewerTextWidget(self)),
+      text_widget = viewerTextWidget(self),
       -- what this window is, for a chat about the selection (B824)
       window = { kind = "viewer", title = type(self.title) == "string" and self.title or nil,
         text = type(self.text) == "string" and self.text or nil },
@@ -25449,22 +25489,14 @@ function AskGPT:patchTextSelectionHandlers()
           save_selection = save_selection,
           clear_highlight = function() clearDictHighlight(dql_self) end,
           selection_boxes = ChatGPTViewer.selectionBoxes(dictTextWidget(dql_self)),
+          text_widget = dictTextWidget(dql_self),
           -- what this window is, for a chat about the selection (B824): the
-          -- entry on screen, of a dictionary (named: its name says what the
-          -- entry is, a plugin's own source included) or of Wikipedia
-          window = (function()
-            local DictButtons = require("koassistant.ui.dict_buttons")
-            local to_plain = require("util").htmlToPlainTextIfHtml
-            -- (the name alone: no conversion of the entry's text for it)
-            local _shown, from = DictButtons.shownDefinition(dql_self)
-            return {
-              kind = dql_self.is_wiki and "wikipedia" or "dictionary",
-              word = dql_self.displayword or dql_self.lookupword or dql_self.word,
-              title = (not dql_self.is_wiki and type(from) == "table"
-                and type(from.dictionary) == "string") and from.dictionary or nil,
-              text = function() return (DictButtons.shownDefinition(dql_self, to_plain)) end,
-            }
-          end)(),
+          -- entry on screen, of a lookup source (named: its name says what
+          -- the entry is, a dictionary, a commentary, a plugin's own source)
+          -- or of Wikipedia
+          -- (an HTML entry as the text a reader sees: a line per block)
+          window = require("koassistant.ui.dict_buttons").windowOf(dql_self,
+            require("koassistant.ui.window_chat").htmlText),
         })
       end
     end
@@ -25553,6 +25585,7 @@ function AskGPT:patchTextSelectionHandlers()
         append_to_notebook = append_to_notebook,
         clear_highlight = clear,
         selection_boxes = ChatGPTViewer.selectionBoxes(textWidget()),
+        text_widget = textWidget(),
         -- what this window is, for a chat about the selection (B824): what
         -- the one who filled the panel says it shows (the X-Ray card: an
         -- X-Ray entry), else a footnote, whose text is the book's own, the
@@ -25560,8 +25593,10 @@ function AskGPT:patchTextSelectionHandlers()
         window = type(popup._koassistant_window) == "table" and popup._koassistant_window or {
           kind = "footnote",
           kinds = { "nearby_text" },
+          -- (as a reader sees it: a line per paragraph, none of the soft
+          -- hyphens KOReader has the page engine put into a footnote's words)
           text = function()
-            return type(popup.html) == "string" and require("util").htmlToPlainTextIfHtml(popup.html) or nil
+            return type(popup.html) == "string" and require("koassistant.ui.window_chat").htmlText(popup.html) or nil
           end,
         },
       })

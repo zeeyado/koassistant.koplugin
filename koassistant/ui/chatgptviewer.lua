@@ -4932,6 +4932,8 @@ function ChatGPTViewer:showTextSelectionPopup(text, elsewhere)
     -- the other window's that showed this chat's text
     selection_boxes = (elsewhere and elsewhere.boxes)
       or (not elsewhere and ChatGPTViewer.selectionBoxes(self:_selectionWidget()) or nil),
+    -- the widget that draws the text and its selection (Select, Select all: B841)
+    text_widget = (elsewhere and elsewhere.widget) or (not elsewhere and self:_selectionWidget() or nil),
     -- what this window is, for a chat about the selection (B824)
     window = ChatGPTViewer.windowDescription(self),
   })
@@ -5301,6 +5303,13 @@ end
 function ChatGPTViewer.buildTextSelectionPopup(text, opts)
   local ui = opts.ui
   local plugin = opts.plugin
+  -- The selected words as the window's own text writes them, where the
+  -- window handed that text over: KOReader's HTML widget gives a selection
+  -- as the words it drew, joined by spaces (a word broken at a line's end
+  -- with its hyphen, a word ended after a typographic apostrophe in two)
+  if opts.window then
+    text = require("koassistant.ui.window_chat").asWritten(opts.window, text)
+  end
   local document_path = opts.document_path
   local clear_highlight = opts.clear_highlight
   -- Real book path only — chat stores use sentinel paths
@@ -5322,6 +5331,54 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
   -- off (B819): for the two rows whose answer can be a popup beside it. The
   -- other rows clear the mark as they close the popup.
   local selection = ChatGPTViewer.windowSelection(opts.selection_boxes, clear_highlight)
+
+  -- Select and Select all (B841): the selection made longer than one hold
+  -- makes it. Select is KOReader's own word and way for a book's page: the
+  -- selection stays, the reader scrolls this window and holds a word, and
+  -- the menu opens again on everything between (the widget hands the
+  -- window's own callback the joined text, koassistant/ui/selection_extend.lua).
+  -- Select all opens the menu again on the window's whole text.
+  local select_row
+  do
+    local SelectionExtend = require("koassistant.ui.selection_extend")
+    local inner = opts.text_widget
+    if inner and not opts.all_selected and SelectionExtend.canAll(inner) then
+      select_row = {}
+      if SelectionExtend.can(inner) then
+        select_row[#select_row + 1] = {
+          text = _("Select"),
+          callback = function()
+            -- the menu goes, the mark stays: the next hold here ends the selection
+            if dialog_ref.dialog then UIManager:close(dialog_ref.dialog) end
+            if SelectionExtend.start(inner) then
+              UIManager:show(Notification:new{
+                text = _("Scroll if needed, then hold the word where the selection should end."),
+                timeout = 4,
+              })
+            elseif clear_highlight then
+              clear_highlight()
+            end
+          end,
+        }
+      end
+      select_row[#select_row + 1] = {
+        text = _("Select all"),
+        callback = function()
+          if dialog_ref.dialog then UIManager:close(dialog_ref.dialog) end
+          local all = SelectionExtend.all(inner)
+          if not all then
+            if clear_highlight then clear_highlight() end
+            return
+          end
+          local again = {}
+          for k, v in pairs(opts) do again[k] = v end
+          again.selection_boxes = ChatGPTViewer.selectionBoxes(inner)
+          again.all_selected = true
+          ChatGPTViewer.buildTextSelectionPopup(all, again)
+        end,
+      }
+    end
+  end
 
   -- Copy
   table.insert(flat_buttons, {
@@ -5540,8 +5597,11 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     })
   end
 
-  -- Arrange in 2-column grid
+  -- Arrange in 2-column grid, the two rows that change WHAT is selected first
+  -- and on a row of their own (as KOReader's own highlight menu starts with
+  -- Select)
   local buttons = {}
+  if select_row then buttons[1] = select_row end
   for i = 1, #flat_buttons, 2 do
     if flat_buttons[i + 1] then
       table.insert(buttons, { flat_buttons[i], flat_buttons[i + 1] })

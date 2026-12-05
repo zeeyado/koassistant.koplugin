@@ -842,10 +842,11 @@ local function processActionList(service, saved, flag_field, dismissed_key)
 end
 
 -- Add an id to a menu list: a menu_button (the model button) goes first, among
--- KOAssistant's buttons; an action goes last
+-- KOAssistant's buttons; an action goes last, and so does the lookup window's
+-- chat button
 local function insertMember(service, list, action_id)
     local action = service:getAction("highlight", action_id)
-    if action and action.menu_button then
+    if action and action.menu_button and not action.popup_only then
         table.insert(list, 1, action_id)
     else
         table.insert(list, action_id)
@@ -973,11 +974,14 @@ function ActionService:getAllHighlightActionsWithMenuState()
 
     local result = {}
     for _, action in ipairs(all_actions) do
-        table.insert(result, {
-            action = action,
-            in_menu = menu_positions[action.id] ~= nil,
-            menu_position = menu_positions[action.id],
-        })
+        -- (a button of the dictionary popup alone is no member of this menu)
+        if not action.popup_only then
+            table.insert(result, {
+                action = action,
+                in_menu = menu_positions[action.id] ~= nil,
+                menu_position = menu_positions[action.id],
+            })
+        end
     end
 
     -- Sort: menu items first (by position), then non-menu items (alphabetically)
