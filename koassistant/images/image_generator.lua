@@ -17,7 +17,7 @@ Currently supported providers and their image-generation endpoints:
   • replicate  → https://api.replicate.com/v1/models/<owner>/<name>/predictions
     (an image provider only: one key for many makers' models; the fetch
     child follows the prediction to its end, followPrediction, and the
-    picture is fetched from replicate.delivery without the key)
+    picture is fetched from the https link it answers with, without the key)
 
 Model inventory lives in koassistant/request/model_lists.lua (`_image_models`);
 this file holds only wire/endpoint facts. Generated images are kept in
@@ -1182,14 +1182,15 @@ end
 
 local REPLICATE_FINAL = { succeeded = true, failed = true, canceled = true }
 
---- Whether a link is on Replicate's file host, replicate.delivery or a
---- subdomain of it, over https: the only place a Replicate picture is
---- fetched from (without the key). Pure.
-function ImageGenerator.replicateDelivery(url)
+--- Whether a Replicate picture's link may be fetched: https and a plain
+--- address (httpOrigin), on whatever host. The host cannot be named in
+--- advance: on 2026-12-06 the same model answered from replicate.delivery
+--- and minutes later from a presigned Cloudflare R2 link whose query is its
+--- signature. The download never carries the key, as for any provider's
+--- answered link. Pure.
+function ImageGenerator.replicateOutputLink(url)
     local origin, origin_key = httpOrigin(url)
-    if not origin then return false end
-    local host = origin_key:match("^https://(.+)$")
-    return host ~= nil and (host == "replicate.delivery" or host:sub(-19) == ".replicate.delivery")
+    return origin ~= nil and origin_key:sub(1, 8) == "https://"
 end
 
 --- Whether a model id can go into Replicate's address: owner/name, each a
@@ -1240,23 +1241,19 @@ function ImageGenerator.followPrediction(code, body, get, opts)
 end
 
 --- What a failed Replicate request most likely means, said under its own
---- sentence: the key, the account's credit, the model's address, the rate,
---- and Replicate's 500, which is also its answer to a value a model does
---- not take (seen 2026-12-06: an aspect_ratio outside the model's list).
---- "" for any other status. Pure.
+--- sentence, for the statuses seen on 2026-12-06: the key (401), the
+--- model's address (404), and Replicate's 500, which is also its answer to
+--- a value a model does not take (an aspect_ratio outside the model's
+--- list). "" for any other status. Pure.
 function ImageGenerator.replicateHint(code)
     code = tonumber(code)
     local hint
     if code == 401 then
         hint = _("Replicate did not accept the API token. Check it under Settings → API Keys & Auth → Replicate.")
-    elseif code == 402 then
-        hint = _("Replicate asks for payment: the account may have no credit left. Check its billing page on replicate.com.")
     elseif code == 404 then
         hint = _("Replicate has nothing at this model's address. Check the model ID (owner/name).")
     elseif code == 500 then
-        hint = _("Replicate answers so when a model does not take a value it was sent. With a model ID you typed, Shape: Let the model choose sends no aspect ratio.")
-    elseif code == 429 then
-        hint = _("Replicate is limiting how fast requests come in. Try again in a moment.")
+        hint = _("Replicate also answers 500 when a model does not take a value it was sent. For a model ID you typed, set Shape to Let the model choose: no aspect ratio is sent then.")
     end
     return hint and ("\n\n" .. hint) or ""
 end
@@ -1321,8 +1318,10 @@ local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_
         for name, value in pairs(extra_headers or {}) do headers[name] = value end
         return headers
     end
+    -- A custom server's key and Replicate's token follow no redirect: on a
+    -- GET (Replicate's looks below) LuaSocket would carry the header along
     local redirect
-    if endpoint and endpoint.custom_provider then redirect = false end
+    if endpoint and (endpoint.custom_provider or endpoint.is_replicate) then redirect = false end
 
     return makePipeFetchFn(function()
         local body_str = request_body_str
@@ -1349,6 +1348,7 @@ local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_
                 return BaseHandler.fetchInSubprocess(endpoint.predictions .. "/" .. id, {
                     headers = { Authorization = "Bearer " .. tostring(api_key) },
                     resolved_ip = resolved_ip,
+                    redirect = false,
                     timeout = 30,
                 })
             end, { started = started, now = os.time, sleep = ffiutil.sleep })
@@ -2103,7 +2103,7 @@ local function geminiNoImageMessage(resp, candidate, texts)
 end
 
 -- A Replicate prediction as the fetch child handed it on (followPrediction):
--- the first picture of a succeeded one, when it is on replicate.delivery; a
+-- the first picture of a succeeded one, when its link is https; a
 -- failed one's own sentence (the model's error: the input it may echo is the
 -- prompt, which the caption shows anyway, and the key is never in it), and
 -- whether it reads as the safety check's refusal (B844, in the words the
@@ -2118,8 +2118,9 @@ local function replicateAnswer(resp, body)
         if not url or url == "" then
             return nil, _("Replicate's model finished without a picture.")
         end
-        if not ImageGenerator.replicateDelivery(url) then
-            return nil, _("Replicate answered with a picture link that is not on replicate.delivery, so it was not fetched.")
+        -- the link itself is never shown: its query is a signature
+        if not ImageGenerator.replicateOutputLink(url) then
+            return nil, _("Replicate answered with a picture link that is not a plain https address, so it was not fetched.")
         end
         return { url = url }
     end
@@ -2850,7 +2851,10 @@ function ImageGenerator._run(st)
         end
         active_pid = pid
         pollSubprocess(pid, parent_read_fd, guarded(function(raw)
-            logger.dbg("KOAssistant: image gen result:", raw and #raw or 0, "bytes; head:", raw and raw:sub(1, 120) or "<empty>")
+            -- (a Replicate prediction's head is not logged: its picture's
+            -- link is signed in the query)
+            logger.dbg("KOAssistant: image gen result:", raw and #raw or 0, "bytes; head:",
+                endpoint.is_replicate and "-" or (raw and raw:sub(1, 120) or "<empty>"))
             if cancelled then return end
             if not raw or raw == "" then
                 fail(_("Empty response from image generation API."))

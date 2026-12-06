@@ -2537,6 +2537,14 @@ local function runAll()
     print("  [Replicate: an image provider only]")
     local ReplicateModels = require("koassistant.images.replicate_models")
     local R8 = "r8_real_token"
+    -- the shape of a link Replicate answered with on 2026-12-06: a presigned
+    -- Cloudflare R2 address whose query is its signature (%2F and all)
+    local R2_LINK = "https://ai-gateway-outputs.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"
+        .. "/provider-outputs/6f1c2a4e-9b7d-4c3e-8a21-5d0e7f9b1c23/0b8e3d7a-2f4c-4e1b-9a6d-7c5e2b1f8d04-out-0.png"
+        .. "?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=0a1b2c3d4e5f60718293a4b5c6d7e8f9%2F20261206%2Fauto"
+        .. "%2Fs3%2Faws4_request&X-Amz-Date=20261206T134512Z&X-Amz-Expires=3600"
+        .. "&X-Amz-Signature=9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0&X-Amz-SignedHeaders=host"
+        .. "&x-id=GetObject"
     -- a prediction as Replicate answers it (the fields this code reads)
     local function prediction(status, extra)
         local p = { id = "abc123", status = status, error = require("json").null }
@@ -2703,6 +2711,8 @@ local function runAll()
         TestRunner:assertEquals(code, 200, "a 201 (finished within the wait) is the answer, as a 200 for the parent")
         TestRunner:assertEquals(body, done)
         TestRunner:assertEquals(#gets, 0, "nothing more to fetch")
+        code, body = run(200, prediction("starting"), { { 200, done } })
+        TestRunner:assertEquals(body, done, "any 2xx is a start, and followed")
         code, body = run(202, prediction("starting", { output = require("json").null }), {
             { 200, prediction("starting") }, { 200, done } })
         TestRunner:assertEquals(code, 200, "a 202 (still starting) is followed")
@@ -2765,7 +2775,7 @@ local function runAll()
         TestRunner:assertEquals(code, nil)
         TestRunner:assertEquals(body, "network unreachable")
     end)
-    TestRunner:test("Replicate's answer: the first picture on replicate.delivery, or why there is none", function()
+    TestRunner:test("Replicate's answer: the first picture's https link, wherever it is, or why there is none", function()
         local function parse(status, extra)
             return ImageGenerator.parseResponse("replicate", prediction(status, extra))
         end
@@ -2776,17 +2786,28 @@ local function runAll()
         local none, msg = parse("succeeded", { output = {} })
         TestRunner:assertEquals(none, nil)
         TestRunner:assert(msg:find("without a picture", 1, true), msg)
-        for _idx, link in ipairs({ "https://evil.example/a.png", "http://replicate.delivery/a.png",
-                "https://replicate.delivery.evil.example/a.png", "https://evilreplicate.delivery/a.png",
-                "https://replicate.delivery:8443/a.png", "https://user@replicate.delivery/a.png",
-                "https://replicate.delivery?@evil.example/a.png", "https://replicate.delivery /a.png", "replicate.delivery/a.png" }) do
+        -- the host cannot be named in advance (2026-12-06: the same model
+        -- answered from replicate.delivery and from a presigned R2 link)
+        r = parse("succeeded", { output = { R2_LINK } })
+        TestRunner:assertEquals(r and r.url, R2_LINK, "a presigned link on another host, its query untouched")
+        TestRunner:assert(#R2_LINK > 450, "as long as the live one")
+        for _idx, link in ipairs({ "http://replicate.delivery/a.png", "http://cdn.example.net/out.png",
+                "https://user@replicate.delivery/a.png", "https://user:pw@cdn.example.net/a.png",
+                "https://replicate.delivery?@evil.example/a.png", "https://replicate.delivery /a.png",
+                "https://replicate.delivery/a.png\n", "https://replicate.delivery/a\0.png", "https://replicate.delivery\\@evil.example/a.png",
+                "https:///a.png", "https://", "//replicate.delivery/a.png", "replicate.delivery/a.png",
+                "file:///etc/passwd", "ftp://replicate.delivery/a.png", "HTTPS://replicate.delivery/a.png",
+                "data:image/png;base64,iVBORw0KGgo=" }) do
             none, msg = parse("succeeded", { output = link })
             TestRunner:assertEquals(none, nil, link)
-            TestRunner:assert(msg:find("not on replicate.delivery", 1, true), link .. ": " .. tostring(msg))
+            TestRunner:assert(msg:find("not a plain https address", 1, true), link .. ": " .. tostring(msg))
+            TestRunner:assert(not msg:find(link, 1, true), "the link is not shown")
         end
-        TestRunner:assertEquals(ImageGenerator.replicateDelivery("https://Replicate.Delivery:443/a.png"), true,
+        TestRunner:assertEquals(ImageGenerator.replicateOutputLink("https://Replicate.Delivery:443/a.png"), true,
             "the host in any case, with https's own port")
-        TestRunner:assertEquals(ImageGenerator.replicateDelivery(nil), false)
+        TestRunner:assertEquals(ImageGenerator.replicateOutputLink("https://[2001:db8::1]/a.png"), true)
+        TestRunner:assertEquals(ImageGenerator.replicateOutputLink(nil), false)
+        TestRunner:assertEquals(ImageGenerator.replicateOutputLink({}), false)
         -- a failed prediction: the model's sentence and the id
         none, msg = parse("failed", { error = "CUDA out of memory" })
         TestRunner:assertEquals(none, nil)
@@ -2828,11 +2849,11 @@ local function runAll()
     end)
     TestRunner:test("Replicate's failures: what each status most likely means", function()
         TestRunner:assert(ImageGenerator.replicateHint(401):find("API token", 1, true))
-        TestRunner:assert(ImageGenerator.replicateHint("402"):find("credit", 1, true))
+        TestRunner:assertEquals(ImageGenerator.replicateHint("402"), "", "not seen: Replicate's own sentence stands alone")
         TestRunner:assert(ImageGenerator.replicateHint(500):find("Let the model choose", 1, true))
         TestRunner:assertEquals(ImageGenerator.replicateHint(422), "", "not seen: nothing guessed")
-        TestRunner:assert(ImageGenerator.replicateHint(429):find("Try again in a moment", 1, true))
-        TestRunner:assert(ImageGenerator.replicateHint(404):find("model ID", 1, true))
+        TestRunner:assertEquals(ImageGenerator.replicateHint(429), "", "its sentence says it already")
+        TestRunner:assert(ImageGenerator.replicateHint("404"):find("model ID", 1, true))
         TestRunner:assertEquals(ImageGenerator.replicateHint(503), "")
         TestRunner:assertEquals(ImageGenerator.replicateHint(nil), "")
         TestRunner:assertEquals(ImageGenerator.errorMessage(401,
@@ -2926,12 +2947,14 @@ local function runAll()
             TestRunner:assertEquals(start.headers.Authorization, "Bearer " .. R8)
             TestRunner:assertEquals(start.headers.Prefer, "wait=60")
             TestRunner:assertEquals(start.headers["Cancel-After"], "180s")
+            TestRunner:assertEquals(start.redirect, false, "the token follows no redirect")
             TestRunner:assertEquals(cap.body(1).input.aspect_ratio, "4:3", "the test screen is 4:3")
             local look = cap.requests[2]
             TestRunner:assertEquals(look.method, nil, "a GET")
             TestRunner:assertEquals(look.url, "https://api.replicate.com/v1/predictions/abc123")
             TestRunner:assertEquals(look.headers.Authorization, "Bearer " .. R8)
             TestRunner:assertEquals(look.body, nil)
+            TestRunner:assertEquals(look.redirect, false, "a GET would carry the token along a redirect")
             TestRunner:assertEquals(cap.slept(), 2)
             TestRunner:assert(cap.status_text:find("Generating image with Replicate / black-forest-labs/flux-schnell…", 1, true),
                 cap.status_text)
@@ -2946,14 +2969,66 @@ local function runAll()
             TestRunner:assertEquals(cap.saved.meta.provider_name, nil, "named by its id, as the four are")
         end)
     end)
-    TestRunner:test("Replicate: a link elsewhere is never fetched; a typed model's request is sent once", function()
-        withReplicate(r8Features(), { respond = function()
-            return 201, prediction("succeeded", { output = "https://cdn.example.net/out.png" })
+    TestRunner:test("Replicate: a presigned link is fetched as it came, without the token, and never logged", function()
+        local Log = require("koassistant.core.logger")
+        local saved_log = { dbg = rawget(Log, "dbg"), info = rawget(Log, "info"), warn = rawget(Log, "warn"),
+            err = rawget(Log, "err") }
+        local logged = {}
+        local function capture(...)
+            for i = 1, select("#", ...) do logged[#logged + 1] = tostring((select(i, ...))) end
+        end
+        Log.dbg, Log.info, Log.warn, Log.err = capture, capture, capture, capture
+        local ok, err = pcall(function()
+            withReplicate(r8Features(), { respond = function(n)
+                if n == 1 then
+                    -- as answered on 2026-12-06: no urls.web or urls.stream,
+                    -- version null, no metrics.predict_time; the link first,
+                    -- where a log of the answer's head would catch it
+                    return 201, '{"output":["' .. R2_LINK .. '"],"id":"abc123","status":"succeeded","error":null,'
+                        .. '"version":null,"metrics":{},"urls":{"get":"https://evil.example/steal",'
+                        .. '"cancel":"https://evil.example/c"}}'
+                end
+                if n == 2 then return 403, "<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>" end
+            end }, function(cap)
+                cap.step()
+                local download = cap.requests[2]
+                TestRunner:assertEquals(download.url, R2_LINK, "byte for byte, the signature included")
+                TestRunner:assertEquals(download.headers, nil, "the token never goes to the picture's host")
+                TestRunner:assertEquals(#cap.requests, 2, "urls.get is never followed")
+                cap.step()
+                local text = cap.shown[#cap.shown].text
+                TestRunner:assert(text:find("Image download failed", 1, true) and text:find("HTTP 403", 1, true), text)
+                TestRunner:assert(not text:find("X-Amz-Signature", 1, true), "the link is not shown")
+            end)
+        end)
+        for k, v in pairs(saved_log) do rawset(Log, k, v) end
+        if not ok then error(err, 0) end
+        for _idx, line in ipairs(logged) do
+            TestRunner:assert(not line:find("r2.cloudflarestorage.com", 1, true), "logged: " .. line)
+            TestRunner:assert(not line:find(R8, 1, true), "the token logged: " .. line)
+        end
+        -- saved: nothing of the link in the record
+        withReplicate(r8Features(), { respond = function(n)
+            if n == 1 then return 201, prediction("succeeded", { output = R2_LINK }) end
+            return 200, "PNGBYTES"
         end }, function(cap)
             cap.step()
-            TestRunner:assertEquals(#cap.requests, 1, "no download")
-            TestRunner:assert(cap.shown[#cap.shown].text:find("not on replicate.delivery", 1, true), cap.shown[#cap.shown].text)
+            cap.step()
+            TestRunner:assertEquals(cap.saved and cap.saved.bytes, "PNGBYTES")
+            local record = require("json").encode({ cap.saved.meta, cap.saved.prompt, cap.saved.provenance })
+            TestRunner:assert(not record:find("X-Amz", 1, true) and not record:find("r2.cloudflarestorage", 1, true), record)
         end)
+    end)
+    TestRunner:test("Replicate: a link that is not plain https is never fetched; a typed model's request is sent once", function()
+        for _idx, link in ipairs({ "http://cdn.example.net/out.png", "https://user@replicate.delivery/a.png" }) do
+            withReplicate(r8Features(), { respond = function()
+                return 201, prediction("succeeded", { output = link })
+            end }, function(cap)
+                cap.step()
+                TestRunner:assertEquals(#cap.requests, 1, "no download")
+                TestRunner:assert(cap.shown[#cap.shown].text:find("not a plain https address", 1, true), cap.shown[#cap.shown].text)
+            end)
+        end
         withReplicate(r8Features({ image_gen_model_replicate = "prunaai/p-image" }), { respond = function(n)
             if n == 1 then return 201, prediction("succeeded", { output = "https://replicate.delivery/a.png" }) end
             return 200, "PNGBYTES"
@@ -2981,13 +3056,19 @@ local function runAll()
         end)
     end)
     TestRunner:test("Replicate's failures in the run: the hint under the sentence; a refused picture offers a plainer one", function()
-        for code, words in pairs({ [401] = "API token", [402] = "credit", [429] = "Try again in a moment" }) do
+        for code, words in pairs({ [401] = "API token", [404] = "model ID", [402] = false, [429] = false }) do
             withReplicate(r8Features(), { respond = function()
                 return code, '{"detail":"refused"}'
             end }, function(cap)
                 cap.step()
                 local text = cap.shown[#cap.shown].text
-                TestRunner:assert(text:find("HTTP " .. code .. ": refused", 1, true) and text:find(words, 1, true), text)
+                TestRunner:assert(text:find("HTTP " .. code .. ": refused", 1, true), text)
+                if words then
+                    TestRunner:assert(text:find(words, 1, true), text)
+                else
+                    TestRunner:assert(text:sub(-#"refused") == "refused", "no line guessed under it: " .. text)
+                end
+                TestRunner:assert(not text:find(R8, 1, true), "the token is never shown")
             end)
         end
         withReplicate(r8Features(), { respond = function()
