@@ -749,8 +749,8 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     if lang_file then
         -- The book's language only for a request about one book: a library action
         -- keeps its first book's explicit override, as before, but is not answered
-        -- in that book's language. ({response_language} agrees: its resolution in
-        -- buildConsolidatedMessage takes no book for general and library requests.)
+        -- in that book's language. ({response_language} agrees: handlePredefinedPrompt
+        -- resolves it with no book for general and library requests.)
         local lang_ds = SafeDocSettings.resolve(lang_file)
         local one_book = not features.is_general_context and not features.is_library_context
         lang_fields = BookSettings.applyResponseLanguageOverride(lang_fields, lang_ds, one_book and function()
