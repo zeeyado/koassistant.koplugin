@@ -329,7 +329,7 @@ MODES:
     --inspect, -i <provider>     Inspect request for a single provider
     --compare, -c <p1> <p2> ...  Compare requests across providers
     --export, -e <provider>      Export request as JSON
-    --image <provider>           The image request (openai, xai, gemini, openrouter): framed prompt + body
+    --image <provider>           The image request (openai, xai, gemini, openrouter, replicate): framed prompt + body
     --list, -l                   List supported providers
     --web, -w                    Start web UI server (http://localhost:8080)
     --help, -h                   Show this help
@@ -555,7 +555,7 @@ local function inspectImage(provider, options)
     local ImageGenerator = require("koassistant.images.image_generator")
     local ModelLists = require("koassistant.request.model_lists")
     if not ModelLists.getImageModels(provider) then
-        io.stderr:write("Error: '" .. tostring(provider) .. "' makes no images here (openai, xai, gemini, openrouter).\n")
+        io.stderr:write("Error: '" .. tostring(provider) .. "' makes no images here (openai, xai, gemini, openrouter, replicate).\n")
         return false
     end
     local features = {}

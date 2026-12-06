@@ -207,10 +207,26 @@ TestRunner:test("the first key switches the provider only for a reader who has n
     TestRunner:assertFalse(switches("ollama", "gemini", true, false), "an Ollama user the same")
     TestRunner:assertFalse(switches("anthropic", "anthropic", true, false), "re-saving the current provider's own key")
     TestRunner:assertFalse(switches("anthropic", "gemini", false, true), "another key exists already")
+    TestRunner:assertFalse(switches("anthropic", "replicate", false, false), "a key that only draws pictures never switches")
     local body = fnBody(main, "showApiKeyDialog")
     TestRunner:assertTrue(body:find("firstKeySwitches(current, provider,\n                self_ref:isProviderConfigured(current), hasAnyApiKeys(f.api_keys, provider))", 1, true) ~= nil, "the Save asks the rule")
     TestRunner:assertTrue(body:find("f.model = self_ref:getEffectiveDefaultModel(provider)", 1, true) ~= nil, "the switch picks the new provider's default model")
     TestRunner:assertTrue(body:find("f.model = nil", 1, true) == nil)
+end)
+
+TestRunner:test("a key that only draws pictures is listed with the keys but is no chat provider in use", function()
+    local any = main:match("(local function hasAnyApiKeys%(gui_keys, exclude_provider%)\n.-\nend\n)")
+    TestRunner:assertTrue(any ~= nil, "hasAnyApiKeys")
+    local helpers = "local ModelLists = require('koassistant.request.model_lists')\n"
+        .. "local function guiKeyCount(v) return type(v) == 'string' and v ~= '' and 1 or 0 end\n"
+        .. "local function hasFileApiKey() return false end\n"
+    local hasAny = assert(load(helpers .. any .. "\nreturn hasAnyApiKeys", "hasAnyApiKeys"))()
+    TestRunner:assertFalse(hasAny({ replicate = "r8_real" }, "gemini"), "a Replicate token is not another chat key")
+    TestRunner:assertTrue(hasAny({ anthropic = "sk-real" }, "gemini"))
+    local menu = fnBody(main, "buildApiKeysMenu")
+    TestRunner:assertTrue(menu:find("for _i, provider in ipairs(ModelLists.getImageOnlyProviders()) do", 1, true) ~= nil,
+        "the API keys menu lists the image-only keys")
+    TestRunner:assertTrue(menu:find('status = " " .. _("(images only)") .. status,', 1, true) ~= nil, "and says what they are for")
 end)
 
 TestRunner:test("an X-Ray lookup from a card or the bypass is about the open book", function()

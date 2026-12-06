@@ -1,0 +1,71 @@
+--[[--
+Replicate's listed image models: plain data, one entry per model, read by
+ModelLists (the model row's list, the first entry the default) and by
+ImageGenerator (what Shape and Detail become for each model). A model that
+is not listed here is reached by typing its ID (owner/name) in the model
+row; it is sent the prompt and a conservative aspect ratio only.
+
+Each entry:
+  id      the model as Replicate names it (owner/name)
+  name    its name in the model row's list
+  ratios  the aspect_ratio values the model takes (Shape sends the nearest;
+          only "w:h" values: an enum's match_input_image, auto or exact
+          sizes are no candidates)
+  input   fixed inputs sent with every picture (nil = none)
+  detail  optional: { draft = {...}, standard = {...}, best = {...} }, the
+          inputs each Detail setting adds; without it the Detail row is
+          grayed
+
+Source: each model's input schema as Replicate's API served it on
+2026-12-06 (GET /v1/models/<owner>/<name>). A field the schema names is sent
+only with a value its enum lists; png wherever output_format offers it, so
+the picture's type does not change with the model's default.
+]]
+
+return {
+    -- The default: the fastest of them (a small picture finished in under
+    -- three seconds when the API was tried on 2026-12-06), so Draft, the
+    -- default Detail, stays quick
+    {
+        id = "black-forest-labs/flux-schnell",
+        name = "FLUX Schnell",
+        ratios = { "1:1", "16:9", "21:9", "3:2", "2:3", "4:5", "5:4", "3:4", "4:3", "9:16", "9:21" },
+        input = { output_format = "png", num_outputs = 1 },
+    },
+    {
+        id = "google/nano-banana-2.1",
+        name = "Nano Banana 2.1",
+        ratios = { "1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9",
+            "21:9" },
+        input = { output_format = "png" },
+        -- as Gemini's own Nano Banana 2.1 is drawn: 2K at Best, 1K otherwise
+        detail = { draft = { resolution = "1K" }, standard = { resolution = "1K" }, best = { resolution = "2K" } },
+    },
+    {
+        id = "black-forest-labs/flux-2-pro",
+        name = "FLUX.2 Pro",
+        ratios = { "1:1", "16:9", "3:2", "2:3", "4:5", "5:4", "9:16", "3:4", "4:3" },
+        input = { output_format = "png" },
+        detail = { draft = { resolution = "1 MP" }, standard = { resolution = "1 MP" }, best = { resolution = "2 MP" } },
+    },
+    {
+        id = "bytedance/seedream-5-lite",
+        name = "Seedream 5 Lite",
+        ratios = { "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9" },
+        input = { output_format = "png", max_images = 1 },
+        -- 2K is its smallest size
+        detail = { draft = { size = "2K" }, standard = { size = "2K" }, best = { size = "3K" } },
+    },
+    {
+        id = "openai/gpt-image-2.6-flare",
+        name = "GPT Image 2.6 Flare",
+        ratios = { "1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16" },
+        input = { output_format = "png", number_of_images = 1 },
+        detail = { draft = { quality = "low" }, standard = { quality = "medium" }, best = { quality = "high" } },
+    },
+    {
+        id = "alibaba/qwen-image-3-pro",
+        name = "Qwen Image 3 Pro",
+        ratios = { "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2" },
+    },
+}

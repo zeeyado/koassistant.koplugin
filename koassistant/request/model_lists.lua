@@ -1281,6 +1281,20 @@ ModelLists._image_models = {
     },
 }
 
+-- Replicate (an image provider only, not a chat provider): its listed models
+-- in koassistant/images/replicate_models.lua, where each carries what Shape
+-- and Detail become for it; any other model is typed as owner/name
+ModelLists._image_models.replicate = {}
+for _idx, m in ipairs(require("koassistant.images.replicate_models")) do
+    table.insert(ModelLists._image_models.replicate, m.id)
+end
+
+-- Providers whose key draws pictures and nothing else: listed under Settings
+-- → API Keys & Auth and read from apikeys.lua like the others, but never a
+-- chat provider (getAllProviders, the pickers, the setup wizard and the
+-- first key's switch of the main provider leave them out)
+ModelLists._image_only = { replicate = true }
+
 -- Image models the provider answers with another model: a stored pick goes out
 -- as the replacement (ModelLists.resolveImageModel). xAI serves
 -- grok-imagine-image-quality (and its alias -pro) with grok-imagine-image-2.0
@@ -1321,6 +1335,19 @@ function ModelLists.resolveImageModel(provider, stored)
     end
     local retired = ModelLists._image_retired[provider]
     return (retired and retired[stored]) or stored
+end
+
+-- The image-only providers (ModelLists._image_only), sorted
+function ModelLists.getImageOnlyProviders()
+    local out = {}
+    for provider in pairs(ModelLists._image_only) do out[#out + 1] = provider end
+    table.sort(out)
+    return out
+end
+
+-- Whether a key's provider only draws pictures (never a chat provider)
+function ModelLists.isImageOnly(provider)
+    return ModelLists._image_only[provider] == true
 end
 
 -- Get sorted list of all provider names

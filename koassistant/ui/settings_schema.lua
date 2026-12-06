@@ -3439,7 +3439,7 @@ local SettingsSchema = {
                                 return T(_("Provider: %1"), require("koassistant.images.image_generator")
                                     .providerOptionText(f, f.image_gen_provider))
                             end,
-                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it supports images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Pick it if its server makes images (LocalAI, a gateway), then name its image model under Custom provider model. A custom provider is never used for images unless you pick it here.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider can't make images, it appears when any image provider has a key, and the first tap asks which one to use (the answer is saved here)."),
+                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it supports images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nReplicate makes images only (it is no chat provider): pick it here, with its API token under Settings → API Keys & Auth.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Pick it if its server makes images (LocalAI, a gateway), then name its image model under Custom provider model. A custom provider is never used for images unless you pick it here.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider can't make images, it appears when any image provider has a key, and the first tap asks which one to use (the answer is saved here)."),
                             path = "features.image_gen_provider",
                             default = "auto",
                             -- the choices as they are now: these, then the
@@ -3455,6 +3455,7 @@ local SettingsSchema = {
                                 { value = "xai", text = "xAI (Grok)" },
                                 { value = "gemini", text = "Gemini" },
                                 { value = "openrouter", text = "OpenRouter" },
+                                { value = "replicate", text = "Replicate" },
                             },
                             separator = true,
                         },
@@ -3510,10 +3511,25 @@ local SettingsSchema = {
                             end,
                             help_text = _("OpenRouter draws with many makers' models through one key. GPT Image 2.5 Flare is fast and the cheapest (about half a cent at Draft); Nano Banana 2.1 is Google's everyday model; FLUX 3 (Black Forest Labs, about 5 cents), its small model FLUX 3 Klein (about a cent, and quick) and Seedream 5.0 Flash (ByteDance, about 2 cents) are other makers'; Recraft v4.1 Flash (under a cent) leans to illustration.\n\nMore models… lists OpenRouter's whole image catalog. Shape and Detail adapt to what the picked model takes."),
                             enabled_func = function(plugin) return imageRowsProvider(plugin) == "openrouter" end,
+                        },
+                        {
+                            -- Replicate's image model: the listed models or a
+                            -- typed owner/name ID. A submenu built when opened
+                            -- (main.lua replicateImageModelItems)
+                            id = "image_gen_model_replicate",
+                            type = "submenu",
+                            callback = "replicateImageModelItems",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Replicate model: %1"), imageModelLabel("replicate", f.image_gen_model_replicate))
+                            end,
+                            help_text = _("Replicate runs many makers' image models behind one API token. FLUX Schnell is the fastest; Nano Banana 2.1 is Google's everyday model; FLUX.2 Pro is Black Forest Labs' larger model; Seedream 5 Lite is ByteDance's; GPT Image 2.6 Flare is OpenAI's fast model; Qwen Image 3 Pro is Alibaba's.\n\nEnter a model ID… takes any other model by its ID on Replicate (owner/name): it is sent the prompt and an aspect ratio only, and Detail does not apply to it. Shape and Detail adapt to what a listed model takes."),
+                            enabled_func = function(plugin) return imageRowsProvider(plugin) == "replicate" end,
                             separator_func = function(plugin)
                                 -- the model rows end here unless the custom row follows
+                                local ImageGenerator = require("koassistant.images.image_generator")
                                 local f = plugin.settings:readSetting("features") or {}
-                                return #require("koassistant.images.image_generator").providerOptions(f) <= 5
+                                return #ImageGenerator.providerOptions(f) <= 1 + #ImageGenerator.PROVIDERS
                             end,
                         },
                         {
@@ -3532,8 +3548,9 @@ local SettingsSchema = {
                             end,
                             help_text = _("The image model of a custom provider picked as Provider above, by the ID its server knows it by.\n\nServer default names no model, for a server that draws with its own (LocalAI). Most gateways need the ID."),
                             visible_func = function(plugin)
+                                local ImageGenerator = require("koassistant.images.image_generator")
                                 local f = plugin.settings:readSetting("features") or {}
-                                return #require("koassistant.images.image_generator").providerOptions(f) > 5
+                                return #ImageGenerator.providerOptions(f) > 1 + #ImageGenerator.PROVIDERS
                             end,
                             enabled_func = function(plugin) return imageCustomProvider(plugin) ~= nil end,
                             separator = true,
@@ -3557,7 +3574,7 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Detail: %1"), optionText(IMAGE_DETAIL_OPTIONS, f.image_gen_detail or "draft"))
                             end,
-                            help_text = _("How much detail a picture gets, for every image provider. Draft is the fastest and cheapest; Best is the slowest and costs the most.\n\nOpenAI: quality low, medium or high (xhigh on the 2.5 models). xAI: grok-imagine-image-2.0 draws at low or medium quality, and Best at 2k. Gemini: Best draws at 2K, Draft and Standard at 1K, and at Draft Nano Banana 2.1 and Pro think as little as they can before drawing, which makes a picture faster.\n\nGrayed out while the model in use has a single setting (grok-imagine-image, Gemini Flash Lite)."),
+                            help_text = _("How much detail a picture gets, for every image provider. Draft is the fastest and cheapest; Best is the slowest and costs the most.\n\nOpenAI: quality low, medium or high (xhigh on the 2.5 models). xAI: grok-imagine-image-2.0 draws at low or medium quality, and Best at 2k. Gemini: Best draws at 2K, Draft and Standard at 1K, and at Draft Nano Banana 2.1 and Pro think as little as they can before drawing, which makes a picture faster. Replicate: Nano Banana 2.1 draws at 2K at Best and 1K otherwise, FLUX.2 Pro at 2 MP at Best and 1 MP otherwise, Seedream 5 Lite at 3K at Best and 2K otherwise, GPT Image 2.6 Flare at quality low, medium or high.\n\nGrayed out while the model in use has a single setting (grok-imagine-image, Gemini Flash Lite, and the Replicate models that take no such setting, a typed one included)."),
                             path = "features.image_gen_detail",
                             default = "draft",
                             options = IMAGE_DETAIL_OPTIONS,

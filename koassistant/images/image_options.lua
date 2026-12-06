@@ -27,6 +27,7 @@ local MODEL_ROW = {
     xai = "image_gen_model_xai",
     gemini = "image_gen_model_gemini",
     openrouter = "image_gen_model_openrouter",
+    replicate = "image_gen_model_replicate",
 }
 
 -- The longest a note, the picked names or a value show on their button; a
@@ -122,6 +123,100 @@ function ImageOptions.customModelItems(plugin, provider, after)
             end,
         },
     }
+end
+
+--- The picker of Replicate's image model: Default, the listed models by
+--- name, then a model ID typed as owner/name (any model on Replicate; one
+--- that is not owner/name is not saved). after: run when the box closes, on
+--- Save and on Cancel (the picture popup comes back).
+function ImageOptions.replicateModelItems(plugin, after)
+    local UIManager = require("ui/uimanager")
+    local ImageGenerator = require("koassistant.images.image_generator")
+    local ModelLists = require("koassistant.request.model_lists")
+    local function stored()
+        local v = (plugin.settings:readSetting("features") or {}).image_gen_model_replicate
+        return (type(v) == "string" and v ~= "" and v ~= "default") and v or "default"
+    end
+    local function save(value)
+        local f = plugin.settings:readSetting("features") or {}
+        f.image_gen_model_replicate = value
+        plugin.settings:saveSetting("features", f)
+        plugin.settings:flush()
+        plugin:updateConfigFromSettings()
+    end
+    local function radio(text, value)
+        return {
+            text = text,
+            radio = true,
+            checked_func = function() return stored() == value end,
+            callback = function() save(value) end,
+            keep_menu_open = true,
+        }
+    end
+    local items = { radio(T(_("Default (%1)"), ModelLists.getDefaultImageModel("replicate") or "?"), "default") }
+    for _idx, id in ipairs(ModelLists.getImageModels("replicate") or {}) do
+        local m = ImageGenerator.replicateModel(id)
+        items[#items + 1] = radio(m and m.name or id, id)
+    end
+    items[#items + 1] = {
+        text_func = function()
+            local id = stored()
+            if id ~= "default" and not ImageGenerator.replicateModel(id) then return T(_("Model ID (%1)"), id) end
+            return _("Enter a model ID…")
+        end,
+        radio = true,
+        checked_func = function()
+            local id = stored()
+            return id ~= "default" and not ImageGenerator.replicateModel(id)
+        end,
+        keep_menu_open = true,
+        opens_dialog = true,
+        callback = function(touchmenu_instance)
+            local InputDialog = require("ui/widget/inputdialog")
+            local current = stored()
+            local dialog
+            dialog = InputDialog:new{
+                title = _("Replicate model ID"),
+                description = _("The model's ID on Replicate, as owner/name (for example prunaai/p-image)."),
+                input = (current ~= "default" and not ImageGenerator.replicateModel(current)) and current or "",
+                buttons = { {
+                    {
+                        text = _("Cancel"),
+                        id = "close",
+                        callback = function()
+                            UIManager:close(dialog)
+                            if after then after() end
+                        end,
+                    },
+                    {
+                        text = _("Save"),
+                        is_enter_default = true,
+                        callback = function()
+                            local text = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
+                            UIManager:close(dialog)
+                            local valid = ImageGenerator.replicateModelId(text)
+                            if valid then
+                                save(text)
+                                if touchmenu_instance and touchmenu_instance.updateItems then
+                                    touchmenu_instance:updateItems()
+                                end
+                            end
+                            if after then after() end
+                            -- on top of the picture popup that after() brings back
+                            if text ~= "" and not valid then
+                                UIManager:show(require("ui/widget/infomessage"):new{
+                                    text = T(_("\"%1\" is not a Replicate model ID: it is written owner/name."), text),
+                                })
+                            end
+                        end,
+                    },
+                } },
+            }
+            UIManager:show(dialog)
+            dialog:onShowKeyboard()
+        end,
+    }
+    return items
 end
 
 -- A text on one line, cut on a whole character
@@ -377,6 +472,8 @@ function ImageOptions.rows(plugin, spec, rebuild)
             local items
             if model_id == "image_gen_model_openrouter" then
                 items = plugin:openRouterImageModelItems(rebuild)
+            elseif model_id == "image_gen_model_replicate" then
+                items = plugin:replicateImageModelItems(rebuild)
             else
                 items = model_mi.sub_item_table
             end
