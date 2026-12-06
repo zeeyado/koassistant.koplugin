@@ -592,6 +592,33 @@ function BookSettings.getBackground(doc_settings)
     return v
 end
 
+-- Per-book image style: how this book's pictures look, in the reader's own
+-- words ("a 1970s science-fiction paperback painting"). It takes the place of
+-- the global Style (Settings → Advanced → Image Generation → Style) for every
+-- picture of this book, new or drawn again; unset, the global Style applies.
+-- A book only: a group has no such value.
+BookSettings.KEY_IMAGE_STYLE = "koassistant_book_image_style"
+
+-- The cap of a typed global style (PromptWriter's Custom…): the style rides
+-- in every image prompt of the book.
+BookSettings.IMAGE_STYLE_MAX_CHARS = 200
+
+--- Read this book's image style: one line, trimmed and capped (characters,
+-- as the Background's cap is). Pure.
+-- @return string|nil  nil when unset/blank (never an empty string)
+function BookSettings.getImageStyle(doc_settings)
+    doc_settings = BookStore.wrap(doc_settings)
+    local v = doc_settings and doc_settings:readSetting(BookSettings.KEY_IMAGE_STYLE)
+    if type(v) ~= "string" then return nil end
+    v = v:gsub("%s+", " "):match("^%s*(.-)%s*$")
+    if v == "" then return nil end
+    local SR = require("koassistant.request.scope_resolver")
+    if SR.utf8Len(v) > BookSettings.IMAGE_STYLE_MAX_CHARS then
+        v = SR.utf8First(v, BookSettings.IMAGE_STYLE_MAX_CHARS)
+    end
+    return v
+end
+
 -- Per-book web-search override (true | false | nil = follow global).
 BookSettings.KEY_WEB_SEARCH = "koassistant_book_web_search"
 
@@ -1025,6 +1052,7 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_DOMAIN,
     BookSettings.KEY_RESEARCH,
     BookSettings.KEY_BACKGROUND,
+    BookSettings.KEY_IMAGE_STYLE,
     BookSettings.KEY_SPOILER_FREE,
     BookSettings.KEY_BOOK_INFO,
     BookSettings.KEY_AI_TITLE,
@@ -1228,6 +1256,66 @@ function BookSettings.showBackgroundEditor(opts)
         -- Multi-line by default; only text_height works for InputDialog sizing
         text_height = require("device").screen:scaleBySize(200),
         buttons = buttons,
+    }
+    UIManager:show(input)
+    input:onShowKeyboard()
+end
+
+--- Row label for the Image style setting: the book's own style on one line,
+--- or the global Style it follows.
+-- @param features table|nil the saved features (the global Style's name)
+-- @return string
+function BookSettings.imageStyleRowLabel(doc_settings, features)
+    local v = BookSettings.getImageStyle(doc_settings)
+    if not v then
+        return T(_("Follow global (%1)"),
+            require("koassistant.images.prompt_writer").styleLabel(features or {}))
+    end
+    if #v > 28 then
+        v = require("koassistant.request.attachments").truncate(v, 28, "head") .. "…"
+    end
+    return v
+end
+
+--- Image style editor: how this book's pictures look, in the reader's words.
+-- Module-level because two surfaces open it: the Book Settings screen and the
+-- picture popup (Generate Image, Illustrate…, a gallery picture's Image
+-- settings…). Saving an empty field removes the style, and the book follows
+-- the global Style again; the explanation lives in `description` because the
+-- field reopens populated (showBackgroundEditor's reason).
+-- @param opts table: { ui, document_path, doc_settings, on_close }
+function BookSettings.showImageStyleEditor(opts)
+    opts = opts or {}
+    local doc_settings = opts.doc_settings or resolveDocSettings(opts.ui, opts.document_path)
+    if not doc_settings then return end
+    local InputDialog = require("ui/widget/inputdialog")
+    local input
+    local function finish()
+        UIManager:close(input)
+        if opts.on_close then opts.on_close() end
+    end
+    local current = doc_settings:readSetting(BookSettings.KEY_IMAGE_STYLE)
+    if type(current) ~= "string" then current = "" end
+    input = InputDialog:new{
+        title = _("Image style (this book)"),
+        description = T(_("How this book's pictures should look, in your words. It is kept with this book and takes the place of the Style setting for every picture of it. Only the first %1 characters are sent. Leave empty to follow the Style setting."),
+            BookSettings.IMAGE_STYLE_MAX_CHARS),
+        input = current,
+        input_hint = _("e.g. \"a 1970s science-fiction paperback painting\" · \"copperplate engraving, fine crosshatching\""),
+        buttons = {{
+            { text = _("Cancel"), id = "close", callback = function() finish() end },
+            {
+                text = _("Save"),
+                is_enter_default = true,
+                callback = function()
+                    local text = (input:getInputText() or ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
+                    if text == "" then text = nil end
+                    doc_settings:saveSetting(BookSettings.KEY_IMAGE_STYLE, text)
+                    doc_settings:flush()
+                    finish()
+                end,
+            },
+        }},
     }
     UIManager:show(input)
     input:onShowKeyboard()
@@ -3423,6 +3511,16 @@ function BookSettings.show(opts)
                 })
             end })
     end
+    -- Image style: the book's own look for its pictures, in place of the
+    -- global Style (a book only)
+    addButton({ text = T(_("Image style: %1"), BookSettings.imageStyleRowLabel(doc_settings, features)),
+        callback = function()
+            closeDialog()
+            BookSettings.showImageStyleEditor({
+                doc_settings = doc_settings,
+                on_close = function() BookSettings.show(opts) end,
+            })
+        end })
     flushPair()
 
     -- Sub-screen rows, each with that group's customized count (same non-nil

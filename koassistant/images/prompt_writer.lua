@@ -19,7 +19,8 @@ local T = require("ffi/util").template
 
 local PromptWriter = {}
 
--- The styles (S6): the picker's words and what the material says. Global; the
+-- The styles (S6): the picker's words and what the material says. Global (a
+-- book can have a style of its own in their place: bookStyle below); the
 -- default is the frame's own wording ("an illustration"), so the plain prompt
 -- gets a style line only for the others.
 PromptWriter.STYLES = {
@@ -45,10 +46,25 @@ local function custom(features)
     return require("koassistant.request.scope_resolver").utf8Head(text, CUSTOM_STYLE_MAX)
 end
 
+-- The book's own style, on a run's features (ImageGenerator.withBookStyle
+-- puts it there; BookSettings.getImageStyle read and capped it): the reader's
+-- words for this book's pictures, in place of the global Style. Never saved
+-- with the settings.
+local function bookStyle(features)
+    local text = type(features) == "table" and features._book_image_style
+    if type(text) ~= "string" then return nil end
+    text = text:gsub("%s+", " "):match("^%s*(.-)%s*$")
+    if text == "" then return nil end
+    return text
+end
+
 --- The style a request asks for, as the material says it (English, for the
---- models): the picked style's words, the typed text for Custom, the default
---- otherwise. Second value: whether it is the default.
+--- models): the book's own style where the run carries one, else the picked
+--- style's words, the typed text for Custom, the default otherwise. Second
+--- value: whether it is the default.
 function PromptWriter.styleText(features)
+    local book = bookStyle(features)
+    if book then return book, false end
     local pick = type(features) == "table" and features.image_gen_style or nil
     if pick == "custom" then
         local text = custom(features)
@@ -63,6 +79,8 @@ end
 
 --- The style row's value in words.
 function PromptWriter.styleLabel(features)
+    local book = bookStyle(features)
+    if book then return T(_("This book's (%1)"), book) end
     local pick = type(features) == "table" and features.image_gen_style or nil
     if pick == "custom" then
         local text = custom(features)

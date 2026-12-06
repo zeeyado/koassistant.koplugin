@@ -13533,6 +13533,8 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
                     writer = true,
                     note = true,
                     xray = xray_data,
+                    book = book_info and book_info.file,
+                    ui = ui,
                     state = state,
                     actions = {
                         { text = _("Generate"), callback = function()

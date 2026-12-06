@@ -333,6 +333,9 @@ local function showSet(set, on_close)
                         -- cannot draw
                         require("koassistant.images.image_generator").providerFirst(plugin, function()
                             require("koassistant.images.image_options").show(plugin, {
+                                -- a book's picture is drawn again in the book's own style
+                                book = type(entry.book_file) == "string" and entry.book_file or nil,
+                                ui = readerFor(entry.book_file),
                                 actions = {
                                     { text = _("Regenerate"), callback = function() again(false) end },
                                     { text = _("Regenerate and replace"), callback = function() again(true) end },

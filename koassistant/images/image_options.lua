@@ -138,6 +138,15 @@ function ImageOptions.noteLabel(note)
     return T(_("Note: %1"), shown(note))
 end
 
+--- The book's own style, on its button: its first words, or that the book
+--- follows the Style setting. Pure.
+function ImageOptions.bookStyleLabel(style)
+    if not (type(style) == "string" and style:match("%S")) then
+        return T(_("This book's style: %1 ▾"), _("not set"))
+    end
+    return T(_("This book's style: %1 ▾"), shown(style))
+end
+
 --- The picks' button: the names on the list, or none. Pure.
 function ImageOptions.picksLabel(picked)
     if type(picked) ~= "table" or #picked == 0 then return T(_("X-Ray entries: %1 ▾"), _("none")) end
@@ -216,7 +225,9 @@ end
 --- spec: { writer (the Prompt button), note (offer the note), passage (the
 --- selection, read for the entry suggestions), xray (the X-Ray whose entries
 --- can be picked, carried ones folded in by PromptWriter.withCarried; nil =
---- no picks), state = { note, picked, from_note } (the picture's own) }.
+--- no picks), book (the picture's book, by its path: its own style gets a
+--- button; nil = a picture without a book), ui (the reader's, for the book's
+--- settings), state = { note, picked, from_note } (the picture's own) }.
 function ImageOptions.rows(plugin, spec, rebuild)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
@@ -322,12 +333,29 @@ function ImageOptions.rows(plugin, spec, rebuild)
     end
     local style_mi = menuItem("image_gen_style")
     local styles = plugin:imageStyleItems(rebuild) or {}
+    -- A book with a style of its own is drawn in it (Book Settings → Image
+    -- style): the Style setting is not used for its pictures, so its button
+    -- is grayed in place and the book's own button below says what is
+    local has_book = type(spec.book) == "string" and spec.book ~= ""
+    local book_style = has_book and ImageGenerator.bookStyle(spec.book, spec.ui) or nil
     first[#first + 1] = {
         id = "style",
         text = T(_("Style: %1 ▾"), valueOf(styles, writer_mi and STYLE_MAX or nil) or ""),
+        enabled = book_style == nil,
         callback = function() picker(titleOf(style_mi, _("Style")), styles) end,
     }
     rows[#rows + 1] = { id = "style", gap = #rows > 0 or nil, kind = "buttons", items = first }
+    if has_book then
+        rows[#rows + 1] = { id = "book_style", kind = "buttons", items = { {
+            id = "book_style",
+            text = ImageOptions.bookStyleLabel(book_style),
+            callback = function()
+                require("koassistant.books.book_settings").showImageStyleEditor({
+                    ui = spec.ui, document_path = spec.book, on_close = rebuild,
+                })
+            end,
+        } } }
+    end
     local look = {}
     local shape_mi = menuItem("image_gen_shape")
     if shape_mi then
@@ -390,7 +418,8 @@ end
 --- Show the popup. spec = { title, passage (the selection, read for the entry
 --- suggestions; the reader has just selected it, so it is not shown again),
 --- writer (the Prompt button), note (the note), xray (the X-Ray whose entries
---- can be picked), state = { note, picked }, actions = { { text, callback },
+--- can be picked), book and ui (the picture's book, for its own style),
+--- state = { note, picked }, actions = { { text, callback },
 --- ... } (each closes the popup first) }. plugin = the KOAssistant instance
 --- (its settings, the quick-settings popup and the Style and OpenRouter
 --- pickers). Returns the shown window.

@@ -2004,6 +2004,34 @@ function ImageGenerator.parseResponse(provider, body)
     return nil, _("No image URL in response.")
 end
 
+--- A book's own image style (Book Settings → Image style), nil without a
+--- book or a style. The settings are resolved here, from the book's path, so
+--- every way to a picture reads the same value: a passage, an X-Ray entry, a
+--- gallery picture drawn again.
+function ImageGenerator.bookStyle(path, ui)
+    if type(path) ~= "string" or path == "" then return nil end
+    local ok, style = pcall(function()
+        return require("koassistant.books.book_settings").getImageStyle(
+            require("koassistant.storage.doc_settings").resolve(path, ui))
+    end)
+    if not ok then
+        logger.warn("KOAssistant: the book's image style could not be read:", style)
+        return nil
+    end
+    return style
+end
+
+--- A run's own copy of the features (an Allow once lands there, never on the
+--- shared config), with the book's own style on it: PromptWriter.styleText
+--- then answers with that style wherever the run asks for one.
+function ImageGenerator.withBookStyle(features, path, ui)
+    local run_features = {}
+    for k, v in pairs(features or {}) do run_features[k] = v end
+    run_features._data_once = nil
+    run_features._book_image_style = ImageGenerator.bookStyle(path, ui)
+    return run_features
+end
+
 function ImageGenerator.generate(word, config_table, settings, book_info, opts)
     local ok, err = pcall(function()
         ImageGenerator._generateImpl(word, config_table, settings, book_info, opts)
@@ -2122,9 +2150,11 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
         local kinds = ImageGenerator.promptKinds(entry)
         local description = type(entry.description) == "string" and entry.description:match("%S") and entry.description
             or ImageGenerator.subjectFromName(spec.name)
-        -- The Style now in effect (S9): a picture drawn in another one is
-        -- restyled first; an edit is drawn as the reader wrote it
-        local style_text, style_default = PromptWriter.styleText(features)
+        -- The Style now in effect (S9), the book's own where it has one: a
+        -- picture drawn in another one is restyled first; an edit is drawn as
+        -- the reader wrote it
+        local run_features = ImageGenerator.withBookStyle(features, path, opts.ui)
+        local style_text, style_default = PromptWriter.styleText(run_features)
         local written = ImageGenerator.promptWritten(entry)
         local restyle = not spec.edited and style_text ~= ImageGenerator.recordedStyle(entry)
         local writer_provider, writer_model
@@ -2137,15 +2167,12 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
             head = _("Drawn from your edit of an earlier picture's prompt.")
         elseif restyle then
             head = T(_("Drawn again in another style (%1) from an earlier picture's prompt."),
-                PromptWriter.styleLabel(features))
+                PromptWriter.styleLabel(run_features))
         else
             head = _("Drawn again from an earlier picture's prompt.")
         end
         local recipients = { provider }
         if writer_provider and writer_provider ~= provider then recipients = { writer_provider, provider } end
-        local run_features = {}
-        for k, v in pairs(features) do run_features[k] = v end
-        run_features._data_once = nil
         local st = {
             provider = provider, description = description, config_table = config_table, settings = settings,
             book_info = path and { file = path, title = entry.book_title } or nil, opts = opts,
@@ -2301,10 +2328,9 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         amounts.highlights = _("X-Ray descriptions made with your highlights")
         amounts.annotations = _("X-Ray descriptions made with your notes on highlights")
     end
-    -- The run's own features: an Allow once lands here, never on the shared config
-    local run_features = {}
-    for k, v in pairs(features) do run_features[k] = v end
-    run_features._data_once = nil
+    -- The run's own features: an Allow once lands here, never on the shared
+    -- config; the book's own style rides on them
+    local run_features = ImageGenerator.withBookStyle(features, path, opts.ui)
     local st = {
         provider = provider, description = description, config_table = config_table, settings = settings,
         book_info = book_info, opts = opts, features = run_features, writer_on = writer_on,

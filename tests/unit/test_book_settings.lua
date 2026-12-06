@@ -918,7 +918,49 @@ TestRunner:test("KEY_WEB_SEARCH and KEY_DOMAIN/KEY_RESEARCH are in SIDECAR_KEYS"
         "koassistant_book_background missing from SIDECAR_KEYS (book_background_plan.md)")
     TestRunner:assertEqual(found[BookSettings.KEY_XRAY_SPACING] == true, true,
         "koassistant_book_xray_spacing missing from SIDECAR_KEYS (spacing slice)")
-    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 44, "44 per-book keys expected (who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 45, "45 per-book keys expected (the image style; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+end)
+
+TestRunner:suite("Image style (a book's own, in place of the global Style)")
+TestRunner:test("getImageStyle: one line, trimmed; nil when unset or blank", function()
+    local K = BookSettings.KEY_IMAGE_STYLE
+    TestRunner:assertEqual(K, "koassistant_book_image_style", "the key string")
+    TestRunner:assertNil(BookSettings.getImageStyle(nil))
+    TestRunner:assertNil(BookSettings.getImageStyle(makeDocSettings({})))
+    TestRunner:assertNil(BookSettings.getImageStyle(makeDocSettings({ [K] = "  \n " })), "blank is unset")
+    TestRunner:assertNil(BookSettings.getImageStyle(makeDocSettings({ [K] = true })), "only a string")
+    TestRunner:assertEqual(BookSettings.getImageStyle(makeDocSettings({ [K] = "  copperplate\n engraving,  fine lines " })),
+        "copperplate engraving, fine lines")
+end)
+TestRunner:test("getImageStyle: capped in characters, not bytes", function()
+    local K = BookSettings.KEY_IMAGE_STYLE
+    local max = BookSettings.IMAGE_STYLE_MAX_CHARS
+    local SR = require("koassistant.request.scope_resolver")
+    local long = string.rep("ä", max + 50)
+    local got = BookSettings.getImageStyle(makeDocSettings({ [K] = long }))
+    TestRunner:assertEqual(SR.utf8Len(got), max, "cut at the cap, on a character")
+    TestRunner:assertEqual(#got, 2 * max, "two bytes a character: none cut in half")
+    local exact = string.rep("ä", max)
+    TestRunner:assertEqual(BookSettings.getImageStyle(makeDocSettings({ [K] = exact })), exact, "at the cap: whole")
+end)
+TestRunner:test("the image style is a per-book key: counted, and removed by the reset", function()
+    local found = false
+    for _i, key in ipairs(BookSettings.SIDECAR_KEYS) do
+        if key == BookSettings.KEY_IMAGE_STYLE then found = true end
+    end
+    TestRunner:assertEqual(found, true, "koassistant_book_image_style missing from SIDECAR_KEYS")
+end)
+TestRunner:test("imageStyleRowLabel: the book's own words, cut short, or the global Style it follows", function()
+    local K = BookSettings.KEY_IMAGE_STYLE
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({}), {}), "Follow global (Book illustration)")
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({}), { image_gen_style = "woodcut" }),
+        "Follow global (Woodcut)")
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({}), nil), "Follow global (Book illustration)",
+        "no features: the default")
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({ [K] = "an etching" }), {}), "an etching")
+    local label = BookSettings.imageStyleRowLabel(makeDocSettings({ [K] = "a 1970s science-fiction paperback painting" }), {})
+    TestRunner:assertEqual(label:sub(-3), "…", "a long one is cut: " .. label)
+    TestRunner:assertEqual(label:sub(1, 7), "a 1970s")
 end)
 
 TestRunner:suite("resolveXrayMarking (2026-08-15: popup edits the book layer)")

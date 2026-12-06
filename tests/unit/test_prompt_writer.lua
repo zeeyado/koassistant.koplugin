@@ -90,6 +90,21 @@ TestRunner:test("Custom: the typed words, trimmed and capped; empty falls back",
     TestRunner:assertEquals(PromptWriter.styleLabel({}), "Book illustration")
     TestRunner:assertEquals(#PromptWriter.STYLES, 8, "eight styles, then Custom")
 end)
+TestRunner:test("a book's own style takes the place of the Style on the run that carries it", function()
+    local text, is_default = PromptWriter.styleText({ image_gen_style = "woodcut",
+        _book_image_style = "  a 1970s\nscience-fiction paperback painting " })
+    TestRunner:assertEquals(text, "a 1970s science-fiction paperback painting", "one line, trimmed")
+    TestRunner:assertEquals(is_default, false, "never the default, so a framed prompt gets its style line")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "custom", image_gen_style_custom = "a poster",
+        _book_image_style = "an etching" }), "an etching", "a typed global style gives way too")
+    TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "woodcut", _book_image_style = "an etching" }),
+        "This book's (an etching)")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "woodcut", _book_image_style = "   " }),
+        "a woodcut print", "a blank one is no style: the Style setting")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "woodcut", _book_image_style = 7 }),
+        "a woodcut print", "only a string")
+    TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "woodcut", _book_image_style = "" }), "Woodcut")
+end)
 
 print("  [The writer's model]")
 TestRunner:test("target: the chat model by default; Prompt writer's Fast model takes the fast tier", function()
