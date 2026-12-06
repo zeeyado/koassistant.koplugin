@@ -888,6 +888,20 @@ local function runAll()
                 local material = cap.writer.messages[#cap.writer.messages].content
                 TestRunner:assert(material:find("<style>a cinematic film still</style>", 1, true), material)
             end)
+            -- an X-Ray entry: the entry's instructions without the rule (it
+            -- has no moments), the style's words still in its material
+            withRun("A girl in a red scarf.", function(cap)
+                ImageGenerator._askAndRun("openai", "Mara", config({ image_gen_style = "storyboard",
+                    enable_book_text_extraction = true }), mockSettings({}),
+                    nil, { entry = { name = "Mara", type = "person", description = "A red scarf." } })
+                TestRunner:assert(cap.writer, "the writer was asked")
+                local system = cap.writer.cfg.system.text
+                TestRunner:assert(system:find("<entry_to_draw>", 1, true), "the entry's instructions")
+                TestRunner:assert(not system:find("- The style is a storyboard", 1, true), "no rule for an entry")
+                local material = cap.writer.messages[#cap.writer.messages].content
+                TestRunner:assert(material:find("<style>a storyboard of three or four panels in reading order</style>", 1, true),
+                    material)
+            end)
             -- the writer off: the style's words as the prompt's line
             withRun("unused", function(cap)
                 ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
@@ -896,6 +910,16 @@ local function runAll()
                     "Mara ran.\n\nStyle: a storyboard of three or four panels in reading order.")
             end)
         end)
+    end)
+    TestRunner:test("Prompt template…: Storyboard's rule in the writer's instructions, the framed line without the writer", function()
+        local rule = require("koassistant.images.prompt_writer").styleRule({ image_gen_style = "storyboard" })
+        local text = ImageGenerator.promptTemplateText({ image_gen_style = "storyboard" })
+        TestRunner:assert(text:find(rule, 1, true), "the rule is shown")
+        TestRunner:assert(not ImageGenerator.promptTemplateText({ image_gen_style = "film" }):find(rule, 1, true),
+            "another style: no rule")
+        local plain = ImageGenerator.promptTemplateText({ image_gen_style = "storyboard", image_gen_writer = false })
+        TestRunner:assert(not plain:find(rule, 1, true), "the writer off: no writer, no rule")
+        TestRunner:assert(plain:find("\n\nStyle: a storyboard of three or four panels in reading order.", 1, true), plain)
     end)
     TestRunner:test("a writer that fails leaves the framed prompt, said in one line", function()
         withApikeys({ openai = "sk-real-key" }, function()

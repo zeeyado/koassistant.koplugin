@@ -4137,6 +4137,16 @@ ModelAudit.WRITER_BENCH = {
     -- passage shows of them, never the word
     { id = "made-up-word", passage = "Two skarn-riders came down the pass at dusk, their long grey cloaks pinned with bone, each leading a shaggy six-horned beast by a rope.",
       book = { title = "The Salt Road", author = "B. Author" } },
+    -- Storyboard (its rule in the system text): a passage that tells four
+    -- moments, in its order, the girl alike in every panel; then one that
+    -- tells a single moment, shown from other distances or angles with no
+    -- moment added
+    { id = "storyboard", style = "storyboard",
+      passage = "Mara untied the dinghy, rowed out past the black rocks, climbed the rusted ladder of the lighthouse, and lit the lamp just as the fog came in.",
+      entries = { { name = "Mara", type = "person",
+          description = "The keeper's daughter, about twelve, quick and watchful; dark hair cut short, a red wool scarf, oilskin boots too big for her." } } },
+    { id = "storyboard-one", style = "storyboard",
+      passage = "The lamp room was empty, its great lens furred with dust, the keeper's chair pushed back from the table." },
     -- A person to draw whose description says nowhere where she is
     { id = "entry-person", entry = { name = "Agnes Hallam", type = "person", aliases = { "Mrs Hallam" },
         description = "A retired schoolteacher in her seventies, small and very upright, silver hair in a tight bun, round steel spectacles, always in a grey cardigan; sharp-tongued but kind, and the first to notice when something is wrong." } },
@@ -4178,7 +4188,7 @@ local function runWriterBench(providers, apikeys, fast_model)
             for _j, case in ipairs(ModelAudit.WRITER_BENCH) do
                 local features = { image_gen_style = case.style }
                 local system = PromptWriter.systemText({ subject = case.entry and "entry" or "passage",
-                    spoiler = case.spoiler })
+                    spoiler = case.spoiler, style_rule = PromptWriter.styleRule(features) })
                 local material = PromptWriter.material({
                     passage = case.passage, entry = case.entry, note = case.note, around = case.around,
                     entries = case.entries, book = case.book, background = case.background,
