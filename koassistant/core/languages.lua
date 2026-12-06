@@ -220,11 +220,14 @@ end
 -- Typography tag), for the codes KOREADER_LOCALE_MAP and KOREADER_LOCALE_FALLBACK do not
 -- already hold: the ISO 639-1 codes of the plugin's languages that are not KOReader UI
 -- locales, and the three-letter ISO 639-2 codes (both the bibliographic and the
--- terminological form where they differ, ger and deu). Hebrew has no plugin language; it
--- is here so that a book in Hebrew finds a Hebrew the reader added as a custom language.
+-- terminological form where they differ, ger and deu). iw and in are the withdrawn
+-- codes for Hebrew and Indonesian, which older tools (Java's Locale) still write. Hebrew
+-- has no plugin language; it is here so that a book in Hebrew finds a Hebrew the reader
+-- added as a custom language.
 Languages.BOOK_CODES = {
     et = "Estonian", is = "Icelandic", mk = "Macedonian", ur = "Urdu", cy = "Welsh",
     nn = "Norwegian (Nynorsk)", la = "Latin", sa = "Sanskrit", he = "Hebrew", iw = "Hebrew",
+    ["in"] = "Indonesian",
     ara = "Arabic", ben = "Bengali", bul = "Bulgarian", cat = "Catalan", hrv = "Croatian",
     ces = "Czech", cze = "Czech", dan = "Danish", nld = "Dutch", dut = "Dutch",
     eng = "English", est = "Estonian", fin = "Finnish", fra = "French", fre = "French",
@@ -263,8 +266,6 @@ local VARIANT_OF_SUBTAG = {
            hk = "Chinese (Traditional)", mo = "Chinese (Traditional)" },
     pt = { br = "Portuguese (Brazilian)", pt = "Portuguese" },
 }
--- Codes that say the language is unknown, mixed or no language at all.
-local NO_LANGUAGE = { und = true, mul = true, zxx = true, mis = true }
 
 local function variantsOf(family, first)
     local out = {}
@@ -312,8 +313,9 @@ function Languages.fromBookLanguage(value)
 
     -- A code: a two- or three-letter language subtag, then any region or script subtags
     local code, rest = low:gsub("_", "-"):match("^(%a%a%a?)(.*)$")
+    -- (und, mul, zxx and mis, the codes for an unknown, mixed or no language, are in
+    -- none of the tables, so they name nothing)
     if not code or rest:gsub("%-%w+", "") ~= "" then return {} end
-    if NO_LANGUAGE[code] then return {} end
     local family = FAMILY_OF_CODE[code]
     if family then
         -- nb, nn and their three-letter forms name their variant themselves

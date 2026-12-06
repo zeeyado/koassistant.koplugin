@@ -14,12 +14,18 @@ were set to it. Checked here:
   only Your Languages count, off by default, the book's language read lazily
 - BookSettings.bookLanguage: a picked Book text language wins over the
   metadata, Off and From metadata both fall to the metadata, the open book
-  read live, another book read from its sidecar's doc_props
+  read live, another book read from its sidecar's doc_props then the
+  Typography language KOReader saved, a book never opened from the cover
+  browser's record
 - BookSettings.applyResponseLanguageOverride: the instruction's primary,
   {response_language}, no book = untouched, the group's override
 - The real request bake (Dialogs._buildUnifiedRequestConfig): the system
   instruction of a highlight request on the open book; a general request
-  is untouched; translation and dictionary targets do not move
+  and a library action are untouched; translation and dictionary targets
+  do not move
+- {response_language} as handlePredefinedPrompt resolves it (its lines cut
+  from dialogs.lua and run), and that it names what the system instruction
+  says for every request shape
 
 Run: lua tests/unit/test_book_language_answers.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -86,6 +92,8 @@ TestRunner:test("two-letter codes, with and without a region, in either spelling
     TestRunner:assertEqual(list(Languages.fromBookLanguage("de-1901")), "German", "KOReader's hyphenation variant")
     TestRunner:assertEqual(list(Languages.fromBookLanguage("et")), "Estonian", "a language that is no KOReader UI locale")
     TestRunner:assertEqual(list(Languages.fromBookLanguage("la")), "Latin", "a classical language")
+    TestRunner:assertEqual(list(Languages.fromBookLanguage("in")), "Indonesian", "the withdrawn code older tools write")
+    TestRunner:assertEqual(list(Languages.fromBookLanguage("iw")), "Hebrew", "the same for Hebrew")
 end)
 
 TestRunner:test("three-letter codes, bibliographic and terminological", function()
@@ -243,6 +251,36 @@ TestRunner:test("a book that is not open: its sidecar's doc_props, trimmed; none
     TestRunner:assertEqual(BookSettings.bookLanguage(nil, "/b.epub", nil), nil, "no settings")
 end)
 
+TestRunner:test("a book that is not open falls to the Typography language KOReader saved, as the open one does", function()
+    TestRunner:assertEqual(BookSettings.bookLanguage(fakeDS({ doc_props = {}, text_lang = "de" }), "/b.epub", nil), "de",
+        "no language in the metadata")
+    TestRunner:assertEqual(BookSettings.bookLanguage(fakeDS({ doc_props = { language = "und" }, text_lang = "de" }), "/b.epub", nil),
+        "de", "und says nothing")
+    TestRunner:assertEqual(BookSettings.bookLanguage(fakeDS({ doc_props = { language = "fr" }, text_lang = "de" }), "/b.epub", nil),
+        "fr", "the metadata first")
+end)
+
+TestRunner:test("a book never opened: the cover browser's record, without opening the file", function()
+    local saved_bi = package.loaded["apps/filemanager/filemanagerbookinfo"]
+    local saved_lfs = package.loaded["libs/libkoreader-lfs"]
+    local no_open_asked
+    package.loaded["apps/filemanager/filemanagerbookinfo"] = {
+        getDocProps = function(_self, path, _props, no_open)
+            no_open_asked = no_open
+            if path == "/books/indexed.epub" then return { title = "Roman", language = "de" } end
+        end,
+    }
+    package.loaded["libs/libkoreader-lfs"] = { attributes = function() return "file" end }
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(BookSettings.bookLanguage(fakeDS({}), "/books/indexed.epub", nil), "de")
+        TestRunner:assertEqual(no_open_asked, true, "the file is never opened for it")
+        TestRunner:assertEqual(BookSettings.bookLanguage(fakeDS({}), "/books/unknown.epub", nil), nil, "no record: nothing")
+    end)
+    package.loaded["apps/filemanager/filemanagerbookinfo"] = saved_bi
+    package.loaded["libs/libkoreader-lfs"] = saved_lfs
+    assert(ok, err)
+end)
+
 TestRunner:test("the open book is read live: metadata, then the document, then Typography", function()
     local ui = { document = { file = "/books/open.epub" }, doc_props = { language = "de" } }
     local stale = fakeDS({ doc_props = { language = "fr" } })
@@ -379,7 +417,11 @@ end)
 
 print("  [the request bake]")
 
-local Dialogs = require("koassistant.ui.dialogs")
+local dialogs_ok, Dialogs = pcall(require, "koassistant.ui.dialogs")
+if not dialogs_ok then
+    local why = Dialogs
+    Dialogs = { _buildUnifiedRequestConfig = function() error("dialogs did not load: " .. tostring(why)) end }
+end
 
 local function bake(features, plugin)
     local cfg = { provider = "anthropic", model = "claude-sonnet-5-5", provider_settings = {},
@@ -416,6 +458,92 @@ TestRunner:test("a book from the file browser is read from its sidecar", functio
         answer_in_book_language = true, is_book_context = true,
         book_metadata = { file = "/books/closed.epub", title = "T" } }, readerOn("/books/roman.epub", "de"))
     TestRunner:assertTrue(text:find("Always respond in French.", 1, true) ~= nil, "French: " .. text:sub(-300))
+end)
+
+TestRunner:test("a library action keeps the primary, even with its first book's metadata", function()
+    SIDECARS["/books/closed.epub"] = { doc_props = { language = "fr-FR" } }
+    local text = bake({ interaction_languages = { "English", "French" }, primary_language = "English",
+        answer_in_book_language = true, is_library_context = true,
+        book_metadata = { file = "/books/closed.epub", title = "T" } }, readerOn("/books/roman.epub", "de"))
+    TestRunner:assertTrue(text:find("Always respond in English.", 1, true) ~= nil, "English: " .. text:sub(-300))
+end)
+
+-- {response_language} as handlePredefinedPrompt resolves it: its own lines,
+-- cut from dialogs.lua and run (the book it picks, then the language), so a
+-- change there is tested rather than a copy of it here
+local function cut(src, from_text, to_text, from_pos)
+    local a = assert(src:find(from_text, from_pos or 1, true), "not found: " .. from_text)
+    local b = assert(src:find(to_text, a, true), "not found: " .. to_text)
+    return src:sub(a, b + #to_text - 1), b
+end
+-- Built in a pcall: a failed cut fails the tests below instead of ending the
+-- file before the docsettings stub is put back
+local cut_ok, responseLanguageOfRequest = pcall(function()
+    local here = debug.getinfo(1, "S").source:match("@?(.*)")
+    local root = here:match("(.+)/tests/unit/[^/]+$") or "."
+    local fh = assert(io.open(root .. "/koassistant/ui/dialogs.lua", "r"))
+    local src = fh:read("*a")
+    fh:close()
+    local context_fn = cut(src, "local function getPromptContext(config)", "\n    return \"highlight\"  -- default\nend\n")
+    local hpp = assert(src:find("\nhandlePredefinedPrompt = function(", 1, true))
+    local pick, after = cut(src, "    local per_book_file\n", "        per_book_ds = SafeDocSettings.resolve(per_book_file, ui)\n    end\n", hpp)
+    local language = cut(src, "    local response_lang_fields = BookSettings.applyResponseLanguageOverride({",
+        "        response_lang_fields.primary_language)\n", after)
+    local load_fn = loadstring or load
+    return assert(load_fn("local SafeDocSettings, BookSettings, SystemPrompts = ...\n"
+        .. context_fn .. "return function(config, ui)\n    local context = getPromptContext(config)\n"
+        .. pick .. language .. "    return effective_response_language\nend\n"))(
+        require("koassistant.storage.doc_settings"), BookSettings, SystemPrompts)
+end)
+if not cut_ok then
+    local why = responseLanguageOfRequest
+    responseLanguageOfRequest = function() error("handlePredefinedPrompt's lines not found: " .. tostring(why)) end
+end
+
+TestRunner:test("{response_language} of the real dispatch follows the book's language", function()
+    local function features(extra)
+        local f = { interaction_languages = { "English", "German", "French" }, primary_language = "English",
+            answer_in_book_language = true }
+        for k, v in pairs(extra or {}) do f[k] = v end
+        return f
+    end
+    local ui = readerOn("/books/roman.epub", "de").ui
+    TestRunner:assertEqual(responseLanguageOfRequest({ features = features() }, ui), "German", "a highlight on the open book")
+    TestRunner:assertEqual(responseLanguageOfRequest({ features = features({ answer_in_book_language = false }) }, ui),
+        "English", "off")
+    TestRunner:assertEqual(responseLanguageOfRequest({ features = features({ is_general_context = true }) }, ui),
+        "English", "a general chat")
+    SIDECARS["/books/closed.epub"] = { doc_props = { language = "fr-FR" } }
+    TestRunner:assertEqual(responseLanguageOfRequest({ features = features({ is_book_context = true,
+        book_metadata = { file = "/books/closed.epub" } }) }, ui), "French", "another book, from its sidecar")
+    TestRunner:assertEqual(responseLanguageOfRequest({ features = features({ is_library_context = true,
+        book_metadata = { file = "/books/closed.epub" } }) }, ui), "English", "a library action")
+end)
+
+TestRunner:test("the system instruction and {response_language} name the same language", function()
+    SIDECARS["/books/closed.epub"] = { doc_props = { language = "fr-FR" } }
+    local shapes = {
+        { name = "highlight", f = {} },
+        { name = "book", f = { is_book_context = true, book_metadata = { file = "/books/roman.epub" } } },
+        { name = "file browser book", f = { is_book_context = true, book_metadata = { file = "/books/closed.epub" } } },
+        { name = "general", f = { is_general_context = true } },
+        { name = "library", f = { is_library_context = true, book_metadata = { file = "/books/closed.epub" } } },
+    }
+    for _idx, shape in ipairs(shapes) do
+        for _i, on in ipairs({ true, false }) do
+            local function features()
+                local f = { interaction_languages = { "English", "German", "French" }, primary_language = "English",
+                    answer_in_book_language = on }
+                for k, v in pairs(shape.f) do f[k] = v end
+                return f
+            end
+            local plugin = readerOn("/books/roman.epub", "de")
+            local said = responseLanguageOfRequest({ features = features() }, plugin.ui)
+            local text = bake(features(), plugin)
+            TestRunner:assertTrue(text:find("Always respond in " .. said .. ".", 1, true) ~= nil,
+                shape.name .. (on and " (on)" or " (off)") .. ": " .. said .. " vs " .. text:sub(-300))
+        end
+    end
 end)
 
 package.loaded["docsettings"] = saved_docsettings

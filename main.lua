@@ -19372,6 +19372,14 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
   end
 
   local resp_ov = bookLangOverride(BookSettingsQS.KEY_RESPONSE_LANG)
+  -- With Answer in the Book's Language on, the open book in one of Your Languages
+  -- is answered in its own language: the button names it, as the book's
+  -- Languages screen does
+  if not resp_ov and qs_ds and features.answer_in_book_language == true then
+    resp_ov = BookSettingsQS.responseLanguageFor(nil, true, function()
+      return BookSettingsQS.bookLanguage(qs_ds, nil, self_ref.ui)
+    end, features.interaction_languages or features.user_languages)
+  end
   button_defs["language"] = {
     text = E("\u{1F30D}", T(_("Language: %1"),
       resp_ov and (getLanguageDisplay(resp_ov) .. _(" (book)")) or lang_display)),

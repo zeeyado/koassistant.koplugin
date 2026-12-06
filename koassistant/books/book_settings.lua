@@ -966,9 +966,12 @@ end
 -- book records. Book text language's Off and From metadata both mean the record here:
 -- they decide what book-tool sessions are told, and this setting does not depend on
 -- that. The record is BookTools.languageOf for the open book (its metadata, then
--- KOReader's Typography language); for a book that is not open, the language in the
--- doc_props KOReader keeps in its sidecar once it has been opened, with edits made in
--- Book information applied. nil when nothing usable is recorded.
+-- KOReader's Typography language). A book that is not open is read the same way from
+-- what KOReader keeps for it, so the file browser and the open book agree: its props
+-- (the sidecar's doc_props with edits made in Book information applied, or for a book
+-- never opened the cover browser's record, never opening the file), then the
+-- Typography language KOReader saved for it (text_lang). nil when nothing usable is
+-- recorded.
 -- @param doc_settings table|nil the book's settings (SafeDocSettings.resolve)
 -- @param document_path string|nil the book
 -- @param ui table|nil the ReaderUI-like instance the caller has (its open book is read live)
@@ -981,11 +984,16 @@ function BookSettings.bookLanguage(doc_settings, document_path, ui)
             or SafeDocSettings.samePath(ui.document.file, document_path)) then
         return require("koassistant.tools.book_tools").languageOf(ui)
     end
-    local props = doc_settings and SafeDocSettings.overlayCustomProps(doc_settings:readSetting("doc_props"), document_path)
-    local lang = type(props) == "table" and props.language
-    if type(lang) ~= "string" then return nil end
-    lang = lang:match("^%s*(.-)%s*$")
-    return lang ~= "" and lang or nil
+    if not doc_settings then return nil end
+    -- As BookTools.languageOf cleans what it reads: "und" says nothing
+    local function clean(value)
+        if type(value) ~= "string" then return nil end
+        value = value:match("^%s*(.-)%s*$")
+        if value == "" or value:lower() == "und" then return nil end
+        return value
+    end
+    local props = SafeDocSettings.effectiveProps(doc_settings:readSetting("doc_props"), document_path, ui, { no_open = true })
+    return clean(type(props) == "table" and props.language) or clean(doc_settings:readSetting("text_lang"))
 end
 
 --- Fold a per-book MAIN response-language override into a buildUnifiedSystem language config
