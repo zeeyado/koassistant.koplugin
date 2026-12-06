@@ -184,6 +184,7 @@ Explained on [Languages](Languages).
 | Your Languages: … | submenu |  |  |  | [Languages](Languages) |
 | Primary Language: … | submenu |  |  |  | [Languages](Languages) |
 | Additional Languages: … | submenu |  |  |  | [Languages](Languages) |
+| Answer in the Book's Language | toggle | Off by default. When on, the AI answers about a book in the book's own language when that is one of Your Languages, as if you had set it as the book's AI response language in Book Settings ▸ Languages: writing in another of your languages, or asking for one, still switches. The book's language is the Book text language you picked for it there, else the one its metadata records. A book in a language you have not listed, or one that records none, keeps your primary language, and a book's own AI response language always wins. Translation and dictionary languages do not change. | Off |  | [Languages](Languages) |
 | Tell the AI the Book's Language | choice | Off by default: most readers read and chat in one language. When on, book-tool sessions tell the AI what language the book's text is in (from the book's metadata, when recorded) so its searches use that language even if you ask in another. Override per book or group in Book Settings ▸ Languages, where you can also pick or type a language. | Off | Off / From the book's metadata | [Languages](Languages) |
 
 ## Dictionary Settings

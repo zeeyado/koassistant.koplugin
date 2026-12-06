@@ -27,7 +27,7 @@ The placeholders an action's prompt can use. Each is replaced at run time with t
 | `{previous_results_section}` | General | The same in a labelled "Previous results from earlier runs of this action…" block with an avoid-repeating hint, or empty | none |
 | `{translation_language}` | Any | The translation target from the settings | |
 | `{dictionary_language}` | Any | The dictionary response language from the settings | |
-| `{response_language}` | Any | The primary response language in effect for this request, a per-book override included (with no languages set, KOReader's interface language, else English) | |
+| `{response_language}` | Any | The primary response language in effect for this request, a per-book override and [Answer in the Book's Language](Languages#the-ais-languages) included (with no languages set, KOReader's interface language, else English) | |
 | `{context}` | Highlight | The text around the selection, as much as Settings → Dictionary Settings → Context Mode sends (a sentence by default; a book's own setting first). With no context, every prompt line holding it or the words "In context" is dropped | |
 | `{context_section}` | Highlight | The context with the label "Word appears in this context:" | |
 | `{reading_progress}` | Book, Highlight | The current position, as "42%" | Reading position |
