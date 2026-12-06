@@ -2530,6 +2530,229 @@ local function runAll()
             "and the Provider pick")
     end)
 
+    print("  [Keep reading: a picture made in the background]")
+    do
+        -- A run on the stubbed transport whose status window can be told to
+        -- keep reading, with the widgets a finished picture shows
+        local function withBackground(spec, fn)
+            withTransport(spec, function(cap)
+                local saved = { confirm = package.loaded["ui/widget/confirmbox"],
+                    viewer = package.loaded["ui/widget/imageviewer"] }
+                local function class(kind)
+                    return { new = function(_self, o)
+                        o = o or {}
+                        o.kind = kind
+                        return o
+                    end }
+                end
+                package.loaded["ui/widget/confirmbox"] = class("confirm")
+                package.loaded["ui/widget/imageviewer"] = class("viewer")
+                cap.status = {}
+                package.loaded["koassistant.request.stream_handler"].showToolStatusDialog = function(o)
+                    cap.windows = cap.windows + 1
+                    local handle = { opts = o, closed = false }
+                    handle.setText = function(t) handle.text = t end
+                    handle.close = function() handle.closed = true end
+                    cap.status[#cap.status + 1] = handle
+                    return handle
+                end
+                function cap.last(kind)
+                    for i = #cap.shown, 1, -1 do
+                        if cap.shown[i].kind == kind then return cap.shown[i] end
+                    end
+                end
+                local ok, err = pcall(fn, cap)
+                -- no run of one test is left in the list for the next
+                ImageGenerator.stopBackgroundRuns()
+                package.loaded["ui/widget/confirmbox"], package.loaded["ui/widget/imageviewer"] = saved.confirm, saved.viewer
+                if not ok then error(err, 0) end
+            end)
+        end
+        local function start(description)
+            ImageGenerator._askAndRun("openai", description or "Mara ran to the rocks.", config(), mockSettings({}), nil, {})
+        end
+        TestRunner:test("the status window offers Keep reading; a run left alone shows its picture as before", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                    start()
+                    TestRunner:assertEquals(type(cap.status[1].opts.on_background), "function", "the second button")
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0, "a run in its window is not a background run")
+                    cap.step()
+                    TestRunner:assert(cap.saved, "saved")
+                    TestRunner:assert(cap.last("viewer"), "and shown at once")
+                    TestRunner:assertEquals(cap.last("confirm"), nil, "no question")
+                end)
+            end)
+        end)
+        TestRunner:test("Keep reading closes the window; the picture is saved and the reader is asked", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                    local closed_viewer = 0
+                    ImageGenerator._askAndRun("openai", "Mara ran to the rocks.", config(), mockSettings({}), nil,
+                        { on_viewer_close = function() closed_viewer = closed_viewer + 1 end })
+                    cap.status[1].opts.on_background()
+                    TestRunner:assertEquals(cap.status[1].closed, true, "the window is gone")
+                    local note = cap.shown[#cap.shown]
+                    TestRunner:assert(note.text:find("being made in the background", 1, true), tostring(note.text))
+                    local runs = ImageGenerator.backgroundRuns()
+                    TestRunner:assertEquals(#runs, 1)
+                    TestRunner:assertEquals(runs[1].description, "Mara ran to the rocks.")
+                    TestRunner:assert(runs[1].phase:find("Generating image with OpenAI", 1, true), runs[1].phase)
+                    runs[1].description = "changed"
+                    TestRunner:assertEquals(ImageGenerator.backgroundRuns()[1].description, "Mara ran to the rocks.",
+                        "the list is a copy")
+                    cap.status[1].opts.on_background()
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 1, "a second tap changes nothing")
+
+                    cap.step()
+                    TestRunner:assert(cap.saved, "the picture is saved without a window")
+                    TestRunner:assertEquals(cap.windows, 1, "no window came back for the saving")
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0, "the run has left the list")
+                    TestRunner:assertEquals(cap.last("viewer"), nil, "the reader is in the book: nothing opens by itself")
+                    local ask = cap.last("confirm")
+                    TestRunner:assert(ask and ask.text:find("Your picture is ready", 1, true), ask and ask.text)
+                    TestRunner:assert(ask.text:find("Mara ran to the rocks.", 1, true), "it names the picture")
+                    TestRunner:assertEquals(ask.ok_text, "View")
+                    TestRunner:assertEquals(ask.cancel_text, "Later")
+                    ask.ok_callback()
+                    local viewer = cap.last("viewer")
+                    TestRunner:assert(viewer, "View opens it")
+                    TestRunner:assertEquals(viewer.file, "/tmp/koreader/picture.jpg", "from its file: nothing decoded was held")
+                    viewer.onClose(viewer)
+                    TestRunner:assertEquals(closed_viewer, 1, "the caller hears of the viewer's close")
+                end)
+            end)
+        end)
+        TestRunner:test("Later leaves the picture in the gallery, and the caller still hears of it", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                    local heard = 0
+                    ImageGenerator._askAndRun("openai", "Mara ran.", config(), mockSettings({}), nil,
+                        { on_viewer_close = function() heard = heard + 1 end })
+                    cap.status[1].opts.on_background()
+                    cap.step()
+                    cap.last("confirm").cancel_callback()
+                    TestRunner:assertEquals(cap.last("viewer"), nil)
+                    TestRunner:assertEquals(heard, 1, "a gallery that waits for the new picture reloads")
+                    TestRunner:assert(cap.saved, "saved all the same")
+                end)
+            end)
+        end)
+        TestRunner:test("a background run that fails says which picture, and leaves the list", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function() return 500, '{"error":{"message":"overloaded"}}' end }, function(cap)
+                    start("Mara ran to the rocks.")
+                    cap.status[1].opts.on_background()
+                    cap.step()
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0)
+                    local notice = cap.shown[#cap.shown]
+                    local text = notice.text or notice.title or ""
+                    TestRunner:assert(text:find("The picture made in the background (Mara ran to the rocks.) could not be finished.", 1, true), text)
+                    TestRunner:assert(text:find("overloaded", 1, true), "with the provider's reason: " .. text)
+                    TestRunner:assertEquals(cap.saved, nil)
+                end)
+                -- the same failure in its window: worded as before
+                withBackground({ respond = function() return 500, '{"error":{"message":"overloaded"}}' end }, function(cap)
+                    start()
+                    cap.step()
+                    local notice = cap.shown[#cap.shown]
+                    local text = notice.text or notice.title or ""
+                    TestRunner:assert(not text:find("in the background", 1, true), text)
+                end)
+            end)
+        end)
+        TestRunner:test("Stop reaches background runs: one stopped from the list saves nothing", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                    start()
+                    cap.status[1].opts.on_background()
+                    TestRunner:assertEquals(ImageGenerator.stopBackgroundRuns(), 1)
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0)
+                    if cap.pending() then cap.step() end
+                    TestRunner:assertEquals(cap.saved, nil, "the answer of a stopped run is dropped")
+                    TestRunner:assertEquals(cap.last("confirm"), nil)
+                    TestRunner:assertEquals(ImageGenerator.stopBackgroundRuns(), 0, "nothing left to stop")
+                end)
+            end)
+        end)
+        TestRunner:test("no more than MAX_BACKGROUND runs go to the background: the next stays in its window", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                    TestRunner:assertEquals(ImageGenerator.MAX_BACKGROUND, 2)
+                    start("one")
+                    cap.status[1].opts.on_background()
+                    start("two")
+                    cap.status[2].opts.on_background()
+                    start("three")
+                    cap.status[3].opts.on_background()
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 2)
+                    TestRunner:assertEquals(cap.status[3].closed, false, "the third keeps its window")
+                    local notice = cap.shown[#cap.shown]
+                    local text = notice.text or notice.title or ""
+                    TestRunner:assert(text:find("2 pictures are already being made in the background", 1, true), text)
+                    local runs = ImageGenerator.backgroundRuns()
+                    TestRunner:assertEquals(runs[1].description .. "," .. runs[2].description, "one,two", "oldest first")
+                end)
+            end)
+        end)
+        TestRunner:test("a refused background picture asks the reader, and the plainer try has its window again", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({
+                    respond = function(n) if n == 1 then return 400, MODERATION end return 200, PICTURE end,
+                }, function(cap)
+                    start("He leaned over the rail.")
+                    cap.status[1].opts.on_background()
+                    cap.step()
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0, "it waits for the reader: not on its way")
+                    local notice = cap.shown[#cap.shown]
+                    TestRunner:assert(notice.title:find("The picture made in the background (He leaned over the rail.)", 1, true),
+                        notice.title)
+                    cap.tap("Try a plainer description")
+                    TestRunner:assertEquals(cap.windows, 2, "the reader is here: a window for the second try")
+                    cap.step()
+                    TestRunner:assert(cap.saved, "saved")
+                    TestRunner:assert(cap.last("viewer"), "and shown at once, as a run in its window is")
+                    TestRunner:assertEquals(cap.last("confirm"), nil)
+                end)
+            end)
+        end)
+        TestRunner:test("the picture popup counts the background runs, and a tap on the row stops them", function()
+            local features = { image_gen_provider = "openai" }
+            local plugin = {
+                settings = { data = { features = features }, flush = function() end,
+                    readSetting = function(_self, k) return k == "features" and features or nil end },
+                updateConfigFromSettings = function() end,
+                imageStyleItems = function() return {} end,
+                showQuickSettingsPopup = function() end,
+            }
+            local function ids(rows)
+                local out = {}
+                for _idx, r in ipairs(rows) do out[#out + 1] = r.id end
+                return table.concat(out, ",")
+            end
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                    local spec = { writer = true, note = true, state = {} }
+                    TestRunner:assertEquals(ids(ImageOptions.rows(plugin, spec, function() end)), "picture,style,look,drawn",
+                        "nothing on its way: the popup as before")
+                    start("one")
+                    cap.status[1].opts.on_background()
+                    local rebuilt = 0
+                    local rows = ImageOptions.rows(plugin, spec, function() rebuilt = rebuilt + 1 end)
+                    TestRunner:assertEquals(ids(rows), "background,picture,style,look,drawn")
+                    TestRunner:assertEquals(rows[1].items[1].text, "Being made in the background: 1 (tap to stop)")
+                    TestRunner:assertEquals(rows[2].gap, true, "the picture's own buttons below a space")
+                    rows[1].items[1].callback()
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0, "stopped")
+                    TestRunner:assertEquals(rebuilt, 1, "and the popup rebuilt")
+                    rows = ImageOptions.rows(plugin, spec, function() end)
+                    TestRunner:assertEquals(ids(rows), "picture,style,look,drawn")
+                    TestRunner:assertEquals(rows[1].gap, nil)
+                end)
+            end)
+        end)
+    end
+
     print("  [The main provider (B462)]")
     TestRunner:test("ConfigHelper.mainProvider: Settings, then configuration.lua, then Anthropic", function()
         local CH = require("koassistant.core.config_helper")

@@ -1085,7 +1085,10 @@ end
 --- `description` stays the raw selection — it drives filename + viewer title.
 --- provenance = the prompt writer's line, recorded and shown before the prompt.
 --- meta = { provider, model, kinds } for the index (S7).
-local function showImage(image_data, description, on_close, book_info, full_prompt, provenance, meta, on_saved)
+--- Save a picture and show it. `announce`: the picture was made in the
+--- background (Keep reading), so the reader is in the book: it is saved and
+--- they are asked whether to see it now; Later leaves it in the gallery.
+local function showImage(image_data, description, on_close, book_info, full_prompt, provenance, meta, on_saved, announce)
     local UIManager  = require("ui/uimanager")
 
     local path, bb = ImageGenerator.saveImage(image_data, description, book_info, full_prompt, provenance, meta)
@@ -1132,24 +1135,81 @@ local function showImage(image_data, description, on_close, book_info, full_prom
     end
     -- the picture decoded once for its thumbnail is the one shown (the
     -- viewer frees it on close); the file when it did not decode here
-    local viewer = ImageViewer:new{
-        file = (not bb) and path or nil,
-        image = bb,
-        image_disposable = true,
-        with_title_bar = true,
-        title_text = title_text,
-        caption = caption,
-        caption_visible = false,
-        is_doc_page = false,
-    }
-    if on_close then
-        local orig_onClose = viewer.onClose
-        viewer.onClose = function(self_v, ...)
-            if orig_onClose then orig_onClose(self_v, ...) end
-            on_close()
+    local function view()
+        local viewer = ImageViewer:new{
+            file = (not bb) and path or nil,
+            image = bb,
+            image_disposable = true,
+            with_title_bar = true,
+            title_text = title_text,
+            caption = caption,
+            caption_visible = false,
+            is_doc_page = false,
+        }
+        if on_close then
+            local orig_onClose = viewer.onClose
+            viewer.onClose = function(self_v, ...)
+                if orig_onClose then orig_onClose(self_v, ...) end
+                on_close()
+            end
         end
+        UIManager:show(viewer)
     end
-    UIManager:show(viewer)
+    if announce then
+        -- Nothing decoded is held while the question waits (it may stand for
+        -- as long as the reader reads on): the viewer opens the file
+        if bb then bb:free() end
+        bb = nil
+        UIManager:show(require("ui/widget/confirmbox"):new{
+            text = T(_("Your picture is ready:\n\n%1\n\nLater leaves it in the gallery (Settings → Advanced → Image Generation → Generated images…)."), title_text),
+            ok_text = _("View"),
+            cancel_text = _("Later"),
+            ok_callback = view,
+            cancel_callback = function()
+                if on_close then on_close() end
+            end,
+        })
+        return
+    end
+    view()
+end
+
+-- ---------------------------------------------------------------------------
+-- Pictures made in the background (Keep reading)
+-- ---------------------------------------------------------------------------
+
+-- The runs whose window the reader closed with Keep reading, oldest first:
+-- { description, started, phase, stop }. A run is here from that tap until
+-- its picture is saved, it fails, it is stopped, or it needs the reader (a
+-- refused picture's question). The list lives as long as KOReader runs: a run
+-- does not outlive it.
+local background_runs = {}
+
+-- Each run holds a forked child and, at the end, a picture in memory; an
+-- e-reader has room for few (a foreground run may go on beside these).
+ImageGenerator.MAX_BACKGROUND = 2
+
+--- The pictures being made in the background, oldest first, as copies:
+--- { description (the subject), started (os.time), phase (the window's last
+--- line) }.
+function ImageGenerator.backgroundRuns()
+    local out = {}
+    for _idx, run in ipairs(background_runs) do
+        out[#out + 1] = { description = run.description, started = run.started, phase = run.phase }
+    end
+    return out
+end
+
+--- Stop every picture being made in the background, as its window's Stop
+--- would have. Returns how many were stopped.
+function ImageGenerator.stopBackgroundRuns()
+    local runs = {}
+    for _idx, run in ipairs(background_runs) do runs[#runs + 1] = run end
+    for _idx, run in ipairs(runs) do
+        local ok, err = pcall(run.stop)
+        if not ok then logger.warn("KOAssistant: stopping a background picture:", err) end
+    end
+    return #runs
 end
 
 -- ---------------------------------------------------------------------------
@@ -2445,6 +2505,21 @@ function ImageGenerator._run(st)
     local start_ts = os.time()
     local phase_text = ""
     local status, stop_tick
+    -- Keep reading (the window's second button): the run goes on with no
+    -- window and the reader is asked when the picture is ready. bg.hidden
+    -- from that tap on; bg.entry = this run's row in background_runs while it
+    -- is there. One table, for the closures below (60 upvalues a function).
+    local bg = { hidden = false }
+    local function leaveBackground()
+        if not bg.entry then return end
+        for i, run in ipairs(background_runs) do
+            if run == bg.entry then
+                table.remove(background_runs, i)
+                break
+            end
+        end
+        bg.entry = nil
+    end
     -- The waiting line at the chat window's pace (koassistant/ui/waiting.lua):
     -- an Onyx Boox stopped waking KOReader about 10 s into a picture while
     -- this window redrew every 5 s (frozen until a tap, the picture waiting in
@@ -2464,14 +2539,37 @@ function ImageGenerator._run(st)
     local function cancelRequest()
         cancelled = true
         stopTicker()
+        leaveBackground()
         if writer_cancel then pcall(writer_cancel) end
         if active_pid then
             ffiutil.terminateSubProcess(active_pid)
         end
         if status then status.close() end
     end
+    local function keepReading()
+        if bg.hidden or cancelled then return end
+        if #background_runs >= ImageGenerator.MAX_BACKGROUND then
+            showNotice(T(_("%1 pictures are already being made in the background. This one stays in its window until one of them is ready."),
+                ImageGenerator.MAX_BACKGROUND))
+            return
+        end
+        bg.hidden = true
+        stopTicker()
+        if status then status.close() end
+        status = nil
+        bg.entry = { description = description, started = start_ts, phase = phase_text, stop = cancelRequest }
+        background_runs[#background_runs + 1] = bg.entry
+        UIManager:show(require("ui/widget/notification"):new{
+            text = _("The picture is being made in the background. You will be asked when it is ready."),
+        })
+    end
     local function setPhase(text)
         phase_text = text
+        if bg.hidden then
+            -- no window: the phase is kept for the list of background runs
+            if bg.entry then bg.entry.phase = text end
+            return
+        end
         if status then
             status.setText(statusText())
             return
@@ -2481,8 +2579,17 @@ function ImageGenerator._run(st)
             title = opts.entry and _("Illustrating") or _("Generating image"),
             initial_text = statusText(),
             on_stop = cancelRequest,
+            on_background = keepReading,
         })
         stop_tick = Waiting.tick(function() status.setText(statusText()) end)
+    end
+    -- What a notice about a background run starts with: the reader is in the
+    -- book by then and may have more than one picture on the way
+    local function backgroundNotice(msg)
+        if not bg.hidden then return msg end
+        local subject = description
+        if #subject > 60 then subject = require("util").fixUtf8(subject:sub(1, 60), "") .. "…" end
+        return T(_("The picture made in the background (%1) could not be finished.\n\n%2"), subject, msg)
     end
 
     -- pollSubprocess callbacks run from the UI task queue, outside generate()'s
@@ -2493,8 +2600,9 @@ function ImageGenerator._run(st)
             if not cb_ok then
                 stopTicker()
                 if status then status.close() end
+                leaveBackground()
                 logger.err("KOAssistant: image generation callback error:", cb_err)
-                showNotice(T(_("Image generation error:\n\n%1"), tostring(cb_err)))
+                showNotice(backgroundNotice(T(_("Image generation error:\n\n%1"), tostring(cb_err))))
             end
         end
     end
@@ -2503,7 +2611,8 @@ function ImageGenerator._run(st)
     local function fail(msg)
         stopTicker()
         if status then status.close() end
-        showNotice(msg)
+        leaveBackground()
+        showNotice(backgroundNotice(msg))
     end
 
     -- What a custom server's failure most likely means, said under its own
@@ -2535,6 +2644,9 @@ function ImageGenerator._run(st)
         end
         stopTicker()
         if status then status.close() end
+        -- a background run needs the reader now: it is no longer on its way
+        leaveBackground()
+        message = backgroundNotice(message)
         local ButtonDialog = require("ui/widget/buttondialog")
         local dialog
         dialog = ButtonDialog:new{
@@ -2553,7 +2665,9 @@ function ImageGenerator._run(st)
                             if plainer_tried then return end
                             plainer_tried = true
                             -- a new status window and clock; the first try's process is over
+                            -- (the reader is here again, so the second try has its window)
                             status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
+                            bg.hidden = false
                             askWriter(st.writer_provider, st.writer_model, PromptWriter.plainerSystemText(),
                                 PromptWriter.restyleMaterial(final_prompt), _("Rewriting the prompt with %1 / %2…"),
                                 function(prompt, failure, model_id)
@@ -2594,6 +2708,14 @@ function ImageGenerator._run(st)
         -- so the window says so first
         local function saveAndShow(bytes)
             stopTicker()
+            if bg.hidden then
+                -- the reader is in the book: the picture is saved, and they
+                -- are asked whether to see it now
+                leaveBackground()
+                showImage(bytes, description, opts.on_viewer_close, book_info, final_prompt, provenance, meta,
+                    opts.on_saved, true)
+                return
+            end
             setPhase(_("Saving the picture…"))
             UIManager:forceRePaint()
             local time = require("ui/time")
