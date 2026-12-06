@@ -1519,7 +1519,7 @@ function ImageGenerator.promptTemplateText(features)
         shape = PromptWriter.shapeLine(features.image_gen_shape or "fit", 3 / 4, true),
     })
     return T(_("Write the prompt with AI is on: the prompt writer (your chat model, or its fast model if Prompt writer says so) reads the material below and writes the prompt the image model receives (with \"The picture contains no text, letters, titles or captions.\" added). Its instructions:\n\n%1\n\nThe material (each block only when there is something for it):\n\n%2\n\nIf the writer fails, this prompt is sent instead:\n\n%3"),
-        PromptWriter.systemText({}), material, plain)
+        PromptWriter.systemText({ style_rule = PromptWriter.styleRule(features) }), material, plain)
 end
 
 --- What of a run's material may go (S5): a kind goes only when it is allowed
@@ -2800,7 +2800,8 @@ function ImageGenerator._run(st)
         shape = PromptWriter.shapeLine(shape, ImageGenerator.shapeRatio(shape, screen), grayscale),
     })
     askWriter(st.writer_provider, st.writer_model,
-        PromptWriter.systemText({ subject = opts.entry and "entry" or "passage", spoiler = opts.spoiler }),
+        PromptWriter.systemText({ subject = opts.entry and "entry" or "passage", spoiler = opts.spoiler,
+            style_rule = PromptWriter.styleRule(features) }),
         material, _("Writing the prompt with %1 / %2…"),
         function(prompt, failure, writer_model)
             if prompt then

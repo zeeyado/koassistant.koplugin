@@ -3600,7 +3600,7 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Style: %1"), require("koassistant.images.prompt_writer").styleLabel(f))
                             end,
-                            help_text = _("How pictures look, for every image provider: Book illustration (the default), Watercolor, Ink drawing, Pencil sketch, Woodcut, Photographic, Comic, Map or diagram, or Custom… (your own words, such as \"a 1920s travel poster\").\n\nThe prompt writer works it into the prompt; with the writer off it is one line at the end of the prompt."),
+                            help_text = _("How pictures look, for every image provider: Book illustration (the default), Watercolor, Ink drawing, Pencil sketch, Woodcut, Photographic, Film still, Comic, Storyboard, Map or diagram, or Custom… (your own words, such as \"a 1920s travel poster\").\n\nThe prompt writer works it into the prompt; with the writer off it is one line at the end of the prompt. Storyboard draws the passage as three or four panels in order."),
                             separator = true,
                         },
                         -- Prompt framing (2026-08-13): what surrounds the raw

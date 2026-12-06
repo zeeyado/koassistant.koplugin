@@ -21,7 +21,9 @@ local PromptWriter = {}
 
 -- The styles (S6): the picker's words and what the material says. Global; the
 -- default is the frame's own wording ("an illustration"), so the plain prompt
--- gets a style line only for the others.
+-- gets a style line only for the others. A style that lays the picture out
+-- (Storyboard: several moments in panels) also has a `rule`, a line for the
+-- writer's system text on how to write such a prompt (styleRule).
 PromptWriter.STYLES = {
     { value = "illustration", text = _("Book illustration"), prompt = "a book illustration" },
     { value = "watercolor", text = _("Watercolor"), prompt = "a watercolor painting" },
@@ -29,7 +31,10 @@ PromptWriter.STYLES = {
     { value = "pencil", text = _("Pencil sketch"), prompt = "a pencil sketch" },
     { value = "woodcut", text = _("Woodcut"), prompt = "a woodcut print" },
     { value = "photo", text = _("Photographic"), prompt = "a photograph" },
+    { value = "film", text = _("Film still"), prompt = "a cinematic film still" },
     { value = "comic", text = _("Comic"), prompt = "a comic-book panel" },
+    { value = "storyboard", text = _("Storyboard"), prompt = "a storyboard of three or four panels in reading order",
+      rule = "- The style is a storyboard: divide what the passage tells into three or four moments, in the order it tells them, and describe the panels one after another (\"First panel: …\"). The same people look the same in every panel. Add no moment the passage does not tell. For a storyboard the prompt may run to 200 words." },
     { value = "map", text = _("Map or diagram"), prompt = "a map or diagram" },
 }
 PromptWriter.DEFAULT_STYLE = "illustration"
@@ -59,6 +64,16 @@ function PromptWriter.styleText(features)
         if s.value == pick then return s.prompt, pick == PromptWriter.DEFAULT_STYLE end
     end
     return PromptWriter.STYLES[1].prompt, true
+end
+
+--- The picked style's line for the writer's system text, nil for a style
+--- that has none (every style but Storyboard, and Custom).
+function PromptWriter.styleRule(features)
+    local pick = type(features) == "table" and features.image_gen_style or nil
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        if s.value == pick then return s.rule end
+    end
+    return nil
 end
 
 --- The style row's value in words.
@@ -499,7 +514,9 @@ end
 
 --- The system text (model-facing, English). opts.subject = "passage" (the
 --- default) or "entry" (Illustrate from X-Ray); opts.spoiler adds the rule for
---- a reader who has not finished the book.
+--- a reader who has not finished the book; opts.style_rule is the picked
+--- style's own line (styleRule), for a passage only: an entry is one subject,
+--- drawn as a portrait or on its own, and has no moments to divide.
 function PromptWriter.systemText(opts)
     opts = opts or {}
     local entry = opts.subject == "entry"
@@ -546,6 +563,9 @@ function PromptWriter.systemText(opts)
     lines[#lines + 1] = "- A word that exists only in the book's world (its name for a kind of person, an order, a people, a creature or an object) means nothing to the image model, or makes it draw a film's or a game's version instead of the book's. Never use such a word: say in plain words what the material shows it to be and to look like."
     lines[#lines + 1] = "- No text, letters, titles, captions or signatures in the picture."
     lines[#lines + 1] = "- English, one paragraph, 60 to 150 words: the subject first, then the setting as far as the material gives it, then light and mood, then the style."
+    if not entry and type(opts.style_rule) == "string" and opts.style_rule ~= "" then
+        lines[#lines + 1] = opts.style_rule
+    end
     if entry then
         lines[#lines + 1] = "- If the subject is abstract (an idea, an argument, a feeling), choose a scene or an image that carries it."
     else
