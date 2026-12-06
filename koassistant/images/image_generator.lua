@@ -485,11 +485,13 @@ local function resolveImageModel(provider, features)
     return ModelLists.resolveImageModel(provider, features and features["image_gen_model_" .. provider])
 end
 
---- Show a simple error / informational notice.
-local function showNotice(text)
+--- Show a simple error / informational notice. `unasked`: it comes while the
+--- reader is busy with the book (a picture made in the background), so the
+--- taps already on their way are dropped instead of dismissing it unread.
+local function showNotice(text, unasked)
     local UIManager  = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
-    UIManager:show(InfoMessage:new{ text = text })
+    UIManager:show(InfoMessage:new{ text = text, flush_events_on_show = unasked or nil })
 end
 
 --- Return v only when it is a string, nil otherwise. KOReader's json.decode
@@ -1164,7 +1166,17 @@ local function showImage(image_data, description, on_close, book_info, full_prom
             text = T(_("Your picture is ready:\n\n%1\n\nLater leaves it in the gallery (Settings → Advanced → Image Generation → Generated images…)."), title_text),
             ok_text = _("View"),
             cancel_text = _("Later"),
-            ok_callback = view,
+            -- it comes in the middle of reading: a page-turn tap already on
+            -- its way must not dismiss it (a tap outside is Later)
+            flush_events_on_show = true,
+            ok_callback = function()
+                -- a button's callback is outside the run's guard
+                local ok_v, err_v = pcall(view)
+                if not ok_v then
+                    logger.err("KOAssistant: showing a generated image:", err_v)
+                    showNotice(T(_("Image saved to:\n%1"), path))
+                end
+            end,
             cancel_callback = function()
                 if on_close then on_close() end
             end,
@@ -2549,7 +2561,7 @@ function ImageGenerator._run(st)
     local function keepReading()
         if bg.hidden or cancelled then return end
         if #background_runs >= ImageGenerator.MAX_BACKGROUND then
-            showNotice(T(_("%1 pictures are already being made in the background. This one stays in its window until one of them is ready."),
+            showNotice(T(_("%1 pictures are already being made in the background, so this one stays in its window."),
                 ImageGenerator.MAX_BACKGROUND))
             return
         end
@@ -2559,8 +2571,10 @@ function ImageGenerator._run(st)
         status = nil
         bg.entry = { description = description, started = start_ts, phase = phase_text, stop = cancelRequest }
         background_runs[#background_runs + 1] = bg.entry
+        -- one line at the top (a Notification truncates what is wider than
+        -- the screen), so it is kept short
         UIManager:show(require("ui/widget/notification"):new{
-            text = _("The picture is being made in the background. You will be asked when it is ready."),
+            text = _("You will be asked when the picture is ready."),
         })
     end
     local function setPhase(text)
@@ -2602,7 +2616,7 @@ function ImageGenerator._run(st)
                 if status then status.close() end
                 leaveBackground()
                 logger.err("KOAssistant: image generation callback error:", cb_err)
-                showNotice(backgroundNotice(T(_("Image generation error:\n\n%1"), tostring(cb_err))))
+                showNotice(backgroundNotice(T(_("Image generation error:\n\n%1"), tostring(cb_err))), bg.hidden)
             end
         end
     end
@@ -2612,7 +2626,7 @@ function ImageGenerator._run(st)
         stopTicker()
         if status then status.close() end
         leaveBackground()
-        showNotice(backgroundNotice(msg))
+        showNotice(backgroundNotice(msg), bg.hidden)
     end
 
     -- What a custom server's failure most likely means, said under its own
@@ -2693,6 +2707,12 @@ function ImageGenerator._run(st)
             },
         }
         UIManager:show(dialog)
+        if bg.hidden then
+            -- unasked, as a background run's notices are (ButtonDialog has no
+            -- flush_events_on_show): the taps already on their way are dropped
+            local Input = require("device").input
+            if Input and Input.inhibitInputUntil then Input:inhibitInputUntil(true) end
+        end
     end
 
     -- The picture: the request as the provider takes it (OpenAI-style images

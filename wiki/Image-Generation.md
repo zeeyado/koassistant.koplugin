@@ -75,13 +75,14 @@ The offer comes once for a picture; a second refusal is a plain message. The che
 
 ## Keep reading while a picture is made
 
-A picture takes from a few seconds to a minute or more, and the progress window is in the way of the book for that long. **Keep reading**, beside Stop, closes the window: the prompt is still written and the picture still drawn, and you go on reading. When the picture has arrived it is saved, and a question says so and names its passage: **View** opens it, **Later** leaves it in the gallery ([below](#the-gallery)). Nothing opens by itself over your page. The reader stops for a moment while the picture is saved.
+A picture takes from a few seconds to a minute or more, and the progress window is in the way of the book for that long. **Keep reading**, beside Stop, closes the window: the prompt is still written and the picture still drawn, and you go on reading. When the picture has arrived it is saved, and a question says so and names it (the passage, or the X-Ray entry): **View** opens it, **Later** leaves it in the gallery ([below](#the-gallery)). Nothing opens by itself over your page. The reader stops for a moment while the picture is saved.
 
 - **Up to two pictures** can be on their way in the background at once (a reader's memory is small); for a third, Keep reading says so and the picture stays in its window.
 - **To stop them**, open the picture popup (Generate Image, Illustrate… or a gallery picture's Image settings…): while pictures are on their way its first row reads **Being made in the background: 2 (tap to stop)**, and a tap stops them all, as Stop would have.
 - **If one fails**, the usual message appears, starting with which picture it was. A picture [the provider refuses](#when-a-picture-is-refused) asks its question as always, and a plainer second try has its window again.
 - The privacy questions are asked before the window opens, so nothing new is sent after you go back to the book.
 - A picture on its way is lost if KOReader is closed, and fails if the reader sleeps or Wi-Fi goes off before it arrives, as it would in its window.
+- On a reader that stops a few seconds after the last touch, a picture in the background goes on at your next page turn, as the X-Ray's background work does ([A wait stops until you touch the screen](Troubleshooting#a-wait-stops-until-you-touch-the-screen)).
 
 ## Illustrate from X-Ray
 

@@ -2593,7 +2593,7 @@ local function runAll()
                     cap.status[1].opts.on_background()
                     TestRunner:assertEquals(cap.status[1].closed, true, "the window is gone")
                     local note = cap.shown[#cap.shown]
-                    TestRunner:assert(note.text:find("being made in the background", 1, true), tostring(note.text))
+                    TestRunner:assert(note.text:find("You will be asked when the picture is ready", 1, true), tostring(note.text))
                     local runs = ImageGenerator.backgroundRuns()
                     TestRunner:assertEquals(#runs, 1)
                     TestRunner:assertEquals(runs[1].description, "Mara ran to the rocks.")
@@ -2614,6 +2614,7 @@ local function runAll()
                     TestRunner:assert(ask.text:find("Mara ran to the rocks.", 1, true), "it names the picture")
                     TestRunner:assertEquals(ask.ok_text, "View")
                     TestRunner:assertEquals(ask.cancel_text, "Later")
+                    TestRunner:assertEquals(ask.flush_events_on_show, true, "a page-turn tap on its way does not dismiss it")
                     ask.ok_callback()
                     local viewer = cap.last("viewer")
                     TestRunner:assert(viewer, "View opens it")
@@ -2638,6 +2639,84 @@ local function runAll()
                 end)
             end)
         end)
+        TestRunner:test("View outside the run's guard: a viewer that fails says where the picture is", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                    start()
+                    cap.status[1].opts.on_background()
+                    cap.step()
+                    package.loaded["ui/widget/imageviewer"].new = function() error("no viewer today") end
+                    local ok = pcall(cap.last("confirm").ok_callback)
+                    TestRunner:assert(ok, "the error does not reach KOReader's event loop")
+                    local text = cap.shown[#cap.shown].text or ""
+                    TestRunner:assert(text:find("/tmp/koreader/picture.jpg", 1, true), text)
+                end)
+            end)
+        end)
+        TestRunner:test("the decoded picture is not held while the question stands; in its window it is shown", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                for _idx, hidden in ipairs({ true, false }) do
+                    withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                        local freed = 0
+                        local bb = { free = function() freed = freed + 1 end }
+                        ImageGenerator.saveImage = function() cap.saved = true; return "/tmp/koreader/picture.jpg", bb end
+                        start()
+                        if hidden then cap.status[1].opts.on_background() end
+                        cap.step()
+                        if hidden then
+                            TestRunner:assertEquals(freed, 1, "freed before the question")
+                            cap.last("confirm").ok_callback()
+                            local viewer = cap.last("viewer")
+                            TestRunner:assertEquals(viewer.image, nil, "never handed on once freed")
+                            TestRunner:assertEquals(viewer.file, "/tmp/koreader/picture.jpg", "the viewer reads the file")
+                        else
+                            local viewer = cap.last("viewer")
+                            TestRunner:assertEquals(freed, 0, "the viewer frees it on close")
+                            TestRunner:assertEquals(viewer.image, bb, "the decode is shown, as before")
+                            TestRunner:assertEquals(viewer.file, nil)
+                        end
+                    end)
+                end
+            end)
+        end)
+        TestRunner:test("a background picture that comes as a link is downloaded without a window", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBackground({ respond = function(n)
+                    if n == 1 then return 200, '{"data":[{"url":"https://cdn.example.net/a.png"}]}' end
+                    return 200, "BYTES"
+                end }, function(cap)
+                    start()
+                    cap.status[1].opts.on_background()
+                    cap.step()
+                    TestRunner:assertEquals(#cap.requests, 2, "the download went out")
+                    local runs = ImageGenerator.backgroundRuns()
+                    TestRunner:assertEquals(#runs, 1, "still on its way")
+                    TestRunner:assert(runs[1].phase:find("Downloading", 1, true), runs[1].phase)
+                    TestRunner:assertEquals(cap.windows, 1, "no window for the download")
+                    cap.step()
+                    TestRunner:assertEquals(cap.saved and cap.saved.bytes, "BYTES")
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0)
+                    TestRunner:assert(cap.last("confirm"), "the reader is asked")
+                end)
+            end)
+        end)
+        TestRunner:test("an error in a background run's callback says which picture, and leaves the list", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                local parse = ImageGenerator.parseResponse
+                ImageGenerator.parseResponse = function() error("parser broke") end
+                local ok, err = pcall(withBackground, { respond = function() return 200, PICTURE end }, function(cap)
+                    start("Mara ran to the rocks.")
+                    cap.status[1].opts.on_background()
+                    cap.step()
+                    TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0, "not left on its way for ever")
+                    local text = cap.shown[#cap.shown].text or ""
+                    TestRunner:assert(text:find("(Mara ran to the rocks.)", 1, true), text)
+                    TestRunner:assert(text:find("parser broke", 1, true), text)
+                end)
+                ImageGenerator.parseResponse = parse
+                if not ok then error(err, 0) end
+            end)
+        end)
         TestRunner:test("a background run that fails says which picture, and leaves the list", function()
             withApikeys({ openai = "sk-real-key" }, function()
                 withBackground({ respond = function() return 500, '{"error":{"message":"overloaded"}}' end }, function(cap)
@@ -2649,6 +2728,7 @@ local function runAll()
                     local text = notice.text or notice.title or ""
                     TestRunner:assert(text:find("The picture made in the background (Mara ran to the rocks.) could not be finished.", 1, true), text)
                     TestRunner:assert(text:find("overloaded", 1, true), "with the provider's reason: " .. text)
+                    TestRunner:assertEquals(notice.flush_events_on_show, true, "unasked: taps on their way are dropped")
                     TestRunner:assertEquals(cap.saved, nil)
                 end)
                 -- the same failure in its window: worded as before
@@ -2658,6 +2738,7 @@ local function runAll()
                     local notice = cap.shown[#cap.shown]
                     local text = notice.text or notice.title or ""
                     TestRunner:assert(not text:find("in the background", 1, true), text)
+                    TestRunner:assertEquals(notice.flush_events_on_show, nil, "as before")
                 end)
             end)
         end)
@@ -2702,7 +2783,13 @@ local function runAll()
                 }, function(cap)
                     start("He leaned over the rail.")
                     cap.status[1].opts.on_background()
-                    cap.step()
+                    local Device = require("device")
+                    local input, inhibited = Device.input, nil
+                    Device.input = { inhibitInputUntil = function(_self, v) inhibited = v end }
+                    local ok_step, err_step = pcall(cap.step)
+                    Device.input = input
+                    if not ok_step then error(err_step, 0) end
+                    TestRunner:assertEquals(inhibited, true, "unasked: the taps on their way are dropped")
                     TestRunner:assertEquals(#ImageGenerator.backgroundRuns(), 0, "it waits for the reader: not on its way")
                     local notice = cap.shown[#cap.shown]
                     TestRunner:assert(notice.title:find("The picture made in the background (He leaned over the rail.)", 1, true),
