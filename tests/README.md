@@ -224,7 +224,7 @@ The 104 files, with what each one pins:
 - `test_auto_update.lua` - auto-update helpers (verify, preserve, restore) against real temp directories
 - `test_backup_roundtrip.lua` - the real BackupManager backing up and restoring end to end in a temp filesystem
 - `test_book_groups.lua` - book-groups store: CRUD, manual ordering, move re-keying policy, merge-candidate order
-- `test_book_language_answers.lua` - Answer in the Book's Language: book-language codes and names, the precedence over the primary, the book's language read live or from its sidecar, the request bake
+- `test_book_language_answers.lua` - Answer in the Book's Language: book-language codes and names, the precedence over the primary, the book's language read live or from what KOReader keeps for a closed book, the request bake and the dispatch's {response_language} naming the same language
 - `test_book_picker.lua` - the book picker's pure ordering helpers (the picker hands callers a set; order must be imposed)
 - `test_book_settings.lua` - per-book resolvers and overrides: AI title/author, book-info level, spoiler, quiz, language, tools posture, sidecar key count
 - `test_book_store.lua` - Track 37: the sidecar facade, per-book store, chats file, `migrateBook` / `ensureMigrated` / `migrateAll`
