@@ -2136,7 +2136,7 @@ local SettingsSchema = {
                         { value = "paragraph", label = _("Paragraph(s)") },
                         { value = "characters", label = _("Characters") },
                     },
-                    help_text = _("Automatically send the text around a highlight with highlight questions and actions, so the AI sees the passage in context. Capped at 2000 characters. Dictionary lookups and actions with their own scope selection are unaffected. Can be overridden per book in Book Settings."),
+                    help_text = _("Automatically send the text around a highlight with highlight questions and actions, so the AI sees the passage in context. Capped at 2000 characters. Dictionary lookups and actions with their own scope selection are unaffected. Can be overridden per book in Book Settings. For words you select inside a window (a footnote, a looked-up entry, an answer), Menus & Buttons → Text Sent Along from a Window takes this setting's place."),
                 },
                 {
                     id = "highlight_context_direction",
@@ -3063,15 +3063,15 @@ local SettingsSchema = {
                     text = _("Selection Menu Actions"),
                     callback = "showSelectionMenuManager",
                     keep_menu_open = true,
-                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text alone: nothing about the book goes along, and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define and Quick Explain by default)."),
+                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text, with as much of the window's own text for context as the next setting says (the book's title and author are not added), and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define and Quick Explain by default)."),
                 },
                 {
                     -- How much of a window's own text goes along with a chat
-                    -- about words selected in it (B824 step 3;
-                    -- koassistant/ui/window_chat.lua reads it)
+                    -- or an action about words selected in it (B824 step 3,
+                    -- B846; koassistant/ui/window_chat.lua reads it)
                     id = "window_selection_context",
                     type = "dropdown",
-                    text = _("Chat About This: Text Sent Along"),
+                    text = _("Text Sent Along from a Window"),
                     path = "features.window_selection_context",
                     default = "auto",
                     options = {
@@ -3081,7 +3081,7 @@ local SettingsSchema = {
                         { value = "sentence", label = _("Sentence") },
                         { value = "none", label = _("Nothing") },
                     },
-                    help_text = _("When you choose Chat about this… for words selected in a window (a footnote, a dictionary entry, an answer, an X-Ray entry), this much of that window's own text goes along as context: the whole text when it is short (up to 2000 characters) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) stays out until you pick it there."),
+                    help_text = _("When you select words in a window (a footnote, a lookup entry, an answer, an X-Ray entry) and start a chat or run an action on them, this much of that window's own text goes along as context: the whole text when it is short (up to 2000 characters) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. An action takes it where it would take the text around a selection in the book: Translate takes none, and dictionary actions take the words' sentence as Dictionary Settings say. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is; hold the chip to change it here. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) is asked for when it is sent."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is

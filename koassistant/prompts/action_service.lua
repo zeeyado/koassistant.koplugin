@@ -1038,7 +1038,7 @@ function ActionService:getSelectionMenuActions()
         end)
         for i, id in ipairs(rest) do list[i + 1] = id end
     end
-    -- "Chat about this…" (step 3): there unless its own switch is off, where
+    -- "Chat/Action" (step 3): there unless its own switch is off, where
     -- the reader's list puts it, else last
     local chat_id, at = Constants.SELECTION_MENU_CHAT_ID, nil
     for i, id in ipairs(list) do
@@ -1052,7 +1052,7 @@ function ActionService:getSelectionMenuActions()
     return list, following
 end
 
--- The row "Chat about this…" as the manager lists it (no action: a row of the
+-- The row "Chat/Action" as the manager lists it (no action: a row of the
 -- menu that opens the input window on the selection; the manager and the
 -- menu word it)
 function ActionService.selectionMenuChatRow()
@@ -1094,7 +1094,7 @@ function ActionService:getAllHighlightActionsWithSelectionMenuState()
 end
 
 -- Write the reader's own list (nil = follow the Minimal Popup's again).
--- "Chat about this…" is stored only where the reader moved it: at the end it
+-- "Chat/Action" is stored only where the reader moved it: at the end it
 -- stands there anyway, and an action added later goes before it.
 function ActionService:setSelectionMenuActions(list)
     local f = self.settings:readSetting("features") or {}
@@ -1112,7 +1112,7 @@ end
 -- first change, starting from what the menu shows.
 -- Returns: true if now in the menu, false if removed
 function ActionService:toggleSelectionMenuAction(action_id)
-    -- "Chat about this…" has a switch of its own: the list, and whether it
+    -- "Chat/Action" has a switch of its own: the list, and whether it
     -- follows the Minimal Popup's, stay as they are
     if action_id == Constants.SELECTION_MENU_CHAT_ID then
         local f = self.settings:readSetting("features") or {}
@@ -1134,7 +1134,7 @@ function ActionService:toggleSelectionMenuAction(action_id)
             return false
         end
     end
-    -- (before "Chat about this…" where that still stands last)
+    -- (before "Chat/Action" where that still stands last)
     if list[#list] == Constants.SELECTION_MENU_CHAT_ID then
         table.insert(list, #list, action_id)
     else

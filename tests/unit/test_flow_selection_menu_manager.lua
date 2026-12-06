@@ -129,13 +129,13 @@ TestRunner:test("the list as shipped: it follows the Minimal Popup's actions, Tr
     TestRunner:assertEqual(menu.title, "Selection Menu (4 enabled)")
     TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].action == nil, "the help line is no action")
     TestRunner:assertEqual(rows(pm),
-        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain / ✓ [4] Chat about this… /   Dictionary /   Explain",
+        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain / ✓ [4] Chat/Action /   Dictionary /   Explain",
         "what can be a row: no action that wants typed words, no local action, no button that is no action; the chat row last")
     -- the popup's list as the reader has it
     local pm2 = world({ minimal_popup_actions = { "explain" } })
     pm2:showSelectionMenuManager()
     TestRunner:assertEqual(rows(pm2),
-        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Explain / ✓ [3] Chat about this… /   Dictionary /   Quick Define /   Quick Explain")
+        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Explain / ✓ [3] Chat/Action /   Dictionary /   Quick Define /   Quick Explain")
 end)
 
 TestRunner:test("a tap ticks an action in and out; the first change makes the list the menu's own", function()
@@ -145,7 +145,7 @@ TestRunner:test("a tap ticks an action in and out; the first change makes the li
     TestRunner:assertEqual(stored(data), "translate quick_define quick_explain explain", "it starts from what the menu showed")
     TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (5 enabled)")
     TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions / ✓ [1] Translate", 1, true) ~= nil, rows(pm))
-    TestRunner:assertTrue(rows(pm):find("✓ [4] Explain / ✓ [5] Chat about this…", 1, true) ~= nil,
+    TestRunner:assertTrue(rows(pm):find("✓ [4] Explain / ✓ [5] Chat/Action", 1, true) ~= nil,
         "an action added goes before the chat row, which stays last: " .. rows(pm))
     local flushed, synced = counts()
     TestRunner:assertEqual(flushed, 1, "stored")
@@ -205,7 +205,7 @@ TestRunner:test("the first row: unticked by a tap with the same rows kept, ticke
     TestRunner:assertTrue(ui:top().text:find("Translate and whatever the Minimal Popup's own list holds", 1, true) ~= nil)
 end)
 
--- "Chat about this…" (B824 step 3) is a row of the menu and no action. It is
+-- "Chat/Action" (B824 step 3) is a row of the menu and no action. It is
 -- on unless switched off, and its tick is a switch of its own (the
 -- maintainer, 2026-12-04: it "wont interfere with checking or unchecking
 -- Follow the Minimal popup"); the list only says where it stands.
@@ -216,7 +216,7 @@ TestRunner:test("Chat about this: a switch of its own, last until it is moved, a
     row(pm, "chat_about").callback()
     TestRunner:assertEqual(data.features.selection_menu_chat, false, "its own switch")
     TestRunner:assertEqual(data.features.selection_menu_actions, nil, "the list still follows the Minimal Popup's")
-    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain /   Chat about this…", 1, true) ~= nil, rows(pm))
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain /   Chat/Action", 1, true) ~= nil, rows(pm))
     TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (3 enabled)")
     -- a hold on it while it is off says what it is
     hold(pm, "chat_about")
@@ -231,7 +231,7 @@ TestRunner:test("Chat about this: a switch of its own, last until it is moved, a
     hold(pm, "chat_about")
     ui:tap("↑")
     TestRunner:assertEqual(stored(data), "translate quick_define chat_about quick_explain", "its place is on the list once it is moved")
-    TestRunner:assertTrue(rows(pm):find("✓ [3] Chat about this… / ✓ [4] Quick Explain", 1, true) ~= nil, rows(pm))
+    TestRunner:assertTrue(rows(pm):find("✓ [3] Chat/Action / ✓ [4] Quick Explain", 1, true) ~= nil, rows(pm))
     ui:tapOutside()
     -- back to the end: the list is stored without it again
     hold(pm, "chat_about")

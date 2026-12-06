@@ -1068,6 +1068,14 @@ local DISPATCH_TRANSIENTS = {
 }
 local function dropDispatchTransients(features)
     if type(features) ~= "table" then return end
+    -- A run that will not happen (the question was cancelled or refused) was
+    -- started on text selected in a window, which stays marked there until
+    -- the run takes the mark over: it comes off now, as at a dispatch that
+    -- ends with no answer (B819; since B846 a quick row in a window can ask)
+    local window_selection = features._window_selection
+    if type(window_selection) == "table" and type(window_selection.clear) == "function" then
+        pcall(window_selection.clear)
+    end
     for _idx, k in ipairs(DISPATCH_TRANSIENTS.entry) do features[k] = nil end
     for _idx, k in ipairs(DISPATCH_TRANSIENTS.later) do features[k] = nil end
 end
@@ -4584,6 +4592,16 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                 end
             end
         end
+        -- Words selected in a window (B846): the dictionary's context is cut
+        -- from the WINDOW's text, by the same setting, as it is cut from the
+        -- page for a word of the book ("the action should behave the same as
+        -- it does in the book", the maintainer 2026-12-06). What that text
+        -- was made from is judged below, for the provider the request goes to.
+        if has_dict_channel and window_chat
+                and (not message_data.context or message_data.context == "") then
+            message_data.context = require("koassistant.ui.window_chat").dictionaryContext(window_chat,
+                message_data.dictionary_context_mode, config.features.dictionary_context_chars or 100)
+        end
         -- Mirror the resolved mode (and any context extracted here) back onto
         -- temp_config, like the languages above: the compact viewer's Ctx label and
         -- the rerun baseline (_original_context/_original_context_mode) read
@@ -4993,9 +5011,11 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- window's text out), as much of that text as the run's own mode says;
     -- the kinds that went along go on the chat's record
     if window_chat and xray_prefix then
+        -- (an action takes of the window's text what it takes of the text
+        -- around a selection in the book: WindowChat.actionMode, B846)
         local wc_prefix, wc_kinds = require("koassistant.ui.window_chat").requestPrefix(
             temp_config.features or {}, effective_provider,
-            BookSettings.highlightRunBook(temp_config.features or {}, ui), ui)
+            BookSettings.highlightRunBook(temp_config.features or {}, ui), ui, prompt)
         if wc_prefix then message_data.request_prefix = wc_prefix end
         if #wc_kinds > 0 then message_data._window_kinds = wc_kinds end
     end
@@ -5005,7 +5025,24 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- The funnel asked on Ask (Allow once rides temp_config); a Never for all
     -- books, for this book or for this chat, or an Ask left unanswered, drops it
     -- here, for the provider the request goes to
-    if (message_data.surrounding_context and message_data.surrounding_context ~= "")
+    if window_chat and message_data.context and message_data.context ~= "" then
+        -- The dictionary's context of a run on words selected in a WINDOW is
+        -- that window's text (B846): it goes where what the window's text was
+        -- made from may go (a footnote: the text around what you tap; an
+        -- X-Ray entry or a saved result: what it was built from; a reference
+        -- entry: nothing of the reader's), and those kinds go on the chat's record
+        local WC = require("koassistant.ui.window_chat")
+        if WC.contextAllowed(window_chat, temp_config.features or {}, effective_provider,
+                BookSettings.highlightRunBook(temp_config.features or {}, ui), ui) then
+            if not message_data._window_kinds then
+                local wc_kinds = WC.kinds(window_chat)
+                if #wc_kinds > 0 then message_data._window_kinds = wc_kinds end
+            end
+        else
+            message_data.context = nil
+            if temp_config.features then temp_config.features.dictionary_context = nil end
+        end
+    elseif (message_data.surrounding_context and message_data.surrounding_context ~= "")
             or (message_data.context and message_data.context ~= "") then
         local NearbyGates = require("koassistant.request.privacy_gates")
         if not NearbyGates.allows("nearby_text", NearbyGates.context(temp_config.features or {},
@@ -10010,7 +10047,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 _window_chat = configuration.features._window_chat,
                                 _xray_chat_kinds = configuration.features._xray_chat_kinds,
                                 _xray_chat_highlights = configuration.features._xray_chat_highlights,
-                            } or nil)
+                            } or nil, nil, send_rv and send_rv.provider
+                                or require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                                    configuration.features, nil, configuration.provider))
                         for _k, need in ipairs(xr_kinds or {}) do
                             da_kinds[#da_kinds + 1] = need
                             da_amounts[need.kind] = xr_amounts[need.kind]

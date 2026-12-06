@@ -4972,6 +4972,9 @@ function ChatGPTViewer:windowDescription()
     window.kind = "chat"
     local history = self._message_history or self.original_history
     window.kinds = type(history) == "table" and history.data_kinds or nil
+    -- (who answered this chat: its text is nothing new to that provider,
+    -- WindowChat.knownTo)
+    window.provider = type(history) == "table" and history.provider or nil
   end
   return window
 end
@@ -5279,8 +5282,11 @@ function ChatGPTViewer.selectionActionRows(plugin, ui, taken, owner)
   for _idx, id in ipairs(list) do
     local action, label = offered[id], nil
     if id == Constants.SELECTION_MENU_CHAT_ID then
-      -- no action: the input window on the selection (B824 step 3)
-      rows[#rows + 1] = { chat = true, text = _("Chat about this…") }
+      -- no action: the input window on the selection (B824 step 3), under
+      -- the name the same door has in the book's highlight menu (the
+      -- maintainer, 2026-12-06; "Chat about this" is the button for a whole
+      -- entry or result)
+      rows[#rows + 1] = { chat = true, text = _("Chat/Action") }
     end
     if id == "translate" then
       action = (service and service.getAction and service:getAction("highlight", "translate"))
@@ -5520,30 +5526,44 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     cfg.features.is_book_context = nil
     cfg.features.is_library_context = nil
     cfg.features.is_general_context = nil
-    -- A dictionary-type answer about window text has no sentence of the book
-    -- around it (as a lookup made in a window has none, executeDictAction)
-    if action.compact_view or action.dictionary_view then
-      cfg.features.dictionary_context = ""
-      cfg.features._original_context = ""
-      cfg.features._no_context_available = true
-    end
     -- What kind of window the words were selected in (B824): on the saved
     -- chat's record, and said to the model in one sentence for an action
     -- that answers about the words (a translation and a dictionary-shaped
-    -- answer are about the words alone). No more of the window's text goes
-    -- along with a quick row: that is "Chat about this…"
+    -- answer are about the words alone). The action takes of the window's
+    -- text what it takes of the text around a selection in the book (B846):
+    -- the note carries as much of it as the reader's setting for windows
+    -- says, a dictionary-style action gets the words' sentence in its own
+    -- place for context, a translation nothing. The dispatch asks for that
+    -- text where it needs the reader's yes and leaves it out where it may
+    -- not go (WindowChat.neededKinds, requestPrefix, the dispatch's gate).
+    local wc
     if opts.window then
       local WindowChat = require("koassistant.ui.window_chat")
-      local wc = WindowChat.describe(opts.window, text, "none")
+      wc = WindowChat.describe(opts.window, text, WindowChat.defaultMode(cfg.features))
+      wc.dict_mode = WindowChat.dictMode(cfg.features, book_path, run_ui)
       cfg.features._window_chat = wc
       if WindowChat.takesNote(action) then
         cfg.features._xray_context_prefix = WindowChat.prefix(wc, nil, cfg.features._xray_entry_book == false)
       end
     end
+    -- A dictionary-type answer about window text never has a sentence of the
+    -- open book around it (as a lookup made in a window has none,
+    -- executeDictAction): the window's own sentence is put there at the
+    -- dispatch, and where the window has none for these words the window
+    -- that shows the answer has no context to switch on
+    if action.compact_view or action.dictionary_view then
+      cfg.features.dictionary_context = ""
+      local from_window = wc ~= nil and require("koassistant.ui.window_chat").dictionaryContext(
+        wc, wc.dict_mode ~= "none" and wc.dict_mode or "sentence", cfg.features.dictionary_context_chars) ~= ""
+      if not from_window then
+        cfg.features._original_context = ""
+        cfg.features._no_context_available = true
+      end
+    end
     Dialogs.executeDirectAction(run_ui, action, text, cfg, plugin)
   end
 
-  -- "Chat about this…": the input window on the selection, as the X-Ray
+  -- "Chat/Action": the input window on the selection, as the X-Ray
   -- chat's opens on an entry (the window's book, the X-Ray Chat action list,
   -- a sentence that says where the words were selected, the window's text
   -- along as the reader set it). The selection's mark goes now: the input

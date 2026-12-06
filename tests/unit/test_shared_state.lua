@@ -344,7 +344,7 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
 
     -- who translates and the Quick default ask the same book
     local _n, reads = dialogs:gsub("%.highlightRunBook%(", "")
-    TestRunner:assertEqual(reads, 6, "the per-book settings, the request config's own block (Background, answer language, effort dials), who translates (twice: the dispatch and the direct run), the Quick default, the book a window's text is judged for")
+    TestRunner:assertEqual(reads, 7, "the per-book settings, the request config's own block (Background, answer language, effort dials), who translates (twice: the dispatch and the direct run), the Quick default, the book a window's text is judged for (twice: the note, and the dictionary's context cut from a window's text, B846)")
     -- the request config's block: a request that names its book, or none, never takes the open one
     local e = assert(dialogs:find("    local lang_file = features.book_metadata and features.book_metadata.file\n", 1, true))
     local f = assert(dialogs:find("\n    if lang_file then\n", e, true))

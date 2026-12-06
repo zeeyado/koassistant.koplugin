@@ -1157,7 +1157,10 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     local cf = features or {}
     -- The book this request is about (the dispatch's own per-book rule): a
     -- book-level request names its target, a highlight belongs to the open
-    -- book, a library request may carry picked books, a general one none
+    -- book unless the request names its own book or none (an X-Ray entry's
+    -- book, the book of the window its words were selected in, no book for a
+    -- general chat's window: B829, BookSettings.highlightRunBook), a library
+    -- request may carry picked books, a general one none
     local path, books
     if cf.is_library_context then
         if type(cf.books_info) == "table" and #cf.books_info > 0 then
@@ -1172,7 +1175,14 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     elseif cf.is_book_context then
         path = (cf.book_metadata and cf.book_metadata.file) or (ui and ui.document and ui.document.file)
     else
-        path = (ui and ui.document and ui.document.file) or (cf.book_metadata and cf.book_metadata.file)
+        -- (the question, its Allow once and its "for this book" answers are
+        -- that book's: asked about the open book, an allowance for words
+        -- selected in ANOTHER book's window never reached the run, which
+        -- asked again; found in the real app with B846)
+        path = require("koassistant.books.book_settings").highlightRunBook(cf, ui)
+        if not path and cf._xray_entry_book ~= false then
+            path = cf.book_metadata and cf.book_metadata.file
+        end
     end
     local provider = require("koassistant.ui.dialogs").effectiveDispatchProvider(
         cf, action, action.provider or (config and config.provider))
@@ -1357,7 +1367,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     -- An action run from a chat about an X-Ray entry sends the entry (B839):
     -- what its X-Ray was built from joins what the action itself wants, for
     -- the entry's own book
-    local entry_kinds, entry_amounts = DataAccess.xrayChatKinds(cf, action)
+    local entry_kinds, entry_amounts = DataAccess.xrayChatKinds(cf, action, provider)
     local function withEntry(list)
         if not entry_kinds then return list end
         local at = {}
@@ -1418,12 +1428,14 @@ end
 --- Nothing for any other configuration.
 --- @param features table the chat's own (reads _xray_context_prefix, _window_chat, _xray_chat_kinds, _xray_chat_highlights)
 --- @param action table|nil the action about to run (nil = a typed message)
+--- @param provider string|nil where the request goes (a window's own rule: a
+---   chat's text is nothing new to the provider that answered it)
 --- @return table|nil kinds ({ kind, required } entries), table|nil amounts
-function DataAccess.xrayChatKinds(features, action)
+function DataAccess.xrayChatKinds(features, action, provider)
     local f = features
     if type(f) ~= "table" then return nil end
     if f._window_chat then
-        return require("koassistant.ui.window_chat").neededKinds(f, action)
+        return require("koassistant.ui.window_chat").neededKinds(f, action, provider)
     end
     if not f._xray_context_prefix then return nil end
     local kinds, seen = {}, {}

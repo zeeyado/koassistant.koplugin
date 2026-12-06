@@ -69,6 +69,8 @@ The rows below it in Highlight Settings tune the window:
 
 The mode can be set per book ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)). The amount, the direction and the spoiler limit are global, and the **Ctx** chip changes all of them for one chat ([Session controls](#session-controls-chips)); it can also attach a range of book text.
 
+**In a window:** words you select inside a window (a footnote popup, a looked-up entry, an answer, an X-Ray entry) have the window's own text around them, not the page's. There **Settings → Menus & Buttons → Text Sent Along from a Window** takes this setting's place, with the whole text of a short window as its default, and each action takes what it takes here: [what an action is given in a window](Chat-Windows#what-an-action-is-given-in-a-window).
+
 ## Source selection
 
 Several actions let you choose what the AI works from before they run. One popup combines the **scope** (what part of the book) and the **source** (what data to send).
