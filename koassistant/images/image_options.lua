@@ -335,8 +335,9 @@ function ImageOptions.rows(plugin, spec, rebuild)
     local styles = plugin:imageStyleItems(rebuild) or {}
     -- A book with a style of its own is drawn in it (Book Settings → Image
     -- style): the Style setting is not used for its pictures, so its button
-    -- is grayed in place and the book's own button below says what is
-    local has_book = type(spec.book) == "string" and spec.book ~= ""
+    -- is grayed in place and the book's own button below says what is. A
+    -- gallery picture whose book is gone has neither
+    local has_book = ImageGenerator.bookThere(spec.book)
     local book_style = has_book and ImageGenerator.bookStyle(spec.book, spec.ui) or nil
     first[#first + 1] = {
         id = "style",

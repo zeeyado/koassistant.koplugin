@@ -2547,32 +2547,49 @@ local function runAll()
             if not ok then error(err, 0) end
         end
         local BOOK = { file = "/books/b.epub", title = "B" }
-        TestRunner:test("bookStyle: the book's settings by its path; nil without a book or when they cannot be read", function()
-            local BookSettings = require("koassistant.books.book_settings")
-            local saved_ds, saved_get = package.loaded["koassistant.storage.doc_settings"], BookSettings.getImageStyle
-            local seen
-            package.loaded["koassistant.storage.doc_settings"] = {
-                resolve = function(path, ui)
-                    seen = { path = path, ui = ui }
-                    if path == "/books/broken.epub" then error("no sidecar") end
-                    return { path = path }
-                end,
-            }
-            BookSettings.getImageStyle = function(ds) return ds and ds.path == "/books/b.epub" and "an etching" or nil end
-            local ok, err = pcall(function()
-                TestRunner:assertEquals(ImageGenerator.bookStyle("/books/b.epub", "the ui"), "an etching")
-                TestRunner:assertEquals(seen.path, "/books/b.epub")
-                TestRunner:assertEquals(seen.ui, "the ui", "the reader's instance, for the open book's live settings")
-                TestRunner:assertEquals(ImageGenerator.bookStyle("/books/other.epub"), nil, "a book without one")
-                seen = nil
-                TestRunner:assertEquals(ImageGenerator.bookStyle(nil), nil)
-                TestRunner:assertEquals(ImageGenerator.bookStyle(""), nil)
-                TestRunner:assertEquals(seen, nil, "no book: nothing is resolved")
-                TestRunner:assertEquals(ImageGenerator.bookStyle("/books/broken.epub"), nil,
-                    "settings that cannot be read leave the Style setting in effect")
-            end)
-            package.loaded["koassistant.storage.doc_settings"], BookSettings.getImageStyle = saved_ds, saved_get
+        -- Books that are on the device (a picture's book can be gone): real
+        -- files, removed whatever the test's outcome
+        local function withBookFiles(n, fn)
+            local files = {}
+            for i = 1, n do
+                files[i] = os.tmpname()
+                local f = assert(io.open(files[i], "w"))
+                f:write("book")
+                f:close()
+            end
+            local ok, err = pcall(fn, unpack(files))
+            for _idx, f in ipairs(files) do os.remove(f) end
             if not ok then error(err, 0) end
+        end
+        TestRunner:test("bookStyle: the book's settings by its path; nil without a book, for a book that is gone, or when they cannot be read", function()
+            withBookFiles(3, function(book, other, broken)
+                local BookSettings = require("koassistant.books.book_settings")
+                local saved_ds, saved_get = package.loaded["koassistant.storage.doc_settings"], BookSettings.getImageStyle
+                local seen
+                package.loaded["koassistant.storage.doc_settings"] = {
+                    resolve = function(path, ui)
+                        seen = { path = path, ui = ui }
+                        if path == broken then error("no sidecar") end
+                        return { path = path }
+                    end,
+                }
+                BookSettings.getImageStyle = function(ds) return ds and ds.path == book and "an etching" or nil end
+                local ok, err = pcall(function()
+                    TestRunner:assertEquals(ImageGenerator.bookStyle(book, "the ui"), "an etching")
+                    TestRunner:assertEquals(seen.path, book)
+                    TestRunner:assertEquals(seen.ui, "the ui", "the reader's instance, for the open book's live settings")
+                    TestRunner:assertEquals(ImageGenerator.bookStyle(other), nil, "a book without one")
+                    seen = nil
+                    TestRunner:assertEquals(ImageGenerator.bookStyle(nil), nil)
+                    TestRunner:assertEquals(ImageGenerator.bookStyle(""), nil)
+                    TestRunner:assertEquals(ImageGenerator.bookStyle(book .. ".gone"), nil, "a book no longer there")
+                    TestRunner:assertEquals(seen, nil, "no book on the device: nothing is resolved")
+                    TestRunner:assertEquals(ImageGenerator.bookStyle(broken), nil,
+                        "settings that cannot be read leave the Style setting in effect")
+                end)
+                package.loaded["koassistant.storage.doc_settings"], BookSettings.getImageStyle = saved_ds, saved_get
+                if not ok then error(err, 0) end
+            end)
         end)
         TestRunner:test("withBookStyle: the run's own copy carries the style; the shared features do not", function()
             withBookStyles({ ["/books/b.epub"] = "an etching" }, function()
@@ -2623,6 +2640,24 @@ local function runAll()
                         TestRunner:assert(not material:find("watercolor", 1, true), "the Style setting stays out")
                         TestRunner:assertEquals(features._book_image_style, nil, "the saved features are not touched")
                     end)
+                end)
+            end)
+        end)
+        TestRunner:test("a new picture of the book is recorded in the book's style, written or framed", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBookStyles({ ["/books/b.epub"] = "an etching" }, function()
+                    for _idx, writer in ipairs({ false, true }) do
+                        withTransport({ writer = function() return "Mara on the rocks." end,
+                            respond = function() return 200, PICTURE end }, function(cap)
+                            ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = writer,
+                                image_gen_style = "ink" }), mockSettings({}), BOOK, {})
+                            cap.step()
+                            TestRunner:assert(cap.saved, "the picture is saved")
+                            TestRunner:assertEquals(cap.saved.meta.style, "an etching",
+                                "the style Regenerate compares with (writer " .. tostring(writer) .. ")")
+                            TestRunner:assertEquals(cap.saved.meta.written, writer)
+                        end)
+                    end
                 end)
             end)
         end)
@@ -2690,42 +2725,48 @@ local function runAll()
                 end
                 return table.concat(ids, ","), by
             end
-            withApikeys({ openai = "sk-real-key" }, function()
-                local styles = {}
-                withBookStyles(styles, function()
-                    -- a picture without a book: the popup as before
-                    local ids, by = rowsBy({ writer = true, note = true, state = {} })
-                    TestRunner:assertEquals(ids, "picture,style,look,drawn")
-                    TestRunner:assert(by.style.items[2].enabled, "the Style is live")
-                    -- a book that follows the Style setting
-                    ids, by = rowsBy({ writer = true, note = true, state = {}, book = "/books/b.epub" })
-                    TestRunner:assertEquals(ids, "picture,style,book_style,look,drawn", "under the Style, in the same table")
-                    TestRunner:assertEquals(by.book_style.gap, nil)
-                    TestRunner:assertEquals(by.book_style.items[1].text, "This book's style: not set ▾")
-                    TestRunner:assert(by.style.items[2].enabled, "the Style is live while the book has none")
-                    TestRunner:assertEquals(by.style.items[2].text, "Style: Ink drawing ▾")
-                    -- a book with its own
-                    styles["/books/b.epub"] = "a 1970s science-fiction paperback painting, airbrushed"
-                    ids, by = rowsBy({ writer = true, note = true, state = {}, book = "/books/b.epub" })
-                    TestRunner:assertEquals(by.book_style.items[1].text,
-                        "This book's style: a 1970s science-fiction paperback painti… ▾", "its first words")
-                    TestRunner:assertEquals(by.style.items[2].enabled, false, "the Style setting is not used: grayed in place")
-                    TestRunner:assertEquals(by.style.items[2].text, "Style: Ink drawing ▾", "and still says its value")
-                    -- the button opens the book's editor; closing it rebuilds the popup
-                    local BookSettings = require("koassistant.books.book_settings")
-                    local real, opened, rebuilt = BookSettings.showImageStyleEditor, nil, 0
-                    BookSettings.showImageStyleEditor = function(o) opened = o end
-                    local ok, err = pcall(function()
-                        local _ids, rows = rowsBy({ state = {}, book = "/books/b.epub", ui = "the ui" },
-                            function() rebuilt = rebuilt + 1 end)
-                        rows.book_style.items[1].callback()
-                        TestRunner:assertEquals(opened.document_path, "/books/b.epub")
-                        TestRunner:assertEquals(opened.ui, "the ui")
-                        opened.on_close()
-                        TestRunner:assertEquals(rebuilt, 1)
+            withBookFiles(1, function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    local styles = {}
+                    withBookStyles(styles, function()
+                        -- a picture without a book: the popup as before
+                        local ids, by = rowsBy({ writer = true, note = true, state = {} })
+                        TestRunner:assertEquals(ids, "picture,style,look,drawn")
+                        TestRunner:assert(by.style.items[2].enabled, "the Style is live")
+                        -- a book that follows the Style setting
+                        ids, by = rowsBy({ writer = true, note = true, state = {}, book = book })
+                        TestRunner:assertEquals(ids, "picture,style,book_style,look,drawn", "under the Style, in the same table")
+                        TestRunner:assertEquals(by.book_style.gap, nil)
+                        TestRunner:assertEquals(by.book_style.items[1].text, "This book's style: not set ▾")
+                        TestRunner:assert(by.style.items[2].enabled, "the Style is live while the book has none")
+                        TestRunner:assertEquals(by.style.items[2].text, "Style: Ink drawing ▾")
+                        -- a book with its own
+                        styles[book] = "a 1970s science-fiction paperback painting, airbrushed"
+                        ids, by = rowsBy({ writer = true, note = true, state = {}, book = book })
+                        TestRunner:assertEquals(by.book_style.items[1].text,
+                            "This book's style: a 1970s science-fiction paperback painti… ▾", "its first words")
+                        TestRunner:assertEquals(by.style.items[2].enabled, false, "the Style setting is not used: grayed in place")
+                        TestRunner:assertEquals(by.style.items[2].text, "Style: Ink drawing ▾", "and still says its value")
+                        -- a gallery picture whose book is gone: no button, and the Style is live
+                        ids, by = rowsBy({ state = {}, book = book .. ".gone" })
+                        TestRunner:assertEquals(ids, "style,look,drawn")
+                        TestRunner:assert(by.style.items[1].enabled, "the Style is live")
+                        -- the button opens the book's editor; closing it rebuilds the popup
+                        local BookSettings = require("koassistant.books.book_settings")
+                        local real, opened, rebuilt = BookSettings.showImageStyleEditor, nil, 0
+                        BookSettings.showImageStyleEditor = function(o) opened = o end
+                        local ok, err = pcall(function()
+                            local _ids, rows = rowsBy({ state = {}, book = book, ui = "the ui" },
+                                function() rebuilt = rebuilt + 1 end)
+                            rows.book_style.items[1].callback()
+                            TestRunner:assertEquals(opened.document_path, book)
+                            TestRunner:assertEquals(opened.ui, "the ui")
+                            opened.on_close()
+                            TestRunner:assertEquals(rebuilt, 1)
+                        end)
+                        BookSettings.showImageStyleEditor = real
+                        if not ok then error(err, 0) end
                     end)
-                    BookSettings.showImageStyleEditor = real
-                    if not ok then error(err, 0) end
                 end)
             end)
             TestRunner:assertEquals(ImageOptions.bookStyleLabel(nil), "This book's style: not set ▾")

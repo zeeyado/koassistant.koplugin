@@ -217,6 +217,7 @@ TestRunner:test("Illustrate… opens the picture popup: a note for this picture,
         TestRunner:assertEqual(spec.title, "Illustrate \"Gil Rook\"")
         TestRunner:assertTrue(spec.note == true and spec.writer == true, "a note row and the writer row")
         TestRunner:assertTrue(spec.xray == nil, "no picks: the entry is the subject")
+        TestRunner:assertEqual(spec.book, file, "the book, for its own image style")
         TestRunner:assertEqual(#spec.actions, 1)
         TestRunner:assertEqual(spec.actions[1].text, "Illustrate")
         spec.state.note = "up the ladder, at dusk"

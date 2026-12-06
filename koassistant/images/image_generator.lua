@@ -2004,12 +2004,21 @@ function ImageGenerator.parseResponse(provider, body)
     return nil, _("No image URL in response.")
 end
 
+--- Whether a picture's book is still on the device at its recorded path. A
+--- gallery picture can outlive its book or follow a stale path (a book moved
+--- outside KOReader): such a book has no style, and no editor that would
+--- write a sidecar beside a file that is gone.
+function ImageGenerator.bookThere(path)
+    return type(path) == "string" and path ~= ""
+        and require("libs/libkoreader-lfs").attributes(path, "mode") == "file"
+end
+
 --- A book's own image style (Book Settings → Image style), nil without a
 --- book or a style. The settings are resolved here, from the book's path, so
 --- every way to a picture reads the same value: a passage, an X-Ray entry, a
 --- gallery picture drawn again.
 function ImageGenerator.bookStyle(path, ui)
-    if type(path) ~= "string" or path == "" then return nil end
+    if not ImageGenerator.bookThere(path) then return nil end
     local ok, style = pcall(function()
         return require("koassistant.books.book_settings").getImageStyle(
             require("koassistant.storage.doc_settings").resolve(path, ui))

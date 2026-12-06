@@ -949,6 +949,10 @@ TestRunner:test("the image style is a per-book key: counted, and removed by the 
         if key == BookSettings.KEY_IMAGE_STYLE then found = true end
     end
     TestRunner:assertEqual(found, true, "koassistant_book_image_style missing from SIDECAR_KEYS")
+    local ds = makeMutableDocSettings({ [BookSettings.KEY_IMAGE_STYLE] = "an etching" })
+    TestRunner:assertEqual(BookSettings.countCustomized(ds), 1, "counted as customized")
+    BookSettings.resetBook(ds)
+    TestRunner:assertNil(BookSettings.getImageStyle(ds), "the reset removes it")
 end)
 TestRunner:test("imageStyleRowLabel: the book's own words, cut short, or the global Style it follows", function()
     local K = BookSettings.KEY_IMAGE_STYLE

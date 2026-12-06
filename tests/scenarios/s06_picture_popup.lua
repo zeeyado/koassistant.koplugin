@@ -66,8 +66,8 @@ S.check(not drawn_texts:find("Gil Rook handed Tamsin", 1, true), "the passage ju
 S.check(not drawn_texts:find("For this picture", 1, true), "no heading over the picture's own buttons")
 S.check(all:find("Add a note… | X-Ray entries: Gil Rook ▾", 1, true) ~= nil,
     "a note, and the entry the passage names already on the list")
-S.check(all:find("Prompt: Written by AI ▾ | Style: Book illustration ▾ | Shape: Fit my screen ▾ | Detail: Draft ▾", 1, true) ~= nil,
-    "each setting by its name and value, two to a row, as the creation form's dials")
+S.check(all:find("Prompt: Written by AI ▾ | Style: Book illustration ▾ | This book's style: not set ▾ | Shape: Fit my screen ▾ | Detail: Draft ▾", 1, true) ~= nil,
+    "each setting by its name and value, two to a row, as the creation form's dials; the book's own style under the Style")
 -- The model is the image list's first entry, whatever a model round made it
 -- (it was typed here, and the round of 2026-11-06 moved the default without
 -- this scenario being run: audit 2026-11-12)
