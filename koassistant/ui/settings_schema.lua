@@ -1534,6 +1534,14 @@ local SettingsSchema = {
                     callback = "buildAdditionalLanguagesSubmenu",
                 },
                 {
+                    id = "answer_in_book_language",
+                    type = "toggle",
+                    text = _("Answer in the Book's Language"),
+                    path = "features.answer_in_book_language",
+                    default = false,
+                    help_text = _("Off by default. When on, the AI answers about a book in the book's own language when that is one of Your Languages, as if you had set it as the book's AI response language in Book Settings ▸ Languages: writing in another of your languages, or asking for one, still switches. The book's language is the Book text language you picked for it there, else the one its metadata records. A book in a language you have not listed, or one that records none, keeps your primary language, and a book's own AI response language always wins. Translation and dictionary languages do not change."),
+                },
+                {
                     id = "book_text_language",
                     type = "dropdown",
                     text = _("Tell the AI the Book's Language"),

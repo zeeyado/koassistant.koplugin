@@ -713,10 +713,13 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
 
     -- Per-book MAIN response-language override (Book Settings ▸ Languages ▸ AI response
     -- language) — applies to every action's system prompt, distinct from translate/dictionary.
+    -- With Answer in the Book's Language on, a book without one is answered in its own
+    -- language when that is one of Your Languages (BookSettings.responseLanguageFor).
     local lang_fields = {
         interaction_languages = features.interaction_languages,
         user_languages = features.user_languages or "",
         primary_language = features.primary_language,
+        answer_in_book_language = features.answer_in_book_language,
     }
     -- THE per-book identity for this request (response language, effort dials,
     -- Background — one rule so they always resolve against the SAME book, the
@@ -744,8 +747,15 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         end
     end
     if lang_file then
-        lang_fields = require("koassistant.books.book_settings").applyResponseLanguageOverride(
-            lang_fields, SafeDocSettings.resolve(lang_file))
+        -- The book's language only for a request about one book: a library action
+        -- keeps its first book's explicit override, as before, but is not answered
+        -- in that book's language. ({response_language} agrees: its resolution in
+        -- buildConsolidatedMessage takes no book for general and library requests.)
+        local lang_ds = SafeDocSettings.resolve(lang_file)
+        local one_book = not features.is_general_context and not features.is_library_context
+        lang_fields = BookSettings.applyResponseLanguageOverride(lang_fields, lang_ds, one_book and function()
+            return BookSettings.bookLanguage(lang_ds, lang_file, plugin and plugin.ui)
+        end or nil)
     end
 
     -- Web search: layered override baked into config.enable_web_search — handlers read it
@@ -4393,15 +4403,19 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     end
     -- Response language for prompt-LOCAL naming ({response_language} — the
     -- X-Ray JSON tails): the SAME primary the system instruction announces,
-    -- incl. the per-book response-language override. Named again at the JSON
-    -- rules because thousands of chars of non-primary source text pull models
-    -- off the far-away system instruction (device report 2026-08-02: Arabic
-    -- book → Arabic X-Ray despite "Always respond in English" on the wire).
-    local response_lang_fields = require("koassistant.books.book_settings").applyResponseLanguageOverride({
+    -- incl. the per-book response-language override and Answer in the Book's
+    -- Language. Named again at the JSON rules because thousands of chars of
+    -- non-primary source text pull models off the far-away system instruction
+    -- (device report 2026-08-02: Arabic book → Arabic X-Ray despite "Always
+    -- respond in English" on the wire).
+    local response_lang_fields = BookSettings.applyResponseLanguageOverride({
         interaction_languages = config.features.interaction_languages,
         user_languages = config.features.user_languages,
         primary_language = config.features.primary_language,
-    }, per_book_ds)
+        answer_in_book_language = config.features.answer_in_book_language,
+    }, per_book_ds, function()
+        return BookSettings.bookLanguage(per_book_ds, per_book_file, ui)
+    end)
     local effective_response_language = SystemPrompts.parseUserLanguages(
         response_lang_fields.interaction_languages or response_lang_fields.user_languages,
         response_lang_fields.primary_language)

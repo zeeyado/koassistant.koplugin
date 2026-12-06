@@ -926,22 +926,96 @@ function BookSettings.applyLanguageOverride(config, doc_settings)
     return c
 end
 
+-- A language list as the settings hold it (the array, or the old comma string) as an array.
+local function languageList(langs)
+    if type(langs) == "table" then return langs end
+    local list = {}
+    if type(langs) == "string" then
+        for l in langs:gmatch("([^,]+)") do
+            local trimmed = l:match("^%s*(.-)%s*$")
+            if trimmed ~= "" then table.insert(list, trimmed) end
+        end
+    end
+    return list
+end
+
+--- The language a book's requests are answered in when it is not the global primary, or
+--- nil for the global primary. The book's (or its group's) AI response language wins; then,
+--- with Answer in the Book's Language on, the language the book's text is in, when it is
+--- one of Your Languages (the entry as Your Languages spells it, so the instruction's
+--- primary is one of the languages it lists). Additional Languages do not count, and a
+--- book language that names none of Your Languages, or none at all, keeps the primary.
+--- Pure.
+-- @param override string|nil the book's AI response language (KEY_RESPONSE_LANG)
+-- @param follow_book boolean features.answer_in_book_language
+-- @param book_language string|function|nil the book's text language (BookSettings.bookLanguage),
+--   or a function returning it, called only when it decides the answer
+-- @param own_languages table|string|nil Your Languages (interaction_languages, or the old user_languages)
+-- @return string|nil language, boolean from_book (true when the book's language decided it)
+function BookSettings.responseLanguageFor(override, follow_book, book_language, own_languages)
+    if override ~= nil and override ~= "" then return override, false end
+    if follow_book ~= true then return nil, false end
+    if type(book_language) == "function" then book_language = book_language() end
+    local own = Languages.findBookLanguageIn(book_language, languageList(own_languages))
+    if own then return own, true end
+    return nil, false
+end
+
+--- The language a book's text is in, for Answer in the Book's Language: the book's (or
+-- its group's) Book text language when the reader picked or typed one, else what the
+-- book records. Book text language's Off and From metadata both mean the record here:
+-- they decide what book-tool sessions are told, and this setting does not depend on
+-- that. The record is BookTools.languageOf for the open book (its metadata, then
+-- KOReader's Typography language); for a book that is not open, the language in the
+-- doc_props KOReader keeps in its sidecar once it has been opened, with edits made in
+-- Book information applied. nil when nothing usable is recorded.
+-- @param doc_settings table|nil the book's settings (SafeDocSettings.resolve)
+-- @param document_path string|nil the book
+-- @param ui table|nil the ReaderUI-like instance the caller has (its open book is read live)
+-- @return string|nil
+function BookSettings.bookLanguage(doc_settings, document_path, ui)
+    local chosen = BookSettings.resolveBookTextLanguage(doc_settings, { book_text_language = "off" }, nil)
+    if chosen then return chosen end
+    local SafeDocSettings = require("koassistant.storage.doc_settings")
+    if ui and ui.document and (document_path == nil
+            or SafeDocSettings.samePath(ui.document.file, document_path)) then
+        return require("koassistant.tools.book_tools").languageOf(ui)
+    end
+    local props = doc_settings and SafeDocSettings.overlayCustomProps(doc_settings:readSetting("doc_props"), document_path)
+    local lang = type(props) == "table" and props.language
+    if type(lang) ~= "string" then return nil end
+    lang = lang:match("^%s*(.-)%s*$")
+    return lang ~= "" and lang or nil
+end
+
 --- Fold a per-book MAIN response-language override into a buildUnifiedSystem language config
 -- ({ interaction_languages, user_languages, primary_language }). Pure: returns the input
 -- unchanged when there's no override, else a shallow copy. parseUserLanguages only honours a
 -- primary override that's already in the list, so the override language is prepended (deduped)
 -- AND set as primary — the user's other languages stay in the "understands" list, preserving
 -- the same switch-on-explicit behaviour as the global multi-language setting.
--- @param config table { interaction_languages, user_languages, primary_language }
+-- With config.answer_in_book_language on and no override, the book's language takes the
+-- override's place when it is one of Your Languages (BookSettings.responseLanguageFor). It
+-- is in the list already, so it only becomes the primary; the list keeps its order.
+-- @param config table { interaction_languages, user_languages, primary_language, answer_in_book_language }
 -- @param doc_settings table|nil
+-- @param book_language string|function|nil the book's text language, or a function returning
+--   it (called only when the setting is on and the book has no override)
 -- @return table
-function BookSettings.applyResponseLanguageOverride(config, doc_settings)
+function BookSettings.applyResponseLanguageOverride(config, doc_settings, book_language)
     doc_settings = BookStore.wrap(doc_settings)
     if not doc_settings then return config end
-    local lang = doc_settings:readSetting(BookSettings.KEY_RESPONSE_LANG)
-    if lang == nil or lang == "" then return config end
+    local lang, from_book = BookSettings.responseLanguageFor(
+        doc_settings:readSetting(BookSettings.KEY_RESPONSE_LANG),
+        config.answer_in_book_language, book_language,
+        config.interaction_languages or config.user_languages)
+    if lang == nil then return config end
     local c = {}
     for k, v in pairs(config) do c[k] = v end
+    if from_book then
+        c.primary_language = lang
+        return c
+    end
     local list = { lang }
     local existing = config.interaction_languages or config.user_languages
     if type(existing) == "table" then
@@ -4743,6 +4817,15 @@ function BookSettings.showLanguageConfig(opts)
     -- Global main response language (the "Always respond in X" directive's primary).
     local global_response = SystemPrompts.parseUserLanguages(
         features.interaction_languages or features.user_languages, features.primary_language)
+    -- With Answer in the Book's Language on, following global answers a book in its own
+    -- language when that is one of Your Languages: the row names what this book gets.
+    -- A group has no one language, so its row keeps the primary.
+    if not is_group and features.answer_in_book_language == true then
+        global_response = BookSettings.responseLanguageFor(nil, true, function()
+                return BookSettings.bookLanguage(doc_settings, book_path, ui)
+            end, features.interaction_languages or features.user_languages)
+            or global_response
+    end
 
     local cur_r = doc_settings:readSetting(BookSettings.KEY_RESPONSE_LANG)
     local cur_t = doc_settings:readSetting(BookSettings.KEY_TRANSLATION_LANG)
