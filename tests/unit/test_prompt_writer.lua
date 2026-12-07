@@ -94,7 +94,7 @@ TestRunner:test("Film still and Storyboard: their words; only Storyboard has a r
     TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "film" }), "a cinematic film still")
     TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "film" }), "Film still")
     TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "storyboard" }),
-        "a storyboard of three or four panels in reading order")
+        "a wordless storyboard of three or four panels in reading order")
     TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "storyboard" }), "Storyboard")
     local rule = PromptWriter.styleRule({ image_gen_style = "storyboard" })
     TestRunner:assert(type(rule) == "string" and rule:find("^%- The style is a storyboard"), tostring(rule))

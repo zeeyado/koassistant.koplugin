@@ -878,7 +878,7 @@ local function runAll()
                 TestRunner:assert(cap.writer.cfg.system.text:find("- The style is a storyboard", 1, true),
                     "the rule is in the writer's instructions")
                 local material = cap.writer.messages[#cap.writer.messages].content
-                TestRunner:assert(material:find("<style>a storyboard of three or four panels in reading order</style>", 1, true),
+                TestRunner:assert(material:find("<style>a wordless storyboard of three or four panels in reading order</style>", 1, true),
                     material)
             end)
             -- another style: the instructions as they were
@@ -899,7 +899,7 @@ local function runAll()
                 TestRunner:assert(system:find("<entry_to_draw>", 1, true), "the entry's instructions")
                 TestRunner:assert(not system:find("- The style is a storyboard", 1, true), "no rule for an entry")
                 local material = cap.writer.messages[#cap.writer.messages].content
-                TestRunner:assert(material:find("<style>a storyboard of three or four panels in reading order</style>", 1, true),
+                TestRunner:assert(material:find("<style>a wordless storyboard of three or four panels in reading order</style>", 1, true),
                     material)
             end)
             -- the writer off: the style's words as the prompt's line
@@ -907,7 +907,7 @@ local function runAll()
                 ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
                     image_gen_style = "storyboard" }), mockSettings({}), nil, {})
                 TestRunner:assertEquals(cap.image.prompt,
-                    "Mara ran.\n\nStyle: a storyboard of three or four panels in reading order.")
+                    "Mara ran.\n\nStyle: a wordless storyboard of three or four panels in reading order.")
             end)
         end)
     end)
@@ -919,7 +919,7 @@ local function runAll()
             "another style: no rule")
         local plain = ImageGenerator.promptTemplateText({ image_gen_style = "storyboard", image_gen_writer = false })
         TestRunner:assert(not plain:find(rule, 1, true), "the writer off: no writer, no rule")
-        TestRunner:assert(plain:find("\n\nStyle: a storyboard of three or four panels in reading order.", 1, true), plain)
+        TestRunner:assert(plain:find("\n\nStyle: a wordless storyboard of three or four panels in reading order.", 1, true), plain)
     end)
     TestRunner:test("a writer that fails leaves the framed prompt, said in one line", function()
         withApikeys({ openai = "sk-real-key" }, function()

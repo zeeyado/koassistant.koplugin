@@ -36,7 +36,10 @@ PromptWriter.STYLES = {
     -- A passage that tells one moment (a description, a line of dialogue)
     -- would leave the writer to choose between three panels and adding no
     -- moment: it gets the same moment from other distances or angles instead
-    { value = "storyboard", text = _("Storyboard"), prompt = "a storyboard of three or four panels in reading order",
+    -- "wordless" belongs to the style's own words: with the prompt writer off
+    -- and nothing framing the passage, this line is all the image model is
+    -- told, and without the word it letters the passage into caption boxes
+    { value = "storyboard", text = _("Storyboard"), prompt = "a wordless storyboard of three or four panels in reading order",
       rule = "- The style is a storyboard: divide what the passage tells into three or four moments, in the order it tells them, and describe the panels one after another (\"First panel: …\"). Where the passage tells fewer moments, show the ones it tells from different distances or angles. The same people look the same in every panel. Add no moment the passage does not tell. For a storyboard the prompt may run to 200 words." },
     { value = "map", text = _("Map or diagram"), prompt = "a map or diagram" },
 }
