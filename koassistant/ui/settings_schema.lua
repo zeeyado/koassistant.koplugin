@@ -98,9 +98,12 @@ local IMAGE_DETAIL_OPTIONS = {
     { value = "best", text = _("Best") },
 }
 
+-- Prompt writer's choices as the reference lists them; the row's own list
+-- names each one's model (ImageOptions.writerModelItems)
 local IMAGE_WRITER_MODEL_OPTIONS = {
     { value = "chat", text = _("Chat model") },
     { value = "fast", text = _("Fast model") },
+    { value = "pick", text = _("Another model…") },
 }
 
 -- Helper: Build model list string from capabilities
@@ -3439,7 +3442,7 @@ local SettingsSchema = {
                                 return T(_("Provider: %1"), require("koassistant.images.image_generator")
                                     .providerOptionText(f, f.image_gen_provider))
                             end,
-                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it supports images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Pick it if its server makes images (LocalAI, a gateway), then name its image model under Custom provider model. A custom provider is never used for images unless you pick it here.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider can't make images, it appears when any image provider has a key, and the first tap asks which one to use (the answer is saved here)."),
+                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it supports images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Pick it if its server makes images (LocalAI, a gateway), then name its image model under Custom provider model. A custom provider is never used for images unless you pick it.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider is not one of the four image providers, it appears when any of them has a key, and the first tap asks who makes the images: the image providers with a key and your custom providers (the answer is saved here)."),
                             path = "features.image_gen_provider",
                             default = "auto",
                             -- the choices as they are now: these, then the
@@ -3572,16 +3575,22 @@ local SettingsSchema = {
                             text = _("Write the prompt with AI"),
                             path = "features.image_gen_writer",
                             default = true,
-                            help_text = _("Before each picture, a text model (Prompt writer, below) writes the prompt the image model receives: from the passage, the text around it, the book's title and author, the book's Background, the X-Ray entries the passage names and your note, under rules that keep it to what the book says (and, with spoiler protection on, to nothing later than the passage).\n\nIt adds one text request (usually a fraction of a cent) and sends that material to your chat provider (or to the provider a global Fast tier pin names, with the fast model) as well. The viewer's caption and the gallery say who wrote the prompt and from what.\n\nOff: the passage goes to the image model framed as before."),
+                            help_text = _("Before each picture, a text model (Prompt writer, below) writes the prompt the image model receives: from the passage, the text around it, the book's title and author, the book's Background, the X-Ray entries the passage names and your note, under rules that keep it to what the book says (and, with spoiler protection on, to nothing later than the passage).\n\nIt adds one text request (usually a fraction of a cent) and sends that material to the provider of the Prompt writer's model as well: your chat provider, unless Prompt writer names a model of another one. The viewer's caption and the gallery say who wrote the prompt and from what.\n\nOff: the passage goes to the image model framed as before."),
                         },
                         {
+                            -- A submenu built when opened (main.lua
+                            -- imageWriterModelItems, B850): the chat model,
+                            -- the fast model, or a model of its own from the
+                            -- usual model list. `options` names the choices
+                            -- for the generated reference
                             id = "image_gen_writer_model",
-                            type = "radio",
+                            type = "submenu",
+                            callback = "imageWriterModelItems",
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Prompt writer: %1"), optionText(IMAGE_WRITER_MODEL_OPTIONS, f.image_gen_writer_model or "chat"))
+                                return T(_("Prompt writer: %1"), require("koassistant.images.image_options").writerModelLabel(f))
                             end,
-                            help_text = _("The model that writes the prompt when Write the prompt with AI is on.\n\nChat model (the default): the model you chat with. Fast model: your chat provider's fast model (or the one a global Fast tier pin names), quicker and cheaper but less careful with the writer's rules. A provider without a fast model uses the chat model either way."),
+                            help_text = _("The model that writes the prompt when Write the prompt with AI is on.\n\nChat model (the default): the model you chat with. Fast model: your chat provider's fast model (or the one a global Fast tier pin names), quicker and cheaper but less careful with the writer's rules. A provider without a fast model uses the chat model either way.\n\nAnother model…: any model of a provider you have set up, picked from your favorites, your recent picks or the full list. A larger model often writes a more detailed prompt. The material then goes to that model's provider."),
                             path = "features.image_gen_writer_model",
                             default = "chat",
                             options = IMAGE_WRITER_MODEL_OPTIONS,

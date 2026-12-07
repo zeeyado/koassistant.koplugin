@@ -3389,6 +3389,11 @@ function AskGPT:removeCustomProvider(provider_id)
       -- Its image model, and the image Provider when it was this one (B845)
       features["image_gen_model_" .. provider_id] = nil
       if features.image_gen_provider == provider_id then features.image_gen_provider = "auto" end
+      -- and the prompt writer's own model when it was one of this provider's (B850)
+      if type(features.image_gen_writer_pick) == "table" and features.image_gen_writer_pick.provider == provider_id then
+        features.image_gen_writer_pick = false
+        if features.image_gen_writer_model == "pick" then features.image_gen_writer_model = "chat" end
+      end
 
       -- Remove API key for this provider
       if features.api_keys and features.api_keys[provider_id] then
@@ -4088,6 +4093,11 @@ function AskGPT:showManageCustomProvidersMenu(on_change)
             -- Its image model, and the image Provider when it was this one (B845)
             features["image_gen_model_" .. cp.id] = nil
             if features.image_gen_provider == cp.id then features.image_gen_provider = "auto" end
+            -- and the prompt writer's own model when it was one of this provider's (B850)
+            if type(features.image_gen_writer_pick) == "table" and features.image_gen_writer_pick.provider == cp.id then
+              features.image_gen_writer_pick = false
+              if features.image_gen_writer_model == "pick" then features.image_gen_writer_model = "chat" end
+            end
             -- Remove API key
             if features.api_keys and features.api_keys[cp.id] then
               features.api_keys[cp.id] = nil
@@ -7389,6 +7399,15 @@ function AskGPT:customImageModelItems(after)
     return {}
   end
   return require("koassistant.images.image_options").customModelItems(self, pick, after)
+end
+
+-- The Prompt writer row's submenu (B850): the chat model, the fast model, or a
+-- model of its own from the usual model list. One builder with the picture
+-- popup's Prompt list. No argument needed and no side effect: the menu search
+-- calls it.
+function AskGPT:imageWriterModelItems(after)
+  return require("koassistant.images.image_options").writerModelItems(self,
+      type(after) == "function" and after or nil)
 end
 
 -- The OpenRouter image model row's submenu (image round S3): Default, the

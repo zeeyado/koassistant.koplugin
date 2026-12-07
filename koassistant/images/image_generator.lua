@@ -32,7 +32,9 @@ Public API:
   ImageGenerator.offered(features, main_provider, settings) — the button
       gates: the provider in effect draws, or the chat provider cannot draw
       and some image provider has a key (askProvider asks on the first tap;
-      keyedProviders, providerName).
+      keyedProviders, providerName; askChoices = who the question lists: the
+      keyed image providers and the reader's custom servers that could draw,
+      a custom chat provider first).
   ImageGenerator.buildPrompt / buildRequest / parseResponse / errorMessage /
       imageExtension — pure: the framed prompt, the request as sent (Shape
       and Detail turned into each model's own parameters, with
@@ -278,19 +280,51 @@ function ImageGenerator.offered(features, main_provider, settings)
         and #ImageGenerator.keyedProviders(settings) > 0
 end
 
---- The question when the chat provider cannot draw (S4): which of the keyed
---- image providers makes the images. Every keyed one is listed, even a single
---- one: the answer decides who is billed. on_pick(provider) after a pick;
---- Cancel and a tap outside do nothing, so the next tap asks again.
-function ImageGenerator.askProvider(main_provider, keyed, plugin, on_pick)
+--- Who the S4 question lists, in its order (B845, the maintainer 2026-12-07:
+--- "Offer their server there"): the chat provider itself first when it is a
+--- custom server that could draw, the keyed image providers in the settings'
+--- order, then the reader's other custom servers that could draw. "Could
+--- draw": its address gives an images route (customEndpoint) and it has its
+--- key or needs none; whether it makes images nobody knows before it is
+--- tried, which is why it draws only once picked, and a tap here is that pick.
+--- Empty when no image provider has a key: the question is asked where the
+--- button rule (offered) shows the button, and nowhere else.
+--- @return table provider ids
+function ImageGenerator.askChoices(features, main_provider, settings)
+    local keyed = ImageGenerator.keyedProviders(settings)
+    if #keyed == 0 then return {} end
+    local out, others = {}, {}
+    for _idx, o in ipairs(ImageGenerator.providerOptions(features)) do
+        local endpoint = o.custom and ImageGenerator.customEndpoint(o.value, features)
+        if endpoint and (endpoint.custom_provider.api_key_required == false or resolveApiKey(o.value, settings)) then
+            if o.value == main_provider then
+                out[1] = o.value
+            else
+                others[#others + 1] = o.value
+            end
+        end
+    end
+    for _idx, p in ipairs(keyed) do out[#out + 1] = p end
+    for _idx, p in ipairs(others) do out[#out + 1] = p end
+    return out
+end
+
+--- The question when the chat provider is not one of the image providers
+--- (S4): who makes the images. Every choice is listed, even a single one: the
+--- answer decides who is billed. `choices` = askChoices' ids. A custom chat
+--- server that is among them is not said to make no images (nobody knows
+--- that of a custom server: B845, a reader whose LocalAI draws was told it
+--- could not). on_pick(provider) after a pick; Cancel and a tap outside do
+--- nothing, so the next tap asks again.
+function ImageGenerator.askProvider(main_provider, choices, plugin, on_pick, features)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
     local rows = {}
-    for _idx, p in ipairs(keyed) do
+    for _idx, p in ipairs(choices) do
         local provider = p
         rows[#rows + 1] = { {
-            text = ImageGenerator.providerName(provider),
+            text = ImageGenerator.providerName(provider, plugin, features),
             callback = function()
                 UIManager:close(dialog)
                 on_pick(provider)
@@ -302,8 +336,15 @@ function ImageGenerator.askProvider(main_provider, keyed, plugin, on_pick)
         id = "close",
         callback = function() UIManager:close(dialog) end,
     } }
+    local name = ImageGenerator.providerName(main_provider, plugin, features)
+    local lead
+    if main_provider and choices[1] == main_provider then
+        lead = T(_("%1 is a custom provider, so KOAssistant can't tell whether it makes images. Make them with:"), name)
+    else
+        lead = T(_("%1 can't make images. Make them with:"), name)
+    end
     dialog = ButtonDialog:new{
-        title = T(_("%1 can't make images. Make them with:"), ImageGenerator.providerName(main_provider, plugin))
+        title = lead
             .. "\n\n" .. _("Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider)."),
         buttons = rows,
     }
@@ -336,16 +377,16 @@ function ImageGenerator.providerFirst(plugin, on_ready)
     local features = settings and settings:readSetting("features") or {}
     local main_provider = require("koassistant.core.config_helper").mainProvider(features)
     local provider, unavailable = ImageGenerator.effectiveProvider(features, main_provider, settings)
-    local keyed = (not provider and unavailable == "no_endpoint" and followsMain(features))
-        and ImageGenerator.keyedProviders(settings) or {}
-    if #keyed == 0 then
+    local choices = (not provider and unavailable == "no_endpoint" and followsMain(features))
+        and ImageGenerator.askChoices(features, main_provider, settings) or {}
+    if #choices == 0 then
         on_ready()
         return
     end
-    ImageGenerator.askProvider(main_provider, keyed, plugin, function(picked)
+    ImageGenerator.askProvider(main_provider, choices, plugin, function(picked)
         saveAskedProvider(settings, nil, plugin, picked)
         on_ready()
-    end)
+    end, features)
 end
 
 --- The note for one picture (S5, D9; the picture popup's Add a note…, B537):
@@ -2033,15 +2074,17 @@ local function withImageProvider(config_table, settings, opts, retry, run_fn)
     local main_provider = config_table and config_table.provider
     local provider, unavailable = ImageGenerator.effectiveProvider(features, main_provider, settings)
     if not provider and unavailable == "no_endpoint" and followsMain(features) then
-        -- The chat provider cannot draw (S4, ruling R4): ask once which keyed
-        -- image provider makes the images, and save the answer as Provider
-        local keyed = ImageGenerator.keyedProviders(settings)
-        if #keyed > 0 then
+        -- The chat provider is not one of the image providers (S4, ruling
+        -- R4): ask once who makes the images (the keyed image providers, the
+        -- reader's custom servers that could draw), and save the answer as
+        -- Provider
+        local choices = ImageGenerator.askChoices(features, main_provider, settings)
+        if #choices > 0 then
             local plugin = opts and opts.plugin
-            ImageGenerator.askProvider(main_provider, keyed, plugin, function(picked)
+            ImageGenerator.askProvider(main_provider, choices, plugin, function(picked)
                 saveAskedProvider(settings, features, plugin, picked)
                 retry()
-            end)
+            end, features)
             return
         end
     end
@@ -2049,7 +2092,7 @@ local function withImageProvider(config_table, settings, opts, retry, run_fn)
         if unavailable == "no_key" then
             showNotice(_("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings."))
         else
-            showNotice(_("Image generation is not available for the current provider.\n\nSupported: OpenAI, xAI (Grok), Gemini, OpenRouter. You can also pick a dedicated image provider in KOAssistant settings (Advanced)."))
+            showNotice(_("Image generation is not available for the current provider.\n\nPick who makes the images under Settings → Advanced → Image Generation → Provider: OpenAI, xAI (Grok), Gemini, OpenRouter, or a custom provider of yours whose server makes images."))
         end
         return
     end

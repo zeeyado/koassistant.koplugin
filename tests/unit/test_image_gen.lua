@@ -1549,8 +1549,10 @@ local function runAll()
         local popup
         local plugin = {
             settings = { data = { features = features }, flush = function() end,
-                readSetting = function(_self, k) return k == "features" and features or nil end },
+                readSetting = function(_self, k) return k == "features" and features or nil end,
+                saveSetting = function(_self, k, v) if k == "features" then features = v end end },
             updateConfigFromSettings = function() end,
+            getCurrentModel = function() return "claude-big" end,
             imageStyleItems = function(_self, _after)
                 return {
                     { text = "Book illustration", checked_func = function() return features.image_gen_style == "illustration" end,
@@ -1621,12 +1623,31 @@ local function runAll()
             -- the writer off, picked in the Prompt list: nothing reads the picks
             by.style.items[1].callback()
             TestRunner:assertEquals(popup.title, "Prompt")
-            TestRunner:assert(popup.items[1].checked_func() and not popup.items[2].checked_func(),
-                "the list stands on Written by AI")
-            pick("Written by AI, from the passage, the entries and your note")
+            -- who writes it (B850): the chat model, the fast model, another model, or nobody
+            TestRunner:assertEquals(#popup.items, 4)
+            TestRunner:assertEquals(popup.items[1].text, "Written by AI: chat model (claude-big)")
+            TestRunner:assert(popup.items[2].text:find("^Written by AI: fast model %(claude"), popup.items[2].text)
+            TestRunner:assertEquals(popup.items[3].text, "Written by AI: another model…")
+            TestRunner:assert(popup.items[3].opens_dialog, "the model list is a window of its own")
+            TestRunner:assertEquals(popup.items[4].text, "The passage as is, with your note and the style")
+            TestRunner:assert(popup.items[1].checked_func() and not popup.items[2].checked_func()
+                and not popup.items[4].checked_func(), "the list stands on the chat model")
+            pick("Written by AI: chat model (claude-big)")
             TestRunner:assert(features.image_gen_writer ~= false, "picking the value it has changes nothing")
+            TestRunner:assertEquals(features.image_gen_writer_model, "chat")
             pick("The passage as is, with your note and the style")
             TestRunner:assertEquals(features.image_gen_writer, false)
+            by.style.items[1].callback()
+            TestRunner:assert(popup.items[4].checked_func() and not popup.items[1].checked_func(),
+                "the writer off: no model row is marked")
+            pick(popup.items[2].text)
+            TestRunner:assert(features.image_gen_writer ~= false, "a pick of who writes turns the writer on")
+            TestRunner:assertEquals(features.image_gen_writer_model, "fast")
+            by.style.items[1].callback()
+            TestRunner:assert(popup.items[2].checked_func(), "and the list stands on it")
+            pick("The passage as is, with your note and the style")
+            TestRunner:assertEquals(features.image_gen_writer, false)
+            TestRunner:assertEquals(features.image_gen_writer_model, "fast", "the writer's model is kept for the next time")
             rows = ImageOptions.rows(plugin, spec, rebuild)
             for _idx, r in ipairs(rows) do by[r.id] = r end
             TestRunner:assert(by.picture.items[2].enabled == false, "the picks button grays with the writer off")
@@ -1671,6 +1692,149 @@ local function runAll()
             for _idx, r in ipairs(rows) do by[r.id] = r end
             TestRunner:assertEquals(#by.drawn.items, 1, "no model button")
             TestRunner:assertEquals(by.drawn.items[1].text, "Provider: Follow main provider ▾")
+        end)
+    end)
+
+    TestRunner:test("Prompt writer's list (B850): the chat model, the fast model, or a model of its own from the model list", function()
+        local ModelLists = require("koassistant.request.model_lists")
+        local real_tier, real_switch = ModelLists.resolveTierTarget, package.loaded["koassistant.ui.model_switch"]
+        ModelLists.resolveTierTarget = function(p, tier)
+            if tier == "fast" and p == "anthropic" then return "anthropic", "claude-fast" end
+            return nil
+        end
+        local shown_list
+        package.loaded["koassistant.ui.model_switch"] = {
+            show = function(_plugin, on_switched, opts) shown_list = { done = on_switched, opts = opts } end,
+        }
+        local features = { provider = "anthropic" }
+        local updated, afters, menu_updates = 0, 0, 0
+        local plugin = {
+            settings = { data = { features = features }, flush = function() end,
+                readSetting = function(_self, k) return k == "features" and features or nil end,
+                saveSetting = function(_self, k, v) if k == "features" then features = v end end },
+            updateConfigFromSettings = function() updated = updated + 1 end,
+            getCurrentModel = function() return "claude-big" end,
+            getProviderDisplayName = function(_self, id) return id == "openai" and "OpenAI" or id end,
+        }
+        plugin.imageWriterModelItems = function(self, after) return ImageOptions.writerModelItems(self, after) end
+        local ok, err = pcall(function()
+            local PromptWriter = require("koassistant.images.prompt_writer")
+            local items = ImageOptions.writerModelItems(plugin, function() afters = afters + 1 end)
+            local function texts()
+                local out = {}
+                for _i, it in ipairs(items) do out[#out + 1] = (it.checked_func() and "[x] " or "[ ] ") .. it.text_func() end
+                return table.concat(out, " | ")
+            end
+            TestRunner:assertEquals(texts(), "[x] Chat model (claude-big) | [ ] Fast model (claude-fast) | [ ] Another model…",
+                "each choice names its model; the chat model by default")
+            TestRunner:assertEquals(updated, 0, "building the list writes nothing (the menu search builds it)")
+            TestRunner:assertEquals(ImageOptions.writerModelLabel(features), "Chat model")
+            items[2].callback()
+            TestRunner:assertEquals(features.image_gen_writer_model, "fast")
+            TestRunner:assertEquals(ImageOptions.writerModelLabel(features), "Fast model")
+            -- Another model…: the usual model list; closing it changes nothing
+            items[3].callback({ updateItems = function() menu_updates = menu_updates + 1 end })
+            TestRunner:assertEquals(shown_list.opts.title, "Prompt writer")
+            TestRunner:assertEquals(shown_list.opts.current, false, "no model picked yet: no row marked")
+            TestRunner:assertEquals(features.image_gen_writer_model, "fast", "nothing changes until a model is picked")
+            shown_list.opts.pick("openai", "gpt-big")
+            shown_list.done()
+            TestRunner:assertEquals(features.image_gen_writer_model, "pick")
+            TestRunner:assertEquals(features.image_gen_writer_pick.provider .. "/" .. features.image_gen_writer_pick.model, "openai/gpt-big")
+            TestRunner:assertEquals(menu_updates, 1, "the Settings list draws again")
+            TestRunner:assertEquals(afters, 1, "and the caller's popup")
+            TestRunner:assertEquals(texts(),
+                "[ ] Chat model (claude-big) | [ ] Fast model (claude-fast) | [x] Another model (gpt-big · OpenAI)",
+                "a model of another provider is named with it")
+            TestRunner:assertEquals(ImageOptions.writerModelLabel(features), "gpt-big")
+            local p, m = PromptWriter.target(features, "anthropic")
+            TestRunner:assertEquals(p .. "/" .. m, "openai/gpt-big", "the writer's request goes there")
+            -- back on the chat model, the picked model stays on its row and leads the list, unmarked
+            items[1].callback()
+            TestRunner:assertEquals(features.image_gen_writer_model, "chat")
+            TestRunner:assertEquals(texts(),
+                "[x] Chat model (claude-big) | [ ] Fast model (claude-fast) | [ ] Another model (gpt-big · OpenAI)")
+            items[3].callback()
+            TestRunner:assertEquals(shown_list.opts.current, false, "not in use: not marked, so a tap takes it again")
+            TestRunner:assertEquals(shown_list.opts.first[1].model, "gpt-big", "it leads the list")
+            TestRunner:assertEquals(shown_list.opts.start.provider, "openai", "More models… starts there")
+            shown_list.opts.pick("anthropic", "claude-other")
+            items[3].callback()
+            TestRunner:assertEquals(shown_list.opts.current.model, "claude-other", "in use: the row marked")
+            TestRunner:assertEquals(texts():match("%[x%] (.+)$"), "Another model (claude-other)",
+                "a model of the chat provider by its id alone")
+            -- the picture popup's wording of the same list: who writes, the model by its id alone
+            local function written()
+                local out = {}
+                for _i, it in ipairs(ImageOptions.writerModelItems(plugin, nil, { written = true })) do
+                    out[#out + 1] = (it.checked_func() and "[x] " or "[ ] ") .. it.text_func()
+                end
+                return table.concat(out, " | ")
+            end
+            features.image_gen_writer_pick = { provider = "openai", model = "gpt-big" }
+            TestRunner:assertEquals(written(), "[ ] Written by AI: chat model (claude-big)"
+                .. " | [ ] Written by AI: fast model (claude-fast) | [x] Written by AI: another model (gpt-big)",
+                "no provider's name: a row longer than the popup is wide is drawn smaller")
+            -- a provider with no fast model known: said in Settings, no row in the popup unless it is the one in use
+            features.provider = "ollama"
+            TestRunner:assertEquals(items[2].text_func(), "Fast model (none known, so the chat model)")
+            TestRunner:assertEquals(written(), "[ ] Written by AI: chat model (claude-big) | [x] Written by AI: another model (gpt-big)")
+            features.image_gen_writer_model = "fast"
+            TestRunner:assertEquals(written(), "[ ] Written by AI: chat model (claude-big)"
+                .. " | [x] Written by AI: fast model (none known) | [ ] Written by AI: another model (gpt-big)")
+            features.provider, features.image_gen_writer_model = "anthropic", "pick"
+            features.image_gen_writer_pick = { provider = "anthropic", model = "claude-other" }
+            -- the Settings row: its label, and the same list when it opens
+            local SettingsSchema = require("koassistant.ui.settings_schema")
+            local SettingsManager = require("koassistant.ui.settings_manager")
+            local item = SettingsSchema:getItemById("image_gen_writer_model")
+            local row = SettingsManager:createMenuItem(plugin, item, SettingsSchema)
+            TestRunner:assertEquals(row.text_func(), "Prompt writer: claude-other")
+            TestRunner:assertEquals(#row.sub_item_table_func(), 3, "the row opens the same three choices")
+            TestRunner:assertEquals(item.default, "chat")
+            features.image_gen_writer = false
+            TestRunner:assertEquals(row.enabled_func(), false, "grayed while no prompt is written")
+            features.image_gen_writer = nil
+            -- a stored value nobody knows, or a pick with nothing stored, reads as the chat model
+            TestRunner:assertEquals(PromptWriter.writerMode({ image_gen_writer_model = "pick" }), "chat")
+            TestRunner:assertEquals(PromptWriter.writerMode({ image_gen_writer_model = "pick",
+                image_gen_writer_pick = { provider = "openai", model = "" } }), "chat")
+            TestRunner:assertEquals(PromptWriter.writerMode({ image_gen_writer_model = "turbo" }), "chat")
+        end)
+        ModelLists.resolveTierTarget = real_tier
+        package.loaded["koassistant.ui.model_switch"] = real_switch
+        if not ok then error(err, 0) end
+    end)
+    TestRunner:test("a model of its own writes the prompt, and the question names its provider (B850)", function()
+        withApikeys({ openai = "sk-real-key" }, function()
+            local picked = { image_gen_writer_model = "pick", image_gen_writer_pick = { provider = "gemini", model = "gemini-big" } }
+            withRun("A girl on black rocks.", function(cap)
+                ImageGenerator._askAndRun("openai", "Mara ran to the rocks.", config(picked), mockSettings({}), nil, {})
+                TestRunner:assertEquals(cap.writer.cfg.provider, "gemini", "the picked model's provider, not the chat provider")
+                TestRunner:assertEquals(cap.writer.cfg.model, "gemini-big")
+                TestRunner:assertEquals(cap.image.provider, "openai", "the image provider still draws")
+                TestRunner:assert(cap.image.prompt:find("A girl on black rocks.", 1, true), cap.image.prompt)
+            end)
+            withRun("A scene.", function(cap)
+                local f = { nearby_text_sharing = "ask" }
+                for k, v in pairs(picked) do f[k] = v end
+                ImageGenerator._askAndRun("openai", "Mara ran.", config(f), mockSettings({}), nil,
+                    { window = { prev = "The storm broke.", next = " Waves rose." } })
+                TestRunner:assertEquals(cap.writer, nil, "nothing sent before the answer")
+                local q = cap.shown[1]
+                TestRunner:assert(q and q.title:find("Generate Image will send to Gemini, to write the prompt, and to OpenAI, to draw it:", 1, true),
+                    q and q.title)
+            end)
+            -- the same provider writes and draws: one recipient
+            withRun("A scene.", function(cap)
+                local f = { nearby_text_sharing = "ask", image_gen_writer_model = "pick",
+                    image_gen_writer_pick = { provider = "openai", model = "gpt-big" } }
+                ImageGenerator._askAndRun("openai", "Mara ran.", config(f), mockSettings({}), nil,
+                    { window = { prev = "The storm broke.", next = " Waves rose." } })
+                local q = cap.shown[1]
+                TestRunner:assert(q and q.title:find("will send to OpenAI, to write the prompt and to draw it:", 1, true),
+                    q and q.title)
+            end)
         end)
     end)
 
@@ -2141,6 +2305,72 @@ local function runAll()
             TestRunner:assertEquals(ImageGenerator.effectiveProvider(follow, LOCAL.id, settings), nil)
         end)
     end)
+    TestRunner:test("askChoices: a custom chat server first, the keyed image providers, then the other custom servers", function()
+        local both = { custom_providers = { GATEWAY, LOCAL,
+            { id = "custom_ollama", name = "Ollama", base_url = "http://localhost:11434/api/chat" } } }
+        withApikeys({ gemini = "gm-real-key", openai = "sk-real-key" }, function()
+            local settings = mockSettings({})
+            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices(both, LOCAL.id, settings), " "),
+                "custom_local openai gemini", "the chat server itself first; a server without its key is no choice")
+            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices(both, "anthropic", settings), " "),
+                "openai gemini custom_local", "another chat provider: the image providers, then the reader's server")
+            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices(both, "custom_ollama", settings), " "),
+                "openai gemini custom_local", "a chat server with no images address is never first")
+            local keyed = mockSettings({ api_keys = { [GATEWAY.id] = "gw-real-key" } })
+            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices(both, GATEWAY.id, keyed), " "),
+                "custom_gw openai gemini custom_local", "with its key, a server that needs one")
+            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices({}, "anthropic", settings), " "), "openai gemini")
+        end)
+        withApikeys({}, function()
+            TestRunner:assertEquals(#ImageGenerator.askChoices(both, LOCAL.id, mockSettings({})), 0,
+                "no image key: no question, as there is no button (a custom server is picked in the settings)")
+        end)
+    end)
+    TestRunner:test("the first tap with a custom chat server: it is offered, and not said to make no images", function()
+        withApikeys({ openai = "sk-real-key", gemini = "gm-real-key" }, function()
+            local stored = customFeatures(LOCAL)
+            local settings = {
+                readSetting = function(_self, key) return key == "features" and stored or nil end,
+                saveSetting = function(_self, key, val) if key == "features" then stored = val end end,
+                flush = function() end,
+            }
+            local UIManager = require("ui/uimanager")
+            local real_show, real_generate = UIManager.show, ImageGenerator.generate
+            local shown, reran = {}, nil
+            UIManager.show = function(_self, w) shown[#shown + 1] = w end
+            ImageGenerator.generate = function(word, config) reran = { word = word, config = config } end
+            local ok, err = pcall(function()
+                local config = { provider = LOCAL.id, features = customFeatures(LOCAL) }
+                ImageGenerator._generateImpl("a castle", config, settings, nil, {})
+                local dialog = shown[1]
+                TestRunner:assert(dialog and dialog.title:find(
+                    "My LocalAI is a custom provider, so KOAssistant can't tell whether it makes images. Make them with:", 1, true),
+                    dialog and dialog.title)
+                TestRunner:assertEquals(dialog.title:find("My LocalAI can't make images", 1, true), nil,
+                    "nobody knows that of a custom server")
+                TestRunner:assertEquals(#dialog.buttons, 4, "the server, the two keyed providers, Cancel")
+                TestRunner:assertEquals(dialog.buttons[1][1].text, "My LocalAI", "by the name the reader gave it")
+                TestRunner:assertEquals(dialog.buttons[2][1].text, "OpenAI")
+                TestRunner:assertEquals(dialog.buttons[3][1].text, "Gemini")
+                dialog.buttons[4][1].callback()  -- Cancel
+                TestRunner:assertEquals(stored.image_gen_provider, nil, "Cancel saves nothing")
+                ImageGenerator._generateImpl("a castle", config, settings, nil, {})
+                shown[2].buttons[1][1].callback()  -- the server itself
+                TestRunner:assertEquals(stored.image_gen_provider, LOCAL.id, "saved as Provider: picked, so it draws")
+                TestRunner:assertEquals(config.features.image_gen_provider, LOCAL.id, "in effect now")
+                TestRunner:assertEquals(reran and reran.word, "a castle", "the run goes on")
+                TestRunner:assertEquals(ImageGenerator.effectiveProvider(config.features, LOCAL.id, settings), LOCAL.id)
+                -- a chat provider that is none of the reader's servers keeps its sentence, the server offered last
+                shown = {}
+                ImageGenerator._generateImpl("a castle", { provider = "anthropic", features = customFeatures(LOCAL) },
+                    settings, nil, {})
+                TestRunner:assert(shown[1] and shown[1].title:find("can't make images. Make them with:", 1, true), "as before")
+                TestRunner:assertEquals(shown[1].buttons[3][1].text, "My LocalAI")
+            end)
+            UIManager.show, ImageGenerator.generate = real_show, real_generate
+            if not ok then error(err, 0) end
+        end)
+    end)
     TestRunner:test("providerOptions: the four, then the custom providers that have an images route", function()
         local features = { custom_providers = { LOCAL, { id = "custom_ollama", name = "Ollama", base_url = "http://localhost:11434/api/chat" },
             GATEWAY } }
@@ -2513,7 +2743,8 @@ local function runAll()
         local AskGPT = assert(load("local AskGPT = {}\n" .. main_src:sub(s + 1, e + 4) .. "\nreturn AskGPT",
             "=main.lua (cut)"))()
         local features = customFeatures(GATEWAY, { provider = "anthropic", image_gen_provider = "custom_gw",
-            image_gen_model_custom_gw = "flux.1-dev" })
+            image_gen_model_custom_gw = "flux.1-dev",
+            image_gen_writer_model = "pick", image_gen_writer_pick = { provider = "custom_gw", model = "big-writer" } })
         AskGPT.settings = {
             readSetting = function() return features end, saveSetting = function() end, flush = function() end,
         }
@@ -2521,6 +2752,15 @@ local function runAll()
         TestRunner:assertEquals(AskGPT:removeCustomProvider("custom_gw"), true)
         TestRunner:assertEquals(features.image_gen_provider, "auto", "Provider goes back to Follow main provider")
         TestRunner:assertEquals(features.image_gen_model_custom_gw, nil)
+        -- the prompt writer's own model was one of that provider's (B850): back to the chat model
+        TestRunner:assertEquals(features.image_gen_writer_model, "chat")
+        TestRunner:assertEquals(require("koassistant.images.prompt_writer").pickedModel(features), nil)
+        -- a writer's model of another provider is left alone
+        features = customFeatures(GATEWAY, { image_gen_writer_model = "pick",
+            image_gen_writer_pick = { provider = "openai", model = "gpt-big" } })
+        AskGPT:removeCustomProvider("custom_gw")
+        TestRunner:assertEquals(features.image_gen_writer_model, "pick")
+        TestRunner:assertEquals(features.image_gen_writer_pick.model, "gpt-big")
         -- the Remove all button does the same for each
         local all = assert(main_src:find('text = T(_("Remove all (%1)"), #custom_providers),', 1, true))
         local close = assert(main_src:find("features.custom_providers = {}", all, true))
@@ -2528,6 +2768,8 @@ local function runAll()
         TestRunner:assert(body:find('features["image_gen_model_" .. cp.id] = nil', 1, true), "Remove all clears each image model")
         TestRunner:assert(body:find('if features.image_gen_provider == cp.id then features.image_gen_provider = "auto" end', 1, true),
             "and the Provider pick")
+        TestRunner:assert(body:find('features.image_gen_writer_pick.provider == cp.id then', 1, true),
+            "and the prompt writer's own model")
     end)
 
     print("  [The main provider (B462)]")
