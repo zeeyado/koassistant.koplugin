@@ -686,6 +686,40 @@ TestRunner:test("both stream windows are built through it, at their sources", fu
     TestRunner:assertTrue(not src:find("title_bar:init()", 1, true), "no title bar is laid out again without the clear")
 end)
 
+TestRunner:test("the lookup status window: Keep reading beside Stop only where the caller offers it", function()
+    local heard = {}
+    local function ids(dialog)
+        local out = {}
+        for _idx, b in ipairs(dialog.buttons[1]) do out[#out + 1] = b.id end
+        return table.concat(out, ",")
+    end
+    local function tap(dialog, id)
+        for _idx, b in ipairs(dialog.buttons[1]) do
+            if b.id == id then return b.callback() end
+        end
+        error("no button " .. id)
+    end
+    -- the picture's window
+    StreamHandler.showToolStatusDialog({
+        settings = { large_stream_dialog = false },
+        on_stop = function() heard[#heard + 1] = "stop" end,
+        on_background = function() heard[#heard + 1] = "background" end,
+    })
+    local picture = last_dialog
+    TestRunner:assertEqual(ids(picture), "close,keep_reading",
+        "Stop keeps the id KOReader's InputDialog closes with; Keep reading has its own")
+    tap(picture, "keep_reading")
+    TestRunner:assertEqual(table.concat(heard, ","), "background")
+    picture.title_bar.close_callback()
+    TestRunner:assertEqual(table.concat(heard, ","), "background,stop", "the window's close is Stop, as before")
+    -- the book tools' window: as before
+    StreamHandler.showToolStatusDialog({
+        settings = { large_stream_dialog = false },
+        on_stop = function() end, on_skip = function() end,
+    })
+    TestRunner:assertEqual(ids(last_dialog), "close,skip_lookups", "no Keep reading where it is not offered")
+end)
+
 TestRunner:suite("a stream that pauses after its first words shows the waiting dots (B709, #126)")
 
 -- Some Android e-readers sleep about 5 s after the last screen update, and a

@@ -247,6 +247,20 @@ function ImageOptions.rows(plugin, spec, rebuild)
     end
     local rows = {}
 
+    -- Pictures on their way in the background (Keep reading): how many, and
+    -- a tap stops them, as their windows' Stop would have
+    local running = #ImageGenerator.backgroundRuns()
+    if running > 0 then
+        rows[#rows + 1] = { id = "background", kind = "buttons", items = { {
+            id = "background",
+            text = T(_("Being made in the background: %1 (tap to stop)"), running),
+            callback = function()
+                ImageGenerator.stopBackgroundRuns()
+                rebuild()
+            end,
+        } } }
+    end
+
     -- The picture's own: the note, and the entries the writer reads
     local mine = {}
     if spec.note then
@@ -288,7 +302,7 @@ function ImageOptions.rows(plugin, spec, rebuild)
         }
     end
     if #mine > 0 then
-        rows[#rows + 1] = { id = "picture", kind = "buttons", items = mine }
+        rows[#rows + 1] = { id = "picture", gap = #rows > 0 or nil, kind = "buttons", items = mine }
     end
 
     -- How the prompt is made (where a prompt is written) beside the Style,

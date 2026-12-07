@@ -522,12 +522,14 @@ StreamHandler._buildInChatFrame = buildInChatFrame   -- for tests
 --- request then opens the real stream dialog in the same place.
 --- @param opts table: { settings = {large_stream_dialog, response_font_size, enable_emoji_icons},
 ---                      initial_text = string, on_stop = function, on_skip = function,
----                      on_quick = function,
+---                      on_quick = function, on_background = function,
 ---                      title = string (optional; defaults to "AI is responding") }
 --- on_skip (optional) adds a "Skip lookups" button: stop gathering but continue the
 --- request with whatever was collected (vs Stop, which kills the whole request).
 --- on_quick (optional) adds a ⚡ button: abandon gathering and resend with quick posture
 --- (a plain fast answer, ignoring the book work — vs Skip, which answers with it).
+--- on_background (optional) adds a "Keep reading" button: the caller closes this window
+--- and lets the work go on without it (a picture, announced when it is ready).
 --- @return table handle: { setText = fn(text), close = fn() } (close is idempotent)
 function StreamHandler.showToolStatusDialog(opts)
     opts = opts or {}
@@ -551,6 +553,13 @@ function StreamHandler.showToolStatusDialog(opts)
             callback = stop,
         },
     }
+    if opts.on_background then
+        table.insert(button_row, {
+            text = _("Keep reading"),
+            id = "keep_reading",
+            callback = function() opts.on_background() end,
+        })
+    end
     if opts.on_skip then
         table.insert(button_row, {
             text = _("Skip lookups"),
