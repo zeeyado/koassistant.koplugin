@@ -216,4 +216,148 @@ function Languages.detectFromKOReader()
     return nil
 end
 
+-- Language codes as books record them (an EPUB's dc:language, a PDF's Lang, KOReader's
+-- Typography tag), for the codes KOREADER_LOCALE_MAP and KOREADER_LOCALE_FALLBACK do not
+-- already hold: the ISO 639-1 codes of the plugin's languages that are not KOReader UI
+-- locales, and the three-letter ISO 639-2 codes (both the bibliographic and the
+-- terminological form where they differ, ger and deu). iw and in are the withdrawn
+-- codes for Hebrew and Indonesian, which older tools (Java's Locale) still write. Hebrew
+-- has no plugin language; it is here so that a book in Hebrew finds a Hebrew the reader
+-- added as a custom language.
+Languages.BOOK_CODES = {
+    et = "Estonian", is = "Icelandic", mk = "Macedonian", ur = "Urdu", cy = "Welsh",
+    nn = "Norwegian (Nynorsk)", la = "Latin", sa = "Sanskrit", he = "Hebrew", iw = "Hebrew",
+    ["in"] = "Indonesian",
+    ara = "Arabic", ben = "Bengali", bul = "Bulgarian", cat = "Catalan", hrv = "Croatian",
+    ces = "Czech", cze = "Czech", dan = "Danish", nld = "Dutch", dut = "Dutch",
+    eng = "English", est = "Estonian", fin = "Finnish", fra = "French", fre = "French",
+    kat = "Georgian", geo = "Georgian", deu = "German", ger = "German", ell = "Greek",
+    gre = "Greek", hin = "Hindi", hun = "Hungarian", isl = "Icelandic", ice = "Icelandic",
+    ind = "Indonesian", gle = "Irish", ita = "Italian", jpn = "Japanese", kor = "Korean",
+    lav = "Latvian", lit = "Lithuanian", mkd = "Macedonian", mac = "Macedonian",
+    nob = "Norwegian (Bokmål)", nno = "Norwegian (Nynorsk)", fas = "Persian", per = "Persian",
+    pol = "Polish", ron = "Romanian", rum = "Romanian", rus = "Russian", srp = "Serbian",
+    slk = "Slovak", slo = "Slovak", slv = "Slovenian", spa = "Spanish", swe = "Swedish",
+    tha = "Thai", tur = "Turkish", ukr = "Ukrainian", urd = "Urdu", vie = "Vietnamese",
+    cym = "Welsh", wel = "Welsh", lat = "Latin", san = "Sanskrit", grc = "Ancient Greek",
+    hbo = "Biblical Hebrew", heb = "Hebrew", epo = "Esperanto", eus = "Basque",
+    baq = "Basque", glg = "Galician", kaz = "Kazakh",
+}
+
+-- Languages the plugin lists as separate variants. A book that names only the language
+-- (zh, Norwegian, pt) could be in any of them, and a book in one variant is still readable
+-- to a reader who listed another, so every variant is a candidate, the likeliest first. A
+-- more specific code or a region or script subtag (nb, pt-BR, zh-Hant) puts its own
+-- variant first.
+Languages.VARIANT_FAMILIES = {
+    zh = { "Chinese (Simplified)", "Chinese (Traditional)" },
+    no = { "Norwegian (Bokmål)", "Norwegian (Nynorsk)" },
+    pt = { "Portuguese", "Portuguese (Brazilian)" },
+}
+local FAMILY_OF_CODE = {
+    zh = "zh", zho = "zh", chi = "zh",
+    no = "no", nor = "no", nb = "no", nob = "no", nn = "no", nno = "no",
+    pt = "pt", por = "pt",
+}
+local FAMILY_OF_NAME = { chinese = "zh", norwegian = "no" }
+local VARIANT_OF_SUBTAG = {
+    zh = { hans = "Chinese (Simplified)", cn = "Chinese (Simplified)", sg = "Chinese (Simplified)",
+           hant = "Chinese (Traditional)", tw = "Chinese (Traditional)",
+           hk = "Chinese (Traditional)", mo = "Chinese (Traditional)" },
+    pt = { br = "Portuguese (Brazilian)", pt = "Portuguese" },
+}
+
+local function variantsOf(family, first)
+    local out = {}
+    if first then table.insert(out, first) end
+    for _idx, id in ipairs(Languages.VARIANT_FAMILIES[family]) do
+        if id ~= first then table.insert(out, id) end
+    end
+    return out
+end
+
+--- The plugin languages a book's recorded language names, the likeliest first: a language
+--- code with or without a region ("de", "de-DE", "de_DE", "deu", "pt-BR"), a language id
+--- ("German"), its native name ("Deutsch") or a fallback name ("Esperanto"). Empty for
+--- anything else: nil, "und", typed text that names no single language ("German and Latin").
+--- @param value string|nil
+--- @return table language ids, possibly none
+function Languages.fromBookLanguage(value)
+    if type(value) ~= "string" then return {} end
+    local v = value:match("^%s*(.-)%s*$")
+    if v == "" then return {} end
+    local low = v:lower()
+
+    -- A name: a family's, an id, a native display name or a fallback name
+    if FAMILY_OF_NAME[low] then return variantsOf(FAMILY_OF_NAME[low]) end
+    local named
+    for _idx, id in ipairs(Languages.getAllIds()) do
+        if id:lower() == low or (Languages.DISPLAY_MAP[id] or ""):lower() == low then
+            named = id
+            break
+        end
+    end
+    if not named then
+        for _code, name in pairs(Languages.KOREADER_LOCALE_FALLBACK) do
+            if name:lower() == low then named = name end
+        end
+    end
+    if named then
+        for family, ids in pairs(Languages.VARIANT_FAMILIES) do
+            for _idx, id in ipairs(ids) do
+                if id == named then return variantsOf(family, named) end
+            end
+        end
+        return { named }
+    end
+
+    -- A code: a two- or three-letter language subtag, then any region or script subtags
+    local code, rest = low:gsub("_", "-"):match("^(%a%a%a?)(.*)$")
+    -- (und, mul, zxx and mis, the codes for an unknown, mixed or no language, are in
+    -- none of the tables, so they name nothing)
+    if not code or rest:gsub("%-%w+", "") ~= "" then return {} end
+    local family = FAMILY_OF_CODE[code]
+    if family then
+        -- nb, nn and their three-letter forms name their variant themselves
+        local first = Languages.BOOK_CODES[code] or Languages.KOREADER_LOCALE_MAP[code]
+        local subtags = VARIANT_OF_SUBTAG[family]
+        if subtags and not first then
+            for sub in rest:gmatch("%w+") do
+                if subtags[sub] then first = subtags[sub]; break end
+            end
+        end
+        return variantsOf(family, first)
+    end
+    local id = Languages.BOOK_CODES[code] or Languages.KOREADER_LOCALE_MAP[code]
+        or Languages.KOREADER_LOCALE_FALLBACK[code]
+    return id and { id } or {}
+end
+
+--- The entry of a reader's language list that a book's language names, spelled as the
+--- list spells it, or nil. Entries are compared by the language they name, so a book's
+--- "de-DE" finds "German" and a typed "Deutsch", and a variant the reader did not list
+--- falls to one they did (a "pt-PT" book finds "Portuguese (Brazilian)"). A value that
+--- names no known language finds only an entry spelled the same, case aside.
+--- @param value string|nil the book's language, as recorded or as the reader set it
+--- @param list table|nil the reader's languages (ids or typed names)
+--- @return string|nil
+function Languages.findBookLanguageIn(value, list)
+    if type(list) ~= "table" or type(value) ~= "string" then return nil end
+    for _idx, wanted in ipairs(Languages.fromBookLanguage(value)) do
+        for _i, entry in ipairs(list) do
+            if entry == wanted or Languages.fromBookLanguage(entry)[1] == wanted then
+                return entry
+            end
+        end
+    end
+    local low = value:match("^%s*(.-)%s*$"):lower()
+    if low == "" then return nil end
+    for _i, entry in ipairs(list) do
+        if type(entry) == "string" and entry:match("^%s*(.-)%s*$"):lower() == low then
+            return entry
+        end
+    end
+    return nil
+end
+
 return Languages

@@ -428,6 +428,83 @@ TestRunner:test("an action run from the X-Ray chat asks for the entry at its dis
     TestRunner:assertEqual(asked, false, "a window's selection: the window's text is optional, its chip asks")
 end)
 
+-- Found in the real app with B846 (a quick action on another book's X-Ray
+-- page asked, and after Allow once asked again): the dispatch's question went
+-- by the OPEN book for every highlight-shaped request, also for one that names
+-- its own book (words selected in a window of another book: B829). Its
+-- allowance was then the open book's, which the run for the other book never
+-- found.
+TestRunner:test("an action on words selected in ANOTHER book's window is asked about for that book, and its Allow once holds", function()
+    local DA = require("koassistant.ui.data_access")
+    local WindowChat = require("koassistant.ui.window_chat")
+    local action = { id = "explain_words", text = "Quick Explain", prompt = "Explain this: {highlighted_text}" }
+    local ui = { document = { file = "/books/open.epub" } }
+    local function features(over)
+        local f = { _xray_entry_book = "/books/b.epub", _xray_context_prefix = "(Note: ...)" }
+        f._window_chat = WindowChat.describe({ kind = "xray",
+            text = "A stone house on the east road. Travellers pay their toll there before the harbour.",
+            kinds = { "book_text" } }, "stone house", "auto")
+        for k, v in pairs(over or {}) do f[k] = v end
+        return f
+    end
+    local runs = 0
+    local function dispatch(f)
+        shown = {}
+        local asked = DA.askForDispatch(nil, action, f, ui, { provider = "openai", features = f },
+            function() runs = runs + 1 end)
+        return asked, shown
+    end
+    local function tap(dialog, label)
+        for _i, row in ipairs(dialog.buttons or {}) do
+            for _j, b in ipairs(row) do
+                if b.text == label then
+                    b.callback()
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    -- the other book's text on Ask: asked, with the open book's reader on screen
+    local f = features()
+    local asked, dialogs = dispatch(f)
+    TestRunner:assertEqual(asked, true)
+    TestRunner:assertEqual(runs, 0)
+    local question = dialogs[#dialogs]
+    TestRunner:assertTrue(tostring(question.title):find("this X-Ray entry, built from the book's text", 1, true) ~= nil,
+        tostring(question.title))
+    -- Allow once: the run starts, and the allowance is the WINDOW's book's
+    TestRunner:assertTrue(tap(question, "Allow once"), "the question offers Allow once")
+    TestRunner:assertEqual(runs, 1, "the run goes on")
+    TestRunner:assertEqual(f._data_once and f._data_once.book, "/books/b.epub", "granted for the book the words belong to")
+    -- the dispatch's re-entry finds it: no second question
+    asked = dispatch(f)
+    TestRunner:assertEqual(asked, false, "not asked twice")
+    -- an allowance for the open book is none for the window's book
+    asked = dispatch(features({ _data_once = { book = "/books/open.epub", kinds = { book_text = true } } }))
+    TestRunner:assertEqual(asked, true)
+    -- allowed for the window's book in its own settings would be read from that book: here, for all books
+    asked = dispatch(features({ enable_book_text_extraction = true }))
+    TestRunner:assertEqual(asked, false)
+    -- a general chat's window (no book): judged with no book, an allowance without a book holds
+    local g = features({ _xray_entry_book = false })
+    g._window_chat.kind = "chat"
+    asked, dialogs = dispatch(g)
+    TestRunner:assertEqual(asked, true)
+    TestRunner:assertTrue(tap(dialogs[#dialogs], "Allow once"))
+    TestRunner:assertEqual(g._data_once and g._data_once.book, nil, "no book to grant it for")
+    asked = dispatch(g)
+    TestRunner:assertEqual(asked, false)
+    -- a plain highlight request (the key unset) still goes by the open book
+    local plain = { _data_once = { book = "/books/open.epub", kinds = { book_text = true } } }
+    asked = DA.askForDispatch(nil, { id = "x", text = "X", prompt = "Do {highlighted_text}\n{book_text_section}", use_book_text = true },
+        plain, ui, { provider = "openai", features = plain }, function() end)
+    TestRunner:assertEqual(asked, false, "the open book's allowance covers a highlight of the open book")
+    -- the funnel reads the one function that says whose a highlight-shaped request is
+    local src = source("koassistant/ui/data_access.lua")
+    TestRunner:assertTrue(src:find('path = require("koassistant.books.book_settings").highlightRunBook(cf, ui)', 1, true) ~= nil)
+end)
+
 TestRunner:test("the freeform Send judges the block for its own provider", function()
     local expr = dialogs_src:match(
         "if xray_context_prefix then\n%s*sel_text = (require%(\"koassistant.request.attachments\"%)%.xrayChatTextFor%(.-%))\n%s*end\n%s*table%.insert%(parts, '\"' %.%. sel_text")

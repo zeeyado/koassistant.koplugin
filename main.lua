@@ -99,6 +99,7 @@ if configuration.features then
     end
 end
 require("koassistant.core.config_helper").setFileProvider(config_file_defaults.provider)
+require("koassistant.core.config_helper").setFileProviderSettings(config_file_defaults.provider_settings)
 
 -- Helper function to count table entries
 local function table_count(t)
@@ -3389,6 +3390,11 @@ function AskGPT:removeCustomProvider(provider_id)
       -- Its image model, and the image Provider when it was this one (B845)
       features["image_gen_model_" .. provider_id] = nil
       if features.image_gen_provider == provider_id then features.image_gen_provider = "auto" end
+      -- and the prompt writer's own model when it was one of this provider's (B850)
+      if type(features.image_gen_writer_pick) == "table" and features.image_gen_writer_pick.provider == provider_id then
+        features.image_gen_writer_pick = false
+        if features.image_gen_writer_model == "pick" then features.image_gen_writer_model = "chat" end
+      end
 
       -- Remove API key for this provider
       if features.api_keys and features.api_keys[provider_id] then
@@ -4088,6 +4094,11 @@ function AskGPT:showManageCustomProvidersMenu(on_change)
             -- Its image model, and the image Provider when it was this one (B845)
             features["image_gen_model_" .. cp.id] = nil
             if features.image_gen_provider == cp.id then features.image_gen_provider = "auto" end
+            -- and the prompt writer's own model when it was one of this provider's (B850)
+            if type(features.image_gen_writer_pick) == "table" and features.image_gen_writer_pick.provider == cp.id then
+              features.image_gen_writer_pick = false
+              if features.image_gen_writer_model == "pick" then features.image_gen_writer_model = "chat" end
+            end
             -- Remove API key
             if features.api_keys and features.api_keys[cp.id] then
               features.api_keys[cp.id] = nil
@@ -7377,18 +7388,39 @@ function AskGPT:showImageGenPromptTemplate()
   })
 end
 
--- The Custom provider model row's submenu (B845): Server default or a typed
--- model ID, for the custom provider picked as the image provider (nothing
--- for any other Provider). after (the picture popup): run when the ID's box
--- closes. No argument needed and no side effect: the menu search calls it.
+-- The Provider row's submenu (B851): Follow main provider, the four image
+-- providers, the reader's custom providers that could draw, then Another
+-- provider…, over every other provider they have set up. One builder with the
+-- picture popup's Provider button (ImageOptions.providerItems). after (the
+-- popup): run when a box the list opened closes. No argument needed and no
+-- side effect: the menu search calls it.
+function AskGPT:imageProviderItems(after)
+  return require("koassistant.images.image_options").providerItems(self,
+      type(after) == "function" and after or nil)
+end
+
+-- The Other provider model row's submenu (B845, B851): Server default or
+-- a typed model ID, for the open provider picked as the image provider (a
+-- custom one, or another of the reader's; nothing for any other Provider).
+-- after (the picture popup): run when the ID's box closes. No argument needed
+-- and no side effect: the menu search calls it.
 function AskGPT:customImageModelItems(after)
   local features = self.settings:readSetting("features") or {}
   local pick = features.image_gen_provider
   if type(pick) ~= "string"
-      or not require("koassistant.images.image_generator").customEndpoint(pick, features) then
+      or not require("koassistant.images.image_generator").openEndpoint(pick, features) then
     return {}
   end
   return require("koassistant.images.image_options").customModelItems(self, pick, after)
+end
+
+-- The Prompt writer row's submenu (B850): the chat model, the fast model, or a
+-- model of its own from the usual model list. One builder with the picture
+-- popup's Prompt list. No argument needed and no side effect: the menu search
+-- calls it.
+function AskGPT:imageWriterModelItems(after)
+  return require("koassistant.images.image_options").writerModelItems(self,
+      type(after) == "function" and after or nil)
 end
 
 -- The OpenRouter image model row's submenu (image round S3): Default, the
@@ -19340,6 +19372,14 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
   end
 
   local resp_ov = bookLangOverride(BookSettingsQS.KEY_RESPONSE_LANG)
+  -- With Answer in the Book's Language on, the open book in one of Your Languages
+  -- is answered in its own language: the button names it, as the book's
+  -- Languages screen does
+  if not resp_ov and qs_ds and features.answer_in_book_language == true then
+    resp_ov = BookSettingsQS.responseLanguageFor(nil, true, function()
+      return BookSettingsQS.bookLanguage(qs_ds, nil, self_ref.ui)
+    end, features.interaction_languages or features.user_languages)
+  end
   button_defs["language"] = {
     text = E("\u{1F30D}", T(_("Language: %1"),
       resp_ov and (getLanguageDisplay(resp_ov) .. _(" (book)")) or lang_display)),

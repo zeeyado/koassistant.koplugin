@@ -146,7 +146,14 @@ S.shot("popup_filled")
 
 -- ── The writer off, picked in the Prompt list: nothing reads the entries ──
 S.tap("Prompt: Written by AI ▾")
-S.check(S.find("The passage as is, with your note and the style") ~= nil, "Prompt opens its two choices")
+S.check(S.find("The passage as is, with your note and the style") ~= nil, "Prompt opens its choices")
+-- who writes it (B850): the chat model, the fast model, another model, or nobody
+local prompt_rows = table.concat(S.texts(), " | ")
+S.note("prompt list:", prompt_rows)
+S.check(prompt_rows:find("Written by AI: chat model", 1, true) ~= nil
+    and prompt_rows:find("Written by AI: fast model", 1, true) ~= nil
+    and prompt_rows:find("Written by AI: another model…", 1, true) ~= nil,
+    "the three writers, each named, and the passage as is")
 S.shot("prompt_list")
 S.tap("The passage as is, with your note and the style")
 S.check(features().image_gen_writer == false, "Write the prompt with AI is saved off")
@@ -154,7 +161,7 @@ S.check(S.find("Prompt: Passage as is ▾") ~= nil, "the dial shows it")
 local pb = picksButton()
 S.check(pb and pb.button.enabled == false, "the entries button is grayed while the writer is off")
 S.tap("Prompt: Passage as is ▾")
-S.tap("Written by AI, from the passage, the entries and your note")
+S.tap({ "^Written by AI: chat model" })
 S.check(features().image_gen_writer ~= false and S.find("Prompt: Written by AI ▾") ~= nil, "and back on")
 
 -- ── Generate: the note and the entries go with this picture ──

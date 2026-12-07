@@ -14,6 +14,14 @@ Currently supported providers and their image-generation endpoints:
     PR #130): <its chat address's root>/images/generations (customEndpoint),
     its own key or none, a typed model id or the server's default, and a
     field the server refuses left out of a second send (refusedField)
+  • any other provider the reader has set up and picks under Another
+    provider… (B851): the same request, at the images route beside its own
+    chat address (builtinEndpoint; Ollama at its OpenAI-style root)
+
+One rule (B851): a provider makes pictures when there is a way to ask it (a
+request of its own above, or OpenAI's images format on its own server:
+openEndpoint) AND the reader picked it. Nothing draws unpicked but the four
+under Follow main provider.
 
 Model inventory lives in koassistant/request/model_lists.lua (`_image_models`);
 this file holds only wire/endpoint facts. Generated images are kept in
@@ -32,7 +40,9 @@ Public API:
   ImageGenerator.offered(features, main_provider, settings) — the button
       gates: the provider in effect draws, or the chat provider cannot draw
       and some image provider has a key (askProvider asks on the first tap;
-      keyedProviders, providerName).
+      keyedProviders, providerName; askChoices = who the question lists: the
+      keyed image providers and the reader's custom servers that could draw,
+      a custom chat provider first).
   ImageGenerator.buildPrompt / buildRequest / parseResponse / errorMessage /
       imageExtension — pure: the framed prompt, the request as sent (Shape
       and Detail turned into each model's own parameters, with
@@ -136,7 +146,8 @@ end
 --- id that is no custom provider, and for an address that gives no such route
 --- (a query string, a path that ends elsewhere, an address httpOrigin
 --- refuses). Pure.
---- @return table|nil { url, key_header, custom_provider (its settings entry), origin, origin_key }
+--- @return table|nil { url, key_header, open = true, key_required, custom_provider (its settings entry),
+---   origin, origin_key }
 function ImageGenerator.customEndpoint(provider, features)
     -- never one of the four, whatever a settings file says
     if type(provider) ~= "string" or IMAGE_ENDPOINTS[provider] then return nil end
@@ -149,6 +160,7 @@ function ImageGenerator.customEndpoint(provider, features)
                 local root, count = url:gsub("/chat/completions$", "")
                 if count > 0 or url:match("/v1$") then
                     return { url = root .. "/images/generations", key_header = "Authorization",
+                        open = true, key_required = entry.api_key_required ~= false,
                         custom_provider = entry, origin = origin, origin_key = origin_key }
                 end
             end
@@ -156,9 +168,67 @@ function ImageGenerator.customEndpoint(provider, features)
     end
 end
 
--- A provider's image endpoint: one of the four, or a custom provider's own
+-- A built-in provider whose own chat address is not OpenAI's format while its
+-- server answers OpenAI's format at another root: what its chat path is
+-- swapped for, and whether it works without a key. Docs-based (B851, the
+-- maintainer 2026-12-07: "just make it docs based for now"): Ollama's OpenAI
+-- compatibility lives at "<server>/v1", and its images route there was
+-- documented as experimental (model, prompt, size and response_format; the
+-- picture comes back as b64_json). The route answers on Ollama 0.17.7; no
+-- picture was drawn through it here.
+local OPENAI_STYLE_ROOT = {
+    ollama = { from = "/api/chat$", to = "/v1", keyless = true },
+}
+
+--- The image endpoint of a built-in provider that has no image request of
+--- its own here (B851; the maintainer, 2026-12-07, of a custom provider being
+--- the only other choice: "why only that?"): OpenAI's images route beside the
+--- chat route its requests go to (".../chat/completions" gives
+--- ".../images/generations"), or at the root its server answers OpenAI's
+--- format on (OPENAI_STYLE_ROOT). The request is the one a custom provider
+--- gets, with the provider's own key, to the server its chat requests go to
+--- (ConfigHelper.chatUrl: the reader's own address for it, the region). nil
+--- for the image providers themselves, for an id that is no built-in
+--- provider, and for one whose address gives no such route (Anthropic,
+--- Cohere, Perplexity, Bedrock, the OpenAI Subscription): there is no way to
+--- ask it. Whether the server makes images nobody knows before it is tried.
+--- @return table|nil { url, key_header, open = true, key_required, origin, origin_key }
+function ImageGenerator.builtinEndpoint(provider, features)
+    if type(provider) ~= "string" or IMAGE_ENDPOINTS[provider] then return nil end
+    local shipped = require("koassistant.api.defaults").ProviderDefaults[provider]
+    if type(shipped) ~= "table" or type(shipped.base_url) ~= "string" then return nil end
+    local style = OPENAI_STYLE_ROOT[provider]
+    local from = style and style.from or "/chat/completions$"
+    -- the shipped address first: no setting is read for a provider that
+    -- speaks another format
+    if not shipped.base_url:find(from) then return nil end
+    local url = require("koassistant.core.config_helper").chatUrl(provider, features)
+    if type(url) ~= "string" then return nil end
+    url = url:match("^%s*(.-)%s*$"):gsub("/+$", "")
+    local origin, origin_key = httpOrigin(url)
+    if not origin or url:find("[?#]") then return nil end
+    local root, count = url:gsub(from, style and style.to or "")
+    if count == 0 then return nil end
+    return { url = root .. "/images/generations", key_header = "Authorization",
+        open = true, key_required = not (style and style.keyless),
+        origin = origin, origin_key = origin_key }
+end
+
+--- The image endpoint of a provider that is asked in OpenAI's images format
+--- on its own server, at the reader's word (B851): a custom provider
+--- (customEndpoint) or a built-in one outside the image providers
+--- (builtinEndpoint). Its `open` says so: nothing here has tested that server
+--- for pictures, its model is the ID the reader typed or the server's own, a
+--- field it refuses is left out of a second send, its key follows no
+--- redirect. Every place that treats such a provider apart asks this.
+function ImageGenerator.openEndpoint(provider, features)
+    return ImageGenerator.customEndpoint(provider, features)
+        or ImageGenerator.builtinEndpoint(provider, features)
+end
+
+-- A provider's image endpoint: one of the four, or an open one
 local function imageEndpoint(provider, features)
-    return IMAGE_ENDPOINTS[provider] or ImageGenerator.customEndpoint(provider, features)
+    return IMAGE_ENDPOINTS[provider] or ImageGenerator.openEndpoint(provider, features)
 end
 
 --- Resolve the API key for a provider (GUI keys > apikeys.lua, placeholder-
@@ -171,10 +241,11 @@ end
 --- Chain (maintainer decision 2026-07-16): explicit `image_gen_provider`
 --- ("auto"/nil = follow the main provider) > main provider when image-capable.
 --- No fallback hunting through other configured keys — never spend on a
---- provider the user didn't pick for the job. A custom provider draws only
---- as an explicit pick (B845, the maintainer 2026-12-05): Follow main provider
---- follows the four image providers alone, since a chat server's address says
---- nothing about whether it can draw.
+--- provider the user didn't pick for the job. A custom provider, and any
+--- other provider outside the four (B851), draws only as an explicit pick
+--- (B845, the maintainer 2026-12-05): Follow main provider follows the four
+--- image providers alone, since a chat server's address says nothing about
+--- whether it can draw.
 --- @param features table       resolved config features (image_gen_* keys)
 --- @param main_provider string the active chat provider
 --- @param settings table       LuaSettings instance (for GUI API keys)
@@ -193,8 +264,7 @@ function ImageGenerator.effectiveProvider(features, main_provider, settings)
     if not provider or not endpoint then
         return nil, "no_endpoint"
     end
-    local custom = endpoint.custom_provider
-    if not (custom and custom.api_key_required == false) and not resolveApiKey(provider, settings) then
+    if endpoint.key_required ~= false and not resolveApiKey(provider, settings) then
         return nil, "no_key"
     end
     return provider
@@ -223,10 +293,12 @@ function ImageGenerator.providerName(provider, plugin, features)
     return tostring(provider)
 end
 
---- The Provider row's choices (Settings → Advanced → Image Generation, and
---- the picture popup): Follow main provider, the four image providers, then
---- each custom provider whose address gives an image route (B845), by the
---- name the reader gave it. Pure: { { value, text }, ... }.
+--- The Provider row's listed choices (Settings → Advanced → Image Generation,
+--- and the picture popup): Follow main provider, the four image providers,
+--- then each custom provider whose address gives an image route (B845), by
+--- the name the reader gave it. Pure: { { value, text }, ... }. The list's
+--- last row, Another provider…, is no value of its own: it leads to
+--- otherProviders (ImageOptions.providerItems builds the whole list).
 function ImageGenerator.providerOptions(features)
     local out = { { value = "auto", text = _("Follow main provider") } }
     for _idx, p in ipairs(ImageGenerator.PROVIDERS) do
@@ -243,14 +315,38 @@ function ImageGenerator.providerOptions(features)
     return out
 end
 
---- A Provider value in words: its choice's text, or the value itself for one
---- that is no longer a choice (a custom provider that was removed).
-function ImageGenerator.providerOptionText(features, value)
+--- A Provider value in words: its choice's text, a provider picked under
+--- Another provider… by its name (B851; `plugin` names it as the app does),
+--- or the value itself for one that is no longer a choice (a custom provider
+--- that was removed).
+function ImageGenerator.providerOptionText(features, value, plugin)
     if not (type(value) == "string" and value ~= "") then value = "auto" end
     for _idx, o in ipairs(ImageGenerator.providerOptions(features)) do
         if o.value == value then return o.text end
     end
+    if ImageGenerator.builtinEndpoint(value, features) then
+        return ImageGenerator.providerName(value, plugin, features)
+    end
     return tostring(value)
+end
+
+--- The reader's other providers that can be asked for a picture (B851): every
+--- built-in provider outside the image providers that is set up (its key, or
+--- none needed) and whose address gives an images route (builtinEndpoint), by
+--- name. The choices of the Provider list's Another provider…: none of them is
+--- tested for pictures here, each is asked as a custom provider is, and none
+--- draws unpicked. Read when that list opens, never for a gate.
+--- @return table { { value, text }, ... } sorted by text
+function ImageGenerator.otherProviders(features, settings, plugin)
+    local out = {}
+    for _idx, id in ipairs(ModelLists.getAllProviders()) do
+        local endpoint = ImageGenerator.builtinEndpoint(id, features)
+        if endpoint and (endpoint.key_required == false or resolveApiKey(id, settings)) then
+            out[#out + 1] = { value = id, text = ImageGenerator.providerName(id, plugin, features) }
+        end
+    end
+    table.sort(out, function(a, b) return a.text:lower() < b.text:lower() end)
+    return out
 end
 
 -- Provider on Follow main provider (unset, empty or "auto")
@@ -278,19 +374,55 @@ function ImageGenerator.offered(features, main_provider, settings)
         and #ImageGenerator.keyedProviders(settings) > 0
 end
 
---- The question when the chat provider cannot draw (S4): which of the keyed
---- image providers makes the images. Every keyed one is listed, even a single
---- one: the answer decides who is billed. on_pick(provider) after a pick;
---- Cancel and a tap outside do nothing, so the next tap asks again.
-function ImageGenerator.askProvider(main_provider, keyed, plugin, on_pick)
+--- Who the S4 question lists, in its order (B845, the maintainer 2026-12-07:
+--- "Offer their server there"): the chat provider itself first when it is a
+--- custom server that could draw, the keyed image providers in the settings'
+--- order, then the reader's other custom servers that could draw. "Could
+--- draw": its address gives an images route (customEndpoint) and it has its
+--- key or needs none; whether it makes images nobody knows before it is
+--- tried, which is why it draws only once picked, and a tap here is that pick.
+--- Empty when no image provider has a key: the question is asked where the
+--- button rule (offered) shows the button, and nowhere else.
+--- @return table provider ids
+function ImageGenerator.askChoices(features, main_provider, settings)
+    local keyed = ImageGenerator.keyedProviders(settings)
+    if #keyed == 0 then return {} end
+    local out, others = {}, {}
+    for _idx, o in ipairs(ImageGenerator.providerOptions(features)) do
+        local endpoint = o.custom and ImageGenerator.customEndpoint(o.value, features)
+        if endpoint and (endpoint.key_required == false or resolveApiKey(o.value, settings)) then
+            if o.value == main_provider then
+                out[1] = o.value
+            else
+                others[#others + 1] = o.value
+            end
+        end
+    end
+    for _idx, p in ipairs(keyed) do out[#out + 1] = p end
+    for _idx, p in ipairs(others) do out[#out + 1] = p end
+    return out
+end
+
+--- The question when the chat provider is not one of the image providers
+--- (S4): who makes the images. Every choice is listed, even a single one: the
+--- answer decides who is billed. `choices` = askChoices' ids. A custom chat
+--- server that is among them is not said to make no images (nobody knows
+--- that of a custom server: B845, a reader whose LocalAI draws was told it
+--- could not), and neither is any other chat provider that could be asked
+--- for one (B851: an Ollama with an image model): the question then says it
+--- is not one of the image providers and where it can be picked. Only a
+--- provider there is no way to ask is said to make none. on_pick(provider)
+--- after a pick; Cancel and a tap outside do nothing, so the next tap asks
+--- again.
+function ImageGenerator.askProvider(main_provider, choices, plugin, on_pick, features)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
     local rows = {}
-    for _idx, p in ipairs(keyed) do
+    for _idx, p in ipairs(choices) do
         local provider = p
         rows[#rows + 1] = { {
-            text = ImageGenerator.providerName(provider),
+            text = ImageGenerator.providerName(provider, plugin, features),
             callback = function()
                 UIManager:close(dialog)
                 on_pick(provider)
@@ -302,9 +434,19 @@ function ImageGenerator.askProvider(main_provider, keyed, plugin, on_pick)
         id = "close",
         callback = function() UIManager:close(dialog) end,
     } }
+    local name = ImageGenerator.providerName(main_provider, plugin, features)
+    local saved = _("Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider).")
+    local lead
+    if main_provider and choices[1] == main_provider then
+        lead = T(_("%1 is a custom provider, so KOAssistant can't tell whether it makes images. Make them with:"), name)
+    elseif main_provider and ImageGenerator.builtinEndpoint(main_provider, features) then
+        lead = T(_("%1 is not one of the image providers. Make images with:"), name)
+        saved = saved .. " " .. T(_("If %1 makes images, pick it there under Another provider…"), name)
+    else
+        lead = T(_("%1 can't make images. Make them with:"), name)
+    end
     dialog = ButtonDialog:new{
-        title = T(_("%1 can't make images. Make them with:"), ImageGenerator.providerName(main_provider, plugin))
-            .. "\n\n" .. _("Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider)."),
+        title = lead .. "\n\n" .. saved,
         buttons = rows,
     }
     UIManager:show(dialog)
@@ -336,16 +478,16 @@ function ImageGenerator.providerFirst(plugin, on_ready)
     local features = settings and settings:readSetting("features") or {}
     local main_provider = require("koassistant.core.config_helper").mainProvider(features)
     local provider, unavailable = ImageGenerator.effectiveProvider(features, main_provider, settings)
-    local keyed = (not provider and unavailable == "no_endpoint" and followsMain(features))
-        and ImageGenerator.keyedProviders(settings) or {}
-    if #keyed == 0 then
+    local choices = (not provider and unavailable == "no_endpoint" and followsMain(features))
+        and ImageGenerator.askChoices(features, main_provider, settings) or {}
+    if #choices == 0 then
         on_ready()
         return
     end
-    ImageGenerator.askProvider(main_provider, keyed, plugin, function(picked)
+    ImageGenerator.askProvider(main_provider, choices, plugin, function(picked)
         saveAskedProvider(settings, nil, plugin, picked)
         on_ready()
-    end)
+    end, features)
 end
 
 --- The note for one picture (S5, D9; the picture popup's Add a note…, B537):
@@ -1187,9 +1329,9 @@ end
 
 --- POST the image-generation request; pipe carries "OK:<json>", "ERR:<msg>"
 --- or "REFUSED:<msg>".
---- @param api_key string|nil: nil for a custom server that takes none
---- @param endpoint table: the provider's endpoint (key_header; custom_provider
----   for a custom server, whose key follows no redirect)
+--- @param api_key string|nil: nil for a server that takes none
+--- @param endpoint table: the provider's endpoint (key_header; open for a
+---   server asked at the reader's word, whose key follows no redirect)
 --- @param extra_headers table|nil: the request's own headers (buildRequest)
 --- @param resend function|nil: resend(status, answer, round) -> the body to
 ---   send again as a string, or nil (a custom server that refused a field of
@@ -1211,7 +1353,7 @@ local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_
         return headers
     end
     local redirect
-    if endpoint and endpoint.custom_provider then redirect = false end
+    if endpoint and endpoint.open then redirect = false end
 
     return makePipeFetchFn(function()
         local body_str = request_body_str
@@ -1755,9 +1897,9 @@ function ImageGenerator.pictureFacts(provider, model, features)
     if provider == "openai" then
         local v25 = model:find("^gpt%-image%-2%.5") ~= nil
         return { custom_size = v25, best_quality = v25 and "xhigh" or "high", detail = true }
-    elseif ImageGenerator.customEndpoint(provider, features) then
-        -- a custom server (B845): the images API's three qualities and its
-        -- three common sizes, whatever model it runs
+    elseif ImageGenerator.openEndpoint(provider, features) then
+        -- a server asked at the reader's word (B845, B851): the images API's
+        -- three qualities and its three common sizes, whatever model it runs
         return { best_quality = "high", detail = true }
     elseif provider == "xai" then
         -- 2.0 and its point releases; a dated id (grok-imagine-image-2026-…) is 1.0
@@ -1867,8 +2009,9 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     -- response_format (b64_json is their default output); xAI rejects
     -- size/quality/style but honors response_format.
     local body = { model = model, prompt = prompt, n = 1 }
-    if endpoint.custom_provider then
-        -- A custom OpenAI-compatible server (B845, PR #130): the images API's
+    if endpoint.open then
+        -- A server asked at the reader's word (a custom provider, B845 and
+        -- PR #130; any other provider of theirs, B851): the images API's
         -- own fields, and no model when the reader named none (the server
         -- then draws with its own). Nothing says which of them this server
         -- takes, so one it refuses is left out of a second send (dropRefused);
@@ -2033,15 +2176,17 @@ local function withImageProvider(config_table, settings, opts, retry, run_fn)
     local main_provider = config_table and config_table.provider
     local provider, unavailable = ImageGenerator.effectiveProvider(features, main_provider, settings)
     if not provider and unavailable == "no_endpoint" and followsMain(features) then
-        -- The chat provider cannot draw (S4, ruling R4): ask once which keyed
-        -- image provider makes the images, and save the answer as Provider
-        local keyed = ImageGenerator.keyedProviders(settings)
-        if #keyed > 0 then
+        -- The chat provider is not one of the image providers (S4, ruling
+        -- R4): ask once who makes the images (the keyed image providers, the
+        -- reader's custom servers that could draw), and save the answer as
+        -- Provider
+        local choices = ImageGenerator.askChoices(features, main_provider, settings)
+        if #choices > 0 then
             local plugin = opts and opts.plugin
-            ImageGenerator.askProvider(main_provider, keyed, plugin, function(picked)
+            ImageGenerator.askProvider(main_provider, choices, plugin, function(picked)
                 saveAskedProvider(settings, features, plugin, picked)
                 retry()
-            end)
+            end, features)
             return
         end
     end
@@ -2049,7 +2194,7 @@ local function withImageProvider(config_table, settings, opts, retry, run_fn)
         if unavailable == "no_key" then
             showNotice(_("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings."))
         else
-            showNotice(_("Image generation is not available for the current provider.\n\nSupported: OpenAI, xAI (Grok), Gemini, OpenRouter. You can also pick a dedicated image provider in KOAssistant settings (Advanced)."))
+            showNotice(_("Image generation is not available for the current provider.\n\nPick who makes the images under Settings → Advanced → Image Generation → Provider: OpenAI, xAI (Grok), Gemini, OpenRouter, or another provider of yours whose server makes images."))
         end
         return
     end
@@ -2358,16 +2503,17 @@ function ImageGenerator._run(st)
     local settings = st.settings
     local endpoint = imageEndpoint(provider, features)
     if not endpoint then
-        -- a custom provider removed between the tap and the run
+        -- a custom provider removed, or another provider's address changed,
+        -- between the tap and the run
         showNotice(_("The image provider is no longer set up.\n\nPick one under Settings → Advanced → Image Generation → Provider."))
         return
     end
     local api_key = resolveApiKey(provider, settings)
-    if not api_key and not (endpoint.custom_provider and endpoint.custom_provider.api_key_required == false) then
+    if not api_key and endpoint.key_required ~= false then
         showNotice(_("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings."))
         return
     end
-    -- nil for a custom server the reader named no model for: it draws with its own
+    -- nil for an open server the reader named no model for: it draws with its own
     local resolved_model = resolveImageModel(provider, features)
     local provider_name = ImageGenerator.providerName(provider, opts.plugin, features)
     local Screen = require("device").screen
@@ -2506,16 +2652,17 @@ function ImageGenerator._run(st)
         showNotice(msg)
     end
 
-    -- What a custom server's failure most likely means, said under its own
-    -- sentence (B845): nothing at the images address, or no model named
+    -- What the failure of a server asked at the reader's word most likely
+    -- means, said under its own sentence (B845, B851): nothing at the images
+    -- address, or no model named
     local function customHint(message)
-        if not endpoint.custom_provider then return "" end
+        if not endpoint.open then return "" end
         local code = tonumber(tostring(message):match("^HTTP (%d+):"))
         if code == 404 or code == 405 or code == 501 then
             return "\n\n" .. _("This server may not make images. Another provider can be picked under Settings → Advanced → Image Generation → Provider.")
         end
         if (code == 400 or code == 422) and not resolved_model then
-            return "\n\n" .. _("No image model is set for this provider. If the server needs one, enter it under Settings → Advanced → Image Generation → Custom provider model.")
+            return "\n\n" .. _("No image model is set for this provider. If the server needs one, enter it under Settings → Advanced → Image Generation → Other provider model.")
         end
         return ""
     end
@@ -2588,7 +2735,7 @@ function ImageGenerator._run(st)
     -- writer wrote it, style = its style in the prompt's words, for the index
     draw = function(final_prompt, provenance, note, kinds, written, style)
         local meta = { provider = provider, model = resolved_model, kinds = kinds, written = written, style = style,
-            entries = st.about, provider_name = endpoint.custom_provider and provider_name or nil }
+            entries = st.about, provider_name = endpoint.open and provider_name or nil }
         -- The answer in hand: the picture is decoded, saved and shown on the UI
         -- thread, a few seconds on a slow reader while the clock cannot tick,
         -- so the window says so first
@@ -2609,10 +2756,10 @@ function ImageGenerator._run(st)
                 or T(_("Generating image with %1…"), provider_name)))
         logger.dbg("KOAssistant: image gen request:", provider, resolved_model or "(the server's model)",
             "prompt", #final_prompt, "bytes")
-        -- A custom server may refuse a field of the request (B845): the child
+        -- An open server may refuse a field of the request (B845): the child
         -- sends it again without the field the refusal names
         local resend
-        if endpoint.custom_provider then
+        if endpoint.open then
             local body = request.body
             resend = function(code, answer, round)
                 local again = ImageGenerator.dropRefused(body, code, answer, round)
@@ -2667,8 +2814,8 @@ function ImageGenerator._run(st)
             -- Download phase: same window, same elapsed clock
             setPhase(_("Downloading generated image…"))
             local image_url, download_key = result.url, nil
-            if endpoint.custom_provider then
-                -- A custom server's link (PR #130): one without a host is on
+            if endpoint.open then
+                -- An open server's link (PR #130): one without a host is on
                 -- the server itself; the key goes along only to that server
                 if image_url:match("^/[^/]") then image_url = endpoint.origin .. image_url end
                 local origin, origin_key = httpOrigin(image_url)

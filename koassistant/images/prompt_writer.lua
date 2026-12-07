@@ -95,12 +95,39 @@ function PromptWriter.styleLabel(features)
     return PromptWriter.STYLES[1].text
 end
 
+--- The model the reader picked for the writer (Prompt writer: Another model…,
+--- B850): { provider, model }, nil while none is stored. Pure.
+function PromptWriter.pickedModel(features)
+    local pick = type(features) == "table" and features.image_gen_writer_pick or nil
+    if type(pick) == "table" and type(pick.provider) == "string" and pick.provider ~= ""
+            and type(pick.model) == "string" and pick.model ~= "" then
+        return { provider = pick.provider, model = pick.model }
+    end
+    return nil
+end
+
+--- Which of Prompt writer's three choices is in effect: "pick" (a model of
+--- its own, once one is stored), "fast" or "chat" (the default, and what a
+--- value nobody knows reads as). Pure.
+function PromptWriter.writerMode(features)
+    local mode = type(features) == "table" and features.image_gen_writer_model or nil
+    if mode == "pick" and PromptWriter.pickedModel(features) then return "pick" end
+    if mode == "fast" then return "fast" end
+    return "chat"
+end
+
 --- The writer's provider and model: the chat model (nil = as configured),
 --- unless Prompt writer is set to the fast model: then the chat provider's
 --- fast model, a global tier pin honored (it may name another provider), or
---- the chat model where no fast model is known.
+--- the chat model where no fast model is known; or to a model of its own
+--- (B850): that provider and model, whatever the chat model is.
 function PromptWriter.target(features, main_provider)
-    if type(features) == "table" and features.image_gen_writer_model == "fast" then
+    local mode = PromptWriter.writerMode(features)
+    if mode == "pick" then
+        local pick = PromptWriter.pickedModel(features)
+        return pick.provider, pick.model
+    end
+    if mode == "fast" then
         local p, m = require("koassistant.request.model_lists").resolveTierTarget(main_provider, "fast")
         if p and m then return p, m end
     end

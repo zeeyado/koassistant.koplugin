@@ -44,15 +44,25 @@ local function imageRowsProvider(plugin)
     return require("koassistant.core.config_helper").mainProvider(f)
 end
 
--- The custom provider picked as the image provider (B845: a custom server
--- draws only as an explicit pick), nil for every other Provider value
-local function imageCustomProvider(plugin)
+-- The open provider picked as the image provider (a custom provider, B845, or
+-- another provider of the reader's, B851: asked in OpenAI's images format at
+-- the reader's word, only as an explicit pick), nil for every other Provider
+-- value
+local function imageOpenProvider(plugin)
     local f = plugin.settings:readSetting("features") or {}
     local pick = f.image_gen_provider
     if type(pick) == "string"
-            and require("koassistant.images.image_generator").customEndpoint(pick, f) then
+            and require("koassistant.images.image_generator").openEndpoint(pick, f) then
         return pick, f
     end
+end
+
+-- Whether the row of an open provider's model shows: the reader has a custom
+-- provider that could draw, or picked another provider of theirs
+local function imageOpenModelRowShown(plugin)
+    local f = plugin.settings:readSetting("features") or {}
+    return #require("koassistant.images.image_generator").providerOptions(f) > 5
+        or imageOpenProvider(plugin) ~= nil
 end
 
 -- A model row's value: "Default (<model>)", or the model a pick sends (a
@@ -98,9 +108,12 @@ local IMAGE_DETAIL_OPTIONS = {
     { value = "best", text = _("Best") },
 }
 
+-- Prompt writer's choices as the reference lists them; the row's own list
+-- names each one's model (ImageOptions.writerModelItems)
 local IMAGE_WRITER_MODEL_OPTIONS = {
     { value = "chat", text = _("Chat model") },
     { value = "fast", text = _("Fast model") },
+    { value = "pick", text = _("Another model…") },
 }
 
 -- Helper: Build model list string from capabilities
@@ -1521,6 +1534,14 @@ local SettingsSchema = {
                     callback = "buildAdditionalLanguagesSubmenu",
                 },
                 {
+                    id = "answer_in_book_language",
+                    type = "toggle",
+                    text = _("Answer in the Book's Language"),
+                    path = "features.answer_in_book_language",
+                    default = false,
+                    help_text = _("Off by default. When on, a request about a book whose text is in one of Your Languages is answered in that language, as if it were the book's AI response language in Book Settings ▸ Languages: writing in another of your languages, or asking for one, still switches. The book's language is the Book text language picked there, else the one the book records. A book's own AI response language wins; translation and dictionary languages do not change."),
+                },
+                {
                     id = "book_text_language",
                     type = "dropdown",
                     text = _("Tell the AI the Book's Language"),
@@ -2136,7 +2157,7 @@ local SettingsSchema = {
                         { value = "paragraph", label = _("Paragraph(s)") },
                         { value = "characters", label = _("Characters") },
                     },
-                    help_text = _("Automatically send the text around a highlight with highlight questions and actions, so the AI sees the passage in context. Capped at 2000 characters. Dictionary lookups and actions with their own scope selection are unaffected. Can be overridden per book in Book Settings."),
+                    help_text = _("Automatically send the text around a highlight with highlight questions and actions, so the AI sees the passage in context. Capped at 2000 characters. Dictionary lookups and actions with their own scope selection are unaffected. Can be overridden per book in Book Settings. For words you select inside a window (a footnote, a looked-up entry, an answer), Menus & Buttons → Text Sent Along from a Window takes this setting's place."),
                 },
                 {
                     id = "highlight_context_direction",
@@ -3063,15 +3084,15 @@ local SettingsSchema = {
                     text = _("Selection Menu Actions"),
                     callback = "showSelectionMenuManager",
                     keep_menu_open = true,
-                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text alone: nothing about the book goes along, and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define and Quick Explain by default)."),
+                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text, with as much of the window's own text for context as the next setting says (the book's title and author are not added), and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define and Quick Explain by default)."),
                 },
                 {
                     -- How much of a window's own text goes along with a chat
-                    -- about words selected in it (B824 step 3;
-                    -- koassistant/ui/window_chat.lua reads it)
+                    -- or an action about words selected in it (B824 step 3,
+                    -- B846; koassistant/ui/window_chat.lua reads it)
                     id = "window_selection_context",
                     type = "dropdown",
-                    text = _("Chat About This: Text Sent Along"),
+                    text = _("Text Sent Along from a Window"),
                     path = "features.window_selection_context",
                     default = "auto",
                     options = {
@@ -3081,7 +3102,7 @@ local SettingsSchema = {
                         { value = "sentence", label = _("Sentence") },
                         { value = "none", label = _("Nothing") },
                     },
-                    help_text = _("When you choose Chat about this… for words selected in a window (a footnote, a dictionary entry, an answer, an X-Ray entry), this much of that window's own text goes along as context: the whole text when it is short (up to 2000 characters) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) stays out until you pick it there."),
+                    help_text = _("When you select words in a window (a footnote, a lookup entry, an answer, an X-Ray entry) and start a chat or run an action on them, this much of that window's own text goes along as context: the whole text when it is short (up to 2000 characters) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. An action takes it where it would take the text around a selection in the book: Translate takes none, and dictionary actions take the words' sentence as Dictionary Settings say. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is; hold the chip to change it here. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) is asked for when it is sent."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is
@@ -3432,23 +3453,22 @@ local SettingsSchema = {
                             text = _("Generate images from highlighted text (button in the highlight menu)"),
                         },
                         {
+                            -- A list built when opened (main.lua
+                            -- imageProviderItems): these choices, the reader's
+                            -- custom providers that could draw (B845), then
+                            -- Another provider… (B851). `options` names the
+                            -- listed choices for the generated reference
                             id = "image_gen_provider",
-                            type = "radio",
+                            type = "submenu",
+                            callback = "imageProviderItems",
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Provider: %1"), require("koassistant.images.image_generator")
-                                    .providerOptionText(f, f.image_gen_provider))
+                                    .providerOptionText(f, f.image_gen_provider, plugin))
                             end,
-                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it supports images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Pick it if its server makes images (LocalAI, a gateway), then name its image model under Custom provider model. A custom provider is never used for images unless you pick it here.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider can't make images, it appears when any image provider has a key, and the first tap asks which one to use (the answer is saved here)."),
+                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it is one of the four image providers (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Another provider… lists every other provider you have set up whose server can be asked for images the same way (an Ollama with an image model, for example). KOAssistant has not tested these for images: pick one if its server makes images, then name its image model under Other provider model. A provider outside the four is never used for images unless you pick it.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider is not one of the four image providers, it appears when any of them has a key, and the first tap asks who makes the images: the image providers with a key and your custom providers (the answer is saved here)."),
                             path = "features.image_gen_provider",
                             default = "auto",
-                            -- the choices as they are now: these, then the
-                            -- reader's custom providers (B845); `options` is
-                            -- the list a reader without one has
-                            options_func = function(plugin)
-                                return require("koassistant.images.image_generator").providerOptions(
-                                    plugin.settings:readSetting("features") or {})
-                            end,
                             options = {
                                 { value = "auto", text = _("Follow main provider") },
                                 { value = "openai", text = "OpenAI" },
@@ -3511,31 +3531,29 @@ local SettingsSchema = {
                             help_text = _("OpenRouter draws with many makers' models through one key. GPT Image 2.5 Flare is fast and the cheapest (about half a cent at Draft); Nano Banana 2.1 is Google's everyday model; FLUX 3 (Black Forest Labs, about 5 cents), its small model FLUX 3 Klein (about a cent, and quick) and Seedream 5.0 Flash (ByteDance, about 2 cents) are other makers'; Recraft v4.1 Flash (under a cent) leans to illustration.\n\nMore models… lists OpenRouter's whole image catalog. Shape and Detail adapt to what the picked model takes."),
                             enabled_func = function(plugin) return imageRowsProvider(plugin) == "openrouter" end,
                             separator_func = function(plugin)
-                                -- the model rows end here unless the custom row follows
-                                local f = plugin.settings:readSetting("features") or {}
-                                return #require("koassistant.images.image_generator").providerOptions(f) <= 5
+                                -- the model rows end here unless the open provider's row follows
+                                return not imageOpenModelRowShown(plugin)
                             end,
                         },
                         {
-                            -- A custom provider's image model (B845, PR #130): the
-                            -- id its server names it by, or none (the server's
-                            -- own). A submenu built when opened (main.lua
+                            -- An open provider's image model (a custom provider,
+                            -- B845 and PR #130; another provider of the reader's,
+                            -- B851): the id its server names it by, or none (the
+                            -- server's own). A submenu built when opened (main.lua
                             -- customImageModelItems). Shown to a reader who has a
-                            -- custom provider that could draw.
+                            -- custom provider that could draw or picked another
+                            -- provider.
                             id = "image_gen_model_custom",
                             type = "submenu",
                             callback = "customImageModelItems",
                             text_func = function(plugin)
-                                local pick, f = imageCustomProvider(plugin)
-                                return T(_("Custom provider model: %1"), require("koassistant.images.image_options")
+                                local pick, f = imageOpenProvider(plugin)
+                                return T(_("Other provider model: %1"), require("koassistant.images.image_options")
                                     .customModelLabel(pick and f["image_gen_model_" .. pick]))
                             end,
-                            help_text = _("The image model of a custom provider picked as Provider above, by the ID its server knows it by.\n\nServer default names no model, for a server that draws with its own (LocalAI). Most gateways need the ID."),
-                            visible_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return #require("koassistant.images.image_generator").providerOptions(f) > 5
-                            end,
-                            enabled_func = function(plugin) return imageCustomProvider(plugin) ~= nil end,
+                            help_text = _("The image model of a provider picked under Another provider…, or of a custom provider picked as Provider above, by the ID its server knows it by.\n\nServer default names no model, for a server that draws with its own (LocalAI). Most services need the ID."),
+                            visible_func = imageOpenModelRowShown,
+                            enabled_func = function(plugin) return imageOpenProvider(plugin) ~= nil end,
                             separator = true,
                         },
                         {
@@ -3572,16 +3590,22 @@ local SettingsSchema = {
                             text = _("Write the prompt with AI"),
                             path = "features.image_gen_writer",
                             default = true,
-                            help_text = _("Before each picture, a text model (Prompt writer, below) writes the prompt the image model receives: from the passage, the text around it, the book's title and author, the book's Background, the X-Ray entries the passage names and your note, under rules that keep it to what the book says (and, with spoiler protection on, to nothing later than the passage).\n\nIt adds one text request (usually a fraction of a cent) and sends that material to your chat provider (or to the provider a global Fast tier pin names, with the fast model) as well. The viewer's caption and the gallery say who wrote the prompt and from what.\n\nOff: the passage goes to the image model framed as before."),
+                            help_text = _("Before each picture, a text model (Prompt writer, below) writes the prompt the image model receives: from the passage, the text around it, the book's title and author, the book's Background, the X-Ray entries the passage names and your note, under rules that keep it to what the book says (and, with spoiler protection on, to nothing later than the passage).\n\nIt adds one text request (usually a fraction of a cent) and sends that material to the provider of the Prompt writer's model as well: your chat provider, unless Prompt writer names a model of another one. The viewer's caption and the gallery say who wrote the prompt and from what.\n\nOff: the passage goes to the image model framed as before."),
                         },
                         {
+                            -- A submenu built when opened (main.lua
+                            -- imageWriterModelItems, B850): the chat model,
+                            -- the fast model, or a model of its own from the
+                            -- usual model list. `options` names the choices
+                            -- for the generated reference
                             id = "image_gen_writer_model",
-                            type = "radio",
+                            type = "submenu",
+                            callback = "imageWriterModelItems",
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Prompt writer: %1"), optionText(IMAGE_WRITER_MODEL_OPTIONS, f.image_gen_writer_model or "chat"))
+                                return T(_("Prompt writer: %1"), require("koassistant.images.image_options").writerModelLabel(f))
                             end,
-                            help_text = _("The model that writes the prompt when Write the prompt with AI is on.\n\nChat model (the default): the model you chat with. Fast model: your chat provider's fast model (or the one a global Fast tier pin names), quicker and cheaper but less careful with the writer's rules. A provider without a fast model uses the chat model either way."),
+                            help_text = _("The model that writes the prompt when Write the prompt with AI is on.\n\nChat model (the default): the model you chat with. Fast model: your chat provider's fast model (or the one a global Fast tier pin names), quicker and cheaper but less careful with the writer's rules. A provider without a fast model uses the chat model either way.\n\nAnother model…: any model of a provider you have set up, picked from your favorites, your recent picks or the full list. A larger model often writes a more detailed prompt. The material then goes to that model's provider."),
                             path = "features.image_gen_writer_model",
                             default = "chat",
                             options = IMAGE_WRITER_MODEL_OPTIONS,

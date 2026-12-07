@@ -41,38 +41,77 @@ function ImageOptions.popupItems(items)
     return require("koassistant.ui.quick_panel").popupItems(items)
 end
 
---- A custom provider's image model in words (B845): the ID typed for it, or
---- Server default (no model is named, the server draws with its own). Pure.
+--- An open provider's image model in words (a custom provider, B845; any
+--- other provider picked under Another provider…, B851): the ID typed for it,
+--- or Server default (no model is named, the server draws with its own). Pure.
 function ImageOptions.customModelLabel(stored)
     if type(stored) == "string" and stored:find("%S") and stored ~= "default" then return stored end
     return _("Server default")
 end
 
---- The picker of a custom provider's image model (B845, PR #130): Server
---- default, or the model's ID typed in a box (the Style row's Custom…
---- shape). Server default is stored as false: a deleted key would not reach
---- the configuration's copy. after: run when the box closes, on Save and on
---- Cancel (the picture popup comes back).
-function ImageOptions.customModelItems(plugin, provider, after)
+-- The model ID stored for an open provider, nil for Server default
+local function storedModelId(plugin, provider)
+    local v = (plugin.settings:readSetting("features") or {})["image_gen_model_" .. tostring(provider)]
+    return (type(v) == "string" and v:find("%S") and v ~= "default") and v or nil
+end
+
+local function saveFeature(plugin, key, value)
+    local f = plugin.settings:readSetting("features") or {}
+    f[key] = value
+    plugin.settings:saveSetting("features", f)
+    plugin.settings:flush()
+    plugin:updateConfigFromSettings()
+end
+
+-- The box an open provider's model ID is typed in (the Style row's Custom…
+-- shape). done(): run when it closes, on Save and on Cancel. An empty Save
+-- changes nothing. description = the line under the title.
+local function askModelId(plugin, provider, done, description)
     local UIManager = require("ui/uimanager")
+    local InputDialog = require("ui/widget/inputdialog")
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Image model ID"),
+        description = description or _("The image model's ID, as the server names it."),
+        input = storedModelId(plugin, provider) or "",
+        buttons = { {
+            {
+                text = _("Cancel"),
+                id = "close",
+                callback = function()
+                    UIManager:close(dialog)
+                    if done then done() end
+                end,
+            },
+            {
+                text = _("Save"),
+                is_enter_default = true,
+                callback = function()
+                    local text = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
+                    UIManager:close(dialog)
+                    if text ~= "" then saveFeature(plugin, "image_gen_model_" .. tostring(provider), text) end
+                    if done then done() end
+                end,
+            },
+        } },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+--- The picker of an open provider's image model (B845, PR #130; B851): Server
+--- default, or the model's ID typed in a box. Server default is stored as
+--- false: a deleted key would not reach the configuration's copy. after: run
+--- when the box closes, on Save and on Cancel (the picture popup comes back).
+function ImageOptions.customModelItems(plugin, provider, after)
     local key = "image_gen_model_" .. tostring(provider)
-    local function stored()
-        local v = (plugin.settings:readSetting("features") or {})[key]
-        return (type(v) == "string" and v:find("%S") and v ~= "default") and v or nil
-    end
-    local function save(value)
-        local f = plugin.settings:readSetting("features") or {}
-        f[key] = value
-        plugin.settings:saveSetting("features", f)
-        plugin.settings:flush()
-        plugin:updateConfigFromSettings()
-    end
+    local function stored() return storedModelId(plugin, provider) end
     return {
         {
             text = _("Server default"),
             radio = true,
             checked_func = function() return stored() == nil end,
-            callback = function() save(false) end,
+            callback = function() saveFeature(plugin, key, false) end,
             keep_menu_open = true,
         },
         {
@@ -85,43 +124,224 @@ function ImageOptions.customModelItems(plugin, provider, after)
             keep_menu_open = true,
             opens_dialog = true,
             callback = function(touchmenu_instance)
-                local InputDialog = require("ui/widget/inputdialog")
-                local dialog
-                dialog = InputDialog:new{
-                    title = _("Image model ID"),
-                    description = _("The image model's ID, as the server names it."),
-                    input = stored() or "",
-                    buttons = { {
-                        {
-                            text = _("Cancel"),
-                            id = "close",
-                            callback = function()
-                                UIManager:close(dialog)
-                                if after then after() end
-                            end,
-                        },
-                        {
-                            text = _("Save"),
-                            is_enter_default = true,
-                            callback = function()
-                                local text = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
-                                UIManager:close(dialog)
-                                if text ~= "" then
-                                    save(text)
-                                    if touchmenu_instance and touchmenu_instance.updateItems then
-                                        touchmenu_instance:updateItems()
-                                    end
-                                end
-                                if after then after() end
-                            end,
-                        },
-                    } },
-                }
-                UIManager:show(dialog)
-                dialog:onShowKeyboard()
+                askModelId(plugin, provider, function()
+                    if touchmenu_instance and touchmenu_instance.updateItems then
+                        touchmenu_instance:updateItems()
+                    end
+                    if after then after() end
+                end)
             end,
         },
     }
+end
+
+--- The Provider list (B851; the maintainer, 2026-12-07, of a custom provider
+--- being the only choice beside the four: "why only that?"): Follow main
+--- provider, the four image providers and the reader's custom providers that
+--- could draw (ImageGenerator.providerOptions), then Another provider…, which
+--- lists every other provider the reader has set up whose address gives an
+--- images route (ImageGenerator.otherProviders: asked as a custom provider
+--- is, at the reader's word, never tested here). A pick there is saved as
+--- Provider and asks for the model's ID at once where none is stored for it:
+--- such a provider's model is the ID the reader types. One builder for
+--- Settings → Advanced → Image Generation → Provider and the picture popup's
+--- Provider button (the row opens a level in the menu, sub_item_table_func,
+--- and swaps the popup's list, replace_items). after: run when a box this
+--- list opened closes (the popup draws again). Nothing is written or shown
+--- before a tap, and no argument is needed: the menu search calls it.
+function ImageOptions.providerItems(plugin, after)
+    local ImageGenerator = require("koassistant.images.image_generator")
+    local function features() return plugin.settings:readSetting("features") or {} end
+    local function picked()
+        local v = features().image_gen_provider
+        return (type(v) == "string" and v ~= "") and v or "auto"
+    end
+    -- the provider picked under Another provider…, nil for every other value
+    local function other()
+        local v = picked()
+        return ImageGenerator.builtinEndpoint(v, features()) and v or nil
+    end
+    local items = {}
+    for _idx, o in ipairs(ImageGenerator.providerOptions(features())) do
+        local value = o.value
+        items[#items + 1] = {
+            text = o.text,
+            radio = true,
+            checked_func = function() return picked() == value end,
+            callback = function() saveFeature(plugin, "image_gen_provider", value) end,
+            keep_menu_open = true,
+        }
+    end
+    local function others()
+        local list = {}
+        for _idx, o in ipairs(ImageGenerator.otherProviders(features(), plugin.settings, plugin)) do
+            local value, name = o.value, o.text
+            list[#list + 1] = {
+                text = name,
+                radio = true,
+                checked_func = function() return picked() == value end,
+                keep_menu_open = true,
+                opens_dialog = true,
+                callback = function(touchmenu_instance)
+                    saveFeature(plugin, "image_gen_provider", value)
+                    local function done()
+                        if touchmenu_instance and touchmenu_instance.updateItems then
+                            touchmenu_instance:updateItems()
+                        end
+                        if after then after() end
+                    end
+                    if storedModelId(plugin, value) then
+                        done()
+                    else
+                        askModelId(plugin, value, done,
+                            T(_("The image model's ID, as %1 names it. Cancel leaves it to the server's own default."), name))
+                    end
+                end,
+            }
+        end
+        if #list == 0 then
+            list[1] = { text = _("None of your other providers has an address images can be asked at.") }
+        end
+        return list
+    end
+    items[#items + 1] = {
+        text_func = function()
+            local id = other()
+            return id and T(_("Another provider (%1)"), ImageGenerator.providerName(id, plugin, features()))
+                or _("Another provider…")
+        end,
+        -- a choice among the others (a circle, not a box), which leads on
+        radio = true,
+        checked_func = function() return other() ~= nil end,
+        sub_item_table_func = others,
+        replace_items = others,
+    }
+    return items
+end
+
+--- Prompt writer's value in words (B850): Chat model, Fast model, or the model
+--- picked for it. Pure.
+function ImageOptions.writerModelLabel(features)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local mode = PromptWriter.writerMode(features)
+    if mode == "pick" then return PromptWriter.pickedModel(features).model end
+    if mode == "fast" then return _("Fast model") end
+    return _("Chat model")
+end
+
+--- Prompt writer's choices (B850; the contributor of PR #130: "a model
+--- selection option ... for prompt writing ... by using the existing model
+--- selection functionality"): the chat model, the chat provider's fast model,
+--- and a model of its own picked from the usual list (ModelSwitch.show: the
+--- favorites, the recent picks, More models…), each row naming its model.
+--- Settings → Advanced → Image Generation → Prompt writer lists them as they
+--- are; the picture popup's Prompt list words them as who writes
+--- (opts.written: the model by its id alone, the fast model only where one
+--- is known) and a pick there turns the writer on (opts.turn_on, with
+--- opts.on = whether it is on). A model of its own is stored as
+--- image_gen_writer_model = "pick" beside image_gen_writer_pick = { provider,
+--- model }, and only at a real pick: closing the model list changes nothing.
+--- after: run when the model list made its pick (the popup draws again).
+--- Nothing is written or shown before a tap, and no argument is needed: the
+--- menu search calls it.
+function ImageOptions.writerModelItems(plugin, after, opts)
+    opts = opts or {}
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local function features() return plugin.settings:readSetting("features") or {} end
+    local function main() return require("koassistant.core.config_helper").mainProvider(features()) end
+    local function on() return not opts.on or opts.on() end
+    local function save(mode, pick)
+        if opts.turn_on then opts.turn_on() end
+        local f = features()
+        f.image_gen_writer_model = mode
+        if pick then f.image_gen_writer_pick = { provider = pick.provider, model = pick.model } end
+        plugin.settings:saveSetting("features", f)
+        plugin.settings:flush()
+        plugin:updateConfigFromSettings()
+    end
+    -- a model by its id; in the Settings list with its provider when that
+    -- is not the chat provider (the popup's rows have no room for it: a row
+    -- longer than the popup is wide is drawn smaller, and the run's question
+    -- and its progress line name the provider)
+    local function named(provider, model)
+        if not (type(model) == "string" and model ~= "") then return nil end
+        if not opts.written and provider and provider ~= main() then
+            local who = plugin.getProviderDisplayName and plugin:getProviderDisplayName(provider) or provider
+            return model .. " · " .. tostring(who)
+        end
+        return model
+    end
+    local function chatName()
+        return named(main(), plugin.getCurrentModel and plugin:getCurrentModel() or nil)
+    end
+    local function fastName()
+        return named(require("koassistant.request.model_lists").resolveTierTarget(main(), "fast"))
+    end
+    local function pickName()
+        local pick = PromptWriter.pickedModel(features())
+        return pick and named(pick.provider, pick.model) or nil
+    end
+    local function radio(mode, text_func)
+        return {
+            text_func = text_func,
+            radio = true,
+            checked_func = function() return on() and PromptWriter.writerMode(features()) == mode end,
+            callback = function() save(mode) end,
+            keep_menu_open = true,
+        }
+    end
+    local items = {
+        radio("chat", function()
+            local name = chatName()
+            if opts.written then
+                return name and T(_("Written by AI: chat model (%1)"), name) or _("Written by AI: chat model")
+            end
+            return name and T(_("Chat model (%1)"), name) or _("Chat model")
+        end),
+    }
+    -- the popup lists the fast model only where the chat provider has one
+    -- (or while Prompt writer stands on it); the Settings list always does
+    if not opts.written or fastName() or PromptWriter.writerMode(features()) == "fast" then
+        items[#items + 1] = radio("fast", function()
+            local name = fastName()
+            if opts.written then
+                return name and T(_("Written by AI: fast model (%1)"), name) or _("Written by AI: fast model (none known)")
+            end
+            return name and T(_("Fast model (%1)"), name) or _("Fast model (none known, so the chat model)")
+        end)
+    end
+    items[#items + 1] = {
+        text_func = function()
+            local name = pickName()
+            if opts.written then
+                return name and T(_("Written by AI: another model (%1)"), name) or _("Written by AI: another model…")
+            end
+            return name and T(_("Another model (%1)"), name) or _("Another model…")
+        end,
+        radio = true,
+        checked_func = function() return on() and PromptWriter.writerMode(features()) == "pick" end,
+        keep_menu_open = true,
+        opens_dialog = true,
+        callback = function(touchmenu_instance)
+            local pick = PromptWriter.pickedModel(features())
+            local function done()
+                if touchmenu_instance and touchmenu_instance.updateItems then touchmenu_instance:updateItems() end
+                if after then after() end
+            end
+            -- the model picked earlier leads the list (and is where More
+            -- models… starts); it is the row marked only while the writer
+            -- is on it, so after Chat model or Fast model a tap takes it again
+            local in_use = on() and PromptWriter.writerMode(features()) == "pick"
+            require("koassistant.ui.model_switch").show(plugin, done, {
+                title = _("Prompt writer"),
+                current = in_use and pick or false,
+                start = pick or nil,
+                first = pick and { pick } or nil,
+                pick = function(provider, model) save("pick", { provider = provider, model = model }) end,
+            })
+        end,
+    }
+    return items
 end
 
 -- A text on one line, cut on a whole character
@@ -309,14 +529,19 @@ function ImageOptions.rows(plugin, spec, rebuild)
             id = "prompt",
             text = T(_("Prompt: %1 ▾"), writer_mi.checked_func() and _("Written by AI") or _("Passage as is")),
             callback = function()
-                picker(_("Prompt"), {
-                    { text = _("Written by AI, from the passage, the entries and your note"),
-                      checked_func = function() return writer_mi.checked_func() and true or false end,
-                      callback = choose(true) },
-                    { text = _("The passage as is, with your note and the style"),
-                      checked_func = function() return not writer_mi.checked_func() end,
-                      callback = choose(false) },
+                -- who writes it: Prompt writer's three choices (B850; a pick
+                -- turns the writer on), or nobody
+                local items = ImageOptions.writerModelItems(plugin, rebuild, {
+                    written = true,
+                    on = function() return writer_mi.checked_func() and true or false end,
+                    turn_on = choose(true),
                 })
+                items[#items + 1] = {
+                    text = _("The passage as is, with your note and the style"),
+                    checked_func = function() return not writer_mi.checked_func() end,
+                    callback = choose(false),
+                }
+                picker(_("Prompt"), items)
             end,
         }
     end
@@ -351,22 +576,22 @@ function ImageOptions.rows(plugin, spec, rebuild)
     local drawn = {}
     local provider_mi = menuItem("image_gen_provider")
     if provider_mi then
-        -- the row's choices as they are now: the reader's custom providers
-        -- among them (B845)
-        local text = ImageGenerator.providerOptionText(features, features.image_gen_provider)
+        -- the row's list as it is now: the reader's custom providers among
+        -- its choices (B845), Another provider… last (B851)
+        local text = ImageGenerator.providerOptionText(features, features.image_gen_provider, plugin)
         drawn[#drawn + 1] = { id = "provider", text = T(_("Provider: %1 ▾"), text), callback = function()
-            picker(titleOf(provider_mi), provider_mi.sub_item_table
-                or (provider_mi.sub_item_table_func and provider_mi.sub_item_table_func()) or {})
+            picker(titleOf(provider_mi), ImageOptions.providerItems(plugin, rebuild))
         end }
     end
     local model_id = MODEL_ROW[drawing]
     local model_mi = model_id and menuItem(model_id)
-    if drawing and ImageGenerator.customEndpoint(drawing, features) then
-        -- a custom provider draws (B845): its model is a typed ID, or the server's own
+    if drawing and ImageGenerator.openEndpoint(drawing, features) then
+        -- an open provider draws (a custom one, B845; another of the
+        -- reader's, B851): its model is a typed ID, or the server's own
         local custom_mi = menuItem("image_gen_model_custom")
         local value = ImageOptions.customModelLabel(features["image_gen_model_" .. drawing])
         drawn[#drawn + 1] = { id = "model", text = T(_("Model: %1 ▾"), value), callback = function()
-            picker(titleOf(custom_mi, _("Custom provider model")),
+            picker(titleOf(custom_mi, _("Other provider model")),
                 ImageOptions.customModelItems(plugin, drawing, rebuild))
         end }
     elseif model_mi then

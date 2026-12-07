@@ -147,6 +147,19 @@ TestRunner:test("target: the chat model by default; Prompt writer's Fast model t
         p, m = PromptWriter.target(fast, "ollama")
         TestRunner:assertEquals(p, "ollama")
         TestRunner:assertEquals(m, nil, "no fast model known: the chat model")
+        -- a model of its own (B850), whatever the chat provider is
+        local pick = { provider = "openai", model = "gpt-big" }
+        p, m = PromptWriter.target({ image_gen_writer_model = "pick", image_gen_writer_pick = pick }, "anthropic")
+        TestRunner:assertEquals(p, "openai")
+        TestRunner:assertEquals(m, "gpt-big")
+        p, m = PromptWriter.target({ image_gen_writer_model = "pick" }, "anthropic")
+        TestRunner:assertEquals(p, "anthropic")
+        TestRunner:assertEquals(m, nil, "nothing picked yet: the chat model")
+        p, m = PromptWriter.target({ image_gen_writer_model = "chat", image_gen_writer_pick = pick }, "anthropic")
+        TestRunner:assertEquals(p, "anthropic")
+        TestRunner:assertEquals(m, nil, "a model picked earlier is not used while Prompt writer is on the chat model")
+        local copy = PromptWriter.pickedModel({ image_gen_writer_pick = pick })
+        TestRunner:assert(copy ~= pick and copy.model == "gpt-big", "a copy: the settings' table is never handed out")
     end)
     ModelLists.resolveTierTarget = real
     if not ok then error(err, 0) end

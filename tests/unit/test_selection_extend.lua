@@ -298,6 +298,349 @@ TestRunner:test("Select all: the whole text, what stands on the page shown marke
     TestRunner:assertFalse(SelectionExtend.canAll(nil))
 end)
 
+-- ── The widgets as KOReader's own code drives them ─────────────────────────
+-- The maintainer's pass of 2026-12-06: "when you start the second selection,
+-- the first disappears", and "when you try to extend a second time, it only
+-- extends from the end of the last selection, rather than accumulating". Both
+-- come from what KOReader's widgets do at a hold: each works its marks out in
+-- `updateHighlight`, from the newest hold's two points alone, at the hold's
+-- start, at every move and at the release (and takes every mark off at a
+-- scroll). So the stand-ins below do the same, as htmlboxwidget.lua and
+-- textboxwidget.lua do it.
+
+local HtmlSelection = require("koassistant.ui.html_selection")
+
+local function sameMarks(a, b)
+    if (a == nil) ~= (b == nil) then return false end
+    if a == nil then return true end
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i].x ~= b[i].x or a[i].y ~= b[i].y or a[i].w ~= b[i].w or a[i].h ~= b[i].h then return false end
+    end
+    return true
+end
+
+local KOHtml = {}
+KOHtml.__index = KOHtml
+function KOHtml:updateHighlight()
+    self.updates = (self.updates or 0) + 1
+    if self.hold_start_pos and self.hold_end_pos then
+        if self.page_boxes == nil then self.page_boxes = PAGES[self.page_number] end
+        local text, rects = HtmlSelection.select(self.page_boxes, self.hold_start_pos, self.hold_end_pos)
+        local changed = not (text == self.highlight_text and sameMarks(rects, self.highlight_rects))
+        if changed then self.highlight_rects, self.highlight_text = rects, text end
+        return changed
+    end
+    local changed = self.highlight_rects ~= nil
+    self.highlight_rects, self.highlight_text = nil, nil
+    return changed
+end
+function KOHtml:redrawHighlight() self.redrawn = (self.redrawn or 0) + 1 end
+function KOHtml:clearHighlight()
+    self.hold_start_pos, self.hold_end_pos = nil, nil
+    return self:updateHighlight()
+end
+function KOHtml:onHoldStartText(_arg, ges)
+    self.hold_start_pos = ges.pos  -- nil: a hold beside the text
+    self.hold_end_pos = self.hold_start_pos
+    self.highlight_rects, self.highlight_text = nil, nil
+    if not self.hold_start_pos then return false end
+    if self:updateHighlight() then self:redrawHighlight() end
+    return true
+end
+function KOHtml:onHoldPanText(_arg, ges)
+    if not self.hold_start_pos then return false end
+    self.hold_end_pos = ges.pos
+    if self:updateHighlight() then self:redrawHighlight() end
+    return true
+end
+function KOHtml:onHoldReleaseText(callback, ges)
+    if not callback then return false end
+    if not self.hold_start_pos then return false end
+    self.hold_end_pos = ges.pos
+    if self:updateHighlight() then self:redrawHighlight() end
+    if not self.highlight_text then return false end
+    callback(self.highlight_text, 100)
+    return true
+end
+function KOHtml:setPageNumber(n)
+    if n ~= self.page_number then
+        self.page_number = n
+        self.page_boxes = nil
+        self:clearHighlight()
+    end
+end
+local function koHtml()
+    local w = setmetatable({ page_number = 1, page_count = #PAGES }, KOHtml)
+    w.document = { openPage = function(_doc, n)
+        return { getPageText = function() return PAGES[n] end, close = function() end }
+    end }
+    -- a finger: down on a word, moved to another, let go there
+    function w:down(li, wi) return self:onHoldStartText(nil, { pos = at(PAGES[self.page_number], li, wi) }) end
+    function w:move(li, wi) return self:onHoldPanText(nil, { pos = at(PAGES[self.page_number], li, wi) }) end
+    function w:up(li, wi, callback) return self:onHoldReleaseText(callback or function() end, { pos = at(PAGES[self.page_number], li, wi) }) end
+    return w
+end
+-- the right edge of a line's mark, and where it starts
+local function markEnds(rect) return rect.x, rect.x + rect.w end
+
+TestRunner:test("HTML: while the next hold rests the first selection stays marked and grows to the finger (the first no longer disappears)", function()
+    local w = koHtml()
+    w:down(1, 1)
+    w:move(1, 2)
+    w:up(1, 2)  -- "one two"
+    TestRunner:assertEqual(w.highlight_text, "one two")
+    TestRunner:assertTrue(SelectionExtend.start(w))
+    TestRunner:assertTrue(rawget(w, "updateHighlight") ~= nil, "the marks' function is wrapped on this widget alone")
+    TestRunner:assertEqual(rawget(KOHtml, "updateHighlight") ~= rawget(w, "updateHighlight"), true)
+    -- the finger comes down on "six", a line further: KOReader takes the marks off and marks "six" alone
+    local redrawn = w.redrawn or 0
+    w:down(2, 2)
+    TestRunner:assertEqual(#w.highlight_rects, 2, "both lines are marked while the finger rests")
+    local x0, x1 = markEnds(w.highlight_rects[1])
+    TestRunner:assertEqual(x0, PAGES[1][1][1].x0, "the first selection's first word is still marked")
+    TestRunner:assertEqual(x1, PAGES[1][1][4].x1, "the line to its end")
+    x0, x1 = markEnds(w.highlight_rects[2])
+    TestRunner:assertEqual(x0, 0)
+    TestRunner:assertEqual(x1, PAGES[1][2][2].x1, "up to the word under the finger")
+    TestRunner:assertEqual(w.redrawn, redrawn + 1, "drawn once at the hold's start")
+    TestRunner:assertEqual(w.highlight_text, "six", "the widget's own text is the hold's: its release decides by it")
+    -- the finger moves on: the stretch grows; a move that changes nothing draws nothing (an e-ink screen)
+    w:move(2, 4)
+    TestRunner:assertEqual(select(2, markEnds(w.highlight_rects[2])), PAGES[1][2][4].x1)
+    TestRunner:assertEqual(w.redrawn, redrawn + 2)
+    w:move(2, 4)
+    TestRunner:assertEqual(w.redrawn, redrawn + 2, "the same place again: nothing drawn")
+    -- let go
+    local got = {}
+    w:up(2, 4, function(text, dur) got.text, got.dur = text, dur end)
+    TestRunner:assertEqual(got.text, "one two three four five six seven eight")
+    TestRunner:assertTrue(got.dur >= 1000000)
+    TestRunner:assertEqual(w.redrawn, redrawn + 2, "what is drawn at the release is what was drawn while the finger rested")
+    TestRunner:assertEqual(#w.highlight_rects, 2, "and it stays marked with the menu up")
+    TestRunner:assertEqual(w.highlight_text, got.text)
+    TestRunner:assertFalse(SelectionExtend.started(w))
+    TestRunner:assertEqual(rawget(w, "updateHighlight"), nil, "the widget has its own functions back")
+    TestRunner:assertEqual(rawget(w, "onHoldStartText"), nil)
+    TestRunner:assertEqual(rawget(w, "onHoldReleaseText"), nil)
+end)
+
+TestRunner:test("HTML: Select again keeps everything selected so far, over the pages (a second time no longer starts from the last hold)", function()
+    local w = koHtml()
+    w:down(1, 3)
+    w:up(1, 4)  -- "three four"
+    SelectionExtend.start(w)
+    w:setPageNumber(2)
+    w:down(1, 2)
+    local got
+    w:up(1, 2, function(text) got = text end)  -- "ten"
+    TestRunner:assertEqual(got, "three four five six seven eight nine ten")
+    -- the widget itself knows the last hold alone: "ten"
+    TestRunner:assertTrue(SelectionExtend.can(w))
+    TestRunner:assertTrue(SelectionExtend.start(w), "Select again")
+    w:setPageNumber(3)
+    -- the page between and the pages after: what is selected so far is marked wherever it is shown
+    TestRunner:assertEqual(w.highlight_rects, nil, "nothing of it on the third page yet")
+    w:setPageNumber(2)
+    TestRunner:assertEqual(#w.highlight_rects, 1, "back on the second page: its part is marked again")
+    TestRunner:assertEqual(select(2, markEnds(w.highlight_rects[1])), PAGES[2][1][2].x1, "to the word it ends with")
+    w:setPageNumber(1)
+    TestRunner:assertEqual(#w.highlight_rects, 2, "and on the first page, from its first word on")
+    TestRunner:assertEqual((markEnds(w.highlight_rects[1])), PAGES[1][1][3].x0)
+    w:setPageNumber(3)
+    w:down(2, 1)  -- "eighteen"
+    TestRunner:assertEqual(#w.highlight_rects, 2, "while the finger rests: the page from its top to the word")
+    TestRunner:assertEqual((markEnds(w.highlight_rects[1])), 0)
+    w:up(2, 1, function(text) got = text end)
+    TestRunner:assertEqual(got, "three four five six seven eight nine ten eleven twelve thirteen fourteen "
+        .. "fifteen sixteen seventeen eighteen", "from the FIRST selection's first word to the word held last")
+    -- and a third time, back before everything
+    SelectionExtend.start(w)
+    w:setPageNumber(1)
+    w:down(1, 1)
+    w:up(1, 1, function(text) got = text end)
+    TestRunner:assertEqual(got, "one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+        .. "fifteen sixteen seventeen eighteen")
+    -- a hold of the reader's own after that (no Select) is a new selection: a Select then starts from it alone
+    w:down(1, 2)
+    w:up(1, 2, function(text) got = text end)
+    TestRunner:assertEqual(got, "two")
+    SelectionExtend.start(w)
+    w:down(1, 4)
+    w:up(1, 4, function(text) got = text end)
+    TestRunner:assertEqual(got, "two three four", "the longer stretch of before is not taken up again")
+end)
+
+TestRunner:test("HTML: a hold beside the text, a scroll and KOReader's own clear leave the remembered selection marked", function()
+    local w = koHtml()
+    w:down(1, 2)
+    w:up(1, 3)  -- "two three"
+    SelectionExtend.start(w)
+    -- a finger beside the text: KOReader takes the marks off and works none out
+    TestRunner:assertEqual(w:onHoldStartText(nil, { pos = nil }), false)
+    TestRunner:assertEqual(#w.highlight_rects, 1, "still marked")
+    TestRunner:assertEqual((markEnds(w.highlight_rects[1])), PAGES[1][1][2].x0)
+    local called = false
+    TestRunner:assertEqual(w:onHoldReleaseText(function() called = true end, { pos = { x = 0, y = 0 } }), false)
+    TestRunner:assertFalse(called, "nothing was selected: the window is not asked")
+    TestRunner:assertTrue(SelectionExtend.started(w), "and the start stays remembered")
+    -- KOReader's own clear (a window clears its mark when a menu closes): the remembered selection is drawn again
+    w:clearHighlight()
+    TestRunner:assertEqual(#w.highlight_rects, 1)
+    -- stop: everything is the widget's own again, and a clear clears
+    SelectionExtend.stop(w)
+    w:clearHighlight()
+    TestRunner:assertEqual(w.highlight_rects, nil)
+end)
+
+-- KOReader's plain-text widget: a range of characters, its marks worked out
+-- for the lines it shows (ten characters to a line here, two lines on screen)
+local KOPlain = {}
+KOPlain.__index = KOPlain
+local LINE = 10
+function KOPlain:rectsFor(a, b, first, last)
+    local rects = {}
+    for line = first, last do
+        local s, e = math.max(a, (line - 1) * LINE + 1), math.min(b, line * LINE)
+        if s <= e then
+            rects[#rects + 1] = { x = s - (line - 1) * LINE - 1, y = (line - self.virtual_line_num) * 20, w = e - s + 1, h = 20 }
+        end
+    end
+    return rects
+end
+KOPlain.getNonXtextHighlightRects = KOPlain.rectsFor
+function KOPlain:updateHighlight()
+    if not self.hold_start_pos or not self.hold_end_pos then
+        local changed = self.highlight_start_idx ~= nil or self.highlight_end_idx ~= nil
+        self.highlight_start_idx, self.highlight_end_idx = nil, nil
+        self.highlight_start_line, self.highlight_end_line, self.highlight_rects = nil, nil, nil
+        return changed
+    end
+    -- (a point = { s, e }: the word under it; nil = no text there)
+    local p, q = self.hold_start_pos, self.hold_end_pos
+    local s, e
+    if p.s and q.s then s, e = math.min(p.s, q.s), math.max(p.e, q.e) end
+    local l0, l1 = self.virtual_line_num, self.virtual_line_num + self.lines_per_page - 1
+    if s == self.highlight_start_idx and e == self.highlight_end_idx
+            and l0 == self.highlight_start_line and l1 == self.highlight_end_line then
+        return false
+    end
+    self.highlight_start_idx, self.highlight_end_idx = s, e
+    self.highlight_start_line, self.highlight_end_line = l0, l1
+    self.highlight_rects = s and self:rectsFor(s, e, l0, l1) or nil
+    return true
+end
+function KOPlain:redrawHighlight() self.redrawn = (self.redrawn or 0) + 1 end
+function KOPlain:clearHighlight()
+    self.hold_start_pos, self.hold_end_pos = nil, nil
+    return self:updateHighlight()
+end
+function KOPlain:onHoldStartText(_arg, ges)
+    self.hold_start_pos, self.hold_end_pos = ges.pos, ges.pos
+    if self:updateHighlight() then self:redrawHighlight() end
+    if not self.hold_start_pos then return false end
+    return true
+end
+function KOPlain:onHoldReleaseText(callback, ges)
+    if not callback then return end
+    if not self.hold_start_pos then return false end
+    self.hold_end_pos = ges.pos
+    if self:updateHighlight() then self:redrawHighlight() end
+    self.hold_start_pos, self.hold_end_pos = nil, nil
+    if self.highlight_start_idx == nil then return false end
+    local s, e = self.highlight_start_idx, self.highlight_end_idx
+    callback(table.concat(self.charlist, "", s, e), 100, s, e, function(i) return i end)
+    return true
+end
+function KOPlain:scrollTo(line)  -- _updateLayout: the marks are worked out again for the lines shown
+    self.virtual_line_num = line
+    self:updateHighlight()
+end
+local function koPlain()
+    local w = setmetatable({ virtual_line_num = 1, lines_per_page = 2 }, KOPlain)
+    w.charlist = {}
+    for ch in TEXT:gmatch(".") do w.charlist[#w.charlist + 1] = ch end
+    w.vertical_string_list = {}
+    for i = 1, math.ceil(#TEXT / LINE) do w.vertical_string_list[i] = { offset = (i - 1) * LINE + 1 } end
+    function w:word(words)
+        local s, e = span(TEXT, words)
+        return { s = s, e = e }
+    end
+    function w:hold(words, callback)
+        self:onHoldStartText(nil, { pos = self:word(words) })
+        return self:onHoldReleaseText(callback or function() end, { pos = self:word(words) })
+    end
+    return w
+end
+
+TestRunner:test("plain text: the first selection stays marked while the next hold rests, over a scroll, and a second Select keeps it all", function()
+    local w = koPlain()
+    w:hold("harbour")  -- characters 5 to 11, on the first two lines
+    local s0 = span(TEXT, "harbour")
+    TestRunner:assertEqual(w.highlight_start_idx, s0)
+    TestRunner:assertTrue(SelectionExtend.start(w))
+    -- the finger comes down on "keeps": KOReader marks "keeps" alone
+    w:onHoldStartText(nil, { pos = w:word("keeps") })
+    TestRunner:assertEqual(w.highlight_start_idx, s0, "the range drawn starts at the first selection")
+    TestRunner:assertEqual(w.highlight_end_idx, select(2, span(TEXT, "keeps")), "and ends at the word under the finger")
+    TestRunner:assertEqual(w.highlight_rects[1].x, s0 - 1, "the first selection's first letter is marked")
+    local got = {}
+    w:onHoldReleaseText(function(text, dur, a, b) got.text, got.dur, got.a, got.b = text, dur, a, b end, { pos = w:word("keeps") })
+    TestRunner:assertEqual(got.text, "harbour master keeps")
+    TestRunner:assertTrue(got.dur >= 1000000)
+    TestRunner:assertEqual(got.a, s0)
+    TestRunner:assertFalse(SelectionExtend.started(w))
+    TestRunner:assertEqual(rawget(w, "updateHighlight"), nil)
+    -- Select again, a scroll, a third hold: from the first selection still
+    TestRunner:assertTrue(SelectionExtend.start(w))
+    w:scrollTo(4)
+    TestRunner:assertEqual(w.highlight_start_idx, s0, "a scroll takes KOReader's marks off: the remembered range is kept")
+    TestRunner:assertEqual(w.highlight_rects, nil, "none of it stands on the lines shown now")
+    w:scrollTo(2)
+    TestRunner:assertEqual(#w.highlight_rects, 2, "its part on the two lines shown is marked")
+    TestRunner:assertEqual(w.highlight_rects[1].y, 0)
+    TestRunner:assertEqual(w.highlight_rects[2].w, 4, "to its last letter")
+    w:scrollTo(6)
+    w:onHoldStartText(nil, { pos = w:word("leaves") })
+    TestRunner:assertTrue(#w.highlight_rects >= 1, "while the finger rests: the lines shown, up to the word")
+    TestRunner:assertEqual(w.highlight_rects[1].x, 0, "from the line's first letter")
+    w:onHoldReleaseText(function(text) got.text = text end, { pos = w:word("leaves") })
+    TestRunner:assertEqual(got.text, "harbour master keeps a ledger of every lantern that leaves")
+    -- a finger on no text while a start is remembered: the window is not asked, the start stays
+    SelectionExtend.start(w)
+    local called = false
+    w:onHoldStartText(nil, { pos = {} })
+    TestRunner:assertEqual(w.highlight_start_idx, s0, "the remembered range is still what is marked")
+    w:onHoldReleaseText(function() called = true end, { pos = {} })
+    TestRunner:assertFalse(called)
+    TestRunner:assertTrue(SelectionExtend.started(w))
+    SelectionExtend.stop(w)
+    TestRunner:assertEqual(rawget(w, "updateHighlight"), nil)
+    TestRunner:assertEqual(rawget(w, "onHoldReleaseText"), nil)
+end)
+
+TestRunner:test("the joins: two stretches of a page's words, two lists of marks", function()
+    local a = { first = { page = 1, line = 1, word = 3 }, last = { page = 1, line = 2, word = 1 } }
+    local b = { first = { page = 2, line = 1, word = 1 }, last = { page = 2, line = 1, word = 2 } }
+    local j = SelectionExtend.join(a, b)
+    TestRunner:assertEqual(j.first, a.first)
+    TestRunner:assertEqual(j.last, b.last)
+    j = SelectionExtend.join(b, a)
+    TestRunner:assertEqual(j.first, a.first, "whichever comes first in the text")
+    TestRunner:assertEqual(j.last, b.last)
+    local inside = { first = { page = 1, line = 1, word = 4 }, last = { page = 1, line = 1, word = 4 } }
+    j = SelectionExtend.join(a, inside)
+    TestRunner:assertEqual(j.first, a.first, "a stretch inside the other changes nothing")
+    TestRunner:assertEqual(j.last, a.last)
+    TestRunner:assertEqual(SelectionExtend.join(nil, a), a)
+    TestRunner:assertEqual(SelectionExtend.join(a, nil), a)
+    TestRunner:assertTrue(SelectionExtend.sameRects(nil, nil))
+    TestRunner:assertTrue(SelectionExtend.sameRects(nil, {}))
+    TestRunner:assertTrue(SelectionExtend.sameRects({ { x = 1, y = 2, w = 3, h = 4 } }, { { x = 1, y = 2, w = 3, h = 4 } }))
+    TestRunner:assertFalse(SelectionExtend.sameRects({ { x = 1, y = 2, w = 3, h = 4 } }, { { x = 1, y = 2, w = 5, h = 4 } }))
+    TestRunner:assertFalse(SelectionExtend.sameRects({ { x = 1, y = 2, w = 3, h = 4 } }, nil))
+end)
+
 TestRunner:test("the wiring: every window's menu gets the widget, and the two rows stand first", function()
     local viewer = read("koassistant/ui/chatgptviewer.lua")
     local b0 = assert(viewer:find("function ChatGPTViewer.buildTextSelectionPopup(text, opts)", 1, true))
