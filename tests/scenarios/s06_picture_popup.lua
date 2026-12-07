@@ -314,8 +314,29 @@ drawn = nil
 Dialogs.executeDirectAction(ui, Actions.highlight.image_gen, passage, S.plugin.configuration, S.plugin)
 S.settle()
 local question = S.top()
-S.check(question and question.title and question.title:find("can't make images", 1, true) ~= nil,
+S.check(question and question.title
+    and question.title:find("Anthropic is not one of the image providers KOAssistant knows.", 1, true) ~= nil,
     "the provider question comes before the popup")
+S.check(question.title:sub(-#"Make images with:") == "Make images with:",
+    "and ends with the question, its choices right under it")
+do
+    local rows = S.texts()
+    S.check(rows[#rows] == "Cancel" and rows[#rows - 1] == "Another provider…",
+        "its choices end with the Provider list's own last row: " .. table.concat(rows, " | "))
+end
+S.shot("provider_question")
+S.tap("Another provider…")
+do
+    local rows = S.texts()
+    S.check(S.top().title == "Your other providers (not tested for images):"
+        and rows[#rows] == "Close" and rows[#rows - 1] == "Add custom provider...",
+        "a tap lists the reader's other providers, then the way to add one: " .. table.concat(rows, " | "))
+end
+S.shot("provider_question_others")
+S.tap("Close")
+S.check(S.top().title == question.title and drawn == nil
+    and S.plugin.settings:readSetting("features").image_gen_provider == "auto",
+    "closed without a pick: the question again, nothing saved")
 S.tap("Cancel")
 S.check(S.top() == ui and drawn == nil, "Cancel: no popup, nothing drawn")
 Dialogs.executeDirectAction(ui, Actions.highlight.image_gen, passage, S.plugin.configuration, S.plugin)

@@ -42,7 +42,8 @@ Public API:
       and some image provider has a key (askProvider asks on the first tap;
       keyedProviders, providerName; askChoices = who the question lists: the
       keyed image providers and the reader's custom servers that could draw,
-      a custom chat provider first).
+      a custom chat provider first; its last row, Another provider…, leads
+      to the reader's other providers).
   ImageGenerator.buildPrompt / buildRequest / parseResponse / errorMessage /
       imageExtension — pure: the framed prompt, the request as sent (Shape
       and Detail turned into each model's own parameters, with
@@ -404,16 +405,22 @@ function ImageGenerator.askChoices(features, main_provider, settings)
 end
 
 --- The question when the chat provider is not one of the image providers
---- (S4): who makes the images. Every choice is listed, even a single one: the
---- answer decides who is billed. `choices` = askChoices' ids. A custom chat
---- server that is among them is not said to make no images (nobody knows
---- that of a custom server: B845, a reader whose LocalAI draws was told it
---- could not), and neither is any other chat provider that could be asked
---- for one (B851: an Ollama with an image model): the question then says it
---- is not one of the image providers and where it can be picked. Only a
---- provider there is no way to ask is said to make none. on_pick(provider)
---- after a pick; Cancel and a tap outside do nothing, so the next tap asks
---- again.
+--- (S4): who makes the images. ONE text whatever the chat provider is (the
+--- maintainer, 2026-12-07, of three sentences, one for a provider there is
+--- no way to ask, one for a provider that could be asked and one for a
+--- custom server, each with more text after its colon: "why not have a catch
+--- all message ... and why not link to adding a custom one? or another
+--- provider"): what the app knows (the provider is not one of the image
+--- providers it knows; never that it makes no images, which nobody knows of
+--- a LocalAI or an Ollama: B845, B851), that the answer is saved and where,
+--- then the question with its choices right under it. Every choice is
+--- listed, even a single one: the answer decides who is billed. `choices` =
+--- askChoices' ids, the Provider list's own rows that can draw now. The
+--- Provider list's last row follows them, Another provider… (the reader's
+--- other providers and Add custom provider...: ImageOptions.pickOther; with a
+--- plugin to show it through), and that list closed without a pick comes
+--- back here. on_pick(provider) after a pick; Cancel and a tap outside do
+--- nothing, so the next tap asks again.
 function ImageGenerator.askProvider(main_provider, choices, plugin, on_pick, features)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
@@ -429,24 +436,30 @@ function ImageGenerator.askProvider(main_provider, choices, plugin, on_pick, fea
             end,
         } }
     end
+    if plugin and plugin.settings and plugin.showQuickSettingsPopup then
+        rows[#rows + 1] = { {
+            text = _("Another provider…"),
+            callback = function()
+                UIManager:close(dialog)
+                require("koassistant.images.image_options").pickOther(plugin, on_pick, function()
+                    ImageGenerator.askProvider(main_provider, choices, plugin, on_pick, features)
+                end)
+            end,
+        } }
+    end
     rows[#rows + 1] = { {
         text = _("Cancel"),
         id = "close",
         callback = function() UIManager:close(dialog) end,
     } }
-    local name = ImageGenerator.providerName(main_provider, plugin, features)
-    local saved = _("Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider).")
-    local lead
-    if main_provider and choices[1] == main_provider then
-        lead = T(_("%1 is a custom provider, so KOAssistant can't tell whether it makes images. Make them with:"), name)
-    elseif main_provider and ImageGenerator.builtinEndpoint(main_provider, features) then
-        lead = T(_("%1 is not one of the image providers. Make images with:"), name)
-        saved = saved .. " " .. T(_("If %1 makes images, pick it there under Another provider…"), name)
-    else
-        lead = T(_("%1 can't make images. Make them with:"), name)
+    local told = {}
+    if main_provider then
+        told[1] = T(_("%1 is not one of the image providers KOAssistant knows."),
+            ImageGenerator.providerName(main_provider, plugin, features))
     end
+    told[#told + 1] = _("Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider).")
     dialog = ButtonDialog:new{
-        title = lead .. "\n\n" .. saved,
+        title = table.concat(told, " ") .. "\n\n" .. _("Make images with:"),
         buttons = rows,
     }
     UIManager:show(dialog)
@@ -454,15 +467,22 @@ function ImageGenerator.askProvider(main_provider, choices, plugin, on_pick, fea
 end
 
 -- The S4 question's answer, saved as Provider (the settings, the request's
--- features, the plugin's copy)
+-- features, the plugin's copy). A provider picked under Another provider…
+-- brings the model ID typed for it along: the run that goes on reads it
+-- from its own features.
 local function saveAskedProvider(settings, features, plugin, picked)
+    local stored
     if settings then
         local f = settings:readSetting("features") or {}
         f.image_gen_provider = picked
+        stored = f["image_gen_model_" .. tostring(picked)]
         settings:saveSetting("features", f)
         settings:flush()
     end
-    if features then features.image_gen_provider = picked end
+    if features then
+        features.image_gen_provider = picked
+        if stored ~= nil then features["image_gen_model_" .. tostring(picked)] = stored end
+    end
     if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
     logger.info("KOAssistant: image provider set by the first-tap question:", picked)
 end

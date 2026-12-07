@@ -254,7 +254,10 @@ local function runAll()
                 local config = { provider = "anthropic", features = {} }
                 ImageGenerator._generateImpl("a castle", config, settings, nil, {})
                 local dialog = shown[1]
-                TestRunner:assert(dialog and dialog.title:find("can't make images", 1, true), "the question")
+                TestRunner:assert(dialog and dialog.title:find("is not one of the image providers KOAssistant knows.", 1, true),
+                    "the question")
+                TestRunner:assertEquals(dialog.title:sub(-#"\n\nMake images with:"), "\n\nMake images with:",
+                    "the choices stand right under the question")
                 TestRunner:assertEquals(#dialog.buttons, 3, "the two keyed providers and Cancel")
                 TestRunner:assertEquals(dialog.buttons[1][1].text, "xAI (Grok)")
                 dialog.buttons[3][1].callback()  -- Cancel
@@ -1492,7 +1495,7 @@ local function runAll()
             withRun("unused", function(cap)
                 ImageGenerator._regenerateImpl({ name = "x.jpg", entry = { prompt = "A lamp." }, prompt = "A lamp." },
                     config({}), mockSettings({}))
-                TestRunner:assert(cap.shown[1] and cap.shown[1].title:find("can't make images", 1, true),
+                TestRunner:assert(cap.shown[1] and cap.shown[1].title:find("Make images with:", 1, true),
                     cap.shown[1] and cap.shown[1].title)
                 TestRunner:assertEquals(cap.image, nil)
             end)
@@ -2394,11 +2397,11 @@ local function runAll()
                 local config = { provider = LOCAL.id, features = customFeatures(LOCAL) }
                 ImageGenerator._generateImpl("a castle", config, settings, nil, {})
                 local dialog = shown[1]
-                TestRunner:assert(dialog and dialog.title:find(
-                    "My LocalAI is a custom provider, so KOAssistant can't tell whether it makes images. Make them with:", 1, true),
-                    dialog and dialog.title)
-                TestRunner:assertEquals(dialog.title:find("My LocalAI can't make images", 1, true), nil,
-                    "nobody knows that of a custom server")
+                TestRunner:assertEquals(dialog and dialog.title,
+                    "My LocalAI is not one of the image providers KOAssistant knows. Your answer is saved as the image "
+                    .. "provider (Settings → Advanced → Image Generation → Provider).\n\nMake images with:")
+                TestRunner:assertEquals(dialog.title:find("can't", 1, true), nil,
+                    "nobody knows of a custom server that it makes no images")
                 TestRunner:assertEquals(#dialog.buttons, 4, "the server, the two keyed providers, Cancel")
                 TestRunner:assertEquals(dialog.buttons[1][1].text, "My LocalAI", "by the name the reader gave it")
                 TestRunner:assertEquals(dialog.buttons[2][1].text, "OpenAI")
@@ -2411,11 +2414,12 @@ local function runAll()
                 TestRunner:assertEquals(config.features.image_gen_provider, LOCAL.id, "in effect now")
                 TestRunner:assertEquals(reran and reran.word, "a castle", "the run goes on")
                 TestRunner:assertEquals(ImageGenerator.effectiveProvider(config.features, LOCAL.id, settings), LOCAL.id)
-                -- a chat provider that is none of the reader's servers keeps its sentence, the server offered last
+                -- a chat provider that is none of the reader's servers: the same text, the server offered last
                 shown = {}
                 ImageGenerator._generateImpl("a castle", { provider = "anthropic", features = customFeatures(LOCAL) },
                     settings, nil, {})
-                TestRunner:assert(shown[1] and shown[1].title:find("can't make images. Make them with:", 1, true), "as before")
+                TestRunner:assert(shown[1] and shown[1].title:find(
+                    "anthropic is not one of the image providers KOAssistant knows.", 1, true), shown[1] and shown[1].title)
                 TestRunner:assertEquals(shown[1].buttons[3][1].text, "My LocalAI")
             end)
             UIManager.show, ImageGenerator.generate = real_show, real_generate
@@ -3007,9 +3011,11 @@ local function runAll()
                 TestRunner:assertEquals(last.callback, nil, "nothing happens before a provider is tapped")
                 TestRunner:assertEquals(last.radio, true, "drawn as a choice among the others")
                 local others = last.replace_items()
-                TestRunner:assertEquals(#others, 2)
+                TestRunner:assertEquals(#others, 3)
                 TestRunner:assertEquals(others[1].text, "Ollama")
                 TestRunner:assertEquals(others[2].text, "Together")
+                TestRunner:assertEquals(others[2].separator, true, "a line under the providers")
+                TestRunner:assertEquals(others[3].text, "Add custom provider...", "the model menu's own row, last")
                 TestRunner:assertEquals(others[2].opens_dialog, true, "the popup closes for the box")
                 TestRunner:assertEquals(others[2].checked_func(), false)
                 -- Together: saved as Provider, and the model's ID asked for
@@ -3126,7 +3132,7 @@ local function runAll()
             end)
         end)
     end)
-    TestRunner:test("the first tap with a chat provider that could be asked: not said to make no images, and not offered unpicked", function()
+    TestRunner:test("the first tap's question is one text whatever the chat provider, its choices right under it", function()
         withApikeys({ openai = "sk-real-key" }, function()
             local stored = {}
             local settings = {
@@ -3140,22 +3146,173 @@ local function runAll()
             UIManager.show = function(_self, w) shown[#shown + 1] = w end
             local ok, err = pcall(function()
                 local plugin = { getProviderDisplayName = named }
-                ImageGenerator._generateImpl("a castle", { provider = "ollama", features = {} }, settings, nil, { plugin = plugin })
-                local dialog = shown[1]
-                TestRunner:assert(dialog and dialog.title:find("Ollama is not one of the image providers. Make images with:", 1, true),
-                    dialog and dialog.title)
-                TestRunner:assertEquals(dialog.title:find("can't make images", 1, true), nil, "nobody knows that of an Ollama")
-                TestRunner:assert(dialog.title:find("If Ollama makes images, pick it there under Another provider…", 1, true), dialog.title)
-                TestRunner:assertEquals(#dialog.buttons, 2, "the keyed image provider and Cancel: Ollama itself only by a pick in the settings")
-                TestRunner:assertEquals(dialog.buttons[1][1].text, "OpenAI")
-                -- a provider there is no way to ask keeps the plain sentence
+                local SAVED = "Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider)."
+                -- a provider that could be asked, one there is no way to ask, a chat service: one sentence
+                for _i, case in ipairs({ { "ollama", "Ollama" }, { "anthropic", "Anthropic" }, { "deepseek", "DeepSeek" } }) do
+                    shown = {}
+                    ImageGenerator._generateImpl("a castle", { provider = case[1], features = {} }, settings, nil, { plugin = plugin })
+                    local dialog = shown[1]
+                    TestRunner:assertEquals(dialog and dialog.title,
+                        case[2] .. " is not one of the image providers KOAssistant knows. " .. SAVED .. "\n\nMake images with:")
+                    TestRunner:assertEquals(dialog.title:find("can't", 1, true), nil, "nothing about what its server can do")
+                    TestRunner:assertEquals(#dialog.buttons, 2, "the keyed image provider and Cancel (this plugin can show no list)")
+                    TestRunner:assertEquals(dialog.buttons[1][1].text, "OpenAI")
+                end
+                -- no chat provider known: the sentence about it is left out
                 shown = {}
-                ImageGenerator._generateImpl("a castle", { provider = "anthropic", features = {} }, settings, nil, { plugin = plugin })
-                TestRunner:assert(shown[1].title:find("Anthropic can't make images. Make them with:", 1, true), shown[1].title)
-                TestRunner:assertEquals(shown[1].title:find("Another provider", 1, true), nil)
+                ImageGenerator.askProvider(nil, { "openai" }, plugin, function() end, {})
+                TestRunner:assertEquals(shown[1].title, SAVED .. "\n\nMake images with:")
             end)
             UIManager.show = real_show
             if not ok then error(err, 0) end
+        end)
+    end)
+    -- A stand-in for the box a model ID is typed in
+    local function withBoxes(fn)
+        local UIManager = require("ui/uimanager")
+        local real_show, real_input = UIManager.show, package.loaded["ui/widget/inputdialog"]
+        local boxes, shown = {}, {}
+        package.loaded["ui/widget/inputdialog"] = {
+            new = function(_self, o)
+                o.typed = o.input
+                o.getInputText = function(self_d) return self_d.typed end
+                o.onShowKeyboard = function() end
+                boxes[#boxes + 1] = o
+                return o
+            end,
+        }
+        UIManager.show = function(_self, w) shown[#shown + 1] = w end
+        local ok, err = pcall(fn, boxes, shown)
+        UIManager.show, package.loaded["ui/widget/inputdialog"] = real_show, real_input
+        if not ok then error(err, 0) end
+    end
+    TestRunner:test("the question's Another provider…: the reader's other providers, a close comes back, a pick goes on with its model", function()
+        local real_generate = ImageGenerator.generate
+        local reran
+        ImageGenerator.generate = function(word, config) reran = { word = word, config = config } end
+        local ok, err = pcall(withBoxes, function(boxes, shown)
+            withApikeys({ openai = "sk-real-key", deepseek = "ds-real-key" }, function()
+                local features = {}
+                local plugin = pluginWith(features)
+                plugin.getProviderDisplayName = named
+                local lists = {}
+                plugin.showQuickSettingsPopup = function(_self, title, items, close_on_select, on_close)
+                    lists[#lists + 1] = { title = title, items = items, close_on_select = close_on_select, on_close = on_close }
+                end
+                local config = { provider = "ollama", features = {} }
+                ImageGenerator._generateImpl("a castle", config, plugin.settings, nil, { plugin = plugin })
+                local dialog = shown[1]
+                TestRunner:assertEquals(#dialog.buttons, 3)
+                TestRunner:assertEquals(dialog.buttons[1][1].text, "OpenAI")
+                TestRunner:assertEquals(dialog.buttons[2][1].text, "Another provider…", "the Provider list's own last row")
+                TestRunner:assertEquals(dialog.buttons[3][1].text, "Cancel")
+                dialog.buttons[2][1].callback()
+                TestRunner:assertEquals(lists[1].title, "Your other providers (not tested for images):")
+                local texts = {}
+                for _i, it in ipairs(lists[1].items) do texts[#texts + 1] = it.text end
+                TestRunner:assertEquals(table.concat(texts, " | "), "DeepSeek | Ollama | Add custom provider...",
+                    "the chat provider itself is among them")
+                -- closed without a pick: the question again, nothing saved, nothing run
+                lists[1].on_close()
+                TestRunner:assertEquals(#shown, 2)
+                TestRunner:assertEquals(shown[2].title, dialog.title)
+                TestRunner:assertEquals(features.image_gen_provider, nil)
+                TestRunner:assertEquals(reran, nil)
+                -- Ollama and its model typed: saved, and the run goes on with both
+                shown[2].buttons[2][1].callback()
+                lists[2].items[2].callback()
+                TestRunner:assertEquals(features.image_gen_provider, "ollama")
+                TestRunner:assertEquals(reran, nil, "the run waits for the box")
+                boxes[1].typed = "x/z-image-turbo"
+                boxes[1].buttons[1][2].callback()  -- Save
+                TestRunner:assertEquals(features.image_gen_model_ollama, "x/z-image-turbo")
+                TestRunner:assertEquals(reran and reran.word, "a castle", "the run goes on")
+                TestRunner:assertEquals(config.features.image_gen_provider, "ollama", "with the provider")
+                TestRunner:assertEquals(config.features.image_gen_model_ollama, "x/z-image-turbo", "and the model typed for it")
+                TestRunner:assertEquals(ImageGenerator.effectiveProvider(config.features, "ollama", plugin.settings), "ollama")
+            end)
+        end)
+        ImageGenerator.generate = real_generate
+        if not ok then error(err, 0) end
+    end)
+    TestRunner:test("providerFirst: a provider picked under the question's Another provider… opens the popup", function()
+        withBoxes(function(boxes, shown)
+            withApikeys({ gemini = "gm-real-key" }, function()
+                local features = { provider = "deepseek", image_gen_model_ollama = "x/flux2-klein" }
+                local plugin = pluginWith(features)
+                plugin.getProviderDisplayName = named
+                local list
+                plugin.showQuickSettingsPopup = function(_self, title, items) list = { title = title, items = items } end
+                local ready = 0
+                ImageGenerator.providerFirst(plugin, function() ready = ready + 1 end)
+                TestRunner:assertEquals(ready, 0, "asked first")
+                TestRunner:assert(shown[1].title:find("DeepSeek is not one of the image providers KOAssistant knows.", 1, true),
+                    shown[1].title)
+                shown[1].buttons[2][1].callback()  -- Another provider…
+                TestRunner:assertEquals(list.items[1].text, "Ollama", "DeepSeek has no key here")
+                list.items[1].callback()
+                TestRunner:assertEquals(#boxes, 0, "a model is stored for it: no box")
+                TestRunner:assertEquals(features.image_gen_provider, "ollama")
+                TestRunner:assertEquals(ready, 1, "the popup opens")
+            end)
+        end)
+    end)
+    TestRunner:test("Add custom provider... under Another provider…: a server added there is the pick, unless images cannot be asked at it", function()
+        local ImageOptionsB = require("koassistant.images.image_options")
+        withBoxes(function(boxes, shown)
+            withApikeys({}, function()
+                local features = {}
+                local plugin = pluginWith(features)
+                local dialog_args
+                plugin.showAddCustomProviderDialog = function(_self, preset, on_change, on_cancel)
+                    dialog_args = { preset = preset, on_change = on_change, on_cancel = on_cancel }
+                end
+                local after, back = 0, 0
+                local items = ImageOptionsB.otherItems(plugin, function() after = after + 1 end, function() back = back + 1 end)
+                local add = items[#items]
+                TestRunner:assertEquals(add.text, "Add custom provider...")
+                TestRunner:assertEquals(add.opens_dialog, true, "the popup's list closes for the dialog")
+                TestRunner:assertEquals(add.checked_func, nil, "no choice: a row that leads on")
+                add.callback()
+                TestRunner:assertEquals(dialog_args.preset, nil, "the model menu's own dialog, empty")
+                -- cancelled: back to the list it was opened from, nothing picked
+                dialog_args.on_cancel()
+                TestRunner:assertEquals(back, 1)
+                TestRunner:assertEquals(features.image_gen_provider, nil)
+                -- a server with an OpenAI-style address: it is the pick, and its model is asked for
+                features.custom_providers = { { id = "custom_draw", name = "Draw Box", base_url = "http://10.0.0.5:8080/v1",
+                    api_key_required = true } }
+                dialog_args.on_change("custom_draw")
+                TestRunner:assertEquals(features.image_gen_provider, "custom_draw")
+                TestRunner:assertEquals(#boxes, 1)
+                TestRunner:assertEquals(boxes[1].description,
+                    "The image model's ID, as Draw Box names it. Cancel leaves it to the server's own default.")
+                TestRunner:assertEquals(after, 0, "the pick is done once the box has closed")
+                boxes[1].buttons[1][1].callback()  -- Cancel: the server's own model
+                TestRunner:assertEquals(after, 1)
+                TestRunner:assertEquals(back, 1)
+                TestRunner:assertEquals(ImageGenerator.providerOptionText(features, features.image_gen_provider, plugin), "Draw Box")
+                -- an address images cannot be asked at: added, said, not picked
+                features.image_gen_provider = "openai"
+                features.custom_providers[2] = { id = "custom_odd", name = "Odd Box", base_url = "http://10.0.0.6:11434/api/generate" }
+                dialog_args.on_change("custom_odd")
+                TestRunner:assertEquals(features.image_gen_provider, "openai", "not picked")
+                TestRunner:assert(shown[#shown].text:find("Odd Box was added, but it cannot be used for images.", 1, true),
+                    shown[#shown].text)
+                TestRunner:assertEquals(back, 2, "the list again, under the notice")
+                TestRunner:assertEquals(after, 1)
+                -- the Settings menu's level: no list to come back to, the menu drawn again after the pick
+                local drawn = 0
+                local menu = { updateItems = function() drawn = drawn + 1 end }
+                features.image_gen_model_custom_draw = "sdxl"
+                local level = ImageOptionsB.otherItems(plugin)
+                level[#level].callback(menu)
+                dialog_args.on_change("custom_draw")
+                TestRunner:assertEquals(features.image_gen_provider, "custom_draw")
+                TestRunner:assertEquals(#boxes, 1, "its model is stored: no box")
+                TestRunner:assertEquals(drawn, 1)
+                TestRunner:assertEquals(dialog_args.on_cancel, nil)
+            end)
         end)
     end)
 

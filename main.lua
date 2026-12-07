@@ -3885,8 +3885,10 @@ end
 
 -- Helper: Show dialog to add a new custom provider
 -- @param preset table: Optional pre-fill values {name, base_url, api_key_required}
--- @param on_change function: optional, called after a successful add
-function AskGPT:showAddCustomProviderDialog(preset, on_change)
+-- @param on_change function: optional, called after a successful add with the
+--        new provider's id
+-- @param on_cancel function: optional, called when the dialog is cancelled
+function AskGPT:showAddCustomProviderDialog(preset, on_change, on_cancel)
   local self_ref = self
 
   local dialog
@@ -3913,6 +3915,7 @@ function AskGPT:showAddCustomProviderDialog(preset, on_change)
           id = "close",
           callback = function()
             UIManager:close(dialog)
+            if on_cancel then on_cancel() end
           end,
         },
         {
@@ -3940,7 +3943,7 @@ function AskGPT:showAddCustomProviderDialog(preset, on_change)
                 text = T(_("Added provider: %1"), name),
                 timeout = 1.5,
               })
-              if on_change then on_change() end
+              if on_change then on_change(result) end
             else
               UIManager:show(Notification:new{
                 text = result,

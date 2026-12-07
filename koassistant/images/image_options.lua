@@ -135,20 +135,99 @@ function ImageOptions.customModelItems(plugin, provider, after)
     }
 end
 
+--- The list behind Another provider… (B851), one builder for its three doors
+--- (a level of the Settings menu, the picture popup's list swapped, the first
+--- tap's question): every other provider the reader has set up whose address
+--- gives an images route (ImageGenerator.otherProviders: asked as a custom
+--- provider is, at the reader's word, never tested here), then Add custom
+--- provider..., the model menu's own dialog. A pick is saved as Provider and
+--- asks for the model's ID at once where none is stored for it: such a
+--- provider's model is the ID the reader types. A server added here is that
+--- pick (the reader came to say who makes the images), unless images cannot
+--- be asked at its address, which is then said. after: run once a pick is
+--- made and its box has closed. back (the question's list, which closes for
+--- the add dialog with nothing under it): run when that dialog ends without
+--- a pick. Nothing is written or shown before a tap, and no argument is
+--- needed: the menu search calls it.
+function ImageOptions.otherItems(plugin, after, back)
+    local ImageGenerator = require("koassistant.images.image_generator")
+    local function features() return plugin.settings:readSetting("features") or {} end
+    local function pick(value, name, touchmenu_instance)
+        saveFeature(plugin, "image_gen_provider", value)
+        local function done()
+            if touchmenu_instance and touchmenu_instance.updateItems then
+                touchmenu_instance:updateItems()
+            end
+            if after then after() end
+        end
+        if storedModelId(plugin, value) then
+            done()
+        else
+            askModelId(plugin, value, done,
+                T(_("The image model's ID, as %1 names it. Cancel leaves it to the server's own default."), name))
+        end
+    end
+    local list = {}
+    for _idx, o in ipairs(ImageGenerator.otherProviders(features(), plugin.settings, plugin)) do
+        local value, name = o.value, o.text
+        list[#list + 1] = {
+            text = name,
+            radio = true,
+            checked_func = function() return features().image_gen_provider == value end,
+            keep_menu_open = true,
+            opens_dialog = true,
+            callback = function(touchmenu_instance) pick(value, name, touchmenu_instance) end,
+        }
+    end
+    if #list == 0 then
+        list[1] = { text = _("No other provider of yours can be asked for images.") }
+    end
+    list[#list].separator = true
+    list[#list + 1] = {
+        text = _("Add custom provider..."),
+        keep_menu_open = true,
+        opens_dialog = true,
+        callback = function(touchmenu_instance)
+            plugin:showAddCustomProviderDialog(nil, function(id)
+                local name = ImageGenerator.providerName(id, plugin, features())
+                if type(id) == "string" and ImageGenerator.customEndpoint(id, features()) then
+                    pick(id, name, touchmenu_instance)
+                    return
+                end
+                if back then back() end
+                require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+                    text = T(_("%1 was added, but it cannot be used for images. That takes an OpenAI-style address, one ending in /v1 or /chat/completions."), name),
+                })
+            end, back)
+        end,
+    }
+    return list
+end
+
+--- That list by itself, for the first tap's question (its Another provider…
+--- row). on_pick(provider) once one is picked there and its box has closed;
+--- on_back() when the list is closed without a pick (the question again).
+function ImageOptions.pickOther(plugin, on_pick, on_back)
+    local items = ImageOptions.otherItems(plugin, function()
+        local v = (plugin.settings:readSetting("features") or {}).image_gen_provider
+        if on_pick and type(v) == "string" and v ~= "" and v ~= "auto" then on_pick(v) end
+    end, function()
+        ImageOptions.pickOther(plugin, on_pick, on_back)
+    end)
+    plugin:showQuickSettingsPopup(_("Your other providers (not tested for images):"),
+        ImageOptions.popupItems(items), true, on_back)
+end
+
 --- The Provider list (B851; the maintainer, 2026-12-07, of a custom provider
 --- being the only choice beside the four: "why only that?"): Follow main
 --- provider, the four image providers and the reader's custom providers that
---- could draw (ImageGenerator.providerOptions), then Another provider…, which
---- lists every other provider the reader has set up whose address gives an
---- images route (ImageGenerator.otherProviders: asked as a custom provider
---- is, at the reader's word, never tested here). A pick there is saved as
---- Provider and asks for the model's ID at once where none is stored for it:
---- such a provider's model is the ID the reader types. One builder for
---- Settings → Advanced → Image Generation → Provider and the picture popup's
---- Provider button (the row opens a level in the menu, sub_item_table_func,
---- and swaps the popup's list, replace_items). after: run when a box this
---- list opened closes (the popup draws again). Nothing is written or shown
---- before a tap, and no argument is needed: the menu search calls it.
+--- could draw (ImageGenerator.providerOptions), then Another provider…
+--- (otherItems). One builder for Settings → Advanced → Image Generation →
+--- Provider and the picture popup's Provider button (the row opens a level in
+--- the menu, sub_item_table_func, and swaps the popup's list, replace_items).
+--- after: run when a box this list opened closes (the popup draws again).
+--- Nothing is written or shown before a tap, and no argument is needed: the
+--- menu search calls it.
 function ImageOptions.providerItems(plugin, after)
     local ImageGenerator = require("koassistant.images.image_generator")
     local function features() return plugin.settings:readSetting("features") or {} end
@@ -172,38 +251,7 @@ function ImageOptions.providerItems(plugin, after)
             keep_menu_open = true,
         }
     end
-    local function others()
-        local list = {}
-        for _idx, o in ipairs(ImageGenerator.otherProviders(features(), plugin.settings, plugin)) do
-            local value, name = o.value, o.text
-            list[#list + 1] = {
-                text = name,
-                radio = true,
-                checked_func = function() return picked() == value end,
-                keep_menu_open = true,
-                opens_dialog = true,
-                callback = function(touchmenu_instance)
-                    saveFeature(plugin, "image_gen_provider", value)
-                    local function done()
-                        if touchmenu_instance and touchmenu_instance.updateItems then
-                            touchmenu_instance:updateItems()
-                        end
-                        if after then after() end
-                    end
-                    if storedModelId(plugin, value) then
-                        done()
-                    else
-                        askModelId(plugin, value, done,
-                            T(_("The image model's ID, as %1 names it. Cancel leaves it to the server's own default."), name))
-                    end
-                end,
-            }
-        end
-        if #list == 0 then
-            list[1] = { text = _("None of your other providers has an address images can be asked at.") }
-        end
-        return list
-    end
+    local function others() return ImageOptions.otherItems(plugin, after) end
     items[#items + 1] = {
         text_func = function()
             local id = other()
