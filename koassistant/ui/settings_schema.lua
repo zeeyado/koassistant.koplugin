@@ -44,15 +44,25 @@ local function imageRowsProvider(plugin)
     return require("koassistant.core.config_helper").mainProvider(f)
 end
 
--- The custom provider picked as the image provider (B845: a custom server
--- draws only as an explicit pick), nil for every other Provider value
-local function imageCustomProvider(plugin)
+-- The open provider picked as the image provider (a custom provider, B845, or
+-- another provider of the reader's, B851: asked in OpenAI's images format at
+-- the reader's word, only as an explicit pick), nil for every other Provider
+-- value
+local function imageOpenProvider(plugin)
     local f = plugin.settings:readSetting("features") or {}
     local pick = f.image_gen_provider
     if type(pick) == "string"
-            and require("koassistant.images.image_generator").customEndpoint(pick, f) then
+            and require("koassistant.images.image_generator").openEndpoint(pick, f) then
         return pick, f
     end
+end
+
+-- Whether the row of an open provider's model shows: the reader has a custom
+-- provider that could draw, or picked another provider of theirs
+local function imageOpenModelRowShown(plugin)
+    local f = plugin.settings:readSetting("features") or {}
+    return #require("koassistant.images.image_generator").providerOptions(f) > 5
+        or imageOpenProvider(plugin) ~= nil
 end
 
 -- A model row's value: "Default (<model>)", or the model a pick sends (a
@@ -3435,23 +3445,22 @@ local SettingsSchema = {
                             text = _("Generate images from highlighted text (button in the highlight menu)"),
                         },
                         {
+                            -- A list built when opened (main.lua
+                            -- imageProviderItems): these choices, the reader's
+                            -- custom providers that could draw (B845), then
+                            -- Another provider… (B851). `options` names the
+                            -- listed choices for the generated reference
                             id = "image_gen_provider",
-                            type = "radio",
+                            type = "submenu",
+                            callback = "imageProviderItems",
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Provider: %1"), require("koassistant.images.image_generator")
-                                    .providerOptionText(f, f.image_gen_provider))
+                                    .providerOptionText(f, f.image_gen_provider, plugin))
                             end,
-                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it supports images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Pick it if its server makes images (LocalAI, a gateway), then name its image model under Custom provider model. A custom provider is never used for images unless you pick it.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider is not one of the four image providers, it appears when any of them has a key, and the first tap asks who makes the images: the image providers with a key and your custom providers (the answer is saved here)."),
+                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it is one of the four image providers (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Another provider… lists every other provider you have set up whose server can be asked for images the same way (an Ollama with an image model, for example). KOAssistant has not tested these for images: pick one if its server makes images, then name its image model under Other provider model. A provider outside the four is never used for images unless you pick it.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider is not one of the four image providers, it appears when any of them has a key, and the first tap asks who makes the images: the image providers with a key and your custom providers (the answer is saved here)."),
                             path = "features.image_gen_provider",
                             default = "auto",
-                            -- the choices as they are now: these, then the
-                            -- reader's custom providers (B845); `options` is
-                            -- the list a reader without one has
-                            options_func = function(plugin)
-                                return require("koassistant.images.image_generator").providerOptions(
-                                    plugin.settings:readSetting("features") or {})
-                            end,
                             options = {
                                 { value = "auto", text = _("Follow main provider") },
                                 { value = "openai", text = "OpenAI" },
@@ -3514,31 +3523,29 @@ local SettingsSchema = {
                             help_text = _("OpenRouter draws with many makers' models through one key. GPT Image 2.5 Flare is fast and the cheapest (about half a cent at Draft); Nano Banana 2.1 is Google's everyday model; FLUX 3 (Black Forest Labs, about 5 cents), its small model FLUX 3 Klein (about a cent, and quick) and Seedream 5.0 Flash (ByteDance, about 2 cents) are other makers'; Recraft v4.1 Flash (under a cent) leans to illustration.\n\nMore models… lists OpenRouter's whole image catalog. Shape and Detail adapt to what the picked model takes."),
                             enabled_func = function(plugin) return imageRowsProvider(plugin) == "openrouter" end,
                             separator_func = function(plugin)
-                                -- the model rows end here unless the custom row follows
-                                local f = plugin.settings:readSetting("features") or {}
-                                return #require("koassistant.images.image_generator").providerOptions(f) <= 5
+                                -- the model rows end here unless the open provider's row follows
+                                return not imageOpenModelRowShown(plugin)
                             end,
                         },
                         {
-                            -- A custom provider's image model (B845, PR #130): the
-                            -- id its server names it by, or none (the server's
-                            -- own). A submenu built when opened (main.lua
+                            -- An open provider's image model (a custom provider,
+                            -- B845 and PR #130; another provider of the reader's,
+                            -- B851): the id its server names it by, or none (the
+                            -- server's own). A submenu built when opened (main.lua
                             -- customImageModelItems). Shown to a reader who has a
-                            -- custom provider that could draw.
+                            -- custom provider that could draw or picked another
+                            -- provider.
                             id = "image_gen_model_custom",
                             type = "submenu",
                             callback = "customImageModelItems",
                             text_func = function(plugin)
-                                local pick, f = imageCustomProvider(plugin)
-                                return T(_("Custom provider model: %1"), require("koassistant.images.image_options")
+                                local pick, f = imageOpenProvider(plugin)
+                                return T(_("Other provider model: %1"), require("koassistant.images.image_options")
                                     .customModelLabel(pick and f["image_gen_model_" .. pick]))
                             end,
-                            help_text = _("The image model of a custom provider picked as Provider above, by the ID its server knows it by.\n\nServer default names no model, for a server that draws with its own (LocalAI). Most gateways need the ID."),
-                            visible_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return #require("koassistant.images.image_generator").providerOptions(f) > 5
-                            end,
-                            enabled_func = function(plugin) return imageCustomProvider(plugin) ~= nil end,
+                            help_text = _("The image model of a provider picked under Another provider…, or of a custom provider picked as Provider above, by the ID its server knows it by.\n\nServer default names no model, for a server that draws with its own (LocalAI). Most services need the ID."),
+                            visible_func = imageOpenModelRowShown,
+                            enabled_func = function(plugin) return imageOpenProvider(plugin) ~= nil end,
                             separator = true,
                         },
                         {

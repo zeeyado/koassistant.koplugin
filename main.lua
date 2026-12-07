@@ -99,6 +99,7 @@ if configuration.features then
     end
 end
 require("koassistant.core.config_helper").setFileProvider(config_file_defaults.provider)
+require("koassistant.core.config_helper").setFileProviderSettings(config_file_defaults.provider_settings)
 
 -- Helper function to count table entries
 local function table_count(t)
@@ -7387,15 +7388,27 @@ function AskGPT:showImageGenPromptTemplate()
   })
 end
 
--- The Custom provider model row's submenu (B845): Server default or a typed
--- model ID, for the custom provider picked as the image provider (nothing
--- for any other Provider). after (the picture popup): run when the ID's box
--- closes. No argument needed and no side effect: the menu search calls it.
+-- The Provider row's submenu (B851): Follow main provider, the four image
+-- providers, the reader's custom providers that could draw, then Another
+-- provider…, over every other provider they have set up. One builder with the
+-- picture popup's Provider button (ImageOptions.providerItems). after (the
+-- popup): run when a box the list opened closes. No argument needed and no
+-- side effect: the menu search calls it.
+function AskGPT:imageProviderItems(after)
+  return require("koassistant.images.image_options").providerItems(self,
+      type(after) == "function" and after or nil)
+end
+
+-- The Other provider model row's submenu (B845, B851): Server default or
+-- a typed model ID, for the open provider picked as the image provider (a
+-- custom one, or another of the reader's; nothing for any other Provider).
+-- after (the picture popup): run when the ID's box closes. No argument needed
+-- and no side effect: the menu search calls it.
 function AskGPT:customImageModelItems(after)
   local features = self.settings:readSetting("features") or {}
   local pick = features.image_gen_provider
   if type(pick) ~= "string"
-      or not require("koassistant.images.image_generator").customEndpoint(pick, features) then
+      or not require("koassistant.images.image_generator").openEndpoint(pick, features) then
     return {}
   end
   return require("koassistant.images.image_options").customModelItems(self, pick, after)

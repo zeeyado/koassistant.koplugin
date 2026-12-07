@@ -18,6 +18,50 @@ function ConfigHelper.mainProvider(features)
     return (type(features) == "table" and features.provider) or file_provider or "anthropic"
 end
 
+-- configuration.lua's provider_settings, recorded once by main.lua at load,
+-- for a reader of a provider's address that has only the settings (chatUrl)
+local file_provider_settings = nil
+
+--- Record configuration.lua's provider_settings (main.lua, once at load).
+function ConfigHelper.setFileProviderSettings(provider_settings)
+    file_provider_settings = type(provider_settings) == "table" and provider_settings or nil
+end
+
+-- The Ollama server picked in the model menu's server manager, as a chat
+-- address (nil without one): Settings UI > configuration.lua > default
+local function ollamaServerUrl(features)
+    local eps = type(features) == "table" and features.ollama_endpoints
+    if type(eps) == "table" and type(eps.active) == "string" and eps.active ~= "" then
+        return eps.active .. "/api/chat"
+    end
+end
+
+--- The address a built-in provider's chat requests go to, read from the
+--- settings alone (B851: an image request to a provider with no image request
+--- of its own goes to the same server): the reader's own address for it (the
+--- Ollama server picked in the model menu, else configuration.lua's base_url),
+--- else the shipped one, through the handler's own URL hook (Z.AI, Qwen and
+--- Kimi pick the host from the Region setting; an address of the reader's own
+--- is left as it is). The order is mergeWithDefaults' and the handlers'. nil
+--- for an id that is no built-in provider.
+function ConfigHelper.chatUrl(provider, features)
+    local defaults = type(provider) == "string" and Defaults.ProviderDefaults[provider]
+    if not defaults then return nil end
+    local override = provider == "ollama" and ollamaServerUrl(features) or nil
+    if not override then
+        local own = file_provider_settings and file_provider_settings[provider]
+        own = type(own) == "table" and own.base_url
+        if type(own) == "string" and own ~= "" then override = own end
+    end
+    local url = override or defaults.base_url
+    local ok, handler = pcall(require, "koassistant.api." .. provider)
+    if ok and type(handler) == "table" and type(handler.customizeUrl) == "function" then
+        local hooked = handler:customizeUrl(url, { base_url = override, features = features or {} })
+        if type(hooked) == "string" and hooked ~= "" then url = hooked end
+    end
+    return type(url) == "string" and url ~= "" and url or nil
+end
+
 function ConfigHelper:mergeWithDefaults(config, provider)
     if not config then return nil end
 
@@ -72,10 +116,10 @@ function ConfigHelper:mergeWithDefaults(config, provider)
     -- features.ollama_endpoints.active; the chat path is appended here so the
     -- handler and every wire consumer see one canonical base_url.
     if provider == "ollama" then
-        local eps = merged.features and merged.features.ollama_endpoints
-        if type(eps) == "table" and type(eps.active) == "string" and eps.active ~= "" then
-            provider_settings.base_url = eps.active .. "/api/chat"
-            override_url = provider_settings.base_url
+        local gui_url = ollamaServerUrl(merged.features)
+        if gui_url then
+            provider_settings.base_url = gui_url
+            override_url = gui_url
             merged.base_url = nil  -- re-propagated below from the GUI value
         end
     end
