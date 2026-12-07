@@ -352,6 +352,57 @@ local function shown(text, max)
     return head
 end
 
+--- The box a style is typed in: the Style list's Custom…, for all books
+--- (the Settings row, the picture popup) or for one book or group (the Image
+--- style picker). o = { scope ("book" | "group", nil = all books), current
+--- (the words the box opens with), on_save(text), on_cancel() }. A Save of an
+--- empty box is a Cancel: Follow global is the list's own row.
+function ImageOptions.askStyle(o)
+    o = o or {}
+    local UIManager = require("ui/uimanager")
+    local InputDialog = require("ui/widget/inputdialog")
+    local title, description = _("Custom style"),
+        _("How the pictures should look, in your words (for example: a 1920s travel poster).")
+    if o.scope == "book" then
+        title = _("Custom style (this book)")
+        description = _("How this book's pictures should look, in your words (for example: a 1970s science-fiction paperback painting).")
+    elseif o.scope == "group" then
+        title = _("Custom style (this group)")
+        description = _("How the pictures of this group's books should look, in your words (for example: a 1970s science-fiction paperback painting).")
+    end
+    local dialog
+    dialog = InputDialog:new{
+        title = title,
+        description = description,
+        input = type(o.current) == "string" and o.current or "",
+        buttons = { {
+            {
+                text = _("Cancel"),
+                id = "close",
+                callback = function()
+                    UIManager:close(dialog)
+                    if o.on_cancel then o.on_cancel() end
+                end,
+            },
+            {
+                text = _("Save"),
+                is_enter_default = true,
+                callback = function()
+                    local text = (dialog:getInputText() or ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
+                    UIManager:close(dialog)
+                    if text ~= "" then
+                        if o.on_save then o.on_save(text) end
+                    elseif o.on_cancel then
+                        o.on_cancel()
+                    end
+                end,
+            },
+        } },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
 --- The note's button: Add a note…, or the note's first words. Pure.
 function ImageOptions.noteLabel(note)
     if not (type(note) == "string" and note:match("%S")) then return _("Add a note…") end
@@ -436,7 +487,10 @@ end
 --- spec: { writer (the Prompt button), note (offer the note), passage (the
 --- selection, read for the entry suggestions), xray (the X-Ray whose entries
 --- can be picked, carried ones folded in by PromptWriter.withCarried; nil =
---- no picks), state = { note, picked, from_note } (the picture's own) }.
+--- no picks), book (the picture's book, by its path: the Style button then
+--- shows the style in effect for that book and opens the For this book /
+--- Global picker; nil = a picture without a book), ui (the reader's, for the
+--- book's settings), state = { note, picked, from_note } (the picture's own) }.
 function ImageOptions.rows(plugin, spec, rebuild)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
@@ -547,10 +601,37 @@ function ImageOptions.rows(plugin, spec, rebuild)
     end
     local style_mi = menuItem("image_gen_style")
     local styles = plugin:imageStyleItems(rebuild) or {}
+    -- A book's picture (#132): the button names the style in effect for that
+    -- book, marked "(book)" where the book or its group has one of its own,
+    -- and opens the list every per-book setting has (For this book / Global).
+    -- A picture without a book, or whose book is gone from the device, has
+    -- the Style setting's own list.
+    local has_book = ImageGenerator.bookThere(spec.book)
+    local own_style, own_words
+    if has_book then own_style, own_words = ImageGenerator.bookStyle(spec.book, spec.ui) end
+    local style_max = writer_mi and STYLE_MAX or nil
+    local style_value
+    if own_style then
+        -- a listed style's name, or the start of the book's own words (the
+        -- mark already says they are not the setting's)
+        local mark = _(" (book)")
+        style_value = shown(own_words or PromptWriter.styleLabel({ image_gen_style = own_style }),
+            style_max and math.max(8, style_max - #mark) or nil) .. mark
+    else
+        style_value = valueOf(styles, style_max) or ""
+    end
     first[#first + 1] = {
         id = "style",
-        text = T(_("Style: %1 ▾"), valueOf(styles, writer_mi and STYLE_MAX or nil) or ""),
-        callback = function() picker(titleOf(style_mi, _("Style")), styles) end,
+        text = T(_("Style: %1 ▾"), style_value),
+        callback = function()
+            if has_book then
+                require("koassistant.books.book_settings").showImageStylePicker({
+                    plugin = plugin, ui = spec.ui, document_path = spec.book, on_close = rebuild,
+                })
+            else
+                picker(titleOf(style_mi, _("Style")), styles)
+            end
+        end,
     }
     rows[#rows + 1] = { id = "style", gap = #rows > 0 or nil, kind = "buttons", items = first }
     local look = {}
@@ -615,7 +696,8 @@ end
 --- Show the popup. spec = { title, passage (the selection, read for the entry
 --- suggestions; the reader has just selected it, so it is not shown again),
 --- writer (the Prompt button), note (the note), xray (the X-Ray whose entries
---- can be picked), state = { note, picked }, actions = { { text, callback },
+--- can be picked), book and ui (the picture's book, for its own style),
+--- state = { note, picked }, actions = { { text, callback },
 --- ... } (each closes the popup first) }. plugin = the KOAssistant instance
 --- (its settings, the quick-settings popup and the Style and OpenRouter
 --- pickers). Returns the shown window.

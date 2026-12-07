@@ -918,7 +918,7 @@ TestRunner:test("KEY_WEB_SEARCH and KEY_DOMAIN/KEY_RESEARCH are in SIDECAR_KEYS"
         "koassistant_book_background missing from SIDECAR_KEYS (book_background_plan.md)")
     TestRunner:assertEqual(found[BookSettings.KEY_XRAY_SPACING] == true, true,
         "koassistant_book_xray_spacing missing from SIDECAR_KEYS (spacing slice)")
-    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 44, "44 per-book keys expected (who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 45, "45 per-book keys expected (the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
 end)
 
 TestRunner:suite("resolveXrayMarking (2026-08-15: popup edits the book layer)")
@@ -2190,6 +2190,256 @@ TestRunner:test("Domain & Research reads the book's explicit Off (the sweep of 2
     assert(body:find("if doc_settings then book_research = doc_settings:readSetting(BookSettings.KEY_RESEARCH) end", 1, true) ~= nil,
         "an explicit if, so false stays false")
     assert(body:find("readSetting(BookSettings.KEY_RESEARCH) or nil", 1, true) == nil, "no and-or read left")
+end)
+
+TestRunner:suite("Image style (a book's or a group's own, in place of the global Style; #132)")
+
+local KIS = BookSettings.KEY_IMAGE_STYLE
+local StyleWriter = require("koassistant.images.prompt_writer")
+
+TestRunner:test("getImageStyle: one line, trimmed; nil when unset or blank", function()
+    TestRunner:assertEqual(KIS, "koassistant_book_image_style", "the key string")
+    TestRunner:assertNil(BookSettings.getImageStyle(nil))
+    TestRunner:assertNil(BookSettings.getImageStyle(makeDocSettings({})))
+    TestRunner:assertNil(BookSettings.getImageStyle(makeDocSettings({ [KIS] = "  \n " })), "blank is unset")
+    TestRunner:assertNil(BookSettings.getImageStyle(makeDocSettings({ [KIS] = true })), "only a string")
+    TestRunner:assertEqual(BookSettings.getImageStyle(makeDocSettings({ [KIS] = "  copperplate\n engraving,  fine lines " })),
+        "copperplate engraving, fine lines")
+end)
+TestRunner:test("getImageStyle: capped in characters, not bytes, as the Style setting's Custom is", function()
+    local max = StyleWriter.STYLE_MAX_CHARS
+    local SR = require("koassistant.request.scope_resolver")
+    local long = string.rep("ä", max + 50)
+    local got = BookSettings.getImageStyle(makeDocSettings({ [KIS] = long }))
+    TestRunner:assertEqual(SR.utf8Len(got), max, "cut at the cap, on a character")
+    TestRunner:assertEqual(#got, 2 * max, "two bytes a character: none cut in half")
+    local exact = string.rep("ä", max)
+    TestRunner:assertEqual(BookSettings.getImageStyle(makeDocSettings({ [KIS] = exact })), exact, "at the cap: whole")
+    TestRunner:assertEqual(StyleWriter.styleText({ image_gen_style = "custom", image_gen_style_custom = long }), got,
+        "the global Custom is cut the same way")
+end)
+TestRunner:test("imageStyleOf: a listed style by its value, anything else as the reader's words", function()
+    TestRunner:assertNil(BookSettings.imageStyleOf(nil))
+    TestRunner:assertNil(BookSettings.imageStyleOf(makeDocSettings({})))
+    for _i, s in ipairs(StyleWriter.STYLES) do
+        local style, words = BookSettings.imageStyleOf(makeDocSettings({ [KIS] = s.value }))
+        TestRunner:assertEqual(style, s.value, s.value .. " is itself")
+        TestRunner:assertNil(words, "a listed style has no words of the reader's")
+    end
+    local style, words = BookSettings.imageStyleOf(makeDocSettings({ [KIS] = "a 1970s science-fiction paperback painting" }))
+    TestRunner:assertEqual(style, "custom")
+    TestRunner:assertEqual(words, "a 1970s science-fiction paperback painting",
+        "a style typed in the contributor's build (free text under the same key) carries over as it is")
+    style, words = BookSettings.imageStyleOf(makeDocSettings({ [KIS] = "Woodcut" }))
+    TestRunner:assertEqual(style, "custom", "a typed word is the reader's, whatever it resembles")
+    TestRunner:assertEqual(words, "Woodcut")
+end)
+TestRunner:test("the image style is a per-book key: counted, and removed by the reset", function()
+    local found = false
+    for _i, key in ipairs(BookSettings.SIDECAR_KEYS) do
+        if key == KIS then found = true end
+    end
+    TestRunner:assertEqual(found, true, "koassistant_book_image_style missing from SIDECAR_KEYS")
+    local ds = makeMutableDocSettings({ [KIS] = "an etching" })
+    TestRunner:assertEqual(BookSettings.countCustomized(ds), 1, "counted as customized")
+    BookSettings.resetBook(ds)
+    TestRunner:assertNil(BookSettings.getImageStyle(ds), "the reset removes it")
+end)
+TestRunner:test("globalImageStyle: the Style setting as a value, by the prompt's own rule", function()
+    TestRunner:assertEqual(BookSettings.globalImageStyle(nil), "illustration")
+    TestRunner:assertEqual(BookSettings.globalImageStyle({}), "illustration")
+    TestRunner:assertEqual(BookSettings.globalImageStyle({ image_gen_style = "woodcut" }), "woodcut")
+    TestRunner:assertEqual(BookSettings.globalImageStyle({ image_gen_style = "bogus" }), "illustration")
+    TestRunner:assertEqual(BookSettings.globalImageStyle({ image_gen_style = "custom", image_gen_style_custom = "a poster" }), "custom")
+    TestRunner:assertEqual(BookSettings.globalImageStyle({ image_gen_style = "custom", image_gen_style_custom = "  " }),
+        "illustration", "Custom with no words is the default, as the prompt reads it")
+end)
+TestRunner:test("the labels: a listed style's name, the global Custom with its words, own words cut short", function()
+    TestRunner:assertEqual(BookSettings.imageStyleLabel("woodcut"), "Woodcut")
+    TestRunner:assertEqual(BookSettings.imageStyleLabel(nil, {}), "Book illustration")
+    TestRunner:assertEqual(BookSettings.imageStyleLabel("custom", { image_gen_style_custom = "a poster" }), "Custom (a poster)")
+    TestRunner:assertEqual(BookSettings.imageStyleLabel("an etching"), "an etching")
+    local long = BookSettings.imageStyleLabel("a 1970s science-fiction paperback painting")
+    TestRunner:assertEqual(long:sub(-3), "…", "a long one is cut: " .. long)
+    TestRunner:assertEqual(long:sub(1, 7), "a 1970s")
+    -- the Book Settings row
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({}), {}), "Follow global (Book illustration)")
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({}), { image_gen_style = "woodcut" }),
+        "Follow global (Woodcut)")
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({}), nil), "Follow global (Book illustration)",
+        "no features: the default")
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({}),
+        { image_gen_style = "custom", image_gen_style_custom = "a poster" }), "Follow global (Custom (a poster))")
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({ [KIS] = "film" }), {}), "Film still")
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({ [KIS] = "an etching" }), {}), "an etching")
+end)
+TestRunner:test("a group can hold one: its key, its name and its value's words", function()
+    local GroupSettings = require("koassistant.books.group_settings")
+    local found = false
+    for _i, key in ipairs(GroupSettings.keys()) do
+        if key == KIS then found = true end
+    end
+    TestRunner:assertEqual(found, true, "the image style is one of a group's settings")
+    TestRunner:assertEqual(GroupSettings.keyLabel(KIS), "Image style")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KIS, "storyboard", {}), "Storyboard")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KIS, "an etching", {}), "an etching")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KIS, nil, {}), "not set")
+end)
+
+-- Every picker and box the flow shows, in order (the mock widgets return their spec)
+local function withStyleDialogs(fn)
+    local BD, ID = package.loaded["ui/widget/buttondialog"], package.loaded["ui/widget/inputdialog"]
+    local bd_new, id_new = BD.new, ID.new
+    local seen = { pickers = {}, boxes = {} }
+    BD.new = function(_self, o) seen.pickers[#seen.pickers + 1] = o; return o end
+    ID.new = function(_self, o)
+        o.typed = o.input
+        function o:getInputText() return self.typed end
+        function o:onShowKeyboard() end
+        seen.boxes[#seen.boxes + 1] = o
+        return o
+    end
+    local ok, err = pcall(fn, seen)
+    BD.new, ID.new = bd_new, id_new
+    if not ok then error(err, 0) end
+end
+local function rowTexts(dialog)
+    local out = {}
+    for _i, row in ipairs(dialog.buttons) do
+        local cells = {}
+        for _j, btn in ipairs(row) do cells[#cells + 1] = btn.text end
+        out[#out + 1] = table.concat(cells, " | ")
+    end
+    return out
+end
+
+TestRunner:test("the picker's book tab: Follow global, every listed style, Custom…; a pick is the book's", function()
+    withStyleDialogs(function(seen)
+        local ds = presetDs({})
+        local plugin = presetPlugin({ image_gen_style = "watercolor" })
+        local closed = 0
+        local opts = { doc_settings = ds, plugin = plugin, target_override = "book",
+            on_close = function() closed = closed + 1 end }
+        BookSettings.showImageStylePicker(opts)
+        local dialog = seen.pickers[#seen.pickers]
+        TestRunner:assertEqual(dialog.title, "Image style")
+        local texts = rowTexts(dialog)
+        TestRunner:assertEqual(texts[1], "● For this book | ○ Global", "the tabs every per-book setting has")
+        TestRunner:assertEqual(texts[2], "● Follow global (Watercolor)")
+        TestRunner:assertEqual(texts[3], "○ Book illustration")
+        TestRunner:assertEqual(texts[2 + #StyleWriter.STYLES], "○ Map or diagram", "every listed style, in the list's order")
+        TestRunner:assertEqual(texts[3 + #StyleWriter.STYLES], "○ Custom…")
+        TestRunner:assertEqual(texts[#texts], "Close")
+        TestRunner:assertEqual(#texts, 4 + #StyleWriter.STYLES, "nothing else")
+
+        tapRow(dialog, "Woodcut")
+        TestRunner:assertEqual(ds._data[KIS], "woodcut", "a listed style is stored by its value")
+        TestRunner:assertEqual(closed, 1, "and the picker hands back to whoever opened it")
+        TestRunner:assertEqual(plugin.features().image_gen_style, "watercolor", "the Style setting is not touched")
+
+        BookSettings.showImageStylePicker(opts)
+        texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[2], "○ Follow global (Watercolor)")
+        TestRunner:assertEqual(texts[7], "● Woodcut", "the book's pick is the dotted row")
+
+        -- Custom…: the reader's own words, typed in a box
+        tapRow(seen.pickers[#seen.pickers], "Custom…")
+        local box = seen.boxes[#seen.boxes]
+        TestRunner:assertEqual(box.title, "Custom style (this book)")
+        TestRunner:assertEqual(box.input, "", "nothing typed yet")
+        box.typed = "  an etching,\n fine lines "
+        box.buttons[1][2].callback()
+        TestRunner:assertEqual(ds._data[KIS], "an etching, fine lines", "one line, trimmed")
+        TestRunner:assertEqual(closed, 2)
+
+        BookSettings.showImageStylePicker(opts)
+        dialog = seen.pickers[#seen.pickers]
+        texts = rowTexts(dialog)
+        TestRunner:assertEqual(texts[3 + #StyleWriter.STYLES], "● Custom (an etching, fine lines)")
+        for i = 3, 2 + #StyleWriter.STYLES do
+            TestRunner:assertEqual(texts[i]:sub(1, #"○ "), "○ ", "no listed style is dotted: " .. texts[i])
+        end
+        -- the box opens with the words; Cancel comes back to the list and changes nothing
+        local before = #seen.pickers
+        tapRow(dialog, "Custom (an etching")
+        box = seen.boxes[#seen.boxes]
+        TestRunner:assertEqual(box.input, "an etching, fine lines")
+        box.buttons[1][1].callback()
+        TestRunner:assertEqual(#seen.pickers, before + 1, "the list again")
+        TestRunner:assertEqual(rowTexts(seen.pickers[#seen.pickers])[1], "● For this book | ○ Global", "on the same tab")
+        TestRunner:assertEqual(ds._data[KIS], "an etching, fine lines")
+        TestRunner:assertEqual(closed, 2)
+        -- an emptied box saved is a Cancel: Follow global is the row for that
+        tapRow(seen.pickers[#seen.pickers], "Custom (an etching")
+        box = seen.boxes[#seen.boxes]
+        box.typed = "   "
+        box.buttons[1][2].callback()
+        TestRunner:assertEqual(ds._data[KIS], "an etching, fine lines")
+
+        tapRow(seen.pickers[#seen.pickers], "Follow global")
+        TestRunner:assertNil(ds._data[KIS], "back to following the Style setting")
+    end)
+end)
+
+TestRunner:test("the picker's Global tab is the Style setting; it opens there for a book with no style", function()
+    withStyleDialogs(function(seen)
+        local ds = presetDs({})
+        local plugin = presetPlugin({ image_gen_style = "watercolor" })
+        local opts = { doc_settings = ds, plugin = plugin }
+        BookSettings.showImageStylePicker(opts)
+        local dialog = seen.pickers[#seen.pickers]
+        local texts = rowTexts(dialog)
+        TestRunner:assertEqual(texts[1], "○ For this book | ● Global", "no style of its own: the Global tab, as before the book had one")
+        TestRunner:assertEqual(texts[3], "● Watercolor")
+        tapRow(dialog, "Ink drawing")
+        TestRunner:assertEqual(plugin.features().image_gen_style, "ink")
+        TestRunner:assertNil(ds._data[KIS], "the book still follows")
+
+        BookSettings.showImageStylePicker(opts)
+        tapRow(seen.pickers[#seen.pickers], "Custom…")
+        local box = seen.boxes[#seen.boxes]
+        TestRunner:assertEqual(box.title, "Custom style")
+        box.typed = "a 1920s travel poster"
+        box.buttons[1][2].callback()
+        TestRunner:assertEqual(plugin.features().image_gen_style, "custom")
+        TestRunner:assertEqual(plugin.features().image_gen_style_custom, "a 1920s travel poster")
+        BookSettings.showImageStylePicker(opts)
+        texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[2 + #StyleWriter.STYLES], "● Custom (a 1920s travel poster)")
+
+        -- a book with a style of its own opens on its tab, and names what it follows
+        ds._data[KIS] = "film"
+        BookSettings.showImageStylePicker(opts)
+        texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[1], "● For this book | ○ Global")
+        TestRunner:assertEqual(texts[2], "○ Follow global (Custom (a 1920s travel poster))")
+
+        -- no book in scope: the setting's list alone, no tabs
+        BookSettings.showImageStylePicker({ plugin = plugin })
+        texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[1], "○ Book illustration", "no tab row")
+    end)
+end)
+
+TestRunner:test("a group's picker: Not set, the styles, Custom… for the group", function()
+    withStyleDialogs(function(seen)
+        local ds = presetDs({})
+        local plugin = presetPlugin({})
+        BookSettings.showImageStylePicker({ doc_settings = ds, plugin = plugin, scope = "group", target_override = "book" })
+        local dialog = seen.pickers[#seen.pickers]
+        local texts = rowTexts(dialog)
+        TestRunner:assertEqual(texts[1], "● For this group | ○ Global")
+        TestRunner:assertEqual(texts[2], "● Not set (books follow global: Book illustration)")
+        tapRow(dialog, "Custom…")
+        local box = seen.boxes[#seen.boxes]
+        TestRunner:assertEqual(box.title, "Custom style (this group)")
+        box.typed = "an etching"
+        box.buttons[1][2].callback()
+        TestRunner:assertEqual(ds._data[KIS], "an etching")
+        BookSettings.showImageStylePicker({ doc_settings = ds, plugin = plugin, scope = "group", target_override = "book" })
+        texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[3 + #StyleWriter.STYLES], "● Custom (an etching)")
+    end)
 end)
 
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

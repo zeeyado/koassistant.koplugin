@@ -95,12 +95,40 @@ Dialogs.executeDirectAction(ui, Actions.highlight.image_gen, passage, S.plugin.c
 S.settle()
 
 -- ── A pick is the setting: a value opens its list ──
+-- A book's picture: the Style list is the one every per-book setting has
+-- (For this book / Global, #132), on Global while the book has no style
 S.tap("Style: Book illustration ▾")
-S.check(S.find("Watercolor") ~= nil, "Style opens the list of styles")
+local style_rows = S.texts()
+S.note("style list:", table.concat(style_rows, " | "))
+S.check(style_rows[1] == "○ For this book" and style_rows[2] == "● Global",
+    "Style opens the For this book / Global list, on Global")
+S.check(S.find("● Book illustration") ~= nil and S.find("○ Watercolor") ~= nil and S.find("○ Custom…") ~= nil,
+    "with the styles, the one in use marked, and Custom…")
 S.shot("style_list")
-S.tap("Watercolor")
+S.tap("○ Watercolor")
 S.check(features().image_gen_style == "watercolor", "Watercolor is saved as the style")
 S.check(title() == "Generate Image" and S.find("Style: Watercolor ▾") ~= nil, "back in the popup, on the new value")
+-- the book's own: a pick on its tab is this book's, and the one button says so
+local BookSettings = require("koassistant.books.book_settings")
+local book_ds = require("koassistant.storage.doc_settings").resolve(file, ui)
+S.tap("Style: Watercolor ▾")
+S.tap("○ For this book")
+S.check(S.find("● Follow global (Watercolor)") ~= nil, "the book's tab starts on Follow global, naming the setting")
+S.shot("style_list_book")
+S.tap("○ Woodcut")
+S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_STYLE) == "woodcut", "Woodcut is saved as this book's style")
+S.check(features().image_gen_style == "watercolor", "the Style setting is untouched")
+S.check(title() == "Generate Image" and S.find("Style: Woodcut (book) ▾") ~= nil,
+    "the popup's one Style button names the book's style, marked (book)")
+S.check(S.top()._scroll == nil and S.top()._frame.dimen.h == frame.dimen.h, "and the popup keeps its height")
+S.shot("popup_book_style")
+S.tap("Style: Woodcut (book) ▾")
+S.check(S.find("● For this book") ~= nil and S.find("● Woodcut") ~= nil,
+    "a book with a style of its own opens on its tab, its pick marked")
+-- back to following: the rest of this scenario reads the setting
+S.tap("○ Follow global (Watercolor)")
+S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_STYLE) == nil and S.find("Style: Watercolor ▾") ~= nil,
+    "Follow global: the setting's again")
 S.tap("Shape: Fit my screen ▾")
 S.tap("Portrait")
 S.check(features().image_gen_shape == "portrait", "Portrait is saved as the shape")

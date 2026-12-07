@@ -90,6 +90,24 @@ TestRunner:test("Custom: the typed words, trimmed and capped; empty falls back",
     TestRunner:assertEquals(PromptWriter.styleLabel({}), "Book illustration")
     TestRunner:assertEquals(#PromptWriter.STYLES, 10, "ten styles, then Custom")
 end)
+TestRunner:test("cleanStyle and listedStyle: the two readers a book's own style shares with the setting (#132)", function()
+    TestRunner:assertEquals(PromptWriter.cleanStyle("  a 1920s\ntravel   poster "), "a 1920s travel poster")
+    TestRunner:assertEquals(PromptWriter.cleanStyle("   "), nil, "blank is none")
+    TestRunner:assertEquals(PromptWriter.cleanStyle(nil), nil)
+    TestRunner:assertEquals(PromptWriter.cleanStyle(7), nil, "only a string")
+    -- the cap counts characters: a style in another script is not cut at half the length
+    local max = PromptWriter.STYLE_MAX_CHARS
+    TestRunner:assertEquals(max, 200)
+    local cut = PromptWriter.cleanStyle(string.rep("ä", max + 30))
+    TestRunner:assertEquals(#cut, 2 * max, "200 two-byte characters, none cut in half")
+    TestRunner:assertEquals(PromptWriter.cleanStyle(string.rep("x", max)), string.rep("x", max), "at the cap: whole")
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        TestRunner:assertEquals(PromptWriter.listedStyle(s.value), s, s.value)
+    end
+    TestRunner:assertEquals(PromptWriter.listedStyle("custom"), nil, "Custom is no listed style")
+    TestRunner:assertEquals(PromptWriter.listedStyle("Woodcut"), nil, "a style is listed by its value, not its name")
+    TestRunner:assertEquals(PromptWriter.listedStyle(nil), nil)
+end)
 TestRunner:test("Film still and Storyboard: their words; only Storyboard has a rule for the writer", function()
     TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "film" }), "a cinematic film still")
     TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "film" }), "Film still")

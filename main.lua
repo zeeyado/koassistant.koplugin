@@ -7546,38 +7546,16 @@ function AskGPT:imageStyleItems(after)
     keep_menu_open = true,
     opens_dialog = true,
     callback = function(touchmenu_instance)
-      local InputDialog = require("ui/widget/inputdialog")
-      local dialog
-      dialog = InputDialog:new{
-        title = _("Custom style"),
-        description = _("How the pictures should look, in your words (for example: a 1920s travel poster)."),
-        input = features().image_gen_style_custom or "",
-        buttons = {{
-          {
-            text = _("Cancel"),
-            id = "close",
-            callback = function()
-              UIManager:close(dialog)
-              if after then after() end
-            end,
-          },
-          {
-            text = _("Save"),
-            is_enter_default = true,
-            callback = function()
-              local text = (dialog:getInputText() or ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
-              UIManager:close(dialog)
-              if text ~= "" then
-                save("custom", text)
-                if touchmenu_instance and touchmenu_instance.updateItems then touchmenu_instance:updateItems() end
-              end
-              if after then after() end
-            end,
-          },
-        }},
-      }
-      UIManager:show(dialog)
-      dialog:onShowKeyboard()
+      -- the box is the picture popup's and the per-book picker's too
+      require("koassistant.images.image_options").askStyle({
+        current = features().image_gen_style_custom,
+        on_cancel = function() if after then after() end end,
+        on_save = function(text)
+          save("custom", text)
+          if touchmenu_instance and touchmenu_instance.updateItems then touchmenu_instance:updateItems() end
+          if after then after() end
+        end,
+      })
     end,
   }
   return items

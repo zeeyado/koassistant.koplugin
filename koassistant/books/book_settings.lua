@@ -592,6 +592,64 @@ function BookSettings.getBackground(doc_settings)
     return v
 end
 
+-- Per-book image style (#132): how this book's pictures look, in place of the
+-- global Style (Settings → Advanced → Image Generation → Style) for every
+-- picture of the book, new or drawn again. One string: a listed style by its
+-- value ("woodcut"), or the reader's own words ("a 1970s science-fiction
+-- paperback painting"). Unset, the book follows its group's, then the global
+-- Style. A group can hold one (GroupSettings).
+BookSettings.KEY_IMAGE_STYLE = "koassistant_book_image_style"
+
+--- This book's image style as stored (its own, or the group's it follows):
+--- one line, trimmed and capped as a typed style is (PromptWriter.cleanStyle).
+-- @return string|nil nil when unset or blank (never an empty string)
+function BookSettings.getImageStyle(doc_settings)
+    doc_settings = BookStore.wrap(doc_settings)
+    return require("koassistant.images.prompt_writer").cleanStyle(
+        doc_settings and doc_settings:readSetting(BookSettings.KEY_IMAGE_STYLE))
+end
+
+--- That style as the two settings a picture's request reads (image_gen_style,
+--- image_gen_style_custom): a listed style's value, or "custom" with the
+--- reader's words. nil when the book has none.
+-- @return string|nil style, string|nil custom
+function BookSettings.imageStyleOf(doc_settings)
+    local stored = BookSettings.getImageStyle(doc_settings)
+    if not stored then return nil end
+    if require("koassistant.images.prompt_writer").listedStyle(stored) then return stored end
+    return "custom", stored
+end
+
+--- The global Style as a value: a listed style's, "custom" while its words
+--- are there, the default otherwise (PromptWriter.styleText's own rule).
+function BookSettings.globalImageStyle(features)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local pick = type(features) == "table" and features.image_gen_style or nil
+    if pick == "custom" and PromptWriter.cleanStyle(features.image_gen_style_custom) then return "custom" end
+    if pick ~= "custom" and PromptWriter.listedStyle(pick) then return pick end
+    return PromptWriter.DEFAULT_STYLE
+end
+
+--- A style value in words, for a row: a listed style's name, the global
+--- Custom with its words ("Custom (a poster)"), or a book's or a group's own
+--- words, cut short.
+-- @param value string|nil a stored book or group value, or the global one
+-- @param features table|nil the saved features (the global Custom's words)
+function BookSettings.imageStyleLabel(value, features)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local listed = PromptWriter.listedStyle(value)
+    if listed then return listed.text end
+    if value == nil or value == "custom" then
+        return PromptWriter.styleLabel({ image_gen_style = value,
+            image_gen_style_custom = type(features) == "table" and features.image_gen_style_custom or nil })
+    end
+    local words = PromptWriter.cleanStyle(value) or tostring(value)
+    if #words > 28 then
+        words = require("koassistant.request.attachments").truncate(words, 28, "head") .. "…"
+    end
+    return words
+end
+
 -- Per-book web-search override (true | false | nil = follow global).
 BookSettings.KEY_WEB_SEARCH = "koassistant_book_web_search"
 
@@ -1107,6 +1165,7 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_DOMAIN,
     BookSettings.KEY_RESEARCH,
     BookSettings.KEY_BACKGROUND,
+    BookSettings.KEY_IMAGE_STYLE,
     BookSettings.KEY_SPOILER_FREE,
     BookSettings.KEY_BOOK_INFO,
     BookSettings.KEY_AI_TITLE,
@@ -1994,6 +2053,93 @@ function BookSettings.layeredLabel(setting_label, value_label, layer)
         return T(_("%1: %2 (global)"), setting_label, value_label)
     end
     return T(_("%1: %2"), setting_label, value_label)
+end
+
+--- Row label for the Image style setting: the book's own style, the group's
+--- it follows, or the global Style it follows.
+-- @param features table|nil the saved features (the global Style)
+-- @return string
+function BookSettings.imageStyleRowLabel(doc_settings, features)
+    local own = BookSettings.getImageStyle(doc_settings)
+    if not own then
+        return T(_("Follow global (%1)"),
+            BookSettings.imageStyleLabel(BookSettings.globalImageStyle(features), features))
+    end
+    local label = BookSettings.imageStyleLabel(own, features)
+    return BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_IMAGE_STYLE, label) or label
+end
+
+--- Image style picker (For this book ↔ Global): the picture popup's Style
+-- button for a book's picture, the Book Settings row and a group's. Book (and
+-- group): Follow global / each listed style / Custom… (the reader's own
+-- words). Global: the Style setting's own choices (features.image_gen_style,
+-- with image_gen_style_custom for Custom). The Custom… row is this spec's:
+-- it asks for the words in a box and saves them at the tab's layer.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
+function BookSettings.showImageStylePicker(opts)
+    opts = opts or {}
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local plugin = opts.plugin
+    local is_group = opts.scope == "group"
+    local function saved()
+        return plugin and plugin.settings and plugin.settings:readSetting("features") or {}
+    end
+    local options = {}
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        options[#options + 1] = { value = s.value, label = s.text }
+    end
+    BookSettings.showLayeredPicker({
+        title = _("Image style"),
+        key = BookSettings.KEY_IMAGE_STYLE,
+        options = options,
+        global = BookSettings.globalImageStyle,
+        set_global = function(f, val) f.image_gen_style = val end,
+        read_book = BookSettings.getImageStyle,
+        value_label = function(v) return BookSettings.imageStyleLabel(v, saved()) end,
+        bottom_rows = function(ctx)
+            -- The typed words in effect at this tab's layer, if any
+            local words
+            if ctx.is_book_target then
+                local style, custom = BookSettings.imageStyleOf(ctx.doc_settings)
+                if style == "custom" and (is_group
+                        or not BookSettings.followingGroup(ctx.doc_settings, BookSettings.KEY_IMAGE_STYLE)) then
+                    words = custom
+                end
+            elseif BookSettings.globalImageStyle(ctx.features) == "custom" then
+                words = PromptWriter.cleanStyle(ctx.features.image_gen_style_custom)
+            end
+            local function done()
+                if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
+                if ctx.on_close then ctx.on_close() end
+            end
+            return { { {
+                text = (words and "● " or "○ ")
+                    .. (words and T(_("Custom (%1)"), BookSettings.imageStyleLabel(words)) or _("Custom…")),
+                callback = function()
+                    local to_book = ctx.is_book_target
+                    ctx.closeDialog()
+                    require("koassistant.images.image_options").askStyle({
+                        scope = to_book and (is_group and "group" or "book") or nil,
+                        current = words,
+                        on_cancel = ctx.reopen,
+                        on_save = function(text)
+                            if to_book then
+                                ctx.doc_settings:saveSetting(BookSettings.KEY_IMAGE_STYLE, text)
+                                ctx.doc_settings:flush()
+                            else
+                                local f = saved()
+                                f.image_gen_style = "custom"
+                                f.image_gen_style_custom = text
+                                plugin.settings:saveSetting("features", f)
+                                plugin.settings:flush()
+                            end
+                            done()
+                        end,
+                    })
+                end,
+            } } }
+        end,
+    }, opts)
 end
 
 --- Quick AI-Book-Tools picker (For this book ↔ Global) — the Tools chip's hold
@@ -3505,6 +3651,10 @@ function BookSettings.show(opts)
                 })
             end })
     end
+    -- Image style (#132): the book's own look for its pictures, in place of
+    -- the global Style; the same picker as the picture popup's Style button
+    addButton({ text = T(_("Image style: %1"), BookSettings.imageStyleRowLabel(doc_settings, features)),
+        callback = function() sharedPicker(BookSettings.showImageStylePicker) end })
     flushPair()
 
     -- Sub-screen rows, each with that group's customized count (same non-nil

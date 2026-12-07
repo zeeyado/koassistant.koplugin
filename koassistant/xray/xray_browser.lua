@@ -3848,6 +3848,8 @@ function XrayBrowser:_illustrate(item, category_key)
             title = T(_("Illustrate \"%1\""), XrayParser.getItemName(item, category_key)),
             writer = true,
             note = true,
+            book = file,
+            ui = ui,
             state = state,
             actions = {
                 { text = _("Illustrate"), callback = function()

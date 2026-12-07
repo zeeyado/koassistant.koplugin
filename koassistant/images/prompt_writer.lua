@@ -19,7 +19,10 @@ local T = require("ffi/util").template
 
 local PromptWriter = {}
 
--- The styles (S6): the picker's words and what the material says. Global; the
+-- The styles (S6): the picker's words and what the material says. Global, and
+-- a book or a group can have one of its own in their place (Book Settings →
+-- Image style: BookSettings.imageStyleOf; a run about that book carries it as
+-- these same two settings on its own copy, ImageGenerator.withBookStyle). The
 -- default is the frame's own wording ("an illustration"), so the plain prompt
 -- gets a style line only for the others. A style that lays the picture out
 -- (Storyboard: several moments in panels) also has a `rule`, a line for the
@@ -45,15 +48,31 @@ PromptWriter.STYLES = {
 }
 PromptWriter.DEFAULT_STYLE = "illustration"
 
--- The longest a typed style may be (it rides in every prompt)
-local CUSTOM_STYLE_MAX = 200
+-- The longest a typed style may be, in characters (it rides in every prompt):
+-- the Style setting's Custom… and a book's or a group's own words alike
+PromptWriter.STYLE_MAX_CHARS = 200
 
-local function custom(features)
-    local text = type(features) == "table" and features.image_gen_style_custom
+--- A typed style as a request carries it: one line, trimmed, its first
+--- STYLE_MAX_CHARS characters. nil for anything else, a blank text included.
+--- Pure.
+function PromptWriter.cleanStyle(text)
     if type(text) ~= "string" then return nil end
     text = text:gsub("%s+", " "):match("^%s*(.-)%s*$")
     if text == "" then return nil end
-    return require("koassistant.request.scope_resolver").utf8Head(text, CUSTOM_STYLE_MAX)
+    return (require("koassistant.request.scope_resolver").utf8First(text, PromptWriter.STYLE_MAX_CHARS))
+end
+
+--- The listed style a value names (its entry of STYLES), nil for anything
+--- else: Custom, a typed style, nothing. Pure.
+function PromptWriter.listedStyle(value)
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        if s.value == value then return s end
+    end
+    return nil
+end
+
+local function custom(features)
+    return PromptWriter.cleanStyle(type(features) == "table" and features.image_gen_style_custom)
 end
 
 --- The style a request asks for, as the material says it (English, for the
