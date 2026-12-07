@@ -405,7 +405,8 @@ TestRunner:test("Follow global names the book's language when the setting is on"
     TestRunner:assertTrue(responseRow(features, ds):find("(English)", 1, true) ~= nil, "off: the primary")
     features.answer_in_book_language = true
     local row = responseRow(features, ds)
-    TestRunner:assertTrue(row:find("(Deutsch)", 1, true) ~= nil, "on: the book's language, " .. row)
+    TestRunner:assertTrue(row:find("Follow global (book's language: Deutsch)", 1, true) ~= nil,
+        "on: the book's language, and that it is the book's, " .. row)
     row = responseRow(features, fakeDS({ doc_props = { language = "es" } }))
     TestRunner:assertTrue(row:find("(English)", 1, true) ~= nil, "a language not listed: the primary, " .. row)
     row = responseRow(features, ds, "group")
@@ -544,6 +545,52 @@ TestRunner:test("the system instruction and {response_language} name the same la
                 shape.name .. (on and " (on)" or " (off)") .. ": " .. said .. " vs " .. text:sub(-300))
         end
     end
+end)
+
+-- ── The Quick Settings Language list ────────────────────────────────────────
+
+print("  [Quick Settings → Language]")
+
+-- AskGPT:quickLanguageItems, cut from main.lua and run on a stand-in plugin
+local quick_ok, quickLanguageItems = pcall(function()
+    local here = debug.getinfo(1, "S").source:match("@?(.*)")
+    local root = here:match("(.+)/tests/unit/[^/]+$") or "."
+    local fh = assert(io.open(root .. "/main.lua", "r"))
+    local src = fh:read("*a")
+    fh:close()
+    local body = cut(src, "function AskGPT:quickLanguageItems()", "\n  return items\nend\n")
+    local load_fn = loadstring or load
+    return assert(load_fn("local AskGPT = {}\nlocal T, _ = ...\n" .. body .. "return AskGPT.quickLanguageItems\n"))(
+        function(template, a, b) return (template:gsub("%%1", a):gsub("%%2", b)) end,
+        function(text) return text end)
+end)
+if not quick_ok then
+    local why = quickLanguageItems
+    quickLanguageItems = function() error("quickLanguageItems not found in main.lua: " .. tostring(why)) end
+end
+
+TestRunner:test("the list starts with the switch, and a tap flips it", function()
+    local features = { interaction_languages = { "English", "German" }, primary_language = "English" }
+    local saves = 0
+    local plugin = {
+        settings = {
+            readSetting = function(_s, k) if k == "features" then return features end end,
+            saveSetting = function(_s, k, v) if k == "features" then features = v; saves = saves + 1 end end,
+            flush = function() end,
+        },
+        buildPrimaryLanguageMenu = function() return { { text = "English" }, { text = "Deutsch" } } end,
+    }
+    local items = quickLanguageItems(plugin)
+    TestRunner:assertEqual(items[1].text, "Answer in the Book's Language: Off")
+    TestRunner:assertEqual(items[2].text, "English", "the primary's choices follow")
+    TestRunner:assertEqual(#items, 3)
+    items[1].callback()
+    TestRunner:assertEqual(features.answer_in_book_language, true, "a tap turns it on")
+    items = quickLanguageItems(plugin)
+    TestRunner:assertEqual(items[1].text, "Answer in the Book's Language: On")
+    items[1].callback()
+    TestRunner:assertEqual(features.answer_in_book_language, false, "and a second one off")
+    TestRunner:assertEqual(saves, 2, "each tap is saved")
 end)
 
 package.loaded["docsettings"] = saved_docsettings

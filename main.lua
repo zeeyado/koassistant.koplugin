@@ -6198,6 +6198,26 @@ function AskGPT:buildPrimaryLanguageMenu()
   return menu_items
 end
 
+--- The list the Quick Settings Language button opens: the primary language's
+--- choices, led by the switch Answer in the Book's Language. With it on the
+--- button names the book's language while the list ticks the primary, so the
+--- two are read together. Worded as a quick panel words a switch.
+function AskGPT:quickLanguageItems()
+  local self_ref = self
+  local items = self:buildPrimaryLanguageMenu()
+  local on = (self.settings:readSetting("features") or {}).answer_in_book_language == true
+  table.insert(items, 1, {
+    text = T(_("%1: %2"), _("Answer in the Book's Language"), on and _("On") or _("Off")),
+    callback = function()
+      local f = self_ref.settings:readSetting("features") or {}
+      f.answer_in_book_language = not on
+      self_ref.settings:saveSetting("features", f)
+      self_ref.settings:flush()
+    end,
+  })
+  return items
+end
+
 -- Build translation language picker menu
 function AskGPT:buildTranslationLanguageMenu()
   local self_ref = self
@@ -19386,7 +19406,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
     callback = function()
       opening_subdialog = true
       UIManager:close(dialog)
-      local menu_items = self_ref:buildPrimaryLanguageMenu()
+      local menu_items = self_ref:quickLanguageItems()
       self_ref:showQuickSettingsPopup(_("Primary Language"), menu_items, true, reopenQuickSettings)
     end,
     hold_callback = holdLanguageConfig,

@@ -4825,14 +4825,18 @@ function BookSettings.showLanguageConfig(opts)
     -- Global main response language (the "Always respond in X" directive's primary).
     local global_response = SystemPrompts.parseUserLanguages(
         features.interaction_languages or features.user_languages, features.primary_language)
+    local response_display = gdisp(global_response)
     -- With Answer in the Book's Language on, following global answers a book in its own
-    -- language when that is one of Your Languages: the row names what this book gets.
-    -- A group has no one language, so its row keeps the primary.
+    -- language when that is one of Your Languages: the row names what this book gets and
+    -- says where it comes from ("Follow global (Arabic)" read as if the global language
+    -- were Arabic). A group has no one language, so its row keeps the primary.
     if not is_group and features.answer_in_book_language == true then
-        global_response = BookSettings.responseLanguageFor(nil, true, function()
+        local book_response = BookSettings.responseLanguageFor(nil, true, function()
                 return BookSettings.bookLanguage(doc_settings, book_path, ui)
             end, features.interaction_languages or features.user_languages)
-            or global_response
+        if book_response then
+            response_display = T(_("book's language: %1"), Languages.getDisplay(book_response))
+        end
     end
 
     local cur_r = doc_settings:readSetting(BookSettings.KEY_RESPONSE_LANG)
@@ -4840,10 +4844,10 @@ function BookSettings.showLanguageConfig(opts)
     local cur_d = doc_settings:readSetting(BookSettings.KEY_DICTIONARY_LANG)
 
     local buttons = {
-        {{ text = T(_("AI response language: %1"), langLabel(BookSettings.KEY_RESPONSE_LANG, cur_r, gdisp(global_response))),
+        {{ text = T(_("AI response language: %1"), langLabel(BookSettings.KEY_RESPONSE_LANG, cur_r, response_display)),
             callback = function()
                 showLangPicker(BookSettings.KEY_RESPONSE_LANG,
-                    scoped(_("AI response language (this book)"), _("AI response language (this group)")), gdisp(global_response))
+                    scoped(_("AI response language (this book)"), _("AI response language (this group)")), response_display)
             end }},
         {{ text = T(_("Translation language: %1"), langLabel(BookSettings.KEY_TRANSLATION_LANG, cur_t, gdisp(global_trans))),
             callback = function()
