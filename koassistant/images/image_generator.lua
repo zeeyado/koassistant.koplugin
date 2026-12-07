@@ -2141,7 +2141,7 @@ local function replicateAnswer(resp, body)
     end
     if status == "starting" or status == "processing" then
         return nil, T(_("Replicate did not finish the picture within %1 minutes. Replicate ends the prediction at that time."),
-            REPLICATE_LIMIT / 60)
+            math.floor(REPLICATE_LIMIT / 60))
     end
     return nil, _("Replicate answered without a prediction.")
 end
