@@ -88,7 +88,38 @@ TestRunner:test("Custom: the typed words, trimmed and capped; empty falls back",
     local long = string.rep("x", 500)
     TestRunner:assert(#PromptWriter.styleText({ image_gen_style = "custom", image_gen_style_custom = long }) <= 200)
     TestRunner:assertEquals(PromptWriter.styleLabel({}), "Book illustration")
-    TestRunner:assertEquals(#PromptWriter.STYLES, 8, "eight styles, then Custom")
+    TestRunner:assertEquals(#PromptWriter.STYLES, 10, "ten styles, then Custom")
+end)
+TestRunner:test("Film still and Storyboard: their words; only Storyboard has a rule for the writer", function()
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "film" }), "a cinematic film still")
+    TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "film" }), "Film still")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "storyboard" }),
+        "a wordless storyboard of three or four panels in reading order")
+    TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "storyboard" }), "Storyboard")
+    local rule = PromptWriter.styleRule({ image_gen_style = "storyboard" })
+    TestRunner:assert(type(rule) == "string" and rule:find("^%- The style is a storyboard"), tostring(rule))
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        if s.value ~= "storyboard" then
+            TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_style = s.value }), nil, s.value)
+        end
+    end
+    TestRunner:assertEquals(PromptWriter.styleRule({}), nil, "the default")
+    TestRunner:assertEquals(PromptWriter.styleRule(nil), nil)
+    TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_style = "custom", image_gen_style_custom = "a storyboard" }),
+        nil, "a typed style is the reader's words alone")
+end)
+TestRunner:test("systemText: a style's rule is one more line, for a passage only", function()
+    local rule = PromptWriter.styleRule({ image_gen_style = "storyboard" })
+    local plain = PromptWriter.systemText({})
+    local s = PromptWriter.systemText({ style_rule = rule })
+    TestRunner:assert(s:find(rule, 1, true), "the rule is in")
+    TestRunner:assert(not plain:find("storyboard", 1, true), "and only then")
+    TestRunner:assertEquals(#s, #plain + #rule + 1, "nothing else changes")
+    local at_words = s:find("- English, one paragraph, 60 to 150 words", 1, true)
+    TestRunner:assert(at_words and s:find(rule, 1, true) > at_words, "after the length it widens")
+    TestRunner:assertEquals(PromptWriter.systemText({ subject = "entry", style_rule = rule }),
+        PromptWriter.systemText({ subject = "entry" }), "an entry is one subject: no panels")
+    TestRunner:assertEquals(PromptWriter.systemText({ style_rule = "" }), plain)
 end)
 
 print("  [The writer's model]")
