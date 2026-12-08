@@ -86,7 +86,7 @@ TestRunner.assert(ModelConstraints.resolveMaxTokens("openrouter", "perplexity/so
 local unknown = {
     { "anthropic", "some-future-model" },
     { "gemini", "gemini-1.5-pro" },
-    { "mistral", "mistral-large-latest" },
+    { "mistral", "mistral-medium-latest" },
     { "openrouter", "x-ai/grok-4.3" },
     { "custom_lmstudio", "local-model" },
 }
@@ -97,8 +97,9 @@ end
 
 -- Community providers with NO ceiling data keep their conservative fallback.
 -- Their live catalogs justify it and disprove a flat raise: vercel's gateway
--- floor is 4000, featherless has a 2048 context floor, hyperbolic publishes
--- nothing at all (checked 2026-08-09).
+-- floor is 4000, featherless has a 2048 context floor, hyperbolic published
+-- nothing at all (checked 2026-08-09; its new API's page states 64,000 and up
+-- per model since, unconfirmed here: no key, B885).
 for _idx, prov in ipairs({ "hyperbolic", "featherless", "vercel", "chutes", "bedrock" }) do
     TestRunner.assert(ModelConstraints.resolveMaxTokens(prov, "some-model", 4096) == 4096,
         prov .. " has no ceiling data -> keeps its conservative 4096 fallback")

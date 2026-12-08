@@ -164,7 +164,8 @@ function ImageOptions.replicateModelItems(plugin, after)
             keep_menu_open = true,
         }
     end
-    local items = { radio(T(_("Default (%1)"), ModelLists.getDefaultImageModel("replicate") or "?"), "default") }
+    local items = { radio(T(_("Default (%1)"),
+        ImageGenerator.modelName("replicate", ModelLists.getDefaultImageModel("replicate")) or "?"), "default") }
     for _idx, id in ipairs(ModelLists.getImageModels("replicate") or {}) do
         local m = ImageGenerator.replicateModel(id)
         items[#items + 1] = radio(m and m.name or id, id)
@@ -819,8 +820,8 @@ function ImageOptions.rows(plugin, spec, rebuild)
                 ImageOptions.customModelItems(plugin, drawing, rebuild))
         end }
     elseif model_mi then
-        local value = require("koassistant.request.model_lists").resolveImageModel(drawing,
-            features["image_gen_model_" .. drawing])
+        local value = ImageGenerator.modelName(drawing, require("koassistant.request.model_lists")
+            .resolveImageModel(drawing, features["image_gen_model_" .. drawing]))
         local title = titleOf(model_mi)
         drawn[#drawn + 1] = { id = "model", text = T(_("Model: %1 ▾"), value or ""), callback = function()
             local items

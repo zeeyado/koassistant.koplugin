@@ -58,6 +58,11 @@ local ModelConstraints = {
     mistral = {
         _provider_max_temperature = 1.0,   -- Large 4 refuses 2.0 (battery 2026-11-06); the edge models accept it but lose nothing by the clamp
     },
+    together = {
+        -- Kimi K3.1 Pro as Together serves it (battery 2026-12-08): "temperature must be
+        -- within [0, 1]"; the other listed models accept 2.0 and lose nothing by the clamp.
+        _provider_max_temperature = 1.0,
+    },
     -- Add more providers/models as discovered
 }
 
@@ -250,7 +255,7 @@ ModelConstraints.capabilities = {
         -- (No bare "glm" family fallback — it would wrongly cover pre-4.5
         -- non-thinking ids like glm-4-plus; "glm-5" already covers 5.x minors.)
         thinking = {
-            "glm-5.3", "glm-5.2", "glm-5.1", "glm-5-turbo", "glm-5",
+            "glm-5.4", "glm-5.3", "glm-5.2", "glm-5.1", "glm-5-turbo", "glm-5",
             "glm-4.7", "glm-4.7-flash",
         },
     },
@@ -277,6 +282,7 @@ ModelConstraints.capabilities = {
         tools = {
             "anthropic/claude", "openai/gpt-6", "openai/gpt-5", "google/gemini-4", "google/gemini-3", "google/gemini-2.5",
             "z-ai/glm-5.3", "moonshotai/kimi-k3", "minimax/minimax-m3",   -- batteries 2026-09-28
+            "z-ai/glm-5.4",   -- battery 2026-12-08 (tools + forced + replay green)
             "deepseek/deepseek-v4", "x-ai/grok-4", "meta-llama/llama-3.3-70b-instruct",
             "mistralai/mistral-large", "mistralai/mistral-medium", "qwen/qwen3",
             "qwen/qwen4",   -- qwen4-max: tools + a forced call + the replay green (battery 2026-11-18)
@@ -318,11 +324,21 @@ ModelConstraints.capabilities = {
         },
     },
     together = {
-        -- Models with reasoning_effort support
+        -- Models with reasoning_effort support. The listed ids: batteries 2026-12-08 on
+        -- a funded key (each reasons by default, effort "none" turns it off, tools +
+        -- forced + replay green). Prefixes: the V4.1 Flash row covers its -1017 build.
         reasoning = {
-            "deepseek-ai/DeepSeek-V4-Pro",
+            "deepseek-ai/DeepSeek-V4.1-Flash",
+            "zai-org/GLM-5.2",
+            "moonshotai/Kimi-K3.1-Pro",
+            "deepseek-ai/DeepSeek-V4-Pro",   -- retired here 2026-12-08 (a saved pick moves via _retired)
             "Qwen/Qwen3.5-397B-A17B",
             "Qwen/Qwen3-235B-A22B",
+        },
+        tools = {
+            "deepseek-ai/DeepSeek-V4.1-Flash",
+            "zai-org/GLM-5.2",
+            "moonshotai/Kimi-K3.1-Pro",
         },
     },
     fireworks = {
@@ -490,6 +506,7 @@ ModelConstraints.capabilities = {
             "deepseek-v4.1-flash",
             "DeepSeek-V4.1-Flash-1017",   -- battery 2026-11-06 (forced + replay green)
             "MiniMax-M3.1-Flash",         -- battery 2026-11-06 (forced + replay green)
+            "MiniMax-M4",                 -- battery 2026-12-08 (forced + replay green; always thinks)
             "glm-5.3-flash",
             "glm-5.3",
             "kimi-k3",
@@ -504,6 +521,7 @@ ModelConstraints.capabilities = {
             "deepseek-v4.1-flash",
             "DeepSeek-V4.1-Flash-1017",   -- battery 2026-11-06 (forced + replay green)
             "MiniMax-M3.1-Flash",         -- battery 2026-11-06 (forced + replay green)
+            "MiniMax-M4",                 -- battery 2026-12-08 (forced + replay green; always thinks)
             "glm-5.3-flash",
             "glm-5.3",
             "kimi-k3",
@@ -658,7 +676,10 @@ ModelConstraints.capabilities = {
         -- Magistral models always think (no toggle, extraction only)
         -- Returns structured content blocks with type: "thinking"
         -- ("magistral" = family fallback, item 19a)
-        thinking = { "magistral-medium", "magistral-small", "magistral", "mistral-large-4" },   -- Large 4 thinks by default, no controls (battery 2026-11-06)
+        -- Large 4 thinks by default, no controls (battery 2026-11-06); mistral-large-latest
+        -- is Large 4 since (recheck 2026-12-08). The Magistral names left the list that day:
+        -- Mistral answers them as Medium and Small, which do not think.
+        thinking = { "magistral-medium", "magistral-small", "magistral", "mistral-large-4", "mistral-large-latest" },
         -- Function calling for the book-tool workflows (tools wave 1; all current
         -- families per docs.mistral.ai/capabilities/function_calling). Magistral
         -- included: tool_calls coexists with structured thinking content, though a
@@ -711,6 +732,7 @@ ModelConstraints._max_output_tokens = {
                                          -- per-request cap without streaming (65536 streaming; a larger
                                          -- ask is accepted, 2026-10-14); Carbon's outputTokenLimit too
         ["gemini-4-hydrogen"] = 65536,   -- models-endpoint outputTokenLimit (battery 2026-11-18)
+        ["gemini-4-neon"] = 65536,       -- models-endpoint outputTokenLimit (battery 2026-12-08)
         ["gemini-2.5"] = 65536,          -- 2.5 family (docs)
     },
     xai = {
@@ -720,6 +742,7 @@ ModelConstraints._max_output_tokens = {
         ["grok-4"] = 32768,
     },
     zai = {
+        ["glm-5.4"] = 131072,            -- stated in the refusal (battery 2026-12-08)
         ["glm-5"] = 128000,              -- GLM-5.x documented 128K max output
         ["glm-4.7"] = 96000,             -- family ≥96K since GLM-4.5; exact value unprobed
     },
@@ -786,6 +809,13 @@ ModelConstraints._max_output_tokens = {
     },
     mistral = {
         ["mistral-large-4"] = 262144,   -- stated in the refusal (battery 2026-11-06)
+        ["mistral-large-latest"] = 262144,   -- Large 4 since (stated in the refusal, recheck 2026-12-08)
+    },
+    together = {
+        -- stated by the oversized-request refusals (batteries 2026-12-08); Kimi K3.1 Pro
+        -- accepted an oversized ask silently (fallback + self-heal)
+        ["deepseek-ai/DeepSeek-V4.1-Flash"] = 1048576,   -- prefix: the -1017 build too
+        ["zai-org/GLM-5.2"] = 1048575,
     },
     cerebras = {
         -- Verified identical across every model Cerebras currently serves
@@ -803,6 +833,7 @@ ModelConstraints._max_output_tokens = {
         ["deepseek-v4-pro"] = 1048576,   -- battery 2026-10-20 (stated; accepted silently in 2026-09)
         ["glm-5.3"] = 1048576,           -- stated in the refusal (recheck 2026-11-06); glm-5.3-flash accepted silently
         ["mistral-large-4"] = 262144,    -- battery 2026-11-06
+        ["deepseek-v4.1-flash"] = 1048576,   -- stated in the refusal (recheck 2026-12-08)
         ["nemotron-3.5-lightning-free"] = 1000000,
     },
     opencode_go = {
@@ -834,6 +865,7 @@ ModelConstraints._max_output_tokens = {
         ["qwen3.8-flash"] = 131072,
         ["MiniMax-M3"] = 524288,
         ["MiniMax-M3.1-Flash"] = 524288,          -- battery 2026-11-06
+        ["MiniMax-M4"] = 262144,                  -- battery 2026-12-08
         ["DeepSeek-V4.1-Flash-1017"] = 393216,    -- battery 2026-11-06
         ["deepseek-v4-flash"] = 393216,           -- stated in the refusal (recheck 2026-11-18)
         ["deepseek-v4-pro"] = 393216,             -- stated in the refusal (recheck 2026-11-06)
@@ -964,6 +996,7 @@ ModelConstraints._context_windows = {
     },
     zai = {
         -- [docs] per-model pages (the /models listing carries no metadata).
+        ["glm-5.4"] = 1000000,      -- [docs] 1M (Z.AI's model page, 2026-12-08)
         ["glm-5.3"] = 1000000,      -- [OR] 1310720 (flashx 1048576); 1M floor for the family
         ["glm-5.2"] = 1000000,      -- 1M context (5x jump from 5.1)
         ["glm-5"]   = 200000,       -- glm-5 / 5.1 / 5-turbo
@@ -1345,11 +1378,23 @@ ModelConstraints.reasoning_profiles = {
           can_disable = false, can_enable = true,
           options = { "low", "medium", "high" }, default_option = "high",
           stance_map = { minimal = { option = "low" }, maximum = { option = "high" } } },
+        -- gemini-4-neon (battery 2026-12-08) and gemini-4-hydrogen: the Argon shape plus
+        -- xhigh, which Google's thinking page gives these two (their default is high) and
+        -- both took on 2026-12-08 (one request each). Neon: MINIMAL rejected, a budget of
+        -- 0 accepted and ignored (1082 thought tokens), tools + ANY/NONE + replay + SSE green.
+        { match = "gemini-4-neon", axis = "effort", default_state = "on",
+          can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { option = "xhigh" } } },
+        { match = "gemini-4-hydrogen", axis = "effort", default_state = "on",
+          can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { option = "xhigh" } } },
         -- gemini-4-carbon and gemini-4-hydrogen (batteries 2026-11-18, paid key): the
         -- Argon shape. Think by default, low/medium/high OK, MINIMAL rejected, a budget
         -- of 0 accepted and ignored (435 and 1151 thought tokens), temperature accepted,
         -- tools + ANY/NONE + replay + SSE green. A family row: a later Gemini 4 id
-        -- inherits the shape that cannot 400 (no MINIMAL, no off).
+        -- inherits the shape that cannot 400 (no MINIMAL, no off). Carbon stops at high.
         { match = "gemini-4", axis = "effort", default_state = "on",
           can_disable = false, can_enable = true,
           options = { "low", "medium", "high" }, default_option = "high",
@@ -1438,6 +1483,10 @@ ModelConstraints.reasoning_profiles = {
         -- accepted while it thinks (0.0 to 2.0 probed), so no needs_temp_1, and the
         -- stances send nothing (sending thinking=enabled makes zai.lua force 1.0).
         { match = "glm-5.3", axis = "binary", default_state = "on", can_disable = false, can_enable = true,
+          stance_map = {} },
+        -- glm-5.4 (battery 2026-12-08): the glm-5.3 shape ("This model always engages in
+        -- thinking and cannot be disabled; please use low, high, or max"), any temperature.
+        { match = "glm-5.4", axis = "binary", default_state = "on", can_disable = false, can_enable = true,
           stance_map = {} },
         -- GLM-4.5+: thinking on by default, disableable; temp must be 1.0 when on.
         -- glm-5.2 first so it wins over the generic "glm-5" prefix below.
@@ -1580,6 +1629,11 @@ ModelConstraints.reasoning_profiles = {
         { match = "z-ai/glm-5.3", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "low", "medium", "high" }, default_option = "high",
           stance_map = { minimal = { option = "low" }, maximum = { option = "high" } } },
+        -- GLM-5.4 (battery 2026-12-08): mandatory here as on Z.AI's own API; every effort
+        -- value accepted (OpenRouter normalizes them), the 5.3 row's set offered.
+        { match = "z-ai/glm-5.4", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { option = "high" } } },
         -- Grok 4.7 and 4.6: "Reasoning is mandatory" for enabled=false and effort none
         -- (probed 2026-09-28; the catch-all sent enabled=false on Minimal). 4.3 and
         -- 4.20 accept off, so this is not a grok-4 family row.
@@ -1589,6 +1643,11 @@ ModelConstraints.reasoning_profiles = {
         { match = "x-ai/grok-4.6", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "low", "medium", "high" }, default_option = "high",
           stance_map = { minimal = { option = "low" }, maximum = { option = "high" } } },
+        -- Grok 4.3 reasons by default here since (recheck 2026-12-08: drift from the
+        -- catch-all's off); it still turns off, so the catch-all's off is kept.
+        { match = "x-ai/grok-4.3", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "high",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } } },
         { match = "moonshotai/kimi-k3", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
           options = { "low", "medium", "high" }, default_option = "high",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } } },
@@ -1597,7 +1656,11 @@ ModelConstraints.reasoning_profiles = {
         { match = "mistralai/mistral-large-4", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "low", "medium", "high" }, default_option = "medium",
           stance_map = { minimal = { option = "low" }, maximum = { option = "high" } } },
-        -- (deepseek/deepseek-v4-flash showed no default reasoning here: catch-all)
+        -- deepseek/deepseek-v4-flash showed no default reasoning here until the recheck of
+        -- 2026-12-08, which found it reasoning unasked: its own row, off still accepted.
+        { match = "deepseek/deepseek-v4-flash", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "high",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } } },
         { match = "deepseek/deepseek-v4-pro", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
           options = { "low", "medium", "high" }, default_option = "high",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } } },
@@ -1714,7 +1777,25 @@ ModelConstraints.reasoning_profiles = {
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } } },
     },
     together = {
-        -- The prefix covers the dated -0813 id the list now carries (same model, unprobed: no credits)
+        -- Batteries 2026-12-08 (funded key): all four reason by default and turn off with
+        -- effort "none" (applyReasoningParams sends the off_option). V4.1 Flash refuses
+        -- minimal and medium ("reasoning_effort must be low, high, xhigh, max"); its 1017
+        -- build, GLM-5.2 and Kimi K3.1 Pro take minimal..max. The -1017 row first: the
+        -- bare id's prefix would catch it.
+        { match = "deepseek-ai/DeepSeek-V4.1-Flash-1017", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "minimal", "low", "medium", "high", "xhigh", "max" }, default_option = "high", off_option = "none",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
+        { match = "deepseek-ai/DeepSeek-V4.1-Flash", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "low", "high", "xhigh", "max" }, default_option = "high", off_option = "none",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
+        { match = "zai-org/GLM-5.2", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "minimal", "low", "medium", "high", "xhigh", "max" }, default_option = "high", off_option = "none",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
+        { match = "moonshotai/Kimi-K3.1-Pro", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "minimal", "low", "medium", "high", "xhigh", "max" }, default_option = "high", off_option = "none",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
+        -- Retired here 2026-12-08 (V4-Pro-0813 leaves Together's serverless catalog 2026-12-09;
+        -- a saved pick moves via _retired). The prefix covered the dated -0813 id.
         { match = "deepseek-ai/DeepSeek-V4-Pro", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "low", "medium", "high" }, default_option = "high",
           stance_map = { minimal = { option = "low" }, maximum = { option = "high" } } },
@@ -1919,6 +2000,11 @@ ModelConstraints.reasoning_profiles = {
         -- Reasoning arrives as <think> tags; reasoning_effort is ignored and
         -- thinking={type="enabled"} is refused (allowed: adaptive, disabled),
         -- so on = the default (nothing sent), off = thinking disabled.
+        -- M4 (battery 2026-12-08) the same: "requires adaptive thinking; reasoning effort none
+        -- is not supported", minimal..max accepted (MiniMax's own API cannot turn it off either)
+        { match = "MiniMax-M4", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "minimal", "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { state = "on", option = "minimal" }, maximum = { state = "on", option = "max" } } },
         -- M3.1 Flash requires adaptive thinking: "none" refused, minimal..max accepted (battery 2026-11-06)
         { match = "MiniMax-M3.1-Flash", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "minimal", "low", "medium", "high", "xhigh", "max" }, default_option = "high",
@@ -1984,6 +2070,7 @@ ModelConstraints.reasoning_profiles = {
         -- Magistral: always thinks, no control (extraction only).
         -- ("magistral" = family fallback, item 19a)
         { match = "mistral-large-4", axis = "none", default_state = "on", can_disable = false, can_enable = false },   -- battery 2026-11-06
+        { match = "mistral-large-latest", axis = "none", default_state = "on", can_disable = false, can_enable = false },   -- Large 4 since (recheck 2026-12-08)
         { match = "magistral-medium", axis = "none", default_state = "on", can_disable = false, can_enable = false },
         { match = "magistral-small", axis = "none", default_state = "on", can_disable = false, can_enable = false },
         { match = "magistral", axis = "none", default_state = "on", can_disable = false, can_enable = false },
@@ -2973,9 +3060,10 @@ end
 --- The OpenAI Subscription's refusal of a model the ChatGPT plan does not include
 --- (HINT_HEADS.plan is its first words). The Codex backend's wording blames "a
 --- ChatGPT account", which reads as a broken login; it is the plan. Names the
---- default and the Luna models, which every plan serves (sweeps of 2026-08-15 and
---- 2026-10-11 on a free account); the Sol and Astra models need a paid plan
---- (OpenAI's Codex models page). The flagship tier points at such a model.
+--- Luna models, which every plan serves (sweeps of 2026-08-15 and 2026-10-11 on a
+--- free account; the default is one since 2026-12-08); 6.1 Terra, the Sol and the
+--- Astra models need a paid plan (OpenAI's Codex models page, read 2026-12-08). The
+--- flagship tier points at such a model.
 local CODEX_PLAN_NEEDLE = "not supported when using Codex with a ChatGPT account"
 function ModelConstraints.maybeAppendSubscriptionPlanHint(err_msg, provider, model, config)
     if type(err_msg) ~= "string" or err_msg == "" then return err_msg end
@@ -2983,11 +3071,11 @@ function ModelConstraints.maybeAppendSubscriptionPlanHint(err_msg, provider, mod
     if err_msg:find(ModelConstraints.HINT_HEADS.plan, 1, true) then return err_msg end  -- already said
     if not err_msg:find(CODEX_PLAN_NEEDLE, 1, true) then return err_msg end
     local lists = require("koassistant.request.model_lists")
-    local default_id = type(lists.openai_codex) == "table" and lists.openai_codex[1] or "gpt-5.6-terra"
+    local default_id = type(lists.openai_codex) == "table" and lists.openai_codex[1] or "gpt-6-luna"
     local tip = "Tip: your ChatGPT plan's Codex access does not include this model, so the request " ..
-        "never ran. Every plan serves " .. default_id .. " (the default) and the Luna models, free " ..
-        "accounts included; the Sol and Astra models need a paid plan (Plus and up). Pick one of " ..
-        "those in the model menu."
+        "never ran. Every plan serves the Luna models (" .. default_id .. " is the default), free " ..
+        "accounts included; the Terra, Sol and Astra models need a paid plan (Plus and up). Pick " ..
+        "one your plan includes in the model menu."
     return err_msg .. "\n\n" .. tip
 end
 
@@ -3426,7 +3514,10 @@ function ModelConstraints.applyReasoningParams(provider, api_params, decision)
     elseif provider == "groq" then
         if on then api_params.groq_reasoning = { effort = decision.effort } end
     elseif provider == "together" then
-        if on then api_params.together_reasoning = { effort = decision.effort } end
+        -- The curated rows reason by default (batteries 2026-12-08), so off has to be
+        -- SENT: their off_option "none", which all four accept.
+        if on then api_params.together_reasoning = { effort = decision.effort }
+        elseif decision.off_option then api_params.together_reasoning = { effort = decision.off_option } end
     elseif provider == "fireworks" then
         -- Every model reasons by default here, so off has to be SENT: the catch-all's
         -- off_option "none" (accepted by every curated id that can turn off; glm-5p3

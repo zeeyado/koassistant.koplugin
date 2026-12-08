@@ -27,7 +27,7 @@ The Reasoning tile in Quick Settings shows the effective state for the current m
 | Claude Fable 5.1 | adaptive, off by default (thinks when asked) | Off / effort low to max, xhigh included |
 | Claude Fable 5.2, Fable 5 | adaptive, always on | effort low to max, xhigh included; cannot be fully disabled |
 | Claude Opus 4.8 / 4.7 / 4.6, Sonnet 4.6 | adaptive, off by default | Off / effort low to high; Opus adds xhigh, max |
-| Gemini 4 (Carbon, Hydrogen, Argon), Gemini 3 (3.8 / 3.6 flash, 3.1 pro) | thinks by default | effort low to high (3.6 flash also minimal); cannot be fully disabled |
+| Gemini 4 (Carbon, Neon, Hydrogen), Gemini 3 (3.8 / 3.6 flash, 3.1 pro) | thinks by default | effort low to high (Neon and Hydrogen also xhigh, 3.6 flash also minimal); cannot be fully disabled |
 | Gemini 3 flash-lite (3.5, 3.1) | off by default | Off / effort minimal to high |
 | OpenAI GPT-6 sol / luna | reasons by default | Off / effort low to xhigh |
 | OpenAI GPT-6.2 sol / astra, GPT-6.1 sol, GPT-6 astra | reasons by default | effort low to xhigh; cannot be fully disabled |
@@ -40,11 +40,11 @@ The Reasoning tile in Quick Settings shows the effective state for the current m
 | xAI Grok 4.7, 4.6, 4.5 | reasons by default | effort minimal to xhigh; cannot be fully disabled |
 | xAI Grok 4.3 | reasons by default | Off / effort low / medium / high |
 | xAI Grok 4.20 reasoning | always reasons | no control |
-| Groq gpt-oss, Together DeepSeek-V4-Pro | always reason | effort only, low / medium / high |
+| Groq gpt-oss | always reason | effort only, low / medium / high |
+| Together's DeepSeek V4.1 Flash, GLM-5.2, Kimi K3.1 Pro | reason by default | Off / effort minimal to max (the plain DeepSeek V4.1 Flash: low, high, xhigh, max) |
 | Groq Qwen 3.8 27B | off by default | Off / effort low / medium / high |
 | Fireworks models | reason by default | Off / effort (GLM-5.3: effort only) |
 | Mistral Large 4 | thinks by default | no control on Mistral's own wire (low / medium / high through OpenCode Zen and OpenRouter) |
-| Mistral Magistral | always reasons | no control; the thinking is extracted and viewable |
 | Kimi K3 | thinks by default | On / Off |
 | Kimi K3.1 Pro | always thinks | no control |
 | NVIDIA Step 5 preview and the Nemotron 3 and 3.5 models | reason by default | Off / effort low / medium / high |
@@ -102,7 +102,7 @@ When you chat about an open book, the AI can call local tools to look things up 
 
 **Lookup effort** (**Settings → Advanced → Book Tools Lookup Effort**): **Quick** (2 rounds, 4 lookups), **Standard** (4 rounds, 8 lookups) or **Thorough** (6 rounds, 16 lookups, a larger passage budget) caps how much the AI may look up per question and tells the model its remaining budget, so it plans its searches from broad to narrow instead of being cut off mid-search.
 
-**Providers:** Gemini, Claude (Anthropic), OpenAI (API or Subscription), Amazon Bedrock (the models the contributor probed: [Providers and Models](Providers-and-Models)) and OpenRouter, plus DeepSeek, Mistral, Groq, xAI, Fireworks, Qwen, Kimi, OpenCode Zen, OpenCode Go and A2Agent on tool-capable models, and Ollama locally (a local model's capabilities are derived from the model menu, on pick or with "Refresh model capabilities", before the Tools chip lights up). Each round of lookups normally requires the model to call a tool. A few models refuse that (Claude Sonnet 5.5, Opus 5.5, Fable 5.1 and Fable 5.2, and some Qwen 3.7 and 3.8 models through OpenRouter, OpenCode and A2Agent), so they are asked without the requirement and decide when to search; rarely, one answers without searching. On DeepSeek, Kimi and the Qwen provider, reasoning is turned off during the lookups (some of their models refuse the forced step while they reason); in the default gather mode the answer written after the lookups reasons as usual. Most community hosts, and custom providers, can use them for a model once **Test provider...** has recorded that it calls tools ([Providers and Models](Providers-and-Models#fetching-and-testing-models)). Providers and models without tool support fall back to normal chat.
+**Providers:** Gemini, Claude (Anthropic), OpenAI (API or Subscription), Amazon Bedrock (the models the contributor probed: [Providers and Models](Providers-and-Models)) and OpenRouter, plus DeepSeek, Mistral, Groq, xAI, Fireworks, Together, Qwen, Kimi, OpenCode Zen, OpenCode Go and A2Agent on tool-capable models, and Ollama locally (a local model's capabilities are derived from the model menu, on pick or with "Refresh model capabilities", before the Tools chip lights up). Each round of lookups normally requires the model to call a tool. A few models refuse that (Claude Sonnet 5.5, Opus 5.5, Fable 5.1 and Fable 5.2, and some Qwen 3.7 and 3.8 models through OpenRouter, OpenCode and A2Agent), so they are asked without the requirement and decide when to search; rarely, one answers without searching. On DeepSeek, Kimi and the Qwen provider, reasoning is turned off during the lookups (some of their models refuse the forced step while they reason); in the default gather mode the answer written after the lookups reasons as usual. Most community hosts, and custom providers, can use them for a model once **Test provider...** has recorded that it calls tools ([Providers and Models](Providers-and-Models#fetching-and-testing-models)). Providers and models without tool support fall back to normal chat.
 
 **Requires** the book's text: the tools read it ([Privacy and Data](Privacy-and-Data)). On Ask the Send asks the first time (**Allow for this book** keeps your answer); a trusted provider follows its own column, and a book's own **Book text** row (Book Settings → Privacy & Data) wins either way.
 

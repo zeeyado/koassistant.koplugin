@@ -606,7 +606,7 @@ TestRunner:test("the plan tip fires once, names the default, and only on the sub
     local refusal = "HTTP 400: The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."
     local out = ModelConstraints.decorateRequestError(refusal, "openai_codex", "gpt-6.1-sol", nil)
     TestRunner:assertContains(out, ModelConstraints.HINT_HEADS.plan, "the plan tip fired")
-    TestRunner:assertContains(out, "gpt-5.6-terra", "names the model every plan serves")
+    TestRunner:assertContains(out, "gpt-6-luna", "names the model every plan serves")
     TestRunner:assertTrue(not out:find(ModelConstraints.HINT_HEADS.burst, 1, true), "no wait tip")
     TestRunner:assertTrue(not out:find(ModelConstraints.HINT_HEADS.billing, 1, true), "no account-wall tip")
     TestRunner:assertEqual(ModelConstraints.decorateRequestError(out, "openai_codex", "gpt-6.1-sol", nil), out,

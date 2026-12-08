@@ -17,7 +17,7 @@ Each entry:
           grayed
 
 Source: each model's input schema as Replicate's API served it on
-2026-12-06 (GET /v1/models/<owner>/<name>). A field the schema names is sent
+2026-12-06 (GET /v1/models/<owner>/<name>; FLUX 3.1 Image's on 2026-12-08). A field the schema names is sent
 only with a value its enum lists; png wherever output_format offers it, so
 the picture's type does not change with the model's default.
 ]]
@@ -40,6 +40,20 @@ return {
         input = { output_format = "png" },
         -- as Gemini's own Nano Banana 2.1 is drawn: 2K at Best, 1K otherwise
         detail = { draft = { resolution = "1K" }, standard = { resolution = "1K" }, best = { resolution = "2K" } },
+    },
+    -- The FLUX generation OpenRouter's list carries too (black-forest-labs/flux-3-1-image
+    -- there; B884): fast mode at Draft ($0.015 at 1 MP), quality at Standard ($0.03)
+    -- and Best (2 MP). FLUX Schnell stays the default: nothing else here is as quick
+    -- or as cheap, and OpenRouter has neither it nor a FLUX that small but Klein,
+    -- which Replicate does not serve.
+    {
+        id = "black-forest-labs/flux-3.1-image",
+        name = "FLUX 3.1 Image",
+        ratios = { "21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16",
+            "1:2", "9:21" },
+        input = { output_format = "png" },
+        detail = { draft = { mode = "fast", resolution = "1MP" }, standard = { mode = "quality", resolution = "1MP" },
+            best = { mode = "quality", resolution = "2MP" } },
     },
     {
         id = "black-forest-labs/flux-2-pro",

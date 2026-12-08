@@ -17,8 +17,8 @@ KOAssistant has **33 built-in providers**: a **curated set** the maintainer test
 | **Groq** (`groq`) | Extremely fast inference; free tier | Tested | [console.groq.com](https://console.groq.com/) |
 | **Fireworks** (`fireworks`) | Fast inference for open models; book tools supported | Tested | [fireworks.ai](https://fireworks.ai/) |
 | **SambaNova** (`sambanova`) | Fast inference; the advertised free tier (3 models, 20 requests a day) now needs a card ([Free tiers](#free-tiers)) | Docs-based* | [cloud.sambanova.ai](https://cloud.sambanova.ai/) |
-| **Together** (`together`) | 200+ open source models | Docs-based* | [api.together.xyz](https://api.together.xyz/) |
-| **Mistral** (`mistral`) | European provider, coding models; free tier | Tested | [console.mistral.ai](https://console.mistral.ai/) |
+| **Together** (`together`) | 200+ open source models | Tested | [api.together.xyz](https://api.together.xyz/) |
+| **Mistral** (`mistral`) | European provider; prepaid credit ([Free tiers](#free-tiers)) | Tested | [console.mistral.ai](https://console.mistral.ai/) |
 | **xAI** (`xai`) | Grok models, up to 1M context | Tested | [console.x.ai](https://console.x.ai/) |
 | **OpenRouter** (`openrouter`) | Meta-provider, 500+ models ([Meta-providers](#meta-providers)) | Tested | [openrouter.ai](https://openrouter.ai/) |
 | **Requesty** (`requesty`) | OpenAI-compatible model router | Docs-based* | [requesty.ai](https://requesty.ai/) |
@@ -34,7 +34,7 @@ KOAssistant has **33 built-in providers**: a **curated set** the maintainer test
 | **MiniMax** (`minimax`) | MiniMax M-series models | Docs-based* | [platform.minimax.io](https://platform.minimax.io/) |
 | **DeepInfra** (`deepinfra`) | Many open models, low prices | Docs-based* | [deepinfra.com](https://deepinfra.com/) |
 | **Novita AI** (`novita`) | Open-model marketplace | Docs-based* | [novita.ai](https://novita.ai/) |
-| **Hyperbolic** (`hyperbolic`) | Open-model host | Docs-based* | [app.hyperbolic.xyz](https://app.hyperbolic.xyz/) |
+| **Hyperbolic** (`hyperbolic`) | Open-model host | Docs-based* | [app.hyperbolic.ai](https://app.hyperbolic.ai/) |
 | **Nebius AI Studio** (`nebius`) | Open-model host | Docs-based* | [studio.nebius.com](https://studio.nebius.com/) |
 | **Chutes** (`chutes`) | Decentralized GPU marketplace | Docs-based* | [chutes.ai](https://chutes.ai/) |
 | **Featherless** (`featherless`) | Huge open-model catalog | Docs-based* | [featherless.ai](https://featherless.ai/) |
@@ -57,7 +57,7 @@ You can help promote a docs-based provider to tested:
 ## What each provider can do
 
 - **Web search:** Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI, Qwen and DeepSeek (`deepseek-flash`). Other providers ignore the setting and answer without searching. How each one searches, and the effort dial: [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
-- **AI Book Tools** (experimental: the AI searches and reads the open book for grounded, page-referenced answers): Gemini, Anthropic, Amazon Bedrock (the probed ids: DeepSeek V3.2, the Nova family, Claude Sonnet 4.6, Mistral Large 3, gpt-oss-20b, Gemma 3 4B, MiniMax M2.1, Nemotron Nano 3), OpenAI (API or Subscription), OpenRouter, DeepSeek, Mistral, Groq, xAI, Fireworks, Qwen, Kimi, OpenCode Zen, OpenCode Go, A2Agent and Ollama (models whose server reports tool support). The community hosts Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius AI Studio, Chutes, Featherless and Vercel AI Gateway, and custom providers, can use them for a model once **Test provider...** has recorded that it calls tools, or `custom_models.lua` grants it. A per-chat **Tools** chip turns them on; the setting behind it (off by default) decides whether the chip starts on, globally or per book. See [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
+- **AI Book Tools** (experimental: the AI searches and reads the open book for grounded, page-referenced answers): Gemini, Anthropic, Amazon Bedrock (the probed ids: DeepSeek V3.2, the Nova family, Claude Sonnet 4.6, Mistral Large 3, gpt-oss-20b, Gemma 3 4B, MiniMax M2.1, Nemotron Nano 3), OpenAI (API or Subscription), OpenRouter, DeepSeek, Mistral, Groq, xAI, Fireworks, Together, Qwen, Kimi, OpenCode Zen, OpenCode Go, A2Agent and Ollama (models whose server reports tool support). The community hosts Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius AI Studio, Chutes, Featherless and Vercel AI Gateway, and custom providers, can use them for a model once **Test provider...** has recorded that it calls tools, or `custom_models.lua` grants it. A per-chat **Tools** chip turns them on; the setting behind it (off by default) decides whether the chip starts on, globally or per book. See [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
 - **Image generation:** OpenAI, xAI, Gemini, OpenRouter and Replicate are the tested ones (Replicate's token draws images only: it is listed under Settings → API Keys & Auth and is never a chat provider). Any other provider you have set up whose server makes images (a custom one, or a hosted service such as Z.AI) draws when you pick it for that. See [Image Generation](Image-Generation).
 - **Reasoning** depends on the model rather than the provider. The stance and the per-model settings are on [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools); the models that cannot turn it off are listed under [Provider quirks](#provider-quirks).
 
@@ -72,7 +72,7 @@ Several providers offer free tiers for testing or budget-conscious use. The deta
 | **Gemini** | Flash and Flash-Lite class models free (`gemini-3.8-flash` (the plugin default), `gemini-3.6-flash`, the flash-lite variants, and on older accounts the 2.5-flash family), no card needed. Per-model daily limits are LOW on the newest flashes (~20 requests/day observed on 3.x flash), with more room on 2.5 models. Pro models (removed from the free tier April 2026) and Gemini 4 Argon are paid-only. **The 2.5 family is unavailable on new Google accounts** (roughly mid-2026 onward): requests return "no longer available to new users", even with paid credits. **Web search (grounding) and AI Book Tools do not work on free keys with Gemini 3.x models**: those requests fail instantly with a "quota exceeded" 429 while plain requests work. Turn them off (the error dialog offers a one-tap retry without web search) or add paid credits, which lift this limit (verified). The older way out, a 2.5 model, is gone: Google is retiring 2.5 Flash and Pro, and a pick of either is now sent as a 3.x model. Caution: enabling billing on the Google Cloud project removes the free tier for that project, so keep your free key on a project without billing. Going paid is its own maze: new billed projects use prepaid credits bought inside Google AI Studio (minimum $10; Google Cloud trial credits explicitly do NOT apply), and AI Studio access may require age verification in the EEA. If AI Studio cannot create the key itself, create the project in the Cloud Console first, then create the key in AI Studio against that project |
 | **NVIDIA** | Joining the free NVIDIA Developer Program needs only an email (**no credit card, no identity check**) and grants ~1,000 inference credits (up to 5,000 on request). Hosts NVIDIA's own Nemotron family plus a few open models (Step 5 preview, Mistral Large 4). NVIDIA retires hosted models on short notice: a batch including Llama 3.1 went end-of-life on 2026-08-26, `gpt-oss-120b`, MiniMax M3 and Nemotron 3 Nano followed on 2026-09-01, and `gpt-oss-20b` on 2026-11-18. Get a key at [build.nvidia.com](https://build.nvidia.com/): profile menu, then Settings, then API Keys (the key starts with `nvapi-`). Caveat: NVIDIA's public model catalog lists far more models than it actually serves, so KOAssistant ships a hand-verified list rather than the full catalog; prefer the listed models over ids fetched with **Fetch models from provider...** |
 | **Ollama** | Completely free (runs locally on your hardware) |
-| **Mistral** | Free tier ("free mode" / Experiment plan), roughly 1B tokens/month, serves Mistral Large 4 under its own id (the plugin default); it refuses the `mistral-large-latest` alias and allowed no requests on Medium, Small or Magistral when probed in November 2026; phone verification required, no card. The catch is a very low request rate (~2 requests/min: fine for chat, slow for multi-request builds). Mistral no longer publishes exact numbers; check Admin Console → Limits. (Separately, `mistral-small-latest` and `magistral-small-latest` are Apache 2.0 open-weight, so you can also self-host them via Ollama) |
+| **Mistral** | No free API allowance any more (read 2026-12-08): Mistral's Free mode covers only its own apps, and API use needs pay-as-you-go, which is prepaid: you buy credit first, the monthly invoice is paid from it, and requests stop when it runs out (no subscription). Mistral Small 4 is open-weight (Apache 2.0), so you can also run it yourself through Ollama. |
 | **OpenRouter** | `:free` model variants (rotating roster: DeepSeek, Llama, `gpt-oss` and more): 20 requests/min and 50 requests/day account-wide. A one-time $10 credit purchase permanently raises that to 1,000 requests/day |
 | **Z.AI** | GLM-4.7-Flash free (genuinely free, not trial credits); 1 concurrent request, ~1,000 requests/day |
 | **SambaNova** | The advertised free tier (3 models at 20 requests/day) no longer works card-free: new accounts get "a payment method is required" on every API call until a card is added (verified August 2026). Treat it as paid-with-trial rather than free |
@@ -93,9 +93,9 @@ If you already pay for an AI subscription, you may be able to use it in KOAssist
 
 This is an unofficial integration: KOAssistant identifies itself honestly, and it may stop working if OpenAI changes the Codex service. Free-account limits are not documented, so expect them to be modest.
 
-- **Models.** The list holds `gpt-5.6-terra` (the default), `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-luna`, `gpt-6-sol` and `gpt-5.6-luna`. Which of them answer depends on your ChatGPT plan. Every plan, free accounts included, serves `gpt-5.6-terra` and the Luna models (checked October 2026). The Sol and Astra models need a paid plan (OpenAI lists `gpt-6-sol` and `gpt-6.1-sol` for Plus and up). On a free account a Sol or Astra request is refused, and the error says that your plan does not include the model and which models every plan serves.
-- **Speed tiers.** Fast and fastest: `gpt-6-luna`, which every plan serves (the previous fastest pick, `gpt-5.4-mini`, was retired from the Codex backend on August 31, so that tier had been refused since). Standard: `gpt-5.6-terra`. Flagship: `gpt-6.1-sol`, which needs a paid plan. Frontier: `gpt-6-astra`, opt-in as everywhere, also paid.
-- **Retired models.** The GPT-5.4 models (gone from Codex on 2026-08-31) and `gpt-5.5` (OpenAI's retirement date for it on Codex was October 14) left the list. A saved pick of one of them moves to a served model with a notice: `gpt-5.4` and `gpt-5.5` to `gpt-5.6-terra`, `gpt-5.4-mini` and `gpt-5.4-nano` to `gpt-6-luna`.
+- **Models.** The list holds `gpt-6-luna` (the default), `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`, `gpt-6-sol` and `gpt-5.6-luna`. Which of them answer depends on your ChatGPT plan. Every plan, free accounts included, serves the Luna models. The Terra, Sol and Astra models need a paid plan (Plus and up, December 2026). On a free account such a request is refused, and the error says that your plan does not include the model and which models every plan serves.
+- **Speed tiers.** Fast and fastest: `gpt-6-luna`, which every plan serves (the previous fastest pick, `gpt-5.4-mini`, was retired from the Codex backend on August 31, so that tier had been refused since). Standard: `gpt-6-luna` too. Flagship: `gpt-6.1-sol`, which needs a paid plan. Frontier: `gpt-6-astra`, opt-in as everywhere, also paid.
+- **Retired models.** The GPT-5.4 models (gone from Codex on 2026-08-31), `gpt-5.5` (OpenAI's retirement date for it on Codex was October 14) and `gpt-5.6-terra` (it leaves Codex on December 23, 2026) left the list. A saved pick of one of them moves to `gpt-6-luna`, which every plan serves, with a notice.
 - The subscription has no model list to fetch and no **Test provider...**; check it with **Settings → Advanced → Test Connection**.
 - Consumer data-handling policies differ from the API platform's: see [Privacy and Data](Privacy-and-Data).
 
@@ -283,15 +283,15 @@ The first model in each provider's list is its default. These tables are generat
 |----------|---------|-------------|
 | **Anthropic** | `claude-sonnet-5-5` | `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5`, `claude-sonnet-5`, `claude-opus-5`, `claude-fable-5-1` |
 | **OpenAI** | `gpt-6.1-terra` | `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6-luna`, `gpt-5.6-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-5.6-luna` |
-| **OpenAI Subscription** | `gpt-5.6-terra` | `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-luna`, `gpt-6-sol`, `gpt-5.6-luna` |
+| **OpenAI Subscription** | `gpt-6-luna` | `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-5.6-luna` |
 | **DeepSeek** | `deepseek-flash` | `deepseek-v4-pro` |
-| **Gemini** | `gemini-3.8-flash` | `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`, `gemini-4-argon`, `gemini-3.6-flash`, `gemini-3.1-flash-lite` |
+| **Gemini** | `gemini-3.8-flash` | `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.1-flash-lite` |
 | **Groq** | `openai/gpt-oss-120b` | `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` |
-| **Mistral** | `mistral-large-4` | `mistral-large-latest`, `mistral-medium-latest`, `mistral-small-latest`, `magistral-medium-latest`, `magistral-small-latest`, `ministral-14b-latest`, `ministral-8b-latest`, `ministral-3b-latest` and 1 more |
-| **xAI** | `grok-4.7` | `grok-4.6`, `grok-4.5`, `grok-4.3`, `grok-4.20-0309-non-reasoning`, `grok-4.20-0309-reasoning`, `grok-build-0.1` |
+| **Mistral** | `mistral-large-4` | `mistral-large-latest`, `mistral-medium-latest`, `mistral-small-latest`, `ministral-14b-latest`, `ministral-8b-latest`, `ministral-3b-latest` |
+| **xAI** | `grok-4.7` | `grok-4.6`, `grok-4.5`, `grok-4.3`, `grok-4.20-0309-non-reasoning`, `grok-4.20-0309-reasoning` |
 | **OpenRouter** | `anthropic/claude-sonnet-5.5` | `anthropic/claude-opus-5.5`, `anthropic/claude-fable-5.2`, `anthropic/claude-haiku-5.5`, `anthropic/claude-sonnet-5`, `anthropic/claude-opus-5`, `anthropic/claude-fable-5.1`, `openai/gpt-6.1-terra`, `openai/gpt-6.2-sol` and 35 more |
-| **Perplexity** | `perplexity/sonar` | `openai/gpt-6-luna`, `openai/gpt-6.2-sol`, `openai/gpt-6.1-sol`, `openai/gpt-6.1-terra`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-haiku-5-5`, `google/gemini-3.8-flash`, `google/gemini-4-argon` and 1 more |
-| **Z.AI** | `glm-5.2` | `glm-5.3`, `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.1`, `glm-5`, `glm-5-turbo`, `glm-4.7`, `glm-4.7-flash` |
+| **Perplexity** | `perplexity/sonar` | `openai/gpt-6-luna`, `openai/gpt-6.2-sol`, `openai/gpt-6.1-sol`, `openai/gpt-6.1-terra`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-haiku-5-5`, `google/gemini-3.8-flash`, `google/gemini-4-neon` and 1 more |
+| **Z.AI** | `glm-5.2` | `glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.1`, `glm-5`, `glm-5-turbo`, `glm-4.7` and 1 more |
 | **Cohere** | `command-a-plus-05-2026` | `command-a-reasoning-08-2025`, `command-r7b-12-2024` |
 | **Kimi** | `kimi-k3` | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` |
 | **Qwen** | `qwen4-max` | `qwen3.8-flash`, `qwen3.5-flash`, `qwen3.8-max`, `qwen3.5-plus`, `deepseek-v4.1-flash-1017`, `kimi-k3.1-pro` |
@@ -299,14 +299,15 @@ The first model in each provider's list is its default. These tables are generat
 | **Fireworks** | `accounts/fireworks/models/deepseek-v4p1-flash` | `accounts/fireworks/models/glm-5p3`, `accounts/fireworks/models/glm-5p3-flash`, `accounts/fireworks/models/kimi-k3p1-pro`, `accounts/fireworks/models/kimi-k3`, `accounts/fireworks/models/minimax-m3p1-flash`, `accounts/fireworks/models/minimax-m3`, `accounts/fireworks/models/qwen3p8-max` |
 | **NVIDIA** | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3.5-bolt-e4b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `stepfun-ai/step-5-preview`, `mistralai/mistral-large-4-1t-a52b` |
 | **OpenCode Zen** | `deepseek-v4.1-flash` | `deepseek-v4-pro`, `glm-5.3-flash`, `glm-5.3`, `kimi-k3`, `qwen3.8-flash`, `minimax-m3`, `qwen3.6-plus`, `mistral-large-4` |
-| **OpenCode Go** | `kimi-k3` | `hy4-preview`, `longcat-2.0`, `minimax-m3`, `glm-5.3-flash`, `glm-5.3`, `glm-5.2`, `mimo-v2.6-pro`, `mimo-v2.6-flash` and 8 more |
-| **A2Agent** | `DeepSeek-V4.1-Flash-1017` | `deepseek-v4-flash`, `deepseek-v4-pro`, `deepseek-v4.1-flash`, `glm-5.3`, `glm-5.3-flash`, `kimi-k3`, `qwen4-max`, `qwen3.8-max` and 3 more |
+| **OpenCode Go** | `kimi-k3` | `hy4`, `longcat-2.5`, `minimax-m3`, `glm-5.3-flash`, `glm-5.3`, `mimo-v2.6-pro`, `mimo-v2.6-flash`, `hy4-flash` and 7 more |
+| **A2Agent** | `DeepSeek-V4.1-Flash-1017` | `deepseek-v4-flash`, `deepseek-v4-pro`, `deepseek-v4.1-flash`, `glm-5.3`, `glm-5.3-flash`, `kimi-k3`, `qwen4-max`, `qwen3.8-max` and 4 more |
+| **Together** | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | `zai-org/GLM-5.2`, `moonshotai/Kimi-K3.1-Pro`, `deepseek-ai/DeepSeek-V4.1-Flash` |
 <!-- /generated: defaults -->
 
 A few of these ids come with conditions:
 
-- **OpenAI Subscription:** the Sol and Astra models need a paid ChatGPT plan; a free account is refused with a note saying so.
-- **Gemini:** `gemini-4-carbon` and `gemini-4-argon` are paid only; `gemini-4-hydrogen` has a free tier (Google's pricing page). The 2.5 models left the list (Google serves them only to accounts that used them before, and is retiring them): a saved pick of `gemini-2.5-pro` is sent as `gemini-3.8-flash` and one of `gemini-2.5-flash` as `gemini-3.5-flash-lite`. Since 2026-10-08 Google answers `gemini-3.7-flash` with 3.8 Flash and `gemini-3.5-flash` with 3.6 Flash, so a setting that names either moves to the model that answers, with a one-time note.
+- **OpenAI Subscription:** the Terra, Sol and Astra models need a paid ChatGPT plan; a free account is refused with a note saying so.
+- **Gemini:** `gemini-4-carbon` and `gemini-4-neon` are paid only; `gemini-4-hydrogen` has a free tier (Google's pricing page). `gemini-4-argon` left the list (Google answers it with Carbon from December 15, 2026): a saved pick of it is sent as `gemini-4-carbon`. The 2.5 models left the list (Google serves them only to accounts that used them before, and is retiring them): a saved pick of `gemini-2.5-pro` is sent as `gemini-3.8-flash` and one of `gemini-2.5-flash` as `gemini-3.5-flash-lite`. Since 2026-10-08 Google answers `gemini-3.7-flash` with 3.8 Flash and `gemini-3.5-flash` with 3.6 Flash, so a setting that names either moves to the model that answers, with a one-time note.
 - **Ollama:** the menu lists the models installed on your server, not this list. `llama4` is the default when it is installed, otherwise your server's first installed model.
 - **OpenCode Zen:** the list holds the open-weight models a new workspace serves (October 2026). The OpenCode console's Models tab decides which models a workspace may use, and a model switched off there answers "Model access is disabled"; on a new workspace the older versions are off, so `deepseek-v4-flash` (the previous default), `glm-5.2`, `glm-5.1`, `minimax-m2.7`, `minimax-m2.5`, `qwen3.5-plus` and `qwen3.8-max` left the list. A saved default moves to `deepseek-v4.1-flash` with a one-time note; a model you picked yourself keeps working where it is enabled, and **Fetch models from provider...** lists what your workspace serves.
 - **OpenCode Go:** `deepseek-v4-pro` and the `muse-spark` models need an opt-in at the OpenCode console, and `deepseek-v4.1-flash`, which took the place of `deepseek-v4-flash` in Go's catalog, was not verified by a request (the maintainer has no Go subscription). A saved pick of `deepseek-v4-flash` or `deepseek-v4-flash-vision-exp` moves to `deepseek-v4.1-flash` with a one-time note.
@@ -316,15 +317,14 @@ The community hosts ship short built-in lists (the first id is the default). Som
 <!-- generated: community -->
 | Provider | Built-in list |
 |----------|---------------|
-| **Together** | `deepseek-ai/DeepSeek-V4-Pro-0813`, `deepseek-ai/DeepSeek-V4.1-Flash`, `meta-llama/Llama-3.3-70B-Instruct-Turbo`, `moonshotai/Kimi-K2.6`, `zai-org/GLM-5.2` |
 | **SambaNova** | `gpt-oss-120b`, `GLM-5.3`, `MiniMax-M3.1-Flash`, `gemma-4-31B-it` |
 | **Requesty** | `openai/gpt-4o-mini`, `openai/gpt-5.5`, `openai/gpt-5.4`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-opus-5-5`, `anthropic/claude-fable-5.2`, `anthropic/claude-fable-5.1`, `anthropic/claude-sonnet-5` and 7 more |
 | **Doubao** | `doubao-seed-2.0-pro-32k`, `doubao-seed-2.0-pro-256k`, `doubao-seed-2.0-lite`, `doubao-seed-2.0-code` |
-| **Cerebras** | `gpt-oss-120b`, `gemma-4-31b` |
-| **MiniMax** | `MiniMax-M3`, `MiniMax-M2.7` |
+| **Cerebras** | `gpt-oss-120b`, `qwen-3.8-27b` |
+| **MiniMax** | `MiniMax-M3`, `MiniMax-M4`, `MiniMax-M3.1-Flash` |
 | **DeepInfra** | `meta-llama/Llama-3.3-70B-Instruct-Turbo`, `deepseek-ai/DeepSeek-V4-Pro` |
-| **Novita AI** | `deepseek/deepseek-v4-pro`, `meta-llama/llama-3.3-70b-instruct` |
-| **Hyperbolic** | `meta-llama/Llama-3.3-70B-Instruct` |
+| **Novita AI** | `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4.1-flash` |
+| **Hyperbolic** | `deepseek-v4.1-flash`, `glm-5.3-flash` |
 | **Nebius AI Studio** | `meta-llama/Llama-3.3-70B-Instruct`, `deepseek-ai/DeepSeek-V4` |
 | **Chutes** | `deepseek-ai/DeepSeek-V4-Flash-0731-TEE` |
 | **Featherless** | `Qwen/Qwen3-32B` |
@@ -332,13 +332,13 @@ The community hosts ship short built-in lists (the first id is the default). Som
 | **Amazon Bedrock** | `deepseek.v3.2`, `openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `amazon.nova-pro-v1:0`, `amazon.nova-2-lite-v1:0`, `amazon.nova-micro-v1:0`, `global.anthropic.claude-sonnet-5`, `global.anthropic.claude-sonnet-4-6` and 11 more |
 <!-- /generated: community -->
 
-> **Note:** OpenRouter, Requesty, Together, Fireworks and SambaNova use provider-prefixed or vendor-specific model IDs (`anthropic/claude-sonnet-5` on OpenRouter, `deepseek-ai/DeepSeek-V4-Pro-0813` on Together); see the provider's own catalog for exact strings, or use **Fetch models from provider...**. The routers spell the same model differently: `anthropic/claude-sonnet-5.5` and `x-ai/grok-4.3` on OpenRouter, `anthropic/claude-sonnet-5-5` and `xai/grok-4.3` on Requesty. Fireworks ids live under `accounts/fireworks/models/` and write a version's dots as "p" (`glm-5p3` is GLM-5.3).
+> **Note:** OpenRouter, Requesty, Together, Fireworks and SambaNova use provider-prefixed or vendor-specific model IDs (`anthropic/claude-sonnet-5` on OpenRouter, `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Together); see the provider's own catalog for exact strings, or use **Fetch models from provider...**. The routers spell the same model differently: `anthropic/claude-sonnet-5.5` and `x-ai/grok-4.3` on OpenRouter, `anthropic/claude-sonnet-5-5` and `xai/grok-4.3` on Requesty. Fireworks ids live under `accounts/fireworks/models/` and write a version's dots as "p" (`glm-5p3` is GLM-5.3).
 
 ### When a default changes
 
 - **A model you picked stays**, also after it leaves the list, as long as the provider still serves it. Claude Haiku 4.5, Sonnet 4.6 and Opus 4.8, and GPT-5.6 Sol, GPT-5.5 and the three GPT-5.4 models on the OpenAI API left the picker in v0.24.0 and keep working if you picked them.
 - **If you never picked a model** for a provider, you move to its new default at the next start, with a one-time note.
-- **A model the provider no longer serves** moves to its replacement even if you picked it, with a one-time note, and tiered actions use models that answer. A favorite, a model pinned to an action or a tier, or a preferred default that still names it is sent as the replacement too. Examples: Perplexity's old Sonar ids (to `perplexity/sonar`), the OpenAI Subscription's GPT-5.4 models and `gpt-5.5`, and models retired on NVIDIA, Groq (Compound, Compound Mini), Fireworks, Together, OpenCode Zen and OpenCode Go.
+- **A model the provider no longer serves** moves to its replacement even if you picked it, with a one-time note, and tiered actions use models that answer. A favorite, a model pinned to an action or a tier, or a preferred default that still names it is sent as the replacement too. Examples: Perplexity's old Sonar ids (to `perplexity/sonar`), the OpenAI Subscription's GPT-5.4 models, `gpt-5.5` and `gpt-5.6-terra`, Mistral's Magistral and Codestral, and models retired on NVIDIA, Groq (Compound, Compound Mini), Fireworks, Together, OpenCode Zen and OpenCode Go.
 
 ## Model speed tiers
 
@@ -375,20 +375,20 @@ The built-in picks, generated from the plugin's tier table when the page is publ
 |----------|----------|----------|----------|------|-----------|
 | **Anthropic** | `claude-fable-5-2` | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` | `claude-haiku-5-5` |
 | **OpenAI** | `gpt-6.2-astra` | `gpt-6.2-sol` | `gpt-6.1-terra` | `gpt-6-luna` | `gpt-6-luna` |
-| **OpenAI Subscription** | `gpt-6-astra` | `gpt-6.1-sol` | `gpt-5.6-terra` | `gpt-6-luna` | `gpt-6-luna` |
+| **OpenAI Subscription** | `gpt-6-astra` | `gpt-6.1-sol` | `gpt-6-luna` | `gpt-6-luna` | `gpt-6-luna` |
 | **DeepSeek** |  | `deepseek-v4-pro` | `deepseek-flash` | `deepseek-flash` | `deepseek-flash` |
 | **Gemini** | `gemini-4-carbon` | `gemini-3.8-flash` | `gemini-3.8-flash` | `gemini-3.5-flash-lite` | `gemini-3.5-flash-lite` |
 | **Groq** |  | `openai/gpt-oss-120b` | `openai/gpt-oss-120b` | `openai/gpt-oss-20b` | `openai/gpt-oss-20b` |
 | **Mistral** |  | `mistral-large-4` | `mistral-large-4` | `ministral-14b-latest` | `ministral-3b-latest` |
 | **xAI** |  | `grok-4.7` | `grok-4.20-0309-non-reasoning` | `grok-4.20-0309-non-reasoning` | `grok-4.20-0309-non-reasoning` |
-| **Z.AI** |  | `glm-5.3` | `glm-5` | `glm-5-turbo` | `glm-4.7-flash` |
+| **Z.AI** |  | `glm-5.4` | `glm-5` | `glm-5-turbo` | `glm-4.7-flash` |
 | **Cohere** |  | `command-a-plus-05-2026` | `command-a-plus-05-2026` | `command-r7b-12-2024` | `command-r7b-12-2024` |
 | **Kimi** |  | `kimi-k3.1-pro` | `kimi-k3` | `kimi-k3` | `kimi-k3` |
 | **Qwen** |  | `qwen4-max` | `qwen3.8-flash` | `qwen3.5-flash` | `qwen3.5-flash` |
 | **Ollama** |  | `llama4` | `llama3.3` | `llama3.2:3b` | `tinyllama` |
 | **Fireworks** |  | `accounts/fireworks/models/glm-5p3` | `accounts/fireworks/models/deepseek-v4p1-flash` | `accounts/fireworks/models/deepseek-v4p1-flash` | `accounts/fireworks/models/deepseek-v4p1-flash` |
 | **NVIDIA** |  | `nvidia/nemotron-3-ultra-550b-a55b` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` |
-| **Together** |  | `deepseek-ai/DeepSeek-V4-Pro-0813` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` |
+| **Together** |  | `zai-org/GLM-5.2` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` |
 | **SambaNova** |  | `gpt-oss-120b` | `gpt-oss-120b` | `gpt-oss-120b` | `gpt-oss-120b` |
 | **Doubao** |  | `doubao-seed-2.0-pro-32k` | `doubao-seed-2.0-pro-32k` | `doubao-seed-2.0-lite` | `doubao-seed-2.0-lite` |
 <!-- /generated: tiers -->

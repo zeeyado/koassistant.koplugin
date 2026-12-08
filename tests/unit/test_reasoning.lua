@@ -710,7 +710,8 @@ local capability_checks = {
     { "perplexity", "sonar-pro", "reasoning", false },
     { "mistral", "magistral-medium", "thinking", true },
     { "mistral", "magistral-small", "thinking", true },
-    { "mistral", "mistral-large-latest", "thinking", false },
+    { "mistral", "mistral-large-latest", "thinking", true },   -- an alias of Large 4 (Mistral's list, 2026-12-08)
+    { "mistral", "mistral-medium-latest", "thinking", false },
     -- Z.AI thinking capabilities
     { "zai", "glm-5.1", "thinking", true },
     { "zai", "glm-5-turbo", "thinking", true },

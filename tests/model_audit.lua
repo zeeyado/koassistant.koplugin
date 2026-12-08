@@ -211,6 +211,11 @@ ModelAudit.DELIBERATE_SKIPS = {
         ["gpt-5.4-mini"] = "left the picker 2026-10-11: the 5.4 line ended, 6-luna is cheaper",
         ["gpt-5.4-nano"] = "left the picker 2026-10-11: the 5.4 line ended, 6-luna is cheaper",
         ["gpt-5.5-2026-04-23"] = "dated snapshot of gpt-5.5, which left the picker 2026-10-11",
+        -- 2026-12-08: healthcare variants of the listed models
+        ["gpt-6-astra-healthcare"] = "healthcare variant of a listed model",
+        ["gpt-6.1-sol-healthcare"] = "healthcare variant of a listed model",
+        ["gpt-6.2-astra-healthcare"] = "healthcare variant of a listed model",
+        ["gpt-6.2-sol-healthcare"] = "healthcare variant of a listed model",
     },
     mistral = {
         ["mistral-medium"] = "curated via mistral-medium-latest",
@@ -221,6 +226,17 @@ ModelAudit.DELIBERATE_SKIPS = {
         ["mistral-tiny-2407"] = "legacy tiny tier",
         ["glm-5-2"] = "partner-hosted GLM - probe blocked (rate-limited on our tier 2026-08-14)",
         ["zai-glm-5-2"] = "partner-hosted GLM - probe blocked (rate-limited on our tier 2026-08-14)",
+        -- 2026-12-08: other labs' models Mistral hosts (Z.AI and the gateways carry them),
+        -- and a second name of the listed Large 4
+        ["zai-glm-5"] = "partner-hosted GLM (2026-12-08)",
+        ["zai-glm-5-3"] = "partner-hosted GLM (2026-12-08)",
+        ["zai-glm-5-3-flash"] = "partner-hosted GLM (2026-12-08)",
+        ["zai-glm-5-4"] = "partner-hosted GLM (2026-12-08)",
+        ["zai-glm-latest"] = "partner-hosted GLM, rolling alias (2026-12-08)",
+        ["glm-5-latest"] = "partner-hosted GLM, rolling alias (2026-12-08)",
+        ["glm-5-latest-short"] = "partner-hosted GLM, rolling alias (2026-12-08)",
+        ["deepseek-v4-1-flash-1017"] = "partner-hosted DeepSeek (2026-12-08)",
+        ["mistral-large-4-0"] = "another name of the listed mistral-large-4 (Mistral's aliases, 2026-12-08)",
     },
     xai = {
         ["grok-4.20-multi-agent-0309"] = "specialised multi-agent variant",
@@ -238,6 +254,19 @@ ModelAudit.DELIBERATE_SKIPS = {
         ["accounts/fireworks/models/deepseek-v4-flash-0731"] = "listed but 'not deployed' on request 2026-09-28 (retired)",
         ["accounts/fireworks/models/kimi-k2p6"] = "listed but 'not deployed' on request 2026-09-28 (retired)",
         ["accounts/fireworks/models/glm-5p2"] = "listed but 'not found' on request 2026-09-29 (retired)",
+        -- 2026-12-08: price- and speed-routed copies of listed models, and the routers
+        ["accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex"] = "price-routed copy of a listed model",
+        ["accounts/fireworks/routers/deepseek-v4p1-flash-1017-spot"] = "price-routed copy of a listed model",
+        ["accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast"] = "speed-routed copy of a listed model",
+        ["accounts/fireworks/routers/deepseek-v4p1-flash-spot"] = "price-routed copy of a listed model",
+        ["accounts/fireworks/routers/glm-5p3-flash-flex"] = "price-routed copy of a listed model",
+        ["accounts/fireworks/routers/glm-5p3-flex"] = "price-routed copy of a listed model",
+        ["accounts/fireworks/routers/glm-5p3-spot"] = "price-routed copy of a listed model",
+        ["accounts/fireworks/routers/kimi-k3-spot"] = "price-routed copy of a listed model",
+        ["accounts/fireworks/routers/kimi-k3p1-pro-ultrafast"] = "speed-routed copy of a listed model",
+        ["accounts/fireworks/routers/rune"] = "routed copy of models/rune",
+        ["auto"] = "Fireworks' router, picks the model itself",
+        ["firerouter/auto"] = "Fireworks' router, picks the model itself",
     },
     kimi = {
         ["kimi-k2.7-code"] = "coding model; forced tool calls need thinking off (2026-09-28)",
@@ -295,17 +324,18 @@ ModelAudit.SAMPLING_DEPRECATED = {
 ModelAudit.REVIEWED = {
     -- #108 seed rule (docs/a2agent_provider_plan.md): the newest model per family
     -- was probed and curated; these older ones stay reachable via Fetch models.
-    a2agent = { date = "2026-09-27", ids = {
+    a2agent = { date = "2026-12-08", ids = {
             "Kimi-K2.5", "MiniMax-M2.5", "MiniMax-M2.7", "glm-5", "glm-5.1", "glm-5.2",
             "kimi-k2.7-code", "qwen3.5-plus", "qwen3.6-flash", "qwen3.7-flash", "qwen3.7-max",
             "qwen3.7-plus",
+            "kimi-k2.5",   -- 2026-12-08: a lower-case second name of Kimi-K2.5
     } },
     -- Catalog probes 2026-08-20/29 plus the 2026-09-28 round: kimi-k3, glm-5.3,
     -- glm-5.3-flash and deepseek-v4.1-flash time out, nemotron-nano-3-30b-a3b
     -- 404s, nemotron-3.5-lightning hangs on constraint prompts (see the model
     -- list note); the rest are older generations or not chat models (reward,
     -- parse, safety, translation, vision, clip, video detection).
-    nvidia = { date = "2026-09-28", ids = {
+    nvidia = { date = "2026-12-08", ids = {
             "01-ai/yi-large", "adept/fuyu-8b", "ai21labs/jamba-1.5-large-instruct",
             "aisingapore/sea-lion-7b-instruct", "bigcode/starcoder2-15b",
             "databricks/dbrx-instruct", "deepseek-ai/deepseek-coder-6.7b-instruct",
@@ -338,6 +368,10 @@ ModelAudit.REVIEWED = {
             "z-ai/glm-5.3-flash", "zyphra/zamba2-7b-instruct",
             -- 2026-11-18: read timeouts on the first request (m3.1-flash on 2026-11-06 too)
             "minimaxai/minimax-m3.1-flash", "moonshotai/kimi-k3.1-pro",
+            -- 2026-12-08, judged by name: a PII tagger, Perplexity's router, a small
+            -- model of a new lab (not probed)
+            "fastino/gliner2-pii", "perplexity-ai/pplx-decider-v1.3",
+            "thinkingmachines/inkling-2-small",
     } },
     -- The whole /v1/models catalog probed through the handler 2026-09-28
     -- (docs/perplexity_agent_plan.md, round 2); exceptions live in
@@ -345,7 +379,7 @@ ModelAudit.REVIEWED = {
     -- Model Studio: the other vendors' models it hosts (maintainer 2026-09-30: not
     -- curated here, the gateways carry them) and older or dated Qwen variants the
     -- curated 3.8 pair supersedes. A new id still prints as NEW.
-    qwen = { date = "2026-09-30", ids = {
+    qwen = { date = "2026-12-08", ids = {
             "ZHIPU/GLM-5.3", "deepseek-v3.2", "deepseek-v4-flash", "deepseek-v4-flash-0731",
             "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4.1-flash", "glm-5.1",
             "glm-5.2", "glm-5.2-fast-preview", "glm-5.3", "glm-5.3-prime", "kimi-k2.7-code",
@@ -356,7 +390,10 @@ ModelAudit.REVIEWED = {
             "qwen3.6-flash-2026-04-16", "qwen3.6-max-preview", "qwen3.6-plus",
             "qwen3.6-plus-2026-04-02", "qwen3.7-flash", "qwen3.7-flash-2026-07-15", "qwen3.7-max",
             "qwen3.7-max-2026-05-17", "qwen3.7-max-2026-05-20", "qwen3.7-max-2026-06-08",
-            "qwen3.7-max-preview", "qwen3.7-plus-2026-05-26"
+            "qwen3.7-max-preview", "qwen3.7-plus-2026-05-26",
+            -- 2026-12-08, judged by name: Model Studio's routers, another lab's GLM and a
+            -- hosted third-party model (qwen4-35b-a3b is left to print as new: not probed)
+            "decision-model", "decision-model-preview", "glm-5.4", "mindlab/macaron-v1.1-venti-pro",
     } },
     perplexity = { date = "2026-09-28", ids = {
             "anthropic/claude-fable-5", "anthropic/claude-fable-5-1",

@@ -1864,17 +1864,29 @@ local GEMINI_THINKING_MINIMAL = { ["gemini-nano-banana-2.1"] = true, ["gemini-3-
 local OPENAI_SIZES = { { "1024x1024", 1 }, { "1536x1024", 3 / 2 }, { "1024x1536", 2 / 3 } }
 
 -- What OpenRouter's listed models take, as its catalog lists them
--- (GET /api/v1/images/models, 2026-10-14): aspect ratios, resolutions,
--- qualities, output formats. A model picked from the live catalog (More
--- models… in the settings) brings its own lists, stored beside the pick
--- (image_gen_openrouter_caps).
+-- (GET /api/v1/images/models, 2026-10-14; read again 2026-12-08): aspect
+-- ratios, resolutions, qualities, output formats. A model picked from the
+-- live catalog (More models… in the settings) brings its own lists, stored
+-- beside the pick (image_gen_openrouter_caps).
 local OPENROUTER_FACTS = {
-    ["openai/gpt-image-2.5-flare"] = {
-        ratios = { "1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9", "auto" },
+    ["openai/gpt-image-2.6-flare"] = {
+        ratios = { "1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9", "4:5", "5:4", "2:1", "1:2", "3:1",
+            "1:3", "auto" },
         qualities = { "auto", "low", "medium", "high", "xhigh", "max" },
-        -- not in the catalog, but passed on to OpenAI: a probe answered JPEG
-        -- (255 KB for the PNG's 3 MB, 2026-10-14); FLUX 3 refuses the key
+        formats = { "png", "jpeg", "webp", "gif" },
+    },
+    ["openai/gpt-image-2.5-flare"] = {
+        ratios = { "1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9", "4:5", "5:4", "2:1", "1:2", "3:1",
+            "1:3", "auto" },
+        qualities = { "auto", "low", "medium", "high", "xhigh", "max" },
+        -- not in the catalog in 2026-10, but passed on to OpenAI: a probe answered
+        -- JPEG (255 KB for the PNG's 3 MB, 2026-10-14); FLUX 3 refuses the key
         formats = { "png", "jpeg", "webp" },
+    },
+    ["google/gemini-nano-banana-3"] = {
+        ratios = { "1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16",
+            "16:9", "21:9" },
+        resolutions = { "1K", "2K", "4K" },
     },
     ["google/gemini-nano-banana-2.1"] = {
         ratios = { "1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16",
@@ -1886,19 +1898,32 @@ local OPENROUTER_FACTS = {
             "9:16", "1:2", "9:21", "auto" },
         resolutions = { "768", "1K", "1.5K", "2K", "4K" },
     },
-    -- (the catalog, 2026-10-16: the same lists as FLUX 3 Image)
+    ["black-forest-labs/flux-3-1-image"] = {
+        ratios = { "21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3",
+            "9:16", "1:2", "9:21", "auto" },
+        resolutions = { "1K", "1.5K", "2K", "2.5K", "3.5K", "4K" },
+        qualities = { "low", "high" },
+        formats = { "jpeg", "png" },
+    },
+    -- (the catalog, 2026-10-16: the same lists as FLUX 3 Image; output formats since)
     ["black-forest-labs/flux-3-image-klein"] = {
         ratios = { "21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3",
             "9:16", "1:2", "9:21", "auto" },
         resolutions = { "768", "1K", "1.5K", "2K", "4K" },
+        formats = { "jpeg", "png" },   -- new in the catalog 2026-12-08; drawn with jpeg the same day
     },
     ["bytedance-seed/seedream-5-0-flash"] = {
         ratios = { "1:1", "1:2", "2:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "9:19.5",
             "19.5:9", "9:20", "20:9", "9:21", "21:9", "auto" },
-        resolutions = { "1K", "2K" },
+        resolutions = { "1K", "1.5K", "2K" },
+        formats = { "png", "jpeg" },
     },
+    ["recraft/recraft-v4.1-flash-v2"] = {
+        ratios = { "1:1", "2:1", "1:2", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "auto" },
+    },
+    -- (a saved pick goes out as v2: _image_retired)
     ["recraft/recraft-v4.1-flash"] = {
-        ratios = { "1:1", "4:3", "3:4", "16:9", "9:16", "auto" },
+        ratios = { "1:1", "2:1", "1:2", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "auto" },
     },
 }
 
@@ -1921,6 +1946,14 @@ local REPLICATE_TYPED_RATIOS = { "1:1", "3:4", "4:3", "2:3", "3:2", "9:16", "16:
 --- Detail), nil for a model nobody listed. Pure.
 function ImageGenerator.replicateModel(id)
     return REPLICATE_MODELS[id]
+end
+
+--- A model as a row or a button names it: a listed Replicate model by its
+--- name (its owner/name ID wraps in the picture popup), any other model by
+--- its ID. Pure.
+function ImageGenerator.modelName(provider, id)
+    local m = provider == "replicate" and REPLICATE_MODELS[id]
+    return m and m.name or id
 end
 
 local SHAPES = { fit = true, portrait = true, landscape = true, square = true, auto = true }

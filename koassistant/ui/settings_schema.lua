@@ -67,12 +67,13 @@ local function imageOpenModelRowShown(plugin)
 end
 
 -- A model row's value: "Default (<model>)", or the model a pick sends (a
--- retired pick shows its replacement)
+-- retired pick shows its replacement); a listed Replicate model by its name
 local function imageModelLabel(provider, stored)
+    local name = require("koassistant.images.image_generator").modelName
     if type(stored) ~= "string" or stored == "" or stored == "default" then
-        return T(_("Default (%1)"), ModelLists.getDefaultImageModel(provider) or "?")
+        return T(_("Default (%1)"), name(provider, ModelLists.getDefaultImageModel(provider)) or "?")
     end
-    return ModelLists.resolveImageModel(provider, stored)
+    return name(provider, ModelLists.resolveImageModel(provider, stored))
 end
 
 -- A radio row's value in words: the option's own text (B458)
@@ -3528,7 +3529,7 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Gemini model: %1"), imageModelLabel("gemini", f.image_gen_model_gemini))
                             end,
-                            help_text = _("Nano Banana 2.1 is Google's everyday image model; Flash Lite is the fastest and cheapest; 3 Pro gives the finest detail but is slower."),
+                            help_text = _("Nano Banana 3 is Google's everyday image model; Flash Lite is the fastest and cheapest; 3 Pro gives the finest detail but is slower. Nano Banana 2.1, the one before, stays listed."),
                             path = "features.image_gen_model_gemini",
                             default = "default",
                             options = imageModelOptions("gemini"),
@@ -3545,7 +3546,7 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("OpenRouter model: %1"), imageModelLabel("openrouter", f.image_gen_model_openrouter))
                             end,
-                            help_text = _("OpenRouter draws with many makers' models through one key. GPT Image 2.5 Flare is fast and the cheapest (about half a cent at Draft); Nano Banana 2.1 is Google's everyday model; FLUX 3 (Black Forest Labs, about 5 cents), its small model FLUX 3 Klein (about a cent, and quick) and Seedream 5.0 Flash (ByteDance, about 2 cents) are other makers'; Recraft v4.1 Flash (under a cent) leans to illustration.\n\nMore models… lists OpenRouter's whole image catalog. Shape and Detail adapt to what the picked model takes."),
+                            help_text = _("OpenRouter draws with many makers' models through one key. GPT Image 2.5 Flare is fast and the cheapest (about half a cent at Draft), GPT Image 2.6 Flare its newer sibling (about 2 cents); Nano Banana 3 is Google's everyday model (about 4 cents); FLUX 3.1 (Black Forest Labs, under a cent), its small model FLUX 3 Klein (about a cent, and quick) and Seedream 5.0 Flash (ByteDance, about 2 cents) are other makers'; Recraft v4.1 Flash (under a cent) leans to illustration. Nano Banana 2.1 and FLUX 3, the ones before, stay listed.\n\nMore models… lists OpenRouter's whole image catalog. Shape and Detail adapt to what the picked model takes."),
                             enabled_func = function(plugin) return imageRowsProvider(plugin) == "openrouter" end,
                         },
                         {
@@ -3559,7 +3560,7 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Replicate model: %1"), imageModelLabel("replicate", f.image_gen_model_replicate))
                             end,
-                            help_text = _("Replicate runs many makers' image models behind one API token. FLUX Schnell is the fastest; Nano Banana 2.1 is Google's everyday model; FLUX.2 Pro is Black Forest Labs' larger model; Seedream 5 Lite is ByteDance's; GPT Image 2.6 Flare is OpenAI's fast model; Qwen Image 3 Pro is Alibaba's.\n\nEnter a model ID… takes any other model by its ID on Replicate (owner/name): it is sent the prompt and an aspect ratio only, and Detail does not apply to it. Shape and Detail adapt to what a listed model takes."),
+                            help_text = _("Replicate runs many makers' image models behind one API token. FLUX Schnell is the fastest; Nano Banana 2.1 is Google's; FLUX 3.1 Image is Black Forest Labs' newest (about 1.5 cents at Draft), FLUX.2 Pro the one before; Seedream 5 Lite is ByteDance's; GPT Image 2.6 Flare is OpenAI's fast model; Qwen Image 3 Pro is Alibaba's.\n\nEnter a model ID… takes any other model by its ID on Replicate (owner/name): it is sent the prompt and an aspect ratio only, and Detail does not apply to it. Shape and Detail adapt to what a listed model takes."),
                             enabled_func = function(plugin) return imageRowsProvider(plugin) == "replicate" end,
                             separator_func = function(plugin)
                                 -- the model rows end here unless the open provider's row follows

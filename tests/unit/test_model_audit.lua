@@ -872,7 +872,7 @@ for _idx, case in ipairs({
 end
 TestRunner:check("the default model is the first listed",
     ModelAudit.defaultModel("openai") == "gpt-6.1-terra"
-        and ModelAudit.defaultModel("together") == "deepseek-ai/DeepSeek-V4-Pro-0813")
+        and ModelAudit.defaultModel("together") == "deepseek-ai/DeepSeek-V4.1-Flash-1017")
 TestRunner:check("a masked key echoed in an error is redacted",
     not ModelAudit.redact("Incorrect API key provided: 1a2b****9f8e."):find("1a2b", 1, true))
 TestRunner:check("an sk- key and a long id are redacted",

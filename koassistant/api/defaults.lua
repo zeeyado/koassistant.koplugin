@@ -307,7 +307,7 @@ local ProviderDefaults = {
     hyperbolic = {
         provider = "hyperbolic",
         model = getDefaultModel("hyperbolic"),
-        base_url = "https://api.hyperbolic.xyz/v1/chat/completions",
+        base_url = "https://api.hyperbolic.ai/inference/v1/chat/completions",  -- the .xyz API answers 404 "decommissioned" (B885)
         additional_parameters = { temperature = 0.7, max_tokens = 4096 }
     },
     nvidia = {

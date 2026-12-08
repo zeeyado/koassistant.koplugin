@@ -72,7 +72,7 @@ local function makeCollectedRequest(url, headers, body, response_transform)
 end
 
 function CodexHandler:buildRequestBody(message_history, config)
-    local model = config.model or "gpt-5.6-terra"
+    local model = config.model or "gpt-6-luna"
     local built = self:buildResponsesRequest(message_history, config, model)
     built.url = CODEX_URL
     built.provider = "openai_codex"

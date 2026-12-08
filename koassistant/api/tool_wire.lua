@@ -257,6 +257,11 @@ ToolWire.adapters.kimi = ToolWire.adapters.openai
 -- koassistant/request/model_constraints.lua carries the membership half of the gate.
 ToolWire.adapters.fireworks = ToolWire.adapters.openai
 
+-- together: curated 2026-12-08 on a funded key; the batteries' tool legs (flat defs,
+-- forced "required"/"none", two-round replay through this adapter's encoding) green
+-- on the four listed ids. Membership half: capabilities.together.tools.
+ToolWire.adapters.together = ToolWire.adapters.openai
+
 -- Community set (M1): plain OpenAI chat wire, parser key "openai" (shared
 -- _tool_calls extraction). The capability half of the runner's gate comes from
 -- the derived layer ("Test this provider") or user grants — never curated.

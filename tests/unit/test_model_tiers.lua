@@ -126,16 +126,17 @@ end
 -- (fireworks + cohere promoted OUT 2026-08-15: keyed, catalog-validated,
 -- probed — they now assert NOT-community while keeping their tier rows.
 -- requesty left this list 2026-08-17: meta router, placements removed;
--- groq promoted 2026-09-07 with a reader's free key, #106.)
-for _idx, legacy in ipairs({ "together", "sambanova", "doubao" }) do
+-- groq promoted 2026-09-07 with a reader's free key, #106; together promoted
+-- 2026-12-08: keyed, every listed model probed with the maintainer's credit.)
+for _idx, legacy in ipairs({ "sambanova", "doubao" }) do
     TestRunner.assert(ModelLists.isCommunity(legacy),
         legacy .. " is in the community set (never maintainer-tested)")
     TestRunner.assert(ModelLists._tiers.standard[legacy] ~= nil,
         legacy .. " keeps its existing tier placements despite community relabel")
 end
-for _idx, promoted in ipairs({ "fireworks", "cohere", "qwen", "kimi", "groq" }) do
+for _idx, promoted in ipairs({ "fireworks", "cohere", "qwen", "kimi", "groq", "together" }) do
     TestRunner.assert(not ModelLists.isCommunity(promoted),
-        promoted .. " was promoted out of the community set (keys sessions 2026-08-15; groq 2026-09-07)")
+        promoted .. " was promoted out of the community set (keys sessions 2026-08-15; groq 2026-09-07; together 2026-12-08)")
     TestRunner.assert(ModelLists._tiers.standard[promoted] ~= nil,
         promoted .. " keeps its tier placements after promotion")
 end
@@ -396,10 +397,12 @@ print("== subscription catalogue includes current Codex models ==")
 do
     local listed = {}
     for _, model in ipairs(ModelLists.openai_codex) do listed[model] = true end
-    for _, model in ipairs({ "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra" }) do
+    for _, model in ipairs({ "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-terra" }) do
         TestRunner.assert(listed[model], "subscription picker includes " .. model)
     end
-    TestRunner.assert(ModelLists.openai_codex[1] == "gpt-5.6-terra",
+    -- The default is a model every plan serves (the ruling of 2026-08-15); 5.6 Terra
+    -- leaves Codex 2026-12-23 and its successor 6.1 Terra needs a paid plan.
+    TestRunner.assert(ModelLists.openai_codex[1] == "gpt-6-luna",
         "adding paid-account models does not change the free-served default")
 end
 
