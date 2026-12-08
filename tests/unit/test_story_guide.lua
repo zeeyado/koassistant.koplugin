@@ -465,6 +465,63 @@ TestRunner:test("view: nothing in an earlier view comes from later in the book",
     end
 end)
 
+TestRunner:test("view: whoever the guide says most about so far comes first, and the book's order among equals", function()
+    -- the invented novel's guide: a person gets a line at the end of every chapter they are in
+    local novel = json.decode(readFile("novel_guide.json"))
+    local g = assert(StoryGuide.read(json.encode(novel)))
+    local ends = StoryGuide.chapterEnds(g)
+    -- what the file itself says of each person up to a place: lines, profiles, ties (counted
+    -- here from the file, not through the code under test)
+    local function weights(limit_spot_pos)
+        local spot_at = {}
+        for name, place in pairs(novel.fixture.places) do spot_at[place.spot] = place.letters end
+        local function passed(spot) return spot_at[spot] ~= nil and spot_at[spot] <= limit_spot_pos end
+        local out, order = {}, {}
+        for at, e in ipairs(novel.guide.entities) do
+            local n = 0
+            for _i, line in ipairs(e.lines) do if passed(line.through) then n = n + 1 end end
+            for _i, profile in ipairs(e.profiles) do if passed(profile.through) then n = n + 1 end end
+            for _i, tie in ipairs(novel.guide.ties) do
+                if (tie.a == e.key or tie.b == e.key) and passed(tie.quotes[1]) then n = n + 1 end
+            end
+            out[e.name], order[e.name] = n, at
+        end
+        return out, order
+    end
+    for _i, chapter in ipairs({ 2, #ends }) do
+        local limit = ends[chapter].to
+        local data = StoryGuide.viewAt(g, limit)
+        local w, file_order = weights(limit)
+        local listed = {}
+        for at, person in ipairs(data.characters) do
+            listed[at] = person.name .. "=" .. tostring(w[person.name])
+            TestRunner:assertEqual(person._weight, nil, "nothing of the ordering is left on an entry")
+            local before = data.characters[at - 1]
+            if before then
+                local more = w[before.name] > w[person.name]
+                local same_in_book_order = w[before.name] == w[person.name] and file_order[before.name] < file_order[person.name]
+                TestRunner:assertTrue(more or same_in_book_order,
+                    "after chapter " .. chapter .. ": " .. before.name .. " (" .. w[before.name] .. ") stands before "
+                        .. person.name .. " (" .. w[person.name] .. ")")
+            end
+        end
+        TestRunner:assertTrue(#data.characters >= 2, "after chapter " .. chapter .. " there is an order to hold ("
+            .. table.concat(listed, ", ") .. ")")
+    end
+    -- and the order is not the file's: the person the file lists first, with one line left to
+    -- them (a name from an edition's opening pages), no longer leads the list
+    local thin = json.decode(readFile("novel_guide.json"))
+    local first = thin.guide.entities[1]
+    first.lines = { first.lines[1] }
+    first.profiles = {}
+    thin.guide.ties = {}
+    local g2 = assert(StoryGuide.read(json.encode(thin)))
+    local data = StoryGuide.viewAt(g2, StoryGuide.chapterEnds(g2)[#ends].to)
+    TestRunner:assertTrue(data.characters[1].name ~= first.name,
+        "the file's first person, with the least said, does not lead (" .. data.characters[1].name .. " does)")
+    TestRunner:assertEqual(data.characters[#data.characters].name, first.name, "and stands last")
+end)
+
 TestRunner:test("describe: what the import message is told", function()
     local d = StoryGuide.describe(guide())
     TestRunner:assertEqual(d.title, "The Lantern at Oslet", "the guide's book")

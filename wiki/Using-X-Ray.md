@@ -464,7 +464,7 @@ Search and marking use every X-Ray of the book, main and sections. Section X-Ray
 
 **The guide's menu** (the X-Ray button, and ☰ on the guide's page): **Open story guide**, **Show it up to my page**, **Spoiler protection: … ▾**, **About this story guide** (whose it is, the file it came from, how it fits) and **Remove story guide…** (asks first; nothing you made is deleted, and the file can be imported again). A guide has no update, rebuild, version, merge or entry edit: its pages are made from the file. Which names are underlined ([Managing entries](#managing-entries), Names and matching) is yours to set as for any X-Ray.
 
-**What is taken from a guide:** the people it describes, their relationships, and its chapter summaries (under Story Arc). Names it only lists, with nothing written about them, are left out, and the import says how many.
+**What is taken from a guide:** the people it describes, their relationships, and its chapter summaries (under Story Arc). The people are listed with those the guide has said most about so far first. Names it only lists, with nothing written about them, are left out, and the import says how many.
 
 **Good to know:**
 

@@ -695,6 +695,14 @@ function StoryGuide.viewAt(guide, limit)
         end
         return best
     end
+    -- how much a guide has written about something up to here (its lines and profiles)
+    local function passedCount(items)
+        local n = 0
+        for _i, item in ipairs(list(items)) do
+            if type(item) == "table" and text(item.text) and passed(item.through) then n = n + 1 end
+        end
+        return n
+    end
     -- the names of an entity or of an entry joined to one, in the order the book uses them
     local function facts(e)
         local names, seen = {}, {}
@@ -706,7 +714,8 @@ function StoryGuide.viewAt(guide, limit)
             end
         end
         if #names == 0 then return nil end
-        return { names = names, line = lastPassed(e.lines), profile = lastPassed(e.profiles) }
+        return { names = names, line = lastPassed(e.lines), profile = lastPassed(e.profiles),
+            said = passedCount(e.lines) + passedCount(e.profiles) }
     end
 
     local entries, by_key = {}, {}
@@ -715,21 +724,22 @@ function StoryGuide.viewAt(guide, limit)
         if type(e) == "table" then
             local own = facts(e)
             local entry = own and { kind = e.kind, wanted = text(e.name), names = own.names,
-                line = own.line, profile = own.profile, ties = {} }
+                line = own.line, profile = own.profile, said = own.said, ties = {} }
             local apart = {}
             for _j, join in ipairs(list(e.joins)) do
                 if type(join) == "table" then
                     local jf = facts(join)
                     if jf and passed(join.at) then
                         entry = entry or { kind = e.kind, wanted = text(e.name), names = {},
-                            line = "", profile = "", ties = {} }
+                            line = "", profile = "", said = 0, ties = {} }
+                        entry.said = entry.said + jf.said
                         for _k, name in ipairs(jf.names) do entry.names[#entry.names + 1] = name end
                         if entry.line == "" then entry.line = jf.line end
                         if entry.profile == "" then entry.profile = jf.profile end
                         if text(join.key) then by_key[join.key] = entry end
                     elseif jf then
                         local alone = { kind = e.kind, wanted = text(join.name), names = jf.names,
-                            line = jf.line, profile = jf.profile, ties = {} }
+                            line = jf.line, profile = jf.profile, said = jf.said, ties = {} }
                         apart[#apart + 1] = alone
                         if text(join.key) then by_key[join.key] = alone end
                     end
@@ -798,17 +808,34 @@ function StoryGuide.viewAt(guide, limit)
             local ties = {}
             for k = 1, #entry.ties do ties[k] = entry.ties[k] end
             local aliases = #entry.aliases > 0 and entry.aliases or nil
+            local weight = (entry.said or 0) + #ties
             if entry.kind == "character" or entry.kind == "group" then
                 characters[#characters + 1] = { name = entry.name, aliases = aliases, role = "",
-                    description = description, connections = #ties > 0 and ties or nil }
+                    description = description, connections = #ties > 0 and ties or nil, _weight = weight }
             elseif entry.kind == "place" then
                 locations[#locations + 1] = { name = entry.name, aliases = aliases,
-                    description = description, references = #ties > 0 and ties or nil }
+                    description = description, references = #ties > 0 and ties or nil, _weight = weight }
             else -- an object, an idea, an event, a kind this code does not know: a term
-                lexicon[#lexicon + 1] = { term = entry.name, aliases = aliases, definition = description }
+                lexicon[#lexicon + 1] = { term = entry.name, aliases = aliases, definition = description,
+                    _weight = weight }
             end
         end
     end
+    -- Whoever the guide says most about so far comes first: the lines and profiles written up
+    -- to here and the ties known by here, counted from what this reader may see alone. A guide
+    -- lists its entries as the book first names them, which puts the people of an edition's
+    -- opening pages (an editor, an illustrator) before everybody. Among equals, the book's order.
+    local function mostSaidFirst(listed)
+        for at, item in ipairs(listed) do item._at = at end
+        table.sort(listed, function(x, y)
+            if x._weight ~= y._weight then return x._weight > y._weight end
+            return x._at < y._at
+        end)
+        for _i, item in ipairs(listed) do item._at, item._weight = nil, nil end
+    end
+    mostSaidFirst(characters)
+    mostSaidFirst(locations)
+    mostSaidFirst(lexicon)
 
     local timeline, parts = {}, {}
     for _i, summary in ipairs(guide.summaries) do
