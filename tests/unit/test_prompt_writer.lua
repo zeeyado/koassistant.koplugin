@@ -88,7 +88,56 @@ TestRunner:test("Custom: the typed words, trimmed and capped; empty falls back",
     local long = string.rep("x", 500)
     TestRunner:assert(#PromptWriter.styleText({ image_gen_style = "custom", image_gen_style_custom = long }) <= 200)
     TestRunner:assertEquals(PromptWriter.styleLabel({}), "Book illustration")
-    TestRunner:assertEquals(#PromptWriter.STYLES, 8, "eight styles, then Custom")
+    TestRunner:assertEquals(#PromptWriter.STYLES, 10, "ten styles, then Custom")
+end)
+TestRunner:test("cleanStyle and listedStyle: the two readers a book's own style shares with the setting (#132)", function()
+    TestRunner:assertEquals(PromptWriter.cleanStyle("  a 1920s\ntravel   poster "), "a 1920s travel poster")
+    TestRunner:assertEquals(PromptWriter.cleanStyle("   "), nil, "blank is none")
+    TestRunner:assertEquals(PromptWriter.cleanStyle(nil), nil)
+    TestRunner:assertEquals(PromptWriter.cleanStyle(7), nil, "only a string")
+    -- the cap counts characters: a style in another script is not cut at half the length
+    local max = PromptWriter.STYLE_MAX_CHARS
+    TestRunner:assertEquals(max, 200)
+    local cut = PromptWriter.cleanStyle(string.rep("ä", max + 30))
+    TestRunner:assertEquals(#cut, 2 * max, "200 two-byte characters, none cut in half")
+    TestRunner:assertEquals(PromptWriter.cleanStyle(string.rep("x", max)), string.rep("x", max), "at the cap: whole")
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        TestRunner:assertEquals(PromptWriter.listedStyle(s.value), s, s.value)
+    end
+    TestRunner:assertEquals(PromptWriter.listedStyle("custom"), nil, "Custom is no listed style")
+    TestRunner:assertEquals(PromptWriter.listedStyle("Woodcut"), nil, "a style is listed by its value, not its name")
+    TestRunner:assertEquals(PromptWriter.listedStyle(nil), nil)
+end)
+TestRunner:test("Film still and Storyboard: their words; only Storyboard has a rule for the writer", function()
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "film" }), "a cinematic film still")
+    TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "film" }), "Film still")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "storyboard" }),
+        "a wordless storyboard of three or four panels in reading order")
+    TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "storyboard" }), "Storyboard")
+    local rule = PromptWriter.styleRule({ image_gen_style = "storyboard" })
+    TestRunner:assert(type(rule) == "string" and rule:find("^%- The style is a storyboard"), tostring(rule))
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        if s.value ~= "storyboard" then
+            TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_style = s.value }), nil, s.value)
+        end
+    end
+    TestRunner:assertEquals(PromptWriter.styleRule({}), nil, "the default")
+    TestRunner:assertEquals(PromptWriter.styleRule(nil), nil)
+    TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_style = "custom", image_gen_style_custom = "a storyboard" }),
+        nil, "a typed style is the reader's words alone")
+end)
+TestRunner:test("systemText: a style's rule is one more line, for a passage only", function()
+    local rule = PromptWriter.styleRule({ image_gen_style = "storyboard" })
+    local plain = PromptWriter.systemText({})
+    local s = PromptWriter.systemText({ style_rule = rule })
+    TestRunner:assert(s:find(rule, 1, true), "the rule is in")
+    TestRunner:assert(not plain:find("storyboard", 1, true), "and only then")
+    TestRunner:assertEquals(#s, #plain + #rule + 1, "nothing else changes")
+    local at_words = s:find("- English, one paragraph, 60 to 150 words", 1, true)
+    TestRunner:assert(at_words and s:find(rule, 1, true) > at_words, "after the length it widens")
+    TestRunner:assertEquals(PromptWriter.systemText({ subject = "entry", style_rule = rule }),
+        PromptWriter.systemText({ subject = "entry" }), "an entry is one subject: no panels")
+    TestRunner:assertEquals(PromptWriter.systemText({ style_rule = "" }), plain)
 end)
 
 print("  [The writer's model]")
@@ -116,6 +165,19 @@ TestRunner:test("target: the chat model by default; Prompt writer's Fast model t
         p, m = PromptWriter.target(fast, "ollama")
         TestRunner:assertEquals(p, "ollama")
         TestRunner:assertEquals(m, nil, "no fast model known: the chat model")
+        -- a model of its own (B850), whatever the chat provider is
+        local pick = { provider = "openai", model = "gpt-big" }
+        p, m = PromptWriter.target({ image_gen_writer_model = "pick", image_gen_writer_pick = pick }, "anthropic")
+        TestRunner:assertEquals(p, "openai")
+        TestRunner:assertEquals(m, "gpt-big")
+        p, m = PromptWriter.target({ image_gen_writer_model = "pick" }, "anthropic")
+        TestRunner:assertEquals(p, "anthropic")
+        TestRunner:assertEquals(m, nil, "nothing picked yet: the chat model")
+        p, m = PromptWriter.target({ image_gen_writer_model = "chat", image_gen_writer_pick = pick }, "anthropic")
+        TestRunner:assertEquals(p, "anthropic")
+        TestRunner:assertEquals(m, nil, "a model picked earlier is not used while Prompt writer is on the chat model")
+        local copy = PromptWriter.pickedModel({ image_gen_writer_pick = pick })
+        TestRunner:assert(copy ~= pick and copy.model == "gpt-big", "a copy: the settings' table is never handed out")
     end)
     ModelLists.resolveTierTarget = real
     if not ok then error(err, 0) end

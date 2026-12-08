@@ -123,6 +123,78 @@ TestRunner:test("membership: every surface toggles through its own pair", functi
     TestRunner:assertEqual(ActionHold.toggle(svc, "nowhere", nil, "explain"), nil, "unknown surface toggles nothing")
 end)
 
+-- Which of the toolbar chips (and of the settings they stand for) an action
+-- follows, under its description (B849; the maintainer, 2026-12-06: "should we
+-- have some indicators that those dont affect certain actions somehow?").
+-- Read from the shipped actions themselves, so a changed flag changes the line.
+TestRunner:test("the chips line: what an action follows, always does and never does", function()
+    local Actions = require("koassistant.prompts.actions")
+    local function line(id, features) return ActionHold.followsLine(Actions.getById(id), features or {}) end
+    TestRunner:assertEqual(line("explain"),
+        "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools.")
+    TestRunner:assertEqual(line("quick_explain"),
+        "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools.")
+    TestRunner:assertEqual(line("translate"), "Follows none of the toolbar chips.")
+    TestRunner:assertEqual(line("translate", { translate_use_context = true }), "Always: Ctx. Follows none of the other toolbar chips.",
+        "with its own context switch on it takes the text around the selection, whatever the chip says")
+    TestRunner:assertEqual(line("quick_define"), "Follows none of the toolbar chips. Its context: Dictionary Settings.")
+    TestRunner:assertEqual(line("dictionary"), "Follows none of the toolbar chips. Its context: Dictionary Settings.")
+    -- an action that always searches says so
+    local fact = line("fact_check")
+    TestRunner:assertTrue(fact:find("Always: Web.", 1, true) ~= nil, fact)
+    TestRunner:assertTrue(fact:find("Never: your domain", 1, true) ~= nil, fact)
+    -- the facts behind the line, as data
+    local facts = ActionHold.chipFacts(Actions.getById("explain"), {})
+    TestRunner:assertEqual(table.concat(facts.follows, " "), "domain quick ctx attach spoiler")
+    TestRunner:assertEqual(table.concat(facts.never, " "), "web tools")
+    TestRunner:assertEqual(#facts.always, 0)
+    -- a reader's own action: every flag left open follows
+    local own = { id = "mine", context = "highlight", prompt = "Tell me about {highlighted_text}", source = "ui" }
+    TestRunner:assertEqual(ActionHold.followsLine(own, {}), "Follows: your domain, Web, Ctx, Attach, Spoiler Protection. Never: Tools, Quick.")
+    own.use_surrounding_context = true
+    TestRunner:assertEqual(ActionHold.followsLine(own, {}),
+        "Follows: your domain, Web, Attach, Spoiler Protection. Always: Ctx. Never: Tools, Quick.")
+    -- a book action: no Ctx (there is no selection), the rest by its flags
+    local book = { id = "b", context = "book", prompt = "About {title}", accept_quick_answer = true }
+    TestRunner:assertEqual(ActionHold.followsLine(book, {}), "Follows: your domain, Web, Quick, Attach, Spoiler Protection. Never: Tools.")
+    -- a general action: neither Ctx nor Spoiler Protection applies
+    TestRunner:assertEqual(ActionHold.followsLine({ id = "g", context = "general", prompt = "Hello" }, {}),
+        "Follows: your domain, Web, Attach. Never: Tools, Quick.")
+    -- a button that is no request has no line
+    TestRunner:assertEqual(ActionHold.followsLine({ id = "xray_lookup", local_handler = "xray_lookup" }, {}), nil)
+    TestRunner:assertEqual(ActionHold.followsLine({ id = "model_switch", menu_button = true }, {}), nil)
+    TestRunner:assertEqual(ActionHold.followsLine(nil, {}), nil)
+    -- each fact is what the request's own assembly reads (no rule restated here)
+    local src = io.open("koassistant/ui/action_hold.lua", "r"):read("*a")
+    TestRunner:assertTrue(src:find("Actions.effectiveSurroundingContextMode(action, features,", 1, true) ~= nil)
+    TestRunner:assertTrue(src:find('require("koassistant.request.attachments").skippedBy(action)', 1, true) ~= nil)
+end)
+
+TestRunner:test("the menu's title: the description, then the chips line", function()
+    local saved = { package.loaded["ui/widget/buttondialog"], package.loaded["koassistant.request.run_options"] }
+    local shown
+    package.loaded["ui/widget/buttondialog"] = { new = function(_cls, o) shown = o return o end }
+    local Actions = require("koassistant.prompts.actions")
+    local explain = Actions.getById("explain")
+    local plugin = {
+        action_service = { isInSelectionMenu = function() return true end },
+        settings = { readSetting = function() return {} end },
+    }
+    ActionHold.show(plugin, explain, { surface = "selection" })
+    TestRunner:assertTrue(type(shown) == "table" and type(shown.title) == "string", "a menu with a title")
+    TestRunner:assertTrue(shown.title:find("Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools.", 1, true) ~= nil, shown.title)
+    if explain.description and explain.description ~= "" then
+        TestRunner:assertEqual(shown.title:sub(1, #explain.description), explain.description, "the description first")
+        TestRunner:assertTrue(shown.title:find("\n\nFollows:", 1, true) ~= nil, "the line a paragraph of its own")
+    end
+    TestRunner:assertEqual(shown.buttons[1][1].text, "Remove from the selection menu", "the selection menu is a surface of the menu")
+    -- an action with no description: the line alone
+    shown = nil
+    ActionHold.show(plugin, { id = "mine", context = "highlight", prompt = "x", source = "ui" }, { surface = "selection" })
+    TestRunner:assertEqual(shown.title, "Follows: your domain, Web, Ctx, Attach, Spoiler Protection. Never: Tools, Quick.")
+    package.loaded["ui/widget/buttondialog"], package.loaded["koassistant.request.run_options"] = saved[1], saved[2]
+end)
+
 TestRunner:test("the real action_service has every method the surface table names", function()
     local ActionService = require("koassistant.prompts.action_service")
     for surface, spec in pairs(ActionHold.SURFACES) do

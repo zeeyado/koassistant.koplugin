@@ -713,10 +713,13 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
 
     -- Per-book MAIN response-language override (Book Settings ▸ Languages ▸ AI response
     -- language) — applies to every action's system prompt, distinct from translate/dictionary.
+    -- With Answer in the Book's Language on, a book without one is answered in its own
+    -- language when that is one of Your Languages (BookSettings.responseLanguageFor).
     local lang_fields = {
         interaction_languages = features.interaction_languages,
         user_languages = features.user_languages or "",
         primary_language = features.primary_language,
+        answer_in_book_language = features.answer_in_book_language,
     }
     -- THE per-book identity for this request (response language, effort dials,
     -- Background — one rule so they always resolve against the SAME book, the
@@ -744,8 +747,15 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         end
     end
     if lang_file then
-        lang_fields = require("koassistant.books.book_settings").applyResponseLanguageOverride(
-            lang_fields, SafeDocSettings.resolve(lang_file))
+        -- The book's language only for a request about one book: a library action
+        -- keeps its first book's explicit override, as before, but is not answered
+        -- in that book's language. ({response_language} agrees: handlePredefinedPrompt
+        -- resolves it with no book for general and library requests.)
+        local lang_ds = SafeDocSettings.resolve(lang_file)
+        local one_book = not features.is_general_context and not features.is_library_context
+        lang_fields = BookSettings.applyResponseLanguageOverride(lang_fields, lang_ds, one_book and function()
+            return BookSettings.bookLanguage(lang_ds, lang_file, plugin and plugin.ui)
+        end or nil)
     end
 
     -- Web search: layered override baked into config.enable_web_search — handlers read it
@@ -1068,6 +1078,14 @@ local DISPATCH_TRANSIENTS = {
 }
 local function dropDispatchTransients(features)
     if type(features) ~= "table" then return end
+    -- A run that will not happen (the question was cancelled or refused) was
+    -- started on text selected in a window, which stays marked there until
+    -- the run takes the mark over: it comes off now, as at a dispatch that
+    -- ends with no answer (B819; since B846 a quick row in a window can ask)
+    local window_selection = features._window_selection
+    if type(window_selection) == "table" and type(window_selection.clear) == "function" then
+        pcall(window_selection.clear)
+    end
     for _idx, k in ipairs(DISPATCH_TRANSIENTS.entry) do features[k] = nil end
     for _idx, k in ipairs(DISPATCH_TRANSIENTS.later) do features[k] = nil end
 end
@@ -4385,15 +4403,19 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     end
     -- Response language for prompt-LOCAL naming ({response_language} — the
     -- X-Ray JSON tails): the SAME primary the system instruction announces,
-    -- incl. the per-book response-language override. Named again at the JSON
-    -- rules because thousands of chars of non-primary source text pull models
-    -- off the far-away system instruction (device report 2026-08-02: Arabic
-    -- book → Arabic X-Ray despite "Always respond in English" on the wire).
-    local response_lang_fields = require("koassistant.books.book_settings").applyResponseLanguageOverride({
+    -- incl. the per-book response-language override and Answer in the Book's
+    -- Language. Named again at the JSON rules because thousands of chars of
+    -- non-primary source text pull models off the far-away system instruction
+    -- (device report 2026-08-02: Arabic book → Arabic X-Ray despite "Always
+    -- respond in English" on the wire).
+    local response_lang_fields = BookSettings.applyResponseLanguageOverride({
         interaction_languages = config.features.interaction_languages,
         user_languages = config.features.user_languages,
         primary_language = config.features.primary_language,
-    }, per_book_ds)
+        answer_in_book_language = config.features.answer_in_book_language,
+    }, per_book_ds, function()
+        return BookSettings.bookLanguage(per_book_ds, per_book_file, ui)
+    end)
     local effective_response_language = SystemPrompts.parseUserLanguages(
         response_lang_fields.interaction_languages or response_lang_fields.user_languages,
         response_lang_fields.primary_language)
@@ -4583,6 +4605,16 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                         { char_count = context_chars, after_limit = ctx_after_limit })
                 end
             end
+        end
+        -- Words selected in a window (B846): the dictionary's context is cut
+        -- from the WINDOW's text, by the same setting, as it is cut from the
+        -- page for a word of the book ("the action should behave the same as
+        -- it does in the book", the maintainer 2026-12-06). What that text
+        -- was made from is judged below, for the provider the request goes to.
+        if has_dict_channel and window_chat
+                and (not message_data.context or message_data.context == "") then
+            message_data.context = require("koassistant.ui.window_chat").dictionaryContext(window_chat,
+                message_data.dictionary_context_mode, config.features.dictionary_context_chars or 100)
         end
         -- Mirror the resolved mode (and any context extracted here) back onto
         -- temp_config, like the languages above: the compact viewer's Ctx label and
@@ -4993,9 +5025,11 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- window's text out), as much of that text as the run's own mode says;
     -- the kinds that went along go on the chat's record
     if window_chat and xray_prefix then
+        -- (an action takes of the window's text what it takes of the text
+        -- around a selection in the book: WindowChat.actionMode, B846)
         local wc_prefix, wc_kinds = require("koassistant.ui.window_chat").requestPrefix(
             temp_config.features or {}, effective_provider,
-            BookSettings.highlightRunBook(temp_config.features or {}, ui), ui)
+            BookSettings.highlightRunBook(temp_config.features or {}, ui), ui, prompt)
         if wc_prefix then message_data.request_prefix = wc_prefix end
         if #wc_kinds > 0 then message_data._window_kinds = wc_kinds end
     end
@@ -5005,7 +5039,24 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- The funnel asked on Ask (Allow once rides temp_config); a Never for all
     -- books, for this book or for this chat, or an Ask left unanswered, drops it
     -- here, for the provider the request goes to
-    if (message_data.surrounding_context and message_data.surrounding_context ~= "")
+    if window_chat and message_data.context and message_data.context ~= "" then
+        -- The dictionary's context of a run on words selected in a WINDOW is
+        -- that window's text (B846): it goes where what the window's text was
+        -- made from may go (a footnote: the text around what you tap; an
+        -- X-Ray entry or a saved result: what it was built from; a reference
+        -- entry: nothing of the reader's), and those kinds go on the chat's record
+        local WC = require("koassistant.ui.window_chat")
+        if WC.contextAllowed(window_chat, temp_config.features or {}, effective_provider,
+                BookSettings.highlightRunBook(temp_config.features or {}, ui), ui) then
+            if not message_data._window_kinds then
+                local wc_kinds = WC.kinds(window_chat)
+                if #wc_kinds > 0 then message_data._window_kinds = wc_kinds end
+            end
+        else
+            message_data.context = nil
+            if temp_config.features then temp_config.features.dictionary_context = nil end
+        end
+    elseif (message_data.surrounding_context and message_data.surrounding_context ~= "")
             or (message_data.context and message_data.context ~= "") then
         local NearbyGates = require("koassistant.request.privacy_gates")
         if not NearbyGates.allows("nearby_text", NearbyGates.context(temp_config.features or {},
@@ -10010,7 +10061,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 _window_chat = configuration.features._window_chat,
                                 _xray_chat_kinds = configuration.features._xray_chat_kinds,
                                 _xray_chat_highlights = configuration.features._xray_chat_highlights,
-                            } or nil)
+                            } or nil, nil, send_rv and send_rv.provider
+                                or require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                                    configuration.features, nil, configuration.provider))
                         for _k, need in ipairs(xr_kinds or {}) do
                             da_kinds[#da_kinds + 1] = need
                             da_amounts[need.kind] = xr_amounts[need.kind]
@@ -13533,6 +13586,8 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
                     writer = true,
                     note = true,
                     xray = xray_data,
+                    book = book_info and book_info.file,
+                    ui = ui,
                     state = state,
                     actions = {
                         { text = _("Generate"), callback = function()

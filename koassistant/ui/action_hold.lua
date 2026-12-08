@@ -33,6 +33,8 @@ ActionHold.SURFACES = {
     dictionary    = { is_in = "isInDictionaryPopup", toggle = "toggleDictionaryPopupAction" },
     quick_actions = { is_in = "isInQuickActions",    toggle = "toggleQuickAction" },
     file_browser  = { is_in = "isInFileBrowser",     toggle = "toggleFileBrowserAction" },
+    -- the menu a text selection gets inside a window (B824)
+    selection     = { is_in = "isInSelectionMenu",   toggle = "toggleSelectionMenuAction" },
     input         = {},
 }
 
@@ -42,6 +44,7 @@ function ActionHold.surfaceLabel(surface)
     elseif surface == "quick_actions" then return _("Quick Actions")
     elseif surface == "file_browser" then return _("the file browser menu")
     elseif surface == "input" then return _("this input dialog")
+    elseif surface == "selection" then return _("the selection menu")
     end
     return nil
 end
@@ -279,6 +282,108 @@ local function showMore(plugin, action, rows, opts)
     UIManager:show(dialog)
 end
 
+-- The input window's toolbar chips, in their row's order
+local CHIPS = { "domain", "web", "tools", "quick", "ctx", "attach", "spoiler" }
+
+-- A chip by the name a reader knows it by (the domain chip shows the domain's own name)
+local function chipName(id)
+    if id == "domain" then return _("your domain")
+    elseif id == "web" then return _("Web")
+    elseif id == "tools" then return _("Tools")
+    elseif id == "quick" then return _("Quick")
+    elseif id == "ctx" then return _("Ctx")
+    elseif id == "attach" then return _("Attach")
+    elseif id == "spoiler" then return _("Spoiler Protection")
+    end
+    return id
+end
+
+--- What ONE action takes of the input window's toolbar chips, and of the
+--- settings they stand for wherever else the action is started (B849; the
+--- maintainer, 2026-12-06: "should we have some indicators that those dont
+--- affect certain actions somehow?"). The chips describe a typed message; an
+--- action follows a chip only where its own definition leaves that open. Each
+--- fact is read from what the request's assembly reads, never restated:
+---   domain   the reader's domain and the book's Background: unless the action leaves them out
+---   web      the action's own flag beats the chip (always / never); none = the chip
+---   tools    a typed message alone: an action's chat stays free of book tools
+---   quick    only an action that takes the Quick preset
+---   ctx      the text around the selection, by the rule of the request itself
+---            (Actions.effectiveSurroundingContextMode); highlight actions only
+---   attach   plain actions (Attachments.skippedBy)
+---   spoiler  book and highlight actions, unless the action opts out
+--- Pure.
+--- @return table { follows = { chip ids }, always = { ... }, never = { ... },
+---   dict_context = true when the action's own context is the dictionary's }
+function ActionHold.chipFacts(action, features)
+    local facts = { follows = {}, always = {}, never = {} }
+    if type(action) ~= "table" then return facts end
+    features = features or {}
+    local state = {}
+    state.domain = action.skip_domain and "never" or "follows"
+    if action.enable_web_search == true then state.web = "always"
+    elseif action.enable_web_search == false then state.web = "never"
+    else state.web = "follows" end
+    state.tools = "never"
+    state.quick = action.accept_quick_answer and "follows" or "never"
+    local context = action.original_context or action.context
+    if context == "highlight" or context == "both" then
+        local Actions = require("koassistant.prompts.actions")
+        if Actions.effectiveSurroundingContextMode(action, features, nil) then
+            state.ctx = "always"
+        elseif Actions.effectiveSurroundingContextMode(action, features, "sentence") then
+            state.ctx = "follows"
+        else
+            state.ctx = "never"
+        end
+        local prompt = type(action.prompt) == "string" and action.prompt or ""
+        facts.dict_context = (prompt:find("{context_section}", 1, true) ~= nil
+            or prompt:find("{context}", 1, true) ~= nil) or nil
+    end
+    state.attach = require("koassistant.request.attachments").skippedBy(action) and "never" or "follows"
+    if context == "highlight" or context == "both" or context == "book" then
+        state.spoiler = action.skip_spoiler == true and "never" or "follows"
+    end
+    for _idx, id in ipairs(CHIPS) do
+        local list = state[id] and facts[state[id]]
+        if list then list[#list + 1] = id end
+    end
+    return facts
+end
+
+local function chipNames(ids)
+    local names = {}
+    for _idx, id in ipairs(ids) do names[#names + 1] = chipName(id) end
+    return table.concat(names, ", ")
+end
+
+--- The same as one line for the hold menu, under the action's description.
+--- nil for a button that is no request (a local action, the model button).
+function ActionHold.followsLine(action, features)
+    if type(action) ~= "table" or action.local_handler or action.menu_button then return nil end
+    local facts = ActionHold.chipFacts(action, features)
+    local parts = {}
+    if #facts.follows > 0 then
+        parts[#parts + 1] = T(_("Follows: %1."), chipNames(facts.follows))
+        if #facts.always > 0 then
+            parts[#parts + 1] = T(_("Always: %1."), chipNames(facts.always))
+        end
+        if #facts.never > 0 then
+            parts[#parts + 1] = T(_("Never: %1."), chipNames(facts.never))
+        end
+    elseif #facts.always > 0 then
+        -- (what it leaves out is every other chip: said once)
+        parts[#parts + 1] = T(_("Always: %1."), chipNames(facts.always))
+        parts[#parts + 1] = _("Follows none of the other toolbar chips.")
+    else
+        parts[#parts + 1] = _("Follows none of the toolbar chips.")
+    end
+    if facts.dict_context then
+        parts[#parts + 1] = _("Its context: Dictionary Settings.")
+    end
+    return table.concat(parts, " ")
+end
+
 --- Open the hold menu.
 --- @param plugin table The AskGPT instance (action_service, settings)
 --- @param action table The action held
@@ -362,10 +467,16 @@ function ActionHold.show(plugin, action, opts)
         table.insert(buttons, { manage[i], manage[i + 1] })
         i = i + 2
     end
-    -- The description alone: the reader knows which action they held
+    -- The description alone (the reader knows which action they held), then
+    -- which of the toolbar chips and their settings the action follows (B849)
     local title
     if action.description and action.description ~= "" then
         title = action.description
+    end
+    local ok_line, line = pcall(ActionHold.followsLine, action,
+        plugin.settings and plugin.settings:readSetting("features") or {})
+    if ok_line and line then
+        title = title and (title .. "\n\n" .. line) or line
     end
     dialog = ButtonDialog:new{
         title = title,

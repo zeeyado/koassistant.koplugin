@@ -451,7 +451,7 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
     Dialogs.executeDirectAction = function(_ui, action, text, cfg) runs[#runs + 1] = { action = action, text = text, cfg = cfg } end
     local restore = function() end
     local ok, err = pcall(function()
-        -- (the row "Chat about this…" has a test of its own below: off here)
+        -- (the row "Chat/Action" has a test of its own below: off here)
         local features = { selection_menu_chat = false }
         local all = {
             { id = "dictionary", text = "Dictionary", context = "highlight", dictionary_view = true },
@@ -759,15 +759,24 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
     -- KOReader's dictionary window: a lookup that stays its own keeps its own way with the mark
     local a = assert(main:find("function AskGPT:patchTextSelectionHandlers()", 1, true))
     local patch = main:sub(a, assert(main:find("\nend\n", a, true)))
-    TestRunner:assertTrue(patch:find("function() clearDictHighlight(dql_self) end),\n              function() orig_args(text, hold_duration) end)\n            return", 1, true) ~= nil,
-        "nothing is cleared for it here")
+    TestRunner:assertTrue(patch:find("            ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,\n"
+        .. "              ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(dictTextWidget(dql_self)),\n"
+        .. "                function() clearDictHighlight(dql_self) end),\n"
+        .. "              function() orig_args(text, hold_duration) end,\n", 1, true) ~= nil,
+        "nothing is cleared for it here (the call's answer is not asked for)")
+    -- ... and every one of the three hands on what its window is, with what
+    -- stands around the word (B857: the word's sentence for a run that takes the lookup over)
+    local _b, described = patch:gsub("ChatGPTViewer%.windowAt%(", "")
+    TestRunner:assertEqual(described, 3, "the text viewer, the dictionary window, the footnote popup")
+    TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find("ChatGPTViewer.windowAt(opts.window, text_widget(), text)", 1, true) ~= nil,
+        "an X-Ray page too")
 
     -- KOReader's footnote popup (B825): the same rule, its own lookup for a word, the menu for more
     local fa = assert(patch:find("function FootnoteWidget:init(...)", 1, true), "the footnote popup's start is wrapped")
     local footnote = patch:sub(fa)
     TestRunner:assertTrue(footnote:find("if not switchOn() or not (reader_ui and reader_ui.dictionary) then\n        return orig_args(text, hold_duration)", 1, true) ~= nil,
         "the switch off: KOReader's own answer to a selection there")
-    TestRunner:assertTrue(footnote:find("ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(textWidget()), clear),\n          function() orig_args(text, hold_duration) end)", 1, true) ~= nil,
+    TestRunner:assertTrue(footnote:find("ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(textWidget()), clear),\n          function() orig_args(text, hold_duration) end,", 1, true) ~= nil,
         "a word: the popup's own lookup, told where the word stands")
     TestRunner:assertTrue(footnote:find("selection_boxes = ChatGPTViewer.selectionBoxes(textWidget()),", 1, true) ~= nil)
     -- and KOReader's three windows select as the plugin's own do, under the switch (B821, B828)
@@ -804,9 +813,38 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
     TestRunner:assertEqual(clears, 2, "a local action, and a run that ends with no answer")
 end)
 
--- B824 steps 2 and 3: "Chat about this…" is a row of the menu, and every run
--- started there knows what kind of window the words were selected in.
-TestRunner:test("Chat about this is a row of the menu; a quick row's run says where the words were selected", function()
+-- Since B846 a quick row in a window can ask before it runs (the window's
+-- text, where that needs the reader's yes). A question cancelled or refused
+-- is a run that never starts: the selection's mark in its window comes off.
+TestRunner:test("a question cancelled before a run from a window: the selection's mark comes off with the run's other marks", function()
+    TestRunner:assertTrue(type(Dialogs.dropDispatchTransients) == "function")
+    local cleared = 0
+    local features = {
+        _window_selection = { boxes = {}, clear = function() cleared = cleared + 1 end },
+        _xray_context_prefix = "(Note: ...)", _non_document_selection = true, _data_once = {}, kept = true,
+    }
+    Dialogs.dropDispatchTransients(features)
+    TestRunner:assertEqual(cleared, 1, "the one way the window's mark comes off, called once")
+    TestRunner:assertEqual(features._window_selection, nil)
+    TestRunner:assertEqual(features._xray_context_prefix, nil)
+    TestRunner:assertEqual(features._data_once, nil)
+    TestRunner:assertEqual(features.kept, true, "a setting is no transient")
+    -- nothing to clear, a mark with no way off, a clear that fails: never an error
+    Dialogs.dropDispatchTransients({})
+    Dialogs.dropDispatchTransients({ _window_selection = {} })
+    Dialogs.dropDispatchTransients({ _window_selection = { clear = function() error("the window is gone") end } })
+    Dialogs.dropDispatchTransients(nil)
+    -- the dispatch's question hands this function over for its Cancel and its refusal
+    local dialogs = read("koassistant/ui/dialogs.lua")
+    TestRunner:assertTrue(dialogs:find("dropDispatchTransients = dropDispatchTransients,", 1, true) ~= nil)
+end)
+
+-- B824 steps 2 and 3: "Chat/Action" is a row of the menu (named as the same
+-- door is in the book's highlight menu; the maintainer, 2026-12-06), and every
+-- run started there knows what kind of window the words were selected in and
+-- takes of its text what the action takes of the text around a selection in
+-- the book (B846).
+TestRunner:test("Chat/Action is a row of the menu; a quick row's run says where the words were selected and carries the window's text as the action takes it", function()
     local WindowChat = require("koassistant.ui.window_chat")
     local real_run, real_start = Dialogs.executeDirectAction, WindowChat.start
     local runs, starts = {}, {}
@@ -838,7 +876,8 @@ TestRunner:test("Chat about this is a row of the menu; a quick row's run says wh
         }, { __index = require("koassistant.prompts.action_service") })
         local plugin = { configuration = base, settings = settings, action_service = service }
         local ui = { document = { file = "/books/open.epub" } }
-        local window = { kind = "footnote", text = "A lantern still burns on the table, so the night was a long one.",
+        local window = { kind = "footnote",
+            text = "The carter kept the toll ledger through the winter. A lantern still burns on the table.",
             kinds = { "nearby_text" } }
         local cleared = 0
         local function menu(opts)
@@ -856,14 +895,18 @@ TestRunner:test("Chat about this is a row of the menu; a quick row's run says wh
         end
         -- as shipped: the row is there, last of the action rows
         local rows, order, closed = menu()
-        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain | Chat about this…")
-        rows["Chat about this…"]()
+        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain | Chat/Action")
+        rows["Chat/Action"]()
         TestRunner:assertEqual(closed(), 1, "the menu closes")
         TestRunner:assertEqual(cleared, 1, "the selection's mark goes: the input window covers it")
         TestRunner:assertEqual(#starts, 1)
         TestRunner:assertEqual(starts[1].text, "the toll ledger", "on the selected words")
         TestRunner:assertEqual(starts[1].o.document_path, "/books/open.epub", "the window's book")
-        TestRunner:assertEqual(starts[1].o.window, window, "and what the window is")
+        -- (a copy of what the window handed over: the menu adds what stands around the selection)
+        TestRunner:assertTrue(starts[1].o.window ~= window, "and what the window is, on a copy of the menu's own")
+        TestRunner:assertEqual(starts[1].o.window.kind, "footnote")
+        TestRunner:assertEqual(starts[1].o.window.text, window.text)
+        TestRunner:assertEqual(window.around, nil, "the window's own table is untouched")
         TestRunner:assertEqual(starts[1].o.ui, ui)
         TestRunner:assertEqual(#runs, 0, "nothing is asked of a model to open it")
         -- a quick row that answers about the words: the window's kind on its copy, one sentence for the model
@@ -872,18 +915,49 @@ TestRunner:test("Chat about this is a row of the menu; a quick row's run says wh
         local f = runs[1].cfg.features
         TestRunner:assertEqual(f._window_chat.kind, "footnote")
         TestRunner:assertEqual(f._window_chat.sel, "the toll ledger")
-        TestRunner:assertEqual(f._window_chat.mode, "none", "a quick row takes no more of the window's text along")
+        TestRunner:assertEqual(f._window_chat.mode, "auto", "the reader's setting for windows: what a chat about the same words would send")
+        TestRunner:assertEqual(f._window_chat.dict_mode, "sentence", "and the dictionary's own setting, for an action that has its place for it")
         TestRunner:assertEqual(f._xray_context_prefix,
             "(Note: The reader selected the text below in a footnote or note popup of this book. "
-            .. require("koassistant.ui.window_chat").NOTE_RULE .. ")")
+            .. require("koassistant.ui.window_chat").NOTE_RULE .. ")",
+            "the note alone here: the window's text is added at the dispatch, after its question")
+        -- what the dispatch then writes for this action, and what it asks for first
+        local WC = require("koassistant.ui.window_chat")
+        local note, kinds = WC.requestPrefix(f, "p", "/books/open.epub", nil, runs[1].action)
+        TestRunner:assertTrue(note:find("The text it stands in, for context (the selection is marked >>>like this<<<):\n"
+            .. "The carter kept >>>the toll ledger<<< through the winter. A lantern still burns on the table.", 1, true) ~= nil, note)
+        TestRunner:assertEqual(#kinds, 1)
+        local needed = WC.neededKinds(f, runs[1].action)
+        TestRunner:assertEqual(needed[1].kind, "nearby_text")
+        TestRunner:assertEqual(needed[1].required, false, "optional: the run goes on without it")
         -- a translation and a dictionary-shaped answer are about the words alone
         rows = menu()
         rows["Translate"]()
         TestRunner:assertEqual(runs[2].cfg.features._xray_context_prefix, nil, "no note before a text to translate")
         TestRunner:assertEqual(runs[2].cfg.features._window_chat.kind, "footnote", "the kind is on record all the same")
+        TestRunner:assertEqual(WC.neededKinds(runs[2].cfg.features, runs[2].action), nil, "and a translation takes nothing of the window's text")
         rows = menu()
         rows["Quick Define"]()
         TestRunner:assertEqual(runs[3].cfg.features._xray_context_prefix, nil)
+        TestRunner:assertEqual(runs[3].cfg.features.dictionary_context, "", "never a sentence of the open book: the window's is put there at the dispatch")
+        TestRunner:assertEqual(runs[3].cfg.features._no_context_available, nil, "the window has the words' sentence: the answer's window can switch it off and on")
+        -- (its prompt has the dictionary's place for context)
+        runs[3].action.prompt = "Define {highlighted_text}\n\n{context_section}"
+        TestRunner:assertEqual(WC.neededKinds(runs[3].cfg.features, runs[3].action)[1].kind, "nearby_text")
+        -- words that are not in the window's text have no sentence there
+        rows = menu({ text = "a phrase from elsewhere" })
+        rows["Quick Define"]()
+        TestRunner:assertEqual(runs[4].cfg.features._no_context_available, true)
+        TestRunner:assertEqual(runs[4].cfg.features._original_context, "")
+        table.remove(runs)
+        -- the reader's setting on Nothing: nothing of the window's text with a quick row
+        base.features.window_selection_context = "none"
+        rows = menu()
+        rows["Quick Explain"]()
+        TestRunner:assertEqual(runs[4].cfg.features._window_chat.mode, "none")
+        TestRunner:assertEqual(WC.neededKinds(runs[4].cfg.features, runs[4].action), nil)
+        table.remove(runs)
+        base.features.window_selection_context = nil
         -- a general chat's window: no book to speak of
         rows = menu({ document_path = "__GENERAL_CHATS__", window = { kind = "chat", text = "An answer." } })
         rows["Quick Explain"]()

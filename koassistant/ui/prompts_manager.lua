@@ -6166,9 +6166,9 @@ function PromptsManager:_buildSelectionMenuItems(bold_id)
         local source_indicator = ""
         if action.source == "ui" then source_indicator = " ★"
         elseif action.source == "config" then source_indicator = " ◆" end
-        -- "Chat about this…" is a row of the menu, no action: it opens the
+        -- "Chat/Action" is a row of the menu, no action: it opens the
         -- input window on the selection. Its tick is its own switch.
-        local name = action.menu_row and _("Chat about this…")
+        local name = action.menu_row and _("Chat/Action")
             or (ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action))
         if action.menu_row then action.text = name end
 
@@ -6243,7 +6243,7 @@ function PromptsManager:showSelectionMenuManager()
             if not menu_item then return end
             if menu_item.follow_row then
                 UIManager:show(InfoMessage:new{
-                    text = _("While this is ticked, the selection menu offers Translate and whatever the Minimal Popup's own list holds. Changing anything here makes the list this menu's own."),
+                    text = _("While this is ticked, the selection menu offers Translate and whatever the Minimal Popup's own list holds. Moving a row keeps it ticked: the order is yours. Adding or removing an action makes the list this menu's own."),
                 })
                 return
             end
@@ -6281,7 +6281,7 @@ function PromptsManager:showSelectionMenuManager()
             else
                 if menu_item.action.menu_row then
                     UIManager:show(InfoMessage:new{
-                        text = _("Chat about this…\n\nOpens the input window on the selected text: type a question or pick an action. The chat is saved with the book the window belongs to.\n\nTap to add it to the selection menu."),
+                        text = _("Chat/Action\n\nOpens the input window on the selected text: type a question or pick an action. The chat is saved with the book the window belongs to.\n\nTap to add it to the selection menu."),
                         timeout = 5,
                     })
                     return

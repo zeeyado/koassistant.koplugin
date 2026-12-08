@@ -78,7 +78,7 @@ Other ways in: the **Group** row of a book's Book Settings or Book Hub (a **Whic
 
 A group can hold values for many of the settings a book can, so a series is set up once:
 
-- **Domain**, **Research mode**, **Background** and **Spoiler protection**;
+- **Domain**, **Research mode**, **Background**, **Spoiler protection** and **Image style** (one look for the pictures of all its books, [Image Generation](Image-Generation#a-books-own-style));
 - under **X-Ray ▸**: **Automatic X-Ray**, **New X-Ray preset**, **New X-Ray categories** (with Current State), **New X-Ray depth**, **New X-Ray type**, **Checkpoint spacing** and **Carried entries**;
 - under **Privacy & Data ▸**: **Book text**, **Highlights**, **Annotation notes**, **Notebook** and **Text around what you tap**, each Not set, Allow or Never. A group's Never keeps that kind of every member out of every request, trusted providers included, as a book's own Never does ([Privacy and Data](Privacy-and-Data#group-values));
 - under **Languages ▸**: the AI response language, translation language, dictionary language and book text language.

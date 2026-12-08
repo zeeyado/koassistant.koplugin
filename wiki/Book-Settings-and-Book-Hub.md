@@ -17,7 +17,7 @@ Several per-book values are also reachable from the input dialog's chips: tap **
 
 ## What you can set per book
 
-Each row shows its current value: most read "Follow global (X)" when the book has not set them, and "Follow group X (value)" when the book follows one of its [groups](Book-Groups-and-Series) for that setting. Most open a small picker in which **Follow global** is a choice, and so is following a group that sets the value; many of these pickers also have a **Global** tab beside **For this book**, and Book Settings opens them on the book's tab (the Global tab changes the global default instead). The screen leads with a few headline rows (Domain, Background, Research mode, Spoiler protection, Group) and continues with six sub-screens, each with a badge counting its customized settings (the quiz overrides count as one): **X-Ray**, **Chat behavior**, **Privacy & Data**, **Identity**, **Quiz settings**, **Languages**.
+Each row shows its current value: most read "Follow global (X)" when the book has not set them, and "Follow group X (value)" when the book follows one of its [groups](Book-Groups-and-Series) for that setting. Most open a small picker in which **Follow global** is a choice, and so is following a group that sets the value; many of these pickers also have a **Global** tab beside **For this book**, and Book Settings opens them on the book's tab (the Global tab changes the global default instead). The screen leads with a few headline rows (Domain, Background, Research mode, Spoiler protection, Group, Image style) and continues with six sub-screens, each with a badge counting its customized settings (the quiz overrides count as one): **X-Ray**, **Chat behavior**, **Privacy & Data**, **Identity**, **Quiz settings**, **Languages**.
 
 ### Headline rows
 
@@ -28,6 +28,7 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | **Research mode** | Follow global / On / Off | [Research Mode](Research-Mode); Off suppresses it even when a DOI is detected |
 | **Spoiler protection** | Follow global / On / Off | [Spoiler Protection](Spoiler-Protection); research mode or a book marked Finished stands it down, and the row says so |
 | **Group** | tap: the Group Hub; hold: the memberships popup | the book's group membership ("None" when it is in no group): tap opens its Group Hub (a chooser when it is in several, the memberships popup when it is in none), hold opens the memberships popup, where the book joins a group or starts one |
+| **Image style** | Follow global / a style of the list / Custom… (your own words) | how this book's pictures look, in place of **Settings → Advanced → Image Generation → Style**; the picture popup's **Style** button opens the same list ([Image Generation](Image-Generation#a-books-own-style)) |
 
 ### Chat behavior
 

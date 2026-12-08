@@ -317,7 +317,7 @@ end
 --- @param popup_saved table|nil features.minimal_popup_actions
 --- @return table list (array of action ids)
 --- @return boolean following (the list is the popup's, not the reader's own)
---- The id of the row "Chat about this…" in that list (B824 step 3). No action:
+--- The id of the row "Chat/Action" in that list (B824 step 3). No action:
 --- it opens the input window on the selection. Its tick is a switch of its
 --- own (features.selection_menu_chat, on unless false), so that ticking it
 --- never changes whether the list follows the Minimal Popup's; the list only
@@ -343,6 +343,30 @@ function Constants.resolveSelectionMenuList(saved, popup_saved)
     table.sort(rest)
     for _idx, id in ipairs(rest) do list[#list + 1] = id end
     return list, true
+end
+
+--- A list in the reader's own order (B858): the ids of `order` that the list
+--- holds, in that order, then the list's others where they stood (an action
+--- the Minimal Popup's list gained later). PURE. The selection menu's list
+--- keeps FOLLOWING the Minimal Popup's while only its order is the reader's:
+--- what is in the menu is one thing, where it stands another.
+--- @param list table array of ids
+--- @param order table|nil features.selection_menu_order
+--- @return table
+function Constants.orderedBy(list, order)
+    if type(order) ~= "table" or #order == 0 then return list end
+    local member, placed, out = {}, {}, {}
+    for _idx, id in ipairs(list) do member[id] = true end
+    for _idx, id in ipairs(order) do
+        if member[id] and not placed[id] then
+            placed[id] = true
+            out[#out + 1] = id
+        end
+    end
+    for _idx, id in ipairs(list) do
+        if not placed[id] then out[#out + 1] = id end
+    end
+    return out
 end
 
 --- Get display text for a Quick Settings item

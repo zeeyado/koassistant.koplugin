@@ -56,7 +56,7 @@ Each input dialog has its own action list and order: Book, Closed Book, Highligh
 
 ## The action hold menu
 
-Long-press an action button in the highlight menu, the dictionary popup, the Quick Actions panel, an input dialog or the file browser's long-press menu, and the same menu opens. Its title is the action's description. It also opens on a grayed-out button (a library selection action before you add books, for example), without the run buttons.
+Long-press an action button in the highlight menu, the dictionary popup, the Quick Actions panel, an input dialog, the file browser's long-press menu or the menu a text selection gets inside a window, and the same menu opens. Its title is the action's description, then one line that says which of the input dialog's chips (and of the settings behind them) the action follows: see [What the action follows](#what-the-action-follows) below. It also opens on a grayed-out button (a library selection action before you add books, for example), without the run buttons.
 
 **Run it once another way.** The buttons at the top run the action this one time with a change, and change no setting:
 
@@ -74,11 +74,22 @@ The action's own settings still apply: an action that turns reasoning off, or al
 
 **Change the action for good.** Below a double line:
 
-- **Add to …** or **Remove from …**, naming this menu: "the highlight menu", "the dictionary popup", "Quick Actions", "this input dialog" or "the file browser menu".
+- **Add to …** or **Remove from …**, naming this menu: "the highlight menu", "the dictionary popup", "Quick Actions", "this input dialog", "the file browser menu" or "the selection menu".
 - **Edit…** opens the settings editor of a built-in action, or the full editor of your own. For an action from `custom_actions.lua` it reads **Edit (custom_actions.lua)…** and reminds you to edit the file.
 - **More…** holds **Other placements…** (the action's details screen, with every placement button), **Duplicate as custom action…** (not for X-Ray, whose result needs the X-Ray browser), and **Reset to default** for a built-in you have changed. When only one of these applies, it shows directly instead.
 
-Look up in X-Ray, Generate Image and the model button run handlers of their own: their menu has the placement rows, with no Edit and no Duplicate, and no run buttons. Generate Image's choices are all in the popup its tap opens (a note, X-Ray entries, the style and the rest: [Image Generation](Image-Generation)), as an action's with a scope popup are.
+### What the action follows
+
+The chips of an input dialog (your domain, Web, Tools, Quick, Ctx, Attach, Spoiler Protection) describe the message you type. An action follows a chip, or the setting behind it when you start the action somewhere else, only where its own definition leaves that open. The line under the description says which:
+
+- **Follows:** the chips whose state the action takes. Explain reads "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools."
+- **Always:** what the action does whatever the chip says (Fact Check always searches the web).
+- **Never:** what it leaves out whatever the chip says. Book tools are for a typed message alone, so every action lists Tools here.
+- **Follows none of the toolbar chips:** Translate sends the selected words and nothing else. Quick Define and Dictionary add **Its context: Dictionary Settings**: the sentence around the word goes by Dictionary Settings → Context Mode, not by Ctx.
+
+Change what an action follows in its editor (**Edit…**): the domain, web search, **Takes the Quick preset** and the checkboxes.
+
+Look up in X-Ray, Generate Image and the model button run handlers of their own: their menu has the placement rows, with no Edit and no Duplicate, no run buttons and no such line. Generate Image's choices are all in the popup its tap opens (a note, X-Ray entries, the style and the rest: [Image Generation](Image-Generation)), as an action's with a scope popup are.
 
 A long-press on **Send** (in an input dialog, the reply window, or a chat about an artifact) offers the model buttons, **No reasoning** and **More models…** for that message and the rest of the chat: see [Contexts and Chat](Contexts-and-Chat#managing-the-input-dialog). To make a model a favorite, long-press it in any model list; ♥ marks favorites ([Providers and Models](Providers-and-Models#favorite-models)).
 
@@ -272,7 +283,7 @@ See `custom_actions.lua.sample` for more examples.
 |---|---|---|---|
 | Highlight menu | Highlight actions | **+ Highlight Menu**, the **Highlight Menu** box in step 1 of the editor, or a long-press in the menu | Settings → Menus & Buttons → Highlight Menu Actions |
 | Dictionary popup | Highlight actions | **+ Dict. Popup**, the **Dictionary Popup** box in step 1, or a long-press in the popup | Settings → Menus & Buttons → Dictionary Popup Actions |
-| Selection menu (text selected inside a window) | Highlight actions that need nothing typed | its list alone | Settings → Menus & Buttons → Selection Menu Actions |
+| Selection menu (text selected inside a window) | Highlight actions that need nothing typed | its list, or a long-press in the menu to remove one | Settings → Menus & Buttons → Selection Menu Actions |
 | Input dialogs | Each context its own list | **+ Input Dialog** (**+ General Input** for a general action), a long-press in the dialog, or its gear → **Choose and Sort Actions…** | Settings → Menus & Buttons → Input Dialog Actions |
 | Quick Actions panel | Book actions | **+ Quick Actions**, or a long-press on the panel | Settings → Menus & Buttons → Panel Actions, or the panel's gear |
 | File browser long-press menu | Book actions that need no open book | **+ File Browser**, or a long-press in that menu | Settings → Menus & Buttons → File Browser Items |
@@ -349,7 +360,7 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 
 - **Show AI buttons** (on): AI buttons in KOReader's dictionary popup.
 - **Show (KOA) on KOAssistant's buttons** (on): the same mark in the dictionary popup; takes effect on the next lookup.
-- **Dictionary Popup Actions**: which actions appear and their order, custom ones, the model button and the **Chat** button included (Chat opens the input window on the whole entry the window shows, and is the one button KOReader's Wikipedia window gets: [Chat Windows](Chat-Windows#chat-about-this)). The dictionary actions themselves are in [Dictionary and Translation](Dictionary-and-Translation).
+- **Dictionary Popup Actions**: which actions appear and their order, custom ones, the model button and the **Chat** button included (Chat opens the input window on the whole entry the window shows, and is the one button KOReader's Wikipedia window gets: [Chat Windows](Chat-Windows#chataction-on-selected-words)). The dictionary actions themselves are in [Dictionary and Translation](Dictionary-and-Translation).
 
 ### Input dialogs
 
@@ -386,8 +397,8 @@ To give KOAssistant's panels and actions a gesture, use **Settings → Gestures*
 ### Text selection in viewers
 
 - **Enhance text selection** (off; the Setup Wizard asks about it once and recommends it): dictionary lookup and KOAssistant's selection menu for text you select in KOReader's own windows: its dictionary popup, its text viewers and its footnote popups (a book's footnotes, and popups other plugins show the same way). A change applies to the next window you open. A single word goes to the dictionary; a long-press on a word, or a selection of several words, opens the menu with Copy, Dictionary, Translate and your quick actions. Text in those windows is then also selected as in KOAssistant's own: in a line that mixes Arabic and English the word under your finger is the one taken. See [Chat Windows](Chat-Windows#selecting-text-in-a-window).
-- **Selection Menu Actions**: which actions that menu offers as rows, and in which order, in KOAssistant's windows and, with the switch above, in KOReader's. It is a list like the Highlight Menu's: tap an action to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. Until you change it, the list follows the Minimal Popup's own actions with Translate first (Translate, Quick Define and Quick Explain by default); its first row, **Follow the Minimal Popup's actions**, shows that and takes you back there. Once the list is your own, Translate is a row like the others: move it or take it off. **Chat about this…** is a row of the list too, last until you move it: it is no action but opens the input window on the selected words ([Chat Windows](Chat-Windows#chat-about-this)). Its tick is a switch of its own, on by default, so turning it off or on never changes whether the list follows the Minimal Popup's.
-- **Chat About This: Text Sent Along**: how much of a window's own text goes along as context when you choose Chat about this… for words selected in it: **Whole text when short, else the paragraph** (the default; short is up to 2000 characters), **Whole text** (whatever its length), **Paragraph**, **Sentence** or **Nothing**. The Ctx chip of the input window changes it for one chat.
+- **Selection Menu Actions**: which actions that menu offers as rows, and in which order, in KOAssistant's windows and, with the switch above, in KOReader's. It is a list like the Highlight Menu's: tap an action to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. Until you add or remove an action, the list follows the Minimal Popup's own actions with Translate first (Translate, Quick Define and Quick Explain by default); its first row, **Follow the Minimal Popup's actions**, shows that and takes you back there. Moving a row keeps it following: the order is yours, and what is in the menu is still the Minimal Popup's list. Once the list is your own, Translate is a row like the others: move it or take it off. A long-press on a row of the selection menu itself opens [the action hold menu](#the-action-hold-menu), with **Remove from the selection menu**. **Chat/Action** is a row of the list too, last until you move it: it is no action but opens the input window on the selected words ([Chat Windows](Chat-Windows#chataction-on-selected-words)). Its tick is a switch of its own, on by default, so turning it off or on never changes whether the list follows the Minimal Popup's.
+- **Text Sent Along from a Window**: how much of a window's own text goes along as context with a chat or an action about words selected in it: **Whole text when short, else the paragraph** (the default; short is up to 2000 characters), **Whole text** (whatever its length), **Paragraph**, **Sentence** or **Nothing**. It is the window's counterpart of Highlight Settings → Surrounding Context: an action takes it where it would take the text around a selection in the book (Translate takes none; the dictionary actions take the words' sentence as Dictionary Settings say). The Ctx chip of the input window changes it for one chat, and a long-press on that chip changes this setting. See [Chat Windows](Chat-Windows#what-an-action-is-given-in-a-window).
 
 **Restarts:** adding an action to the gesture menu and **Register gesture actions** need a KOReader restart, since they are registered when the plugin starts. Binding a gesture in **Settings → Gestures** does not while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
 

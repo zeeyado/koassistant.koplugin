@@ -95,12 +95,40 @@ Dialogs.executeDirectAction(ui, Actions.highlight.image_gen, passage, S.plugin.c
 S.settle()
 
 -- ── A pick is the setting: a value opens its list ──
+-- A book's picture: the Style list is the one every per-book setting has
+-- (For this book / Global, #132), on Global while the book has no style
 S.tap("Style: Book illustration ▾")
-S.check(S.find("Watercolor") ~= nil, "Style opens the list of styles")
+local style_rows = S.texts()
+S.note("style list:", table.concat(style_rows, " | "))
+S.check(style_rows[1] == "○ For this book" and style_rows[2] == "● Global",
+    "Style opens the For this book / Global list, on Global")
+S.check(S.find("● Book illustration") ~= nil and S.find("○ Watercolor") ~= nil and S.find("○ Custom…") ~= nil,
+    "with the styles, the one in use marked, and Custom…")
 S.shot("style_list")
-S.tap("Watercolor")
+S.tap("○ Watercolor")
 S.check(features().image_gen_style == "watercolor", "Watercolor is saved as the style")
 S.check(title() == "Generate Image" and S.find("Style: Watercolor ▾") ~= nil, "back in the popup, on the new value")
+-- the book's own: a pick on its tab is this book's, and the one button says so
+local BookSettings = require("koassistant.books.book_settings")
+local book_ds = require("koassistant.storage.doc_settings").resolve(file, ui)
+S.tap("Style: Watercolor ▾")
+S.tap("○ For this book")
+S.check(S.find("● Follow global (Watercolor)") ~= nil, "the book's tab starts on Follow global, naming the setting")
+S.shot("style_list_book")
+S.tap("○ Woodcut")
+S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_STYLE) == "woodcut", "Woodcut is saved as this book's style")
+S.check(features().image_gen_style == "watercolor", "the Style setting is untouched")
+S.check(title() == "Generate Image" and S.find("Style: Woodcut (book) ▾") ~= nil,
+    "the popup's one Style button names the book's style, marked (book)")
+S.check(S.top()._scroll == nil and S.top()._frame.dimen.h == frame.dimen.h, "and the popup keeps its height")
+S.shot("popup_book_style")
+S.tap("Style: Woodcut (book) ▾")
+S.check(S.find("● For this book") ~= nil and S.find("● Woodcut") ~= nil,
+    "a book with a style of its own opens on its tab, its pick marked")
+-- back to following: the rest of this scenario reads the setting
+S.tap("○ Follow global (Watercolor)")
+S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_STYLE) == nil and S.find("Style: Watercolor ▾") ~= nil,
+    "Follow global: the setting's again")
 S.tap("Shape: Fit my screen ▾")
 S.tap("Portrait")
 S.check(features().image_gen_shape == "portrait", "Portrait is saved as the shape")
@@ -146,7 +174,14 @@ S.shot("popup_filled")
 
 -- ── The writer off, picked in the Prompt list: nothing reads the entries ──
 S.tap("Prompt: Written by AI ▾")
-S.check(S.find("The passage as is, with your note and the style") ~= nil, "Prompt opens its two choices")
+S.check(S.find("The passage as is, with your note and the style") ~= nil, "Prompt opens its choices")
+-- who writes it (B850): the chat model, the fast model, another model, or nobody
+local prompt_rows = table.concat(S.texts(), " | ")
+S.note("prompt list:", prompt_rows)
+S.check(prompt_rows:find("Written by AI: chat model", 1, true) ~= nil
+    and prompt_rows:find("Written by AI: fast model", 1, true) ~= nil
+    and prompt_rows:find("Written by AI: another model…", 1, true) ~= nil,
+    "the three writers, each named, and the passage as is")
 S.shot("prompt_list")
 S.tap("The passage as is, with your note and the style")
 S.check(features().image_gen_writer == false, "Write the prompt with AI is saved off")
@@ -154,7 +189,7 @@ S.check(S.find("Prompt: Passage as is ▾") ~= nil, "the dial shows it")
 local pb = picksButton()
 S.check(pb and pb.button.enabled == false, "the entries button is grayed while the writer is off")
 S.tap("Prompt: Passage as is ▾")
-S.tap("Written by AI, from the passage, the entries and your note")
+S.tap({ "^Written by AI: chat model" })
 S.check(features().image_gen_writer ~= false and S.find("Prompt: Written by AI ▾") ~= nil, "and back on")
 
 -- ── Generate: the note and the entries go with this picture ──
@@ -279,8 +314,29 @@ drawn = nil
 Dialogs.executeDirectAction(ui, Actions.highlight.image_gen, passage, S.plugin.configuration, S.plugin)
 S.settle()
 local question = S.top()
-S.check(question and question.title and question.title:find("can't make images", 1, true) ~= nil,
+S.check(question and question.title
+    and question.title:find("Anthropic is not one of the image providers KOAssistant knows.", 1, true) ~= nil,
     "the provider question comes before the popup")
+S.check(question.title:sub(-#"Make images with:") == "Make images with:",
+    "and ends with the question, its choices right under it")
+do
+    local rows = S.texts()
+    S.check(rows[#rows] == "Cancel" and rows[#rows - 1] == "Another provider…",
+        "its choices end with the Provider list's own last row: " .. table.concat(rows, " | "))
+end
+S.shot("provider_question")
+S.tap("Another provider…")
+do
+    local rows = S.texts()
+    S.check(S.top().title == "Your other providers (not tested for images):"
+        and rows[#rows] == "Close" and rows[#rows - 1] == "Add custom provider...",
+        "a tap lists the reader's other providers, then the way to add one: " .. table.concat(rows, " | "))
+end
+S.shot("provider_question_others")
+S.tap("Close")
+S.check(S.top().title == question.title and drawn == nil
+    and S.plugin.settings:readSetting("features").image_gen_provider == "auto",
+    "closed without a pick: the question again, nothing saved")
 S.tap("Cancel")
 S.check(S.top() == ui and drawn == nil, "Cancel: no popup, nothing drawn")
 Dialogs.executeDirectAction(ui, Actions.highlight.image_gen, passage, S.plugin.configuration, S.plugin)

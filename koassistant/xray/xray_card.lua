@@ -143,6 +143,16 @@ local function fullBody(hit)
 end
 XrayCard._fullBody = fullBody
 
+-- What a tap on the card leads to, said under its text. A card that shows
+-- the first sentence leads to the full entry; one that is set to show the
+-- whole entry already has (B868; the maintainer, 2026-12-08: "tap to reveal
+-- full shouldn't be there when it is literally the full one"): its tap opens
+-- the entry's page, where its buttons are.
+local function tapHint(opts)
+    if opts and opts.card_length == "full" then return _("Tap for the entry's page") end
+    return _("Tap for the full entry")
+end
+
 --- What a card shows of an entry at or behind the reader: its first sentence,
 --- or the whole entry when the card is set to it.
 local function bodyFor(hit, opts)
@@ -269,13 +279,13 @@ local function cardContent(hit, opts)
         -- S3 parity: the same "Name · Category (role)" head as every other
         -- card (stubs store the role since S3); the line says "Carried from"
         return { name = hit.name or "", kind = kindLabel(hit), line = carriedLine(hit),
-            body = bodyFor(hit, opts), hint = _("Tap for the full entry") }
+            body = bodyFor(hit, opts), hint = tapHint(opts) }
     end
     if hit.source == "predecessor" then
         -- Earlier book's entry (S2): identity + provenance; the tap-through
         -- opens the read-only predecessor view (buttons live there)
         return { name = hit.name or "", kind = kindLabel(hit), line = carriedLine(hit),
-            body = bodyFor(hit, opts), hint = _("Tap for the full entry") }
+            body = bodyFor(hit, opts), hint = tapHint(opts) }
     end
     local text = bodyFor(hit, opts)
     local line, also = sectionLine(hit), alsoLine(hit)
@@ -285,7 +295,7 @@ local function cardContent(hit, opts)
         line = line or also
     end
     return { name = hit.name or "", kind = kindLabel(hit), line = line, body = text,
-        hint = _("Tap for the full entry") }
+        hint = tapHint(opts) }
 end
 XrayCard._cardContent = cardContent  -- test seam
 

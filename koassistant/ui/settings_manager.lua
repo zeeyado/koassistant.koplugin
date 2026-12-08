@@ -202,17 +202,7 @@ function SettingsManager:createMenuItem(plugin, item, schema)
             end
             return items
         end
-        if item.options_func then
-            -- Choices that depend on the settings (the image Provider row
-            -- lists the reader's custom providers, B845): the list as it is
-            -- when it opens. No argument and no side effect: KOReader's menu
-            -- search calls it too
-            menu_item.sub_item_table_func = function()
-                return radioItems(item.options_func(plugin))
-            end
-        else
-            menu_item.sub_item_table = radioItems(item.options)
-        end
+        menu_item.sub_item_table = radioItems(item.options)
 
     elseif item.type == "dropdown" then
         -- Dropdown (similar to radio but uses 'label' field and shows current value in text)

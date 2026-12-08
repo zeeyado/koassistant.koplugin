@@ -22,7 +22,10 @@ What a window hands over (`opts.window` of ChatGPTViewer.buildTextSelectionPopup
       entry = { name, category, elsewhere } (an X-Ray entry; elsewhere = it
               is carried from another book's X-Ray),
       kinds = the kinds of the reader's data that text was made from
-              (what a request that takes it along is judged by) }
+              (what a request that takes it along is judged by),
+      around = { before, after }: the words the widget showed right before
+              and right after the selection (ChatGPTViewer.windowAt adds it;
+              words the text holds more than once are found by it) }
 
 The kind says what the CONTENT is wherever the one who shows it knows (a
 dictionary entry, a Wikipedia article, an answer, a saved result, an X-Ray
@@ -33,9 +36,29 @@ card in the footnote panel); main.lua's wrappers hand that on as it is.
 
 The description that rides a run is `features._window_chat` on the run's OWN
 configuration copy: the window's description plus `sel` (the selection) and
-`mode` (how much of the window's text goes along).
+`mode` (how much of the window's text goes along: the reader's pick for this
+chat, else their default).
 
-Pure but for `start`, `chip` and `pickContext`, which show windows.
+What ONE ACTION's run takes of the window's text is what the same action
+takes of the text around a selection in the book, with the window's text in
+the page's place (B846; the maintainer, 2026-12-06: "the action should behave
+the same as it does in the book"):
+
+    an action that answers about the words   the note, with the window's text
+        (Explain, Quick Explain, ELI5, ...)   as `mode` says, unless the action
+                                              never takes the text around a
+                                              selection (`actionMode`)
+    an action with the dictionary's own      the words' sentence, or what
+        context place in its prompt          Dictionary Settings say, cut from
+        (Quick Define, Dictionary, ...)       the window's text (`dictionaryContext`)
+    a translation, a local action            nothing
+
+Either way the text is asked for where it is sent, as an optional kind
+(`neededKinds`), and left out where it may not go (`requestPrefix` for the
+note; the dispatch's gate on `contextAllowed` for the dictionary's context).
+
+Pure but for `start`, `chip`, `pickContext` and `pickDefault`, which show
+windows, and `dictMode`, which reads a book's settings.
 
 @module koassistant.ui.window_chat
 ]]
@@ -179,6 +202,15 @@ local function classOf(s, i, size)
             if cp <= 0x0F or (cp >= 0x28 and cp <= 0x2F) or (cp >= 0x5F and cp <= 0x6F) then return "space" end
             return "mark"
         end
+        -- U+2180 to U+27BF: arrows, mathematical operators, box drawing,
+        -- geometric shapes, symbols and dingbats. A window's plain text is
+        -- decorated with them where its drawn view has a style instead (a
+        -- rule between two messages, a heading's corner mark, a quote's bar,
+        -- a task's box, the labels' signs), so a selection that runs over a
+        -- heading, a quote or a message's label has none of them: drawn
+        -- marks, never letters (B859: such a selection was not found, and
+        -- the context chip greyed its Paragraph and Sentence out)
+        if b == 0xE2 and b2 and b2 >= 0x86 and b2 <= 0x9E then return "mark" end
     end
     return "letter"
 end
@@ -279,17 +311,65 @@ end
 -- whole run of letters is not in the text
 local ANCHOR = 24
 
+-- How many of a neighbour's letters must stand beside a place for it to be
+-- told from the text's other places with the same words
+local NEAR_MIN = 4
+
+-- Among the places a selection's letters stand in a text, the one whose
+-- neighbours are the ones the widget showed around the selection (`around` =
+-- { before, after }, a few words each: SelectionExtend.around). nil where the
+-- words stand once (the usual way finds them), where no neighbour is known
+-- or where none of the places has them.
+local function nearest(text, sel, around)
+    if type(around) ~= "table" then return nil end
+    local sel_letters = skeleton(sel)
+    if sel_letters == "" then return nil end
+    local before = type(around.before) == "string" and skeleton(around.before) or ""
+    local after = type(around.after) == "string" and skeleton(around.after) or ""
+    if before == "" and after == "" then return nil end
+    local letters, map = skeleton(text)
+    local best_s, best_e, best_score, best_whole, places = nil, nil, 0, false, 0
+    local init = 1
+    while true do
+        local a, b = letters:find(sel_letters, init, true)
+        if not a then break end
+        places = places + 1
+        -- how many letters right before this place and right after it are the neighbours'
+        local i = 0
+        while i < #before and a - 1 - i >= 1 and letters:byte(a - 1 - i) == before:byte(#before - i) do i = i + 1 end
+        local j = 0
+        while j < #after and b + 1 + j <= #letters and letters:byte(b + 1 + j) == after:byte(1 + j) do j = j + 1 end
+        local score = i + j
+        local s, e = map[a], map[b]
+        local whole = wholeWords(text, s, e)
+        if score > best_score or (score == best_score and score > 0 and whole and not best_whole) then
+            best_s, best_e, best_score, best_whole = s, e, score, whole
+        end
+        init = a + 1
+    end
+    if places < 2 or not best_s then return nil end
+    -- (a neighbour of fewer letters than this decides nothing, unless it is all there is)
+    if best_score < math.min(NEAR_MIN, #before + #after) then return nil end
+    return widen(text, best_s, best_e, edgeMarks(sel))
+end
+
 --- Where the selection stands in the window's text: what is before it and
 --- what is after, and its two ends there. The text as shown and the words as
 --- selected are two renderings: they differ in white space, in the marks
 --- around words and in what cannot be seen (a real footnote's words hold
 --- soft hyphens), so what is compared is the letters and digits alone, and a
 --- selection whose letters differ somewhere inside (a note's number, a
---- picture's caption) is placed by its first and its last words.
+--- picture's caption) is placed by its first and its last words. Words the
+--- text holds more than once (a held word, mostly) are found at the place
+--- the reader's finger was on, by what the widget showed around them
+--- (`around`, B857); without it, at the first.
+--- @param around table|nil { before, after } (SelectionExtend.around)
 --- @return string|nil prev, string|nil next, number|nil first byte, number|nil last byte (nils when it is not found)
-function WindowChat.locate(text, sel)
+function WindowChat.locate(text, sel, around)
     if type(text) ~= "string" or type(sel) ~= "string" or sel == "" or text == "" then return nil, nil end
-    local s, e = findWords(text, sel, text, function(a, b) return a, b end)
+    local s, e = nearest(text, sel, around)
+    if s then return text:sub(1, s - 1), text:sub(e + 1), s, e end
+    s, e = findWords(text, sel, text, function(a, b) return a, b end)
     if not s then
         local sel_letters = skeleton(sel)
         if sel_letters ~= "" then
@@ -345,7 +425,7 @@ function WindowChat.asWritten(window, sel)
     if type(sel) ~= "string" or sel == "" then return sel end
     local text = WindowChat.cleanText(WindowChat.textOf(window))
     if text == "" then return sel end
-    local _prev, _nxt, s, e = WindowChat.locate(text, sel)
+    local _prev, _nxt, s, e = WindowChat.locate(text, sel, type(window) == "table" and window.around or nil)
     if not s then return sel end
     local own = text:sub(s, e)
     -- (never a stretch placed by its two ends alone: its letters are the selection's)
@@ -404,7 +484,7 @@ end
 local function placeOf(wc, text, sel)
     local at = rawget(wc, "_place")
     if not (at and at.text == text and at.sel == sel) then
-        local prev, nxt, s, e = WindowChat.locate(text, sel)
+        local prev, nxt, s, e = WindowChat.locate(text, sel, rawget(wc, "around"))
         at = { text = text, sel = sel, prev = prev, nxt = nxt, s = s, e = e }
         wc._place = at
     end
@@ -673,7 +753,8 @@ function WindowChat.modeLabel(mode, kind)
     return _("Whole text when short, else the paragraph")
 end
 
---- The reader's default for a new chat or run (Settings → Highlight Settings)
+--- The reader's default for a new chat or run (Settings → Menus & Buttons →
+--- Text Sent Along from a Window)
 function WindowChat.defaultMode(features)
     local mode = features and features.window_selection_context
     for _i, m in ipairs(WindowChat.MODES) do
@@ -694,6 +775,18 @@ end
 
 local STATE_RANK = { allow = 1, ask = 2, never = 3 }
 
+--- Whether the window's text is nothing new to this provider: a chat's own
+--- text (its questions, what it was given, its answers) going back to the
+--- provider that answered it. The rule of a reply in an open chat
+--- (DataAccess.beforeReply): the same provider is never asked, it already has
+--- that text; another one is. An X-Ray entry and a saved result keep
+--- following what they were built from whoever built them, as their own
+--- chats do.
+function WindowChat.knownTo(wc, provider)
+    return type(wc) == "table" and wc.kind == "chat" and type(wc.provider) == "string"
+        and wc.provider ~= "" and wc.provider == provider
+end
+
 --- Where the window's text stands for this provider: "allow" (it goes),
 --- "ask" (it goes once the reader says yes, asked where it is sent) or
 --- "never" (it stays out), the strictest of the kinds it was made from (the
@@ -704,6 +797,7 @@ local STATE_RANK = { allow = 1, ask = 2, never = 3 }
 function WindowChat.contextState(wc, features, provider, path, ui)
     local kinds = WindowChat.kinds(wc)
     if #kinds == 0 then return "allow" end
+    if WindowChat.knownTo(wc, provider) then return "allow" end
     local Gates = require("koassistant.request.privacy_gates")
     local ctx = Gates.context(features or {}, provider, { path = path, ui = ui })
     local worst, at = "allow", nil
@@ -741,51 +835,6 @@ function WindowChat.amounts(wc)
     return amounts
 end
 
---- What a request from this configuration would send of the reader's data
---- beyond the selected words: the kinds the window's text was made from,
---- where the mode sends that text and the action takes it. Optional, as the
---- text around a selection on a page is: the request goes on without it. It
---- is asked for where it is sent (the input window's Send, an action's run),
---- as the text around a selection in the book is; nothing is asked to open
---- the chat or to pick how much goes along.
---- @param features table the run's own (reads _window_chat)
---- @param action table|nil the action about to run (nil = a typed message)
---- @return table|nil kinds ({ kind, required = false } entries), table|nil amounts
-function WindowChat.neededKinds(features, action)
-    local wc = features and features._window_chat
-    if type(wc) ~= "table" then return nil end
-    if action and not WindowChat.takesNote(action) then return nil end
-    if WindowChat.contextText(wc) == "" then return nil end
-    local kinds = {}
-    for _i, kind in ipairs(WindowChat.kinds(wc)) do kinds[#kinds + 1] = { kind = kind, required = false } end
-    if #kinds == 0 then return nil end
-    return kinds, WindowChat.amounts(wc)
-end
-
---- What a request from this configuration carries before its selected text:
---- the note, with the window's text where the mode asks for it AND it may go
---- to this provider. Nothing for a configuration that is no window's.
---- @param features table the run's own features (reads _window_chat)
---- @param provider string|nil where the request goes
---- @param path string|nil the window's book (nil = none)
---- @param ui table|nil
---- @return string|nil prefix
---- @return table kinds the kinds that went along with the window's text ({} when none did)
-function WindowChat.requestPrefix(features, provider, path, ui)
-    local wc = features and features._window_chat
-    if type(wc) ~= "table" then return nil, {} end
-    local context = WindowChat.contextText(wc)
-    local sent = {}
-    if context ~= "" then
-        if WindowChat.contextAllowed(wc, features, provider, path, ui) then
-            sent = WindowChat.kinds(wc)
-        else
-            context = ""
-        end
-    end
-    return WindowChat.prefix(wc, context, path == nil), sent
-end
-
 --- Whether an action's run takes the note at all: a translation and a
 --- dictionary-shaped answer are about the words alone (their prompts have a
 --- place of their own for context, and a note before the text is one more
@@ -796,6 +845,145 @@ function WindowChat.takesNote(action)
     if action.compact_view or action.dictionary_view then return false end
     if action.local_handler then return false end
     return true
+end
+
+--- Whether an action's prompt has the dictionary's own place for context
+--- (the dispatch's rule for the whole dictionary family and for a reader's
+--- own dictionary-style action)
+function WindowChat.hasDictChannel(action)
+    local prompt = type(action) == "table" and action.prompt or ""
+    if type(prompt) ~= "string" then return false end
+    return prompt:find("{context_section}", 1, true) ~= nil or prompt:find("{context}", 1, true) ~= nil
+end
+
+--- How much of the window's text ONE action's run takes along (B846): what
+--- the action takes of the text around a selection in the book, the window's
+--- text in the page's place. `mode` = what goes with a typed message from
+--- this configuration (the reader's pick for the chat, else their default).
+---   nothing: an action that takes no note (a translation, a dictionary-shaped
+---     answer, a local action), one set never to take the text around a
+---     selection, one with a scope picker or a context place of its own
+---   always, whatever `mode` says: an action set to always take it (the
+---     sentence at least)
+---   else: `mode`
+--- @param action table|nil nil = a typed message
+function WindowChat.actionMode(action, features, mode)
+    mode = mode or WindowChat.DEFAULT_MODE
+    if not action then return mode end
+    if not WindowChat.takesNote(action) then return "none" end
+    local Actions = require("koassistant.prompts.actions")
+    local always = Actions.effectiveSurroundingContextMode(action, features, nil)
+    if always then
+        if mode ~= "none" then return mode end
+        return always == "paragraph" and "paragraph" or "sentence"
+    end
+    if mode == "none" then return "none" end
+    if Actions.effectiveSurroundingContextMode(action, features, "sentence") then return mode end
+    return "none"
+end
+
+--- The dictionary's context setting for a run about this book's window (per
+--- book, else for all books, else the sentence), as the dispatch resolves it
+--- for a word of the book. Recorded on the description when it is made, so
+--- the question and the request go by the same value.
+function WindowChat.dictMode(features, path, ui)
+    local ds
+    if type(path) == "string" and path ~= "" then
+        local ok, got = pcall(function()
+            return require("koassistant.storage.doc_settings").resolve(path, ui)
+        end)
+        ds = ok and got or nil
+    end
+    local ok, mode = pcall(function()
+        return require("koassistant.books.book_settings").resolveDictionaryContext(ds, features)
+    end)
+    return ok and mode or "sentence"
+end
+
+--- The dictionary's context for words selected in a window (B846): what a
+--- lookup of a word of the book is given (the sentence around it, the
+--- paragraph or a count of characters, by Dictionary Settings), cut from the
+--- window's text by the book's own function, the words marked >>>like this<<<.
+--- "" when the mode is none, when the words are not found in the text or
+--- when there is nothing around them.
+--- @param mode string|nil "sentence" | "paragraph" | "characters" | "none"
+--- @param chars number|nil the characters mode's count each side
+function WindowChat.dictionaryContext(wc, mode, chars)
+    if type(wc) ~= "table" or wc.whole then return "" end
+    if mode == nil or mode == "none" then return "" end
+    local text, sel = WindowChat.textOf(wc), wc.sel or ""
+    if text == "" then return "" end
+    local prev, nxt, s, e = placeOf(wc, text, sel)
+    if not prev then return "" end
+    if not (prev .. nxt):find("%S") then return "" end
+    local ScopeResolver = require("koassistant.request.scope_resolver")
+    return ScopeResolver.trimContext(prev, nxt, text:sub(s, e), mode, { char_count = chars }) or ""
+end
+
+-- The dictionary context mode a run from this configuration goes by: the
+-- dictionary window's own toggle for a re-run, else what was resolved for
+-- the window's book when the description was made
+local function runDictMode(features, wc)
+    if features and features._dictionary_context_explicit and features.dictionary_context_mode then
+        return features.dictionary_context_mode
+    end
+    return wc.dict_mode or (features and features.dictionary_context_mode) or "sentence"
+end
+
+--- What a request from this configuration would send of the reader's data
+--- beyond the selected words: the kinds the window's text was made from,
+--- where the run takes some of that text (a typed message and an action that
+--- answers about the words by the mode, a dictionary-style action by the
+--- dictionary's own setting). Optional, as the text around a selection on a
+--- page is: the request goes on without it. It is asked for where it is sent
+--- (the input window's Send, an action's run), as the text around a selection
+--- in the book is; nothing is asked to open the chat or to pick how much goes
+--- along.
+--- @param features table the run's own (reads _window_chat)
+--- @param action table|nil the action about to run (nil = a typed message)
+--- @param provider string|nil where the request goes (a chat's own text is
+---   nothing new to the provider that answered it: nothing to ask)
+--- @return table|nil kinds ({ kind, required = false } entries), table|nil amounts
+function WindowChat.neededKinds(features, action, provider)
+    local wc = features and features._window_chat
+    if type(wc) ~= "table" then return nil end
+    if WindowChat.knownTo(wc, provider) then return nil end
+    local sends = WindowChat.contextText(wc, WindowChat.actionMode(action, features, wc.mode)) ~= ""
+    if not sends and action and WindowChat.hasDictChannel(action) then
+        sends = WindowChat.dictionaryContext(wc, runDictMode(features, wc),
+            features.dictionary_context_chars) ~= ""
+    end
+    if not sends then return nil end
+    local kinds = {}
+    for _i, kind in ipairs(WindowChat.kinds(wc)) do kinds[#kinds + 1] = { kind = kind, required = false } end
+    if #kinds == 0 then return nil end
+    return kinds, WindowChat.amounts(wc)
+end
+
+--- What a request from this configuration carries before its selected text:
+--- the note, with the window's text where the run takes it (`actionMode`)
+--- AND it may go to this provider. Nothing for a configuration that is no
+--- window's.
+--- @param features table the run's own features (reads _window_chat)
+--- @param provider string|nil where the request goes
+--- @param path string|nil the window's book (nil = none)
+--- @param ui table|nil
+--- @param action table|nil the action that runs (nil = a typed message)
+--- @return string|nil prefix
+--- @return table kinds the kinds that went along with the window's text ({} when none did)
+function WindowChat.requestPrefix(features, provider, path, ui, action)
+    local wc = features and features._window_chat
+    if type(wc) ~= "table" then return nil, {} end
+    local context = WindowChat.contextText(wc, WindowChat.actionMode(action, features, wc.mode))
+    local sent = {}
+    if context ~= "" then
+        if WindowChat.contextAllowed(wc, features, provider, path, ui) then
+            sent = WindowChat.kinds(wc)
+        else
+            context = ""
+        end
+    end
+    return WindowChat.prefix(wc, context, path == nil), sent
 end
 
 --- The description a run's configuration carries: the window's own plus the
@@ -813,8 +1001,47 @@ function WindowChat.describe(window, sel, mode)
     return wc
 end
 
+--- A run of ONE action on words that stand in a window: a row of the
+--- selection menu, the dictionary bypass on a word held there, a button of
+--- KOReader's dictionary window on a word looked up from there (B846, B857).
+--- The run's own configuration is told what window the words stand in
+--- (`_window_chat`: the description, the reader's setting for windows, the
+--- dictionary's setting for the window's book), and an action that answers
+--- about the words gets the note that says so; what of the window's text goes
+--- along is settled at the dispatch, after its question (requestPrefix, the
+--- dictionary's place for context). The owner is applied first: a window of no
+--- book is said to be of none.
+--- @param cfg table the run's own configuration
+--- @param window table|nil what the window handed over (nil = nothing known: nothing done)
+--- @param text string the words
+--- @param action table the action that runs
+--- @param book_path string|nil the window's book
+--- @return table|nil the description
+function WindowChat.attachToRun(cfg, window, text, action, book_path, ui)
+    if type(window) ~= "table" or type(cfg) ~= "table" or type(cfg.features) ~= "table" then return nil end
+    local features = cfg.features
+    local wc = WindowChat.describe(window, text, WindowChat.defaultMode(features))
+    wc.dict_mode = WindowChat.dictMode(features, book_path, ui)
+    features._window_chat = wc
+    if WindowChat.takesNote(action) then
+        features._xray_context_prefix = WindowChat.prefix(wc, nil, features._xray_entry_book == false)
+    end
+    return wc
+end
+
+--- Whether the window has text around the words for a dictionary-style
+--- answer: what that answer's own context switch turns on and off (a window
+--- that holds the words and nothing else has none)
+function WindowChat.hasDictionaryContext(wc, chars)
+    if type(wc) ~= "table" then return false end
+    local mode = (wc.dict_mode and wc.dict_mode ~= "none") and wc.dict_mode or "sentence"
+    return WindowChat.dictionaryContext(wc, mode, chars) ~= ""
+end
+
 --- The context chip of the input window, for a chat about text selected in a
---- window: how much of the window's text goes along. A tap opens the choices.
+--- window: how much of the window's text goes along. A tap opens the choices
+--- for this chat, a hold the reader's standing choice for every window (the
+--- chips' own pattern: tap = this chat, hold = the default).
 --- @param cfg table the chat's own configuration
 --- @param o table { plugin, ui, path, emoji, refresh }
 --- @return table { text, callback, hold_callback } | nil
@@ -833,8 +1060,11 @@ function WindowChat.chip(cfg, o)
     else
         label = o.emoji and ("\u{1F3AF} " .. _("OFF")) or _("Ctx off")
     end
-    local function pick() WindowChat.pickContext(cfg, o) end
-    return { text = label, callback = pick, hold_callback = pick }
+    return {
+        text = label,
+        callback = function() WindowChat.pickContext(cfg, o) end,
+        hold_callback = function() WindowChat.pickDefault(cfg, o) end,
+    }
 end
 
 --- The chip's choices: the whole text, the paragraph, the sentence, nothing.
@@ -855,13 +1085,14 @@ function WindowChat.pickContext(cfg, o)
     end
     local function set(mode)
         UIManager:close(dialog)
+        -- (picked for this chat: a change of the default no longer moves it)
         if mode == "none" then
-            wc.mode = "none"
+            wc.mode, wc.picked = "none", true
             done()
             return
         end
         local function apply()
-            wc.mode = mode
+            wc.mode, wc.picked = mode, true
             done()
         end
         if WindowChat.contextState(wc, features, cfg.provider, o.path, o.ui) ~= "never" then
@@ -875,7 +1106,7 @@ function WindowChat.pickContext(cfg, o)
         for _i, k in ipairs(WindowChat.kinds(wc)) do kinds[#kinds + 1] = { kind = k, required = true } end
         require("koassistant.ui.data_access").withAccess(o.plugin, nil, {
             features = features, provider = cfg.provider, path = o.path, ui = o.ui,
-            kinds = kinds, action_name = _("Chat about this"), amounts = WindowChat.amounts(wc),
+            kinds = kinds, action_name = _("Chat/Action"), amounts = WindowChat.amounts(wc),
             on_cancel = done, on_refused = done,
         }, apply)
     end
@@ -901,7 +1132,48 @@ function WindowChat.pickContext(cfg, o)
     UIManager:show(dialog)
 end
 
---- "Chat about this…": the input window on the selection, as the X-Ray
+--- The standing choice, from a hold on the chip: what goes along from a
+--- window by default (Settings → Menus & Buttons → Text Sent Along from a
+--- Window), for a chat started on words selected in one and for an action
+--- run on them. A pick is the setting; a chat the reader has made no pick for
+--- takes it at once.
+function WindowChat.pickDefault(cfg, o)
+    local UIManager = require("ui/uimanager")
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local features = cfg.features
+    local wc = features._window_chat
+    local current = WindowChat.defaultMode(features)
+    local dialog
+    local function set(mode)
+        UIManager:close(dialog)
+        features.window_selection_context = mode
+        local plugin = o.plugin
+        if plugin and plugin.settings then
+            local stored = plugin.settings:readSetting("features") or {}
+            stored.window_selection_context = mode
+            plugin.settings:saveSetting("features", stored)
+            plugin.settings:flush()
+            if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
+        end
+        if type(wc) == "table" and not wc.picked then wc.mode = mode end
+        if o.refresh then o.refresh() end
+    end
+    local rows = {}
+    for _i, mode in ipairs(WindowChat.MODES) do
+        rows[#rows + 1] = { {
+            text = ((mode == current) and "\u{25CF} " or "\u{25CB} ") .. WindowChat.modeLabel(mode),
+            callback = function() set(mode) end,
+        } }
+    end
+    rows[#rows + 1] = { { text = _("Close"), callback = function() UIManager:close(dialog) end } }
+    dialog = ButtonDialog:new{
+        title = _("Text sent along from a window (every chat and action)"),
+        buttons = rows,
+    }
+    UIManager:show(dialog)
+end
+
+--- "Chat/Action": the input window on the selection, as the X-Ray
 --- chat's opens on an entry. The chat is the window's book's (B829), its
 --- action list the X-Ray Chat list, its request says where the words were
 --- selected, and the window's text goes along as the reader's default says.
@@ -924,6 +1196,7 @@ function WindowChat.start(text, o)
     features.is_general_context = nil
     features.book_metadata = nil
     local wc = WindowChat.describe(o.window, text, WindowChat.defaultMode(features))
+    wc.dict_mode = WindowChat.dictMode(features, owner.book, o.ui)
     features._window_chat = wc
     -- the pseudo-context the X-Ray chat made: its own action list, no saved
     -- results row, no book scope

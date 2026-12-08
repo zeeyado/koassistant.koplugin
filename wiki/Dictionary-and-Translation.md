@@ -37,7 +37,7 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 - Dictionary, Quick Define and Deep Analysis answer in your dictionary language ([Dictionary settings](#dictionary-settings)). Dictionary and Quick Define are in the highlight menu by default too.
 - AI Wiki keeps its entry with the book: looking the same text up again reopens the saved entry, whose window has **Regenerate** and **Delete** ([Artifacts and Caching](Artifacts-and-Caching)).
 - You can also add **Switch model**, the model button: it goes first among the AI buttons, shows your model, and switches it without closing the popup. To run one lookup on another model, long-press the action instead.
-- **Chat (KOA)**, last of the buttons by default, is no action either: it opens the input window on the whole entry shown, to ask about it or run an action on it ([Chat Windows](Chat-Windows#chat-about-this)). KOReader's Wikipedia window has this button too, and none of the word's actions.
+- **Chat (KOA)**, last of the buttons by default, is no action either: it opens the input window on the whole entry shown, to ask about it or run an action on it ([Chat Windows](Chat-Windows#chataction-on-selected-words)). KOReader's Wikipedia window has this button too, and none of the word's actions; on a full-page article it stands between Save as EPUB and Close.
 - After the actions comes **+Note (KOA)**, which is no AI action: it keeps the dictionary's own definition as a note on the word ([keeping a definition](#keeping-a-definition-from-koreaders-dictionary)).
 
 ### Choosing the popup's buttons
@@ -72,6 +72,8 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 **Settings → Dictionary Settings → Context Mode** sends the text around the word with a lookup: **None** (only the word), **Sentence** (the default: the sentence holding the word), **Paragraph** (more surrounding text) or **Characters** (a fixed number before and after the word, set by **Context Characters**: 100 by default, 20 to 500, active only in this mode). A book can have its own mode: Book Settings → Chat behavior → Dictionary context ([Book Settings and Book Hub](Book-Settings-and-Book-Hub#chat-behavior)).
 
 The **Ctx** button in the dictionary window turns context on or off for one lookup by running it again with or without the surrounding text ([The window's buttons](#the-windows-buttons)).
+
+**Words selected inside a window:** a dictionary action run from a window's selection menu (Quick Define on words of a footnote, of a looked-up entry, of an answer) gets the same thing, cut from that window's text: the sentence the words stand in, or what Context Mode says. A footnote's text follows "the text around what you tap"; text that needs your yes first (an X-Ray entry built from the book's text while that is on Ask) is asked for at the tap, and **Continue without** looks the words up alone ([Chat Windows](Chat-Windows#what-an-action-is-given-in-a-window)). A word you hold in a window with the dictionary bypass on gets its sentence the same way, and so does a word looked up from a window when you tap a KOAssistant button in KOReader's dictionary window; where the window holds the word more than once, the sentence is the one you touched.
 
 **Context off:**
 

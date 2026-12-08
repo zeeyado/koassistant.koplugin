@@ -1252,7 +1252,12 @@ end
 -- The book's text language: the document's metadata first, then KOReader's typography
 -- language (set from the book or by the reader for hyphenation). nil when unknown.
 function BookTools:getBookLanguage()
-    local ui = self.ui
+    return BookTools.languageOf(self.ui)
+end
+
+--- The same for the book open in a ReaderUI-like instance, with no BookTools to build
+--- (Answer in the Book's Language reads it for every request about the open book).
+function BookTools.languageOf(ui)
     local function clean(value)
         if type(value) ~= "string" then return nil end
         value = trim(value)

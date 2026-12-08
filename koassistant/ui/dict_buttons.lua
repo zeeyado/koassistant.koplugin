@@ -83,20 +83,49 @@ function DictButtons.shouldShow(popup, action, has_document, has_xray_fn)
     return true
 end
 
+-- How long a window's description, handed over with a lookup, waits on the
+-- dictionary module for that lookup's window (KOReader looks a word up off
+-- the main loop; a slow device takes seconds)
+local LOOKUP_WINDOW_SECONDS = 30
+
+--- The description of the window a looked-up word stands in
+--- (`_koassistant_lookup_window`, ChatGPTViewer.windowAt's), where it is THIS
+--- lookup's (B857): handed over with this very word and, while it still waits
+--- on the dictionary module, a moment ago. A lookup that never reached a
+--- window (cancelled while KOReader searched) leaves its description behind;
+--- it must not become the context of a later lookup of the same word on the
+--- book's page. Pure.
+-- @param window any what stands there
+-- @param word string the word being looked up
+-- @param now number|nil the time, to judge its age by (nil = not judged: it
+--   was taken over by its window already)
+-- @return table|nil
+function DictButtons.lookupWindowFor(window, word, now)
+    if type(window) ~= "table" or window.for_word ~= word then return nil end
+    if now and type(window.at) == "number" and now - window.at > LOOKUP_WINDOW_SECONDS then return nil end
+    return window
+end
+
 --- Consume the pending non-reader-lookup flag once, transferring it from the
 --- dictionary onto the popup. Idempotent: a later call (e.g. a pagination/resize
 --- rebuild) keeps the value already captured for this popup. `dict` may be nil.
 --- Also transfers `_koassistant_lookup_book` (the originating surface's own
 --- book, set by chat-viewer/selection-popup lookups) so the X-Ray button can
---- target the chat's book instead of whatever the reader has open.
+--- target the chat's book instead of whatever the reader has open, and
+--- `_koassistant_lookup_window` (what window the word stands in, B857).
 --- Returns the captured boolean.
 function DictButtons.consumeNonReader(popup, dict)
     if popup._koassistant_non_reader == nil then
         popup._koassistant_non_reader = (dict and dict._koassistant_non_reader_lookup) or false
         popup._koassistant_lookup_book = dict and dict._koassistant_lookup_book or nil
+        -- what window the looked-up word stands in, where its window said
+        -- (B857: a button's run gets the word's sentence from that window)
+        popup._koassistant_lookup_window = dict and DictButtons.lookupWindowFor(
+            dict._koassistant_lookup_window, popup.word, os.time()) or nil
         if dict then
             dict._koassistant_non_reader_lookup = nil
             dict._koassistant_lookup_book = nil
+            dict._koassistant_lookup_window = nil
         end
     end
     return popup._koassistant_non_reader
@@ -325,6 +354,38 @@ function DictButtons.headwordText(line)
     if type(line) ~= "string" or line == "" then return nil end
     if line:find("[%*_`\\%[%]<>#]") then return line end
     return "**" .. line .. "**"
+end
+
+--- Run KOReader's build of a lookup window's button rows on a COPY of the
+--- dictionary module's stored default layout, and put the stored one back
+--- whatever happens (B856). KOReader builds a WIKIPEDIA window's rows on the
+--- stored layout itself (a dictionary window gets a copy) and appends every
+--- plugin's transient rows to it: each Wikipedia window built left one more
+--- row of whatever plugin button shows there in the layout every later lookup
+--- window starts from.
+-- @param dictionary KOReader's dictionary module (holds `default_layout`)
+-- @param copy function(table) -> table, a deep copy (KOReader's util.tableDeepCopy)
+-- @param build function() -> rows, KOReader's own build
+function DictButtons.withLayoutCopy(dictionary, copy, build)
+    local stored = type(dictionary) == "table" and dictionary.default_layout or nil
+    if type(stored) ~= "table" or type(copy) ~= "function" then return build() end
+    dictionary.default_layout = copy(stored)
+    local ok, rows = pcall(build)
+    dictionary.default_layout = stored
+    if not ok then error(rows, 0) end
+    return rows
+end
+
+--- A button put into a window's fixed row of buttons, before the row's last
+--- one (Close keeps its corner): the full-page Wikipedia article has two
+--- buttons and takes none a plugin registers (B856). Pure; nothing without a
+--- button.
+function DictButtons.intoFixedRow(rows, button)
+    if type(rows) ~= "table" or type(button) ~= "table" then return rows end
+    local row = rows[#rows]
+    if type(row) ~= "table" then return rows end
+    table.insert(row, math.max(#row, 1), button)
+    return rows
 end
 
 --- Split a flat list of buttons into rows of `per_row` (default PER_ROW),
