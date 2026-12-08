@@ -390,17 +390,44 @@ function WindowChat.locate(text, sel, around)
     return text:sub(1, s - 1), text:sub(e + 1), s, e
 end
 
---- Whether the window's text is short: what "auto" sends whole (the cap on
---- text around a selection in a book, the same measure)
-function WindowChat.isShort(wc)
-    local n = #WindowChat.textOf(wc)
-    return n > 0 and n <= limit()
-end
-
 --- How long the window's text is, in characters (the row that sends a long
 --- text whole says so)
 function WindowChat.size(wc)
     return (select(2, WindowChat.textOf(wc):gsub("[^\128-\191]", "")))
+end
+
+--- How long a window's text may be, in characters, and still go along whole
+--- by default ("auto"): a looked-up entry, an article's text as shown, an
+--- answer, an X-Ray entry (B860; the maintainer, 2026-12-08: "should we just
+--- always do the whole text or what should long threshold be? Would an action
+--- really be slower?"). Measured that day: the first word of an answer comes
+--- as fast with 30,000 characters along as with 2,000, so speed sets no
+--- limit; cost does (it grows with every character, at every tap), and so do
+--- a small local model's context and a provider's allowance per minute. A
+--- longer text sends the paragraph by default and is whole one pick away
+--- ("whole", never greyed out).
+WindowChat.SHORT_CHARS = 8000
+
+-- The measure for one window. A footnote is the BOOK's own text and goes out
+-- as "the text around what you tap", a kind that is allowed by default and
+-- promises a page at most unasked: it keeps the measure of the text around a
+-- selection on a page. Text that is not the book's (a looked-up entry, an
+-- article, an answer) and text that follows what it was built from (an X-Ray
+-- entry, a saved result: asked for by those kinds) take the longer one.
+local function shortLimit(wc)
+    for _i, kind in ipairs(type(wc) == "table" and type(wc.kinds) == "table" and wc.kinds or {}) do
+        if kind == "nearby_text" then return limit() end
+    end
+    return WindowChat.SHORT_CHARS
+end
+
+--- Whether the window's text is short: what "auto" sends whole. Counted in
+--- characters, as the row that names a long text's length counts them (a
+--- text in Arabic or Chinese letters is as long as it reads, not as its
+--- bytes).
+function WindowChat.isShort(wc)
+    local n = WindowChat.size(wc)
+    return n > 0 and n <= shortLimit(wc)
 end
 
 --- The mode a pick resolves to for this window. "auto" (the default) is the
@@ -411,7 +438,7 @@ end
 function WindowChat.effectiveMode(wc, mode)
     mode = mode or (wc and wc.mode) or WindowChat.DEFAULT_MODE
     if mode == "none" or mode == "sentence" or mode == "paragraph" or mode == "whole" then return mode end
-    return #WindowChat.textOf(wc) <= limit() and "whole" or "paragraph"
+    return WindowChat.size(wc) <= shortLimit(wc) and "whole" or "paragraph"
 end
 
 --- The selected words as the window's text writes them. The widget that

@@ -380,7 +380,16 @@ local function liveSpoilerLine(cfg, ui)
         features._spoiler_scope_consent = nil
         return nil
     end
-    local book_file = features.book_metadata and features.book_metadata.file
+    -- A highlight-shaped request that names its own book, or none (B829:
+    -- words selected in a window of another book than the open one, or of a
+    -- general chat): that book's protection and saved place, never the open
+    -- book's, and no line at all for a request of no book (B874: a quick
+    -- action on another book's chat told the model "the reader is at 12% of
+    -- this book" with the open book's place).
+    local named = features._xray_entry_book
+    if named == false then return nil end
+    local book_file = (type(named) == "string" and named ~= "" and named)
+        or (features.book_metadata and features.book_metadata.file)
     local book_open = ui and ui.document
         and (not book_file or ui.document.file == book_file) or false
     local ds

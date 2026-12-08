@@ -292,13 +292,15 @@ end)
 -- A long footnote that is ONE paragraph (the maintainer's: 2,400 characters,
 -- no line break): the default is its paragraph, which is longer than the cap
 -- on text around a selection. It is cut around the selection, at sentence
--- ends, never dropped.
+-- ends, never dropped. (A footnote is the book's own text, "the text around
+-- what you tap": `NEARBY`, as main.lua's footnote window hands it over.)
+local NEARBY = { "nearby_text" }
 TestRunner:test("a long paragraph and a long sentence are cut around the selection, never dropped", function()
     local parts = {}
     for i = 1, 60 do parts[i] = "Sentence number " .. i .. " of a note that is one long paragraph." end
     local text = table.concat(parts, " ")
     TestRunner:assertTrue(#text > ScopeResolver.MAX_CONTEXT_CHARS and not text:find("\n"))
-    local wc = WindowChat.describe({ kind = "footnote", text = text }, "number 30 of a note")
+    local wc = WindowChat.describe({ kind = "footnote", kinds = NEARBY, text = text }, "number 30 of a note")
     TestRunner:assertEqual(WindowChat.effectiveMode(wc), "paragraph")
     local ctx = WindowChat.contextText(wc)
     TestRunner:assertTrue(ctx ~= "", "something goes along")
@@ -310,11 +312,11 @@ TestRunner:test("a long paragraph and a long sentence are cut around the selecti
     TestRunner:assertTrue(ctx:find("number 1 of", 1, true) == nil and ctx:find("number 60 of", 1, true) == nil, "its far ends are left out")
     -- the selection near the start: nothing cut before it, and the room the
     -- short side leaves goes to the other (most of the cap is used)
-    local early = WindowChat.describe({ kind = "footnote", text = text }, "number 2 of a note")
+    local early = WindowChat.describe({ kind = "footnote", kinds = NEARBY, text = text }, "number 2 of a note")
     local ec = WindowChat.contextText(early)
     TestRunner:assertTrue(ec:find("^Sentence number 1 of") ~= nil)
     TestRunner:assertTrue(#ec > ScopeResolver.MAX_CONTEXT_CHARS * 0.9 and #ec <= ScopeResolver.MAX_CONTEXT_CHARS + 12, "bytes: " .. #ec)
-    local late = WindowChat.describe({ kind = "footnote", text = text }, "number 59 of a note")
+    local late = WindowChat.describe({ kind = "footnote", kinds = NEARBY, text = text }, "number 59 of a note")
     local lc = WindowChat.contextText(late)
     TestRunner:assertTrue(lc:find("number 60 of a note that is one long paragraph.", 1, true) ~= nil
         and lc:sub(-1) == "." and #lc > ScopeResolver.MAX_CONTEXT_CHARS * 0.9, "near the end the same")
@@ -328,13 +330,73 @@ TestRunner:test("a long paragraph and a long sentence are cut around the selecti
     TestRunner:assertTrue(sc:find("^\u{2026}word%d+ ") ~= nil and sc:find(" word%d+\u{2026}$") ~= nil, "cut between words")
     -- a selection that cannot be placed in a long text: nothing goes, and the
     -- chip marks what really goes (never a greyed-out row shown as picked)
-    local lost = WindowChat.describe({ kind = "footnote", text = text }, "words that are nowhere in it at all")
+    local lost = WindowChat.describe({ kind = "footnote", kinds = NEARBY, text = text }, "words that are nowhere in it at all")
     TestRunner:assertFalse(WindowChat.placed(lost))
     TestRunner:assertEqual(WindowChat.effectiveMode(lost), "paragraph")
     TestRunner:assertEqual(WindowChat.sentMode(lost), "none")
     TestRunner:assertEqual(WindowChat.sentMode(lost, "whole"), "whole", "the whole text needs no place")
     local src = read("koassistant/ui/window_chat.lua")
     TestRunner:assertTrue(src:find("local current = WindowChat.sentMode(wc)", 1, true) ~= nil, "the picker marks what is sent")
+end)
+
+-- What "short" is (B860; the maintainer, 2026-12-08: "should we just always do
+-- the whole text or what should long threshold be? Would an action really be
+-- slower if we included all the content from a window?"). Measured that day:
+-- the first word of an answer comes as fast with 30,000 characters along as
+-- with 2,000. So a text that is not the book's own goes along whole up to
+-- 8,000 characters; a footnote, which is the book's text and goes out as "the
+-- text around what you tap" (a page at most unasked), keeps the page's measure.
+TestRunner:test("short is 8,000 characters for a window's text, a page's worth for a footnote, counted as it reads", function()
+    TestRunner:assertEqual(WindowChat.SHORT_CHARS, 8000)
+    local parts = {}
+    for i = 1, 90 do parts[i] = "A sentence of an entry that explains the word at length, number " .. i .. "." end
+    local entry = table.concat(parts, " ")
+    TestRunner:assertTrue(#entry > 5000 and #entry < WindowChat.SHORT_CHARS, "about 6,000 characters: " .. #entry)
+    -- a looked-up entry, an article, an answer, a text viewer: whole
+    for _i, kind in ipairs({ "dictionary", "wikipedia", "chat", "viewer" }) do
+        local wc = WindowChat.describe({ kind = kind, text = entry }, "number 45")
+        TestRunner:assertEqual(WindowChat.isShort(wc), true, kind)
+        TestRunner:assertEqual(WindowChat.effectiveMode(wc), "whole", kind .. ": all of it by default")
+        local ctx = WindowChat.contextText(wc)
+        TestRunner:assertEqual(#ctx, #entry + 6, kind .. ": nothing left out")
+        TestRunner:assertTrue(ctx:find(">>>number 45<<<", 1, true) ~= nil and ctx:find("number 1.", 1, true) ~= nil
+            and ctx:sub(-10) == "number 90.", kind .. ": from its first sentence to its last")
+        TestRunner:assertEqual(WindowChat.wholeRow(wc), WindowChat.wholeLabel(kind), kind .. ": its row names no length")
+    end
+    -- an X-Ray entry and a saved result follow what they were built from (asked
+    -- for by those kinds): the longer measure too
+    local xray = WindowChat.describe({ kind = "xray", kinds = { "book_text" }, text = entry }, "number 45")
+    TestRunner:assertEqual(WindowChat.effectiveMode(xray), "whole")
+    -- the same text as a FOOTNOTE: the paragraph by default, the whole one pick away
+    local note = WindowChat.describe({ kind = "footnote", kinds = NEARBY, text = entry }, "number 45")
+    TestRunner:assertEqual(WindowChat.isShort(note), false)
+    TestRunner:assertEqual(WindowChat.effectiveMode(note), "paragraph", "a footnote keeps the page's measure")
+    TestRunner:assertTrue(#WindowChat.contextText(note) <= ScopeResolver.MAX_CONTEXT_CHARS + 12)
+    TestRunner:assertEqual(WindowChat.effectiveMode(note, "whole"), "whole", "picked, it is whole")
+    TestRunner:assertEqual(#WindowChat.contextText(note, "whole"), #entry + 6)
+    TestRunner:assertTrue(WindowChat.wholeRow(note):find("^Whole footnote %(%d,%d%d%d characters%)$") ~= nil, WindowChat.wholeRow(note))
+    -- past the measure: the paragraph, for every kind
+    local long = entry .. "\n\nThe harbour master keeps a ledger of every lantern.\n\n" .. entry
+    TestRunner:assertTrue(#long > WindowChat.SHORT_CHARS)
+    local wl = WindowChat.describe({ kind = "dictionary", text = long }, "keeps a ledger")
+    TestRunner:assertEqual(WindowChat.effectiveMode(wl), "paragraph")
+    TestRunner:assertEqual(WindowChat.contextText(wl), "The harbour master >>>keeps a ledger<<< of every lantern.")
+    -- as it reads, not as its bytes: 1,500 Arabic letters and spaces are 2,700
+    -- bytes, and a footnote of that length is a page's worth (it read as long)
+    local arabic = string.rep("\u{0645}\u{0636}\u{0627}\u{0641} ", 300)
+    local an = WindowChat.describe({ kind = "footnote", kinds = NEARBY, text = arabic }, "x")
+    TestRunner:assertEqual(WindowChat.size(an), 1500)
+    TestRunner:assertTrue(#arabic > ScopeResolver.MAX_CONTEXT_CHARS, "more bytes than the page's cap: " .. #arabic)
+    TestRunner:assertEqual(WindowChat.isShort(an), true)
+    TestRunner:assertEqual(WindowChat.effectiveMode(an), "whole")
+    -- and an entry in Arabic letters of 6,000 characters (10,800 bytes) is short
+    local ae = WindowChat.describe({ kind = "dictionary", text = string.rep("\u{0645}\u{0636}\u{0627}\u{0641} ", 1200) }, "x")
+    TestRunner:assertEqual(WindowChat.size(ae), 6000)
+    TestRunner:assertEqual(WindowChat.effectiveMode(ae), "whole")
+    -- an empty text is nothing to send, whatever the mode says
+    local none = WindowChat.describe({ kind = "viewer", text = "" }, "x")
+    TestRunner:assertEqual(WindowChat.isShort(none), false)
+    TestRunner:assertEqual(WindowChat.contextText(none), "")
 end)
 
 TestRunner:test("the text that goes along: the whole text of a short window, else the paragraph; a pick is a pick", function()
@@ -362,10 +424,10 @@ TestRunner:test("the text that goes along: the whole text of a short window, els
     -- 2026-12-05: "why should it be unselectable? I thought we limited it to
     -- paragraph for long text by default, not permanently disabling the whole text")
     local long = {}
-    for i = 1, 60 do long[i] = "A line of an answer that goes on for a while, number " .. i .. "." end
+    for i = 1, 80 do long[i] = "A line of an answer that goes on for a while, number " .. i .. "." end
     local long_text = table.concat(long, " ") .. "\n\nThe harbour master keeps a ledger of every lantern.\n\n" .. table.concat(long, " ")
     local wl = WindowChat.describe({ kind = "chat", text = long_text }, "keeps a ledger")
-    TestRunner:assertTrue(#long_text > ScopeResolver.MAX_CONTEXT_CHARS)
+    TestRunner:assertTrue(#long_text > WindowChat.SHORT_CHARS)
     TestRunner:assertEqual(WindowChat.effectiveMode(wl), "paragraph")
     TestRunner:assertEqual(WindowChat.isShort(wl), false)
     TestRunner:assertEqual(WindowChat.isShort(wc), true)
@@ -374,7 +436,7 @@ TestRunner:test("the text that goes along: the whole text of a short window, els
     TestRunner:assertEqual(WindowChat.effectiveMode(wl, "whole"), "whole", "a pick of the whole text is the whole text, whatever its length")
     local all = WindowChat.contextText(wl, "whole")
     TestRunner:assertTrue(all:find("number 1.", 1, true) ~= nil and all:find(">>>keeps a ledger<<<", 1, true) ~= nil
-        and all:sub(-10) == "number 60.", "from its first line to its last, the selection marked")
+        and all:sub(-10) == "number 80.", "from its first line to its last, the selection marked")
     TestRunner:assertEqual(#all, #long_text + 6, "nothing left out")
     -- the reader's default set to the whole text: a long window's too
     wl.mode = "whole"
@@ -387,7 +449,7 @@ TestRunner:test("the text that goes along: the whole text of a short window, els
     TestRunner:assertTrue(row:find("^Whole text %(%d,%d%d%d characters%)$") ~= nil, row)
     TestRunner:assertEqual(row, "Whole text (" .. tostring(n):gsub("^(%d)(%d%d%d)$", "%1,%2") .. " characters)")
     -- characters, not bytes: Arabic letters are two bytes each
-    local arabic = WindowChat.describe({ kind = "footnote", text = string.rep("\u{0645}\u{0636}\u{0627}\u{0641} ", 600) }, "x")
+    local arabic = WindowChat.describe({ kind = "footnote", kinds = NEARBY, text = string.rep("\u{0645}\u{0636}\u{0627}\u{0641} ", 600) }, "x")
     TestRunner:assertEqual(WindowChat.size(arabic), 3000)
     TestRunner:assertEqual(WindowChat.wholeRow(arabic), "Whole footnote (3,000 characters)")
     -- the selection is the whole text: nothing to add

@@ -841,7 +841,10 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
             -- restore's legacy book-chat default would otherwise re-enable it).
             features._spoiler_live = false
         elseif not (features.is_general_context or features.is_library_context
-                or (action and action.skip_spoiler == true)) then
+                or (action and action.skip_spoiler == true)
+                -- (a highlight-shaped request of no book, B829: words selected
+                -- in a general or a library chat's window; B874)
+                or features._xray_entry_book == false) then
             features._spoiler_live = true
         end
         if action then
@@ -4522,7 +4525,24 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                                   prompt_text:find("{author_clause}")
         end
 
-        -- Skipped entirely for non-document selections: BOTH ui.doc_props AND the passed
+        -- Words selected in a WINDOW that has a book (B861): the action names
+        -- that book as it does for a passage of the book, and as a typed
+        -- question from the same window always did (the note says only "of
+        -- this book", which named nothing). The identity is the run's own
+        -- book's, handed in as book_metadata (executeDirectAction derives it
+        -- for the book the run names, the input window passes its own book's),
+        -- never ui.doc_props: with another book's window on screen that is
+        -- whatever book is open. A window of no book has none (per_book_file).
+        local window_book = non_document_selection and should_include_book
+            and window_chat ~= nil and per_book_file ~= nil
+            and type(book_metadata) == "table" and book_metadata.title ~= nil
+        if window_book then
+            message_data.book_title = book_metadata.title
+            message_data.book_title_from_filename = book_metadata.title_from_filename
+            message_data.book_author = book_metadata.author
+        end
+
+        -- Skipped entirely for every other non-document selection: BOTH ui.doc_props AND the passed
         -- book_metadata (which executeDirectAction derives from the still-open document,
         -- unaware of this flag) are the OPEN book's identity — unrelated to the viewer/popup
         -- text. Injecting either is the identity leak (B3 — tafsir/Quran case).
@@ -5075,6 +5095,19 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- File browser target: book_metadata.file is set and it's NOT the currently open document
     -- When the target IS the open book, prefer live extraction (more data available)
     local is_file_browser_target = fb_document_path and fb_document_path ~= open_doc_file
+    -- A highlight-shaped run that names its own book, or none (B829: words
+    -- selected in a window of another book than the open one, or of a general
+    -- chat), read nothing from the OPEN book: the extractor below adds the
+    -- reading position, chapter and page of the document it is given to every
+    -- request, and a quick action on another book's chat went out with the
+    -- open book's place as "this book"'s (B874). Such a run is read from its
+    -- own book's files, as a run started with no book open is; one that
+    -- belongs to no book reads no book at all.
+    if context == "highlight" and config.features and config.features._xray_entry_book ~= nil
+            and per_book_file ~= open_doc_file then
+        fb_document_path = per_book_file
+        is_file_browser_target = true
+    end
 
     if ui and ui.document and not is_file_browser_target then
         local extraction_success, ContextExtractor = pcall(require, "koassistant.request.context_extractor")
@@ -5745,8 +5778,12 @@ if prune_book_text then
     -- research > book > global; skip_spoiler = true opts out; book/highlight
     -- contexts only. B4: prefer the live position over the (possibly scrubbed)
     -- metadata table so the nudge keeps its progress-bounded variant.
+    -- (A highlight-shaped run of NO book, B829: nothing to protect and no
+    -- position. One of another book than the open one: that book's saved
+    -- place from the extraction above, never the open book's, B874.)
     if context ~= "general" and context ~= "library"
-            and not (prompt and prompt.skip_spoiler == true) then
+            and not (prompt and prompt.skip_spoiler == true)
+            and not (context == "highlight" and config.features and config.features._xray_entry_book == false) then
         local sp = BookSettings.resolveSpoilerPosture(per_book_ds, config.features,
             { session = temp_config.features and temp_config.features._spoiler_free_active })
         if sp.protected then
@@ -5754,8 +5791,10 @@ if prune_book_text then
             if not message_data.reading_progress then
                 message_data.reading_progress =
                     (message_data.book_metadata and message_data.book_metadata.reading_progress)
-                    or (ui and ui.document and require("koassistant.request.context_extractor")
-                        :new(ui):getReadingProgress().formatted)
+                    or (ui and ui.document and not is_file_browser_target
+                        and require("koassistant.request.context_extractor")
+                            :new(ui):getReadingProgress().formatted)
+                    or nil
             end
         end
     end
@@ -13739,10 +13778,15 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         }
     end
     -- Forced path with no matching metadata source: read the book's own
-    -- sidecar props (the stale global book_metadata may name a THIRD book)
+    -- sidecar props (the stale global book_metadata may name a THIRD book).
+    -- A book that was never opened has none in its sidecar: KOReader's own
+    -- chain fills in (effectiveProps), as it does for the input window of a
+    -- chat about such a book. Without it the run's book was "a book with no
+    -- title in its metadata", which a request now says wherever an action on
+    -- words of that book's window names its book (B861).
     if forced_path and not book_metadata then
         local ds = SafeDocSettings.resolve(forced_path, ui)
-        local props = SafeDocSettings.overlayCustomProps(ds and ds:readSetting("doc_props"), forced_path) or {}
+        local props = SafeDocSettings.effectiveProps(ds and ds:readSetting("doc_props"), forced_path, ui) or {}
         local author = props.authors
         if author and author:find("\n") then
             author = author:gsub("\n", ", ")
