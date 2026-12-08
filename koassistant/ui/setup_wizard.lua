@@ -174,25 +174,28 @@ function SetupWizard.probePrivacyF(features)
     return true, require("koassistant.ui.data_access").presetLabel(Gates.presetOf(features))
 end
 
--- The (KOA) mark on KOAssistant's buttons (B511): three per-surface keys
--- (Constants.KOA_SUFFIX_KEYS, shown unless false). Decided when any of them
--- is explicitly present; Show the mark writes true, so a kept default reads
--- as a decision (the privacy stamp's lesson). The detail says where it shows.
+-- The (KOA) mark on KOAssistant's buttons (B511, B875): three per-surface
+-- keys (Constants.KOA_SUFFIX_KEYS), each a choice of three read through
+-- Constants.koaMode. Decided when any of them is explicitly present; an
+-- answer here writes all three, so a kept default reads as a decision (the
+-- privacy stamp's lesson). The detail says what the three menus show.
 function SetupWizard.probeMarksF(features)
     local Constants = require("koassistant.core.constants")
-    local decided, shown, total = false, 0, 0
-    for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do
-        total = total + 1
+    local decided, first, same = false, nil, true
+    for surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do
         if features[key] ~= nil then decided = true end
-        if features[key] ~= false then shown = shown + 1 end
+        local mode = Constants.koaMode(surface, features)
+        if first == nil then first = mode elseif mode ~= first then same = false end
     end
     local detail
-    if shown == total then
-        detail = _("shown")
-    elseif shown == 0 then
+    if not same then
+        detail = _("set menu by menu")
+    elseif first == "none" then
         detail = _("hidden")
+    elseif first == "same_name" then
+        detail = _("shown only on names KOReader has too")
     else
-        detail = T(_("shown in %1 of %2 menus"), shown, total)
+        detail = _("shown")
     end
     return decided, detail
 end
@@ -1206,13 +1209,23 @@ function SetupWizard.stepMarks(plugin, ctx, next_step)
         advancing = true
         next_step()
     end
-    local function pick(shown)
+    -- value: what the three settings store (true = every button,
+    -- Constants.KOA_SAME_NAME = only names KOReader has too, false = never)
+    local function pick(value)
         UIManager:close(dialog)
         local f = feats(plugin)
-        for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = shown end
+        for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = value end
         saveFeats(plugin, f)
-        logger.dbg("KOAssistant wizard: button marks", shown and "shown" or "hidden")
-        table.insert(ctx.results, shown and _("Button marks: (KOA) shown") or _("Button marks: (KOA) hidden"))
+        logger.dbg("KOAssistant wizard: button marks", tostring(value))
+        local line
+        if value == false then
+            line = _("Button marks: (KOA) hidden")
+        elseif value == Constants.KOA_SAME_NAME then
+            line = _("Button marks: (KOA) only on names KOReader has too")
+        else
+            line = _("Button marks: (KOA) shown")
+        end
+        table.insert(ctx.results, line)
         advanceOnce()
     end
     local now = select(2, SetupWizard.probeMarksF(feats(plugin)))
@@ -1220,10 +1233,16 @@ function SetupWizard.stepMarks(plugin, ctx, next_step)
         title = _("BUTTON MARKS") .. "\n" ..
             _("KOAssistant adds buttons to the highlight menu, the dictionary popup and the file browser's long-press menu, beside KOReader's own. A (KOA) mark at the end of their names tells them apart, which helps when several plugins add buttons there.") .. "\n" ..
             _("For example: Explain (KOA)") .. "\n" ..
+            _("You can also mark only the buttons whose name KOReader has too, such as Translate and Dictionary.") .. "\n" ..
             T(_("The mark is %1 now."), now),
         buttons = {
             {
-                { text = _("Show the mark"), callback = function() pick(true) end },
+                { text = _("Mark every button"), callback = function() pick(true) end },
+            },
+            {
+                { text = _("Mark only names KOReader has too"), callback = function() pick(Constants.KOA_SAME_NAME) end },
+            },
+            {
                 { text = _("Hide the mark"), callback = function() pick(false) end },
             },
             {

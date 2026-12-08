@@ -819,7 +819,7 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
       local full_action = self.action_service and self.action_service:getAction("book", fb_action.id)
       local action_for_hold = full_action or fb_action
       table.insert(buttons, {
-        text = Constants.koaLabel(ActionService.getActionDisplayText(action_for_hold, features), "file_browser", features),
+        text = Constants.koaLabel(ActionService.getActionDisplayText(action_for_hold, features), "file_browser", features, action_for_hold),
         allow_hold_when_disabled = true,
         callback = function()
           local UIManager = require("ui/uimanager")
@@ -7420,13 +7420,13 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
     if action.local_handler == "lookup_chat" then
       -- The chat button (B842), as on the new API
       return {
-        text = Constants.koaLabel(ActionService.getActionDisplayText(action, features), "dictionary", features),
+        text = Constants.koaLabel(ActionService.getActionDisplayText(action, features), "dictionary", features, action),
         font_bold = true,
         callback = function() self_ref:chatAboutLookup(dict_popup) end,
       }
     end
     return {
-      text = Constants.koaLabel(ActionService.getActionDisplayText(action, features), "dictionary", features),
+      text = Constants.koaLabel(ActionService.getActionDisplayText(action, features), "dictionary", features, action),
       font_bold = true,
       callback = function()
         self_ref:executeDictAction(action, word, dict_popup, non_reader_lookup, lookup_book)
@@ -20925,7 +20925,7 @@ function AskGPT:registerHighlightMenuActions()
         self:runOnSelection(action, reader_highlight_instance, variant, cur_features)
       end
       return {
-        text = Constants.koaLabel(ActionService.getActionDisplayText(action, cur_features), "highlight", cur_features),
+        text = Constants.koaLabel(ActionService.getActionDisplayText(action, cur_features), "highlight", cur_features, action),
         enabled = Device:hasClipboard(),
         allow_hold_when_disabled = true,
         hold_callback = function()
@@ -25387,7 +25387,7 @@ function AskGPT:lookupChatButton(popup)
       local self_ref = self
       return {
         id = "koassistant_lookup_chat",
-        text = DictButtons.label(ActionService.getActionDisplayText(action, features), features),
+        text = DictButtons.label(ActionService.getActionDisplayText(action, features), features, action),
         callback = function() self_ref:chatAboutLookup(popup) end,
         hold_callback = function()
           require("koassistant.ui.action_hold").show(self_ref, action, { surface = "dictionary" })

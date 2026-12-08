@@ -321,7 +321,7 @@ Propagation runs one way. A built-in that gains a default placement **is** injec
 3. Tap **+ Highlight Menu**.
 4. A notification confirms it; the change takes effect the next time the highlight menu opens (no restart needed).
 
-In the highlight menu, actions read "Explain (KOA)", "Translate (KOA)" and so on (untick **Show (KOA) on KOAssistant's buttons** under Settings → Menus & Buttons → Highlight menu to drop the mark; the dictionary popup and the file browser have their own box, and the Setup Wizard's Button marks step sets all three at once: [Setup, Gestures and Panels](Setup-Gestures-and-Panels#setup-wizard)). Long-press any of them to run it once another way, or for its description plus **Remove from the highlight menu**, **Edit…** and **More…**: [The action hold menu](#the-action-hold-menu).
+In the highlight menu, actions read "Explain (KOA)", "Translate (KOA)" and so on. Which buttons carry the mark is yours to say: **Settings → Menus & Buttons → (KOA) Mark** keeps it on every KOAssistant button, only on the ones whose name KOReader has too (Translate, Dictionary), or on none. The dictionary popup and the file browser have their own row, and the Setup Wizard's Button marks step sets all three at once: [Setup, Gestures and Panels](Setup-Gestures-and-Panels#setup-wizard). Long-press any of them to run it once another way, or for its description plus **Remove from the highlight menu**, **Edit…** and **More…**: [The action hold menu](#the-action-hold-menu).
 
 **Managing the menu:**
 
@@ -353,13 +353,13 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 - **Show Chat/Action button** (on): the main **Chat/Action** button, which opens the input dialog. Takes effect the next time the menu opens.
 - **Show quick actions** (on): the action buttons (Explain, Translate and the rest of Highlight Menu Actions, the model button included).
 - **Show Add to Notebook button** (off): an **Add to notebook** button that saves the selected text straight to this book's notebook.
-- **Show (KOA) on KOAssistant's buttons** (on): marks KOAssistant's buttons with "(KOA)", to tell them apart from KOReader's own.
+- **(KOA) Mark** (Every KOAssistant button): which of KOAssistant's buttons end with "(KOA)", to tell them apart from KOReader's own. **Every KOAssistant button** marks all of them. **Only names KOReader has too** marks only a button whose name one of KOReader's own buttons has as well, such as Translate and Dictionary; Explain and the rest then read without the mark. **Never** marks none.
 - **Highlight Menu Actions**: which actions appear, and their order (up to 30 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image; the last two appear only when the book has an X-Ray, and when an image provider is configured. See [Highlight menu actions](#highlight-menu-actions).
 
 ### Dictionary popup
 
 - **Show AI buttons** (on): AI buttons in KOReader's dictionary popup.
-- **Show (KOA) on KOAssistant's buttons** (on): the same mark in the dictionary popup; takes effect on the next lookup.
+- **(KOA) Mark** (Every KOAssistant button): the same choice for KOReader's dictionary and Wikipedia windows; takes effect on the next lookup. Under **Only names KOReader has too** the **Chat** button keeps its mark as well, since it stands among KOReader's own buttons.
 - **Dictionary Popup Actions**: which actions appear and their order, custom ones, the model button and the **Chat** button included (Chat opens the input window on the whole entry the window shows, and is the one button KOReader's Wikipedia window gets: [Chat Windows](Chat-Windows#chataction-on-selected-words)). The dictionary actions themselves are in [Dictionary and Translation](Dictionary-and-Translation).
 
 ### Input dialogs
@@ -381,7 +381,7 @@ Listed in the order the buttons appear in the long-press popup. All nine are on 
 - **Show View Artifacts button**: that book's cached artifacts, for books that have some.
 - **Show Book Hub button**: the "Book Hub (KOA)" button ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)).
 - **Show Book Settings button**: that book's per-book settings.
-- **Show (KOA) on KOAssistant's buttons**: the mark in this menu.
+- **(KOA) Mark**: the same choice for this menu. None of KOAssistant's own buttons here has a name KOReader's buttons have, so **Only names KOReader has too** marks only an action you named that way yourself.
 - **File Browser Items**: the same buttons as one list of toggles, then the actions pinned to the menu (About is the only default).
 
 ### Quick panels

@@ -46,7 +46,7 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 - Or from **Settings → Actions & Prompts → Manage Actions**: hold an action, then tap **+ Dict. Popup**.
 - The manager only adds, removes and orders. The action the bypass runs is chosen separately, under **Settings → Dictionary Settings → Bypass Action** (Quick Define by default).
 - **Long-press** a KOAssistant button in the popup for the action's long-press menu: run it once another way (another model, no reasoning), remove it from the popup, edit or duplicate it. The popup stays open. See [Actions and Menus](Actions-and-Menus#the-action-hold-menu).
-- The buttons carry a "(KOA)" mark that tells them apart from KOReader's own; untick **Settings → Menus & Buttons → Show (KOA) on KOAssistant's buttons** to drop it (from the next lookup).
+- The buttons carry a "(KOA)" mark that tells them apart from KOReader's own. **Settings → Menus & Buttons → (KOA) Mark** (the row under Dictionary popup) keeps it on every button, only on the ones that could be taken for KOReader's own (Dictionary and Chat), or on none (from the next lookup).
 - The AI buttons are left off Wikipedia result windows.
 
 ## Dictionary settings

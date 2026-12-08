@@ -419,13 +419,99 @@ function Constants.getEmojiText(emoji, text, enable_emoji)
 end
 
 -- The "(KOA)" mark on KOAssistant's buttons where they sit beside KOReader's
--- own (B348): one checkbox per surface under its Menus & Buttons header,
--- ticked by default (read `~= false`)
+-- own (B348, B875): one choice of three per surface under its Menus & Buttons
+-- header. The stored values are the two of the switch it was (true or unset =
+-- every button, the default; false = never) and one more, KOA_SAME_NAME: only
+-- a button that could be taken for KOReader's own. Read through koaMode alone.
 Constants.KOA_SUFFIX_KEYS = {
     highlight = "show_koa_suffix_in_highlight",
     dictionary = "show_koa_suffix_in_dictionary",
     file_browser = "show_koa_suffix_in_file_browser",
 }
+Constants.KOA_SAME_NAME = "same_name"
+
+-- The names of KOReader's own buttons in the three menus the plugin's buttons
+-- stand in (its highlight menu, its lookup window, the file browser's
+-- long-press menu), as KOReader's source spells them: a plain string, or
+-- { context, name } where KOReader names one with a context. What the reader
+-- sees is KOReader's own translation of each (koreaderButtonNames).
+-- tests/unit/test_constants.lua finds every one in the installed app's source.
+Constants.KOREADER_BUTTON_NAMES = {
+    -- the highlight menu
+    "Select", "Extend", "Highlight", { "Text", "Copy" }, "Add note", "Wikipedia",
+    "Dictionary", "Translate", "Search", "View HTML", "Follow Link", "Hyphenate",
+    -- the lookup window (dictionary and Wikipedia)
+    "Unhighlight", { "Wikipedia", "Full article" }, "Text selection", "Save as EPUB", "Close",
+    -- the file browser's long-press menu
+    { "File", "Paste" }, { "File", "Copy" }, "Rename", "Delete", "Cut", "Open with…",
+    "Reset", "Show folder", "Book information", "Book cover", "Book description",
+}
+
+-- A name as it is compared: no blanks around it, runs of blanks as one,
+-- ASCII capitals as small letters
+local function foldName(text)
+    if type(text) ~= "string" then return "" end
+    return (text:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")):lower()
+end
+
+-- KOReader's own translation of one of its names (the name itself where
+-- KOReader's gettext is not there or has none)
+local function koreaderLabel(name, context)
+    local ok, gettext = pcall(require, "gettext")
+    if not ok or gettext == nil then return name end
+    local text
+    if context then
+        local got, value = pcall(function() return gettext.pgettext(context, name) end)
+        text = got and value or nil
+    else
+        local got, value = pcall(gettext, name)
+        text = got and value or nil
+    end
+    return type(text) == "string" and text ~= "" and text or name
+end
+
+--- The set of KOReader's button names as its interface shows them, folded.
+--- Pure with `translate` (name, context → label); without one, KOReader's own
+--- gettext.
+function Constants.koreaderButtonNames(translate)
+    translate = translate or koreaderLabel
+    local set = {}
+    for _idx, entry in ipairs(Constants.KOREADER_BUTTON_NAMES) do
+        local name, context = entry, nil
+        if type(entry) == "table" then context, name = entry[1], entry[2] end
+        local key = foldName(translate(name, context))
+        if key ~= "" then set[key] = true end
+    end
+    return set
+end
+
+local koreader_names  -- built at the first ask: KOReader's language holds for a run of the app
+
+--- Whether KOReader has a button of this name, as the reader sees both (a
+--- KOReader in another language than the plugin's label shares no name with it)
+--- @param text string a button's plain name
+--- @param names table|nil a set from koreaderButtonNames (default: KOReader's own)
+function Constants.isKoreaderButtonName(text, names)
+    if not names then
+        koreader_names = koreader_names or Constants.koreaderButtonNames()
+        names = koreader_names
+    end
+    local key = foldName(text)
+    return key ~= "" and names[key] == true
+end
+
+--- The reader's choice for the mark on one surface: "all" (every KOAssistant
+--- button, the default), "same_name" (only a button that could be taken for
+--- KOReader's own) or "none". A surface with no setting of its own is "all".
+--- @param surface string|nil "highlight" | "dictionary" | "file_browser"
+--- @param features table|nil the saved features
+function Constants.koaMode(surface, features)
+    local key = Constants.KOA_SUFFIX_KEYS[surface]
+    local value = key and features and features[key]
+    if value == false then return "none" end
+    if value == Constants.KOA_SAME_NAME then return "same_name" end
+    return "all"
+end
 
 --- The names of what a copy, a note or a saved file holds, one copy for every
 --- list that offers them (the settings' pickers, the long-press lists, the
@@ -446,15 +532,26 @@ function Constants.contentLabel(value, kind)
 end
 
 --- A KOAssistant button's label on a surface it shares with KOReader's own
---- buttons: " (KOA)" appended unless the reader unticked it for that surface.
---- @param text string the label
---- @param surface string "highlight" | "dictionary" | "file_browser"
+--- buttons: " (KOA)" appended by the reader's choice for that surface
+--- (koaMode). Under "same_name" the mark stays only where the button could be
+--- taken for KOReader's own: its plain name is one KOReader's buttons have too
+--- (Translate, Dictionary), or the action says so itself (`keeps_koa_mark`:
+--- the Chat button, which stands in KOReader's own lookup windows).
+--- @param text string the label as shown (an action's may carry indicators)
+--- @param surface string|nil "highlight" | "dictionary" | "file_browser"
 --- @param features table|nil the saved features
+--- @param action table|nil the action the button runs: its plain name is
+---   `action.text` (nil = `text` is the name)
 --- @return string
-function Constants.koaLabel(text, surface, features)
-    local key = Constants.KOA_SUFFIX_KEYS[surface]
-    if key and features and features[key] == false then
-        return text
+function Constants.koaLabel(text, surface, features, action)
+    local mode = Constants.koaMode(surface, features)
+    if mode == "none" then return text end
+    if mode == "same_name" then
+        local own = type(action) == "table" and action or nil
+        if not (own and own.keeps_koa_mark)
+                and not Constants.isKoreaderButtonName(own and own.text or text) then
+            return text
+        end
     end
     return text .. " (KOA)"
 end

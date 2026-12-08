@@ -93,6 +93,20 @@ function T:runAll()
         self:assertEquals(spec.text, "AI Wiki")
     end)
 
+    self:test("label, only names KOReader has too: by the action's own name, and the Chat button by its own word (B875)", function()
+        local f = { show_koa_suffix_in_dictionary = "same_name" }
+        self:assertEquals(DictButtons.label("Dictionary", f, { id = "dictionary", text = "Dictionary" }), "Dictionary (KOA)")
+        self:assertEquals(DictButtons.label("Quick Define", f, { id = "quick_define", text = "Quick Define" }), "Quick Define")
+        self:assertEquals(DictButtons.label("+Note", f), "+Note", "a button that is no action is named by its label")
+        self:assertEquals(DictButtons.label("Chat", f, { id = "lookup_chat", text = "Chat", keeps_koa_mark = true }), "Chat (KOA)")
+        -- the scaffold hands its action on
+        self:assertEquals(DictButtons.scaffold({ id = "dictionary", text = "Dictionary" }, 1, "Dictionary 📄", f).text,
+            "Dictionary 📄 (KOA)")
+        self:assertEquals(DictButtons.scaffold({ id = "ai_wiki", text = "AI Wiki" }, 4, "AI Wiki", f).text, "AI Wiki")
+        self:assertEquals(DictButtons.scaffold({ id = "lookup_chat", text = "Chat", keeps_koa_mark = true }, 7, "Chat", f).text,
+            "Chat (KOA)")
+    end)
+
     -- ---- scaffold ----
     self:test("scaffold returns conditional, bold, correctly-keyed spec", function()
         local spec = DictButtons.scaffold({ id = "ai_wiki" }, 4, "AI Wiki")

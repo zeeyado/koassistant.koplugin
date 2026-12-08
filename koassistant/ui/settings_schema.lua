@@ -146,6 +146,16 @@ local function shortSelectionsChanged(new_value, plugin)
     end
 end
 
+-- The (KOA) mark is a choice of three in each of its three menus (B875): one
+-- list for the three rows. true and false are the values of the switch it
+-- was, kept as "every button" and "never", so a stored choice reads right
+-- (Constants.koaMode)
+local KOA_MARK_OPTIONS = {
+    { value = true, label = _("Every KOAssistant button") },
+    { value = Constants.KOA_SAME_NAME, label = _("Only names KOReader has too") },
+    { value = false, label = _("Never") },
+}
+
 local SettingsSchema = {
     -- Menu items in display order (flat structure matching main menu)
     items = {
@@ -2810,11 +2820,12 @@ local SettingsSchema = {
                 -- explicit old OFF was migrated to a menu dismissal.)
                 {
                     id = "show_koa_suffix_in_highlight",
-                    type = "toggle",
-                    text = _("Show (KOA) on KOAssistant's buttons"),
+                    type = "dropdown",
+                    text = _("(KOA) Mark"),
                     path = "features.show_koa_suffix_in_highlight",
                     default = true,
-                    help_text = _("Mark KOAssistant's buttons in the highlight menu with '(KOA)', to tell them apart from KOReader's own. Takes effect the next time the menu opens."),
+                    options = KOA_MARK_OPTIONS,
+                    help_text = _("Which of KOAssistant's buttons in the highlight menu end with '(KOA)', to tell them apart from KOReader's own.\n\nEvery KOAssistant button: all of them.\n\nOnly names KOReader has too: only a button whose name one of KOReader's own buttons has as well, such as Translate and Dictionary.\n\nNever: no mark.\n\nTakes effect the next time the menu opens."),
                 },
                 {
                     id = "highlight_menu_actions",
@@ -2841,12 +2852,13 @@ local SettingsSchema = {
                 },
                 {
                     id = "show_koa_suffix_in_dictionary",
-                    type = "toggle",
-                    text = _("Show (KOA) on KOAssistant's buttons"),
+                    type = "dropdown",
+                    text = _("(KOA) Mark"),
                     path = "features.show_koa_suffix_in_dictionary",
                     default = true,
+                    options = KOA_MARK_OPTIONS,
                     depends_on = { id = "enable_dictionary_hook", value = true },
-                    help_text = _("Mark KOAssistant's buttons in the dictionary popup with '(KOA)', to tell them apart from KOReader's own. Takes effect on the next lookup."),
+                    help_text = _("Which of KOAssistant's buttons in KOReader's dictionary and Wikipedia windows end with '(KOA)', to tell them apart from KOReader's own.\n\nEvery KOAssistant button: all of them.\n\nOnly names KOReader has too: a button whose name one of KOReader's own buttons has as well, such as Dictionary, and the Chat button, which stands among KOReader's own buttons.\n\nNever: no mark.\n\nTakes effect on the next lookup."),
                 },
                 {
                     id = "show_note_in_dictionary",
@@ -2994,11 +3006,12 @@ local SettingsSchema = {
                 },
                 {
                     id = "show_koa_suffix_in_file_browser",
-                    type = "toggle",
-                    text = _("Show (KOA) on KOAssistant's buttons"),
+                    type = "dropdown",
+                    text = _("(KOA) Mark"),
                     path = "features.show_koa_suffix_in_file_browser",
                     default = true,
-                    help_text = _("Mark KOAssistant's buttons in the file browser's long-press menu with '(KOA)', to tell them apart from KOReader's own."),
+                    options = KOA_MARK_OPTIONS,
+                    help_text = _("Which of KOAssistant's buttons in the file browser's long-press menu end with '(KOA)', to tell them apart from KOReader's own.\n\nEvery KOAssistant button: all of them.\n\nOnly names KOReader has too: only a button whose name one of KOReader's own buttons has as well. None of KOAssistant's own buttons in this menu has such a name, so this marks only an action you named that way yourself.\n\nNever: no mark."),
                 },
                 {
                     id = "file_browser_actions",

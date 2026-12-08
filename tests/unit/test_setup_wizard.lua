@@ -385,15 +385,40 @@ TestRunner:test("marks: untouched boxes are shown but not decided; any explicit 
     TestRunner:assertEqual(detail, "shown", "the default shows the mark everywhere")
     local ok2, detail2 = SetupWizard.probeMarksF({ show_koa_suffix_in_highlight = true,
         show_koa_suffix_in_dictionary = true, show_koa_suffix_in_file_browser = true })
-    TestRunner:assertTrue(ok2, "Show the mark writes true: a kept default reads as decided")
+    TestRunner:assertTrue(ok2, "Mark every button writes true: a kept default reads as decided")
     TestRunner:assertEqual(detail2, "shown")
     local ok3, detail3 = SetupWizard.probeMarksF({ show_koa_suffix_in_highlight = false,
         show_koa_suffix_in_dictionary = false, show_koa_suffix_in_file_browser = false })
     TestRunner:assertTrue(ok3)
     TestRunner:assertEqual(detail3, "hidden")
     local ok4, detail4 = SetupWizard.probeMarksF({ show_koa_suffix_in_file_browser = false })
-    TestRunner:assertTrue(ok4, "one box unticked by hand is a decision")
-    TestRunner:assertEqual(detail4, "shown in 2 of 3 menus")
+    TestRunner:assertTrue(ok4, "one menu changed by hand is a decision")
+    TestRunner:assertEqual(detail4, "set menu by menu")
+    -- the middle choice (B875): only the names KOReader has too
+    local ok5, detail5 = SetupWizard.probeMarksF({ show_koa_suffix_in_highlight = "same_name",
+        show_koa_suffix_in_dictionary = "same_name", show_koa_suffix_in_file_browser = "same_name" })
+    TestRunner:assertTrue(ok5)
+    TestRunner:assertEqual(detail5, "shown only on names KOReader has too")
+    local ok6, detail6 = SetupWizard.probeMarksF({ show_koa_suffix_in_highlight = "same_name" })
+    TestRunner:assertTrue(ok6)
+    TestRunner:assertEqual(detail6, "set menu by menu", "one menu on the middle choice, two on every button")
+end)
+
+TestRunner:test("marks: the step offers the three answers, one to a row, and each writes all three menus", function()
+    local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/setup_wizard.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    local s0 = assert(src:find("function SetupWizard.stepMarks", 1, true), "the step")
+    local s1 = assert(src:find("\nend\n", s0, true), "its end")
+    local body = src:sub(s0, s1)
+    local order = {}
+    for label, value in body:gmatch('text = _%("([^"]+)"%), callback = function%(%) pick%(([^)]+)%) end') do
+        order[#order + 1] = label .. " = " .. value
+    end
+    TestRunner:assertEqual(table.concat(order, " | "),
+        "Mark every button = true | Mark only names KOReader has too = Constants.KOA_SAME_NAME | Hide the mark = false")
+    TestRunner:assertTrue(body:find("for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = value end", 1, true) ~= nil,
+        "one answer writes the three keys")
 end)
 
 TestRunner:test("marks: the step sits in the chain, the topic menu, the probes and the inspector", function()

@@ -31,10 +31,13 @@ function DictButtons.rowGroup(index)
     return "koassistant_dict_row" .. tostring(math.ceil(index / DictButtons.PER_ROW))
 end
 
---- Button label: action display text + our " (KOA)" suffix, unless the reader
---- unticked it for the dictionary popup (`features`, B348).
-function DictButtons.label(display_text, features)
-    return require("koassistant.core.constants").koaLabel(tostring(display_text), "dictionary", features)
+--- Button label: action display text + our " (KOA)" suffix, by the reader's
+--- choice for the dictionary popup (`features`: every button, only a name
+--- KOReader has too, never; B348, B875). `action` = the action the button
+--- runs, whose plain name the middle choice goes by (nil = a button that is
+--- no action, named by `display_text`).
+function DictButtons.label(display_text, features, action)
+    return require("koassistant.core.constants").koaLabel(tostring(display_text), "dictionary", features, action)
 end
 
 --- Static spec scaffold for `addToDictButtons` (caller attaches show_func/callback,
@@ -43,7 +46,7 @@ end
 function DictButtons.scaffold(action, index, display_text, features)
     return {
         id = DictButtons.specId(index, action.id),
-        text = DictButtons.label(display_text, features),
+        text = DictButtons.label(display_text, features, action),
         font_bold = true,
         conditional = true,
         row_group = DictButtons.rowGroup(index),

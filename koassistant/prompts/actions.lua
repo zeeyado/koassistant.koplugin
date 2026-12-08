@@ -68,6 +68,10 @@ local Constants = require("koassistant.core.constants")
 --                      (image_gen); translated string (optional)
 --   popup_only       - With menu_button: a button of the dictionary popup alone
 --                      (lookup_chat); the highlight menu's manager does not list it.
+--   keeps_koa_mark   - The button keeps its (KOA) mark where the reader marks only the
+--                      names KOReader has too (Constants.koaLabel): it stands among
+--                      KOReader's own buttons under a name that says nothing of this
+--                      plugin (lookup_chat, B875)
 --   menu_button      - A button of the highlight menu and the dictionary popup, not an
 --                      action on the selection (model_switch): it goes first when added,
 --                      and the input dialogs and the bypass pickers leave it out
@@ -769,6 +773,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         local_note = _("A button, not an action: nothing is sent until you send a message or run an action in the window it opens. The chat is about the whole entry as shown; to ask about a few words of it, select them in the window. KOReader's dictionary and Wikipedia window show it."),
         menu_button = true,
         popup_only = true,
+        keeps_koa_mark = true,
         exclude_from_compact = true,
         no_duplicate = true,
         builtin = true,
