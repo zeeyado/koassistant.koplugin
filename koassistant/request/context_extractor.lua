@@ -304,6 +304,57 @@ local function rangeEndXPointer(document, end_page, total_pages)
     return document:getPageXPointer(math.min(end_page + 1, total_pages))
 end
 
+--- A reflowable book read page by page: each page's text runs from its start to
+--- the next page's start, so the pages together are the whole text, nothing
+--- twice and nothing left out (a caller that counts across pages relies on it:
+--- the story guide import counts the book's letters before every page).
+--- Two things the engine does at a book's end, both measured:
+---  - a page may have NO start (an empty pointer; the last "page" of a MOBI).
+---    Its text is nothing, and the page before it reads on to the next page
+---    that has a start, or to the book's end;
+---  - where the engine cannot tell the book's end (documentEndXPointer: a last
+---    page that is a picture) the last page's text is nothing.
+--- Local reading only: nothing here is sent anywhere and no gate is asked.
+--- @param document table KOReader document object (CRE)
+--- @return function|nil text_of(page) → string, for a page of 1..total
+--- @return table|nil starts (starts[p] = page p's start pointer, false without one)
+--- @return number|nil total pages
+function ContextExtractor.pageTexts(document)
+    local info = document and document.info
+    local total = info and tonumber(info.number_of_pages) or 0
+    if total < 1 or info.has_pages or not (document.getPageXPointer and document.getTextFromXPointers) then
+        return nil
+    end
+    local starts = {}
+    for page = 1, total do
+        local ok, xp = pcall(document.getPageXPointer, document, page)
+        starts[page] = (ok and type(xp) == "string" and xp ~= "") and xp or false
+    end
+    local end_xp, end_asked
+    local function textOf(page)
+        local from = starts[page]
+        if not from then return "" end
+        local to
+        for later = page + 1, total do
+            if starts[later] then
+                to = starts[later]
+                break
+            end
+        end
+        if not to then
+            if not end_asked then
+                end_asked = true
+                end_xp = ContextExtractor.documentEndXPointer(document, total)
+            end
+            to = end_xp
+        end
+        if not to then return "" end
+        local ok, text = pcall(document.getTextFromXPointers, document, from, to)
+        return (ok and type(text) == "string") and text or ""
+    end
+    return textOf, starts, total
+end
+
 --- Extract text from visible page ranges using XPointers.
 --- @param document table KOReader document object
 --- @param ranges table Array of {start_page, end_page} from getVisiblePageRanges

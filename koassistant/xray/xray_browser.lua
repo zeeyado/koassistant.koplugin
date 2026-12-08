@@ -1335,9 +1335,43 @@ function XrayBrowser:_getChapterText(chapter)
     return raw, lower
 end
 
+--- The book's imported story guide, when THIS view is its live view (B840):
+--- nil for a section's view, an archived version and an X-Ray a model built.
+--- One read of the book's cache per view, kept for the view's own entry.
+--- @return table|nil the guide's record (story_guide_import.lua)
+function XrayBrowser:_storyGuide()
+    local file = self.metadata and self.metadata.book_file
+    if self.scope or not file or self.metadata.checkpoint then return nil end
+    local memo = self._story_guide_memo
+    local stamp = tostring(file) .. ":" .. tostring(self.metadata.timestamp)
+    if not memo or memo.stamp ~= stamp then
+        local live = require("koassistant.artifacts.action_cache").getXrayCache(file)
+        memo = { stamp = stamp, is_guide = require("koassistant.artifacts.action_cache").isStoryGuide(live)
+            and live.timestamp == self.metadata.timestamp }
+        self._story_guide_memo = memo
+    end
+    if not memo.is_guide then return nil end
+    return require("koassistant.xray.story_guide_import").record(file, self.ui) or nil
+end
+
+--- The book whose live X-Ray this view is, when a reader's edit may write
+--- it (a rename, a merge of two entries, a link): not a section's view, not
+--- an archived version, and not an imported story guide's view (B840: a
+--- guide's views are made from its file, and an edit would be gone at the
+--- next chapter's end). Which names are matched is kept beside the X-Ray and
+--- is not an edit of it: that stays for a guide too.
+--- @return string|nil the book's file
+function XrayBrowser:_editableMain()
+    if self.scope or self.metadata.checkpoint or not self.metadata.book_file then return nil end
+    if self:_storyGuide() then return nil end
+    return self.metadata.book_file
+end
+
 --- Build the main title for the browser
 --- @return string title
 function XrayBrowser:buildMainTitle()
+    local guide = self:_storyGuide()
+    if guide then return require("koassistant.xray.story_guide_ui").titleFor(guide) end
     if self.scope then
         local scope_title = T(_("X-Ray § %1"), self.scope.label)
         if self.metadata.timestamp then
@@ -1505,6 +1539,24 @@ function XrayBrowser:buildCategoryItems()
                     else
                         self_ref:showCategoryItems(captured_cat)
                     end
+                end,
+            })
+        end
+    end
+
+    -- A story guide before its first chapter's end has nobody in it: the
+    -- page says why instead of standing empty (B840)
+    if #items == 0 then
+        local guide = self:_storyGuide()
+        if guide then
+            -- one line of a list holds no sentence: the row says it short and a
+            -- tap shows the sentence
+            table.insert(items, {
+                text = _("Nothing to show yet (tap to see why)"),
+                callback = function()
+                    UIManager:show(InfoMessage:new{
+                        text = require("koassistant.xray.story_guide_ui").statusLine(guide),
+                    })
                 end,
             })
         end
@@ -2463,8 +2515,26 @@ function XrayBrowser:reloadLiveMain(file)
     self.metadata.merged_from = entry.merged_from
     self.metadata.merged_from_books = entry.merged_from_books
     self.metadata.xray_categories = entry.xray_categories
+    -- An imported story guide's view is written anew as its reader goes on
+    -- (B840): this page stays "the live view" by taking that view's own time
+    -- and reach, or _storyGuide would no longer know it for the guide's
+    if ActionCache.isStoryGuide(entry) then
+        self.metadata.timestamp = entry.timestamp
+        self.metadata.progress_decimal = entry.progress_decimal
+        self.metadata.progress = entry.progress_decimal
+            and (math.floor(entry.progress_decimal * 100 + 0.5) .. "%") or nil
+        -- its first page says how far it is shown: the page a reader goes
+        -- back to from an entry must not be the one from before
+        local root = self.nav_stack[1]
+        if root then
+            root.title = self:buildMainTitle()
+            root.items = self:buildCategoryItems()
+        end
+    end
     if #self.nav_stack == 0 then
-        self.menu:switchItemTable(self:buildMainTitle(), self:buildCategoryItems(), -1)
+        local title = self:buildMainTitle()
+        self.current_title = title
+        self.menu:switchItemTable(title, self:buildCategoryItems(), -1)
     end
     return true
 end
@@ -3885,8 +3955,7 @@ function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, n
     -- only for WRITE ops; History is a read view, offered from checkpoint
     -- views too (same walk), sections excluded (main-lineage versions would
     -- mislead about a section entity)
-    local live_main = not self.scope and not self.metadata.checkpoint
-        and self.metadata.book_file
+    local live_main = self:_editableMain()
     local entry_name = XrayParser.getItemName(item, category_key)
     local named = type(entry_name) == "string" and entry_name ~= ""
     -- History through checkpoints (maintainer request 2026-08-17): mechanical
@@ -4748,7 +4817,7 @@ function XrayBrowser:editSearchTerms(item, category_key, item_title, source, nav
     local item_name = XrayParser.getItemName(item, category_key)
     local self_ref = self
     local rec = ActionCache.getUserAliases(self.metadata.book_file)[item_name]
-    local live_main = not self.scope and not self.metadata.checkpoint and self.metadata.book_file
+    local live_main = self:_editableMain()
     -- Search terms belong to the categories matched in the text
     local matchable = not DISTRIBUTION_EXCLUDED[category_key]
     local buttons = {}
@@ -4811,7 +4880,7 @@ end
 function XrayBrowser:_showNameOptions(item, category_key, item_title, source, nav_context, row)
     local item_name = XrayParser.getItemName(item, category_key)
     local self_ref = self
-    local live_main = not self.scope and not self.metadata.checkpoint and self.metadata.book_file
+    local live_main = self:_editableMain()
     local matchable = not DISTRIBUTION_EXCLUDED[category_key]
     local dialog
     local buttons = {}
@@ -8364,6 +8433,33 @@ function XrayBrowser:showOptions()
         end
     end
 
+    -- An imported story guide's view (B840) has its own few rows, the ones
+    -- the X-Ray button's popup has: no update, rebuild, version, merge or
+    -- delete row is for a guide (no model built it, none may write over it),
+    -- and "About" says whose guide it is where Info would name a model
+    if self:_storyGuide() then
+        local plugin = self.metadata.plugin
+        local file = self.metadata.book_file
+        local rows = require("koassistant.xray.story_guide_ui").rows({
+            plugin = plugin, file = file, pre = closeOptions, align = "left",
+            after_change = function()
+                -- the view changed: this page shows the one before
+                if self_ref.menu then UIManager:close(self_ref.menu) end
+                if plugin and plugin._showLiveXray then plugin:_showLiveXray(file) end
+            end,
+            after_remove = function()
+                if self_ref.menu then UIManager:close(self_ref.menu) end
+            end,
+        })
+        if rows.follow then table.insert(buttons, rows.follow) end
+        -- (a pick in its list brings the guide along, and this page with it:
+        -- reloadLiveMain)
+        if rows.protection then table.insert(buttons, rows.protection) end
+        if rows.about then table.insert(buttons, rows.about) end
+        if rows.remove then table.insert(buttons, rows.remove) end
+        return self:_openOptionsDialog(buttons, closeOptions)
+    end
+
     -- A2: the update / instant-install / switch rows come from the SHARED
     -- builder (koassistant/xray/xray_rows.lua — one set of gates, labels and
     -- confirms with the X-Ray action popup; this hamburger previously lacked
@@ -8808,6 +8904,14 @@ function XrayBrowser:showOptions()
         }})
     end
 
+    return self:_openOptionsDialog(buttons, closeOptions)
+end
+
+--- The menu's last rows and its dialog, under the title bar's icon: Open Book
+--- for a view of a book that is not open, the way to the settings, then the
+--- rows shown. One copy for an X-Ray's rows and a story guide's.
+function XrayBrowser:_openOptionsDialog(buttons, closeOptions)
+    local self_ref = self
     -- Open Book (when viewing from file browser without the book open)
     if (not self.ui or not self.ui.document) and self.metadata.book_file then
         table.insert(buttons, {{

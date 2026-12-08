@@ -13162,6 +13162,12 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
     -- target a book other than the one the reader has open (2026-08-13)
     if doc and doc.file ~= document_path then doc = nil end
 
+    -- An imported story guide (B840) answers as its reader's place and
+    -- settings are now: brought there before anything is looked up in it
+    if doc and plugin then
+        require("koassistant.xray.story_guide_import").settle(plugin, document_path)
+    end
+
     -- Card target (round 19): the entity card already resolved ONE entity —
     -- its "full entry" tap must open exactly that one, never a re-search
     -- (device: two entries sharing a handle landed the tap on an unranked

@@ -53,7 +53,7 @@ Tapping X-Ray always opens its popup, whatever the coverage. Without an X-Ray it
 
 Rows with nothing to offer are left out, and a group holding a single row shows that row directly. While a build or a background update runs, its progress row (tap to cancel) takes the update row's place. The title adds your position and what is waiting ("You're at 34%. The next checkpoint (40%) is already built and installs when you reach it."), and "Last auto-update failed" with the reason after a background update failed. The popup redraws itself while it is open.
 
-Without an X-Ray, the popup shows **Create X-Ray…**, the Section X-Rays group, a Versions group when archived versions or checkpoints exist, the Automatic X-Ray row, and **Marking & lookup…** when the book has section X-Rays or belongs to a group whose other books have X-Rays.
+Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…** (for the open book: [Story guides from BookOrbit](#story-guides-from-bookorbit)), the Section X-Rays group, a Versions group when archived versions or checkpoints exist, the Automatic X-Ray row, and **Marking & lookup…** when the book has section X-Rays or belongs to a group whose other books have X-Rays.
 
 ### The creation form
 
@@ -443,6 +443,36 @@ Search and marking use every X-Ray of the book, main and sections. Section X-Ray
 
 > **Tip:** Section X-Rays suit books too large for one detailed X-Ray, and books whose chapters cover separate topics (textbooks, academic works, religious texts read chapter by chapter). Rather than trimming the whole document with hidden flows, a section gives a deep analysis of one part while the full document stays available to other actions. They also suit pivotal scenes in novels, essays in a collection, or an introduction you want to refer to on its own. To cut away what you never want analyzed (bibliography, indexes, notes, apparatus), use [hidden flows](#hidden-flows-and-tables-of-contents); the two work together. Other text-extraction actions can be scoped to a section too; see [Reading Analysis Actions](Reading-Analysis-Actions).
 
+## Story guides from BookOrbit
+
+[BookOrbit](https://github.com/bookorbit/bookorbit) is a self-hosted library app. Its **story guides** describe the people of a book chapter by chapter, and a guide can be saved as a `.storyguide` file and shared. KOAssistant imports such a file and shows it as the book's X-Ray. No AI provider is asked for it and it costs nothing.
+
+**Importing one:**
+
+1. Put the `.storyguide` file on your device (beside the book is handy: the file picker starts there).
+2. Open the book, tap **X-Ray**, then **Import a story guide…**. The row is there for an open book that has no X-Ray of its own (main or section).
+3. In KOReader's file picker, **long-press** the file and confirm.
+4. KOAssistant checks the guide against your copy (a few seconds; tap the message to cancel) and says whose guide it is, what it holds and how it fits. **Show story guide** keeps it with the book and opens it.
+
+**How it fits your copy.** A guide is made from one edition's text and is placed in yours by passages both hold, so another edition of the same text still fits ("It fits your copy", or "most of your copy" where parts differ and a line may show a little early or late). A different text (another translation) or a book with fixed pages (a PDF) cannot be lined up: there you choose between **Follow my position roughly** (by how far you are in the book, one chapter behind) and **Show everything**.
+
+**Reading with it.** The X-Ray page is titled **Story guide (N of M chapters)**. What the guide says about a chapter appears once you have finished that chapter: on the page that opens the next one, a few seconds after you turn to it, never a page before. Until the first chapter's end there is nothing to show. The page, Look up in X-Ray, search, Mentions and the [underlines and cards](#marks-and-cards-while-you-read) work as they do for an X-Ray; someone the guide first describes in the chapter you are reading is underlined as [upcoming](#upcoming-entities).
+
+- **Spoiler protection decides.** With [spoiler protection](Spoiler-Protection) on for the book (the default) the guide follows your reading. With it off (or the book marked Finished, or Research mode on) the whole guide is shown at once: the import says so and its button reads **Show the whole guide**, the page is titled **Story guide (everything)**, and **Spoiler protection: … ▾** in the guide's menu changes it on the spot.
+- **After a jump** (the table of contents, a position synced from another device) the guide waits: a jump over several chapters and more than a quarter of the book is not followed. The X-Ray button then offers **Show it up to my page (through …)**.
+- **It only moves forward by itself.** Paging back keeps what you have read; **Show it only up to my page** takes it back.
+
+**The guide's menu** (the X-Ray button, and ☰ on the guide's page): **Open story guide**, **Show it up to my page**, **Spoiler protection: … ▾**, **About this story guide** (whose it is, the file it came from, how it fits) and **Remove story guide…** (asks first; nothing you made is deleted, and the file can be imported again). A guide has no update, rebuild, version, merge or entry edit: its pages are made from the file. Which names are underlined ([Managing entries](#managing-entries), Names and matching) is yours to set as for any X-Ray.
+
+**What is taken from a guide:** the people it describes, their relationships, and its chapter summaries (under Story Arc). Names it only lists, with nothing written about them, are left out, and the import says how many.
+
+**Good to know:**
+
+- A chat about an entry and an AI Wiki page ask your AI provider, as for any X-Ray. Nothing is asked first, since a guide's entry holds none of your book's text, highlights or notes.
+- Automatic X-Ray builds nothing for a book that shows a guide, and a guide's entries are not carried into the other books of a [group](#series-and-book-groups).
+- The file is kept with the book's own settings and follows the book when you move it. **Delete all** for the book (the Book Hub's ☰) removes the guide with the rest.
+- After a font-size change the guide still follows the text. In a book whose chapters run on without a page break, a chapter's lines can then show up to a page late, never early.
+
 ## Series and book groups
 
 Books in a group (a series or a project) share X-Ray knowledge:
@@ -491,7 +521,7 @@ This works for EPUB and PDF. The hidden content is simply invisible to KOAssista
 ## Related
 
 - [Book Groups and Series](Book-Groups-and-Series): carried entries, Link and AI merge across a series or project.
-- [Spoiler Protection](Spoiler-Protection): how protection decides checkpoint installs, and what the AI is told.
+- [Spoiler Protection](Spoiler-Protection): how protection decides checkpoint installs and what an imported story guide shows, and what the AI is told.
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): every per-book X-Ray row, and the Book Hub.
 - [Artifacts and Caching](Artifacts-and-Caching): View Artifacts, the other saved results, context windows and costs.
 - [Research Mode](Research-Mode): the academic X-Ray and DOI detection.

@@ -356,6 +356,14 @@ Registry.entries = {
         notes = "Create-ahead prefix versions (rungs, ascending by progress; xray_ecosystem_plan.md §6); promotion source; deleted with the X-Ray.",
     },
     {
+        id = "sidecar_story_guide", label = "Per-book imported story guide",
+        location = "sidecar_file", ref = "koassistant_story_guide.storyguide",
+        category = "artifacts", backup = "opt_in",
+        index_key = "koassistant_artifact_index",  -- best-effort: shares the artifact sidecar dir (like user_aliases)
+        opt_in_reset = true,
+        notes = "A BookOrbit story guide the reader imported for this book, as the file was (B840; koassistant/xray/story_guide_import.lua GUIDE_FILE): the source every view of it is made from. Its record (where the guide's chapters end in this copy, which view is shown) is the key koassistant_story_guide in the book's own settings file; its views are the book's live X-Ray and one ladder rung, both with the producer story_guide. All of it leaves with Remove the story guide.",
+    },
+    {
         id = "sidecar_xray_index", label = "Per-book X-Ray name index",
         location = "sidecar_file", ref = "koassistant_xray_index.lua",
         category = "artifacts", backup = false, rebuildable = true,
@@ -375,7 +383,7 @@ Registry.entries = {
         location = "sidecar_file", ref = "koassistant_book_settings.lua",
         category = "config", backup = true,
         opt_in_reset = true,
-        notes = "Single key `settings` = { koassistant_book_* (BookSettings.SIDECAR_KEYS) + koassistant_notebook_ref + koassistant_doi + koassistant_last_opened + koassistant_written_notes (HighlightNote.RECORD_KEY: which of the book's highlight notes the plugin wrote, by the annotation's creation time) }. No dedicated index (per-book, small). Backed up as koassistant_book_settings.json.",
+        notes = "Single key `settings` = { koassistant_book_* (BookSettings.SIDECAR_KEYS) + koassistant_notebook_ref + koassistant_doi + koassistant_last_opened + koassistant_written_notes (HighlightNote.RECORD_KEY: which of the book's highlight notes the plugin wrote, by the annotation's creation time) + koassistant_story_guide (StoryGuideImport.RECORD_KEY: an imported story guide's record, B840) }. No dedicated index (per-book, small). Backed up as koassistant_book_settings.json.",
     },
     {
         id = "sidecar_chats", label = "Per-book chats",

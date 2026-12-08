@@ -1,0 +1,420 @@
+{
+ "format": "bookorbit-story-guide",
+ "version": 1,
+ "minReader": 1,
+ "exportedOn": "2026-12-08",
+ "app": {
+  "name": "fixture",
+  "version": "1"
+ },
+ "book": {
+  "title": "Low Water at Oslet",
+  "authors": [
+   "A. Fixture"
+  ],
+  "isbns": [],
+  "language": "en",
+  "words": 5614,
+  "letters": 23252
+ },
+ "guide": {
+  "pipeline": "fixture",
+  "builtOn": "2026-12-08",
+  "models": {
+   "careful": "careful-model",
+   "fast": "fast-model"
+  },
+  "coverage": 1,
+  "entities": [
+   {
+    "key": "p1",
+    "kind": "character",
+    "name": "Mara Venn",
+    "names": [
+     {
+      "text": "Mara Venn",
+      "at": 2
+     },
+     {
+      "text": "Mara",
+      "at": 3
+     }
+    ],
+    "lines": [
+     {
+      "through": 4,
+      "text": "Mara as chapter 1 leaves them."
+     },
+     {
+      "through": 7,
+      "text": "Mara as chapter 2 leaves them."
+     },
+     {
+      "through": 10,
+      "text": "Mara as chapter 3 leaves them."
+     },
+     {
+      "through": 13,
+      "text": "Mara as chapter 4 leaves them."
+     },
+     {
+      "through": 16,
+      "text": "Mara as chapter 5 leaves them."
+     }
+    ],
+    "profiles": [
+     {
+      "through": 4,
+      "text": "First met in chapter 1 of this invented book."
+     }
+    ],
+    "joins": []
+   },
+   {
+    "key": "p2",
+    "kind": "character",
+    "name": "Teodor Brask",
+    "names": [
+     {
+      "text": "Teodor Brask",
+      "at": 8
+     },
+     {
+      "text": "Teodor",
+      "at": 9
+     }
+    ],
+    "lines": [
+     {
+      "through": 10,
+      "text": "Teodor as chapter 3 leaves them."
+     },
+     {
+      "through": 13,
+      "text": "Teodor as chapter 4 leaves them."
+     },
+     {
+      "through": 16,
+      "text": "Teodor as chapter 5 leaves them."
+     }
+    ],
+    "profiles": [
+     {
+      "through": 10,
+      "text": "First met in chapter 3 of this invented book."
+     }
+    ],
+    "joins": []
+   },
+   {
+    "key": "p3",
+    "kind": "character",
+    "name": "Ilse Dorn",
+    "names": [
+     {
+      "text": "Ilse Dorn",
+      "at": 0
+     },
+     {
+      "text": "Dorn",
+      "at": 1
+     }
+    ],
+    "lines": [
+     {
+      "through": 4,
+      "text": "Dorn as chapter 1 leaves them."
+     },
+     {
+      "through": 7,
+      "text": "Dorn as chapter 2 leaves them."
+     },
+     {
+      "through": 13,
+      "text": "Dorn as chapter 4 leaves them."
+     }
+    ],
+    "profiles": [
+     {
+      "through": 4,
+      "text": "First met in chapter 1 of this invented book."
+     }
+    ],
+    "joins": []
+   },
+   {
+    "key": "p4",
+    "kind": "character",
+    "name": "Zoë Marlowe",
+    "names": [
+     {
+      "text": "Zoë Marlowe",
+      "at": 5
+     },
+     {
+      "text": "Zoë",
+      "at": 6
+     }
+    ],
+    "lines": [
+     {
+      "through": 7,
+      "text": "Zoë as chapter 2 leaves them."
+     },
+     {
+      "through": 10,
+      "text": "Zoë as chapter 3 leaves them."
+     },
+     {
+      "through": 16,
+      "text": "Zoë as chapter 5 leaves them."
+     }
+    ],
+    "profiles": [
+     {
+      "through": 7,
+      "text": "First met in chapter 2 of this invented book."
+     }
+    ],
+    "joins": []
+   },
+   {
+    "key": "p5",
+    "kind": "character",
+    "name": "Señor Ibáñez",
+    "names": [
+     {
+      "text": "Señor Ibáñez",
+      "at": 11
+     },
+     {
+      "text": "Ibáñez",
+      "at": 12
+     }
+    ],
+    "lines": [
+     {
+      "through": 13,
+      "text": "Ibáñez as chapter 4 leaves them."
+     }
+    ],
+    "profiles": [
+     {
+      "through": 13,
+      "text": "First met in chapter 4 of this invented book."
+     }
+    ],
+    "joins": []
+   },
+   {
+    "key": "p6",
+    "kind": "character",
+    "name": "Bjørn Ask",
+    "names": [
+     {
+      "text": "Bjørn Ask",
+      "at": 14
+     },
+     {
+      "text": "Bjørn",
+      "at": 15
+     }
+    ],
+    "lines": [
+     {
+      "through": 16,
+      "text": "Bjørn as chapter 5 leaves them."
+     }
+    ],
+    "profiles": [
+     {
+      "through": 16,
+      "text": "First met in chapter 5 of this invented book."
+     }
+    ],
+    "joins": []
+   }
+  ],
+  "ties": [
+   {
+    "key": "p1|friend_of|p2",
+    "a": "p1",
+    "b": "p2",
+    "type": "friend_of",
+    "label": "friend of",
+    "quotes": [
+     8
+    ],
+    "count": 1
+   }
+  ],
+  "summaries": [
+   {
+    "through": 4,
+    "text": "What chapter 1 tells, in a sentence."
+   },
+   {
+    "through": 7,
+    "text": "What chapter 2 tells, in a sentence."
+   },
+   {
+    "through": 10,
+    "text": "What chapter 3 tells, in a sentence."
+   },
+   {
+    "through": 13,
+    "text": "What chapter 4 tells, in a sentence."
+   },
+   {
+    "through": 16,
+    "text": "What chapter 5 tells, in a sentence."
+   }
+  ]
+ },
+ "text": {
+  "fold": 1,
+  "sketch": "AAAN5cUZAAA3ivDyAADyu9zxAAL6eNKAAANwlqVHAAN4hXOAAASd+2zRAA1k2OlTAA+BA2rnABRbR2mOABloMDZwABtVNhPDABxHFFiiACA08CBGACLJMKKsACjXs+9DAClE9Cm4ADKuJyD9ADMchYCZADvMhJawAD4DXbmBAD68BEJWAD7bUeqHAD8PRwEWAD9w9X0pAERQAv8tAEbNjPGQAEguDunjAEkyjyxdAE2w2c+YAFF+p1giAFXB0wGeAFfnYtddAF1iKcIlAGOQ8LnFAG3Idm9nAHAdKWq+AHCtv+nBAHFRIPdsAHLRzmp2AHNVNQDfAHSBIrPwAHXeNInCAHXh7SvvAH3inSANAIITrqQzAIN4YtBMAIfDILhEAIjY3AXhAI0kj72dAI0/dug5AI6Iqi6eAI6jd1/VAI8gEBJEAI8idWEzAJJGtEt0AJOXuI/CAJO5QWqnAJRfqs9GAJYpuJVDAJeST4N2AJpuMuKJAJrWWx3MAJ6qtvrK",
+  "marks": "sAeefq7+yK76AUpV1CllZPoBQSR/wJOL+gEpYiRtV4b6AUPBm8QSMfoBox/SHm2u+gF7HvvXrD76AUtOP0kLxPoB+NyXqdYi+gEsYmHDeuj6Abyo+WsYdPoBbaqcyAFz+gFtF1IgBFX6Acg4RuprvvoB6komTS3B+gEYNZmZIm76AV1wSLtuPvoBQFgI9Wjg+gGE/KnbRGr6AX3bb+dh6PoBBMQiwcfL+gEJsb8BAgr6AZAN0uQSGPoB0YcnQI36+gFWETGid4D6AYt9WjV/UvoB1YwYx7NE+gEYrmN4TLn6AThZ1dbh+/oB///8kJQs+gGYyL5VyCH6AWva174tPvoBWFoI55ce+gFM6aeXPVH6AYow9rL0MPoBMXscf3sy+gFrExH1NN36AfuoLKdFZfoBgk4mP/PG+gGYh3jpCXr6AQllNIPIDfoBIkFvyY8p+gGAeG/n+Jv6AQD4UgazK/oBBzm2tPip+gENRMh8GM36AaRmBFOkEfoBL7MENbAE+gGJcJCEaVT6AbN+ycVOXPoBR7fslnFg+gHKFaWULiz6AYEhTlQJr/oBvdnLfVia+gHtNz5KeA/6ATHd3HaFpfoBiJyT0vKl+gF9MkvcT6v6Aa7GcW6kDfoBCd62IRVJ+gFi65uxizL6AeDJubIdTfoBGOvf2yOJ+gHFwJptnq/6AaKGjeJgePoBW5oH2edn+gEA+RAeS7z6AbAL5cRp8PoBbevgHnij+gFHiMav8F36AQxiAQMlYvoBsuz7Hjof+gGEBd0WQzn6ATDU09zJj/oBO6Uakhm++gF1FryTXCL6ASnOEsuJC/oBZNGLvv/t+gGR+rnXBhz6AU3XGdDOovoBQ/x8BI/5+gEBL5Mu02b6AWfw4lKHpvoBQJAaHb/p+gHmmASfCzL6AbzKWP1aCw==",
+  "spots": "ugcMRwban6O7AD8McDgPSao2AOYBDDeT0mA7OAAWDJIdfF6dbgDJGQBA/0Y2nPMBugMMZdHSn2+6AC0MdfZaw6ooAMceAAOuw6LR1QHIAgwvRiD1soIA+AQMBArko9jlAM8YAKeamGi1nwGgAwxJwiR40mwApwQMjvehPFE5AP8fAMTkv5/opwHYAgy1BdNX2g0ALwxXZXnD4LkAqx0AdNhKJ4WXAQ==",
+  "chapters": [
+   {
+    "title": "One: The Quay",
+    "from": 944,
+    "to": 4542
+   },
+   {
+    "title": "Two: The Ledger",
+    "from": 4542,
+    "to": 8940
+   },
+   {
+    "title": "Three: The Ferryman",
+    "from": 8940,
+    "to": 13051
+   },
+   {
+    "title": "Four: Low Water",
+    "from": 13051,
+    "to": 18113
+   },
+   {
+    "title": "Five: The Crossing",
+    "from": 18113,
+    "to": 22259
+   }
+  ]
+ },
+ "fixes": [],
+ "fixture": {
+  "places": {
+   "full:Ilse Dorn": {
+    "spot": 0,
+    "letters": 954
+   },
+   "short:Ilse Dorn": {
+    "spot": 1,
+    "letters": 1017
+   },
+   "full:Mara Venn": {
+    "spot": 2,
+    "letters": 1247
+   },
+   "short:Mara Venn": {
+    "spot": 3,
+    "letters": 1269
+   },
+   "end1": {
+    "spot": 4,
+    "letters": 4542
+   },
+   "full:Zoë Marlowe": {
+    "spot": 5,
+    "letters": 4984
+   },
+   "short:Zoë Marlowe": {
+    "spot": 6,
+    "letters": 5029
+   },
+   "end2": {
+    "spot": 7,
+    "letters": 8940
+   },
+   "full:Teodor Brask": {
+    "spot": 8,
+    "letters": 9268
+   },
+   "short:Teodor Brask": {
+    "spot": 9,
+    "letters": 9900
+   },
+   "end3": {
+    "spot": 10,
+    "letters": 13051
+   },
+   "full:Señor Ibáñez": {
+    "spot": 11,
+    "letters": 13467
+   },
+   "short:Señor Ibáñez": {
+    "spot": 12,
+    "letters": 14018
+   },
+   "end4": {
+    "spot": 13,
+    "letters": 18113
+   },
+   "full:Bjørn Ask": {
+    "spot": 14,
+    "letters": 18457
+   },
+   "short:Bjørn Ask": {
+    "spot": 15,
+    "letters": 18504
+   },
+   "end5": {
+    "spot": 16,
+    "letters": 22259
+   }
+  },
+  "landmarks": 86,
+  "first_pages": 944,
+  "story_ends": 22259,
+  "bounds": [
+   [
+    "A Note on This Edition",
+    0,
+    944
+   ],
+   [
+    "One: The Quay",
+    944,
+    4542
+   ],
+   [
+    "Two: The Ledger",
+    4542,
+    8940
+   ],
+   [
+    "Three: The Ferryman",
+    8940,
+    13051
+   ],
+   [
+    "Four: Low Water",
+    13051,
+    18113
+   ],
+   [
+    "Five: The Crossing",
+    18113,
+    22259
+   ],
+   [
+    "About the Text",
+    22259,
+    23252
+   ]
+  ]
+ }
+}

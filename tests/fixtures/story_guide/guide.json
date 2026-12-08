@@ -1,0 +1,396 @@
+{
+ "format": "bookorbit-story-guide",
+ "version": 1,
+ "minReader": 1,
+ "exportedOn": "2026-12-08",
+ "app": {
+  "name": "fixture",
+  "version": "1"
+ },
+ "book": {
+  "title": "The Lantern at Oslet",
+  "authors": [
+   "A. Fixture"
+  ],
+  "isbns": [],
+  "language": "en",
+  "words": 306,
+  "letters": 1227
+ },
+ "guide": {
+  "pipeline": "fixture",
+  "builtOn": "2026-12-08",
+  "models": {
+   "careful": "careful-model",
+   "fast": "fast-model"
+  },
+  "coverage": 1,
+  "entities": [
+   {
+    "key": "e1",
+    "kind": "character",
+    "name": "Mara Venn",
+    "names": [
+     {
+      "text": "Mara Venn",
+      "at": 3
+     },
+     {
+      "text": "Mara",
+      "at": 0
+     }
+    ],
+    "lines": [
+     {
+      "through": 4,
+      "text": "A river pilot, new to the town."
+     },
+     {
+      "through": 10,
+      "text": "A river pilot who has learned who the ferryman is."
+     }
+    ],
+    "profiles": [
+     {
+      "through": 8,
+      "text": "Six winters on the northern reaches. Works for the watch."
+     }
+    ],
+    "joins": []
+   },
+   {
+    "key": "e2",
+    "kind": "character",
+    "name": "Teodor Brask",
+    "names": [
+     {
+      "text": "Teodor Brask",
+      "at": 9
+     },
+     {
+      "text": "Teodor",
+      "at": 9
+     }
+    ],
+    "lines": [
+     {
+      "through": 10,
+      "text": "The pilot said to have drowned with the barge."
+     }
+    ],
+    "profiles": [],
+    "joins": [
+     {
+      "key": "j1",
+      "name": "the ferryman",
+      "at": 9,
+      "names": [
+       {
+        "text": "the ferryman",
+        "at": 2
+       }
+      ],
+      "lines": [
+       {
+        "through": 4,
+        "text": "A man who mends nets by the river."
+       }
+      ],
+      "profiles": []
+     }
+    ]
+   },
+   {
+    "key": "e3",
+    "kind": "place",
+    "name": "Oslet",
+    "names": [
+     {
+      "text": "Oslet",
+      "at": 1
+     }
+    ],
+    "lines": [
+     {
+      "through": 4,
+      "text": "A river town that is not friendly to strangers."
+     }
+    ],
+    "profiles": [],
+    "joins": []
+   },
+   {
+    "key": "e4",
+    "kind": "group",
+    "name": "Harbour Watch",
+    "names": [
+     {
+      "text": "Harbour Watch",
+      "at": 5
+     }
+    ],
+    "lines": [
+     {
+      "through": 8,
+      "text": "The town's river authority."
+     }
+    ],
+    "profiles": [],
+    "joins": []
+   },
+   {
+    "key": "e5",
+    "kind": "object",
+    "name": "brass lantern",
+    "names": [
+     {
+      "text": "brass lantern",
+      "at": 7
+     }
+    ],
+    "lines": [
+     {
+      "through": 8,
+      "text": "A cracked lantern found lit on an empty barge."
+     },
+     {
+      "through": 13,
+      "text": "The lantern that is put out after the crossing."
+     }
+    ],
+    "profiles": [],
+    "joins": []
+   },
+   {
+    "key": "e6",
+    "kind": "character",
+    "name": "Ilse Dorn",
+    "names": [
+     {
+      "text": "Captain Ilse Dorn",
+      "at": 6
+     }
+    ],
+    "lines": [],
+    "profiles": [],
+    "joins": []
+   },
+   {
+    "key": "e7",
+    "kind": "place",
+    "name": "Greywater",
+    "names": [
+     {
+      "text": "Greywater",
+      "at": 11
+     }
+    ],
+    "lines": [
+     {
+      "through": 13,
+      "text": "Where the old channel runs under the bridge."
+     }
+    ],
+    "profiles": [],
+    "joins": []
+   },
+   {
+    "key": "e8",
+    "kind": "song",
+    "name": "the flood",
+    "names": [
+     {
+      "text": "the flood",
+      "at": 12
+     }
+    ],
+    "lines": [
+     {
+      "through": 13,
+      "text": "After it nobody crossed at the old channel."
+     }
+    ],
+    "profiles": [],
+    "joins": []
+   }
+  ],
+  "ties": [
+   {
+    "key": "j1|friend_of|e1",
+    "a": "j1",
+    "b": "e1",
+    "type": "friend_of",
+    "label": "friend of",
+    "quotes": [
+     2
+    ],
+    "count": 1
+   },
+   {
+    "key": "e1|works_for|e4",
+    "a": "e1",
+    "b": "e4",
+    "type": "works_for",
+    "label": "works for",
+    "quotes": [
+     5
+    ],
+    "count": 1
+   },
+   {
+    "key": "e2|owns|e5",
+    "a": "e2",
+    "b": "e5",
+    "type": "owns",
+    "label": "owns",
+    "quotes": [
+     9
+    ],
+    "count": 1
+   },
+   {
+    "key": "e1|friend_of|zz",
+    "a": "e1",
+    "b": "zz",
+    "type": "friend_of",
+    "label": "friend of",
+    "quotes": [
+     0
+    ],
+    "count": 1
+   }
+  ],
+  "summaries": [
+   {
+    "through": 4,
+    "text": "A pilot arrives in a river town and meets the ferryman."
+   },
+   {
+    "through": 8,
+    "text": "The watch takes her on, and she finds a lantern lit on an empty barge."
+   },
+   {
+    "through": 10,
+    "text": "She learns who the ferryman is."
+   },
+   {
+    "through": 11,
+    "text": "They take the barge across."
+   },
+   {
+    "through": 13,
+    "text": "They land on the far side."
+   }
+  ]
+ },
+ "text": {
+  "fold": 1,
+  "sketch": "ABcsDOVQAH1JW51gAI9I6kZ1APkhfDF+Ah9LvX3kAjDBlFrOAxWYRPyWA0P9LCPlA2IbGKvTA3BZ2K4tA6qKLdR2A7SCB4M6A/HXC+XlBAVJodjrBBhKWGbwBDIoaexSBEju1GW3BFK9pb9ABJ1MvhhRBOHtsf4ZBO/6c0OeBQd9Vvt/BRFqEIKpBRvg9nb9BVGUkLPCBZbgZqZ4BbIX4cXiBe+OQgTGBhPS4dh9BjZPp68aBsy1SOHbBweLOsVaB3kKLnA3B6ttEhHEB+xbUDIhCAeQeGVmCMeLvHNWCMlv1wSfCNzmeEvbCPiR/69MCRnkBm+NCSJ+egW/CS6V7E1nCUztmpvzCaQ8KPXBCd/UL319CeHNRvfVCgWtj+6VCgYUiFGaCk3XcaZeCltLjd/uCsVZ8PlsC0ZNP2/3C3ChNMILC7wLQMHqC9+zoD3XC/bHYK3JDJwtDZzkDN5Vr9hcDQnanXxKDgn17VnIDi6OjfoIDpJ5KNAeDpbMUFbQ",
+  "marks": "iQGuzMaXjik8y3L7QgLsPFLTIaAAWTzOMFDidJo854Yz8wfDPC6gEpL5tjyY9lsmxFY8WLo5HqfgPGS0Px66bjwpgiArgkM8YPM01rHiPCeR947XODz/5TpsV2c8kmSie2poPKht4vG68Tz5JtuGe8Q8+P+xCQv7PKu1skC0Qw==",
+  "spots": "lAEMnoXRuio4AGgM0rQfTea5AC8MHVcAnhVUAFcM9rJuWZyvACgAr/DCRHkyARYMDe+GSBywABkMqVK7DnK+AFsMKCcjyqmCAHEAbbuE86JUAawBDEht68tMIQBfAKvcg56daQF2DM/PlZDS7wBGDEJSfr272wBfAAAAAHsRAgE=",
+  "chapters": [
+   {
+    "title": "One: The Pilot",
+    "from": 137,
+    "to": 426
+   },
+   {
+    "title": "Two: The Lantern",
+    "from": 426,
+    "to": 677
+   },
+   {
+    "title": "Three: The Ferryman",
+    "from": 677,
+    "to": 944
+   },
+   {
+    "title": "Four: The Crossing",
+    "from": 944,
+    "to": 1227
+   }
+  ]
+ },
+ "fixes": [],
+ "fixture": {
+  "places": {
+   "mara": {
+    "spot": 0,
+    "letters": 148
+   },
+   "oslet": {
+    "spot": 1,
+    "letters": 252
+   },
+   "ferryman": {
+    "spot": 2,
+    "letters": 299
+   },
+   "mara_venn": {
+    "spot": 3,
+    "letters": 386
+   },
+   "end1": {
+    "spot": 4,
+    "letters": 426
+   },
+   "watch": {
+    "spot": 5,
+    "letters": 448
+   },
+   "dorn": {
+    "spot": 6,
+    "letters": 473
+   },
+   "lantern": {
+    "spot": 7,
+    "letters": 564
+   },
+   "end2": {
+    "spot": 8,
+    "letters": 677
+   },
+   "teodor": {
+    "spot": 9,
+    "letters": 849
+   },
+   "end3": {
+    "spot": 10,
+    "letters": 944
+   },
+   "grey": {
+    "spot": 11,
+    "letters": 1062
+   },
+   "flood": {
+    "spot": 12,
+    "letters": 1132
+   },
+   "end4": {
+    "spot": 13,
+    "letters": 1227
+   }
+  },
+  "landmarks": [
+   137,
+   197,
+   257,
+   317,
+   377,
+   437,
+   497,
+   557,
+   617,
+   677,
+   737,
+   797,
+   857,
+   917,
+   977,
+   1037,
+   1097,
+   1157
+  ],
+  "first_pages": 137
+ }
+}

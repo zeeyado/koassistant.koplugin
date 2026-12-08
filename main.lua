@@ -494,6 +494,8 @@ function AskGPT:init()
     -- session-start catch-up pass (update-checker delay pattern; obeys ALL gates
     -- including the delta cap — it serves only modest cross-session gaps, plan §8.3)
     self:_refreshXrayAutoState()
+    -- a book that shows an imported story guide: brought to the reader's place (free, B840)
+    require("koassistant.xray.story_guide_import").onOpen(self)
     if self._xray_auto_state and self._xray_auto_state.auto_update then
       local XrayAuto = require("koassistant.xray.xray_auto")
       local xa_file = self.ui and self.ui.document and self.ui.document.file
@@ -8345,6 +8347,9 @@ function AskGPT:_installGroupSeedingHooks()
   -- the underlines at once, not at the next page turn
   ActionCache.on_xray_edited = function(file)
     self_ref:_refreshMarksSoon(file)
+    -- a book that showed an imported story guide (B840) may no longer show it
+    -- (its views deleted from another screen): asked again when next needed
+    require("koassistant.xray.story_guide_import").changed(file)
   end
 end
 
@@ -8665,6 +8670,24 @@ end
 function AskGPT:showCacheViewer(cache_info)
   local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
   local ActionCache = require("koassistant.artifacts.action_cache")
+
+  -- An imported story guide (B840) is shown as its reader's place and
+  -- settings are NOW: brought there before it is looked at, and the view read
+  -- again (a caller may hold the one from before a setting changed, and the
+  -- guide's own step comes seconds after a page turn)
+  if cache_info.key == "_xray_cache" and not cache_info.checkpoint
+      and ActionCache.isStoryGuide(cache_info.data) then
+    local sg_file = cache_info.file or (self.ui and self.ui.document and self.ui.document.file)
+    require("koassistant.xray.story_guide_import").settle(self, sg_file)
+    local fresh = sg_file and ActionCache.getXrayCache(sg_file)
+    if fresh and fresh.result and ActionCache.isStoryGuide(fresh)
+        and fresh.timestamp ~= cache_info.data.timestamp then
+      local again = {}
+      for k, v in pairs(cache_info) do again[k] = v end
+      again.data = fresh
+      cache_info = again
+    end
+  end
 
   -- Get book metadata: prefer explicit (artifact browser may show a different book)
   -- Fall back to open book's merged props (includes user edits from Book Info dialog)
@@ -10661,6 +10684,21 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
   local ButtonDialog = require("ui/widget/buttondialog")
   local self_ref = self
 
+  -- A book that shows an imported story guide (B840) has a short menu of its
+  -- own: no row below (update, rebuild, versions, merges) is for a guide,
+  -- which no model built and none may write over
+  if require("koassistant.artifacts.action_cache").isStoryGuide(cached_entry) then
+    local sg_file = (opts and opts.file)
+        or (self.ui and self.ui.document and self.ui.document.file)
+    if sg_file then
+      -- (the guide is opened from the book's files as they are at the tap:
+      -- cached_entry may be the view from before a setting changed)
+      return require("koassistant.xray.story_guide_ui").menu(self, sg_file, {
+        book_title = opts and opts.book_title, book_author = opts and opts.book_author,
+      })
+    end
+  end
+
   -- Get current reading progress
   local current_progress
   if self.ui and self.ui.document then
@@ -10725,6 +10763,13 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
     -- and the open document only when it is that book
     local sx_file = (opts and opts.file)
         or (self.ui and self.ui.document and self.ui.document.file)
+    -- A ready-made story guide in place of an X-Ray of the reader's own (B840):
+    -- the open book only (its pages are read), and only a book without one
+    do
+      local sg_row = sx_file and require("koassistant.xray.story_guide_ui").importRow(self, sx_file,
+        function() UIManager:close(dialog) end)
+      if sg_row then table.insert(buttons, sg_row) end
+    end
     local nc_sec_rows, nc_ver_rows = {}, {}
     local nc_sx_count = 0
     if sx_file then
@@ -15251,6 +15296,8 @@ end
 function AskGPT:onPageUpdate(pageno)
   self:_quizOnPageUpdate(pageno)
   self:_xrayAutoOnPageUpdate(pageno)
+  -- an imported story guide follows the reader by its own chapter ends (B840)
+  require("koassistant.xray.story_guide_import").onPage(self, pageno)
   -- a selection kept marked for an answer does not outlive its page (the net
   -- under a run that ended where nothing took the mark off; a no-op otherwise)
   require("koassistant.ui.selection_mark").onPage(pageno)
@@ -15348,8 +15395,10 @@ function AskGPT:_refreshXrayAutoState()
     state.never_built = not (entry and entry.result and not entry.intro)
     if entry and entry.result and not entry.intro then
       if entry.full_document or entry.source_mode == "ai_knowledge"
+          or ActionCache.isStoryGuide(entry)
           or not XrayParser.isJSON(entry.result) then
-        -- Different lineage: automation never builds over or beside it
+        -- Different lineage: automation never builds over or beside it (an
+        -- imported story guide is no model's work and takes no update, B840)
         state.lineage_blocked = true
       else
         state.live_progress = tonumber(entry.progress_decimal)
@@ -15384,14 +15433,16 @@ function AskGPT:_refreshXrayAutoState()
         -- Build-from-nothing: no live X-Ray yet — the first promotion INSTALLS the
         -- position rung. (A deleted X-Ray can't reach here: delete clears the ladder.)
         state.live_progress = 0
-      elseif not live.full_document and live.source_mode ~= "ai_knowledge" then
+      elseif not live.full_document and live.source_mode ~= "ai_knowledge"
+          and not ActionCache.isStoryGuide(live) then
         state.live_progress = tonumber(live.progress_decimal)
         -- 50(f): FULL-posture ahead install stamp — the pre-filter's revert
         -- trigger reads it when spoiler protection comes back on
         state.live_posture_promoted = live.posture_promoted or nil
       end
-      -- Different-lineage live entry (complete-track / AI-knowledge): live_progress
-      -- stays nil → the pre-filter never schedules a promotion over it
+      -- Different-lineage live entry (complete-track / AI-knowledge / an imported
+      -- story guide, whose one rung is its own): live_progress stays nil → the
+      -- pre-filter never schedules a promotion over it
     end
   end
   -- Round 21/22: any built NON-intro checkpoint counts as "built" for the
@@ -15946,6 +15997,14 @@ end
 --- than reading — see the cap note in the fire); manual and post-build calls
 --- are not.
 function AskGPT:_scheduleXrayLadderPromotion()
+  -- A book that shows an imported story guide (B840) has no checkpoint to
+  -- install: its guide is brought to the reader's place and settings at once
+  -- (whoever calls this just changed a setting that decides what is shown)
+  local StoryGuideImport = require("koassistant.xray.story_guide_import")
+  if StoryGuideImport.active(self) then
+    StoryGuideImport.settle(self)
+    return
+  end
   if self._xray_ladder_promo_pending then return end
   local self_ref = self
   local fire = function()
@@ -15977,11 +16036,23 @@ function AskGPT:_fireXrayLadderPromotion(opts)
   if (XrayAuto.chainBusy() and not (opts and opts.mid_build)) or XrayAuto.isInFlight() then return false end
   local file = self.ui.document.file
   local ActionCache = require("koassistant.artifacts.action_cache")
+  -- A book that shows an imported story guide (B840) is brought along by the
+  -- guide's own step, which holds the same rule for a jump: asked here, the
+  -- guide is what answers
+  local StoryGuideImport = require("koassistant.xray.story_guide_import")
+  if StoryGuideImport.active(self) then
+    local manual = opts and opts.manual or nil
+    return StoryGuideImport.follow(self, { capped = not manual, manual = manual }) == true
+  end
   local ladder = ActionCache.getXrayLadder(file)
   if #ladder == 0 then return false end
+  -- a story guide's one rung is its own to install, at its chapter's end exactly
+  if ActionCache.isStoryGuide(ladder[1]) then return false end
   local live = ActionCache.getXrayCache(file)
-  if live and live.result and (live.full_document or live.source_mode == "ai_knowledge") then
-    -- Different lineage — never promote over it. (No live entry at all is FINE:
+  if live and live.result and (live.full_document or live.source_mode == "ai_knowledge"
+      or ActionCache.isStoryGuide(live)) then
+    -- Different lineage — never promote over it; a story guide follows the
+    -- reader by its own step (story_guide_import.lua). (No live entry at all is FINE:
     -- that's the build-from-nothing case, and the first promotion installs the
     -- position rung; a deleted X-Ray can't reach here since delete clears the ladder.)
     self:_refreshXrayAutoState()
@@ -21808,6 +21879,9 @@ function AskGPT:openXrayCard(query, opts)
   local features = self.settings:readSetting("features") or {}
   local file = (opts and opts.document_path)
     or (self.ui and self.ui.document and self.ui.document.file)
+  -- An imported story guide (B840) answers as its reader's place and settings
+  -- are now (from memory when nothing changed)
+  require("koassistant.xray.story_guide_import").settle(self, file)
   local XrayCard = require("koassistant.xray.xray_card")
   local ok, hit = pcall(XrayCard.resolve, file, query,
     { include_ahead = self:_xrayAheadEnabled(file),

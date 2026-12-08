@@ -448,6 +448,16 @@ function ActionCache.set(document_path, action_id, result, progress_decimal, met
     end
 
     local cache = loadCache(document_path)
+    -- An imported story guide's view (B840) is replaced by the import alone,
+    -- and taken out by Remove (deleteXray): no update, rebuild, merge,
+    -- restored version or installed checkpoint is written over it. The menus
+    -- offer none of those for a guide; this is the net under them.
+    if (action_id == ActionCache.XRAY_CACHE_KEY or action_id == "xray")
+            and ActionCache.isStoryGuide(cache[action_id])
+            and not (metadata and metadata.producer == ActionCache.STORY_GUIDE) then
+        logger.warn("KOAssistant ActionCache: this book shows an imported story guide; X-Ray not written for", document_path)
+        return false
+    end
     cache[action_id] = {
         progress_decimal = progress_decimal or 0,
         -- metadata.timestamp preserves the original generation time when a
@@ -662,6 +672,19 @@ ActionCache.ANALYZE_CACHE_KEY = "_analyze_cache"
 ActionCache.SUMMARY_CACHE_KEY = "_summary_cache"
 ActionCache.ARTIFACT_KEYS = ARTIFACT_KEYS
 
+-- An X-Ray that is a view of an imported story guide (B840): written and
+-- replaced by koassistant/xray/story_guide_import.lua alone, as its `producer`.
+-- No model built it and none may write over it: every path that updates,
+-- rebuilds, merges or archives an X-Ray asks isStoryGuide first.
+ActionCache.STORY_GUIDE = "story_guide"
+
+--- Whether a cache entry (the live X-Ray, a checkpoint) is a story guide's view.
+--- @param entry table|nil
+--- @return boolean
+function ActionCache.isStoryGuide(entry)
+    return type(entry) == "table" and entry.producer == ActionCache.STORY_GUIDE
+end
+
 -- Human-readable names for artifact keys
 local ARTIFACT_NAMES = {
     ["_xray_cache"] = "X-Ray",
@@ -708,8 +731,14 @@ function ActionCache.getAvailableArtifacts(document_path, exclude_key, doc)
         if key ~= exclude_key then
             local entry = ActionCache.get(document_path, key, loaded)
             if entry and entry.result then
+                local name = ARTIFACT_NAMES[key] or key
+                -- an imported story guide's view is listed as what it is (B840);
+                -- its kind stays the X-Ray's, where a list groups by kind
+                if key == ActionCache.XRAY_CACHE_KEY and ActionCache.isStoryGuide(entry) then
+                    name = _("Story guide")
+                end
                 table.insert(available, {
-                    name = ARTIFACT_NAMES[key] or key,
+                    name = name,
                     type_name = ARTIFACT_NAMES[key] or key,
                     key = key,
                     data = entry,

@@ -1822,6 +1822,9 @@ end
 --- fine here: nothing is sent at seed time, and the prompt seams that list
 --- carried names drop the Never sources (neverSourceFiles).
 function XrayMerge.carryOk(entry, features, provider, book_file, ui)
+    -- An imported story guide's entries stay with their own book (B840): they
+    -- are another builder's words, never carried into an X-Ray the reader built
+    if require("koassistant.artifacts.action_cache").isStoryGuide(entry) then return false end
     local Gates = require("koassistant.request.privacy_gates")
     local ctx
     for _idx, kind in ipairs(Gates.stampedList(entry or {})) do

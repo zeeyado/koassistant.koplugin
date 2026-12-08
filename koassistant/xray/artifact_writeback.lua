@@ -439,6 +439,11 @@ function WriteBack.editLiveXray(document_path, apply_fn, opts)
     local XrayParser = require("koassistant.xray.xray_parser")
     local entry = ActionCache.getXrayCache(document_path)
     if not (entry and entry.result) then return false, "no_xray" end
+    -- An imported story guide's view is made from the guide's file and written
+    -- anew at every chapter's end (B840): an edit would be lost, a carried
+    -- list would mix another book's entries into it, and its old version
+    -- would land among the reader's archived ones
+    if ActionCache.isStoryGuide(entry) then return false, "story_guide" end
     local data = XrayParser.parse(entry.result)
     if not data or data.error then return false, "parse" end
     if not apply_fn(data) then return false, "stale" end

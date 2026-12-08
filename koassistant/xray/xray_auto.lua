@@ -430,6 +430,8 @@ function XrayAuto.eligibilityFromEntry(entry, is_json_fn)
   if not entry or not entry.result then return false, nil end
   if entry.full_document then return false, nil end
   if entry.source_mode == "ai_knowledge" then return false, nil end
+  -- An imported story guide's view (B840) is no model's work: never updated
+  if require("koassistant.artifacts.action_cache").isStoryGuide(entry) then return false, nil end
   if is_json_fn and not is_json_fn(entry.result) then return false, nil end
   local p = tonumber(entry.progress_decimal)
   if not p or p >= 1.0 then return false, nil end
@@ -673,6 +675,16 @@ end
 function XrayAuto.planAutoWork(state)
   local out = { base = tonumber(state.base_progress) }
   local entry = state.entry
+  -- A book that shows an imported story guide (B840): nothing is built over or
+  -- beside it, whatever its one rung looks like as a base (the rung is the
+  -- guide's own next view, not a checkpoint a build could continue from)
+  do
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    if ActionCache.isStoryGuide(entry) or ActionCache.isStoryGuide((state.ladder or {})[1]) then
+      out.lineage_blocked = true
+      return out
+    end
+  end
   if entry and entry.result and not entry.intro then
     if entry.full_document or entry.source_mode == "ai_knowledge"
         or (state.is_json and not state.is_json(entry.result)) then
