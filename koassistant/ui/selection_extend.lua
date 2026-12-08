@@ -419,6 +419,58 @@ function SelectionExtend.start(inner)
     return true
 end
 
+-- The last `n` words of a list, or its first `n`, as text
+local function lastWords(words, n)
+    return table.concat(words, " ", math.max(1, #words - n + 1), #words)
+end
+local function firstWords(words, n)
+    return table.concat(words, " ", 1, math.min(n, #words))
+end
+
+--- What stands right before and right after the selection the widget shows,
+--- on the page or the lines it is on (B857): a word that a window's text
+--- holds more than once is found there by its neighbours
+--- (WindowChat.locate), so that the sentence sent along as its context is the
+--- one the finger was on. A few words each way; an empty side where the
+--- selection starts or ends its page.
+--- @param n number|nil how many words each way (default 10)
+--- @return table|nil { before = string, after = string }, nil when the widget shows no selection
+function SelectionExtend.around(inner, n)
+    n = n or 10
+    local ok, out = pcall(function()
+        if isPlain(inner) then
+            local a, b = inner.highlight_start_idx, inner.highlight_end_idx
+            if not (a and b) then return nil end
+            local size = #inner.charlist
+            -- (characters: about ten words' worth each way)
+            local span = n * 8
+            local from, to = math.max(1, a - span), math.min(size, b + span)
+            local before = a > 1 and plainText(inner, from, a - 1) or ""
+            local after = b < size and plainText(inner, b + 1, to) or ""
+            -- (a cut inside a word is no neighbour: the words that are whole)
+            if from > 1 then before = before:gsub("^%S*%s+", "", 1) end
+            if to < size then after = after:gsub("%s+%S*$", "", 1) end
+            return { before = before, after = after }
+        elseif isHtml(inner) then
+            local first, last
+            -- everything selected so far, where the last release made the
+            -- selection longer (the widget's own two points are that release's)
+            local kept = rawget(inner, "_koassistant_stretch")
+            if kept and kept.hold ~= nil and kept.hold == inner.hold_start_pos then
+                first, last = kept.stretch.first, kept.stretch.last
+            else
+                first, last = htmlEnds(inner)
+            end
+            if not (first and last and first.lines and last.lines) then return nil end
+            local before = SelectionExtend.wordsBetween(first.lines, nil, { line = first.line, word = first.word - 1 })
+            local after = SelectionExtend.wordsBetween(last.lines, { line = last.line, word = last.word + 1 }, nil)
+            return { before = lastWords(before, n), after = firstWords(after, n) }
+        end
+        return nil
+    end)
+    return ok and out or nil
+end
+
 --- "Select all": the widget's whole text, what stands on the page shown
 --- marked. For an HTML widget the text is its pages' words joined by spaces
 --- (the menu maps them onto the window's own text where it has one).

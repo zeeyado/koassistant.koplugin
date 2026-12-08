@@ -759,15 +759,24 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
     -- KOReader's dictionary window: a lookup that stays its own keeps its own way with the mark
     local a = assert(main:find("function AskGPT:patchTextSelectionHandlers()", 1, true))
     local patch = main:sub(a, assert(main:find("\nend\n", a, true)))
-    TestRunner:assertTrue(patch:find("function() clearDictHighlight(dql_self) end),\n              function() orig_args(text, hold_duration) end)\n            return", 1, true) ~= nil,
-        "nothing is cleared for it here")
+    TestRunner:assertTrue(patch:find("            ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,\n"
+        .. "              ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(dictTextWidget(dql_self)),\n"
+        .. "                function() clearDictHighlight(dql_self) end),\n"
+        .. "              function() orig_args(text, hold_duration) end,\n", 1, true) ~= nil,
+        "nothing is cleared for it here (the call's answer is not asked for)")
+    -- ... and every one of the three hands on what its window is, with what
+    -- stands around the word (B857: the word's sentence for a run that takes the lookup over)
+    local _b, described = patch:gsub("ChatGPTViewer%.windowAt%(", "")
+    TestRunner:assertEqual(described, 3, "the text viewer, the dictionary window, the footnote popup")
+    TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find("ChatGPTViewer.windowAt(opts.window, text_widget(), text)", 1, true) ~= nil,
+        "an X-Ray page too")
 
     -- KOReader's footnote popup (B825): the same rule, its own lookup for a word, the menu for more
     local fa = assert(patch:find("function FootnoteWidget:init(...)", 1, true), "the footnote popup's start is wrapped")
     local footnote = patch:sub(fa)
     TestRunner:assertTrue(footnote:find("if not switchOn() or not (reader_ui and reader_ui.dictionary) then\n        return orig_args(text, hold_duration)", 1, true) ~= nil,
         "the switch off: KOReader's own answer to a selection there")
-    TestRunner:assertTrue(footnote:find("ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(textWidget()), clear),\n          function() orig_args(text, hold_duration) end)", 1, true) ~= nil,
+    TestRunner:assertTrue(footnote:find("ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(textWidget()), clear),\n          function() orig_args(text, hold_duration) end,", 1, true) ~= nil,
         "a word: the popup's own lookup, told where the word stands")
     TestRunner:assertTrue(footnote:find("selection_boxes = ChatGPTViewer.selectionBoxes(textWidget()),", 1, true) ~= nil)
     -- and KOReader's three windows select as the plugin's own do, under the switch (B821, B828)
@@ -893,7 +902,11 @@ TestRunner:test("Chat/Action is a row of the menu; a quick row's run says where 
         TestRunner:assertEqual(#starts, 1)
         TestRunner:assertEqual(starts[1].text, "the toll ledger", "on the selected words")
         TestRunner:assertEqual(starts[1].o.document_path, "/books/open.epub", "the window's book")
-        TestRunner:assertEqual(starts[1].o.window, window, "and what the window is")
+        -- (a copy of what the window handed over: the menu adds what stands around the selection)
+        TestRunner:assertTrue(starts[1].o.window ~= window, "and what the window is, on a copy of the menu's own")
+        TestRunner:assertEqual(starts[1].o.window.kind, "footnote")
+        TestRunner:assertEqual(starts[1].o.window.text, window.text)
+        TestRunner:assertEqual(window.around, nil, "the window's own table is untouched")
         TestRunner:assertEqual(starts[1].o.ui, ui)
         TestRunner:assertEqual(#runs, 0, "nothing is asked of a model to open it")
         -- a quick row that answers about the words: the window's kind on its copy, one sentence for the model

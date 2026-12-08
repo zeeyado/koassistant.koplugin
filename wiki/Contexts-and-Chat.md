@@ -305,7 +305,7 @@ Gear icon → **Toolbar Buttons…** lists the chips (Domain, Web search, Book t
 
 ### The action hold menu
 
-A long press on any action button, here or on any other trigger surface (the Quick Actions panel, the highlight menu, the dictionary popup, the file browser buttons), opens one menu: the action's description, buttons that run it this one time another way (Quick answer, with or without the book info, another model, no reasoning, with or without web search), and below a double line the rows that change it for good (add to or remove from this menu, Edit…, its other placements). It is described on [Actions and Menus](Actions-and-Menus#the-action-hold-menu); the one-time model picks and what they carry through are on the same page.
+A long press on any action button, here or on any other trigger surface (the Quick Actions panel, the highlight menu, the dictionary popup, the file browser buttons), opens one menu: the action's description, a line that says which of the chips the action follows ("Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools." for Explain; Translate follows none), buttons that run it this one time another way (Quick answer, with or without the book info, another model, no reasoning, with or without web search), and below a double line the rows that change it for good (add to or remove from this menu, Edit…, its other placements). It is described on [Actions and Menus](Actions-and-Menus#the-action-hold-menu); the one-time model picks and what they carry through are on the same page.
 
 ### In the response window
 

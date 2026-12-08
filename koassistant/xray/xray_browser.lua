@@ -944,9 +944,11 @@ local function handleTextSelection(text, hold_duration, opts)
             dict_ui.dictionary._koassistant_lookup_book = opts.book_file or nil
             -- the dictionary bypass's answer is shown beside the word where it
             -- stands in this window (B819); any other lookup clears the mark
+            -- (and gets the word's sentence from this window's text, B857)
             if not ChatGPTViewer.lookupFromWindow(dict_ui.dictionary,
                     ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(text_widget()), clear_highlight),
-                    function() dict_ui.dictionary:onLookupWord(text) end) then
+                    function() dict_ui.dictionary:onLookupWord(text) end,
+                    ChatGPTViewer.windowAt(opts.window, text_widget(), text)) then
                 clear_highlight()
             end
             return

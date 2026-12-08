@@ -1021,7 +1021,9 @@ end
 
 -- The menu's action ids in their order, and whether the list follows the
 -- Minimal Popup's. A followed list is Translate, then the popup's other
--- actions by name.
+-- actions by name, unless the reader moved rows: the order is then theirs
+-- (`features.selection_menu_order`) and the list still follows (B858: what
+-- is in the menu and where it stands are two things).
 function ActionService:getSelectionMenuActions()
     local f = self.settings:readSetting("features") or {}
     local list, following = Constants.resolveSelectionMenuList(f.selection_menu_actions, f.minimal_popup_actions)
@@ -1038,6 +1040,16 @@ function ActionService:getSelectionMenuActions()
         end)
         for i, id in ipairs(rest) do list[i + 1] = id end
     end
+    if following and type(f.selection_menu_order) == "table" then
+        -- ("Chat/Action" stands where the reader's order puts it)
+        for _idx, id in ipairs(f.selection_menu_order) do
+            if id == Constants.SELECTION_MENU_CHAT_ID then
+                list[#list + 1] = id
+                break
+            end
+        end
+        list = Constants.orderedBy(list, f.selection_menu_order)
+    end
     -- "Chat/Action" (step 3): there unless its own switch is off, where
     -- the reader's list puts it, else last
     local chat_id, at = Constants.SELECTION_MENU_CHAT_ID, nil
@@ -1050,6 +1062,14 @@ function ActionService:getSelectionMenuActions()
         list[#list + 1] = chat_id
     end
     return list, following
+end
+
+-- Whether an action has a row in the menu now
+function ActionService:isInSelectionMenu(action_id)
+    for _idx, id in ipairs((self:getSelectionMenuActions())) do
+        if id == action_id then return true end
+    end
+    return false
 end
 
 -- The row "Chat/Action" as the manager lists it (no action: a row of the
@@ -1093,17 +1113,33 @@ function ActionService:getAllHighlightActionsWithSelectionMenuState()
     return result, following
 end
 
--- Write the reader's own list (nil = follow the Minimal Popup's again).
 -- "Chat/Action" is stored only where the reader moved it: at the end it
 -- stands there anyway, and an action added later goes before it.
-function ActionService:setSelectionMenuActions(list)
-    local f = self.settings:readSetting("features") or {}
+local function withoutLastChatRow(list)
     if type(list) == "table" and list[#list] == Constants.SELECTION_MENU_CHAT_ID then
         local kept = {}
         for i = 1, #list - 1 do kept[i] = list[i] end
-        list = kept
+        return kept
     end
-    f.selection_menu_actions = list
+    return list
+end
+
+-- Write the reader's own list (nil = follow the Minimal Popup's again, in
+-- its own order). An own list carries its order, so an order kept for a
+-- followed list goes with either.
+function ActionService:setSelectionMenuActions(list)
+    local f = self.settings:readSetting("features") or {}
+    f.selection_menu_actions = withoutLastChatRow(list)
+    f.selection_menu_order = nil
+    self.settings:saveSetting("features", f)
+    self.settings:flush()
+end
+
+-- Write the reader's own ORDER for a list that keeps following the Minimal
+-- Popup's (B858): rows moved, none added or removed.
+function ActionService:setSelectionMenuOrder(list)
+    local f = self.settings:readSetting("features") or {}
+    f.selection_menu_order = withoutLastChatRow(list)
     self.settings:saveSetting("features", f)
     self.settings:flush()
 end
@@ -1145,9 +1181,12 @@ function ActionService:toggleSelectionMenuAction(action_id)
 end
 
 -- Move an action's row up or down among the rows the manager shows (an id
--- whose action is gone keeps its place in the stored list and is stepped over)
+-- whose action is gone keeps its place in the stored list and is stepped over).
+-- A list that follows the Minimal Popup's keeps following: only its order is
+-- stored (the maintainer, 2026-12-08: "should follow minimal popup stay
+-- checked even if you reorganize them, as long as you dont remove or add?").
 function ActionService:moveSelectionMenuAction(action_id, direction)
-    local list = self:getSelectionMenuActions()
+    local list, following = self:getSelectionMenuActions()
     local shown = {}
     for i, id in ipairs(list) do
         if id == Constants.SELECTION_MENU_CHAT_ID
@@ -1160,7 +1199,11 @@ function ActionService:moveSelectionMenuAction(action_id, direction)
             local j = shown[direction == "up" and k - 1 or k + 1]
             if j then
                 list[i], list[j] = list[j], list[i]
-                self:setSelectionMenuActions(list)
+                if following then
+                    self:setSelectionMenuOrder(list)
+                else
+                    self:setSelectionMenuActions(list)
+                end
             end
             return
         end

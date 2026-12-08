@@ -22,7 +22,10 @@ What a window hands over (`opts.window` of ChatGPTViewer.buildTextSelectionPopup
       entry = { name, category, elsewhere } (an X-Ray entry; elsewhere = it
               is carried from another book's X-Ray),
       kinds = the kinds of the reader's data that text was made from
-              (what a request that takes it along is judged by) }
+              (what a request that takes it along is judged by),
+      around = { before, after }: the words the widget showed right before
+              and right after the selection (ChatGPTViewer.windowAt adds it;
+              words the text holds more than once are found by it) }
 
 The kind says what the CONTENT is wherever the one who shows it knows (a
 dictionary entry, a Wikipedia article, an answer, a saved result, an X-Ray
@@ -199,6 +202,15 @@ local function classOf(s, i, size)
             if cp <= 0x0F or (cp >= 0x28 and cp <= 0x2F) or (cp >= 0x5F and cp <= 0x6F) then return "space" end
             return "mark"
         end
+        -- U+2180 to U+27BF: arrows, mathematical operators, box drawing,
+        -- geometric shapes, symbols and dingbats. A window's plain text is
+        -- decorated with them where its drawn view has a style instead (a
+        -- rule between two messages, a heading's corner mark, a quote's bar,
+        -- a task's box, the labels' signs), so a selection that runs over a
+        -- heading, a quote or a message's label has none of them: drawn
+        -- marks, never letters (B859: such a selection was not found, and
+        -- the context chip greyed its Paragraph and Sentence out)
+        if b == 0xE2 and b2 and b2 >= 0x86 and b2 <= 0x9E then return "mark" end
     end
     return "letter"
 end
@@ -299,17 +311,65 @@ end
 -- whole run of letters is not in the text
 local ANCHOR = 24
 
+-- How many of a neighbour's letters must stand beside a place for it to be
+-- told from the text's other places with the same words
+local NEAR_MIN = 4
+
+-- Among the places a selection's letters stand in a text, the one whose
+-- neighbours are the ones the widget showed around the selection (`around` =
+-- { before, after }, a few words each: SelectionExtend.around). nil where the
+-- words stand once (the usual way finds them), where no neighbour is known
+-- or where none of the places has them.
+local function nearest(text, sel, around)
+    if type(around) ~= "table" then return nil end
+    local sel_letters = skeleton(sel)
+    if sel_letters == "" then return nil end
+    local before = type(around.before) == "string" and skeleton(around.before) or ""
+    local after = type(around.after) == "string" and skeleton(around.after) or ""
+    if before == "" and after == "" then return nil end
+    local letters, map = skeleton(text)
+    local best_s, best_e, best_score, best_whole, places = nil, nil, 0, false, 0
+    local init = 1
+    while true do
+        local a, b = letters:find(sel_letters, init, true)
+        if not a then break end
+        places = places + 1
+        -- how many letters right before this place and right after it are the neighbours'
+        local i = 0
+        while i < #before and a - 1 - i >= 1 and letters:byte(a - 1 - i) == before:byte(#before - i) do i = i + 1 end
+        local j = 0
+        while j < #after and b + 1 + j <= #letters and letters:byte(b + 1 + j) == after:byte(1 + j) do j = j + 1 end
+        local score = i + j
+        local s, e = map[a], map[b]
+        local whole = wholeWords(text, s, e)
+        if score > best_score or (score == best_score and score > 0 and whole and not best_whole) then
+            best_s, best_e, best_score, best_whole = s, e, score, whole
+        end
+        init = a + 1
+    end
+    if places < 2 or not best_s then return nil end
+    -- (a neighbour of fewer letters than this decides nothing, unless it is all there is)
+    if best_score < math.min(NEAR_MIN, #before + #after) then return nil end
+    return widen(text, best_s, best_e, edgeMarks(sel))
+end
+
 --- Where the selection stands in the window's text: what is before it and
 --- what is after, and its two ends there. The text as shown and the words as
 --- selected are two renderings: they differ in white space, in the marks
 --- around words and in what cannot be seen (a real footnote's words hold
 --- soft hyphens), so what is compared is the letters and digits alone, and a
 --- selection whose letters differ somewhere inside (a note's number, a
---- picture's caption) is placed by its first and its last words.
+--- picture's caption) is placed by its first and its last words. Words the
+--- text holds more than once (a held word, mostly) are found at the place
+--- the reader's finger was on, by what the widget showed around them
+--- (`around`, B857); without it, at the first.
+--- @param around table|nil { before, after } (SelectionExtend.around)
 --- @return string|nil prev, string|nil next, number|nil first byte, number|nil last byte (nils when it is not found)
-function WindowChat.locate(text, sel)
+function WindowChat.locate(text, sel, around)
     if type(text) ~= "string" or type(sel) ~= "string" or sel == "" or text == "" then return nil, nil end
-    local s, e = findWords(text, sel, text, function(a, b) return a, b end)
+    local s, e = nearest(text, sel, around)
+    if s then return text:sub(1, s - 1), text:sub(e + 1), s, e end
+    s, e = findWords(text, sel, text, function(a, b) return a, b end)
     if not s then
         local sel_letters = skeleton(sel)
         if sel_letters ~= "" then
@@ -365,7 +425,7 @@ function WindowChat.asWritten(window, sel)
     if type(sel) ~= "string" or sel == "" then return sel end
     local text = WindowChat.cleanText(WindowChat.textOf(window))
     if text == "" then return sel end
-    local _prev, _nxt, s, e = WindowChat.locate(text, sel)
+    local _prev, _nxt, s, e = WindowChat.locate(text, sel, type(window) == "table" and window.around or nil)
     if not s then return sel end
     local own = text:sub(s, e)
     -- (never a stretch placed by its two ends alone: its letters are the selection's)
@@ -424,7 +484,7 @@ end
 local function placeOf(wc, text, sel)
     local at = rawget(wc, "_place")
     if not (at and at.text == text and at.sel == sel) then
-        local prev, nxt, s, e = WindowChat.locate(text, sel)
+        local prev, nxt, s, e = WindowChat.locate(text, sel, rawget(wc, "around"))
         at = { text = text, sel = sel, prev = prev, nxt = nxt, s = s, e = e }
         wc._place = at
     end
@@ -939,6 +999,43 @@ function WindowChat.describe(window, sel, mode)
     wc.sel = sel
     wc.mode = mode or WindowChat.DEFAULT_MODE
     return wc
+end
+
+--- A run of ONE action on words that stand in a window: a row of the
+--- selection menu, the dictionary bypass on a word held there, a button of
+--- KOReader's dictionary window on a word looked up from there (B846, B857).
+--- The run's own configuration is told what window the words stand in
+--- (`_window_chat`: the description, the reader's setting for windows, the
+--- dictionary's setting for the window's book), and an action that answers
+--- about the words gets the note that says so; what of the window's text goes
+--- along is settled at the dispatch, after its question (requestPrefix, the
+--- dictionary's place for context). The owner is applied first: a window of no
+--- book is said to be of none.
+--- @param cfg table the run's own configuration
+--- @param window table|nil what the window handed over (nil = nothing known: nothing done)
+--- @param text string the words
+--- @param action table the action that runs
+--- @param book_path string|nil the window's book
+--- @return table|nil the description
+function WindowChat.attachToRun(cfg, window, text, action, book_path, ui)
+    if type(window) ~= "table" or type(cfg) ~= "table" or type(cfg.features) ~= "table" then return nil end
+    local features = cfg.features
+    local wc = WindowChat.describe(window, text, WindowChat.defaultMode(features))
+    wc.dict_mode = WindowChat.dictMode(features, book_path, ui)
+    features._window_chat = wc
+    if WindowChat.takesNote(action) then
+        features._xray_context_prefix = WindowChat.prefix(wc, nil, features._xray_entry_book == false)
+    end
+    return wc
+end
+
+--- Whether the window has text around the words for a dictionary-style
+--- answer: what that answer's own context switch turns on and off (a window
+--- that holds the words and nothing else has none)
+function WindowChat.hasDictionaryContext(wc, chars)
+    if type(wc) ~= "table" then return false end
+    local mode = (wc.dict_mode and wc.dict_mode ~= "none") and wc.dict_mode or "sentence"
+    return WindowChat.dictionaryContext(wc, mode, chars) ~= ""
 end
 
 --- The context chip of the input window, for a chat about text selected in a

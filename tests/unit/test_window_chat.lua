@@ -130,10 +130,141 @@ TestRunner:test("the selected words are found in a real footnote's text, whateve
     -- the menu does it for every row, where the window handed its text over
     local viewer = read("koassistant/ui/chatgptviewer.lua")
     local b0 = assert(viewer:find("function ChatGPTViewer.buildTextSelectionPopup(text, opts)", 1, true))
-    TestRunner:assertTrue(viewer:sub(b0, b0 + 900):find('text = require("koassistant.ui.window_chat").asWritten(opts.window, text)', 1, true) ~= nil)
+    TestRunner:assertTrue(viewer:sub(b0, b0 + 1600):find('text = require("koassistant.ui.window_chat").asWritten(opts.window, text)', 1, true) ~= nil)
     -- only marks selected, or words that are not there: not found
     TestRunner:assertEqual(WindowChat.locate(shown, "..."), nil)
     TestRunner:assertEqual(WindowChat.locate(shown, "a different passage altogether that is nowhere in this text at all"), nil)
+end)
+
+-- A chat window's Markdown view draws a heading, a quote, a rule between two
+-- messages and the messages' labels as styles; the window's plain text (what
+-- a selection is looked for in) writes them as signs. A selection that ran
+-- over one of them was not found, and the context chip greyed Paragraph and
+-- Sentence out with Nothing marked (B859; the maintainer, 2026-12-08: "still
+-- in some cases grayed out paragraph and sentence"). Found in the real app
+-- by trying every run of words of a formatted answer.
+TestRunner:test("a selection that runs over a heading, a quote or a message's label is found (signs are no letters)", function()
+    local RULE = string.rep("\u{2500}", 15)
+    local text = "\u{25B6} User:\n\nTell me about the ledger.\n\n" .. RULE .. "\n\u{25C9} KOAssistant:\n\n"
+        .. "\u{25E4} The ledger and the quay\n\nThe harbour master keeps a toll ledger.\n\n"
+        .. "\u{2022} A bullet, with a link inside it.\n\n\u{2502} A quoted line: the tide waits.\n\n"
+        .. "\u{25E3} A second heading\n\nA last paragraph ends here. \u{2192} See the note. \u{2610} a task \u{2611} done"
+    local function found(sel)
+        local prev, _nxt, s, e = WindowChat.locate(text, sel)
+        return prev ~= nil and text:sub(s, e) or nil
+    end
+    -- as the Markdown view hands them over: the words it drew, joined by spaces
+    TestRunner:assertTrue(found("the ledger. \u{25C9} KOAssistant: The ledger") ~= nil, "from the question over the label into the heading")
+    TestRunner:assertTrue(found("KOAssistant: The ledger and") ~= nil, "from the label into a heading (its corner mark is not drawn)")
+    TestRunner:assertTrue(found("inside it. A quoted line") ~= nil, "from a list item into a quote (its bar is not drawn)")
+    TestRunner:assertTrue(found("the tide waits. A second heading") ~= nil, "from a quote into the next heading")
+    TestRunner:assertTrue(found("ends here. See the note") ~= nil, "over an arrow")
+    TestRunner:assertTrue(found("a task done") ~= nil, "over a task's boxes")
+    TestRunner:assertEqual(found("toll ledger"), "toll ledger", "and plain words as before")
+    -- the context for such a selection is there again
+    local wc = WindowChat.describe({ kind = "chat", text = text }, "KOAssistant: The ledger and", "paragraph")
+    TestRunner:assertTrue(WindowChat.placed(wc), "placed: Paragraph and Sentence are offered")
+    -- letters of other scripts and letter-like signs stay letters
+    TestRunner:assertEqual(found("\u{2190}"), nil, "a sign the text does not hold is not found")
+    local prev = WindowChat.locate("caf\u{00E9} \u{2103} 20 \u{4E2D}\u{6587} here", "\u{4E2D}\u{6587} here")
+    TestRunner:assertEqual(prev, "caf\u{00E9} \u{2103} 20 ")
+    TestRunner:assertEqual(WindowChat.locate("caf\u{00E9} \u{2103} 20", "cafe"), nil, "an accent still counts")
+end)
+
+-- A word the window's text holds more than once (B857): the selection is the
+-- words alone, and the first place they stand was taken for it. A held word
+-- stands twice in most notes worth a lookup (a commentary's entry repeats its
+-- term), and its "sentence" was then another sentence's. The widget knows
+-- what stands around the selection; the description carries those words.
+TestRunner:test("words the text holds more than once are found where the finger was, by what stands around them", function()
+    local note = "A lantern hung by the door. Nobody slept that night. The second lantern stood on the table, and a third lantern was lost."
+    -- no neighbours known: the first place, as before
+    local prev = WindowChat.locate(note, "lantern")
+    TestRunner:assertEqual(prev, "A ")
+    -- the second place, by the words before and after it
+    prev = WindowChat.locate(note, "lantern", { before = "that night. The second", after = "stood on the table" })
+    TestRunner:assertEqual(prev, "A lantern hung by the door. Nobody slept that night. The second ")
+    -- the third, by what stands before it alone (a selection that ends its page)
+    local _p, nxt = WindowChat.locate(note, "lantern", { before = "the table, and a third", after = "" })
+    TestRunner:assertEqual(nxt, " was lost.")
+    -- by what stands after it alone (a selection that starts its page)
+    prev = WindowChat.locate(note, "lantern", { before = "", after = "was lost." })
+    TestRunner:assertEqual(prev, note:sub(1, #note - #"lantern was lost."))
+    -- the neighbours as a widget hands them over: soft hyphens, a word broken at a line's end, typographic marks
+    prev = WindowChat.locate(note, "lantern", { before = "slept that night. The sec\u{00AD}ond", after = "stood on the ta- ble" })
+    TestRunner:assertEqual(prev, "A lantern hung by the door. Nobody slept that night. The second ")
+    -- neighbours that are nowhere beside the words (another rendering): the first place, as before
+    prev = WindowChat.locate(note, "lantern", { before = "words that are", after = "not in this note" })
+    TestRunner:assertEqual(prev, "A ")
+    -- a neighbour of a letter or two decides nothing
+    prev = WindowChat.locate(note, "lantern", { before = "xd", after = "" })
+    TestRunner:assertEqual(prev, "A ")
+    -- words that stand once: found the usual way, whatever the neighbours say
+    prev = WindowChat.locate(note, "Nobody slept", { before = "wrong", after = "words here" })
+    TestRunner:assertEqual(prev, "A lantern hung by the door. ")
+    -- the selection's own marks are still part of it
+    local _a, _b, s, e = WindowChat.locate("He said \u{201C}lantern\u{201D} once. Then \u{201C}lantern\u{201D} again.", "\u{201C}lantern\u{201D}",
+        { before = "once. Then", after = "again." })
+    TestRunner:assertEqual(("He said \u{201C}lantern\u{201D} once. Then \u{201C}lantern\u{201D} again."):sub(s, e), "\u{201C}lantern\u{201D}")
+    TestRunner:assertTrue(s > 30, "the second one")
+
+    -- the description carries them: the context is the touched place's
+    local wc = WindowChat.describe({ kind = "footnote", text = note,
+        around = { before = "that night. The second", after = "stood on the table" } }, "lantern", "sentence")
+    TestRunner:assertEqual(WindowChat.contextText(wc), "The second >>>lantern<<< stood on the table, and a third lantern was lost.")
+    TestRunner:assertTrue(WindowChat.dictionaryContext(wc, "sentence", 100):find(">>>lantern<<<  stood on the table", 1, true) ~= nil)
+    -- and the selected words as the text writes them are that place's
+    TestRunner:assertEqual(WindowChat.asWritten({ text = "The Lantern, first. Then the lantern again.",
+        around = { before = "first. Then the", after = "again." } }, "lantern"), "lantern")
+end)
+
+-- One helper tells a run what window its words stand in: the selection
+-- menu's rows, the dictionary bypass on a held word and the buttons of
+-- KOReader's dictionary window on a word looked up from a window (B857).
+TestRunner:test("a run on words of a window is told what the window is, the same way from every door", function()
+    local window = { kind = "footnote", kinds = { "nearby_text" },
+        text = "A lantern hung by the door. Nobody slept that night." }
+    local define = { id = "quick_define", compact_view = true, prompt = "Define {highlighted_text}. {context_section}" }
+    local explain = { id = "quick_explain", prompt = "Explain {highlighted_text}" }
+    local cfg = { features = { window_selection_context = "paragraph", dictionary_context_mode = "sentence" } }
+    local wc = WindowChat.attachToRun(cfg, window, "lantern", define, nil, nil)
+    TestRunner:assertTrue(cfg.features._window_chat == wc, "the description is on the run's own features")
+    TestRunner:assertEqual(wc.sel, "lantern")
+    TestRunner:assertEqual(wc.mode, "paragraph", "the reader's setting for windows")
+    TestRunner:assertEqual(wc.dict_mode, "sentence", "the dictionary's own setting")
+    TestRunner:assertEqual(cfg.features._xray_context_prefix, nil, "a dictionary answer takes no note")
+    TestRunner:assertTrue(WindowChat.hasDictionaryContext(wc, 100), "it has a sentence around the word")
+    -- an action that answers about the words: the note that says where they stand
+    cfg = { features = {} }
+    WindowChat.attachToRun(cfg, window, "lantern", explain, "/books/a.epub", nil)
+    TestRunner:assertTrue(cfg.features._xray_context_prefix:find("a footnote or note popup of this book", 1, true) ~= nil)
+    -- a window of no book says so
+    cfg = { features = { _xray_entry_book = false } }
+    WindowChat.attachToRun(cfg, { kind = "chat", text = "An answer about a lantern." }, "lantern", explain, nil, nil)
+    TestRunner:assertTrue(cfg.features._xray_context_prefix:find("of this book", 1, true) == nil
+        and cfg.features._xray_context_prefix:find("about this book", 1, true) == nil, "no book named")
+    -- the dictionary's setting on None: nothing is sent, and the answer's own switch still has a sentence to turn on
+    cfg = { features = { dictionary_context_mode = "none" } }
+    wc = WindowChat.attachToRun(cfg, window, "lantern", define, nil, nil)
+    TestRunner:assertEqual(wc.dict_mode, "none")
+    TestRunner:assertEqual(WindowChat.dictionaryContext(wc, wc.dict_mode, 100), "")
+    TestRunner:assertTrue(WindowChat.hasDictionaryContext(wc, 100))
+    -- a window that holds the word and nothing else: no context to switch on
+    cfg = { features = {} }
+    wc = WindowChat.attachToRun(cfg, { kind = "viewer", text = "lantern" }, "lantern", define, nil, nil)
+    TestRunner:assertFalse(WindowChat.hasDictionaryContext(wc, 100))
+    -- nothing known of the window: nothing done
+    cfg = { features = {} }
+    TestRunner:assertEqual(WindowChat.attachToRun(cfg, nil, "lantern", define, nil, nil), nil)
+    TestRunner:assertEqual(cfg.features._window_chat, nil)
+    TestRunner:assertFalse(WindowChat.hasDictionaryContext(nil, 100))
+    -- the three doors use it (the menu's rows, the bypass, the dictionary window's buttons)
+    local viewer = read("koassistant/ui/chatgptviewer.lua")
+    TestRunner:assertTrue(viewer:find("WindowChat.attachToRun(cfg, opts.window, text, action, book_path, run_ui)", 1, true) ~= nil)
+    local main = read("main.lua")
+    local _n, calls = main:gsub("_attachLookupWindow%(dict_config, lookup_window, word, ", "")
+    TestRunner:assertEqual(calls, 2, "the bypass's run and the dictionary window's buttons")
+    TestRunner:assertTrue(main:find("local wc = WindowChat.attachToRun(dict_config, window, word, action, book, self.ui)", 1, true) ~= nil)
 end)
 
 TestRunner:test("a window's HTML as the text a reader sees: a line per block, the source's own line breaks as spaces", function()
@@ -792,7 +923,10 @@ TestRunner:test("the X-Ray card says what it shows: an X-Ray entry, its whole te
     local card = read("koassistant/xray/xray_card.lua")
     TestRunner:assertTrue(card:find("_koassistant_window = windowFor(hit, c),", 1, true) ~= nil)
     local main = read("main.lua")
-    TestRunner:assertTrue(main:find('window = type(popup._koassistant_window) == "table" and popup._koassistant_window or {\n          kind = "footnote",', 1, true) ~= nil)
+    TestRunner:assertTrue(main:find('if type(popup._koassistant_window) == "table" then return popup._koassistant_window end\n      return {\n        kind = "footnote",', 1, true) ~= nil)
+    TestRunner:assertTrue(main:find("        window = footnoteWindow(),\n", 1, true) ~= nil, "the menu gets it")
+    TestRunner:assertTrue(main:find("ChatGPTViewer.windowAt(footnoteWindow(), textWidget(), text))", 1, true) ~= nil,
+        "and so does a held word's lookup (B857)")
     -- KOReader's lookup window names its source (one description for the
     -- selection menu and for the window's own Chat button)
     local DictButtons = require("koassistant.ui.dict_buttons")

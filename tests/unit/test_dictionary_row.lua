@@ -82,6 +82,7 @@ local chunk = table.concat({
     "local AskGPT = {}",
     cutStatic("nativeMethod"),
     cut("_lookupOwner"),
+    cut("_attachLookupWindow"),
     cut("syncDictionaryBypass"),
     "return AskGPT",
 }, "\n")
@@ -507,6 +508,97 @@ TestRunner:test("a word selected in a window brings its place: the bypass's run 
     ui.dictionary._koassistant_explicit_dictionary = nil
     TestRunner:assertEqual(#looked, 1, "KOReader's dictionary opened")
     TestRunner:assertEqual(ui.dictionary._koassistant_lookup_place, here, "the place was not taken")
+
+    -- THE WINDOW'S SENTENCE (B857): a word held in a window brings what the
+    -- window is, and the bypass's run is told, so the dispatch gives it the
+    -- word's sentence from the window's text. The word stands twice in this
+    -- footnote: the neighbours say which place the finger was on.
+    reset()
+    plugin, ui = reader({ dictionary_bypass_enabled = true, dictionary_bypass_action = "quick_define",
+        dictionary_context_mode = "sentence" })
+    plugin.action_service = { getAction = function(_s, _ctx, id)
+        return { id = id, compact_view = true, prompt = "Define {highlighted_text}. {context_section}" }
+    end }
+    plugin:syncDictionaryBypass()
+    local note = "A lantern hung by the door. Nobody slept that night. The second lantern stood on the table."
+    local function footnote(word)
+        return { kind = "footnote", kinds = { "nearby_text" }, text = note, for_word = word,
+            around = { before = "that night. The second", after = "stood on the table." } }
+    end
+    ui.dictionary._koassistant_non_reader_lookup = true
+    ui.dictionary._koassistant_lookup_window = footnote("lantern")
+    ui.dictionary:onLookupWord("lantern")
+    TestRunner:assertEqual(#ran, 1, "the bypass's action ran")
+    TestRunner:assertEqual(ui.dictionary._koassistant_lookup_window, nil, "the description is taken")
+    local f = ran[1].config.features
+    TestRunner:assertTrue(type(f._window_chat) == "table", "the run is told what window the word stands in")
+    TestRunner:assertEqual(f._window_chat.kind, "footnote")
+    TestRunner:assertEqual(f._window_chat.sel, "lantern")
+    TestRunner:assertEqual(f._window_chat.dict_mode, "sentence", "under the dictionary's own setting")
+    TestRunner:assertEqual(f.dictionary_context_mode, "sentence")
+    TestRunner:assertEqual(f._no_context_available, nil, "there is a sentence to switch on and off")
+    TestRunner:assertEqual(f._original_context, nil)
+    TestRunner:assertEqual(f._non_document_selection, true, "and still no sentence of the open book's page")
+    TestRunner:assertEqual(f._xray_context_prefix, nil, "a dictionary answer takes no note")
+    local WindowChat = require("koassistant.ui.window_chat")
+    local sentence = WindowChat.dictionaryContext(f._window_chat, "sentence", 100)
+    TestRunner:assertTrue(sentence:find(">>>lantern<<<  stood on the table.", 1, true) ~= nil,
+        "the sentence of the place the finger was on (" .. sentence .. ")")
+    TestRunner:assertTrue(sentence:find("hung by the door", 1, true) == nil, "not the first place the word stands in")
+    -- a description handed over with ANOTHER word (a lookup that never reached its window): not this word's
+    reset()
+    ui.dictionary._koassistant_non_reader_lookup = true
+    ui.dictionary._koassistant_lookup_window = footnote("door")
+    ui.dictionary:onLookupWord("lantern")
+    TestRunner:assertEqual(#ran, 1)
+    TestRunner:assertEqual(ran[1].config.features._window_chat, nil, "left out")
+    TestRunner:assertEqual(ran[1].config.features._no_context_available, true, "and the answer has no context to switch on, as before")
+    TestRunner:assertEqual(ui.dictionary._koassistant_lookup_window, nil, "dropped all the same")
+    -- one that waited on the dictionary module since an earlier lookup (which never reached its window): not this lookup's
+    reset()
+    local old_one = footnote("lantern")
+    old_one.at = os.time() - 120
+    ui.dictionary._koassistant_non_reader_lookup = true
+    ui.dictionary._koassistant_lookup_window = old_one
+    ui.dictionary:onLookupWord("lantern")
+    TestRunner:assertEqual(ran[1].config.features._window_chat, nil, "an old description is left out")
+    local DictButtons = require("koassistant.ui.dict_buttons")
+    local fresh = footnote("lantern")
+    fresh.at = os.time()
+    TestRunner:assertTrue(DictButtons.lookupWindowFor(fresh, "lantern", os.time()) == fresh, "this lookup's own")
+    TestRunner:assertEqual(DictButtons.lookupWindowFor(fresh, "door", os.time()), nil, "another word's")
+    TestRunner:assertEqual(DictButtons.lookupWindowFor(old_one, "lantern", os.time()), nil, "an old one")
+    TestRunner:assertTrue(DictButtons.lookupWindowFor(old_one, "lantern") == old_one, "once its window took it over its age is not asked again")
+    TestRunner:assertEqual(DictButtons.lookupWindowFor(nil, "lantern", os.time()), nil)
+    -- KOReader's own window takes a fresh description over with its other marks, and leaves an old one
+    local popup = { word = "lantern" }
+    local dict = { _koassistant_non_reader_lookup = true, _koassistant_lookup_window = fresh }
+    DictButtons.consumeNonReader(popup, dict)
+    TestRunner:assertTrue(popup._koassistant_lookup_window == fresh and dict._koassistant_lookup_window == nil, "moved onto the window")
+    popup = { word = "lantern" }
+    dict = { _koassistant_non_reader_lookup = true, _koassistant_lookup_window = old_one }
+    DictButtons.consumeNonReader(popup, dict)
+    TestRunner:assertEqual(popup._koassistant_lookup_window, nil, "an old one is not")
+    TestRunner:assertEqual(dict._koassistant_lookup_window, nil, "and is dropped")
+    -- an action that answers about the words (the reader's bypass action is theirs to pick): the note too
+    reset()
+    plugin.action_service = { getAction = function(_s, _ctx, id) return { id = id, prompt = "Explain {highlighted_text}" } end }
+    ui.dictionary._koassistant_non_reader_lookup = true
+    ui.dictionary._koassistant_lookup_window = footnote("lantern")
+    ui.dictionary:onLookupWord("lantern")
+    TestRunner:assertTrue(tostring(ran[1].config.features._xray_context_prefix):find("a footnote or note popup of this book", 1, true) ~= nil,
+        "it says where the word was held")
+    -- a lookup that stays KOReader's own keeps the description for its window's buttons
+    reset()
+    plugin, ui, looked = reader({ dictionary_bypass_enabled = true, dictionary_bypass_action = "quick_define" })
+    plugin:syncDictionaryBypass()
+    ui.dictionary._koassistant_explicit_dictionary = true
+    local kept = footnote("lantern")
+    ui.dictionary._koassistant_lookup_window = kept
+    ui.dictionary:onLookupWord("lantern")
+    ui.dictionary._koassistant_explicit_dictionary = nil
+    TestRunner:assertEqual(#looked, 1, "KOReader's dictionary opened")
+    TestRunner:assertEqual(ui.dictionary._koassistant_lookup_window, kept, "the description is there for its window")
     TestRunner:assertEqual(here.cleared, 0, "and nothing was cleared here: the window that asked does it")
 end)
 

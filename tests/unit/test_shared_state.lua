@@ -367,7 +367,7 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
     local main = read("main.lua")
     TestRunner:assertTrue(main:find("applySelectionOwner(dict_config, owner)\n", 1, true) ~= nil)
     TestRunner:assertTrue(main:find("applySelectionOwner(dict_config, lookup_owner)\n", 1, true) ~= nil)
-    TestRunner:assertTrue(main:find("local owner = self:_lookupOwner(lookup_book, dict_popup)\n", 1, true) ~= nil,
+    TestRunner:assertTrue(main:find("local owner, owner_file = self:_lookupOwner(lookup_book, dict_popup)\n", 1, true) ~= nil,
         "the dictionary popup's buttons ask whose the popup is")
     -- and KOReader's dictionary window hands its menu the book the lookup
     -- came from, else the owner of the window it was opened from

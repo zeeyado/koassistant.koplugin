@@ -121,6 +121,11 @@ local function stored(data)
     local list = data.features.selection_menu_actions
     return type(list) == "table" and table.concat(list, " ") or tostring(list)
 end
+-- the reader's own order for a list that still follows the Minimal Popup's (B858)
+local function order(data)
+    local list = data.features.selection_menu_order
+    return type(list) == "table" and table.concat(list, " ") or tostring(list)
+end
 
 TestRunner:test("the list as shipped: it follows the Minimal Popup's actions, Translate first", function()
     local pm = world()
@@ -167,11 +172,15 @@ TestRunner:test("a hold: the arrows move the action, and stay up for the next mo
     TestRunner:assertTrue(row(pm, "quick_explain").bold == true, "the held row is marked")
     TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓")
     ui:tap("↑")
-    TestRunner:assertEqual(stored(data), "translate quick_explain quick_define", "moving is a change too: the list is the menu's own")
-    TestRunner:assertTrue(rows(pm):find("✓ [1] Translate / ✓ [2] Quick Explain / ✓ [3] Quick Define", 1, true) ~= nil, rows(pm))
+    -- (the maintainer, 2026-12-08: "should follow minimal popup stay checked even
+    -- if you reorganize them, as long as you dont remove or add?")
+    TestRunner:assertEqual(stored(data), "nil", "moving a row adds and removes nothing: the list still follows")
+    TestRunner:assertEqual(order(data), "translate quick_explain quick_define", "the order is the reader's")
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Explain / ✓ [3] Quick Define", 1, true) ~= nil, rows(pm))
     TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓", "the arrows again, for the same action")
     ui:tap("↑")
-    TestRunner:assertEqual(stored(data), "quick_explain translate quick_define")
+    TestRunner:assertEqual(order(data), "quick_explain translate quick_define")
+    TestRunner:assertEqual(stored(data), "nil")
     local up
     for _i, b in ipairs(ui:top().buttons[1]) do if b.text == "↑" then up = b end end
     TestRunner:assertEqual(up.enabled, false, "at the top the up arrow is off")
@@ -181,6 +190,39 @@ TestRunner:test("a hold: the arrows move the action, and stay up for the next mo
     hold(pm, "explain")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
     TestRunner:assertTrue(ui:top().text:find("Tap to add to the selection menu.", 1, true) ~= nil)
+    ui:tapOutside()
+
+    -- the list still follows: what the Minimal Popup's list gains or loses shows here, in the reader's order
+    local service = pm.plugin.action_service
+    data.features.minimal_popup_actions = { "translate", "quick_define", "quick_explain", "dictionary" }
+    TestRunner:assertEqual(table.concat((service:getSelectionMenuActions()), " "),
+        "quick_explain translate quick_define dictionary chat_about", "an action the popup's list gained comes after the ordered ones")
+    data.features.minimal_popup_actions = { "translate", "quick_explain" }
+    TestRunner:assertEqual(table.concat((service:getSelectionMenuActions()), " "), "quick_explain translate chat_about",
+        "one it lost is gone, the order kept for when it comes back")
+    data.features.minimal_popup_actions = nil
+    local _list, following = service:getSelectionMenuActions()
+    TestRunner:assertEqual(following, true)
+    -- adding or removing an action makes the list the menu's own, in the order shown; the kept order goes
+    pm:showSelectionMenuManager()
+    row(pm, "explain").callback()
+    TestRunner:assertEqual(stored(data), "quick_explain translate quick_define explain", "the menu's own list from here on")
+    TestRunner:assertEqual(order(data), "nil", "an own list carries its order")
+    TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions", 1, true) ~= nil, rows(pm))
+    -- a move in an own list is stored in the list
+    hold(pm, "explain")
+    ui:tap("↑")
+    TestRunner:assertEqual(stored(data), "quick_explain translate explain quick_define")
+    TestRunner:assertEqual(order(data), "nil")
+    ui:tapOutside()
+    -- back to following (Reset to defaults too): the default order again
+    service:setSelectionMenuActions(nil)
+    TestRunner:assertEqual(table.concat((service:getSelectionMenuActions()), " "), "translate quick_define quick_explain chat_about")
+    -- the key is registered
+    local registry = require("koassistant.storage.storage_registry")
+    local found = false
+    for _i, key in ipairs(registry.SETTINGS_SUBKEYS.preferences) do found = found or key == "selection_menu_order" end
+    TestRunner:assertTrue(found, "selection_menu_order is in the storage registry")
 end)
 
 TestRunner:test("the first row: unticked by a tap with the same rows kept, ticked again after a question", function()
@@ -227,17 +269,19 @@ TestRunner:test("Chat about this: a switch of its own, last until it is moved, a
     row(pm, "chat_about").callback()
     TestRunner:assertEqual(data.features.selection_menu_chat, nil, "on is the default: nothing stored")
     TestRunner:assertEqual(data.features.selection_menu_actions, nil)
-    -- moved: the list is the menu's own, with the row where the reader put it
+    -- moved: the row stands where the reader put it, and the list still follows (B858)
     hold(pm, "chat_about")
     ui:tap("↑")
-    TestRunner:assertEqual(stored(data), "translate quick_define chat_about quick_explain", "its place is on the list once it is moved")
+    TestRunner:assertEqual(order(data), "translate quick_define chat_about quick_explain", "its place is in the reader's order once it is moved")
+    TestRunner:assertEqual(stored(data), "nil", "the list itself still follows the Minimal Popup's")
     TestRunner:assertTrue(rows(pm):find("✓ [3] Chat/Action / ✓ [4] Quick Explain", 1, true) ~= nil, rows(pm))
     ui:tapOutside()
-    -- back to the end: the list is stored without it again
+    -- back to the end: the order is stored without it again
     hold(pm, "chat_about")
     ui:tap("↓")
-    TestRunner:assertEqual(stored(data), "translate quick_define quick_explain", "at the end it is stored nowhere: it stands there anyway")
+    TestRunner:assertEqual(order(data), "translate quick_define quick_explain", "at the end it is stored nowhere: it stands there anyway")
     ui:tapOutside()
+    data.features.selection_menu_order = nil
     -- the service's list is what the menu reads
     local service = pm.plugin.action_service
     TestRunner:assertEqual(table.concat((service:getSelectionMenuActions()), " "), "translate quick_define quick_explain chat_about")

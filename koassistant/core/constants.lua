@@ -345,6 +345,30 @@ function Constants.resolveSelectionMenuList(saved, popup_saved)
     return list, true
 end
 
+--- A list in the reader's own order (B858): the ids of `order` that the list
+--- holds, in that order, then the list's others where they stood (an action
+--- the Minimal Popup's list gained later). PURE. The selection menu's list
+--- keeps FOLLOWING the Minimal Popup's while only its order is the reader's:
+--- what is in the menu is one thing, where it stands another.
+--- @param list table array of ids
+--- @param order table|nil features.selection_menu_order
+--- @return table
+function Constants.orderedBy(list, order)
+    if type(order) ~= "table" or #order == 0 then return list end
+    local member, placed, out = {}, {}, {}
+    for _idx, id in ipairs(list) do member[id] = true end
+    for _idx, id in ipairs(order) do
+        if member[id] and not placed[id] then
+            placed[id] = true
+            out[#out + 1] = id
+        end
+    end
+    for _idx, id in ipairs(list) do
+        if not placed[id] then out[#out + 1] = id end
+    end
+    return out
+end
+
 --- Get display text for a Quick Settings item
 --- @param id string: QS item ID
 --- @param _ function: gettext function

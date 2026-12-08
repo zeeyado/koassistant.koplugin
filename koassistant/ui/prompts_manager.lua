@@ -6243,7 +6243,7 @@ function PromptsManager:showSelectionMenuManager()
             if not menu_item then return end
             if menu_item.follow_row then
                 UIManager:show(InfoMessage:new{
-                    text = _("While this is ticked, the selection menu offers Translate and whatever the Minimal Popup's own list holds. Changing anything here makes the list this menu's own."),
+                    text = _("While this is ticked, the selection menu offers Translate and whatever the Minimal Popup's own list holds. Moving a row keeps it ticked: the order is yours. Adding or removing an action makes the list this menu's own."),
                 })
                 return
             end

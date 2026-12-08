@@ -561,6 +561,7 @@ function AskGPT:init()
   -- Patch TextViewer and DictQuickLookup for dictionary + selection popup
   self:patchTextSelectionHandlers()
   self:patchDictionarySelectionSave()
+  self:patchLookupWindowButtons()
 
   -- Patch FileManager for multi-select support
   self:patchFileManagerForMultiSelect()
@@ -6811,11 +6812,42 @@ function AskGPT:_lookupOwner(mark, window)
   return owner, file
 end
 
+--- A lookup's run on a word that stands in a window (B857; the maintainer,
+--- 2026-12-08, of the word's sentence for a held word: "yes"): the dictionary
+--- bypass on a word held there, a button of KOReader's dictionary window on a
+--- word looked up from there. The run is told what the window is
+--- (WindowChat.attachToRun, the selection menu's own way), so the dispatch
+--- puts the word's sentence, cut from the WINDOW's text, in the dictionary's
+--- place for context, under Dictionary Settings' Context Mode for the
+--- window's book, asks for that text where it needs the reader's yes and
+--- leaves it out where it may not go. Called on the run's own copy, after
+--- its owner is applied; nothing without a description.
+-- @param window table|nil ChatGPTViewer.windowAt's
+-- @param book string|nil the window's book
+function AskGPT:_attachLookupWindow(dict_config, window, word, action, book)
+  if type(window) ~= "table" then return end
+  local WindowChat = require("koassistant.ui.window_chat")
+  local wc = WindowChat.attachToRun(dict_config, window, word, action, book, self.ui)
+  if not wc then return end
+  local features = dict_config.features
+  -- the dictionary's setting for the window's book (the caller resolved the open book's)
+  features.dictionary_context_mode = wc.dict_mode
+  -- a window that has text around the word has a context to switch on
+  if WindowChat.hasDictionaryContext(wc, features.dictionary_context_chars) then
+    features._original_context = nil
+    features._no_context_available = nil
+  end
+end
+
 function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, lookup_book, run_variant)
   local features = self.settings:readSetting("features") or {}
   -- Whose this lookup is: a window opened from another book's window (or a
   -- general chat's) is that window's, with or without a mark of its own
-  local owner = self:_lookupOwner(lookup_book, dict_popup)
+  local owner, owner_file = self:_lookupOwner(lookup_book, dict_popup)
+  -- What window the looked-up word stands in, where the lookup carried it
+  -- (B857; DictButtons.consumeNonReader moved it onto KOReader's window)
+  local lookup_window = require("koassistant.ui.dict_buttons").lookupWindowFor(
+    type(dict_popup) == "table" and dict_popup._koassistant_lookup_window or nil, word)
   if owner.book or owner.store then
     -- (the word then stood in a window, never on the open book's page)
     non_reader_lookup = true
@@ -7004,6 +7036,8 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
       if owner.book or owner.store then
         require("koassistant.ui.chatgptviewer").applySelectionOwner(dict_config, owner)
       end
+      -- ... and its sentence is that window's (B857)
+      self:_attachLookupWindow(dict_config, lookup_window, word, action, owner_file)
 
       -- Execute the action
       Dialogs.executeDirectAction(
@@ -7281,6 +7315,7 @@ function AskGPT:installDictButtonRegistration()
       dict_self._koassistant_non_reader_lookup = nil
       dict_self._koassistant_lookup_book = nil
       dict_self._koassistant_keep_selection = nil
+      dict_self._koassistant_lookup_window = nil
       return result
     end
   end
@@ -7325,6 +7360,14 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
   if non_reader_lookup or lookup_book then
     self.ui.dictionary._koassistant_non_reader_lookup = nil  -- Consume flags
     self.ui.dictionary._koassistant_lookup_book = nil
+  end
+  -- (what window the word stands in, B857: onto the window, as on the new API)
+  if self.ui and self.ui.dictionary then
+    if dict_popup and dict_popup._koassistant_lookup_window == nil then
+      dict_popup._koassistant_lookup_window = require("koassistant.ui.dict_buttons").lookupWindowFor(
+        self.ui.dictionary._koassistant_lookup_window, word, os.time()) or false
+    end
+    self.ui.dictionary._koassistant_lookup_window = nil
   end
 
   -- Get configured actions for dictionary popup
@@ -14350,7 +14393,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
               -- without this line the install reads as "checkpoints keep
               -- installing as I reach them"
               title = spoiler_confirm
-                and T(_("Install the checkpoint from %1? It reaches past your reading position (%2%), so its entries may mention people and events you have not reached yet. Your current version stays in the version list. Free checkpoint swaps pause until you read past it; the X-Ray popup offers a switch back to your position."),
+                and T(_("Install the checkpoint from %1? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray popup can switch back to it."),
                   label, math.floor(pos * 100 + 0.5))
                 or generic_title,
               buttons = {
@@ -16258,8 +16301,12 @@ function AskGPT:_installAheadXrayRung(opts)
   local ConfirmBox = require("ui/widget/confirmbox")
   UIManager:show(ConfirmBox:new{
     -- The version card's ahead wording (device round 2026-08-05): name what
-    -- happens NEXT — free position swaps pause until the reader passes it
-    text = T(_("Install the checkpoint to %1%? It reaches past your reading position (%2%), so its entries may mention people and events you have not reached yet. Your current version stays in the version list. Free checkpoint swaps pause until you read past it; the X-Ray popup offers a switch back to your position."),
+    -- happens NEXT. While a version from further on is installed the X-Ray
+    -- no longer changes by itself as the reader goes on, until they reach
+    -- it. Said in those words (B870; the maintainer, 2026-12-08, of "Free
+    -- checkpoint swaps pause until you read past it": "who is supposed to
+    -- understand this").
+    text = T(_("Install the checkpoint to %1%? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray popup can switch back to it."),
       math.floor(p * 100 + 0.5), math.floor(decimal * 100 + 0.5)),
     ok_text = _("Install"),
     ok_callback = doInstall,
@@ -21113,9 +21160,16 @@ function AskGPT:syncDictionaryBypass()
       -- its mark there comes off (B819; ChatGPTViewer.lookupFromWindow): this
       -- run's from here on, whose answer is then shown beside the word
       local lookup_place = dict_self._koassistant_lookup_place
+      -- What window the word stands in, where its window said (B857): the
+      -- run gets the word's sentence from that window's text, as a word of
+      -- the book gets the one around it on the page. Good for the word it
+      -- was handed over with alone.
+      local lookup_window = require("koassistant.ui.dict_buttons").lookupWindowFor(
+        dict_self._koassistant_lookup_window, word, os.time())
       dict_self._koassistant_non_reader_lookup = nil  -- Consume flags
       dict_self._koassistant_lookup_book = nil
       dict_self._koassistant_lookup_place = nil
+      dict_self._koassistant_lookup_window = nil
 
       -- IMPORTANT: Extract context BEFORE clearing highlight
       -- The highlight object contains the selection state needed for context extraction.
@@ -21315,6 +21369,8 @@ function AskGPT:syncDictionaryBypass()
           if lookup_owner.book or lookup_owner.store then
             require("koassistant.ui.chatgptviewer").applySelectionOwner(dict_config, lookup_owner)
           end
+          -- ... and its sentence is the window's (B857)
+          self_ref:_attachLookupWindow(dict_config, lookup_window, word, bypass_action, owner_file)
 
           -- Execute the action
           Dialogs.executeDirectAction(
@@ -25283,6 +25339,81 @@ function AskGPT:showWizardLanguagePicker(next_step)
   UIManager:show(picker_dialog)
 end
 
+--- The Chat button for a lookup window that takes no button a plugin
+--- registers (the full-page Wikipedia article, B856): the same button the
+--- Dictionary Popup list holds, where the reader has it there.
+-- @param popup KOReader's DictQuickLookup
+-- @return table|nil a button for KOReader's button table
+function AskGPT:lookupChatButton(popup)
+  local features = self.settings:readSetting("features") or {}
+  if features.enable_dictionary_hook == false then return nil end
+  local DictButtons = require("koassistant.ui.dict_buttons")
+  local has_open_book = self.ui and self.ui.document ~= nil
+  local actions = self.action_service:getDictionaryPopupActionObjects(has_open_book,
+    has_open_book and self.ui.document.file)
+  for _idx, action in ipairs(actions) do
+    if action.local_handler == "lookup_chat" then
+      if not DictButtons.shouldShow(popup, action, has_open_book) then return nil end
+      local self_ref = self
+      return {
+        id = "koassistant_lookup_chat",
+        text = DictButtons.label(ActionService.getActionDisplayText(action, features), features),
+        callback = function() self_ref:chatAboutLookup(popup) end,
+        hold_callback = function()
+          require("koassistant.ui.action_hold").show(self_ref, action, { surface = "dictionary" })
+        end,
+      }
+    end
+  end
+  return nil
+end
+
+--- KOReader's lookup window and the buttons plugins put on it (B856; the
+--- maintainer, 2026-12-08: "our new Chat button causes more and more chat
+--- buttons to open every time you open it ... it also didn't show up in the
+--- full size wikipedia window"). Two things KOReader's own build of the rows
+--- does, both in every release that has the button API (2026.07 to the
+--- nightlies of December 2026):
+---
+--- A WIKIPEDIA window's rows are built on the dictionary module's stored
+--- default layout itself (a dictionary window's on a copy), and every
+--- plugin's transient row is appended to it. No button of ours showed on a
+--- Wikipedia window before the Chat button (B842), so nothing was appended;
+--- with it, each Wikipedia window built left one more Chat row in the layout
+--- every later window starts from, the dictionary's too. Such a window is
+--- handed a copy to build on (DictButtons.withLayoutCopy).
+---
+--- The FULL-PAGE article has a fixed row of two buttons and asks no plugin:
+--- the Chat button goes between them (lookupChatButton).
+---
+--- Installed once, on the class: every lookup window is built through it.
+function AskGPT:patchLookupWindowButtons()
+  local DictQuickLookup = require("ui/widget/dictquicklookup")
+  if DictQuickLookup._koassistant_layout_patched then return end
+  -- (a KOReader from before the button API builds its rows elsewhere)
+  if type(DictQuickLookup.buildButtonLayout) ~= "function" then return end
+  DictQuickLookup._koassistant_layout_patched = true
+  local original = DictQuickLookup.buildButtonLayout
+  local self_ref = self
+  function DictQuickLookup:buildButtonLayout()
+    local DictButtons = require("koassistant.ui.dict_buttons")
+    if self.is_wiki_fullpage then
+      local rows = original(self)
+      local plugin = self.ui and self.ui.koassistant or liveInstance(self_ref)
+      local ok, button = pcall(function() return plugin and plugin:lookupChatButton(self) or nil end)
+      if not ok then logger.warn("KOAssistant: the full-page lookup window's Chat button failed:", button) end
+      return DictButtons.intoFixedRow(rows, ok and button or nil)
+    end
+    local dictionary = self.ui and self.ui.dictionary
+    if self.is_wiki and dictionary then
+      return DictButtons.withLayoutCopy(dictionary, require("util").tableDeepCopy, function()
+        return original(self)
+      end)
+    end
+    return original(self)
+  end
+end
+
 -- KOReader's dictionary window: a selected part of a definition saved at once
 -- as the looked-up word's note (B790), for the reader who turned the switch on
 -- (Dictionary Settings, Keeping; off by default). It takes the place of KOReader's own
@@ -25391,6 +25522,12 @@ function AskGPT:patchTextSelectionHandlers()
 
   -- Patch TextViewer: add dictionary lookup + selection popup
   local orig_tv_handleTextSelection = TextViewer.handleTextSelection
+  -- What KOReader's text viewer is, for a chat or a run about text selected
+  -- in it (B824): its title and its text
+  local function viewerWindow(viewer)
+    return { kind = "viewer", title = type(viewer.title) == "string" and viewer.title or nil,
+      text = type(viewer.text) == "string" and viewer.text or nil }
+  end
   function TextViewer:handleTextSelection(text, hold_duration, start_idx, end_idx, to_source_index_func)
     if not switchOn() then
       return orig_tv_handleTextSelection(self, text, hold_duration, start_idx, end_idx, to_source_index_func)
@@ -25417,9 +25554,12 @@ function AskGPT:patchTextSelectionHandlers()
       reader_ui.dictionary._koassistant_non_reader_lookup = true
       local viewer = self
       local function clear() clearViewerHighlight(viewer) end
+      -- (a run that takes the lookup over gets the word's sentence from this
+      -- window's text, B857)
       if not ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,
           ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(viewerTextWidget(self)), clear),
-          function() reader_ui.dictionary:onLookupWord(text) end) then
+          function() reader_ui.dictionary:onLookupWord(text) end,
+          ChatGPTViewer.windowAt(viewerWindow(self), viewerTextWidget(self), text)) then
         clear()
       end
       return
@@ -25450,8 +25590,7 @@ function AskGPT:patchTextSelectionHandlers()
       selection_boxes = ChatGPTViewer.selectionBoxes(viewerTextWidget(self)),
       text_widget = viewerTextWidget(self),
       -- what this window is, for a chat about the selection (B824)
-      window = { kind = "viewer", title = type(self.title) == "string" and self.title or nil,
-        text = type(self.text) == "string" and self.text or nil },
+      window = viewerWindow(self),
     })
   end
 
@@ -25501,7 +25640,10 @@ function AskGPT:patchTextSelectionHandlers()
             ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,
               ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(dictTextWidget(dql_self)),
                 function() clearDictHighlight(dql_self) end),
-              function() orig_args(text, hold_duration) end)
+              function() orig_args(text, hold_duration) end,
+              -- (the word's sentence in this entry, for a run that takes the lookup over: B857)
+              ChatGPTViewer.windowAt(require("koassistant.ui.dict_buttons").windowOf(dql_self,
+                require("koassistant.ui.window_chat").htmlText), dictTextWidget(dql_self), text))
             return
           end
           orig_args(text, hold_duration)
@@ -25599,6 +25741,22 @@ function AskGPT:patchTextSelectionHandlers()
         inner:redrawHighlight()
       end
     end
+    -- What this popup is, for a chat or a run about text selected in it
+    -- (B824): what the one who filled the panel says it shows (the X-Ray
+    -- card: an X-Ray entry), else a footnote, whose text is the book's own,
+    -- the text around what you tap
+    local function footnoteWindow()
+      if type(popup._koassistant_window) == "table" then return popup._koassistant_window end
+      return {
+        kind = "footnote",
+        kinds = { "nearby_text" },
+        -- (as a reader sees it: a line per paragraph, none of the soft
+        -- hyphens KOReader has the page engine put into a footnote's words)
+        text = function()
+          return type(popup.html) == "string" and require("koassistant.ui.window_chat").htmlText(popup.html) or nil
+        end,
+      }
+    end
     release.args = function(text, hold_duration)
       -- the switch off, or no reader to look a word up in: KOReader's own
       local reader_ui = ReaderUI.instance
@@ -25615,7 +25773,9 @@ function AskGPT:patchTextSelectionHandlers()
         reader_ui.dictionary._koassistant_non_reader_lookup = true
         ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,
           ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(textWidget()), clear),
-          function() orig_args(text, hold_duration) end)
+          function() orig_args(text, hold_duration) end,
+          -- (and gets the word's sentence from the footnote's text, B857)
+          ChatGPTViewer.windowAt(footnoteWindow(), textWidget(), text))
         return
       end
       -- more than a word, or a long hold: the menu (the popup's owner: the
@@ -25639,19 +25799,7 @@ function AskGPT:patchTextSelectionHandlers()
         clear_highlight = clear,
         selection_boxes = ChatGPTViewer.selectionBoxes(textWidget()),
         text_widget = textWidget(),
-        -- what this window is, for a chat about the selection (B824): what
-        -- the one who filled the panel says it shows (the X-Ray card: an
-        -- X-Ray entry), else a footnote, whose text is the book's own, the
-        -- text around what you tap
-        window = type(popup._koassistant_window) == "table" and popup._koassistant_window or {
-          kind = "footnote",
-          kinds = { "nearby_text" },
-          -- (as a reader sees it: a line per paragraph, none of the soft
-          -- hyphens KOReader has the page engine put into a footnote's words)
-          text = function()
-            return type(popup.html) == "string" and require("koassistant.ui.window_chat").htmlText(popup.html) or nil
-          end,
-        },
+        window = footnoteWindow(),
       })
     end
   end

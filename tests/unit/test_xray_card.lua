@@ -133,6 +133,28 @@ TestRunner:test("the sentence stage adds the role and the first sentence; the ne
     TestRunner:eq(c.next_stage, nil, "the next tap is the full entry")
     TestRunner:eq(c.hint, "Tap for the full entry", "the hint says so")
 end)
+-- A card that already shows the whole entry said "Tap for the full entry"
+-- under it (B868; the maintainer, 2026-12-08: "tap to reveal full shouldn't be
+-- there when it is literally the full one"). Its tap opens the entry's page.
+TestRunner:test("the hint under a card says where its tap leads: the full entry, or the entry's page when the card shows it all", function()
+    local hit = { source = "live", name = "Mira Fenn", category_key = "characters", category_label = "Cast",
+        item = { name = "Mira Fenn", role = "Supporting", description = "Rows the ferry. Knows the marsh.", } }
+    local short = XrayCard._cardContent(hit, {})
+    TestRunner:eq(short.body, "Rows the ferry.", "the first sentence")
+    TestRunner:eq(short.hint, "Tap for the full entry", "one sentence shown: the full entry is a tap away")
+    local full = XrayCard._cardContent(hit, { card_length = "full" })
+    assert(full.body:find("Knows the marsh.", 1, true), "the whole entry: " .. tostring(full.body))
+    TestRunner:eq(full.hint, "Tap for the entry's page", "the whole entry shown: the tap leads to its page")
+    -- a carried entry and an earlier book's follow the same rule
+    for _i, source in ipairs({ "carried", "predecessor" }) do
+        local other = { source = source, name = "Mira Fenn", category_key = "characters", source_title = "Vol 1", item = hit.item }
+        TestRunner:eq(XrayCard._cardContent(other, {}).hint, "Tap for the full entry", source)
+        TestRunner:eq(XrayCard._cardContent(other, { card_length = "full" }).hint, "Tap for the entry's page", source .. ", full")
+    end
+    -- an upcoming entry stays staged whatever the card's length: its full entry is behind a confirm
+    local ahead = XrayCard._cardContent(aheadHit("the Ferryman"), { stage = "sentence", card_length = "full" })
+    TestRunner:eq(ahead.hint, "Tap for the full entry", "an upcoming entry's sentence stage")
+end)
 TestRunner:test("Upcoming Entity Cards set to the first sentence start there, a nickname included", function()
     local c = XrayCard._cardContent(aheadHit("the Ferryman"), { ahead_card = "entry" })
     TestRunner:eq(c.body, "A ferryman of the marsh.", "starts at the sentence stage")

@@ -619,6 +619,48 @@ TestRunner:test("plain text: the first selection stays marked while the next hol
     TestRunner:assertEqual(rawget(w, "onHoldReleaseText"), nil)
 end)
 
+TestRunner:test("what stands around a selection: the words right before it and right after it (a word the text holds twice)", function()
+    -- HTML: a word held on the first page's second line
+    local w = koHtml()
+    w:down(2, 2)
+    w:up(2, 2)  -- "six"
+    local near = SelectionExtend.around(w)
+    TestRunner:assertEqual(near.before, "one two three four five", "the page's words before it")
+    TestRunner:assertEqual(near.after, "seven eight", "and after it, to the page's end")
+    TestRunner:assertEqual(SelectionExtend.around(w, 2).before, "four five", "as many words as asked for")
+    -- at the page's first word: nothing before
+    w = koHtml()
+    w:down(1, 1)
+    w:up(1, 2)  -- "one two"
+    near = SelectionExtend.around(w)
+    TestRunner:assertEqual(near.before, "")
+    TestRunner:assertEqual(near.after, "three four five six seven eight")
+    -- a selection made longer over the pages: around ALL of it, not around the last hold
+    TestRunner:assertTrue(SelectionExtend.start(w))
+    w:setPageNumber(2)
+    w:down(1, 2)
+    local got
+    w:up(1, 2, function(text) got = text end)
+    TestRunner:assertTrue(got:find("^one two") ~= nil and #got > 20, "the longer selection (" .. tostring(got) .. ")")
+    near = SelectionExtend.around(w)
+    TestRunner:assertEqual(near.before, "", "its start is the first page's first word")
+    local page2 = SelectionExtend.wordsBetween(PAGES[2], { line = 1, word = 3 }, nil)
+    TestRunner:assertEqual(near.after, table.concat(page2, " "), "what follows its end on the page it ends on")
+    -- plain text: the characters each way, whole words
+    local p = koPlain()
+    p:hold("harbour")
+    local s0, e0 = span(TEXT, "harbour")
+    near = SelectionExtend.around(p)
+    TestRunner:assertEqual(near.before, TEXT:sub(1, s0 - 1), "from the text's start: nothing is cut")
+    TestRunner:assertTrue(TEXT:sub(e0 + 1, e0 + #near.after) == near.after and #near.after > 10, "the text right after it")
+    TestRunner:assertTrue(near.after:sub(-1) ~= " ", "ending with a whole word")
+    -- no selection, no widget of a known kind
+    TestRunner:assertEqual(SelectionExtend.around(koHtml()), nil)
+    TestRunner:assertEqual(SelectionExtend.around(koPlain()), nil)
+    TestRunner:assertEqual(SelectionExtend.around({}), nil)
+    TestRunner:assertEqual(SelectionExtend.around(nil), nil)
+end)
+
 TestRunner:test("the joins: two stretches of a page's words, two lists of marks", function()
     local a = { first = { page = 1, line = 1, word = 3 }, last = { page = 1, line = 2, word = 1 } }
     local b = { first = { page = 2, line = 1, word = 1 }, last = { page = 2, line = 1, word = 2 } }

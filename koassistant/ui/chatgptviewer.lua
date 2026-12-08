@@ -4887,9 +4887,12 @@ function ChatGPTViewer:handleTextSelection(text, hold_duration, start_idx, end_i
       local clear = elsewhere and elsewhere.clear_highlight or function() self:clearTextHighlight() end
       local boxes = elsewhere and elsewhere.boxes
       if not elsewhere then boxes = ChatGPTViewer.selectionBoxes(self:_selectionWidget()) end
+      -- (what this window is and what stands around the word: a run that
+      -- takes the lookup over gets the word's sentence from here, B857)
+      local widget = (elsewhere and elsewhere.widget) or (not elsewhere and self:_selectionWidget() or nil)
       if not ChatGPTViewer.lookupFromWindow(ui.dictionary, ChatGPTViewer.windowSelection(boxes, clear), function()
         ui.dictionary:onLookupWord(text)
-      end) then
+      end, ChatGPTViewer.windowAt(ChatGPTViewer.windowDescription(self), widget, text)) then
         clear()
       end
       return
@@ -5067,22 +5070,56 @@ function ChatGPTViewer.windowSelection(boxes, clear)
   }
 end
 
+--- A window's description for ONE selection in it: what the window handed
+--- over, plus the words its text widget shows right before and right after
+--- the selection (B857). A window's text can hold the selected words more
+--- than once (a held word, mostly); the neighbours say which place the
+--- finger was on, so the sentence sent along as context is that one's. A
+--- copy: the window's own table is the window's.
+--- @param window table|nil
+--- @param inner table|nil the widget that draws the text and its selection
+--- @param word string|nil the selected text, where the description is handed
+---   on with a lookup (it is then good for that word alone)
+--- @return table|nil
+function ChatGPTViewer.windowAt(window, inner, word)
+  if type(window) ~= "table" then return nil end
+  local at = {}
+  for k, v in pairs(window) do at[k] = v end
+  -- (with no widget at hand the description keeps the neighbours it has)
+  if inner then at.around = require("koassistant.ui.selection_extend").around(inner) end
+  -- (handed on with a lookup: for that word, now)
+  at.for_word = word
+  at.at = word and os.time() or nil
+  return at
+end
+
 --- A dictionary lookup of text selected inside a window: the reader's
 --- dictionary flow is told where the text stands (`_koassistant_lookup_place`,
 --- which the dictionary bypass takes for its run: main.lua), for this one
---- call, whatever the lookup does.
+--- call, whatever the lookup does, and what window it stands in
+--- (`_koassistant_lookup_window`, ChatGPTViewer.windowAt's: the bypass's run,
+--- or a button of KOReader's dictionary window that opens for the word, gets
+--- the word's sentence from that window's text, B857). The description stays
+--- on the dictionary module for a lookup that becomes KOReader's own window,
+--- which takes it over when its buttons are built; main.lua's wrappers drop
+--- what nobody took.
 --- @param dict table the dictionary module the lookup goes through
 --- @param selection table|nil ChatGPTViewer.windowSelection's
 --- @param lookup function starts the lookup
+--- @param window table|nil ChatGPTViewer.windowAt's
 --- @return boolean a run took the selection over: it takes the window's mark
 ---   off when it ends. false = nobody did (KOReader's own dictionary window,
 ---   an X-Ray card, no place known): the mark is still the caller's
-function ChatGPTViewer.lookupFromWindow(dict, selection, lookup)
+function ChatGPTViewer.lookupFromWindow(dict, selection, lookup, window)
   dict._koassistant_lookup_place = selection
+  dict._koassistant_lookup_window = window
   local ok, err = pcall(lookup)
   local taken = selection ~= nil and dict._koassistant_lookup_place == nil
   dict._koassistant_lookup_place = nil
-  if not ok then error(err, 0) end
+  if not ok then
+    dict._koassistant_lookup_window = nil
+    error(err, 0)
+  end
   return taken
 end
 
@@ -5314,6 +5351,15 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
   -- as the words it drew, joined by spaces (a word broken at a line's end
   -- with its hyphen, a word ended after a typographic apostrophe in two)
   if opts.window then
+    -- (with what stands around the selection: words the window's text holds
+    -- more than once are found where the finger was, B857; the whole text
+    -- has no neighbours)
+    local at = ChatGPTViewer.windowAt(opts.window, opts.text_widget)
+    if opts.all_selected then at.around = nil end
+    local own = {}
+    for k, v in pairs(opts) do own[k] = v end
+    own.window = at
+    opts = own
     text = require("koassistant.ui.window_chat").asWritten(opts.window, text)
   end
   local document_path = opts.document_path
@@ -5445,7 +5491,7 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
         -- marked until then; any other lookup clears the mark at once)
         local taken = ChatGPTViewer.lookupFromWindow(dui.dictionary, selection, function()
           dui.dictionary:onLookupWord(text)
-        end)
+        end, ChatGPTViewer.windowAt(opts.window, nil, text))
         dui.dictionary._koassistant_skip_xray = nil
         if not taken and clear_highlight then clear_highlight() end
       end,
@@ -5493,7 +5539,7 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
   -- The selection stays marked in its window while the answer is on its way
   -- and while a popup shows it beside it (B819): the run takes the mark off.
   -- With no place known, or no run, it goes now.
-  local function runOnSelectedText(action)
+  local function runOnSelectedText(action, variant)
     if not (action and selection) then
       close_and_clear()
     elseif dialog_ref.dialog then
@@ -5536,16 +5582,8 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     -- place for context, a translation nothing. The dispatch asks for that
     -- text where it needs the reader's yes and leaves it out where it may
     -- not go (WindowChat.neededKinds, requestPrefix, the dispatch's gate).
-    local wc
-    if opts.window then
-      local WindowChat = require("koassistant.ui.window_chat")
-      wc = WindowChat.describe(opts.window, text, WindowChat.defaultMode(cfg.features))
-      wc.dict_mode = WindowChat.dictMode(cfg.features, book_path, run_ui)
-      cfg.features._window_chat = wc
-      if WindowChat.takesNote(action) then
-        cfg.features._xray_context_prefix = WindowChat.prefix(wc, nil, cfg.features._xray_entry_book == false)
-      end
-    end
+    local WindowChat = require("koassistant.ui.window_chat")
+    local wc = WindowChat.attachToRun(cfg, opts.window, text, action, book_path, run_ui)
     -- A dictionary-type answer about window text never has a sentence of the
     -- open book around it (as a lookup made in a window has none,
     -- executeDictAction): the window's own sentence is put there at the
@@ -5553,14 +5591,14 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     -- that shows the answer has no context to switch on
     if action.compact_view or action.dictionary_view then
       cfg.features.dictionary_context = ""
-      local from_window = wc ~= nil and require("koassistant.ui.window_chat").dictionaryContext(
-        wc, wc.dict_mode ~= "none" and wc.dict_mode or "sentence", cfg.features.dictionary_context_chars) ~= ""
-      if not from_window then
+      if not WindowChat.hasDictionaryContext(wc, cfg.features.dictionary_context_chars) then
         cfg.features._original_context = ""
         cfg.features._no_context_available = true
       end
     end
-    Dialogs.executeDirectAction(run_ui, action, text, cfg, plugin)
+    -- (`variant`: a run option picked in the row's long-press menu, B345)
+    Dialogs.executeDirectAction(run_ui, action, text, cfg, plugin,
+      variant and { run_variant = variant } or nil)
   end
 
   -- "Chat/Action": the input window on the selection, as the X-Ray
@@ -5586,6 +5624,16 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     table.insert(flat_buttons, {
       text = row.text,
       callback = row.chat and chatAboutSelection or function() runOnSelectedText(action) end,
+      -- A long-press: the menu every action button has (run it another way
+      -- once, take it off this menu, edit it), whose title says what the
+      -- action follows (B849, B858; the maintainer, 2026-12-08: "Should we
+      -- long press here too?"). The selection menu stays open under it.
+      hold_callback = (not row.chat and action and plugin and plugin.action_service) and function()
+        require("koassistant.ui.action_hold").show(plugin, action, {
+          surface = "selection",
+          run = function(variant) runOnSelectedText(action, variant) end,
+        })
+      end or nil,
     })
   end
 

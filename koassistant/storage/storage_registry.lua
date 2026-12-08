@@ -111,6 +111,7 @@ Registry.SETTINGS_SUBKEYS = {
         "auto_note_actions",        -- the actions whose answers are saved as a note automatically (none unless ticked; B722)
         "anki_export_actions",      -- the actions whose saved answers go into a book's file for Anki (nil = the defaults; B722)
         "selection_menu_actions",   -- the actions offered as rows of a selection's menu inside a window (nil = the Minimal Popup's list; B824)
+        "selection_menu_order",     -- the reader's own order for that menu's rows while the list still follows the Minimal Popup's (rows moved, none added or removed; B858)
         "selection_menu_chat",      -- that menu's row "Chat/Action": false = off (on unless switched off; its own switch, so the list's follow state is untouched)
         "anki_columns",             -- that file's columns as the reader set them up: { { id, name, on }, ... } in file order (nil = as shipped; B789)
         "anki_column_names",        -- the setting before the list: the first three names, "a, b, c"; read while no list is stored, removed at the list's first change

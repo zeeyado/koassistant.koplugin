@@ -3084,7 +3084,7 @@ local SettingsSchema = {
                     text = _("Selection Menu Actions"),
                     callback = "showSelectionMenuManager",
                     keep_menu_open = true,
-                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text, with as much of the window's own text for context as the next setting says (the book's title and author are not added), and its answer opens beside the selection where the Minimal Popup is on for it. Until you change the list it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define and Quick Explain by default)."),
+                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text, with as much of the window's own text for context as the next setting says (the book's title and author are not added), and its answer opens beside the selection where the Minimal Popup is on for it. Until you add or remove an action it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define and Quick Explain by default); moving rows changes their order alone. A long-press on a row of the menu itself runs the action another way once, or removes it from the menu."),
                 },
                 {
                     -- How much of a window's own text goes along with a chat
