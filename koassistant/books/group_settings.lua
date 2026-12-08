@@ -398,6 +398,13 @@ function GroupSettings.offerJoin(group_id, paths, host, done)
 end
 
 -- ---------------------------------------------------------------- the screen
+-- The Group Settings screen on screen now. There is ONE at a time (B852): a
+-- value's Apply question refreshes through the screen the picker was opened
+-- FROM, whose own dialog is long closed, while the picker's close has already
+-- shown the screen again. Without this the refresh put a third screen on top
+-- of that second one: Close took two taps, and the copy underneath was stale.
+local shown_dialog
+
 --- opts: { group_id, plugin, ui, on_close }
 function GroupSettings.show(opts)
     opts = opts or {}
@@ -414,7 +421,11 @@ function GroupSettings.show(opts)
     local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
     local dialog
     local function closeDialog()
-        if dialog then UIManager:close(dialog); dialog = nil end
+        if dialog then
+            UIManager:close(dialog)
+            if shown_dialog == dialog then shown_dialog = nil end
+            dialog = nil
+        end
     end
     local function reopen()
         closeDialog()
@@ -600,10 +611,14 @@ function GroupSettings.show(opts)
         buttons = rows,
         -- A tap outside is Back on the sub-screen, Close on the main one (B360)
         tap_close_callback = function()
+            if shown_dialog == dialog then shown_dialog = nil end
             dialog = nil
             if not on_main then showSection(nil) elseif opts.on_close then opts.on_close() end
         end,
     }
+    -- the screen shown by somebody else's refresh goes first (B852)
+    if shown_dialog then UIManager:close(shown_dialog) end
+    shown_dialog = dialog
     UIManager:show(dialog)
 end
 
