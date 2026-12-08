@@ -47,7 +47,7 @@ The placeholders an action's prompt can use. Each is replaced at run time with t
 | `{book_text_section}` | Book, Highlight (reading) | The same with "Book content so far:" | Book text |
 | `{full_document}` | Book, Highlight (reading) | The whole document, start to end, whatever the position (only the section when a run is limited to one) | Book text |
 | `{full_document_section}` | Book, Highlight (reading) | The same with "Full document:" | Book text |
-| `{surrounding_context}` | Highlight (reading) | The text around the highlighted passage, extracted whenever the prompt carries this placeholder: as much as Settings → Highlight Settings → Surrounding Context sends (a sentence while that is off), at most 2000 characters | |
+| `{surrounding_context}` | Highlight (reading) | The text around the highlighted passage, extracted whenever the prompt carries this placeholder: as much as Settings → Highlight Settings → Surrounding Context sends (a sentence while that is on None), at most 2000 characters | |
 | `{surrounding_context_section}` | Highlight (reading) | The same in a labelled block that marks the passage with >>> <<< and tells the AI to answer about the passage only | |
 | `{page_text}` | Book, Highlight (reading) | The text of the visible page | |
 | `{page_text_section}` | Book, Highlight (reading) | The same with "Current page text:" | |

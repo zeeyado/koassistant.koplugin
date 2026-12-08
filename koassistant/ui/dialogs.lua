@@ -4700,6 +4700,23 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             if prompt.use_surrounding_context then
                 message_data.surrounding_context = config.features._forced_surrounding_context
             end
+        elseif window_chat and not xray_prefix then
+            -- Words selected in a window, for an action that takes the text
+            -- around a selection and no note (B877: a translation with its
+            -- own context switch on): the WINDOW's text, in the section the
+            -- book's text around a selection has, under a label that says
+            -- which window. An action with a note has that text in its note
+            -- (xray_prefix). Never for a machine translation, which sends
+            -- the selection alone. What the window's text was made from is
+            -- judged below, for the provider the request goes to.
+            if not machine_run then
+                local wc_text, wc_label = require("koassistant.ui.window_chat").sectionContext(
+                    window_chat, prompt, config.features, per_book_file == nil)
+                if wc_text ~= "" then
+                    message_data.surrounding_context = wc_text
+                    message_data.surrounding_context_label = wc_label
+                end
+            end
         elseif sc_mode and not xray_prefix then
             -- Session amounts (round 5): per-request Ctx-chip picks beat the
             -- globals; an action's own context_chars pin still wins.
@@ -5059,12 +5076,15 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- The funnel asked on Ask (Allow once rides temp_config); a Never for all
     -- books, for this book or for this chat, or an Ask left unanswered, drops it
     -- here, for the provider the request goes to
-    if window_chat and message_data.context and message_data.context ~= "" then
+    if window_chat and ((message_data.context and message_data.context ~= "")
+            or message_data.surrounding_context_label ~= nil) then
         -- The dictionary's context of a run on words selected in a WINDOW is
-        -- that window's text (B846): it goes where what the window's text was
-        -- made from may go (a footnote: the text around what you tap; an
-        -- X-Ray entry or a saved result: what it was built from; a reference
-        -- entry: nothing of the reader's), and those kinds go on the chat's record
+        -- that window's text (B846), and so is the section after the request
+        -- of an action that takes no note (B877, marked by its own label):
+        -- it goes where what the window's text was made from may go (a
+        -- footnote: the text around what you tap; an X-Ray entry or a saved
+        -- result: what it was built from; a reference entry: nothing of the
+        -- reader's), and those kinds go on the chat's record
         local WC = require("koassistant.ui.window_chat")
         if WC.contextAllowed(window_chat, temp_config.features or {}, effective_provider,
                 BookSettings.highlightRunBook(temp_config.features or {}, ui), ui) then
@@ -5074,6 +5094,10 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             end
         else
             message_data.context = nil
+            if message_data.surrounding_context_label ~= nil then
+                message_data.surrounding_context = nil
+                message_data.surrounding_context_label = nil
+            end
             if temp_config.features then temp_config.features.dictionary_context = nil end
         end
     elseif (message_data.surrounding_context and message_data.surrounding_context ~= "")

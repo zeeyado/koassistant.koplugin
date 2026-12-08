@@ -1913,7 +1913,7 @@ local SettingsSchema = {
                     text = _("Include Surrounding Context"),
                     path = "features.translate_use_context",
                     default = false,
-                    help_text = _("Send the text around the highlight along with translations, so the AI can resolve pronouns, tone, and ambiguous words. Uses the Surrounding Context mode from Highlight Settings (sentence when that is off). Never applies to full-page translation."),
+                    help_text = _("Send the text around the highlight along with translations, so the AI can resolve pronouns, tone, and ambiguous words. Uses the Surrounding Context mode from Highlight Settings (sentence when that is off). For words you select inside a window (a footnote, a looked-up entry, an answer) it sends that window's text, as much as Menus & Buttons → Text Sent Along from a Window says. Never applies to full-page translation, and Google Translate is never given it."),
                     separator = true,
                 },
                 {
@@ -2161,14 +2161,16 @@ local SettingsSchema = {
                     type = "dropdown",
                     text = _("Surrounding Context"),
                     path = "features.highlight_context_mode",
-                    default = "none",
+                    -- Sentence as shipped since B876 (it was "none"): the one
+                    -- constant the resolver reads too
+                    default = Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE,
                     options = {
                         { value = "none", label = _("None (off)") },
                         { value = "sentence", label = _("Sentence") },
                         { value = "paragraph", label = _("Paragraph(s)") },
                         { value = "characters", label = _("Characters") },
                     },
-                    help_text = _("Automatically send the text around a highlight with highlight questions and actions, so the AI sees the passage in context. Capped at 2000 characters. Dictionary lookups and actions with their own scope selection are unaffected. Can be overridden per book in Book Settings. For words you select inside a window (a footnote, a looked-up entry, an answer), Menus & Buttons → Text Sent Along from a Window takes this setting's place."),
+                    help_text = _("The text around a selection in the book that goes along with a question or an action about it (Explain, ELI5, Quick Explain and the like), so the AI reads your words in their place.\n\nSentence (the default): the sentence the selection stands in and the one before it. Paragraph(s) and Characters send more, or a set amount. None: the selection alone.\n\nNever more than 2000 characters, and only where your privacy settings let the text around what you tap be sent. Dictionary lookups have their own Context Mode in Dictionary Settings, Translate has its own switch in Translate Settings, and an action with a scope selection of its own is not affected. A book can have its own choice in Book Settings. For words you select inside a window (a footnote, a looked-up entry, an answer), Menus & Buttons → Text Sent Along from a Window takes this setting's place."),
                 },
                 {
                     id = "highlight_context_direction",

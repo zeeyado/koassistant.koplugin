@@ -777,9 +777,10 @@ BookSettings.KEY_DICTIONARY_CONTEXT = "koassistant_book_dictionary_context"
 local VALID_CONTEXT_MODES = { none = true, sentence = true, paragraph = true, characters = true }
 
 --- Resolve the effective ambient surrounding-context mode for highlight requests:
--- per-book override > global highlight_context_mode > "none" (the schema default —
--- ambient is opt-in; matches the check-pattern rule). Pure. Unknown stored values
--- fall through so a corrupt sidecar value can't wedge the feature.
+-- per-book override > global highlight_context_mode > the shipped value
+-- (Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE, the schema's default: the sentence
+-- since B876, "none" before). Pure. Unknown stored values fall through so a
+-- corrupt sidecar value can't wedge the feature.
 -- @return "none" | "sentence" | "paragraph" | "characters"
 function BookSettings.resolveHighlightContext(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
@@ -787,7 +788,7 @@ function BookSettings.resolveHighlightContext(doc_settings, features)
     if VALID_CONTEXT_MODES[per_book] then return per_book end
     local global = features and features.highlight_context_mode
     if VALID_CONTEXT_MODES[global] then return global end
-    return "none"
+    return require("koassistant.core.constants").DEFAULT_HIGHLIGHT_CONTEXT_MODE
 end
 
 --- Resolve the effective dictionary-context mode (the {context_section} channel):
@@ -2534,7 +2535,7 @@ function BookSettings.showHighlightContext(opts)
         end,
         key = BookSettings.KEY_HIGHLIGHT_CONTEXT,
         field = "highlight_context_mode",
-        global = function(f) return f.highlight_context_mode or "none" end,
+        global = function(f) return f.highlight_context_mode or require("koassistant.core.constants").DEFAULT_HIGHLIGHT_CONTEXT_MODE end,
         value_label = BookSettings.contextModeLabel,
         options = options,
         option_extra = function(ctx, value, selected)
@@ -3840,7 +3841,7 @@ function BookSettings.showChatBehaviorConfig(opts)
                 features.quick_answer_default == true)),
             callback = function() sharedPicker(BookSettings.showQuickAnswerDefault) end }},
         {{ text = T(_("Highlight context: %1"), contextRowLabel(doc_settings:readSetting(BookSettings.KEY_HIGHLIGHT_CONTEXT),
-                features.highlight_context_mode or "none")),
+                features.highlight_context_mode or require("koassistant.core.constants").DEFAULT_HIGHLIGHT_CONTEXT_MODE)),
             callback = function() sharedPicker(BookSettings.showHighlightContext) end }},
         {{ text = T(_("Dictionary context: %1"), contextRowLabel(doc_settings:readSetting(BookSettings.KEY_DICTIONARY_CONTEXT),
                 features.dictionary_context_mode or "sentence")),

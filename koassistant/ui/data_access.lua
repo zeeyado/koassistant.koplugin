@@ -1254,7 +1254,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     local nearby = prompt_text:find("{page_text", 1, true) ~= nil
     -- The context around a selection, only when this run will carry it: the
     -- dispatch's own resolution (the action's flag over the session, book or
-    -- global mode, None by default); an X-Ray chat's pseudo-selection never
+    -- global mode, the sentence as shipped); an X-Ray chat's pseudo-selection never
     if not nearby and cf._selection_context_window ~= nil and not cf._xray_context_prefix then
         local ok_ds, sc_ds = pcall(function() return require("koassistant.storage.doc_settings").resolve(path, ui) end)
         local ambient = cf._highlight_context_active

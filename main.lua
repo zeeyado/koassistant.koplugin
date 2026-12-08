@@ -1626,6 +1626,8 @@ function AskGPT:initSettings()
       _stream_autoscroll_off_migrated = true,
       -- The Minimal Popup's new default view (B809), the same way
       _minimal_popup_always_migrated = true,
+      -- Surrounding Context's new default, Sentence (B876), the same way
+      _highlight_context_sentence_migrated = true,
     }
     if user_config_loaded then
       for k, v in pairs(config_file_defaults.features) do

@@ -58,7 +58,9 @@ Two faster routes skip the dialog:
 
 ### Surrounding context
 
-Surrounding context sends a bounded window of text around your selection with highlight questions and actions, so the AI sees the passage in context. Choose it in Settings → Highlight Settings → Surrounding Context: **None** (the default), **Sentence**, **Paragraph(s)**, or **Characters**, hard-capped at 2000 characters. Paragraph mode trims to a sentence boundary rather than mid-word. Dictionary lookups and actions with their own scope selection are not affected. Whether this text may go at all is the **Text around what you tap** value (Settings → Privacy & Data; Allow by default): on Ask the request asks first, and under Never the window is left out.
+Surrounding context sends a bounded window of text around your selection with highlight questions and actions, so the AI reads your words in their place: a few selected words often cannot be explained alone ("he", "the latter", a word with two senses). Choose it in Settings → Highlight Settings → Surrounding Context: **Sentence** (the default: the sentence the selection stands in and the one before it), **Paragraph(s)**, **Characters**, or **None** (the selection alone), hard-capped at 2000 characters. Paragraph mode trims to a sentence boundary rather than mid-word.
+
+It goes with a question you type about a selection and with the actions that answer about it: Explain, ELI5, Quick Explain, Elaborate, Summarize, Fact Check, Counterpoint, Connect, Current Context, Grammar, and your own actions unless you set them otherwise. Not affected: dictionary lookups, which have their own **Context Mode** ([Dictionary and Translation](Dictionary-and-Translation)), Translate, which has its own **Include Surrounding Context** switch (off), and actions with their own scope selection. Whether this text may go at all is the **Text around what you tap** value (Settings → Privacy & Data; Allow by default): on Ask the request asks first, and under Never the window is left out.
 
 The rows below it in Highlight Settings tune the window:
 

@@ -865,7 +865,9 @@ end
 --- Whether an action's run takes the note at all: a translation and a
 --- dictionary-shaped answer are about the words alone (their prompts have a
 --- place of their own for context, and a note before the text is one more
---- thing to translate).
+--- thing to translate). What such an action takes of the window's text goes
+--- after its request (sectionContext) or into the dictionary's own place
+--- (dictionaryContext).
 function WindowChat.takesNote(action)
     if type(action) ~= "table" then return false end
     if action.id == "translate" or action.translate_view then return false end
@@ -887,17 +889,21 @@ end
 --- the action takes of the text around a selection in the book, the window's
 --- text in the page's place. `mode` = what goes with a typed message from
 --- this configuration (the reader's pick for the chat, else their default).
----   nothing: an action that takes no note (a translation, a dictionary-shaped
----     answer, a local action), one set never to take the text around a
----     selection, one with a scope picker or a context place of its own
----   always, whatever `mode` says: an action set to always take it (the
----     sentence at least)
+---   nothing: a local action, one set never to take the text around a
+---     selection (the dictionary family, whose prompts have a place of their
+---     own for context), a translation unless its own context switch is on,
+---     one with a scope picker or a context place of its own
+---   always, whatever `mode` says: an action set to always take it, and a
+---     translation with its own switch on (the sentence at least)
 ---   else: `mode`
+--- WHERE that text travels is another matter: in the note for an action that
+--- takes one (requestPrefix), in the labelled section after the request for
+--- one that takes none (sectionContext, B877: a note before the text would be
+--- one more thing to translate).
 --- @param action table|nil nil = a typed message
 function WindowChat.actionMode(action, features, mode)
     mode = mode or WindowChat.DEFAULT_MODE
     if not action then return mode end
-    if not WindowChat.takesNote(action) then return "none" end
     local Actions = require("koassistant.prompts.actions")
     local always = Actions.effectiveSurroundingContextMode(action, features, nil)
     if always then
@@ -1001,7 +1007,12 @@ end
 function WindowChat.requestPrefix(features, provider, path, ui, action)
     local wc = features and features._window_chat
     if type(wc) ~= "table" then return nil, {} end
-    local context = WindowChat.contextText(wc, WindowChat.actionMode(action, features, wc.mode))
+    -- (an action that takes no note has the window's text after its request,
+    -- sectionContext: never twice)
+    local context = ""
+    if not action or WindowChat.takesNote(action) then
+        context = WindowChat.contextText(wc, WindowChat.actionMode(action, features, wc.mode))
+    end
     local sent = {}
     if context ~= "" then
         if WindowChat.contextAllowed(wc, features, provider, path, ui) then
@@ -1011,6 +1022,33 @@ function WindowChat.requestPrefix(features, provider, path, ui, action)
         end
     end
     return WindowChat.prefix(wc, context, path == nil), sent
+end
+
+--- The window's text where it travels AFTER the request, in the labelled
+--- section the book's text around a selection has (B877): for an action that
+--- takes that text and no note. A translation with its own context switch on
+--- is the built-in case; a reader's own action shown as a translation or a
+--- compact answer that follows the setting is the other. As much as
+--- `actionMode` says, the selected words marked. Whether it may go to the
+--- provider is the dispatch's to judge, by what the window's text was made
+--- from (contextAllowed), as it judges the note's text.
+--- @param wc table the run's description (features._window_chat)
+--- @param action table the action that runs
+--- @param features table the run's own
+--- @param no_book boolean|nil the window belongs to no book
+--- @return string text ("" = nothing goes this way)
+--- @return string|nil label the line above it
+function WindowChat.sectionContext(wc, action, features, no_book)
+    if type(wc) ~= "table" or type(action) ~= "table" then return "", nil end
+    if WindowChat.takesNote(action) then return "", nil end
+    local text = WindowChat.contextText(wc, WindowChat.actionMode(action, features, wc.mode))
+    if text == "" then return "", nil end
+    -- (the book's own label for this section, Templates.SURROUNDING_CONTEXT_LABEL,
+    -- with the window in the document's place)
+    local label = "Surrounding context from " .. WindowChat.where(wc, no_book)
+        .. (text:find(">>>", 1, true) and " (the highlighted passage is marked with >>> <<<)" or "")
+        .. ". Use it only to inform your response; respond about the highlighted passage:"
+    return text, label
 end
 
 --- The description a run's configuration carries: the window's own plus the

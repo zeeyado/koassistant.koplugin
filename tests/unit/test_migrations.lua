@@ -176,7 +176,7 @@ TestRunner:test("chain reports changes and stamps every post-0.20.0 guard", func
         "_web_search_effort_migrated", "_dict_bypass_default_migrated",
         "_highlight_context_migrated", "_session_chips_registry_v1",
         "_privacy_ask_migrated", "_stream_autoscroll_off_migrated",
-        "_minimal_popup_always_migrated",
+        "_minimal_popup_always_migrated", "_highlight_context_sentence_migrated",
     }) do
         TestRunner:assertEqual(f[stamp], true, stamp)
     end
@@ -292,7 +292,7 @@ TestRunner:test("highlight context NOT seeded from 'none' dictionary mode", func
     local f = v020Fixture()
     f.dictionary_context_mode = "none"
     Migrations.run(f)
-    TestRunner:assertEqual(f.highlight_context_mode, nil, "ambient context must stay opt-in")
+    TestRunner:assertEqual(f.highlight_context_mode, nil, "nothing is copied: the shipped value holds")
 end)
 
 TestRunner:test("stored 'dictionary' bypass pick cleared to follow the new default", function()
@@ -594,6 +594,103 @@ TestRunner:test("the view's default is written once: the schema, the one read, a
     local main = fh:read("*a")
     fh:close()
     TestRunner:assertTrue(main:find("_minimal_popup_always_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
+end)
+
+TestRunner:suite("Surrounding Context's new default, the sentence (B876)")
+
+TestRunner:test("a stored None is cleared once; picked again afterwards, it stays", function()
+    local BookSettings = require("koassistant.books.book_settings")
+    local f = { highlight_context_mode = "none", _privacy_ask_migrated = true }
+    TestRunner:assertTrue(Migrations.run(f), "a change")
+    TestRunner:assertEqual(f.highlight_context_mode, nil, "the old default leaves the file: the reader follows the new one")
+    TestRunner:assertEqual(BookSettings.resolveHighlightContext(nil, f), "sentence", "which is the sentence")
+    TestRunner:assertEqual(f._highlight_context_sentence_migrated, true, "stamped")
+    f.highlight_context_mode = "none"   -- the reader picks None in Settings
+    Migrations.run(f)
+    TestRunner:assertEqual(f.highlight_context_mode, "none", "the reader's own pick is kept")
+    TestRunner:assertEqual(BookSettings.resolveHighlightContext(nil, f), "none")
+end)
+
+TestRunner:test("a stored sentence, paragraph or characters is the reader's own; an unset one is left unset", function()
+    for _idx, mode in ipairs({ "sentence", "paragraph", "characters" }) do
+        local f = { highlight_context_mode = mode, _privacy_ask_migrated = true }
+        Migrations.run(f)
+        TestRunner:assertEqual(f.highlight_context_mode, mode, mode .. " stays")
+        TestRunner:assertEqual(f._highlight_context_sentence_migrated, true, "stamped all the same")
+    end
+    local f = { _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.highlight_context_mode, nil, "nothing written")
+    TestRunner:assertEqual(f._highlight_context_sentence_migrated, true)
+    -- an install from before the dictionary's and the highlight's context were two settings, with
+    -- the dictionary's on None: nothing was copied, and the stored None of neither is the highlight's
+    f = { dictionary_context_mode = "none", _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.highlight_context_mode, nil)
+    TestRunner:assertEqual(f.dictionary_context_mode, "none", "the dictionary's own setting is not touched")
+end)
+
+TestRunner:test("the shipped value is written once: the schema, the one resolver, and nobody else", function()
+    local Constants = require("koassistant.core.constants")
+    local Schema = require("koassistant.ui.settings_schema")
+    TestRunner:assertEqual(Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE, "sentence")
+    TestRunner:assertEqual(Schema.getDefaults()["features.highlight_context_mode"], Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE,
+        "the schema's default is the constant")
+    -- no file spells a default of its own beside a read of the key
+    local list = io.popen("git ls-files '*.lua'")
+    local files = {}
+    for line in list:lines() do files[#files + 1] = line end
+    list:close()
+    TestRunner:assertTrue(#files > 100, "the tracked files were listed")
+    local readers = 0
+    for _idx, path in ipairs(files) do
+        if not path:find("^tests/") and not path:find("^docs/") then
+            local fh = io.open(path, "r")
+            if fh then
+                local src = fh:read("*a")
+                fh:close()
+                TestRunner:assertTrue(not src:find('highlight_context_mode or "', 1, true),
+                    path .. " reads Surrounding Context with a default of its own: ask BookSettings.resolveHighlightContext or the constant")
+                local _s, n = src:gsub("DEFAULT_HIGHLIGHT_CONTEXT_MODE", "")
+                if path ~= "koassistant/core/constants.lua" then readers = readers + n end
+            end
+        end
+    end
+    TestRunner:assertTrue(readers >= 4, "the schema, the resolver and its two labels read the one constant (" .. readers .. ")")
+    -- the fresh-install seed carries the stamp, or a new install's configuration.lua value would be cleared
+    local fh = assert(io.open("main.lua", "r"))
+    local main = fh:read("*a")
+    fh:close()
+    TestRunner:assertTrue(main:find("_highlight_context_sentence_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
+    -- and the stamp is one of the registry's
+    fh = assert(io.open("koassistant/storage/storage_registry.lua", "r"))
+    local registry = fh:read("*a")
+    fh:close()
+    TestRunner:assertTrue(registry:find('"_highlight_context_sentence_migrated"', 1, true) ~= nil, "registered")
+end)
+
+TestRunner:test("which built-in actions take the sentence now, and which keep their own rule", function()
+    local Actions = require("koassistant.prompts.actions")
+    local Constants = require("koassistant.core.constants")
+    local shipped = Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE
+    local follows = {}
+    for id, action in pairs(Actions.highlight) do
+        if Actions.effectiveSurroundingContextMode(action, {}, shipped) == shipped
+                and Actions.effectiveSurroundingContextMode(action, {}, "none") == nil then
+            follows[#follows + 1] = id
+        end
+    end
+    table.sort(follows)
+    TestRunner:assertEqual(table.concat(follows, " "),
+        "connect connect_with_notes counterpoint current_context elaborate eli5 explain fact_check grammar quick_explain summarize",
+        "the actions that follow the setting (a new one: say so in the release notes and the wiki)")
+    -- a typed question about a selection follows it too
+    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(nil, {}, shipped), shipped)
+    -- not touched by the new default: Translate (its own switch), the dictionary family (its own setting)
+    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(Actions.getById("translate"), {}, shipped), nil)
+    for _idx, id in ipairs({ "quick_define", "dictionary", "dictionary_deep" }) do
+        TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(Actions.getById(id), {}, shipped), nil, id)
+    end
 end)
 
 return TestRunner:summary()

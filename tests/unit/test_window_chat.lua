@@ -598,9 +598,16 @@ TestRunner:test("what ONE action takes of the window's text is what it takes of 
     TestRunner:assertEqual(WindowChat.actionMode(explain, f, "sentence"), "sentence")
     TestRunner:assertEqual(WindowChat.actionMode(explain, f, "none"), "none", "Nothing is nothing")
     TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("explain"), f, "whole"), "whole")
-    -- a translation and the dictionary family take no note, so none of the window's text in one
+    -- a translation takes nothing unless its own context switch is on (B877: then what
+    -- the reader set for windows, the sentence at least, as in the book); the dictionary
+    -- family never (its prompts have a place of their own for context)
     TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("translate"), f, "auto"), "none")
-    TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("translate"), { translate_use_context = true }, "auto"), "none")
+    TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("translate"), { translate_use_context = true }, "auto"), "auto")
+    TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("translate"), { translate_use_context = true }, "paragraph"), "paragraph")
+    TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("translate"), { translate_use_context = true }, "none"), "sentence",
+        "its own switch is on: the sentence at least, as in the book with Surrounding Context on None")
+    TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("translate"),
+        { translate_use_context = true, is_full_page_translate = true }, "auto"), "none", "never for a whole page")
     TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("quick_define"), f, "auto"), "none")
     TestRunner:assertEqual(WindowChat.actionMode(Actions.getById("dictionary"), f, "whole"), "none")
     TestRunner:assertEqual(WindowChat.actionMode({ id = "x", local_handler = "x" }, f, "auto"), "none")
@@ -692,8 +699,8 @@ TestRunner:test("a dictionary action gets the words' sentence from the window, b
     TestRunner:assertTrue(fill:find('message_data.context = require("koassistant.ui.window_chat").dictionaryContext(window_chat,\n'
         .. "                message_data.dictionary_context_mode, config.features.dictionary_context_chars or 100)", 1, true) ~= nil,
         "by the mode the dispatch resolved: the book's own, or the answer window's switch")
-    local g = assert(dialogs:find('if window_chat and message_data.context and message_data.context ~= "" then', 1, true))
-    local gate = dialogs:sub(g, g + 1300)
+    local g = assert(dialogs:find('if window_chat and ((message_data.context and message_data.context ~= "")', 1, true))
+    local gate = dialogs:sub(g, g + 1700)
     TestRunner:assertTrue(gate:find("if WC.contextAllowed(window_chat, temp_config.features or {}, effective_provider,", 1, true) ~= nil,
         "for the provider the request goes to, with the run's own allowance")
     TestRunner:assertTrue(gate:find("message_data.context = nil", 1, true) ~= nil, "left out where it may not go")
@@ -801,6 +808,112 @@ TestRunner:test("the context chip: a tap is this chat's pick, a hold the reader'
     if not ok then error(err, 0) end
 end)
 
+-- B877 (found 2026-12-08 while answering "is that needed for anything else or
+-- are we good?"; the maintainer's yes of the same day): Translate with its own
+-- context switch on took the text around a selection in the book and nothing
+-- in a window. The window's text travels in the note, and a note before the
+-- text is one more thing to translate; so for an action that takes no note it
+-- goes where the book's text around a selection goes, after the request.
+TestRunner:test("a translation with its own context switch on takes the window's text after its request, never in a note (B877)", function()
+    local Actions = require("koassistant.prompts.actions")
+    local translate = Actions.getById("translate")
+    local text = "The toll was first levied in the ninth year. It fell on carts and on cattle alike.\nA second paragraph about the ledger."
+    local function run(extra, mode, window)
+        local f = { _window_chat = WindowChat.describe(window or { kind = "footnote", text = text, kinds = { "nearby_text" } },
+            "carts", mode or "auto") }
+        for k, v in pairs(extra or {}) do f[k] = v end
+        return f
+    end
+    -- the switch off, as shipped: nothing, and nothing to ask
+    local off = run()
+    local got, label = WindowChat.sectionContext(off._window_chat, translate, off, false)
+    TestRunner:assertEqual(got, "")
+    TestRunner:assertEqual(label, nil)
+    TestRunner:assertEqual(WindowChat.neededKinds(off, translate), nil)
+    -- the switch on: the window's text as the reader set it for windows, the words marked
+    local on = run({ translate_use_context = true })
+    got, label = WindowChat.sectionContext(on._window_chat, translate, on, false)
+    TestRunner:assertEqual(got, "The toll was first levied in the ninth year. It fell on >>>carts<<< and on cattle alike.\nA second paragraph about the ledger.",
+        "a short text goes whole, the default for windows")
+    TestRunner:assertEqual(label, "Surrounding context from a footnote or note popup of this book (the highlighted passage is marked with >>> <<<). "
+        .. "Use it only to inform your response; respond about the highlighted passage:", "the book's own label, the window in the document's place")
+    on = run({ translate_use_context = true }, "sentence")
+    TestRunner:assertEqual((WindowChat.sectionContext(on._window_chat, translate, on, false)),
+        "It fell on >>>carts<<< and on cattle alike.", "the reader's Sentence for windows")
+    on = run({ translate_use_context = true }, "none")
+    TestRunner:assertEqual((WindowChat.sectionContext(on._window_chat, translate, on, false)),
+        "It fell on >>>carts<<< and on cattle alike.", "its own switch: the sentence at least, as in the book")
+    -- a window of no book says so
+    on = run({ translate_use_context = true }, "auto", { kind = "chat", text = text })
+    got, label = WindowChat.sectionContext(on._window_chat, translate, on, true)
+    TestRunner:assertTrue(label:find("Surrounding context from a chat with an AI assistant (the highlighted", 1, true) ~= nil, label)
+    -- it is asked for as the note's text is: an optional kind, by what the window's text was made from
+    on = run({ translate_use_context = true })
+    local kinds, amounts = WindowChat.neededKinds(on, translate)
+    TestRunner:assertEqual(kinds and #kinds, 1)
+    TestRunner:assertEqual(kinds[1].kind, "nearby_text")
+    TestRunner:assertEqual(kinds[1].required, false, "the translation goes on without it")
+    TestRunner:assertEqual(amounts.nearby_text, "the text of this footnote")
+    local DataAccess = require("koassistant.ui.data_access")
+    TestRunner:assertEqual((DataAccess.xrayChatKinds(on, translate))[1].kind, "nearby_text", "the data question's own function hands it on")
+    -- a reference entry is nobody's data: it goes, nothing asked
+    local ref = run({ translate_use_context = true }, "auto", { kind = "dictionary", word = "toll", text = text })
+    TestRunner:assertEqual(WindowChat.neededKinds(ref, translate), nil)
+    TestRunner:assertTrue((WindowChat.sectionContext(ref._window_chat, translate, ref, false)) ~= "")
+    -- the note of such a run never holds the window's text: not twice, and no note to translate
+    local note = WindowChat.requestPrefix(on, "p", "/b/x.epub", nil, translate)
+    TestRunner:assertTrue(note:find("The text it stands in", 1, true) == nil, "nothing of the window's text in a note")
+    -- an action that takes a note has the text there, and nothing after its request
+    local explain = Actions.getById("quick_explain")
+    TestRunner:assertEqual((WindowChat.sectionContext(on._window_chat, explain, on, false)), "")
+    -- the dictionary family: its own place for context, neither note nor section
+    TestRunner:assertEqual((WindowChat.sectionContext(on._window_chat, Actions.getById("quick_define"), on, false)), "")
+    -- a reader's own action shown as a translation, which follows the setting in the book: the same way
+    local mine = { id = "config_1", translate_view = true, prompt = "Render {highlighted_text} in plain words." }
+    local plain = run()
+    TestRunner:assertTrue((WindowChat.sectionContext(plain._window_chat, mine, plain, false)):find(">>>carts<<<", 1, true) ~= nil)
+    plain = run(nil, "none")
+    TestRunner:assertEqual((WindowChat.sectionContext(plain._window_chat, mine, plain, false)), "", "Nothing is nothing for an action that follows the setting")
+    -- a chat about everything a window shows (the lookup window's Chat button): the text
+    -- IS what is translated, there is nothing around it
+    local whole = { _window_chat = WindowChat.describe({ kind = "dictionary", word = "toll", text = text, whole = true }, text, "auto"),
+        translate_use_context = true }
+    TestRunner:assertEqual((WindowChat.sectionContext(whole._window_chat, translate, whole, false)), "")
+    TestRunner:assertEqual(WindowChat.neededKinds(whole, translate), nil)
+
+    -- the dispatch: the section is filled from the window for a run with no note, never for a
+    -- machine translation, and judged by what the window's text was made from
+    local dialogs = read("koassistant/ui/dialogs.lua")
+    local a = assert(dialogs:find("elseif window_chat and not xray_prefix then\n", 1, true), "the window's branch of the context block")
+    local b = assert(dialogs:find("elseif sc_mode and not xray_prefix then", a, true), "before the book's own")
+    local fill = dialogs:sub(a, b)
+    TestRunner:assertTrue(fill:find("if not machine_run then", 1, true) ~= nil, "Google is given the selection alone")
+    TestRunner:assertTrue(fill:find('require("koassistant.ui.window_chat").sectionContext(\n'
+        .. "                    window_chat, prompt, config.features, per_book_file == nil)", 1, true) ~= nil, "the action's own rule")
+    TestRunner:assertTrue(fill:find("message_data.surrounding_context = wc_text", 1, true) ~= nil
+        and fill:find("message_data.surrounding_context_label = wc_label", 1, true) ~= nil, "the text and its label")
+    local g = assert(dialogs:find('if window_chat and ((message_data.context and message_data.context ~= "")\n'
+        .. "            or message_data.surrounding_context_label ~= nil) then", 1, true), "the gate knows the section by its label")
+    local gate = dialogs:sub(g, g + 1700)
+    TestRunner:assertTrue(gate:find("message_data.surrounding_context = nil\n                message_data.surrounding_context_label = nil", 1, true) ~= nil,
+        "left out where it may not go")
+    -- the request's builder takes the label, in both of its builders
+    local builder = read("koassistant/request/message_builder.lua")
+    local _n, uses = builder:gsub("local sc_label = data%.surrounding_context_label\n", "")
+    TestRunner:assertEqual(uses, 2, "both places that build the section read the run's own label first")
+    local MessageBuilder = require("koassistant.request.message_builder")
+    local built = MessageBuilder.build({
+        prompt = { prompt = "Translate this to French: {highlighted_text}" },
+        context = "highlight",
+        data = { highlighted_text = "carts", surrounding_context = "It fell on >>>carts<<< and on cattle alike.",
+            surrounding_context_label = label },
+    })
+    TestRunner:assertTrue(type(built) == "string" and built:find("Translate this to French: carts", 1, true) ~= nil, tostring(built))
+    local at_label = built:find("Surrounding context from a chat with an AI assistant", 1, true)
+    TestRunner:assertTrue(at_label ~= nil and at_label > built:find("Translate this to French", 1, true), "the section stands after the request")
+    TestRunner:assertTrue(built:find("Surrounding context from the document", 1, true) == nil, "under the window's label, not the document's")
+end)
+
 TestRunner:test("the window's text goes along only where it may; the note always does", function()
     local entry = "A stone house on the east road. Travellers pay their toll there."
     local function features(window, extra)
@@ -823,10 +936,11 @@ TestRunner:test("the window's text goes along only where it may; the note always
     TestRunner:assertEqual(kinds[1].kind, "book_text")
     TestRunner:assertEqual(kinds[1].required, false, "the Send goes on without it")
     TestRunner:assertEqual(amounts.book_text, "this X-Ray entry, built from the book's text")
-    -- an action that answers about the words takes it; a translation and a dictionary-shaped answer take none
+    -- an action that answers about the words takes it; a translation takes none (its own
+    -- context switch is off as shipped), nor does an action set never to take the text around a selection
     TestRunner:assertEqual(#(WindowChat.neededKinds(fx, { id = "explain" })), 1)
     TestRunner:assertEqual(WindowChat.neededKinds(fx, { id = "translate", translate_view = true }), nil)
-    TestRunner:assertEqual(WindowChat.neededKinds(fx, { id = "quick_define", compact_view = true }), nil)
+    TestRunner:assertEqual(WindowChat.neededKinds(fx, { id = "mine", compact_view = true, use_surrounding_context = false }), nil)
     -- a run that takes nothing of the window's text along (a quick row, the chip on Nothing) asks nothing
     local fq = features(xray)
     fq._window_chat.mode = "none"

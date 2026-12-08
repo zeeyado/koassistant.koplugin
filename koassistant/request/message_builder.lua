@@ -416,7 +416,10 @@ function MessageBuilder.build(params)
     -- {surrounding_context_section} - text around highlight, for any highlight action
     -- Placeholder present → resolve in place; absent (ambient inclusion) → the labeled
     -- section is appended after the prompt below. Never both (surrounding_context_plan.md §6).
-    local sc_label = (Templates and Templates.SURROUNDING_CONTEXT_LABEL) or "Surrounding text:"
+    -- (data.surrounding_context_label: the text is a window's, not the
+    -- document's, and the label says which window: B877)
+    local sc_label = data.surrounding_context_label
+        or (Templates and Templates.SURROUNDING_CONTEXT_LABEL) or "Surrounding text:"
     local surrounding_context_section = ""
     if data.surrounding_context and data.surrounding_context ~= "" then
         surrounding_context_section = sc_label .. "\n" .. data.surrounding_context
@@ -915,7 +918,8 @@ function MessageBuilder.substituteVariables(prompt_text, data)
     -- {surrounding_context_section}
     local surrounding_context_section = ""
     if data.surrounding_context and data.surrounding_context ~= "" then
-        local sc_label = (Templates and Templates.SURROUNDING_CONTEXT_LABEL) or "Surrounding text:"
+        local sc_label = data.surrounding_context_label
+            or (Templates and Templates.SURROUNDING_CONTEXT_LABEL) or "Surrounding text:"
         surrounding_context_section = sc_label .. "\n" .. data.surrounding_context
     end
     result = replace_placeholder(result, "{surrounding_context_section}", surrounding_context_section)

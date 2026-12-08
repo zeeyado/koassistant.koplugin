@@ -1034,7 +1034,7 @@ end)
 
 TestRunner:suite("Surrounding-context per-book layer (surrounding_context_plan.md §2)")
 
-TestRunner:test("resolveHighlightContext: per-book override > global > none", function()
+TestRunner:test("resolveHighlightContext: per-book override > global > the shipped value, the sentence (B876)", function()
     local ds = fakeDocSettings({ [BookSettings.KEY_HIGHLIGHT_CONTEXT] = "paragraph" })
     TestRunner:assertEqual(BookSettings.resolveHighlightContext(ds, { highlight_context_mode = "sentence" }),
         "paragraph", "per-book wins over global")
@@ -1045,9 +1045,13 @@ TestRunner:test("resolveHighlightContext: per-book override > global > none", fu
     TestRunner:assertEqual(BookSettings.resolveHighlightContext(ds, { highlight_context_mode = "sentence" }),
         "sentence", "no override → global")
     TestRunner:assertEqual(BookSettings.resolveHighlightContext(ds, {}),
-        "none", "nothing set → none (ambient is opt-in)")
+        "sentence", "nothing set → the shipped value, the sentence (it was none until B876)")
     TestRunner:assertEqual(BookSettings.resolveHighlightContext(nil, nil),
-        "none", "nil-safe")
+        "sentence", "nil-safe")
+    TestRunner:assertEqual(BookSettings.resolveHighlightContext(ds, { highlight_context_mode = "none" }),
+        "none", "None picked for all books is none")
+    TestRunner:assertEqual(BookSettings.resolveHighlightContext(ds, { highlight_context_mode = "bogus" }),
+        "sentence", "an unknown stored value is the shipped one")
     ds = fakeDocSettings({ [BookSettings.KEY_HIGHLIGHT_CONTEXT] = "bogus" })
     TestRunner:assertEqual(BookSettings.resolveHighlightContext(ds, { highlight_context_mode = "sentence" }),
         "sentence", "unknown stored value falls through to global")

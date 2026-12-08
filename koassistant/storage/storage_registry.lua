@@ -167,6 +167,7 @@ Registry.SETTINGS_SUBKEYS = {
         "_selection_menu_decided", -- the Setup Wizard's question about the selection menu in KOReader's own windows was answered (setup_wizard.lua stepSelection, B795)
         "_stream_autoscroll_off_migrated",  -- a stored "on" of Auto-scroll Streaming cleared once for the new default, off (B752, migrations.lua)
         "_minimal_popup_always_migrated",  -- a stored When it fits of the Minimal Popup's view cleared once for the new default, Always (B809, migrations.lua)
+        "_highlight_context_sentence_migrated",  -- a stored None of Surrounding Context cleared once for the new default, Sentence (B876, migrations.lua)
     },
 }
 

@@ -513,6 +513,13 @@ function Constants.koaMode(surface, features)
     return "all"
 end
 
+-- Highlight Settings → Surrounding Context as shipped (B876; the maintainer,
+-- 2026-12-08): the sentence a selection stands in goes along with a question
+-- or an action about it, as it does for a dictionary lookup and for words
+-- selected in a window. It was "none" until v0.26. The schema's default and
+-- the one resolver (BookSettings.resolveHighlightContext) both read this.
+Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE = "sentence"
+
 --- The names of what a copy, a note or a saved file holds, one copy for every
 --- list that offers them (the settings' pickers, the long-press lists, the
 --- chat history's export). "qa" is the whole chat as it is shown: every
