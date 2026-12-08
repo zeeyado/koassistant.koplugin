@@ -210,11 +210,14 @@ end
 
 --- The providers with a usable key: a GUI key or an apikeys.lua key that is
 --- not the placeholder (a multi-key entry counts when it holds anything),
---- plus the OpenAI Subscription when its token is present. Sorted. Pure.
+--- plus the OpenAI Subscription when its token is present; a key that only
+--- draws pictures (ModelLists.isImageOnly) is not one. Sorted. Pure.
 function SetupWizard.keyedProviders(gui_keys, file_keys, has_oauth, is_placeholder)
     local seen, out = {}, {}
+    local ModelLists = require("koassistant.request.model_lists")
     local function add(provider, key)
-        if seen[provider] or type(provider) ~= "string" then return end
+        -- a key that only draws pictures (Replicate) connects no chat provider
+        if seen[provider] or type(provider) ~= "string" or ModelLists.isImageOnly(provider) then return end
         local keyed = (type(key) == "string" and not is_placeholder(key))
             or (type(key) == "table" and next(key) ~= nil)
         if keyed then

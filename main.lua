@@ -5221,15 +5221,18 @@ end
 -- reader whose provider needs no key of this kind (the OpenAI Subscription's
 -- sign-in, Ollama, a configuration.lua key) or who already has another key is
 -- adding a provider, not choosing one; re-saving the current provider's own
--- key switches nothing either (the sweep of 2026-11-06).
+-- key switches nothing either (the sweep of 2026-11-06). A key that only
+-- draws pictures (Replicate) never makes its provider the chat provider.
 local function firstKeySwitches(current, provider, current_configured, other_keys)
   return current ~= provider and not current_configured and not other_keys
+    and not require("koassistant.request.model_lists").isImageOnly(provider)
 end
 
 local function hasAnyApiKeys(gui_keys, exclude_provider)
   -- Check GUI keys
   for provider, key in pairs(gui_keys or {}) do
-    if provider ~= exclude_provider and guiKeyCount(key) > 0 then
+    -- a key that only draws pictures is no chat provider in use
+    if provider ~= exclude_provider and guiKeyCount(key) > 0 and not ModelLists.isImageOnly(provider) then
       return true
     end
   end
@@ -5277,6 +5280,26 @@ function AskGPT:buildApiKeysMenu()
       id = provider,
       display_name = self:getProviderDisplayName(provider),
       status = status,
+      is_custom = false,
+    })
+  end
+
+  -- The keys that only draw pictures (Replicate): listed with the others,
+  -- their row saying what the key is for
+  for _i, provider in ipairs(ModelLists.getImageOnlyProviders()) do
+    local key_count = #require("koassistant.api.base").listApiKeys(provider, self.settings)
+    local status = ""
+    if key_count > 1 then
+      status = " [" .. key_count .. " " .. _("keys") .. "]"
+    elseif guiKeyCount(gui_keys[provider]) > 0 then
+      status = " [set]"
+    elseif hasFileApiKey(provider) then
+      status = " (file)"
+    end
+    table.insert(all_providers, {
+      id = provider,
+      display_name = self:getProviderDisplayName(provider),
+      status = " " .. _("(images only)") .. status,
       is_custom = false,
     })
   end
@@ -7454,7 +7477,7 @@ function AskGPT:showImageGenPromptTemplate()
   })
 end
 
--- The Provider row's submenu (B851): Follow main provider, the four image
+-- The Provider row's submenu (B851): Follow main provider, the image
 -- providers, the reader's custom providers that could draw, then Another
 -- provider…, over every other provider they have set up. One builder with the
 -- picture popup's Provider button (ImageOptions.providerItems). after (the
@@ -7478,6 +7501,13 @@ function AskGPT:customImageModelItems(after)
     return {}
   end
   return require("koassistant.images.image_options").customModelItems(self, pick, after)
+end
+
+-- The Replicate image model row's submenu: Default, the listed models, then
+-- a model ID typed as owner/name. after (the picture popup): run when the
+-- ID's box closes. No side effect: the menu search calls it.
+function AskGPT:replicateImageModelItems(after)
+  return require("koassistant.images.image_options").replicateModelItems(self, after)
 end
 
 -- The Prompt writer row's submenu (B850): the chat model, the fast model, or a

@@ -10,6 +10,10 @@ Currently supported providers and their image-generation endpoints:
   • xai        → https://api.x.ai/v1/images/generations         (grok-imagine-image)
   • gemini     → generateContent with IMAGE modality             (gemini-*-image)
   • openrouter → https://openrouter.ai/api/v1/images             (its Image API: many makers)
+  • replicate  → https://api.replicate.com/v1/models/<owner>/<name>/predictions
+    (an image provider only: one key for many makers' models; the fetch
+    child follows the prediction to its end, followPrediction, and the
+    picture is fetched from the https link it answers with, without the key)
   • a custom OpenAI-compatible provider the reader picks as Provider (B845,
     PR #130): <its chat address's root>/images/generations (customEndpoint),
     its own key or none, a typed model id or the server's default, and a
@@ -20,8 +24,9 @@ Currently supported providers and their image-generation endpoints:
 
 One rule (B851): a provider makes pictures when there is a way to ask it (a
 request of its own above, or OpenAI's images format on its own server:
-openEndpoint) AND the reader picked it. Nothing draws unpicked but the four
-under Follow main provider.
+openEndpoint) AND the reader picked it. Nothing draws unpicked but OpenAI,
+xAI, Gemini and OpenRouter under Follow main provider (Replicate is no chat
+provider, so it is never the one followed).
 
 Model inventory lives in koassistant/request/model_lists.lua (`_image_models`);
 this file holds only wire/endpoint facts. Generated images are kept in
@@ -113,7 +118,26 @@ local IMAGE_ENDPOINTS = {
         key_header = "Authorization",
         catalog    = "https://openrouter.ai/api/v1/images/models",
     },
+    replicate = {
+        -- Replicate's predictions API: <url>/<owner>/<name>/predictions
+        -- starts one, `predictions`/<id> reads it as it stands. Its key draws
+        -- pictures only (ModelLists.isImageOnly).
+        url         = "https://api.replicate.com/v1/models",
+        key_header  = "Authorization",
+        predictions = "https://api.replicate.com/v1/predictions",
+        is_replicate = true,
+    },
 }
+
+-- How long Replicate holds the request that starts a prediction (Prefer:
+-- wait, 60 at most); how long the fetch child waits for the picture in all,
+-- from the first send, which is also the Cancel-After the prediction carries,
+-- so one the reader no longer waits for (Stop, the reader asleep, KOReader
+-- closed) is ended by Replicate at about the moment it would be given up
+-- here; and the pause between two looks at a prediction still running
+local REPLICATE_WAIT = 60
+local REPLICATE_LIMIT = 180
+local REPLICATE_POLL = 2
 
 -- ---------------------------------------------------------------------------
 -- Internal helpers
@@ -150,7 +174,7 @@ end
 --- @return table|nil { url, key_header, open = true, key_required, custom_provider (its settings entry),
 ---   origin, origin_key }
 function ImageGenerator.customEndpoint(provider, features)
-    -- never one of the four, whatever a settings file says
+    -- never one of the image providers, whatever a settings file says
     if type(provider) ~= "string" or IMAGE_ENDPOINTS[provider] then return nil end
     for _idx, entry in ipairs(type(features) == "table" and type(features.custom_providers) == "table"
             and features.custom_providers or {}) do
@@ -227,7 +251,7 @@ function ImageGenerator.openEndpoint(provider, features)
         or ImageGenerator.builtinEndpoint(provider, features)
 end
 
--- A provider's image endpoint: one of the four, or an open one
+-- A provider's image endpoint: an image provider's own, or an open one
 local function imageEndpoint(provider, features)
     return IMAGE_ENDPOINTS[provider] or ImageGenerator.openEndpoint(provider, features)
 end
@@ -243,9 +267,10 @@ end
 --- ("auto"/nil = follow the main provider) > main provider when image-capable.
 --- No fallback hunting through other configured keys — never spend on a
 --- provider the user didn't pick for the job. A custom provider, and any
---- other provider outside the four (B851), draws only as an explicit pick
---- (B845, the maintainer 2026-12-05): Follow main provider follows the four
---- image providers alone, since a chat server's address says nothing about
+--- other provider outside the image providers (B851), draws only as an
+--- explicit pick (B845, the maintainer 2026-12-05): Follow main provider
+--- follows the image providers alone (the four that are chat providers too;
+--- Replicate never is one), since a chat server's address says nothing about
 --- whether it can draw.
 --- @param features table       resolved config features (image_gen_* keys)
 --- @param main_provider string the active chat provider
@@ -272,8 +297,9 @@ function ImageGenerator.effectiveProvider(features, main_provider, settings)
 end
 
 -- The image providers in the order the settings list them, with their names
-ImageGenerator.PROVIDERS = { "openai", "xai", "gemini", "openrouter" }
-local PROVIDER_NAMES = { openai = "OpenAI", xai = "xAI (Grok)", gemini = "Gemini", openrouter = "OpenRouter" }
+ImageGenerator.PROVIDERS = { "openai", "xai", "gemini", "openrouter", "replicate" }
+local PROVIDER_NAMES = { openai = "OpenAI", xai = "xAI (Grok)", gemini = "Gemini", openrouter = "OpenRouter",
+    replicate = "Replicate" }
 
 --- A provider's name on the image surfaces: an image provider by its brand
 --- (as the Provider row names it), a custom provider by the name the reader
@@ -295,10 +321,10 @@ function ImageGenerator.providerName(provider, plugin, features)
 end
 
 --- The Provider row's listed choices (Settings → Advanced → Image Generation,
---- and the picture popup): Follow main provider, the four image providers,
---- then each custom provider whose address gives an image route (B845), by
---- the name the reader gave it. Pure: { { value, text }, ... }. The list's
---- last row, Another provider…, is no value of its own: it leads to
+--- and the picture popup): Follow main provider, the image providers, then
+--- each custom provider whose address gives an image route (B845), by the
+--- name the reader gave it. Pure: { { value, text }, ... }. The list's last
+--- row, Another provider…, is no value of its own: it leads to
 --- otherProviders (ImageOptions.providerItems builds the whole list).
 function ImageGenerator.providerOptions(features)
     local out = { { value = "auto", text = _("Follow main provider") } }
@@ -1315,6 +1341,88 @@ local function showImage(image_data, description, on_close, book_info, full_prom
 end
 
 -- ---------------------------------------------------------------------------
+-- Replicate: a prediction followed to its end, its picture's address
+-- ---------------------------------------------------------------------------
+
+local REPLICATE_FINAL = { succeeded = true, failed = true, canceled = true }
+
+--- Whether a Replicate picture's link may be fetched: https and a plain
+--- address (httpOrigin), on whatever host. The host cannot be named in
+--- advance: on 2026-12-06 the same model answered from replicate.delivery
+--- and minutes later from a presigned Cloudflare R2 link whose query is its
+--- signature. The download never carries the key, as for any provider's
+--- answered link. Pure.
+function ImageGenerator.replicateOutputLink(url)
+    local origin, origin_key = httpOrigin(url)
+    return origin ~= nil and origin_key:sub(1, 8) == "https://"
+end
+
+--- Whether a model id can go into Replicate's address: owner/name, each a
+--- run of letters, digits, dots, dashes and underscores that starts with a
+--- letter or a digit (a typed id is sent only so). Pure.
+function ImageGenerator.replicateModelId(id)
+    return type(id) == "string" and id:match("^[%w][%w%._%-]*/[%w][%w%._%-]*$") ~= nil
+end
+
+--- Follow a Replicate prediction to its end, in the fetch child: the answer
+--- that started it (code, body), then, while it is starting or processing, a
+--- look at it (get(id) -> code, body) every few seconds until it succeeded,
+--- failed or was canceled, or until REPLICATE_LIMIT seconds from `started`.
+--- A look that fails for a lost connection, a throttle or a server's fault is
+--- tried again; another refusal (the key, a prediction gone) ends it. Returns
+--- 200 and the prediction as it last stood (parseResponse words a final one
+--- and one that was not ready in time), or the refusal as it came: the
+--- parent's flow is the same for every provider. opts = { started, now,
+--- sleep } (the clock and the pause, so a test can run it).
+function ImageGenerator.followPrediction(code, body, get, opts)
+    code = tonumber(code)
+    if not code or code < 200 or code >= 300 then return code, body end
+    local failed_code, failed_body
+    while true do
+        local ok, p = pcall(json.decode, type(body) == "string" and body or "")
+        local status = ok and type(p) == "table" and str(p.status) or nil
+        local id = status and str(p.id)
+        if REPLICATE_FINAL[status] or not (status == "starting" or status == "processing")
+                or not (id and id:match("^[%w_%-]+$")) then
+            return 200, body
+        end
+        if opts.now() - opts.started + REPLICATE_POLL > REPLICATE_LIMIT then
+            -- the last look failed: that is what to say, not "not ready"
+            if failed_code ~= nil or failed_body ~= nil then return failed_code, failed_body end
+            return 200, body
+        end
+        opts.sleep(REPLICATE_POLL)
+        local c, b = get(id)
+        c = tonumber(c)
+        if c and c >= 200 and c < 300 then
+            body, failed_code, failed_body = b, nil, nil
+        elseif c and c ~= 429 and c < 500 then
+            return c, b
+        else
+            failed_code, failed_body = c, b
+        end
+    end
+end
+
+--- What a failed Replicate request most likely means, said under its own
+--- sentence, for the statuses seen on 2026-12-06: the key (401), the
+--- model's address (404), and Replicate's 500, which is also its answer to
+--- a value a model does not take (an aspect_ratio outside the model's
+--- list). "" for any other status. Pure.
+function ImageGenerator.replicateHint(code)
+    code = tonumber(code)
+    local hint
+    if code == 401 then
+        hint = _("Replicate did not accept the API token. Check it under Settings → API Keys & Auth → Replicate.")
+    elseif code == 404 then
+        hint = _("Replicate has nothing at this model's address. Check the model ID (owner/name).")
+    elseif code == 500 then
+        hint = _("Replicate also answers 500 when a model does not take a value it was sent. For a model ID you typed, set Shape to Let the model choose: no aspect ratio is sent then.")
+    end
+    return hint and ("\n\n" .. hint) or ""
+end
+
+-- ---------------------------------------------------------------------------
 -- Background subprocess fetches (transport shared with base.lua)
 -- ---------------------------------------------------------------------------
 
@@ -1356,6 +1464,8 @@ end
 --- @param resend function|nil: resend(status, answer, round) -> the body to
 ---   send again as a string, or nil (a custom server that refused a field of
 ---   the request: B845); runs in the child, twice at most
+--- Replicate's answer is a prediction that may still be running: the child
+--- follows it to its end (followPrediction) and pipes the final one.
 local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_headers, resend)
     -- Pre-resolve DNS in parent (needed on macOS after fork)
     local resolved_ip = BaseHandler.resolveForSubprocess(url)
@@ -1372,12 +1482,16 @@ local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_
         for name, value in pairs(extra_headers or {}) do headers[name] = value end
         return headers
     end
+    -- An open provider's key (a custom server, another provider of the
+    -- reader's) and Replicate's token follow no redirect: on a GET
+    -- (Replicate's looks below) LuaSocket would carry the header along
     local redirect
-    if endpoint and endpoint.open then redirect = false end
+    if endpoint and (endpoint.open or endpoint.is_replicate) then redirect = false end
 
     return makePipeFetchFn(function()
         local body_str = request_body_str
         local code, body
+        local started = os.time()
         for round = 0, 2 do
             code, body = BaseHandler.fetchInSubprocess(url, {
                 method = "POST",
@@ -1391,6 +1505,18 @@ local function makeBackgroundFn(url, api_key, request_body_str, endpoint, extra_
             local again = resend and code and code ~= 200 and resend(code, body, round) or nil
             if not again then break end
             body_str = again
+        end
+        if endpoint and endpoint.is_replicate then
+            -- The same host as the request, so the address resolved for it
+            -- serves the looks too; they carry the key and nothing else
+            code, body = ImageGenerator.followPrediction(code, body, function(id)
+                return BaseHandler.fetchInSubprocess(endpoint.predictions .. "/" .. id, {
+                    headers = { Authorization = "Bearer " .. tostring(api_key) },
+                    resolved_ip = resolved_ip,
+                    redirect = false,
+                    timeout = 30,
+                })
+            end, { started = started, now = os.time, sleep = ffiutil.sleep })
         end
         return code, body
     end, "Subprocess error: ", true)
@@ -1779,6 +1905,20 @@ local OPENROUTER_QUALITY = {
     best = { "xhigh", "high", "medium" },
 }
 
+-- Replicate's listed models by id (koassistant/images/replicate_models.lua:
+-- each one's ratios, fixed inputs and Detail), and the ratios a typed model
+-- is offered: the seven in every aspect_ratio list of the 22 model schemas
+-- read on 2026-12-06, since nothing is known of a model nobody listed
+local REPLICATE_MODELS = {}
+for _idx, m in ipairs(require("koassistant.images.replicate_models")) do REPLICATE_MODELS[m.id] = m end
+local REPLICATE_TYPED_RATIOS = { "1:1", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9" }
+
+--- A listed Replicate model's entry (its id, name, ratios, fixed inputs and
+--- Detail), nil for a model nobody listed. Pure.
+function ImageGenerator.replicateModel(id)
+    return REPLICATE_MODELS[id]
+end
+
 local SHAPES = { fit = true, portrait = true, landscape = true, square = true, auto = true }
 local DETAILS = { draft = true, standard = true, best = true }
 
@@ -1893,9 +2033,16 @@ end
 --- model that thinks first and takes "minimal", which Draft sends). OpenRouter's
 --- models add `resolutions`, `qualities` and `formats` from its catalog: the listed
 --- models' own, or a More models… pick's, stored in
---- features.image_gen_openrouter_caps. Pure; the Detail row asks it too.
+--- features.image_gen_openrouter_caps. Replicate's listed models bring their
+--- entry's ratios, and Detail where the entry maps it; a typed model the
+--- conservative ratios and no Detail. Pure; the Detail row asks it too.
 function ImageGenerator.pictureFacts(provider, model, features)
     model = type(model) == "string" and model or ""
+    if provider == "replicate" then
+        local listed = REPLICATE_MODELS[model]
+        return { ratios = ratioList(listed and listed.ratios) or REPLICATE_TYPED_RATIOS,
+            detail = listed ~= nil and type(listed.detail) == "table" }
+    end
     if provider == "openrouter" then
         local caps = features and features.image_gen_openrouter_caps
         local listed = OPENROUTER_FACTS[model]
@@ -1968,7 +2115,8 @@ end
 --- `screen` = { w, h } is the screen Fit my screen fits. Pure;
 --- tests/inspect.lua --image and the audit's image probe build with it too.
 --- @return table|nil { url, key_header, body, headers (extra, or nil) } (nil
----   for a provider with no image endpoint)
+---   for a provider with no image endpoint, and for a Replicate model id that
+---   is not owner/name)
 function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     features = features or {}
     local endpoint = imageEndpoint(provider, features)
@@ -1996,6 +2144,33 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
             body = body,
             -- the app's attribution, as OpenRouter's chat requests send it
             headers = { ["HTTP-Referer"] = github and github.URL or nil, ["X-Title"] = "KOAssistant" },
+        }
+    end
+    if endpoint.is_replicate then
+        -- A listed model takes what its entry says: the nearest of its
+        -- ratios, its fixed inputs (one PNG where it takes them), Detail as
+        -- the entry maps it. A typed model gets the prompt and the nearest
+        -- of the conservative ratios, nothing more: Replicate ignores a
+        -- field a model does not know, but answers a value outside a
+        -- model's enum with a 500 that says nothing (seen 2026-12-06). The
+        -- id goes into the address, so one that is not owner/name builds
+        -- nothing
+        if not ImageGenerator.replicateModelId(model) then return nil end
+        local listed = REPLICATE_MODELS[model]
+        local input = {}
+        for k, v in pairs(listed and type(listed.input) == "table" and listed.input or {}) do input[k] = v end
+        input.prompt = prompt
+        if ratio and facts.ratios then input.aspect_ratio = nearest(facts.ratios, ratio, ratioValue) end
+        local mapped = listed and type(listed.detail) == "table" and listed.detail[detail]
+        for k, v in pairs(type(mapped) == "table" and mapped or {}) do input[k] = v end
+        return {
+            url = endpoint.url .. "/" .. model .. "/predictions",
+            key_header = endpoint.key_header,
+            body = { input = input },
+            -- held open until the picture is ready or the wait runs out (the
+            -- fetch child then follows it), and ended by Replicate once the
+            -- child would have given up on it
+            headers = { Prefer = "wait=" .. REPLICATE_WAIT, ["Cancel-After"] = REPLICATE_LIMIT .. "s" },
         }
     end
     if endpoint.is_gemini then
@@ -2093,6 +2268,50 @@ local function geminiNoImageMessage(resp, candidate, texts)
     return head, refused
 end
 
+-- A Replicate prediction as the fetch child handed it on (followPrediction):
+-- the first picture of a succeeded one, when its link is https; a
+-- failed one's own sentence (the model's error: the input it may echo is the
+-- prompt, which the caption shows anyway, and the key is never in it), and
+-- whether it reads as the safety check's refusal (B844, in the words the
+-- other providers' refusals use); a canceled one; one not ready in time.
+-- Returns parseResponse's three values.
+local function replicateAnswer(resp, body)
+    local status = str(resp.status)
+    local id = str(resp.id)
+    if status == "succeeded" then
+        local output = resp.output
+        local url = str(output) or (type(output) == "table" and str(output[1])) or nil
+        if not url or url == "" then
+            return nil, _("Replicate's model finished without a picture.")
+        end
+        -- the link itself is never shown: its query is a signature
+        if not ImageGenerator.replicateOutputLink(url) then
+            return nil, _("Replicate answered with a picture link that is not a plain https address, so it was not fetched.")
+        end
+        return { url = url }
+    end
+    if status == "failed" then
+        local said = str(resp.error)
+        said = said and said:gsub("%s+", " "):match("^%s*(.-)%s*$") or ""
+        local head = _("Replicate's model did not draw the picture.")
+        if said ~= "" then
+            local cut = require("koassistant.request.scope_resolver").utf8Head(said, 300)
+            if #cut < #said then said = cut .. "…" end
+            head = head .. "\n\n" .. said
+        end
+        if id then head = head .. "\n\n" .. T(_("Prediction: %1"), id) end
+        return nil, head, (ImageGenerator.safetyRefusal(200, body) == "picture") or nil
+    end
+    if status == "canceled" then
+        return nil, _("Replicate canceled the prediction before the picture was ready.")
+    end
+    if status == "starting" or status == "processing" then
+        return nil, T(_("Replicate did not finish the picture within %1 minutes. Replicate ends the prediction at that time."),
+            math.floor(REPLICATE_LIMIT / 60))
+    end
+    return nil, _("Replicate answered without a prediction.")
+end
+
 --- Read an image provider's answer (B064): { bytes = <binary> }, or
 --- { url = <string> } when an OpenAI-style answer links the image, or nil and
 --- the message to show. A Gemini answer without a picture names its reason.
@@ -2104,6 +2323,9 @@ function ImageGenerator.parseResponse(provider, body)
     if not ok_parse or type(resp) ~= "table" then
         return nil, _("Failed to parse image generation response.")
     end
+    -- before the error check below: every prediction carries `error`, null
+    -- while nothing failed
+    if provider == "replicate" then return replicateAnswer(resp, body) end
     -- API-level error ({ error = {...} } or { error = "..." }); type-checked
     -- so a JSON null (truthy sentinel) doesn't trip this on a success response
     if type(resp.error) == "table" or type(resp.error) == "string" then
@@ -2258,7 +2480,7 @@ local function withImageProvider(config_table, settings, opts, retry, run_fn)
         if unavailable == "no_key" then
             showNotice(_("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings."))
         else
-            showNotice(_("Image generation is not available for the current provider.\n\nPick who makes the images under Settings → Advanced → Image Generation → Provider: OpenAI, xAI (Grok), Gemini, OpenRouter, or another provider of yours whose server makes images."))
+            showNotice(_("Image generation is not available for the current provider.\n\nPick who makes the images under Settings → Advanced → Image Generation → Provider: OpenAI, xAI (Grok), Gemini, OpenRouter, Replicate, or another provider of yours whose server makes images."))
         end
         return
     end
@@ -2812,6 +3034,11 @@ function ImageGenerator._run(st)
             logger.dbg("KOAssistant: image saved and shown in", time.to_ms(time.now() - t0), "ms")
         end
         local request = ImageGenerator.buildRequest(provider, resolved_model, final_prompt, features, screen)
+        if not request then
+            -- a typed Replicate model ID that is not owner/name (a settings file)
+            fail(T(_("The image model ID \"%1\" is not one Replicate takes (owner/name)."), tostring(resolved_model)))
+            return
+        end
         local request_body_str = BaseHandler.encodeBody(request.body)
         setPhase((note and (note .. "\n\n") or "")
             .. (resolved_model and T(_("Generating image with %1 / %2…"), provider_name, resolved_model)
@@ -2836,7 +3063,10 @@ function ImageGenerator._run(st)
         end
         active_pid = pid
         pollSubprocess(pid, parent_read_fd, guarded(function(raw)
-            logger.dbg("KOAssistant: image gen result:", raw and #raw or 0, "bytes; head:", raw and raw:sub(1, 120) or "<empty>")
+            -- (a Replicate prediction's head is not logged: its picture's
+            -- link is signed in the query)
+            logger.dbg("KOAssistant: image gen result:", raw and #raw or 0, "bytes; head:",
+                endpoint.is_replicate and "-" or (raw and raw:sub(1, 120) or "<empty>"))
             if cancelled then return end
             if not raw or raw == "" then
                 fail(_("Empty response from image generation API."))
@@ -2850,7 +3080,9 @@ function ImageGenerator._run(st)
             end
             -- Check for error prefix
             if raw:sub(1, 4) == "ERR:" then
-                fail(T(_("Image generation failed:\n\n%1"), raw:sub(5)) .. customHint(raw:sub(5)))
+                local hint = endpoint.is_replicate
+                    and ImageGenerator.replicateHint(raw:sub(5):match("^HTTP (%d+):")) or customHint(raw:sub(5))
+                fail(T(_("Image generation failed:\n\n%1"), raw:sub(5)) .. hint)
                 return
             end
             if raw:sub(1, 3) ~= "OK:" then

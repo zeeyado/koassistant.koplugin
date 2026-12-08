@@ -34,12 +34,17 @@
 --                                                      # default model: which keys work, which
 --                                                      # accounts are empty or on a plan without it
 --   lua tests/model_audit.lua --images [providers]     # the image lists (_image_models) against
---                                                      # what openai, xai and gemini list (free)
+--                                                      # what openai, xai and gemini list, and
+--                                                      # each listed Replicate model's own page
+--                                                      # (free; Replicate's needs its token)
 --   lua tests/model_audit.lua --image-probe <provider> <model>   # ONE image through the plugin's
 --                                                      # own builder and reader (costs cents) at
 --                                                      # the defaults (Fit my screen on a 3:4
 --                                                      # screen, Draft) or --shape S / --detail D;
 --                                                      # prints the picture's real pixel size
+--                                                      # (replicate <owner/name>: the prediction is
+--                                                      # followed to its end and its picture
+--                                                      # fetched, as the plugin does)
 --   Every mode that sends requests ends with SPEND: the tokens each reply reported,
 --   per provider, and an estimate at OpenRouter's list prices (its public catalog,
 --   free). Discovery also lists where a NEW direct id is served but not curated
@@ -946,6 +951,22 @@ local function httpGet(url, headers)
         sleepSeconds(delay)
     end
     return text, err
+end
+
+-- GET for a caller that reads the status itself (a listed Replicate model's
+-- page, a prediction's looks, its picture): the status and the body as they
+-- came, or nil and why. Follows no redirect unless told to: the looks carry
+-- a token.
+local function httpGetRaw(url, headers, follow)
+    local https = require("ssl.https")
+    local ltn12 = require("ltn12")
+    local chunks = {}
+    local reqt = { url = url, method = "GET", headers = headers, sink = ltn12.sink.table(chunks) }
+    -- LuaSec refuses redirect = true; left out, LuaSocket follows one
+    if not follow then reqt.redirect = false end
+    local ok, code = https.request(reqt)
+    if not ok then return nil, "network: " .. tostring(code) end
+    return tonumber(code) or code, table.concat(chunks)
 end
 
 -- What the mode loops are checking (the seam sees only URLs and bodies), the
@@ -3868,6 +3889,10 @@ local IMAGE_LISTS = {
                headers = function(key) return { ["x-goog-api-key"] = key } end },
     openrouter = { url = "https://openrouter.ai/api/v1/images/models",
                    headers = function() return {} end },
+    -- Replicate lists no "image models" of its own: each listed model is
+    -- asked for at its own address (needs the token; costs nothing)
+    replicate = { model_url = "https://api.replicate.com/v1/models/",
+                  headers = function(key) return bearerHeaders(key) end },
 }
 
 local function runImageDiscovery(providers, apikeys, verbose)
@@ -3881,6 +3906,25 @@ local function runImageDiscovery(providers, apikeys, verbose)
         elseif provider ~= "openrouter" and not TestConfig.isValidApiKey(key) then
             -- OpenRouter's catalog needs no key
             printf("  %sskipped: no API key in apikeys.lua%s", C.dim, C.off)
+        elseif src.model_url then
+            -- one look per listed model: there, gone, or no answer
+            local listed = ModelLists.getImageModels(provider) or {}
+            local there = 0
+            for _j, id in ipairs(listed) do
+                local code, body = httpGetRaw(src.model_url .. id, src.headers(key))
+                if code == 200 then
+                    there = there + 1
+                    if verbose then printf("  %sserved      %s%s", C.dim, id, C.off) end
+                elseif code == 404 then
+                    printf("  %sNOT SERVED  %s%s (listed here)", C.red, id, C.off)
+                    problems = problems + 1
+                else
+                    printf("  %sNO ANSWER   %s%s (%s)", C.yellow, id, C.off,
+                        code and ("HTTP " .. tostring(code)) or tostring(body))
+                    problems = problems + 1
+                end
+            end
+            printf("  listed: %d, served by the provider: %d", #listed, there)
         else
             local text, err = httpGet(src.url, src.headers(key))
             local ok, data = pcall(json.decode, text or "")
@@ -4035,6 +4079,15 @@ local function runImageProbe(provider, model, api_key, shape, detail)
     for _i, k in ipairs({ "aspectRatio", "imageSize" }) do
         if ic[k] then table.insert(sent, k .. " " .. tostring(ic[k])) end
     end
+    if type(b.input) == "table" then
+        -- Replicate: everything the model is sent beside the prompt
+        local names = {}
+        for k in pairs(b.input) do
+            if k ~= "prompt" then table.insert(names, k) end
+        end
+        table.sort(names)
+        for _i, k in ipairs(names) do table.insert(sent, k .. " " .. tostring(b.input[k])) end
+    end
     printf("  sent (%s, %s): %s", shape or "fit", detail or "draft",
         #sent > 0 and table.concat(sent, ", ") or "no shape or detail parameters")
     local headers = { [request.key_header] = request.key_header == "Authorization"
@@ -4042,17 +4095,52 @@ local function runImageProbe(provider, model, api_key, shape, detail)
     for name, value in pairs(request.headers or {}) do headers[name] = value end
     RUN.provider, RUN.model = provider, model
     local t0 = require("socket").gettime()
+    local started = os.time()
     local code, decoded, raw = httpPostJson(request.url, headers, request.body)
+    if provider == "replicate" then
+        -- The answer is a prediction that may still be running: it is followed
+        -- to its end as the plugin's fetch child follows it (the looks go to
+        -- the same host with the token and follow no redirect)
+        local base = request.url:match("^(https://[^/]+/v1)/models/")
+        local first = type(decoded) == "table" and type(decoded.status) == "string" and decoded.status or nil
+        code, raw = ImageGenerator.followPrediction(code, raw, function(id)
+            return httpGetRaw(tostring(base) .. "/predictions/" .. id,
+                { ["Authorization"] = "Bearer " .. api_key })
+        end, { started = started, now = os.time, sleep = sleepSeconds })
+        local ok, d = pcall(json.decode, type(raw) == "string" and raw or "")
+        decoded = ok and type(d) == "table" and d or nil
+        if first and decoded and type(decoded.status) == "string" then
+            printf("  %sthe prediction: \"%s\" when the request came back, \"%s\" at its end%s", C.dim, first,
+                decoded.status, C.off)
+        end
+    end
     local secs = require("socket").gettime() - t0
     if code ~= 200 then
         printf("  %sHTTP %s in %.1f s: %s%s", C.red, tostring(code), secs,
             ImageGenerator.errorMessage(code, raw), C.off)
+        if provider == "replicate" then
+            local hint = ImageGenerator.replicateHint(code):gsub("^%s+", "")
+            if hint ~= "" then printf("  %s%s%s", C.dim, hint, C.off) end
+        end
         return false
     end
     local result, err = ImageGenerator.parseResponse(provider, raw)
     if not result then
         printf("  %sanswered in %.1f s without an image: %s%s", C.red, secs, tostring(err), C.off)
         return false
+    end
+    if result.url and provider == "replicate" then
+        -- The picture is a link on Replicate's delivery host: fetched without
+        -- the token, as the plugin fetches it, and never printed (its query
+        -- is a signature)
+        local dcode, bytes = httpGetRaw(result.url, nil, true)
+        if dcode ~= 200 or type(bytes) ~= "string" or bytes == "" then
+            printf("  %sthe prediction succeeded in %.1f s, but its picture did not arrive (%s)%s", C.red, secs,
+                dcode and ("HTTP " .. tostring(dcode)) or tostring(bytes), C.off)
+            return false
+        end
+        secs = require("socket").gettime() - t0
+        result = { bytes = bytes }
     end
     if result.url then
         printf("  %sanswered in %.1f s with a link (no b64): %s%s", C.yellow, secs, result.url, C.off)
@@ -4078,6 +4166,9 @@ local function runImageProbe(provider, model, api_key, shape, detail)
             local u = decoded.usageMetadata
             printf("  usage: output %s tokens, thinking %s", tostring(u.candidatesTokenCount),
                 tostring(u.thoughtsTokenCount))
+        elseif type(decoded.metrics) == "table" and tonumber(decoded.metrics.predict_time) then
+            -- Replicate bills by the picture or by the model's time: its own record
+            printf("  Replicate's record: %.1f s of model time", tonumber(decoded.metrics.predict_time))
         end
     end
     return true
@@ -4406,7 +4497,7 @@ local function main()
     end
 
     if mode == "images" then
-        if #providers == 0 then providers = { "openai", "xai", "gemini", "openrouter" } end
+        if #providers == 0 then providers = { "openai", "xai", "gemini", "openrouter", "replicate" } end
         finish(runImageDiscovery(providers, apikeys, verbose) > 0 and 1 or 0)
     end
 
