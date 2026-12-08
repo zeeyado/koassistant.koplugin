@@ -44,7 +44,11 @@
 --                                                      # prints the picture's real pixel size
 --                                                      # (replicate <owner/name>: the prediction is
 --                                                      # followed to its end and its picture
---                                                      # fetched, as the plugin does)
+--                                                      # fetched, as the plugin does; another
+--                                                      # built-in provider with the model's ID,
+--                                                      # `zai glm-image`: asked as Another
+--                                                      # provider… asks it, a refused field left
+--                                                      # out and sent again, its link fetched)
 --   Every mode that sends requests ends with SPEND: the tokens each reply reported,
 --   per provider, and an estimate at OpenRouter's list prices (its public catalog,
 --   free). Discovery also lists where a NEW direct id is served but not curated
@@ -4094,9 +4098,28 @@ local function runImageProbe(provider, model, api_key, shape, detail)
         and ("Bearer " .. api_key) or api_key }
     for name, value in pairs(request.headers or {}) do headers[name] = value end
     RUN.provider, RUN.model = provider, model
+    -- A picture can take longer than the HTTP library's 60 s: the plugin's
+    -- own fetch child waits 180 s. Cut short, the request would be read as a
+    -- transient failure and sent a second time, and paid for twice (Z.AI's
+    -- pictures took 52 to 61 s, 2026-12-08).
+    require("ssl.https").TIMEOUT = 180
     local t0 = require("socket").gettime()
     local started = os.time()
     local code, decoded, raw = httpPostJson(request.url, headers, request.body)
+    -- A provider asked at the reader's word (Another provider…): a field it
+    -- refuses is left out and the request sent again, three sends at most,
+    -- by the plugin's own rule, as its fetch child does
+    local open = ImageGenerator.openEndpoint(provider, features)
+    if open then
+        for round = 0, 1 do
+            if code == 200 then break end
+            local field = ImageGenerator.refusedField(code, raw, request.body)
+            if not ImageGenerator.dropRefused(request.body, code, raw, round) then break end
+            printf("  %sHTTP %s refused %s: sent again without %s%s", C.dim, tostring(code), tostring(field),
+                round == 0 and "it" or "any optional field", C.off)
+            code, decoded, raw = httpPostJson(request.url, headers, request.body)
+        end
+    end
     if provider == "replicate" then
         -- The answer is a prediction that may still be running: it is followed
         -- to its end as the plugin's fetch child follows it (the looks go to
@@ -4129,13 +4152,15 @@ local function runImageProbe(provider, model, api_key, shape, detail)
         printf("  %sanswered in %.1f s without an image: %s%s", C.red, secs, tostring(err), C.off)
         return false
     end
-    if result.url and provider == "replicate" then
-        -- The picture is a link on Replicate's delivery host: fetched without
-        -- the token, as the plugin fetches it, and never printed (its query
-        -- is a signature)
+    if result.url and (provider == "replicate" or (open and result.url:match("^https?://"))) then
+        -- The picture is a link on Replicate's delivery host, or on a host an
+        -- open provider names: fetched without the key, as the plugin fetches
+        -- a link that is not on the server's own origin, and never printed
+        -- (its query may be a signature). An open server's link without a
+        -- host is on the server itself and is left to the line below.
         local dcode, bytes = httpGetRaw(result.url, nil, true)
         if dcode ~= 200 or type(bytes) ~= "string" or bytes == "" then
-            printf("  %sthe prediction succeeded in %.1f s, but its picture did not arrive (%s)%s", C.red, secs,
+            printf("  %sanswered in %.1f s, but the picture behind its link did not arrive (%s)%s", C.red, secs,
                 dcode and ("HTTP " .. tostring(dcode)) or tostring(bytes), C.off)
             return false
         end

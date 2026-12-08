@@ -199,8 +199,12 @@ end
 -- maintainer 2026-12-07: "just make it docs based for now"): Ollama's OpenAI
 -- compatibility lives at "<server>/v1", and its images route there was
 -- documented as experimental (model, prompt, size and response_format; the
--- picture comes back as b64_json). The route answers on Ollama 0.17.7; no
--- picture was drawn through it here.
+-- picture comes back as b64_json). Only Ollama 0.14.3 to 0.32.5 has that
+-- route: 0.32.6 (2026-08-04) took image generation out, "temporarily" by its
+-- release notes, and no version up to 0.40.21 has it again (B873; read from
+-- Ollama's source by version). A newer Ollama has no such route, so the
+-- reader is told the server has nothing at the images address. No picture
+-- was drawn through an Ollama here.
 local OPENAI_STYLE_ROOT = {
     ollama = { from = "/api/chat$", to = "/v1", keyless = true },
 }
