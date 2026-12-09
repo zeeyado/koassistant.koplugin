@@ -115,7 +115,16 @@ end)
 
 TestRunner:test("a server that cannot be asked falls back to the after-the-fact report", function()
     OllamaHandler.observed_context, OllamaHandler.probed = {}, {}
-    TestRunner:eq(send(BIG, {}), 0, "no window, no claim; the stream reports the cut instead")
+    -- nothing answers: the ask is stood in, never sent to this machine's port
+    -- (B890: an Ollama running where the suite ran answered it)
+    local Base = require("koassistant.api.base")
+    local real = Base.fetchInSubprocess
+    local asked = 0
+    Base.fetchInSubprocess = function() asked = asked + 1; return nil, "connection refused" end
+    local count = send(BIG, {})
+    Base.fetchInSubprocess = real
+    if asked == 0 then error("the server should have been asked") end
+    TestRunner:eq(count, 0, "no window, no claim; the stream reports the cut instead")
 end)
 
 TestRunner:test("a window learned from a truncated reply warns the NEXT request", function()
