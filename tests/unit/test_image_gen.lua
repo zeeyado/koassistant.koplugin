@@ -2181,7 +2181,7 @@ local function runAll()
             end)
         end)
     end)
-    TestRunner:test("Google's refusal offers it too; no offer where no writer wrote the prompt, none for another failure", function()
+    TestRunner:test("Google's refusal offers it too; no plainer description where no writer wrote the prompt, no offer for another failure", function()
         withApikeys({ gemini = "gm-real-key", openai = "sk-real-key" }, function()
             withTransport({ respond = function(n)
                 if n == 1 then return 200, '{"candidates":[{"finishReason":"IMAGE_SAFETY","content":{"parts":[]}}]}' end
@@ -2191,16 +2191,22 @@ local function runAll()
                 cap.step()
                 TestRunner:assert(cap.shown[#cap.shown].title:find("Google's safety filter refused the picture (IMAGE_SAFETY).",
                     1, true), "Google's own sentence")
+                TestRunner:assertEquals(table.concat(cap.texts(), " | "),
+                    "Try a plainer description | Try with OpenAI | Close", "and the other provider with a key (B880)")
                 cap.tap("Try a plainer description")
                 cap.step()
                 TestRunner:assertEquals(cap.saved and cap.saved.bytes, "PICTURE")
             end)
-            -- the writer off: the passage went as it is, there is no writer to ask
+            -- the writer off: the passage went as it is, there is no writer to
+            -- ask; the other provider with a key is still offered (B880)
             withTransport({ respond = function() return 400, MODERATION end }, function(cap)
                 ImageGenerator._askAndRun("openai", "He leaned over the rail.", config({ image_gen_writer = false }),
                     mockSettings({}), nil, {})
                 cap.step()
-                TestRunner:assertEquals(cap.shown[#cap.shown].buttons, nil, "writer off: a notice")
+                TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try with Gemini | Close",
+                    "writer off: no plainer description")
+                TestRunner:assert(cap.shown[#cap.shown].title:find("Another provider may draw the same prompt.", 1, true),
+                    cap.shown[#cap.shown].title)
                 TestRunner:assertEquals(#cap.writers, 0)
             end)
             -- the writer failed: the framed passage was drawn
@@ -2208,7 +2214,8 @@ local function runAll()
                 function(cap)
                     ImageGenerator._askAndRun("openai", "He leaned over the rail.", config(), mockSettings({}), nil, {})
                     cap.step()
-                    TestRunner:assertEquals(cap.shown[#cap.shown].buttons, nil, "a failed writer: a notice")
+                    TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try with Gemini | Close",
+                        "a failed writer: no plainer description")
                 end)
             -- another failure is no refusal
             withTransport({ respond = function() return 500, '{"error":{"message":"upstream down"}}' end }, function(cap)
@@ -2270,6 +2277,172 @@ local function runAll()
                     TestRunner:assertEquals(cap.shown[#cap.shown].buttons, nil)
                     TestRunner:assertEquals(#cap.writers, 0)
                 end)
+            end)
+        end)
+    end)
+
+    print("  [A refused picture: the same prompt to another provider (B880)]")
+    local GEMINI_PICTURE = '{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/jpeg","data":"PICTURE"}}]}}]}'
+    local GEMINI_REFUSAL = '{"candidates":[{"finishReason":"IMAGE_SAFETY","content":{"parts":[]}}]}'
+    TestRunner:test("otherImageProviders: the image providers with a key, in the settings' order, minus those tried", function()
+        withApikeys({ openai = "sk-real-key", gemini = "gm-real-key", replicate = "rp-real-key", anthropic = "an-real-key" },
+            function()
+                local s = mockSettings({})
+                TestRunner:assertEquals(table.concat(ImageGenerator.otherImageProviders({}, s), ","), "openai,gemini,replicate",
+                    "a chat provider's key is none of them")
+                TestRunner:assertEquals(table.concat(ImageGenerator.otherImageProviders({ openai = true }, s), ","),
+                    "gemini,replicate")
+                TestRunner:assertEquals(#ImageGenerator.otherImageProviders({ openai = true, gemini = true, replicate = true }, s), 0)
+            end)
+    end)
+    TestRunner:test("a refused picture offers each other image provider with a key: the same prompt, drawn there", function()
+        withApikeys({ openai = "sk-real-key", xai = "xa-real-key", gemini = "gm-real-key" }, function()
+            withTransport({
+                writer = function() return "A white-haired swordsman leans on a rail." end,
+                respond = function(n) if n == 1 then return 400, MODERATION end return 200, GEMINI_PICTURE end,
+            }, function(cap)
+                local features = {}
+                ImageGenerator._askAndRun("openai", "He leaned over the rail.", config(features), mockSettings(features), nil, {})
+                cap.step()
+                local notice = cap.shown[#cap.shown]
+                TestRunner:assert(notice.title:find("OpenAI's moderation refused the picture it made.", 1, true), notice.title)
+                TestRunner:assert(notice.title:find("Its prompt can be written again more plainly, or sent as it is to another provider.",
+                    1, true), notice.title)
+                TestRunner:assertEquals(table.concat(cap.texts(), " | "),
+                    "Try a plainer description | Try with xAI (Grok) | Try with Gemini | Close")
+                TestRunner:assertEquals(#notice.buttons, 3, "the other providers two to a row")
+                TestRunner:assertEquals(#notice.buttons[2], 2)
+                local gemini_row = notice.buttons[2][2]
+                TestRunner:assertEquals(#cap.requests, 1, "nothing more is sent before a tap")
+
+                cap.tap("Try with Gemini")
+                TestRunner:assertEquals(cap.network_checks, 1, "the network first")
+                TestRunner:assertEquals(#cap.writers, 1, "the prompt is not written again")
+                TestRunner:assertEquals(#cap.requests, 2)
+                TestRunner:assert(cap.requests[2].url:find("generativelanguage.googleapis.com", 1, true), cap.requests[2].url)
+                TestRunner:assertEquals(cap.body(2).contents[1].parts[1].text, cap.body(1).prompt, "the same prompt")
+                TestRunner:assertEquals(cap.windows, 2, "a new progress window")
+                -- a second tap on the same button (a slow screen) sends nothing more
+                gemini_row.callback()
+                TestRunner:assertEquals(#cap.requests, 2, "one try with Gemini")
+                cap.step()
+                TestRunner:assertEquals(cap.saved and cap.saved.bytes, "PICTURE")
+                TestRunner:assertEquals(cap.saved.meta.provider, "gemini")
+                TestRunner:assertEquals(cap.saved.meta.written, true, "still the writer's prompt")
+                TestRunner:assert(cap.saved.provenance:find("Prompt written by", 1, true), cap.saved.provenance)
+                TestRunner:assert(cap.saved.provenance:find("\nSent to Gemini after OpenAI refused the picture.", 1, true),
+                    cap.saved.provenance)
+                TestRunner:assertEquals(features.image_gen_provider, nil, "nothing is saved as Provider")
+            end)
+        end)
+    end)
+    TestRunner:test("another refusal offers the providers not yet asked; with nobody left, a notice", function()
+        withApikeys({ openai = "sk-real-key", xai = "xa-real-key", gemini = "gm-real-key" }, function()
+            withTransport({ respond = function(n)
+                if n == 1 then return 400, MODERATION end
+                if n == 2 then return 200, GEMINI_REFUSAL end
+                return 200, PICTURE
+            end }, function(cap)
+                ImageGenerator._askAndRun("openai", "He leaned over the rail.", config({ image_gen_writer = false }),
+                    mockSettings({}), nil, {})
+                cap.step()
+                TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try with xAI (Grok) | Try with Gemini | Close")
+                cap.tap("Try with Gemini")
+                cap.step()
+                TestRunner:assert(cap.shown[#cap.shown].title:find("Google's safety filter refused the picture (IMAGE_SAFETY).",
+                    1, true), cap.shown[#cap.shown].title)
+                TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try with xAI (Grok) | Close",
+                    "OpenAI and Gemini were asked")
+                cap.tap("Try with xAI (Grok)")
+                TestRunner:assert(cap.requests[3].url:find("api.x.ai", 1, true), cap.requests[3].url)
+                TestRunner:assertEquals(cap.body(3).prompt, cap.body(1).prompt, "the same prompt")
+                cap.step()
+                TestRunner:assertEquals(cap.saved and cap.saved.meta.provider, "xai")
+                TestRunner:assertEquals(cap.saved.provenance,
+                    "Sent to Gemini after OpenAI refused the picture.\nSent to xAI (Grok) after Gemini refused the picture.")
+            end)
+            -- xAI refuses too: everybody with a key was asked
+            withTransport({ respond = function(n) if n == 2 then return 200, GEMINI_REFUSAL end return 400, MODERATION end },
+                function(cap)
+                    ImageGenerator._askAndRun("openai", "He leaned over the rail.", config({ image_gen_writer = false }),
+                        mockSettings({}), nil, {})
+                    cap.step()
+                    cap.tap("Try with Gemini")
+                    cap.step()
+                    cap.tap("Try with xAI (Grok)")
+                    cap.step()
+                    local last = cap.shown[#cap.shown]
+                    TestRunner:assertEquals(last.buttons, nil, "everybody was asked: a notice")
+                    TestRunner:assert(last.text:find("refused the picture", 1, true), last.text)
+                    TestRunner:assertEquals(#cap.requests, 3)
+                end)
+        end)
+    end)
+    TestRunner:test("what the prompt carries is asked for the new provider; the run's Allow once does not reach it", function()
+        withApikeys({ openai = "sk-real-key", gemini = "gm-real-key" }, function()
+            withTransport({ respond = function(n) if n == 1 then return 400, MODERATION end return 200, GEMINI_PICTURE end },
+                function(cap)
+                    ImageGenerator._askAndRun("openai", "Mara ran.", config({ nearby_text_sharing = "ask" }),
+                        mockSettings({}), nil, { window = { prev = "The storm broke.", next = " Waves rose." } })
+                    cap.tap("Allow once")
+                    cap.step()
+                    cap.tap("Try with Gemini")
+                    TestRunner:assertEquals(#cap.requests, 1, "nothing goes to Gemini before its own question")
+                    local q = cap.shown[#cap.shown]
+                    TestRunner:assert(q.title:find("Generate Image will send to Gemini:", 1, true), q.title)
+                    TestRunner:assert(q.title:find("the text around the passage, in this picture's prompt", 1, true), q.title)
+                    for _idx, row in ipairs(q.buttons) do
+                        for _j, b in ipairs(row) do
+                            TestRunner:assert(b.text ~= "Continue without", "the prompt cannot go without what is in it")
+                        end
+                    end
+                    cap.tap("Allow once")
+                    TestRunner:assertEquals(#cap.requests, 2, "then the picture")
+                    cap.step()
+                    TestRunner:assertEquals(cap.saved and cap.saved.meta.provider, "gemini")
+                end)
+            withTransport({ respond = function() return 400, MODERATION end }, function(cap)
+                ImageGenerator._askAndRun("openai", "Mara ran.", config({ nearby_text_sharing = "ask" }),
+                    mockSettings({}), nil, { window = { prev = "The storm broke.", next = " Waves rose." } })
+                cap.tap("Allow once")
+                cap.step()
+                cap.tap("Try with Gemini")
+                cap.tap("Cancel")
+                TestRunner:assertEquals(#cap.requests, 1, "Cancel: nothing is sent")
+            end)
+        end)
+    end)
+    TestRunner:test("the try asks for the network first, and starts nothing without it", function()
+        withApikeys({ openai = "sk-real-key", gemini = "gm-real-key" }, function()
+            withTransport({ offline = true, respond = function() return 400, MODERATION end }, function(cap)
+                ImageGenerator._askAndRun("openai", "He leaned over the rail.", config({ image_gen_writer = false }),
+                    mockSettings({}), nil, {})
+                cap.step()
+                cap.tap("Try with Gemini")
+                TestRunner:assertEquals(cap.network_checks, 1)
+                TestRunner:assertEquals(#cap.requests, 1)
+                TestRunner:assertEquals(cap.windows, 1, "no progress window is left waiting")
+            end)
+        end)
+    end)
+    TestRunner:test("a recorded prompt refused again can go to another provider too, never rewritten", function()
+        withApikeys({ openai = "sk-real-key", gemini = "gm-real-key" }, function()
+            withImageIndex(function()
+                withTransport({ respond = function(n) if n == 1 then return 400, MODERATION end return 200, GEMINI_PICTURE end },
+                    function(cap)
+                        ImageGenerator._regenerateImpl({ name = "a.jpg", prompt = "A swordsman at a rail.",
+                            entry = { prompt = "A swordsman at a rail.", provenance = "Prompt written by m from: the passage.",
+                                written = true, kinds = {} } }, config({ image_gen_provider = "openai" }), mockSettings({}))
+                        cap.step()
+                        TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try with Gemini | Close")
+                        cap.tap("Try with Gemini")
+                        TestRunner:assertEquals(#cap.writers, 0)
+                        TestRunner:assertEquals(cap.body(2).contents[1].parts[1].text, "A swordsman at a rail.")
+                        cap.step()
+                        TestRunner:assertEquals(cap.saved and cap.saved.meta.provider, "gemini")
+                        TestRunner:assert(cap.saved.provenance:find("Sent to Gemini after OpenAI refused the picture.", 1, true),
+                            cap.saved.provenance)
+                    end)
             end)
         end)
     end)

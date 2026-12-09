@@ -324,6 +324,18 @@ function ImageGenerator.providerName(provider, plugin, features)
     return tostring(provider)
 end
 
+--- The image providers a refused picture can be sent to instead (B880): the
+--- built-in ones the reader has a key for, in the order the settings list
+--- them, minus those `tried` (a set) in the run. Never a custom server or
+--- another chat provider: those draw only when picked as Provider.
+function ImageGenerator.otherImageProviders(tried, settings)
+    local out = {}
+    for _idx, p in ipairs(ImageGenerator.PROVIDERS) do
+        if not (tried and tried[p]) and resolveApiKey(p, settings) then out[#out + 1] = p end
+    end
+    return out
+end
+
 --- The Provider row's listed choices (Settings → Advanced → Image Generation,
 --- and the picture popup): Follow main provider, the image providers, then
 --- each custom provider whose address gives an image route (B845), by the
@@ -2545,6 +2557,18 @@ function ImageGenerator._generateImpl(word, config_table, settings, book_info, o
     end)
 end
 
+--- What a finished prompt carries, in the data question's words: a recorded
+--- prompt drawn again, and a refused picture's prompt sent to another provider
+--- (B880).
+function ImageGenerator.promptAmounts()
+    return {
+        nearby_text = _("the text around the passage, in this picture's prompt"),
+        book_text = _("what X-Ray descriptions made from the book's text gave this picture's prompt"),
+        highlights = _("what X-Ray descriptions made with your highlights gave this picture's prompt"),
+        annotations = _("what X-Ray descriptions made with your notes gave this picture's prompt"),
+    }
+end
+
 --- Draw a recorded prompt again (S7), or the reader's edit of it: the image
 --- provider and model now in effect, Shape and Detail now in effect, no
 --- prompt writer (the prompt is final). The Style now in effect too (S9): a
@@ -2642,12 +2666,7 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
             path = path, ui = opts.ui,
             action_name = _("Regenerate"),
             provider_name = who,
-            amounts = {
-                nearby_text = _("the text around the passage, in this picture's prompt"),
-                book_text = _("what X-Ray descriptions made from the book's text gave this picture's prompt"),
-                highlights = _("what X-Ray descriptions made with your highlights gave this picture's prompt"),
-                annotations = _("what X-Ray descriptions made with your notes gave this picture's prompt"),
-            },
+            amounts = ImageGenerator.promptAmounts(),
         }, function()
             local ok, err = pcall(ImageGenerator._run, st)
             if not ok then
@@ -2992,12 +3011,53 @@ function ImageGenerator._run(st)
     -- prompt writer wrote the prompt, the notice offers one more try with the
     -- people in it described more plainly: a likeness of a well-known
     -- character is the usual cause, and the writer leaves out what makes one
-    -- recognizable. The reader decides (a button, never by itself): it is one
-    -- more request to the writer and one more picture. Once per run.
+    -- recognizable. It also offers the same prompt to each other image
+    -- provider the reader has a key for (B880): Gemini and xAI drew every
+    -- prompt OpenAI refused for a likeness (2026-12-08). The reader decides (a
+    -- button, never by itself): each is one more picture. The plainer
+    -- description once per run, each provider once per run; nothing is saved
+    -- as Provider.
     local askWriter, draw
     local plainer_tried = false
+    local tried = { [provider] = true }
+    -- The same prompt drawn by another image provider, for this picture alone
+    -- (B880): what the prompt carries asked for that provider as Regenerate
+    -- asks it (required, and no Allow once of this run's question carried
+    -- over: that question named other providers), then the run goes on with it
+    local function tryWith(p, final_prompt, provenance, kinds, written, style)
+        -- the notice may have stood for minutes: the network first
+        require("ui/network/manager"):runWhenConnected(guarded(function()
+            if tried[p] then return end
+            tried[p] = true
+            local function go()
+                local refused_by = provider_name
+                provider, endpoint = p, imageEndpoint(p, features)
+                api_key, resolved_model = resolveApiKey(p, settings), resolveImageModel(p, features)
+                provider_name = ImageGenerator.providerName(p, opts.plugin, features)
+                -- a new status window and clock; the refused try's process is over
+                status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
+                draw(final_prompt, (provenance and (provenance .. "\n") or "")
+                    .. T(_("Sent to %1 after %2 refused the picture."), provider_name, refused_by),
+                    nil, kinds, written, style)
+            end
+            if #(kinds or {}) == 0 then
+                go()
+                return
+            end
+            require("koassistant.ui.data_access").withAccess(opts.plugin, nil, {
+                features = ImageGenerator.withBookStyle(features, st.path, opts.ui),
+                kinds = kinds, providers = { p }, required = true, path = st.path, ui = opts.ui,
+                action_name = opts.entry and _("Illustrate") or _("Generate Image"),
+                provider_name = ImageGenerator.providerName(p, opts.plugin, features),
+                amounts = ImageGenerator.promptAmounts(),
+            }, guarded(go))
+        end))
+    end
     local function refusedPicture(message, final_prompt, provenance, kinds, written, style)
-        if plainer_tried or written ~= true or st.fixed_prompt or not (st.writer_on and st.writer_provider) then
+        local plainer = not plainer_tried and written == true and not st.fixed_prompt
+            and st.writer_on == true and st.writer_provider ~= nil
+        local others = ImageGenerator.otherImageProviders(tried, settings)
+        if not plainer and #others == 0 then
             fail(message)
             return
         end
@@ -3005,10 +3065,34 @@ function ImageGenerator._run(st)
         if status then status.close() end
         local ButtonDialog = require("ui/widget/buttondialog")
         local dialog
-        dialog = ButtonDialog:new{
-            title = message .. "\n\n" .. _("A picture is often refused because it looks like a well-known character from a film or a game. The prompt can be written again with the people in it described more plainly."),
-            buttons = {
-                { {
+        local why
+        if plainer and #others > 0 then
+            why = _("A picture is often refused because it looks like a well-known character from a film or a game. Its prompt can be written again more plainly, or sent as it is to another provider.")
+        elseif plainer then
+            why = _("A picture is often refused because it looks like a well-known character from a film or a game. The prompt can be written again with the people in it described more plainly.")
+        else
+            why = _("A picture is often refused because it looks like a well-known character from a film or a game. Another provider may draw the same prompt.")
+        end
+        -- the other providers two to a row: with all five keyed and the
+        -- writer's row the notice still stands whole on an e-reader's screen
+        local buttons, row = {}, nil
+        for _idx, p in ipairs(others) do
+            local button = {
+                text = T(_("Try with %1"), ImageGenerator.providerName(p, opts.plugin, features)),
+                callback = guarded(function()
+                    UIManager:close(dialog)
+                    tryWith(p, final_prompt, provenance, kinds, written, style)
+                end),
+            }
+            if row and #row == 1 then
+                row[2] = button
+            else
+                row = { button }
+                buttons[#buttons + 1] = row
+            end
+        end
+        if plainer then
+            table.insert(buttons, 1, { {
                     text = _("Try a plainer description"),
                     callback = guarded(function()
                         UIManager:close(dialog)
@@ -3038,14 +3122,14 @@ function ImageGenerator._run(st)
                                 end)
                         end))
                     end),
-                } },
-                { {
-                    text = _("Close"),
-                    id = "close",
-                    callback = function() UIManager:close(dialog) end,
-                } },
-            },
-        }
+                } })
+        end
+        buttons[#buttons + 1] = { {
+            text = _("Close"),
+            id = "close",
+            callback = function() UIManager:close(dialog) end,
+        } }
+        dialog = ButtonDialog:new{ title = message .. "\n\n" .. why, buttons = buttons }
         UIManager:show(dialog)
     end
 
