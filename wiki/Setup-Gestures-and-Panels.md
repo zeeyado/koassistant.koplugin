@@ -19,6 +19,9 @@ The wizard has two faces, chosen the first time you open KOAssistant (its menu, 
 9. **Open it fast**: one row per panel, **Quick Actions** (reader) and **Quick Settings** (file browser), each reading its gestures in the picker's order (tap corners first) or "not set"; tap a row to pick any KOReader gesture ([The wizard's gesture step](#the-wizards-gesture-step)). When the bottom-right corner is free in both modes, **Assign both to tap bottom-right corner** does it in one tap.
 10. **Finish**: what was set, a restart note when the font or a gesture needs one, and **Open Quick Settings**: the panel where the provider, the model and the switches are changed later.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard-emoji.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard-emoji.png" width="360" alt="The Setup Wizard's emoji display test"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 **After an update**, an update check: a note names what this version changed or added, with **Check now** and **Later**. Check now walks only those steps, each showing the current state with a choice to keep or change it, plus anything not set up yet (a provider, say, or the Button marks question when none of its boxes was ever touched). In this version: **Text selection** (whether KOAssistant's selection menu also opens in KOReader's own windows, with its state now and a choice to keep or change it). The check runs once per version; Later never asks again, and **Settings → Setup Wizard** runs any of its steps any time.
 
 **Settings → Setup Wizard** lists the topics (Connection, Privacy, Language, Icons, Button marks, Text selection, Gestures) with whether each is set up; a tap re-runs that step, **Run everything** the whole chain. A **Quick: Fresh start** reset (**Settings → Backup & Reset → Reset Settings...**) keeps your API keys and your subscription sign-in and offers the welcome chain when it is done (**Later** leaves it to **Run everything**). Everything the wizard sets can be changed later in Settings.
@@ -52,9 +55,8 @@ Assign **KOAssistant: Quick Settings** to a gesture for one-tap access to a two-
 
 A gesture works on the reading screen and in the file browser. A full page of KOAssistant's covers both (the Book Hub, a Group Hub and the Groups list, the X-Ray browser, Chat History, the notebooks list, the artifact browser, the picture gallery), so each such page's ☰ menu ends with a **Quick Settings** row that opens the panel over the page.
 
-![Quick Settings panel](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/QSpanel.png)
-
-*The screenshot shows an earlier version of the panel; today's has more tiles and no Temp tile.*
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick-settings-panel.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick-settings-panel.png" width="360" alt="Quick Settings in the file browser"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 - **Provider and Model:** switch between AI providers and models.
 - **Behavior and Domain:** change the communication style, the knowledge context and Research Mode (the Domain tile opens the Domain & Research picker).
@@ -85,9 +87,8 @@ The panel's **gear icon** (top-left) opens **Sort Items** (reorder and show or h
 
 Assign **KOAssistant: Quick Actions** to a gesture for fast access to reading-related actions. It works only while a book or document is open.
 
-![Quick Actions panel](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/QApanelmore.png)
-
-*The screenshot shows an earlier version of the panel.*
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick-actions-panel.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick-actions-panel.png" width="360" alt="Quick Actions while reading a book of a group"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 - **Default actions:** X-Ray, Recap, About, Document Summary, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz, Suggest from Library.
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the thirteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
@@ -100,6 +101,9 @@ You can add any book action to Quick Actions from Manage Actions (hold the actio
 ### The wizard's gesture step
 
 The Setup Wizard's **Open it fast** step shows the two panels with the gesture each has, Quick Actions in the reader and Quick Settings in the file browser, and lets you pick any KOReader gesture for either ([The gesture picker](#the-gesture-picker)). When the bottom-right corner is free in both modes, one button assigns both to **tap bottom-right corner**. After an update the same step shows what you have and offers to keep it.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard-gestures.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard-gestures.png" width="360" alt="The Setup Wizard's Open it fast step: the gesture each panel has"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 ### Manual Setup
 
@@ -122,9 +126,15 @@ Now the same tap gives you Quick Settings in the file browser and Quick Actions 
 
 **Settings → Gestures** lists KOAssistant's gesture actions with the gestures each one has now, whether they were set there or in KOReader's gesture manager: the built-in ones ([Available Gesture Actions](#available-gesture-actions)) and any action you added to the gesture menu. Tap an action for its own dialog: a **Remove** row per gesture it has, and **Add a gesture (reader)…** or **Add a gesture (file browser)…** for the modes it works in, which opens the gesture picker. Changes apply at once while KOReader's gesture plugin is loaded; otherwise they take effect after a restart, and the screen says so. A gesture bound to a KOAssistant action that no longer exists (one of your own actions that you deleted, for instance) is listed too, as "An action that no longer exists", with its **Remove** rows; deleting one of your own actions removes its gestures with it.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcuts-screen.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcuts-screen.png" width="360" alt="The Gestures screen: Quick Actions and Quick Settings on a corner, the rest not set"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 ### The gesture picker
 
 The picker lists KOReader's gesture sections with their free counts: Tap corner, Long-press on corner, One-finger swipe (the edge swipes and the short diagonal swipe), Double tap, Two-finger tap corner, Two-finger swipe, Spread and pinch, Two-finger rotation, and Multiswipes (offered while KOReader's multiswipes are on). A section lists its gestures; one in use shows what holds it ("Tap top-left corner: Toggle frontlight") and can still be picked: a confirm names the replacement, and the gesture then does only this (KOReader's own gesture manager can stack several actions on one gesture; the picker gives a gesture one). A gesture that already opens this action reads "(this one)" and offers to remove it. The corner long-presses carry a note while KOReader's "Ignore long-press on corners" setting is on.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcut-slot-picker.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcut-slot-picker.png" width="360" alt="The gesture picker for Quick Settings: each kind of gesture with how many are free"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 ### Build a KOReader QuickMenu
 

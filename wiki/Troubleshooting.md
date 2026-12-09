@@ -34,6 +34,9 @@ If Recap, Explain in Context, Analyze in Context or a custom action with `{book_
 
 **Book text is asked for the first time an action wants it.** If you answered "Not for this book", the book's value is Never: Book Settings → Privacy & Data → Book text sets it back to Follow global or Allow. For all books:
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/troubleshooting-privacy-table.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/troubleshooting-privacy-table.png" width="360" alt="Privacy & Data, page 2: Text Extraction, with book text on Ask"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 1. Open **Settings → Privacy & Data → Text Extraction**.
 2. Set **Book text** to Ask (the question comes back) or Allow (no question).
 3. On Allow a notice explains the token cost; that is expected.

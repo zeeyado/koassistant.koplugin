@@ -121,6 +121,9 @@ API keys are stored in plain text in a backup: include them only when you contro
 
 A backup is a `.koa` file (KOAssistant Archive), a tar.gz holding your settings, content and a `manifest.json` that records what is included, the plugin version and item counts. Good moments: before a major update, before a big change of settings, to move settings to another device, as a periodic snapshot.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup_options.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup_options.png" width="360" alt="What to include in a backup, at its defaults"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 ### Restoring
 
 1. **Settings → Backup & Reset → Restore from Backup**.
@@ -129,6 +132,9 @@ A backup is a `.koa` file (KOAssistant Archive), a tar.gz holding your settings,
 4. Choose what to restore (categories can be left out).
 5. Choose the mode: **Replace** (default, safest: your current settings are replaced outright) or **Merge** (advanced, below).
 6. Tap Restore Now and confirm, then restart KOReader (the last dialog offers Restart Now) for everything to take effect.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/restore_options.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/restore_options.png" width="360" alt="What to restore, and the mode: Replace existing"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 A restore point, a full backup with your API keys and chats, is created before every restore; a restore that fails midway rolls back to it on its own, and you can restore it yourself to undo a restore. It holds your API keys even when you left them out of your own backups, because an undo has to bring back everything, and like any backup with keys it keeps them in plain text; the confirmation before a restore says it is a full copy. A backup made before KOAssistant moved chats into the books' own sidecar files is imported into the current storage during the restore, so its chats appear in Chat History without an extra step.
 
@@ -143,6 +149,9 @@ In both modes a restore never hands out an old id again: a custom domain, behavi
 ### Managing backups
 
 **Settings → Backup & Reset → View Backups** lists every backup with its date and size, and the total size in its title. For each: **Info** (the manifest: what is included, version, timestamp), **Restore**, **Delete**. Restore points are in the same list (their names start with `koassistant_restore_point_`), and opening View Backups deletes the ones older than seven days.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backups-view-backups.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backups-view-backups.png" width="360" alt="View Backups: two backups with their dates and sizes"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 ### Moving settings to another device
 
@@ -170,6 +179,9 @@ The global browsers (artifacts, chats, notebooks, pinned items) run on small dev
 - **Quick: Fresh start**: resets all settings (your selections included), all actions, custom behaviors and domains, and custom providers and models; keeps API keys, your languages, KOReader's gesture assignments and chat history; then offers the Setup Wizard's welcome chain (**Later** leaves it to **Run everything** in **Settings → Setup Wizard**), and deletes `koassistant_chats.backup` (the copy of chats an old version's chat import kept), if there is one.
 - **Custom reset...**: a checklist of what to reset: settings, custom actions, action edits, action menus, custom providers and models, behaviors and domains, API keys (marked ⚠ when set to Reset). Tap each item to switch between Keep and Reset, then Reset Selected.
 - **Clear all chat history**: deletes every saved conversation: book, general and library chats. This cannot be undone.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/reset-settings-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/reset-settings-menu.png" width="360" alt="The Reset Settings menu"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 The action manager (**Settings → Actions & Prompts → Manage Actions**) has a ☰ menu with the action-related resets, and every ordering manager (Manage Actions, Highlight Menu, Dictionary Popup, Selection Menu, File Browser Items, QA Panel Actions, QA Panel Utilities, QS Panel Items, Input Dialog Actions) has a ☰ menu with links to the others. When to reset, and which option fits which problem: [Troubleshooting](Troubleshooting#settings-reset).
 

@@ -6,6 +6,9 @@ Three different things are called "language" in KOAssistant: the languages the A
 
 **Settings → AI Language Settings** controls what language the AI responds in.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/languages-your-languages.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/languages-your-languages.png" width="360" alt="Your languages: English and Arabic ticked"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 **Auto-detection.** KOAssistant takes your language from KOReader's UI language. If you have not configured any languages, the AI answers in your KOReader language (KOReader in Français: the AI answers in French), and translation and dictionary actions follow it too. The detected language shows as "(auto)" on the Your Languages row of AI Language Settings. Once you set a language yourself, auto-detection is no longer used. A reader who completed the setup wizard before this feature existed and never configured languages gets a one-time prompt offering the detected KOReader language (non-English UIs only).
 
 - **Your Languages**: the languages you speak or understand. The picker lists 47 languages in their own scripts (日本語, Français, Español …) and five classical ones; pick several. They are sent to the AI in the system prompt ("The user understands: …").

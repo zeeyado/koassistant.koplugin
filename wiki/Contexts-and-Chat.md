@@ -17,7 +17,8 @@ KOAssistant works in four contexts: a passage you highlight, a book, your librar
 
 ## Highlight mode
 
-![Highlight menu with KOAssistant actions](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/highlightmenu.png)
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlightmenu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlightmenu.png" width="360" alt="The highlight menu with the model button and KOAssistant's actions"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 Select text in a document and tap **Chat/Action (KOA)** in the highlight menu. The [input dialog](#managing-the-input-dialog) opens with the highlight actions. There you can also add extra instructions to any action before it runs (for example "esp. the economic implications" or "in simple terms").
 
@@ -76,6 +77,9 @@ The mode can be set per book ([Book Settings and Book Hub](Book-Settings-and-Boo
 ## Source selection
 
 Several actions let you choose what the AI works from before they run. One popup combines the **scope** (what part of the book) and the **source** (what data to send).
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/source_selection_popup.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/source_selection_popup.png" width="360" alt="Explain in Context's popup: the scope, then the source"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 **Scope.** The rows shown depend on the action, whether the book has a table of contents, and your reading position.
 
@@ -159,6 +163,9 @@ For academic texts, [Research Mode](Research-Mode) changes the prompts, the X-Ra
 ## Library mode
 
 Open Settings → Library Chat/Action, the **Library Chat/Action** tile in Quick Settings, or a gesture (KOAssistant: Library Chat/Action): you land straight in an input dialog with all library actions. File-browser multi-select works too: in KOReader's select mode (long-press a book, then **Select**, and tap the others), open the selection menu (the check mark at the top right, or a long-press) and tap **Compare with KOAssistant**, its last button.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/library_dialog.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/library_dialog.png" width="360" alt="Library Chat/Action about two books: the Library Scan actions and the actions on the chosen books"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 The library dialog splits its actions into two zones, each with its own button.
 
@@ -259,6 +266,9 @@ Actions that need web search, such as News Update, are in the gesture menu by de
 ## Session controls (chips)
 
 The first row of buttons under the text field holds the **chips**, followed by **Send**. Each chip controls one part of the request for this chat. Their order is fixed (Domain, Web, Tools, Quick, Scope, Attach, Spoiler), but you choose which ones show. Most chips follow one pattern: **tap** changes the value for this chat, **long-press** opens the saved default behind it, for this book or for all books. Closing that picker sets the chip back to the saved default, including any change you just made there. Chips that don't apply to a chat are hidden.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/input_dialog_chips.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/input_dialog_chips.png" width="300" alt="A book chat's input box: the chips, Send and the book actions"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/scope_chip_popup.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/scope_chip_popup.png" width="300" alt="The Scope chip: the book text to send with your message"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 | Chip | Shown in | Tap | Long-press |
 |---|---|---|---|

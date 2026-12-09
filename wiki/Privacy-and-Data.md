@@ -96,6 +96,9 @@ Automatic X-Ray and checkpoint builds have no moment to ask while you read, so t
 | **Allow everything** | Every kind goes without a question, book text included (it raises token costs). |
 | **Block everything** | Every kind set to Never: only your question, the selected text and the book info go (and the behavior, domain and Background texts, which no preset touches); reading position goes off too, so spoiler protection no longer knows where you are. Actions that need more are refused until you allow it. |
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/privacy-data-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/privacy-data-menu.png" width="360" alt="Privacy & Data, its first page: trusted providers, the preset, a row per kind of data"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 A preset sets the values for all books (Default (Ask) the trusted providers' column as well). The trusted providers list, each book's own values, Book info and the default scan folders stay as they are: under Allow everything and Block everything a trusted provider keeps its own column, and a book with its own Allow still sends that kind.
 
 ### The kinds of data
@@ -142,9 +145,15 @@ If your device supports emoji fonts, turn on **Settings → Display Settings →
 - (🔍), in an input dialog: the action may search the book with AI Book Tools (smart retrieval is available and the book's text is not set to Never; on Ask the run asks first; the Tools chip only decides whether the source popup preselects it)
 - ⚡, in an input dialog with Quick on: the action takes the Quick preset; the buttons without it run as they always do
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png" width="360" alt="Quick Actions with the data marks after each action"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 ## Per-Book Values
 
 Every kind that concerns one book's data (book text, highlights, annotation notes, notebook, the text around what you tap) can have its own value for one book in **Book Settings → Privacy & Data**, the book's Privacy & Data screen (its **For this book** tab; the **Global** tab holds the values for all books). A row reads **Follow global (Ask)** (the value for all books), **Follow group …** when the book follows a [group's value](#group-values), **Allow** or **Never**, and opens the same picker as the book's other settings: its **For this book** tab offers Follow global, a Follow group row for each of the book's groups that sets a value, **Allow** (sent without asking for this book) or **Never** (not sent, whatever else says); its **Global** tab sets the value for all books (Ask, Allow or Never). **Book info** comes after the five, with its own levels on the same two tabs. The question writes these rows too: **Allow for this book** sets Allow, **Not for this book** sets Never.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book-privacy-overrides.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book-privacy-overrides.png" width="360" alt="Privacy & Data for one book: Highlights on Never, the rest following global"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 - **A book's Never always wins**, even over [trusted providers](#trusted-providers) and an allowance given for one run, and it binds background features such as Automatic X-Ray too.
 - **A book's Allow satisfies only the global gate**: per-action flags still apply (see [Double-gating for Custom Actions](#double-gating-for-custom-actions)).
@@ -164,6 +173,9 @@ The Quick Settings panel's **Privacy & Data** tile opens this same screen: a tap
 ## Trusted Providers
 
 **Settings → Privacy & Data → Trusted Providers** lists every provider, built-in and custom. Tick the ones you fully trust (for example a local Ollama) and tap Save.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/trusted-providers-dialog.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/trusted-providers-dialog.png" width="360" alt="Select providers to trust, with Ollama ticked"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 A trusted provider follows its own column of values, **Settings → Privacy & Data → What trusted providers may use**: one row per kind of data, Allow for all of them unless you change it, so nothing is asked for requests that go to a trusted provider. Set a kind to Ask or Never there and it applies to trusted providers only; every other provider follows the rows of Privacy & Data.
 

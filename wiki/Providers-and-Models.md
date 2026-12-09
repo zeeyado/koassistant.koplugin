@@ -128,6 +128,9 @@ The credits arrive each billing month, are spent before any credits you bought, 
 - `*` marks the community set, and ★ marks a custom provider (hold it for its options: [Managing custom providers](#managing-custom-providers)).
 - Below the providers: **Quick setup: Local provider...**, **Add custom provider...** and, once you have custom providers, **Manage custom providers (N)...** ([Custom providers](#custom-providers)).
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/provider-model-hub.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/provider-model-hub.png" width="360" alt="The provider list: the providers you can use, a ★ custom provider, and Show all providers"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 ### A provider's model menu
 
 - The first row is a reminder: "Hold to manage. ★ = custom, ♥ = favorite". Your custom models come first (★), then the built-in list in its order. ♥ marks a [favorite](#favorite-models); "· fast", "· ultrafast" and the other tier names mark the models the [speed tiers](#model-speed-tiers) use, your own tier picks included; "(default)", "(your default)" or "(system default)" mark the [defaults](#default-models). The menu opens on the page holding the model in use.
@@ -140,12 +143,18 @@ The credits arrive each billing month, are spent before any credits you bought, 
   - **Model tiers...** ([Model speed tiers](#model-speed-tiers)).
   - Custom providers also have **Edit provider...**.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-menu.png" width="360" alt="Anthropic's model menu: the tier of each model, a ♥ favorite and the default"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 ### Ollama
 
 - The model menu lists the models installed on the active server, not a built-in list: tap **Refresh installed models** with the server running to fetch them (switching servers fetches them too). A model you added by hand or had selected that the server does not have is marked "(not installed)". If the default `llama4` is not installed, the first installed model is the default.
 - **Server: …** manages several servers: "This device (localhost:11434)" plus any you add with **Add server...** (an address such as `192.168.1.20:11434`, and an optional name). The machine must serve Ollama on the network, not just on localhost; the port is usually 11434. Tap a server to switch to it: its installed models are fetched, and the model you last used there comes back. Hold a saved server to rename or remove it.
 - **Context window: …** decides how big a window KOAssistant asks Ollama for. The default, **Server decides**, sends no size, so your Modelfile or `OLLAMA_CONTEXT_LENGTH` stays in charge (Ollama's own default is 4096 tokens). **Fit to request, max 8K** up to **Fit to request, max 128K** size the window to each request, never above the cap you pick; Ollama reserves memory for whatever it is given, so a large window on a large model can push it onto the CPU or stop it loading. KOAssistant checks the model's effective window before sending an oversized prompt and warns rather than letting Ollama silently cut the text, and it reports a request that comes back cut.
 - Picking a model reads its capabilities from the server (tool support for AI Book Tools).
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ollama-servers.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ollama-servers.png" width="360" alt="Ollama servers: this device and a second computer, and Add server…"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 ## API keys
 
@@ -160,6 +169,9 @@ The credits arrive each billing month, are spent before any credits you bought, 
 ### Multiple keys per provider
 
 You can store more than one key for the same provider (a free Gemini key and a paid one, or a personal key and a spending-capped one) and switch between them without editing files:
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-key-manager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-key-manager.png" width="360" alt="Gemini's key manager: a named key added in the app and one from apikeys.lua"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 - The key manager ("Gemini API keys (tap to use, hold to manage)") lists every key you have for that provider, masked (`AIz...x3Fq`), each labeled with where it came from (added in app, or apikeys.lua); ● marks the one in use.
 - **Tap a key to use it.** The switch applies from the next request, everywhere (chat, provider tests, image generation).
@@ -351,6 +363,9 @@ Beyond your single default model, KOAssistant ranks each provider's models into 
 | **Standard** | Balanced performance and cost |
 | **Fast** | Optimized for speed and lower cost |
 | **Ultrafast** | Smallest and cheapest models for basic tasks |
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-tiers.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-tiers.png" width="360" alt="Anthropic's model tiers: a model for each, Fast set to a pick of your own"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 What uses them:
 

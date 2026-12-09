@@ -37,6 +37,9 @@ A behavior defines the AI's personality, communication style and response guidel
 
 **Built-in behaviors.** Twenty-four ship with the plugin. The provider-inspired styles come in three sizes, Mini (about 100 words), Standard (about 250) and Full (about 700), and every style works with every provider:
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/manage_behaviors.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/manage_behaviors.png" width="360" alt="Manage Behaviors, page 2: a behavior from your behaviors folder, then the specialized built-ins"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 - **Claude Style** (Mini, Standard, Full), based on Anthropic's published guidelines. **Claude Style (Standard) is the default.**
 - **DeepSeek Style** (Mini, Standard, Full): analytical and methodical.
 - **Gemini Style** (Mini, Standard, Full): professional and balanced.
@@ -80,6 +83,9 @@ Keep the sticky behaviour in mind: a global domain set for one task applies to e
 ## The per-book Background
 
 A standing note about one book, written in Book Settings or from the **Background** row of the Domain & Research picker on its book target (the editor says only the first 2,000 characters are sent; a longer note is kept whole, the rest just does not go out): what you are reading it for, how to treat it ("I'm reading this critically; flag questionable claims"). It is sent with every request for that book, next to the behavior and the domain, framed as context rather than instruction, so it reaches every action, gesture and chat on its own. There is no privacy switch: writing it is the consent, and it stays empty otherwise. An action that skips the domain skips it too unless its own setting says otherwise, and **Settings → Chat & Export Settings → Quick Answer Preset → Skip Book Background** leaves it out of Quick Answer chats. A group can set a Background for its books.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/domain_research_picker.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/domain_research_picker.png" width="360" alt="Domain & Research for one book: Synthesis picked and a Background set"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 ## Better results
 

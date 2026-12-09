@@ -14,9 +14,8 @@ An action is a prompt template with settings of its own: it can override the beh
 
 ### The Action Manager
 
-![Action Manager](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/actionmanager.png)
-
-*The screenshot shows an earlier version of the list.*
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/actionmanager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/actionmanager.png" width="360" alt="Manage Actions, page 4: a ★ custom action, the ⚙ edited X-Ray, the data marks after each name"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 **Settings → Actions & Prompts → Manage Actions** lists every action under its context heading: Highlight Context, Book Context, Library Context, General Context, and combined headings such as Highlight & Book for an action in several contexts. Under a one-line legend at the top, **+ Add Action** opens the editor ([Creating actions](#creating-actions)). Manage Actions is also a tile of the Quick Settings panel.
 
@@ -36,6 +35,9 @@ The lists that place actions in a menu (Highlight Menu Actions and the others) m
 ### The details screen
 
 Hold an action in the Action Manager for its details: its description, whether it works only while reading, its context, source and status, its flags, its AI settings and its prompt. The buttons depend on where the action comes from:
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_details.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_details.png" width="360" alt="Action Details of Explain over Manage Actions: Edit Settings, Duplicate and its placements"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 | Action | Buttons |
 |---|---|
@@ -57,6 +59,9 @@ Each input dialog has its own action list and order: Book, Closed Book, Highligh
 ## The action hold menu
 
 Long-press an action button in the highlight menu, the dictionary popup, the Quick Actions panel, an input dialog, the file browser's long-press menu or the menu a text selection gets inside a window, and the same menu opens. Its title is the action's description, then one line that says which of the input dialog's chips (and of the settings behind them) the action follows: see [What the action follows](#what-the-action-follows) below. It also opens on a grayed-out button (a library selection action before you add books, for example), without the run buttons.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_hold_menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_hold_menu.png" width="360" alt="Explain held in the highlight menu: ways to run it once, then Remove, Edit… and More…"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 **Run it once another way.** The buttons at the top run the action this one time with a change, and change no setting:
 
@@ -139,6 +144,9 @@ Tap **+ Add Action** at the top of Manage Actions. The editor takes three steps:
    - **Include book info** (highlight actions; ticked for a new one): send the book's title and author with the highlight.
    - **Takes the Quick preset**: the ⚡ chip, an action's long-press **Quick answer** and Quick Answer On by Default reach this action. Off for a new action. Not offered for an action that saves a result (X-Ray, Summary and the like): a short answer would break what it saves. The settings editor of a built-in action has the same box, and Action Details shows the value.
    - The data-access boxes, the per-action half of [double-gating](Privacy-and-Data#double-gating-for-custom-actions): **Allow text extraction**, **Allow highlight use**, **Allow annotation use (notes)** (which ticks highlight use with it), **Allow notebook use** for highlight and book actions; **Allow Library Scan** for any action (on a built-in action, the ones that use the library), and **Allow reading habits** under it once it is ticked (the habits are read from the library's books). Ticking one whose data is set to Never for all books (Settings → Privacy & Data) says so: the action is refused, or that data is not sent, until you change it.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_editor_settings.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_editor_settings.png" width="360" alt="Step 3 of 3 of a new highlight action: its settings, two to a row"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 **Create** saves the action, turned on and marked ★.
 
@@ -336,6 +344,9 @@ Changes take effect the next time the highlight menu opens.
 
 The first KOAssistant button of the highlight menu shows your model: 🤖 and its name, or "Model: …" without emoji icons. It is on by default, as the **Switch model** entry of Settings → Menus & Buttons → Highlight Menu Actions: tap it there to remove it, hold it to move it like any other entry (added back, it goes first).
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model_button_list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model_button_list.png" width="360" alt="The model button tapped: two ♥ favorite models and More models…"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 - **Tap** the button for your [favorite models](Providers-and-Models#favorite-models) (♥) and your recent picks, then **More models…** (with neither yet, the full model picker opens at once). A pick changes your model, the button updates, and the menu and your selection stay open, so the next action you tap runs on it. Long-press a model in that list to add it to or remove it from your favorites.
 - Actions with a model of their own keep it. To run one action once on another model, long-press the action instead.
 - **Long-press** the button itself for **Remove from the highlight menu** and **Other placements…**.
@@ -355,6 +366,9 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 - **Show Add to Notebook button** (off): an **Add to notebook** button that saves the selected text straight to this book's notebook.
 - **(KOA) Mark** (Every KOAssistant button): which of KOAssistant's buttons end with "(KOA)", to tell them apart from KOReader's own. **Every KOAssistant button** marks all of them. **Only names KOReader has too** marks only a button whose name one of KOReader's own buttons has as well, such as Translate and Dictionary; Explain and the rest then read without the mark. **Never** marks none.
 - **Highlight Menu Actions**: which actions appear, and their order (up to 30 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image; the last two appear only when the book has an X-Ray, and when an image provider is configured. See [Highlight menu actions](#highlight-menu-actions).
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png" width="360" alt="Highlight Menu Actions: the actions in the highlight menu, ticked and numbered in order"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 ### Dictionary popup
 

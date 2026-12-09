@@ -128,6 +128,9 @@ An interactive comprehension quiz, one question at a time:
 - **Short answer:** tap **Show Answer** for a model answer and its key points, then grade yourself with **Got it right** or **Missed it**.
 - **Discussion:** tap **Show Key Points** for what a good answer should cover, then grade yourself.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quiz-scope-popup.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quiz-scope-popup.png" width="360" alt="The Quiz popup in the middle of a chapter: the scope, then the source"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 Questions come grouped by type, multiple choice first. The bottom row moves between them (**‹ Prev**, **Next ›**, the question number to jump to any question, **Close**), and **Finish** on the last question shows your score, overall and per type, with **Copy**, **Export**, **Notebook** (adds the results to the book's notebook) and **Review All**. The quiz is written in your response language even when the book is in another one. Its answer is not streamed onto the screen, so nothing gives the answers away while it arrives, and a notification says so when the AI returns a different number of questions than you asked for. If the answer can't be read as a quiz, the raw response is shown instead.
 
 Run it from Quick Actions: its popup offers the usual scopes and sources (full document or a section; full text, summary or AI knowledge) plus two quiz-only scopes, **Current chapter** and **Current chapter so far**, resolved at the same chapter level as the [chapter-end quiz](#chapter-quiz). **Current chapter so far** shows only when you are partway through a chapter, and while spoiler protection is on, mid-chapter it replaces **Current chapter**. The result is saved as an artifact: tap Quiz again to view it (**Continue / Review** where you left off, or **Take Again**) or to start a **New Quiz…**.
@@ -139,6 +142,9 @@ Question count, difficulty and the question types come from the [chapter quiz se
 KOAssistant can offer a quiz when you finish a chapter. It is off by default: turn on **Settings → Reading & Library → Chapter Quiz → Quiz on Chapter End** (the submenu row reads "Chapter Quiz: On" or "Chapter Quiz: Off"). It needs a book with a table of contents.
 
 When you turn the page out of a chapter into the next one, a popup says "End of: *chapter*. Would you like a comprehension quiz?" with **Quiz**, **Skip**, **Not for this book** (turns chapter quizzes off for this book) and **Quiz settings…** (this book's quiz settings, after which the offer comes back). The quiz covers that chapter's own pages (their text is sent when the book's text is allowed; the first time, it asks). If you read through several chapters, the newest offer replaces the previous one.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/chapter-quiz-offer.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/chapter-quiz-offer.png" width="360" alt="At a chapter's end: Quiz, Skip, Not for this book and Quiz settings…"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 No offer comes:
 

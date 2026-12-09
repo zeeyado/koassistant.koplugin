@@ -40,6 +40,9 @@ Research mode lives in the **Domain & Research** picker, in a "Research Mode" se
 - **Book Settings**: the **Research mode** row (or the Domain row);
 - **Settings → Actions & Prompts → Default Domain & Research** (the row names your default domain), which opens on the Global target.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/domain-research-picker.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/domain-research-picker.png" width="300" alt="Domain & Research for one book: the domains, then the Research Mode section"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/domain-chip-research.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/domain-chip-research.png" width="300" alt="A chat with research mode on: the 🔬 Domain chip"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 When a book is in scope, the picker's top row is a target toggle, **For this book | Global**, shared by the domain and research mode. The picker opens on **For this book** whenever a book is in hand; general and library chats use the global target.
 
 - **Book target:** **Follow global (On or Off)** / **On** / **Off**, saved with the book.

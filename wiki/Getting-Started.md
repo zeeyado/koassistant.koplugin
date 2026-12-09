@@ -74,6 +74,9 @@ There are three ways. Use whichever suits you.
 
 Your first key also selects its provider, so it is ready to use.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-keys-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-keys-menu.png" width="360" alt="API Keys & Auth: Anthropic with a key typed in the plugin, DeepSeek with one from apikeys.lua"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 ### Option B: In apikeys.lua
 
 In the plugin folder, make a copy of `apikeys.lua.sample` named `apikeys.lua`:
@@ -111,6 +114,9 @@ KOAssistant stores the login's access and refresh tokens in its settings and nev
 ## 5. Try It Out
 
 Open a book, select a passage (long-press and drag), and in the highlight menu tap a KOAssistant action such as **Explain (KOA)** or **Translate (KOA)**. "(KOA)" marks KOAssistant's buttons next to KOReader's own.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/first-action-highlight-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/first-action-highlight-menu.png" width="360" alt="A passage selected, and the highlight menu with KOAssistant's actions, each marked (KOA)"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 That's it: you're up and running. To check a key without opening a book, **Settings → Advanced → Test Connection** sends a short test message to the provider in use.
 

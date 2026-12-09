@@ -19,6 +19,9 @@ Several per-book values are also reachable from the input dialog's chips: tap **
 
 Each row shows its current value: most read "Follow global (X)" when the book has not set them, and "Follow group X (value)" when the book follows one of its [groups](Book-Groups-and-Series) for that setting. Most open a small picker in which **Follow global** is a choice, and so is following a group that sets the value; many of these pickers also have a **Global** tab beside **For this book**, and Book Settings opens them on the book's tab (the Global tab changes the global default instead). The screen leads with a few headline rows (Domain, Background, Research mode, Spoiler protection, Group, Image style) and continues with six sub-screens, each with a badge counting its customized settings (the quiz overrides count as one): **X-Ray**, **Chat behavior**, **Privacy & Data**, **Identity**, **Quiz settings**, **Languages**.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book-settings-main.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book-settings-main.png" width="300" alt="Book Settings of a book on its own: two values set for it, the rest following global"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book_settings.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book_settings.png" width="300" alt="Book Settings of a book in a group: spoiler protection following the group"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 ### Headline rows
 
 | Setting | Choices | Notes |
