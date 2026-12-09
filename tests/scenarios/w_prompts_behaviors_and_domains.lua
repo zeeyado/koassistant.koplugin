@@ -20,7 +20,7 @@ ds:saveSetting(BookSettings.KEY_BACKGROUND, "Reading this aloud with my niece: k
 S.plugin:onKOAssistantBookChat()
 S.settle()
 -- (the chip carries the domain's name once one is set)
-S.tap("Synthesis")
+S.tap({ "^🏛️ Synthesis" })
 S.note("domain picker:", table.concat(S.texts(), " | "))
 S.wiki("domain_research_picker.png")
 S.closeAll()

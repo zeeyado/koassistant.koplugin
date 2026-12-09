@@ -9,7 +9,7 @@ W.prose(70)
 -- The Domain chip's picker on "For this book"
 S.plugin:onKOAssistantBookChat()
 S.settle()
-S.tap("Domain")
+S.tap({ "^🏛️" })
 S.note("domain picker:", table.concat(S.texts(), " | "))
 S.wiki("domain-research-picker.png")
 S.closeAll()

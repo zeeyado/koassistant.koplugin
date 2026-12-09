@@ -209,7 +209,12 @@ function S.features(values)
     s:saveSetting("features", f)
     s:flush()
 end
-S.features({ auto_check_updates = false })
+-- The Setup Wizard's update notice ("KOAssistant was updated to ...") is for a
+-- reader who updates: this home has seen this version's, read from the plugin's
+-- own version so a release that adds update steps does not bring it back (B887:
+-- from 2026-11-30 it covered every wiki shot's screen)
+S.features({ auto_check_updates = false,
+    _wizard_version = require("koassistant.core.paths").meta().version })
 
 --- Every scheduled task now (the 2 s debounces, the marks' settle)
 function S.settle(rounds)

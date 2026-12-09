@@ -76,7 +76,7 @@ S.closeAll()
 -- The model button first in the highlight menu, its list open
 W.select(2, 14)
 W.highlightMenu()
-S.tap({ "^Model: " })
+S.tap({ "^🤖 " })
 S.note("model list:", table.concat(S.texts(), " | "))
 S.wiki("model_button_list.png")
 S.closeAll()

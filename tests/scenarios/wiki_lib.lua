@@ -13,6 +13,20 @@ return function(S)
     local W = {}
     local UIManager = S.UIManager
 
+    -- The picture profile: what a reader sees after the Setup Wizard, whose
+    -- icons step turns these three on together (the maintainer, 2026-11-19:
+    -- "it should match the expected user setup, which means all emoji on").
+    -- Buttons with an emoji read by it ("🏛️ None", not "Domain: None"): tap
+    -- them by it. A scenario may still turn one off after this.
+    S.features({ enable_emoji_icons = true, enable_emoji_panel_icons = true,
+        enable_data_access_indicators = true })
+    -- and the wizard finished: unfinished, its welcome (or its "A backup was
+    -- found" question) opens over a page that sets up no provider
+    local profile = require("luasettings"):open(require("datastorage"):getSettingsDir()
+        .. "/koassistant_settings.lua")
+    profile:saveSetting("setup_wizard_completed", true)
+    profile:flush()
+
     -- Fake keys, shaped like real ones, never sent anywhere
     W.FAKE = {
         anthropic = "sk-ant-api03-wikishot0000000000000000000000000000000000000000000000",

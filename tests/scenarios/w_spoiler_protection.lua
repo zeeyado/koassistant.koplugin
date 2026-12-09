@@ -8,7 +8,7 @@ W.prose(12)
 -- The Spoiler chip's long-press picker, from a book chat's input dialog
 S.plugin:onKOAssistantBookChat()
 S.settle()
-S.hold({ "^Spoiler" })
+S.hold({ "^🛡️" })
 S.note("spoiler picker:", table.concat(S.texts(), " | "))
 S.wiki("spoiler-chip-picker.png")
 S.finish()
