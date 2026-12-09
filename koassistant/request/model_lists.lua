@@ -105,32 +105,35 @@ local ModelLists = {
     },
 
     gemini = {
-        -- Gemini 3.x (current generation)
-        "gemini-3.8-flash",             -- newest flash (default since 2026-09-28; same price as 3.7,
-                                        -- battery 2026-09-28: default thinking ON, effort
-                                        -- low/medium/high, MINIMAL rejected, tools + replay +
-                                        -- streaming green, grounding on the paid key, answers
-                                        -- on a free key)
         -- Gemini 4 (batteries 2026-10-14, 2026-11-18 and 2026-12-08, paid key): all think by
         -- default, take low/medium/high (Neon and Hydrogen xhigh too), reject MINIMAL, and a
         -- budget of 0 does not turn thinking off; tools, replay and streaming green (grounding
         -- was probed on Argon alone; the others take it from the family grant).
+        "gemini-4-hydrogen",            -- default since 2026-12-09: Google's general-purpose Gemini 4
+                                        -- model, its named upgrade from 3.8 Flash (GA 2026-11-12,
+                                        -- $1.50/$7.50); answers on a free key (the maintainer,
+                                        -- 2026-12-09). Timed that day beside 3.8 Flash, one short
+                                        -- request each on the paid key: 4.9 s against 9.4 s, but the
+                                        -- same text counted 149 input tokens against 111
         "gemini-4-carbon",              -- frontier: Google's "strongest reasoning model" (GA 2026-11-10,
                                         -- paid only: $2/$10 to 2026-11-30, then $4/$20)
-        "gemini-4-hydrogen",            -- Google's general-purpose Gemini 4 model, its named upgrade from
-                                        -- 3.8 Flash (GA 2026-11-12, $1.50/$7.50; free tier per its pricing
-                                        -- page, not checked with a free key). No tier slot yet: 3.8 Flash
-                                        -- costs half until 2026-12-31 and the same from 2027-01-01
         "gemini-4-neon",                -- between Hydrogen and Carbon (GA 2026-11-18, paid only, $3/$15,
                                         -- 1M context, 64K out); no tier slot: paid only, like Carbon
-        "gemini-3.5-flash-lite",        -- fast/ultrafast (newest lite)
+        "gemini-3.5-flash-lite",        -- fast/ultrafast (newest lite: there is no Gemini 4 Lite, and
+                                        -- no Gemini 4 model can stop thinking)
         -- Since 2026-10-08 Google answers gemini-3.7-flash with 3.8-flash and gemini-3.5-flash
         -- with 3.6-flash (the response's modelVersion says so): both left the picker and
         -- saved picks move via _retired.
         -- gemini-4-argon left 2026-12-08: deprecated 2026-12-01, Google answers it with
         -- Carbon from 2026-12-15 (changelog); a saved pick moves via _retired.
-        "gemini-3.6-flash",             -- previous flash
+        "gemini-3.8-flash",             -- previous flash, the default 2026-09-28 to 2026-12-09 (battery
+                                        -- 2026-09-28: default thinking ON, effort low/medium/high,
+                                        -- MINIMAL rejected, tools + replay + streaming green,
+                                        -- grounding on the paid key, answers on a free key); Google
+                                        -- doubles its price to Hydrogen's on 2027-01-01
         "gemini-3.1-flash-lite",        -- previous lite (Google shuts it down 2027-05-07)
+        -- gemini-3.6-flash left the picker 2026-12-09 (one previous version per line: 3.8
+        -- Flash); Google still serves it, so an explicit pick is kept and a baked default moves.
         -- gemini-3.1-pro-preview left the picker 2026-11-18 (one previous frontier: Argon).
         -- The 2.5 models left the picker 2026-10-14 (maintainer: one previous version per
         -- line). Google serves them only to accounts that used them before (2026-09-18);
@@ -810,7 +813,7 @@ local ModelLists = {
         openai     = { "gpt-6.1-terra", "gpt-5.6-terra", "gpt-5.5", "gpt-5.4", "gpt-5.2" },
         openai_codex = { "gpt-6-luna", "gpt-5.6-terra", "gpt-5.5", "gpt-5.4" },
         bedrock    = { "deepseek.v3.2" },
-        gemini     = { "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-3-flash-preview" },
+        gemini     = { "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-3-flash-preview" },
         deepseek   = { "deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro", "deepseek-chat" },
         ollama     = { "llama4", "llama3.3" },
         groq       = { "openai/gpt-oss-120b", "llama-3.3-70b-versatile" },
@@ -1053,7 +1056,7 @@ local ModelLists = {
             openai = "gpt-6.2-sol",                  -- same price as 6.1-sol ($2/$10); reasons by default and cannot turn it off
             openai_codex = "gpt-6.1-sol",   -- needs a paid plan: refused on free accounts with the plan tip (maintainer 2026-10-11, amending the 2026-08-15 ruling for flagship alone)
             deepseek = "deepseek-v4-pro",
-            gemini = "gemini-3.8-flash",             -- Pro models are paid-only; keep tier free-tier usable (3.8-flash answers on a free key 2026-09-28)
+            gemini = "gemini-4-hydrogen",            -- Neon and Carbon are paid only; keep the tier free-key usable (Hydrogen answers on one, 2026-12-09)
             groq = "openai/gpt-oss-120b",            -- llama picks deprecated by Groq 2026-08-16
             mistral = "mistral-large-4",             -- the -latest alias is plan-gated on the free tier (403, 2026-11-06)
             xai = "grok-4.7",
@@ -1075,7 +1078,7 @@ local ModelLists = {
             openai = "gpt-6.1-terra",  -- standard/default since 2026-11-06 ($1/$5)
             openai_codex = "gpt-6-luna",   -- since 2026-12-08: 5.6 Terra leaves Codex 2026-12-23 and its successor 6.1 Terra needs a paid plan
             deepseek = "deepseek-flash",
-            gemini = "gemini-3.8-flash",
+            gemini = "gemini-4-hydrogen",
             groq = "openai/gpt-oss-120b",
             mistral = "mistral-large-4",             -- the free plan allows no requests on medium (0 per minute, 2026-11-06); Large 4 is cheap
             xai = "grok-4.20-0309-non-reasoning",

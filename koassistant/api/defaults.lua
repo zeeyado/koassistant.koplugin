@@ -15,7 +15,7 @@ local function getDefaultModel(provider)
         anthropic = "claude-sonnet-5-5",
         openai = "gpt-5.5",
         deepseek = "deepseek-flash",
-        gemini = "gemini-3.8-flash",
+        gemini = "gemini-4-hydrogen",
         ollama = "llama4",
         groq = "openai/gpt-oss-120b",
         mistral = "mistral-large-latest",

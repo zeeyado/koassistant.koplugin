@@ -49,7 +49,7 @@ You need an API key from at least one AI provider, or a ChatGPT account ([Option
 
 | Provider | Cost | Where to get a key |
 |----------|------|--------------------|
-| Gemini | Free tier (Flash models) | [aistudio.google.com](https://aistudio.google.com/) |
+| Gemini | Free tier (Hydrogen and Flash models) | [aistudio.google.com](https://aistudio.google.com/) |
 | Groq | Free tier | [console.groq.com](https://console.groq.com/) |
 | Ollama | Free, runs on your own computer | [ollama.com](https://ollama.com/) |
 | Anthropic | Pay per use | [console.anthropic.com](https://console.anthropic.com/) |
