@@ -5,11 +5,16 @@ dictionary window, where the reader turned that on (Dictionary Settings,
 Show KOReader's Dictionary in the Minimal Popup; `dictionary_in_popup`).
 
 No AI and no network: the definitions are the ones KOReader's window would
-show (its lookup is done when KOReader hands them to `showDict`, which
-main.lua wraps), each drawn as it is kept in a note (`entryText`: plain text,
-every line a paragraph, the headword above it by the reader's choice) by a
-dictionary window built for this and never shown, as a kept definition is
-drawn when its passage is tapped. Several dictionaries' answers: the popup's
+show. The popup is built where KOReader builds that window (B895: `around`
+and `install`): KOReader's showDict builds it at its end, once every patch
+another plugin put on showDict has done its part (a Quran plugin picks the
+entry of the place the word was held at), and KOReader shows the popup in
+that window's place. Each entry is drawn as that window draws it
+(`entryHtml`: an HTML dictionary's own HTML on KOReader's stylesheet for
+dictionaries and the dictionary's own, a plain one's text line by line), the
+headword above it in bold by the reader's choice (Headword in the Popup), by
+a dictionary window built for this and never shown, which takes a word held
+in the text and the mark's rows. Several dictionaries' answers: the popup's
 foot turns from one to the next (the arrows and a count; a swipe left or
 right, as in KOReader's window).
 
@@ -107,27 +112,95 @@ function DictPopup.spotFor(spot, word, now, clean)
     return spot.boxes
 end
 
---- What the popup shows of one result, pure: the definition as it is
---- written into the note when it is kept (AskGPT:keepDictionaryDefinition):
---- plain text, every line a paragraph, the headword in bold above it by the
---- reader's choice (Headword in the Note). nil for a result with nothing to
---- show.
+--- The reader's choice of the headword above an entry (Headword in the
+--- Popup, `dict_popup_headword`), pure: "always" as shipped (KOReader's
+--- window always shows it), "differs", "never".
+function DictPopup.headwordMode(features)
+    local mode = type(features) == "table" and features.dict_popup_headword or nil
+    return DictButtons.HEADWORD_MODES[mode] and mode or "always"
+end
+
+-- Text as HTML text
+local function escaped(text)
+    return (text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+-- A plain dictionary's entry as KOReader's window lays it out: every line
+-- kept as it is (its spaces too), each in the direction its first letter
+-- gives (that window's text widget finds each paragraph's direction so)
+local function plainHtml(text)
+    local Bidi = require("koassistant.ui.bidi")
+    local out = {}
+    text = text:gsub("\r\n", "\n"):gsub("^%s*\n", ""):gsub("%s+$", "")
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        local first
+        for token in line:gmatch("%S+") do
+            first = Bidi.tokenDirection(token)
+            if first then break end
+        end
+        local open = first == "rtl" and '<div class="koa-line" dir="rtl">' or '<div class="koa-line">'
+        out[#out + 1] = open .. (line:find("%S") and escaped(line) or "&#160;") .. "</div>"
+    end
+    return table.concat(out)
+end
+
+--- The stylesheet's part of the popup's own: the headword's line, a plain
+--- entry's lines. After KOReader's and the dictionary's own.
+DictPopup.OWN_CSS = [[
+
+.koa-headword {
+    font-weight: bold;
+    font-size: 1.1em;
+    text-align: left;
+    margin: 0 0 0.3em 0;
+}
+
+.koa-line {
+    white-space: pre-wrap;
+    margin: 0;
+}
+]]
+
+--- What the popup shows of one result, pure (B895): the entry as KOReader's
+--- window shows it. An HTML dictionary's own HTML (its comments out: marks
+--- for a program, never drawn); a plain dictionary's text with every line
+--- kept (plainHtml). Above it, in bold, the headword, which KOReader's window
+--- shows in its word bar, by the reader's choice (headwordMode), never where
+--- the entry starts with it. nil for a result with nothing to show.
 -- @param results KOReader's results
 -- @param index which one
 -- @param word the looked-up word as it stands in the text
--- @param features the reader's settings (dict_note_headword)
+-- @param mode "always" | "differs" | "never"
 -- @param how { to_plain = KOReader's HTML to text; fold, clean = DictButtons.sameWord's }
--- @return string|nil the text, table|nil { dictionary, headword }
-function DictPopup.entryText(results, index, word, features, how)
+-- @return string|nil the HTML, string|nil the entry as text (as a note keeps it), table|nil { dictionary, headword }
+function DictPopup.entryHtml(results, index, word, mode, how)
     how = how or {}
     local text, from = DictButtons.shownDefinition({ results = results, dict_index = index }, how.to_plain)
     if not text then return nil end
-    text = require("koassistant.chat.highlight_note").linesAsParagraphs(text)
-    if text == "" then return nil end
-    local line = DictButtons.headwordText(DictButtons.headwordLine(from and from.headword, word, text,
-        type(features) == "table" and features.dict_note_headword or nil, how))
-    if line then text = line .. "\n\n" .. text end
-    return text, from
+    local result = results[index]
+    local body
+    if result.is_html then
+        body = result.definition:gsub("<!%-%-.-%-%->", "")
+    else
+        body = plainHtml(result.definition)
+    end
+    local line = DictButtons.headwordLine(from.headword, word, text, mode, how)
+    if line then body = '<div class="koa-headword">' .. escaped(line) .. "</div>" .. body end
+    return body, text, from
+end
+
+-- KOReader's stylesheet for a dictionary's entries (its own function: the
+-- reader's justification, its margins) with the dictionary's own after it,
+-- then the popup's (OWN_CSS)
+local function entryCss(result)
+    local css
+    local ok, DictQuickLookup = pcall(require, "ui/widget/dictquicklookup")
+    if ok and type(DictQuickLookup) == "table" and type(DictQuickLookup.getHtmlDictionaryCss) == "function" then
+        local got_ok, got = pcall(DictQuickLookup.getHtmlDictionaryCss, { css = result.css })
+        if got_ok and type(got) == "string" then css = got end
+    end
+    if not css then css = type(result.css) == "string" and result.css or "" end
+    return css .. DictPopup.OWN_CSS
 end
 
 --- The next result's number, pure: one step on or back, round the ends as
@@ -174,15 +247,39 @@ local function bypassAction(plugin, features)
     return action
 end
 
---- Take a lookup KOReader has finished, where the popup shows it: called by
---- main.lua's wrapper of `ReaderDictionary:showDict`, with what KOReader
---- handed it.
+-- This lookup is over: out of the list of open popups
+local function forget(state)
+    for i = #DictPopup.open, 1, -1 do
+        if DictPopup.open[i] == state then table.remove(DictPopup.open, i) end
+    end
+end
+
+-- KOReader's selection of the word comes off, as its window's close takes it
+-- off (at once: the popup stands beside the word, and KOReader reads a tap
+-- while it holds a hold's place as that hold's end)
+local function clearSelection(state)
+    local highlight = state.highlight
+    state.highlight = nil
+    if highlight and highlight.clear then pcall(highlight.clear, highlight) end
+end
+
+-- The popup's chat window (never shown) is let go
+local function release(state)
+    local viewer = state.viewer
+    state.viewer = nil
+    if viewer and viewer.free then pcall(viewer.free, viewer) end
+end
+
+--- Take a lookup KOReader has finished, where the popup shows it: called
+--- where KOReader builds its window for the lookup (`install`), with what
+--- that window would be given.
 -- @param plugin the plugin instance whose dictionary module this is
 -- @param dict KOReader's dictionary module (ReaderDictionary)
 -- @param window function(dict, word, results, boxes, link, close_callback): KOReader's own window for
---   a lookup (the wrapper's own path: the plugin's buttons on it)
--- @return boolean taken (false: the caller opens KOReader's window)
-function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_callback)
+--   the lookup, built and shown (a tap inside; the plugin's buttons on it)
+-- @param opts { unshown = the popup is built and returned, not shown: KOReader shows it }
+-- @return boolean taken (false: the caller opens KOReader's window), and the popup
+function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_callback, opts)
     local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
     if features.dictionary_in_popup ~= true or type(dict) ~= "table" then return false end
     local clean = type(dict.cleanSelection) == "function"
@@ -226,54 +323,26 @@ function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_
             selection, onward = under.selection, true
         end
     end
-    if dict.dismissLookupInfo then pcall(dict.dismissLookupInfo, dict) end
+    -- (KOReader's "Looking up" notice goes, and taps made while waiting for
+    -- a slow lookup are held back, as for its own window: its showDict does
+    -- both for the window it builds, which the popup is)
     local state = {
         plugin = plugin, dict = dict, ui = ui, window = window,
         word = word, results = results, boxes = place, link = link, close_callback = close_callback,
         highlight = selection and not onward and highlight or nil,
         selection = selection, onward = onward, flags = flags,
-        index = 1,
+        index = 1, unshown = opts and opts.unshown or nil,
     }
-    if not DictPopup.show(state) then
+    local ok, shown = pcall(DictPopup.show, state)
+    if not ok then logger.warn("KOAssistant: the dictionary's popup failed, KOReader's window instead:", tostring(shown)) end
+    if not (ok and shown) then
         -- (KOReader's window after all: with everything the lookup carried)
+        release(state)
         handBack(dict, flags, flags.keep_selection)
         return false
     end
     DictPopup.open[#DictPopup.open + 1] = state
-    -- As KOReader's window does after a slow lookup: taps the reader made
-    -- while waiting do not close what finally came
-    local start, quick = dict._lookup_start_time, dict.quick_dismiss_before_delay
-    if not results.lookup_cancelled and start and quick then
-        local ok_t, time = pcall(require, "ui/time")
-        if ok_t and time and time.now() - start > quick then
-            local ok_i, Input = pcall(function() return require("device").input end)
-            if ok_i and Input and Input.inhibitInputUntil then Input:inhibitInputUntil(true) end
-        end
-    end
-    return true
-end
-
--- This lookup is over: out of the list of open popups
-local function forget(state)
-    for i = #DictPopup.open, 1, -1 do
-        if DictPopup.open[i] == state then table.remove(DictPopup.open, i) end
-    end
-end
-
--- KOReader's selection of the word comes off, as its window's close takes it
--- off (at once: the popup stands beside the word, and KOReader reads a tap
--- while it holds a hold's place as that hold's end)
-local function clearSelection(state)
-    local highlight = state.highlight
-    state.highlight = nil
-    if highlight and highlight.clear then pcall(highlight.clear, highlight) end
-end
-
--- The popup's chat window (never shown) is let go
-local function release(state)
-    local viewer = state.viewer
-    state.viewer = nil
-    if viewer and viewer.free then pcall(viewer.free, viewer) end
+    return true, state.popup
 end
 
 --- The lookup ends with the popup (a tap outside, a swipe, a key): the word's
@@ -411,17 +480,20 @@ function DictPopup.show(state)
     local features = state.plugin.settings:readSetting("features") or {}
     local fold = require("koassistant.xray.xray_parser").foldCase
     local util = require("util")
-    -- (the headword's line is judged against the passage the note goes on,
-    -- as the save judges it)
-    local text, from = DictPopup.entryText(state.results, state.index,
-        state.selection and state.selection.text or state.word, features, {
+    -- (the headword's line is judged against the word as it stands in the
+    -- text: the passage the note goes on)
+    local html, text, from = DictPopup.entryHtml(state.results, state.index,
+        state.selection and state.selection.text or state.word, DictPopup.headwordMode(features), {
         to_plain = util.htmlToPlainTextIfHtml, fold = fold,
         clean = state.dict.cleanSelection and function(w) return state.dict:cleanSelection(w) end or nil,
     })
-    if not text then return false end
+    if not html then return false end
     state.from = from
-    -- The window that draws a kept definition: a dictionary window on a copy
-    -- of the settings (as MinimalPopup.showForNote builds one), told the word
+    local result = state.results[state.index]
+    local css, folder = entryCss(result), result.dictionary_resource_directory
+    -- The window behind the popup: a dictionary window on a copy of the
+    -- settings (as MinimalPopup.showForNote builds one), never shown, which
+    -- takes a word held in the entry and gives the mark's rows; told the word
     -- and its passage (the Vocabulary builder's row) and whether KOReader's
     -- Vocabulary builder took the word already
     local f = {}
@@ -456,6 +528,13 @@ function DictPopup.show(state)
     local shown, popup = MinimalPopup.showForResponse({
         text = text,
         viewer = viewer,
+        -- the entry as KOReader's window draws it, at the popup's font size
+        content = function(w, h, dialog, font_size)
+            return viewer:entryWidget(html, w, h, dialog, { css = css, folder = folder, font_size = font_size })
+        end,
+        -- (the first look: built where KOReader builds its window, and shown
+        -- by KOReader in its place)
+        unshown = state.unshown,
         style = features.minimal_popup_style,
         ui = ui,
         word_boxes = state.boxes,
@@ -492,6 +571,7 @@ function DictPopup.show(state)
             end
         end,
     })
+    state.unshown = nil
     if old and old ~= viewer and old.free then pcall(old.free, old) end
     if not shown then
         release(state)
@@ -499,6 +579,99 @@ function DictPopup.show(state)
     end
     state.popup = popup
     return popup ~= nil
+end
+
+-- KOReader's window for a lookup the popup took, as its showDict builds and
+-- shows it, from the arguments it was going to build it with (`o`): every
+-- plugin's patch on showDict did its part before, and none runs twice
+local function koreaderWindow(c, o, inherited, DictQuickLookup)
+    return function(dict, word, results, boxes, link, close_callback)
+        local hooks = c.hooks or {}
+        if hooks.before then hooks.before(dict) end
+        local args = {}
+        for k, v in pairs(o) do args[k] = v end
+        args.word, args.results, args.word_boxes, args.selected_link = word, results, boxes, link
+        args.dict_close_callback, args.highlight = close_callback, dict.highlight
+        dict.dict_window = inherited(DictQuickLookup, args)
+        UIManager:show(dict.dict_window)
+        if hooks.after then hooks.after(dict) end
+    end
+end
+
+--- The marks another plugin sets on KOReader's dictionary window class for
+--- the next lookup when that lookup opens a window of its own, with buttons
+--- the popup does not have: the Quran plugin's for an ayah's long-press, a
+--- surah's overview and its panel's "open in" rows (turning from ayah to
+--- ayah, a medium-height window); its ordinary held word carries none.
+DictPopup.OWN_WINDOW_MARKS = { "_quran_next_lookup" }
+
+local function markedOwnWindow(DictQuickLookup)
+    for _i, mark in ipairs(DictPopup.OWN_WINDOW_MARKS) do
+        if rawget(DictQuickLookup, mark) then return true end
+    end
+    return false
+end
+
+--- The moment KOReader builds its dictionary window for a lookup (B895).
+--- Its showDict builds that window (`DictQuickLookup:new{...}`) at its end,
+--- after every patch another plugin put on showDict has done its part (a
+--- Quran plugin picks the entry of the place the word was held at, takes
+--- doubled headers out, answers an ayah's long-press with a view of its own
+--- and no window): the popup takes the lookup there, from what that window
+--- would be given, and KOReader shows the popup in the window's place (its
+--- "Looking up" notice goes and taps made while waiting are held back, as for
+--- its own window). The class's `new` is wrapped once per app run; it acts
+--- only during a lookup `around` watches, once, for that dictionary module,
+--- and builds KOReader's window as before otherwise (and when the popup fails).
+--- A lookup another plugin has marked to open as a window of its own stays
+--- that window (OWN_WINDOW_MARKS).
+function DictPopup.install(DictQuickLookup)
+    if type(DictQuickLookup) ~= "table" or rawget(DictQuickLookup, "_koassistant_new") ~= nil then return end
+    local inherited = DictQuickLookup.new
+    if type(inherited) ~= "function" then return end
+    DictQuickLookup._koassistant_new = inherited
+    DictQuickLookup.new = function(class, o)
+        local c = DictPopup.capturing
+        if c and not c.done and class == DictQuickLookup and type(o) == "table"
+                and type(o.results) == "table" and type(c.dict) == "table" and o.ui == c.dict.ui
+                and not markedOwnWindow(DictQuickLookup) then
+            c.done = true
+            local ok, taken, popup = pcall(DictPopup.take, c.plugin, c.dict,
+                koreaderWindow(c, o, inherited, DictQuickLookup),
+                o.word, o.results, o.word_boxes, o.selected_link, o.dict_close_callback, { unshown = true })
+            if not ok then
+                logger.warn("KOAssistant: the dictionary's popup failed, KOReader's window instead:", tostring(taken))
+            elseif taken and popup then
+                c.popup = popup
+                return popup
+            end
+        end
+        return inherited(class, o)
+    end
+end
+
+--- A lookup handed to showDict, with the popup ready to take it where
+--- KOReader builds its window (main.lua's wrapper of showDict calls this).
+-- @param plugin the plugin instance whose dictionary module this is
+-- @param dict KOReader's dictionary module
+-- @param show function(dict, ...) the showDict the lookup goes to (another plugin's patch, KOReader's own under it)
+-- @param hooks { before = function(dict), after = function(dict) }: what KOReader's window needs from
+--   the plugin before it is built (its buttons) and once it is (its passage), for the window a tap
+--   inside the popup builds
+-- @return what `show` returns, and the popup when it took the lookup
+function DictPopup.around(plugin, dict, show, hooks, ...)
+    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
+    if features.dictionary_in_popup ~= true or type(dict) ~= "table" then return show(dict, ...) end
+    local ok_q, DictQuickLookup = pcall(require, "ui/widget/dictquicklookup")
+    if not ok_q or type(DictQuickLookup) ~= "table" then return show(dict, ...) end
+    DictPopup.install(DictQuickLookup)
+    local c = { plugin = plugin, dict = dict, hooks = hooks }
+    local outer = DictPopup.capturing
+    DictPopup.capturing = c
+    local ok, result = pcall(show, dict, ...)
+    DictPopup.capturing = outer
+    if not ok then error(result, 0) end
+    return result, c.popup
 end
 
 return DictPopup

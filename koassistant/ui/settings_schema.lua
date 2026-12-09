@@ -1739,6 +1739,21 @@ local SettingsSchema = {
                     path = "features.dictionary_in_popup",
                     default = false,
                     help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup, or swipe left or right. Tap the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Minimal Popup → Show KOReader's Dictionary in the Minimal Popup."),
+                },
+                {
+                    -- B895: the popup's own choice; the note's is Headword in the Note
+                    id = "dict_popup_headword",
+                    type = "dropdown",
+                    text = _("Headword in the Popup"),
+                    path = "features.dict_popup_headword",
+                    default = "always",
+                    options = {
+                        { value = "always", label = _("Always") },
+                        { value = "differs", label = _("When it differs") },
+                        { value = "never", label = _("Never") },
+                    },
+                    depends_on = { id = "dictionary_in_popup", value = true },
+                    help_text = _("A dictionary lists a word under its headword: \"sow\" for \"sowed\". When KOReader's dictionary shows in the Minimal Popup, the headword stands in bold above the definition, as at the top of KOReader's dictionary window: always, only when it is not the word in the book, or never. It is not shown twice (a definition that starts with its headword). What is saved in a note follows Headword in the Note."),
                     separator = true,
                 },
                 {

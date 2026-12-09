@@ -7323,8 +7323,9 @@ end
 -- keeps reorders and the conditional X-Ray button live without relying on events
 -- (onWordLookedUp is unreliable: VocabBuilder consumes it before us).
 -- The same wrap carries KOReader's dictionaries in the Minimal Popup (B832):
--- a finished lookup goes to the popup first (DictPopup.take decides), on
--- every KOReader version (the buttons' part only where the new API is).
+-- the popup is built where KOReader builds its window, after every patch
+-- another plugin put on showDict (DictPopup.around, B895), on every KOReader
+-- version (the buttons' part only where the new API is).
 function AskGPT:installDictButtonRegistration()
   local dictionary = self.ui and self.ui.dictionary
   if not dictionary then return end
@@ -7335,36 +7336,37 @@ function AskGPT:installDictButtonRegistration()
     -- looked up at each call: AskGPT.nativeMethod)
     dictionary._koassistant_original_showDict = rawget(dictionary, "showDict") or true
     local self_ref = self
-    -- KOReader's own window for a lookup, with the plugin's buttons on it
-    local function window(dict_self, ...)
+    -- What KOReader's window for a lookup needs from the plugin: its buttons
+    -- before it is built; once it is, its passage for a kept definition where
+    -- no button of ours settled it (the dictionary buttons turned off: a
+    -- selected part is still saved by its own switch), and no flag left that
+    -- no show_func consumed (e.g. when our buttons are hidden), so none leaks
+    -- to a later window
+    local function before(_dict_self)
       if new_api then self_ref:syncDictButtons() end
-      local show = AskGPT.nativeMethod(dict_self, "showDict", dictionary._koassistant_original_showDict)
-      local result = show and show(dict_self, ...)
-      -- The window's passage for a kept definition, where no button of ours
-      -- settled it (the dictionary buttons turned off): a selected part is
-      -- still saved by its own switch
+    end
+    local function after(dict_self)
       if new_api and type(dict_self.dict_window) == "table" then
         require("koassistant.ui.dict_buttons").takeKeepSelection(dict_self.dict_window, dict_self,
           require("ui/widget/dictquicklookup").window_list)
       end
-      -- Safety: clear any non-reader flag that no show_func consumed (e.g. when
-      -- our buttons are hidden) so it cannot leak to a later popup.
       dict_self._koassistant_non_reader_lookup = nil
       dict_self._koassistant_lookup_book = nil
       dict_self._koassistant_keep_selection = nil
       dict_self._koassistant_lookup_window = nil
       dict_self._koassistant_lookup_spot = nil
-      return result
     end
+    local hooks = { before = before, after = after }
     dictionary.showDict = function(dict_self, ...)
-      -- the reader's dictionaries in the Minimal Popup, where it takes them
-      local ok, taken = pcall(require("koassistant.ui.dict_popup").take, self_ref, dict_self, window, ...)
-      if not ok then
-        logger.warn("KOAssistant: the dictionary's popup failed, KOReader's window instead:", tostring(taken))
-      elseif taken then
-        return
-      end
-      return window(dict_self, ...)
+      before(dict_self)
+      local show = AskGPT.nativeMethod(dict_self, "showDict", dictionary._koassistant_original_showDict)
+      if not show then return after(dict_self) end
+      -- the reader's dictionaries in the Minimal Popup, where it takes them:
+      -- in place of the window KOReader builds (the lookup's flags are the
+      -- popup's then, and its window's when a tap inside opens it)
+      local result, popup = require("koassistant.ui.dict_popup").around(self_ref, dict_self, show, hooks, ...)
+      if not popup then after(dict_self) end
+      return result
     end
   end
 

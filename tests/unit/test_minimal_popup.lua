@@ -259,6 +259,24 @@ TestRunner:test("When it fits hands an answer taller than the cap back; Always s
     end)
 end)
 
+TestRunner:test("a caller's own drawing at the popup's size; a popup built for a caller that shows it (B895)", function()
+    withWidgets(function()
+        local drawn = {}
+        local viewer = { markdown_font_size = 20, answerWidget = function() error("the caller's drawing, not the answer's") end }
+        local ok, popup = MinimalPopup.showForResponse({ text = "an entry", viewer = viewer, unshown = true,
+            content = function(w, h, dialog, font_size)
+                drawn[#drawn + 1] = { dialog = dialog, font_size = font_size }
+                return htmlWidget(100)(w, h)
+            end })
+        TestRunner:assertEqual(ok, true)
+        TestRunner:assertTrue(popup ~= nil and popup.scroll_w ~= nil, "built")
+        TestRunner:assertEqual(shown, nil, "not shown: KOReader's showDict shows the window it built")
+        TestRunner:assertEqual(drawn[1].dialog, popup, "the drawing belongs to the popup")
+        TestRunner:assertEqual(drawn[1].font_size, 20, "the chat window's size where the popup has none of its own")
+        TestRunner:assertEqual(popup:getInitialVisibleArea(), nil, "asked by KOReader's showDict: known at the first paint only")
+    end)
+end)
+
 TestRunner:test("the plain-text view fits and overflows by its lines", function()
     withWidgets(function()
         local viewer = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h) return plainWidget(3, 20)(w, h) end }

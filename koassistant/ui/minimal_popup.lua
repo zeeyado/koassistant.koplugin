@@ -852,6 +852,14 @@ function MinimalPopup:release()
     end
 end
 
+--- Asked by KOReader's showDict of the window it built, before showing it,
+--- to spare the "Looking up" notice's refresh where the window covers it:
+--- the popup knows its place only at its first paint, so the notice keeps
+--- its own refresh (B895: the dictionary's popup is built in that place)
+function MinimalPopup:getInitialVisibleArea()
+    return nil
+end
+
 --- The popup's own rectangle on screen (after a paint)
 function MinimalPopup:region()
     if self.movable then return self.movable.dimen end
@@ -1346,7 +1354,12 @@ end
 --        menu is handed the popup too), turn = several answers to turn
 --        through, word_boxes = the looked-up word's rectangles on the
 --        screen, marked = KOReader marks the selection itself while it holds
---        it (the popup's own mark only once it does not).
+--        it (the popup's own mark only once it does not), content =
+--        function(w, h, dialog, font_size) the caller's own drawing of the
+--        answer (B895: the entry as KOReader's window draws it; the viewer
+--        still takes held words and the mark's rows), unshown = the popup is
+--        built and returned, not shown (KOReader's showDict shows the window
+--        it built, and this popup is built in its place).
 -- @return boolean shown (false = nothing to show / does not fit; caller
 --         should fall back to the full viewer), and the popup
 function MinimalPopup.showForResponse(opts)
@@ -1390,6 +1403,12 @@ function MinimalPopup.showForResponse(opts)
             return viewer:answerWidget(text, w, h, dialog, size and { font_size = size } or nil)
         end
         spec.font_size = size or viewer.markdown_font_size
+        -- (a caller's own drawing at that size: an entry of KOReader's
+        -- dictionary as its window draws it, B895)
+        if opts.content then
+            local draw, font_size = opts.content, spec.font_size
+            spec.content = function(w, h, dialog) return draw(w, h, dialog, font_size) end
+        end
         -- the same answer once more, for a change of that size: kept or not
         -- as it is by then, never handed to the full window for its length
         spec.again = function(popup)
@@ -1531,7 +1550,9 @@ function MinimalPopup.showForResponse(opts)
             SelectionMark.show(opts.ui, opts.selection_data)
         end
     end
-    UIManager:show(popup)
+    -- (built for a caller that shows it itself: KOReader's showDict shows the
+    -- window it built, and the dictionary's popup is built in its place, B895)
+    if not opts.unshown then UIManager:show(popup) end
     return true, popup
 end
 

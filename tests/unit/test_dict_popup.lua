@@ -86,21 +86,58 @@ TestRunner:test("a word's place handed along from a window: this word's, a momen
     TestRunner:assertEqual(DictPopup.spotFor(nil, "lantern", 101), nil)
 end)
 
-TestRunner:test("what a result shows: the definition as a note keeps it, the headword by the reader's choice", function()
+TestRunner:test("what a result shows: the entry as KOReader's window draws it, the headword on top", function()
     local how = { to_plain = function(h) return (h:gsub("<[^>]+>", "")) end, fold = string.lower }
-    local text, from = DictPopup.entryText(results(2), 1, "sowed", {}, how)
-    TestRunner:assertEqual(text, "**sow**\n\nto plant seed\n\nto scatter",
-        "the headword where it is not the word (the default), each line a paragraph")
+    local HW, LINE = '<div class="koa-headword">', '<div class="koa-line">'
+    -- a plain dictionary: every line kept, the headword in bold above it (Always, as shipped)
+    local html, text, from = DictPopup.entryHtml(results(2), 1, "sowed", "always", how)
+    TestRunner:assertEqual(html, HW .. "sow</div>" .. LINE .. "to plant seed</div>" .. LINE .. "to scatter</div>")
+    TestRunner:assertEqual(text, "to plant seed\nto scatter", "the entry as text, as a note keeps it")
     TestRunner:assertEqual(from.dictionary, "First Dictionary")
     TestRunner:assertEqual(from.headword, "sow")
-    TestRunner:assertEqual(DictPopup.entryText(results(2), 1, "sowed", { dict_note_headword = "never" }, how),
-        "to plant seed\n\nto scatter", "Never: no headword")
-    TestRunner:assertEqual(DictPopup.entryText(results(2), 2, "sowed", {}, how), "past of sow",
-        "an HTML entry as text; its headword is the word: none")
-    TestRunner:assertEqual(DictPopup.entryText(results(2), 2, "sowed", { dict_note_headword = "always" }, how),
-        "**sowed**\n\npast of sow", "Always")
-    TestRunner:assertEqual(DictPopup.entryText({ { dict = "x", no_result = true, definition = "nothing" } }, 1, "w", {}, how), nil)
-    TestRunner:assertEqual(DictPopup.entryText({ { dict = "x", word = "w", definition = "  " } }, 1, "w", {}, how), nil)
+    -- an HTML dictionary: its own HTML, not through text
+    TestRunner:assertEqual((DictPopup.entryHtml(results(2), 2, "sowed", "always", how)),
+        HW .. "sowed</div><p>past of sow</p>", "Always: the headword even where it is the word")
+    TestRunner:assertEqual((DictPopup.entryHtml(results(2), 2, "sowed", "differs", how)), "<p>past of sow</p>",
+        "When it differs: none for the word itself")
+    TestRunner:assertEqual((DictPopup.entryHtml(results(2), 1, "sowed", "differs", how)),
+        HW .. "sow</div>" .. LINE .. "to plant seed</div>" .. LINE .. "to scatter</div>", "and one for another word")
+    TestRunner:assertEqual((DictPopup.entryHtml(results(2), 1, "sowed", "never", how)),
+        LINE .. "to plant seed</div>" .. LINE .. "to scatter</div>", "Never")
+    -- never twice: an entry that starts with its headword
+    local lantern = { { dict = "D", word = "lantern", definition = "lantern /lan-tern/\n1. a lamp" } }
+    TestRunner:assertEqual((DictPopup.entryHtml(lantern, 1, "lantern", "always", how)),
+        LINE .. "lantern /lan-tern/</div>" .. LINE .. "1. a lamp</div>")
+    -- a plugin's marks in an HTML entry are not drawn; text is text in a plain one
+    local marked = { { dict = "D", word = "w", is_html = true, definition = "<!-- ref:1:2:3 --><b>a</b> b" } }
+    TestRunner:assertEqual((DictPopup.entryHtml(marked, 1, "w", "never", how)), "<b>a</b> b")
+    local signs = { { dict = "D", word = "w", definition = "a < b & c > d" } }
+    TestRunner:assertEqual((DictPopup.entryHtml(signs, 1, "w", "never", how)), LINE .. "a &lt; b &amp; c &gt; d</div>")
+    -- each line in its own direction (KOReader's window finds each paragraph's), a blank line kept
+    local mixed = { { dict = "D", word = "w", definition = "\u{0643}\u{062A}\u{0628} kataba\n\n  wrote" } }
+    TestRunner:assertEqual((DictPopup.entryHtml(mixed, 1, "w", "never", how)),
+        '<div class="koa-line" dir="rtl">\u{0643}\u{062A}\u{0628} kataba</div>' .. LINE .. "&#160;</div>"
+        .. LINE .. "  wrote</div>", "the spaces of a line kept too")
+    -- the headword's own signs as text
+    local amp = { { dict = "D", word = "R&D", definition = "research" } }
+    TestRunner:assertEqual((DictPopup.entryHtml(amp, 1, "x", "always", how)), HW .. "R&amp;D</div>" .. LINE .. "research</div>")
+    -- nothing to show
+    TestRunner:assertEqual(DictPopup.entryHtml({ { dict = "x", no_result = true, definition = "nothing" } }, 1, "w", "always", how), nil)
+    TestRunner:assertEqual(DictPopup.entryHtml({ { dict = "x", word = "w", definition = "  " } }, 1, "w", "always", how), nil)
+    TestRunner:assertEqual(DictPopup.entryHtml({ { dict = "x", word = "w", is_html = true, definition = "<p> </p>" } }, 1, "w",
+        "always", how), nil, "an HTML entry with no text")
+end)
+
+TestRunner:test("the headword's choice: Always as shipped, the note's choice its own", function()
+    TestRunner:assertEqual(DictPopup.headwordMode({}), "always")
+    TestRunner:assertEqual(DictPopup.headwordMode(nil), "always")
+    TestRunner:assertEqual(DictPopup.headwordMode({ dict_popup_headword = "differs" }), "differs")
+    TestRunner:assertEqual(DictPopup.headwordMode({ dict_popup_headword = "never" }), "never")
+    TestRunner:assertEqual(DictPopup.headwordMode({ dict_popup_headword = "sometimes" }), "always", "an unknown value")
+    TestRunner:assertEqual(DictPopup.headwordMode({ dict_note_headword = "never" }), "always",
+        "Headword in the Note is the note's")
+    local Schema = require("koassistant.ui.settings_schema")
+    TestRunner:assertEqual(Schema.getDefaults()["features.dict_popup_headword"], "always")
 end)
 
 TestRunner:test("turning: one step on or back, round the ends as KOReader's window turns", function()
@@ -132,6 +169,11 @@ end
 function Viewer:free() self.freed = true end
 function Viewer:vocabularyRow() return { text = "Add to vocabulary builder", callback = function() self.vocab_added = true end } end
 function Viewer:dropNote(saved) self.dropped = saved; return true end
+-- the entry's drawing: what it was asked to draw, at which size
+function Viewer:entryWidget(html, w, h, dialog, opts)
+    self.drawn = { html = html, w = w, h = h, dialog = dialog, opts = opts }
+    return { drawn = self.drawn }
+end
 
 local function popupStandIn(opts)
     local p = { opts = opts, closed = 0, reopened = 0 }
@@ -143,6 +185,7 @@ end
 local MinimalPopupStandIn = {
     showForResponse = function(opts)
         asked[#asked + 1] = opts
+        if fail_show == "error" then error("a stand-in's failure") end
         if fail_show then return false end
         local p = popupStandIn(opts)
         opts._popup = p
@@ -215,7 +258,15 @@ TestRunner:test("a word held on the page: the popup beside it, KOReader keeping 
     local plugin, dict, window, close, log = reader(ON)
     TestRunner:assertTrue(DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close))
     local o = asked[1]
-    TestRunner:assertEqual(o.text, "**sow**\n\nto plant seed\n\nto scatter", "the first dictionary's entry")
+    TestRunner:assertEqual(o.text, "to plant seed\nto scatter", "the first dictionary's entry, as text for the window behind")
+    -- drawn as KOReader's window draws it, at the popup's size, on its stylesheet for dictionaries
+    local drawn = o.content(300, 200, "the popup", 18).drawn
+    TestRunner:assertEqual(drawn.html, '<div class="koa-headword">sow</div><div class="koa-line">to plant seed</div>'
+        .. '<div class="koa-line">to scatter</div>', "the headword on top (Always, as shipped), every line kept")
+    TestRunner:assertEqual(drawn.opts.font_size, 18, "at the popup's font size")
+    TestRunner:assertEqual(drawn.dialog, "the popup")
+    TestRunner:assertTrue(drawn.opts.css:sub(-#DictPopup.OWN_CSS) == DictPopup.OWN_CSS, "the popup's rules last")
+    TestRunner:assertEqual(drawn.opts.folder, nil, "no folder of the dictionary's own")
     TestRunner:assertEqual(o.word_boxes, BOXES, "beside the word")
     TestRunner:assertEqual(o.selection_data.text, "sowed", "the word's passage")
     TestRunner:assertEqual(o.marked, true, "KOReader marks it: no mark of the popup's own over it")
@@ -224,7 +275,7 @@ TestRunner:test("a word held on the page: the popup beside it, KOReader keeping 
     TestRunner:assertEqual(o.turn.count, 2, "two dictionaries to turn through")
     TestRunner:assertEqual(o.viewer.compact_view, true, "drawn by a dictionary window (Text Mode for Dictionary)")
     TestRunner:assertEqual(o.viewer.configuration.features.minimal_buttons, true)
-    TestRunner:assertEqual(log.dismissed, 1, "KOReader's 'Looking up' notice goes, as its window takes it")
+    TestRunner:assertEqual(log.dismissed, 0, "KOReader's showDict takes its 'Looking up' notice away (install)")
     TestRunner:assertEqual(log.cleared, 0, "the word stays selected")
     TestRunner:assertEqual(#DictPopup.open, 1)
     -- a run on words held in the definition is told it is an entry of the reader's dictionary
@@ -449,6 +500,177 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
     if not ok then error(err, 0) end
 end)
 
+-- ── Where KOReader builds its window (install, around) ──────────────────────
+-- A stand-in of KOReader's window class and of its showDict (which builds the
+-- window with DictQuickLookup:new{...}, takes its notice away and shows the
+-- window), and another plugin's patch on showDict around it: a Quran
+-- plugin's, which picks the entry of the place the word was held at, or
+-- answers the lookup with a view of its own and no window.
+
+local DQL_ID = "ui/widget/dictquicklookup"
+local function koreader()
+    local k = { built = {}, shown = {}, patch_runs = 0 }
+    local DQL = { window_list = {} }
+    DQL.__index = DQL
+    function DQL.new(class, o)  -- (KOReader's own: Widget.new through the class chain)
+        o = setmetatable(o or {}, class)
+        k.built[#k.built + 1] = o
+        return o
+    end
+    function DQL:getHtmlDictionaryCss() return "body { margin: 0; }" .. (self.css or "") end
+    function DQL:changeDictionary(i) self.at = i end
+    k.DQL = DQL
+    local function native(dict, word, results, boxes, link, close_callback)
+        if results and results[1] then
+            dict.dict_window = DQL:new{ ui = dict.ui, highlight = dict.highlight, word = word, selected_link = link,
+                results = results, word_boxes = boxes, is_wiki = dict.is_wiki, dict_close_callback = close_callback }
+        end
+        dict:dismissLookupInfo()
+        if results and results[1] then k.shown[#k.shown + 1] = dict.dict_window end
+    end
+    k.show = function(dict, word, results, ...)
+        k.patch_runs = k.patch_runs + 1
+        if k.swallow then return dict:dismissLookupInfo() end
+        if k.pick then results = { results[k.pick] } end
+        return native(dict, word, results, ...)
+    end
+    k.hooks = { runs = { before = 0, after = 0 } }
+    k.hooks.before = function() k.hooks.runs.before = k.hooks.runs.before + 1 end
+    k.hooks.after = function() k.hooks.runs.after = k.hooks.runs.after + 1 end
+    return k
+end
+local function withKOReader(k, fn)
+    local had = package.loaded[DQL_ID]
+    package.loaded[DQL_ID] = k.DQL
+    local ok, err = pcall(fn)
+    package.loaded[DQL_ID] = had
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("the popup is built where KOReader builds its window, after another plugin's patch, shown by KOReader", function()
+    useStandIns()
+    local k = koreader()
+    withKOReader(k, function()
+        local plugin, dict, _window, close, log = reader(ON)
+        dict.ui = plugin.ui
+        k.pick = 2
+        local _result, popup = DictPopup.around(plugin, dict, k.show, k.hooks, "sowed", results(2), BOXES, nil, close)
+        TestRunner:assertTrue(popup ~= nil and popup == asked[1]._popup, "the popup")
+        TestRunner:assertEqual(asked[1].text, "past of sow", "the entry the other plugin picked")
+        TestRunner:assertEqual(asked[1].turn, nil, "one entry left: nothing to turn")
+        TestRunner:assertEqual(asked[1].unshown, true, "built, not shown by itself")
+        TestRunner:assertEqual(#k.built, 0, "no window of KOReader's built")
+        TestRunner:assertEqual(k.shown[1], popup, "KOReader shows the popup in its window's place")
+        TestRunner:assertEqual(dict.dict_window, popup)
+        TestRunner:assertEqual(log.dismissed, 1, "and takes its 'Looking up' notice away")
+        TestRunner:assertEqual(DictPopup.capturing, nil, "the watch ends with the lookup")
+        TestRunner:assertEqual(#DictPopup.open, 1)
+        -- a tap inside: KOReader's window from the same arguments; the patch does not run again
+        local shown = {}
+        local real_show = UIManager.show
+        UIManager.show = function(_self, w) shown[#shown + 1] = w end
+        local ok, err = pcall(asked[1].on_expand)
+        UIManager.show = real_show
+        if not ok then error(err, 0) end
+        local w = k.built[1]
+        TestRunner:assertTrue(w ~= nil and shown[1] == w and dict.dict_window == w, "KOReader's window, shown")
+        TestRunner:assertEqual(#w.results, 1, "with the results the other plugin left")
+        TestRunner:assertEqual(w.results[1].dict, "Second Dictionary")
+        TestRunner:assertEqual(w.word, "sowed")
+        TestRunner:assertEqual(w.word_boxes, BOXES)
+        TestRunner:assertEqual(w.dict_close_callback, close, "the lookup's close callback is that window's now")
+        TestRunner:assertEqual(w.ui, plugin.ui)
+        TestRunner:assertEqual(k.patch_runs, 1, "another plugin's patch runs once a lookup")
+        TestRunner:assertEqual(k.hooks.runs.before, 1, "the plugin's buttons before that window is built")
+        TestRunner:assertEqual(k.hooks.runs.after, 1, "its passage once it is")
+        TestRunner:assertEqual(#DictPopup.open, 0)
+    end)
+end)
+
+TestRunner:test("a lookup another plugin answers with no window: no popup either", function()
+    useStandIns()
+    local k = koreader()
+    withKOReader(k, function()
+        local plugin, dict, _window, close = reader(ON)
+        dict.ui = plugin.ui
+        k.swallow = true
+        local _result, popup = DictPopup.around(plugin, dict, k.show, k.hooks, "sowed", results(2), BOXES, nil, close)
+        TestRunner:assertEqual(popup, nil)
+        TestRunner:assertEqual(#asked, 0, "nothing shown")
+        TestRunner:assertEqual(#k.built, 0)
+        -- and the next lookup is not taken for it
+        k.swallow = false
+        local _r2, next_popup = DictPopup.around(plugin, dict, k.show, k.hooks, "sowed", results(1), BOXES, nil, close)
+        TestRunner:assertTrue(next_popup ~= nil, "the next lookup's own popup")
+        TestRunner:assertEqual(asked[1].text, "to plant seed\nto scatter")
+    end)
+end)
+
+TestRunner:test("a lookup another plugin marked for a window of its own stays that window", function()
+    useStandIns()
+    local k = koreader()
+    withKOReader(k, function()
+        local plugin, dict, _window, close = reader(ON)
+        dict.ui = plugin.ui
+        TestRunner:assertTrue(#DictPopup.OWN_WINDOW_MARKS >= 1, "the marks are listed")
+        -- the Quran plugin's ayah long-press: its window with turning from ayah to ayah
+        k.DQL._quran_next_lookup = true
+        local _r, popup = DictPopup.around(plugin, dict, k.show, k.hooks, "2:255", results(2), BOXES, nil, close)
+        TestRunner:assertEqual(popup, nil, "no popup")
+        TestRunner:assertEqual(#asked, 0)
+        TestRunner:assertEqual(#k.built, 1, "KOReader's window, for the plugin to make its own")
+        TestRunner:assertEqual(k.shown[1], k.built[1])
+        -- the plugin takes its mark down as it sets its window up; the next held word is the popup's
+        k.DQL._quran_next_lookup = nil
+        local _r2, next_popup = DictPopup.around(plugin, dict, k.show, k.hooks, "sowed", results(2), BOXES, nil, close)
+        TestRunner:assertTrue(next_popup ~= nil, "an ordinary held word: the popup")
+    end)
+end)
+
+TestRunner:test("a lookup the popup does not take, the switch off, a popup that fails: KOReader's window as before", function()
+    useStandIns()
+    local k = koreader()
+    withKOReader(k, function()
+        local plugin, dict, _window, close = reader(ON)
+        dict.ui = plugin.ui
+        -- a word inside a link of the book: KOReader's window offers to follow it
+        local _r, popup = DictPopup.around(plugin, dict, k.show, k.hooks, "sowed", results(2), BOXES, { a = 1 }, close)
+        TestRunner:assertEqual(popup, nil)
+        TestRunner:assertEqual(#k.built, 1, "KOReader's window")
+        TestRunner:assertEqual(k.shown[1], k.built[1])
+        -- a popup that fails
+        fail_show = "error"
+        local _r2, popup2 = DictPopup.around(plugin, dict, k.show, k.hooks, "sowed", results(2), BOXES, nil, close)
+        fail_show = false
+        TestRunner:assertEqual(popup2, nil)
+        TestRunner:assertEqual(#k.built, 2, "KOReader's window")
+        TestRunner:assertEqual(#DictPopup.open, 0)
+        -- a window of another reader's built meanwhile (another dictionary module's): not the popup's
+        local other = { ui = {} }
+        local c = { plugin = plugin, dict = dict }
+        DictPopup.capturing = c
+        local w = k.DQL:new{ ui = other.ui, results = results(1), word = "sowed", word_boxes = BOXES }
+        DictPopup.capturing = nil
+        TestRunner:assertEqual(w, k.built[3], "built as KOReader builds it")
+        TestRunner:assertEqual(c.done, nil)
+    end)
+    local plugin, dict, _window, close = reader({})
+    local k2 = koreader()
+    withKOReader(k2, function()
+        dict.ui = plugin.ui
+        local _r, popup = DictPopup.around(plugin, dict, k2.show, k2.hooks, "sowed", results(2), BOXES, nil, close)
+        TestRunner:assertEqual(popup, nil, "the switch off")
+        TestRunner:assertEqual(#k2.built, 1)
+        TestRunner:assertEqual(rawget(k2.DQL, "_koassistant_new"), nil, "nothing put on KOReader's class")
+    end)
+    -- the class's function is wrapped once
+    local k3 = koreader()
+    DictPopup.install(k3.DQL)
+    local wrapped = k3.DQL.new
+    DictPopup.install(k3.DQL)
+    TestRunner:assertEqual(k3.DQL.new, wrapped, "once per app run")
+end)
+
 package.loaded[VIEWER], package.loaded[POPUP] = saved_viewer, saved_popup
 util.htmlToPlainTextIfHtml = saved_to_plain
 for i = #DictPopup.open, 1, -1 do DictPopup.open[i] = nil end
@@ -467,17 +689,16 @@ local function cutFn(head)
     return main_src:sub(s + 1, e + 4)
 end
 
-TestRunner:test("main.lua: a finished lookup goes to the popup first, on every KOReader version", function()
+TestRunner:test("main.lua: every lookup goes through the popup's watch, on every KOReader version", function()
     local DP = "koassistant.ui.dict_popup"
     local had = package.loaded[DP]
     local decide, seen = false, {}
-    package.loaded[DP] = { take = function(_plugin, _dict, window, word)
-        seen[#seen + 1] = { word = word, window = window }
-        if decide == "fail" then error("a stand-in's failure") end
-        return decide
+    package.loaded[DP] = { around = function(_plugin, dict, show, hooks, word, ...)
+        seen[#seen + 1] = { word = word, hooks = hooks, show = show }
+        if decide then return nil, { a_popup = true } end
+        return show(dict, word, ...)
     end }
-    local warned = {}
-    local logger = { warn = function(...) warned[#warned + 1] = table.concat({ ... }, " ") end }
+    local logger = { warn = function() end }
     local chunk = table.concat({
         "local logger = ...",
         "local AskGPT = {}",
@@ -497,25 +718,30 @@ TestRunner:test("main.lua: a finished lookup goes to the popup first, on every K
             local plugin = setmetatable({ ui = { dictionary = dictionary },
                 syncDictButtons = function() synced = synced + 1 end }, { __index = AskGPT })
             plugin:installDictButtonRegistration()
+            synced = 0
             TestRunner:assertTrue(rawget(dictionary, "showDict") ~= nil,
                 new_api and "wrapped where the buttons' API is" or "wrapped on an older KOReader too")
+            -- taken: the popup has the lookup's flags, nothing is settled after
             decide = true
             dictionary._koassistant_lookup_spot = { word = "x" }
             dictionary:showDict("sowed", {}, BOXES)
             TestRunner:assertEqual(natives, 0, "taken: KOReader's window does not open")
             TestRunner:assertEqual(seen[#seen].word, "sowed")
+            TestRunner:assertEqual(seen[#seen].show, Class.showDict, "handed the class's showDict (other plugins' patches on it)")
+            TestRunner:assertTrue(dictionary._koassistant_lookup_spot ~= nil, "the lookup's flags are the popup's")
+            TestRunner:assertEqual(synced, new_api and 1 or 0, "the buttons synced first where the API is")
+            -- not taken: KOReader's window, then what it needs settled
             decide = false
             dictionary:showDict("sowed", {}, BOXES)
             TestRunner:assertEqual(natives, 1, "not taken: KOReader's window")
             TestRunner:assertEqual(dictionary._koassistant_lookup_spot, nil, "and the handed-along place goes with it")
-            -- the popup's way to KOReader's window is the same path
-            seen[#seen].window(dictionary, "sowed", {}, BOXES)
-            TestRunner:assertEqual(natives, 2)
-            decide = "fail"
-            dictionary:showDict("sowed", {}, BOXES)
-            TestRunner:assertEqual(natives, 3, "a failure of the popup: KOReader's window")
-            TestRunner:assertTrue(#warned > 0, "and a warning in the log")
-            TestRunner:assertEqual(synced > 0, new_api, "the buttons are synced only where the API is")
+            -- the window a tap inside builds gets the same: the buttons before, the settling after
+            local hooks = seen[#seen].hooks
+            hooks.before(dictionary)
+            TestRunner:assertEqual(synced, new_api and 3 or 0)
+            dictionary._koassistant_lookup_book = "/books/b.epub"
+            hooks.after(dictionary)
+            TestRunner:assertEqual(dictionary._koassistant_lookup_book, nil)
         end
     end)
     package.loaded[DP] = had

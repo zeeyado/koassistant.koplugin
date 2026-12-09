@@ -1613,9 +1613,13 @@ end
 -- loads a font a page's style sheet names from the page's resource folder
 -- only), the font size, the link handler. `dialog` = the window that shows
 -- the widget when that is not this viewer (the minimal popup)
-function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size)
+-- `own` = content with a look of its own (an entry of KOReader's dictionary,
+-- B895): { css = its stylesheet in place of the window's, folder = its own
+-- resource folder (a dictionary's pictures), which MuPDF then reads in place
+-- of the fonts' one }
+function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, own)
   local font_css, font_dir = self:_scriptFontCSS(html_body)
-  local widget = ScrollHtmlWidget:new {
+  local spec = {
     html_body = html_body,
     css = getViewerCSS(self.text_align, font_css),
     html_resource_directory = font_dir,
@@ -1627,6 +1631,11 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size)
     highlight_text_selection = true,
     html_link_tapped_callback = handleLinkTap,
   }
+  if own then
+    spec.css = (own.css or "") .. (font_css or "")
+    spec.html_resource_directory = own.folder or font_dir
+  end
+  local widget = ScrollHtmlWidget:new(spec)
   -- a finger on a word of a line that mixes Arabic and English finds that
   -- word (B821: KOReader's own hit test gives another one there)
   require("koassistant.ui.html_selection").install(widget.htmlbox_widget)
@@ -1693,6 +1702,22 @@ function ChatGPTViewer:answerWidget(text, width, height, dialog, opts)
   if self:_needsRtlFix() then display_text = fixIPABidi(display_text) end
   -- a trailing line break would be a blank last line, and count against the fit
   return self:_plainWidget((display_text:gsub("%s+$", "")), width, height, dialog, font_size)
+end
+
+--- An entry of KOReader's dictionary as KOReader's window draws it, for the
+--- minimal popup (B895): the entry's HTML on the stylesheet given (KOReader's
+--- for dictionaries, the dictionary's own after it), not through Markdown,
+--- with the script fonts this window gives an answer (an Arabic word in a
+--- definition gets the Arabic face) and its selection handling (a word held
+--- in the entry is this window's). No margin above the first block: the
+--- frame around it is the popup's.
+-- @param html string the entry's HTML (DictPopup.entryHtml)
+-- @param opts { css = the stylesheet, folder = the dictionary's own resource folder or nil,
+--               font_size = the popup's size for the text }
+function ChatGPTViewer:entryWidget(html, width, height, dialog, opts)
+  opts = opts or {}
+  local html_body = flushTop(ScriptFonts.markRuns(html))
+  return self:_htmlWidget(html_body, width, height, dialog, opts.font_size, { css = opts.css or "", folder = opts.folder })
 end
 
 --- An artifact window is about its own book. Its creators build it on the
