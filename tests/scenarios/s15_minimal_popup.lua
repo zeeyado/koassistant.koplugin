@@ -7,8 +7,9 @@ What a reader must see:
 - the popup shows the answer the way the window a tap opens would: the
   Markdown view (an italic is an italic, a script's face is its own), or the
   plain-text widget when the reader's view is Plain Text;
-- the box is as wide as the chat window and as tall as its answer, up to its
-  cap; the panel runs from edge to edge at the foot of the screen; the text
+- the box is as wide as KOReader's own dictionary window (narrower than the
+  chat window a tap opens), as narrow as a short answer's lines (B838), and
+  as tall as its answer, up to its cap; the panel runs from edge to edge at the foot of the screen; the text
   is about as far from the frame's top and bottom as from its sides, and a
   long answer's box ends under its first page's last line;
 - "When it fits" hands an answer taller than the cap back (the full window
@@ -142,8 +143,11 @@ end
 local inset = Viewer.text_padding + Viewer.text_margin
 local em = Screen:scaleBySize(Viewer.markdown_font_size)
 
-local chat_text_w = UIConstants.CHAT_WIDTH() - 2 * (Viewer.text_padding + Viewer.text_margin)
 local sw, sh = Screen:getWidth(), Screen:getHeight()
+-- the box: KOReader's own dictionary window's width (its border inside it),
+-- with the chat window's text inset
+local dict_w = sw - Screen:scaleBySize(80)
+local box_text_w = dict_w - 2 * require("ui/size").border.window - 2 * (Viewer.text_padding + Viewer.text_margin)
 
 -- 1. A short answer, "When it fits", the box
 local r = ask(SHORT, { only_if_fits = true })
@@ -154,7 +158,9 @@ if r.popup then
     S.check(last_html:find("<em>Here:</em>", 1, true) ~= nil and last_html:find("*Here:*", 1, true) == nil,
         "an italic is an italic")
     S.check(last_html:find('class="koa-arab"', 1, true) ~= nil, "a word in another script is in its face's span")
-    S.check(p.scroll_w.width == chat_text_w, "the text is as wide as the chat window's (" .. p.scroll_w.width .. " of " .. chat_text_w .. ")")
+    S.check(p.scroll_w.width == box_text_w and p.frame:getSize().w == dict_w,
+        "the box is as wide as KOReader's dictionary window (" .. p.frame:getSize().w .. " of " .. dict_w .. ")")
+    S.check(p.frame:getSize().w < UIConstants.CHAT_WIDTH(), "narrower than the chat window (" .. UIConstants.CHAT_WIDTH() .. ")")
     S.check(not p:hasOverflow() and p.text_h < p.cap, "as tall as its answer (" .. p.text_h .. " px under a cap of " .. p.cap .. ")")
     S.check(p.movable ~= nil and p.frame.dimen.x > 0, "the default shape is the box")
     local above, below = blank(p)
@@ -224,6 +230,39 @@ if S.check(r.popup ~= nil, "the box is shown by a selection") then
 end
 done(r)
 
+-- 4b. A one-line answer: the box as narrow as its line, its middle under
+-- the selection's, never under three fingers (B838)
+local finger = MinimalPopup.fingerSize(Screen:getDPI())
+-- (a selection whose middle a box can stand under on any screen size)
+local sel_mid = math.floor(sw * 0.45)
+r = ask("**ledger**: a book of accounts.", { boxes = { { x = sel_mid - 60, y = math.floor(sh * 0.2), w = 120, h = 30 } } })
+if S.check(r.popup ~= nil, "a one-line answer is shown by its selection") then
+    local p = r.popup
+    local fw = p.frame:getSize().w
+    S.check(p.hugs_text == true and fw < dict_w - finger, "the box is as narrow as its line (" .. fw .. " of " .. dict_w .. ")")
+    S.check(fw >= 3 * finger, "and no narrower than three fingers (" .. 3 * finger .. ")")
+    local f = p.frame.dimen
+    local mid = f.x + math.floor(f.w / 2)
+    S.check(math.abs(mid - sel_mid) <= 1, "its middle under the selection's (" .. mid .. " and " .. sel_mid .. ")")
+    local above, below = blank(p)
+    S.check(math.abs(above - inset) <= 0.3 * em and math.abs(below - inset) <= 0.3 * em,
+        string.format("the text as far from the top and bottom as from the sides (%.0f above, %.0f below)", above, below))
+    S.shot("popup_box_one_line")
+    gesture("tap", f.x + math.floor(f.w / 2), f.y + math.floor(f.h / 2))
+    S.check(not isUp(r) and r.expanded == 1, "a tap inside opens the full window")
+end
+done(r)
+-- by the screen's edge, the box stops as far from it as KOReader keeps its
+-- dictionary window
+r = ask("**ledger**: a book of accounts.", { boxes = { { x = sw - 130, y = math.floor(sh * 0.2), w = 120, h = 30 } } })
+if S.check(r.popup ~= nil, "a one-line answer by the screen's edge is shown") then
+    local f = r.popup.frame.dimen
+    local edge = math.floor(Screen:scaleBySize(MinimalPopup.SIDE) / 2)
+    S.check(r.popup.hugs_text == true and f.x + f.w == sw - edge,
+        "the box stops at the margin (its right edge " .. (f.x + f.w) .. ", the margin " .. (sw - edge) .. ")")
+end
+done(r)
+
 -- 5. The panel at the foot of the screen
 r = ask(SHORT, { style = "panel" })
 if S.check(r.popup ~= nil, "the panel is shown") then
@@ -252,7 +291,7 @@ r = ask(long(), { features = { render_markdown = false } })
 if S.check(r.popup ~= nil, "Plain Text view: the popup is shown") then
     local p = r.popup
     S.check(p.scroll_w.text_widget ~= nil and p.scroll_w.htmlbox_widget == nil, "it is the plain-text widget")
-    S.check(p:hasOverflow() and p.scroll_w.width == chat_text_w, "the long answer scrolls, at the chat window's width")
+    S.check(p:hasOverflow() and p.scroll_w.width == box_text_w, "the long answer scrolls, in the same box")
     S.check(p.text_h % p.scroll_w:getLineHeight() == 0 and p.text_h > p.cap - p.scroll_w:getLineHeight(),
         "its box holds whole lines (" .. p.text_h .. " px of " .. p.scroll_w:getLineHeight() .. ")")
     local first = p.scroll_w.text_widget.virtual_line_num
@@ -408,7 +447,8 @@ S.settle()
 UIManager:forceRePaint()
 S.check(S.top() == card and card.scroll_w.text_widget ~= nil and not card:hasOverflow(), "the X-Ray card's popup style shows its text")
 S.check(card.ges_events.HoldReleaseText == nil, "a hold in it is the box's, as before (no selection)")
-S.check(card.scroll_w.width == chat_text_w, "in the same box")
+S.check(card.hugs_text == true and card.scroll_w.width < box_text_w,
+    "in the same box, as narrow as its short lines (" .. card.scroll_w.width .. " of " .. box_text_w .. ")")
 S.shot("popup_card")
 local cf = card.frame.dimen
 gesture("tap", cf.x + math.floor(cf.w / 2), cf.y + math.floor(cf.h / 2))
@@ -448,7 +488,8 @@ local n = note({ { kind = "translate", text = "The first line of it.\nThe second
 if S.check(n.popup ~= nil and n.popup.scroll_w.htmlbox_widget ~= nil, "a kept translation is shown in the popup, in the Markdown view") then
     S.check(paragraphs() == 2, "its two lines are two paragraphs, as the translate window shows them (" .. paragraphs() .. ")")
     S.check(n.popup.keep == nil and n.popup.keep_mark == nil, "no keep mark: the answer is kept")
-    S.check(n.popup.scroll_w.width == chat_text_w, "in the same box as a new answer")
+    S.check(n.popup.hugs_text == true and n.popup.scroll_w.width < box_text_w,
+        "in the same box as a new answer, as narrow as its two short lines")
     S.check(rawget(_G, "ActiveChatViewer") == active_before, "the window built for it is not made the chat on screen")
     S.shot("popup_kept_note")
     local nf = n.popup.frame.dimen

@@ -27,9 +27,13 @@ Two shapes (`style`, features.minimal_popup_style):
 - "box" (default): a rounded box next to the highlight via MovableContainer's
   `anchor` when selection geometry is available (EPUB: sboxes are already
   screen coordinates; paging/PDF and geometry-less launches fall back to
-  centered). As wide as the chat window, with its text inset, so the popup's
-  lines are the lines of the window a tap opens. Deliberately independent of
-  KOReader's own "highlight dialog position" setting.
+  centered). As wide as KOReader's own dictionary window at its normal size
+  (SIDE), with the chat window's text inset: a box exactly as wide as the
+  chat window a tap opens read as a piece of that window. A short answer's
+  box is as narrow as its widest line (hugText, B838: where that saves a
+  finger's width, never under LEAST_FINGERS), its middle under the
+  selection's (boxLeft). Deliberately independent of KOReader's own
+  "highlight dialog position" setting and of its large dictionary window.
 - "panel": a panel at the foot of the screen, from edge to edge under a rule,
   the look of KOReader's footnote popup (KOReader's own FootnoteWidget passes
   no resource folder, so it cannot load the Markdown view's fonts on MuPDF
@@ -121,6 +125,13 @@ local MinimalPopup = InputContainer:extend{
 -- answer, read against its page, and a kept note shown again, read for itself
 MinimalPopup.CAP = 0.45
 MinimalPopup.NOTE_CAP = 0.8
+-- What KOReader leaves beside its own dictionary window, both sides together,
+-- in its screen units (DictQuickLookup: the screen's width less
+-- scaleBySize(80)): the box is as wide as that window
+MinimalPopup.SIDE = 80
+-- The narrowest a box hugging a short answer gets, in fingers (fingerSize):
+-- room for the keep mark and for a tap inside beside it (B838)
+MinimalPopup.LEAST_FINGERS = 3
 -- The least text height, of the screen's, worth a box of its own beside the
 -- selection (about four lines on an e-reader): with less room than that on
 -- both sides the box covers the selection, as it always did
@@ -187,19 +198,64 @@ function MinimalPopup.holdOwner(pos, frame, text, strip, lines, slack)
     return "box"
 end
 
---- Where the text sits, pure. The box is the chat window's rectangle: its
---- content width and its text inset, so the same text wraps the same way in
---- the popup and in the window a tap opens. The panel is the screen's width.
+--- Where the text sits, pure. The box is as wide as KOReader's own dictionary
+--- window: the screen's width less `side`, its border inside that width as
+--- KOReader's is, with the chat window's text inset. The panel is the
+--- screen's width.
+--- @param side what is left beside the box, both sides together, in pixels
 --- @param share how tall the text may be, of the screen's height (CAP when nil)
 --- @return table { panel, border, text_w, cap }
-function MinimalPopup.geometry(style, screen_w, screen_h, chat_w, inset, border, share)
+function MinimalPopup.geometry(style, screen_w, screen_h, side, inset, border, share)
     local panel = style == "panel"
     return {
         panel = panel,
         border = panel and 0 or border,
-        text_w = (panel and screen_w or chat_w) - 2 * inset,
+        text_w = (panel and screen_w or (screen_w - side - 2 * border)) - 2 * inset,
         cap = math.floor(screen_h * (share or MinimalPopup.CAP)),
     }
+end
+
+--- How wide a short answer's text needs to be, pure (B838): its widest line
+--- with the indent the line keeps on its own side (a list's on the left, a
+--- right-to-left paragraph's on the right; a centred line counts as wider
+--- than it is, which only leaves the box wider). nil when that would not
+--- make the text at least `gain` narrower than it is now: a text whose lines
+--- fill it, or come within a word of it (a paragraph that wraps), keeps it.
+-- @param lines { { x0, x1 }, ... } the lines in the text area's coordinates
+-- @param width the text area's width
+-- @param least the narrowest the text area may be
+-- @param gain the least narrowing worth a new layout (nil: any)
+-- @return number|nil
+function MinimalPopup.snugWidth(lines, width, least, gain)
+    if type(lines) ~= "table" then return nil end
+    local need = 0
+    for _idx, line in ipairs(lines) do
+        if type(line) == "table" and type(line.x0) == "number" and type(line.x1) == "number" then
+            local indent = math.max(0, math.min(line.x0, width - line.x1))
+            need = math.max(need, line.x1 - line.x0 + indent)
+        end
+    end
+    if need <= 0 then return nil end
+    -- (a pixel more than the widest line: its words fit again, whatever the
+    -- rounding)
+    need = math.max(least or 0, math.ceil(need) + 1)
+    if need + math.max(1, gain or 0) > width then return nil end
+    return need
+end
+
+--- Where a box stands across the screen, pure (B838): its middle under the
+--- selection's middle, kept as far from the screen's edges as KOReader keeps
+--- its dictionary window; a box wider than the room between them, in the
+--- middle of the screen.
+-- @param mid the selection's middle across the screen (nil: not known)
+-- @param w the box's width
+-- @param edge the room kept at each side of the screen
+-- @return number the box's left edge
+function MinimalPopup.boxLeft(mid, w, screen_w, edge)
+    local centred = math.floor((screen_w - w) / 2)
+    if type(mid) ~= "number" or w > screen_w - 2 * edge then return centred end
+    local left = math.floor(mid - w / 2)
+    return math.max(edge, math.min(left, screen_w - edge - w))
 end
 
 --- How tall the text may be for the frame to stand BESIDE the selection and
@@ -352,6 +408,22 @@ local function selectionEnds(self)
     return box0, box1
 end
 
+-- The middle of the selection across the screen: halfway between the
+-- leftmost and the rightmost of its rectangles (a passage over several lines
+-- spans the text's column)
+local function selectionMiddle(self)
+    local boxes = anchorBoxes(self)
+    if not boxes then return nil end
+    local left, right
+    for _idx, box in ipairs(boxes) do
+        if type(box) == "table" and type(box.x) == "number" and type(box.w) == "number" then
+            left = math.min(left or box.x, box.x)
+            right = math.max(right or (box.x + box.w), box.x + box.w)
+        end
+    end
+    return left and math.floor((left + right) / 2) or nil
+end
+
 --- The screen's height free above and below the selection, as the box would
 --- stand there (the gap it keeps from the selection taken off); nil = the
 --- selection's place is not known
@@ -379,16 +451,104 @@ function MinimalPopup:buildAnchor()
         -- nil-defaults missing ones since KOReader v2026.07 -- older releases
         -- crash comparing nil at paint time (#102). x/w chosen so both the
         -- LTR (left = x) and mirrored-layout (left = x + w - content_w) paths
-        -- center the popup horizontally.
+        -- put the popup's left edge at x: its middle under the selection's
+        -- middle (a box as wide as it gets stands in the middle of the
+        -- screen; one that hugs a short answer by the words it is about).
         -- Padding keeps the popup from abutting the selection.
         local pad = Size.padding.small
         local w = self.frame:getSize().w
         return {
-            x = math.floor((Screen:getWidth() - w) / 2),
+            x = MinimalPopup.boxLeft(selectionMiddle(self), w, Screen:getWidth(),
+                math.floor(Screen:scaleBySize(MinimalPopup.SIDE) / 2)),
             w = w,
             y = box0.y - pad,
             h = (box1.y + box1.h) - box0.y + 2 * pad,
         }, true -- prefer below
+    end
+end
+
+-- What a content widget made, freed (a layout tried and not kept)
+local function freeContent(widget)
+    if widget.htmlbox_widget then
+        widget.htmlbox_widget:free()
+    elseif widget.text_widget then
+        widget.text_widget:free(true)
+    end
+end
+
+-- The lines of the text a content widget shows, { x0, x1 } each in its text
+-- area's own coordinates: the Markdown view's line boxes on its page, the
+-- plain widget's lines (each from the area's edge: it keeps no indent)
+local function lineSpans(widget)
+    local box = widget.htmlbox_widget
+    if box then
+        if not (box.document and box.page_number) then return nil end
+        local ok, lines = pcall(function()
+            local page = box.document:openPage(box.page_number)
+            local got = page:getPageText()
+            page:close()
+            return got
+        end)
+        return ok and type(lines) == "table" and lines or nil
+    end
+    local list = widget.text_widget and widget.text_widget.vertical_string_list
+    if type(list) ~= "table" then return nil end
+    local spans = {}
+    for _idx, line in ipairs(list) do
+        spans[#spans + 1] = { x0 = 0, x1 = type(line) == "table" and tonumber(line.width) or 0 }
+    end
+    return spans
+end
+
+-- How a content widget's text is laid out: its pages, its lines and where
+-- its ink ends (nil for the plain widget, whose lines are its height)
+local function layoutOf(widget)
+    local spans = lineSpans(widget)
+    local box = widget.htmlbox_widget
+    if box then
+        return box.page_count or 1, spans and #spans or nil, widget:getSinglePageHeight()
+    end
+    return 1, spans and #spans or nil, nil
+end
+
+--- A short answer in a box as narrow as its widest line (B838). A text that
+--- scrolls, or whose lines fill its area, keeps the box as it is. The text is
+--- laid out again at the narrower width and kept only where its lines are
+--- the same lines (as many, no taller); else the box keeps its width. A box
+--- that hugs its text keeps no more blank beside it than on its other side:
+--- the content widget's room for a scroll bar it does not show stands in for
+--- the frame's padding there (`hug_side`, the frame's padding on that side).
+-- @param build function(w, h, dialog): the content widget
+-- @param text_w the text area's width now
+-- @param s { least = the narrowest the frame may be, gain = the least narrowing worth a new layout,
+--            inset = the frame's padding, border = its border }
+function MinimalPopup:hugText(build, text_w, s)
+    local w = self.scroll_w
+    if not w or self:hasOverflow() then return end
+    local inner_w
+    if w.htmlbox_widget then
+        inner_w = w.htmlbox_widget.dimen and w.htmlbox_widget.dimen.w
+    elseif w.text_widget then
+        inner_w = w.text_widget.width
+    end
+    if type(inner_w) ~= "number" then return end
+    -- beside its text the content widget keeps its scroll bar's room
+    local reserve = text_w - inner_w
+    local side = math.max(0, s.inset - reserve)
+    local least = s.least - 2 * s.border - s.inset - side - reserve
+    local need = MinimalPopup.snugWidth(lineSpans(w), inner_w, least, s.gain)
+    if not need then return end
+    local narrow = build(need + reserve, self.text_h, self)
+    local pages, lines, used = layoutOf(w)
+    local pages2, lines2, used2 = layoutOf(narrow)
+    if lines and pages2 == pages and lines2 == lines and (used == nil or (used2 and used2 <= used + 1)) then
+        freeContent(w)
+        self.scroll_w = narrow
+        self.lines_of = nil
+        self.hugs_text = true
+        self.hug_side = side
+    else
+        freeContent(narrow)
     end
 end
 
@@ -397,7 +557,7 @@ function MinimalPopup:init()
     local Viewer = require("koassistant.ui.chatgptviewer")
     local inset = Viewer.text_padding + Viewer.text_margin
     local g = MinimalPopup.geometry(self.style, screen_w, screen_h,
-        require("koassistant.ui.constants").CHAT_WIDTH(), inset, Size.border.window, self.cap_share)
+        Screen:scaleBySize(MinimalPopup.SIDE), inset, Size.border.window, self.cap_share)
     local build = self.content or function(w, h, dialog)
         return MinimalPopup.plainWidget(self.text, w, h, dialog, self)
     end
@@ -430,6 +590,15 @@ function MinimalPopup:init()
     self.cap = cap
     self.scroll_w, self.text_h = Viewer.fitContent(function(h) return build(g.text_w, h, self) end,
         Screen:scaleBySize(10), cap, cap, self.font_size, true)
+    -- and as narrow as a short answer's widest line, never under a few
+    -- fingers' width (B838): where that saves at least a finger's width (a
+    -- paragraph that wraps keeps the box; its lines come within a word of
+    -- it). The panel keeps the screen's width
+    if not g.panel then
+        local finger = MinimalPopup.fingerSize(Screen.getDPI and Screen:getDPI() or nil)
+        self:hugText(build, g.text_w, { least = MinimalPopup.LEAST_FINGERS * finger, gain = finger,
+            inset = inset, border = g.border })
+    end
     -- A tap inside opens the full window, so the content widget's own tap (a
     -- scroll step by the half of the screen it lands in) stands down. On the
     -- instance: the switch for it is newer than some KOReader releases
@@ -445,6 +614,7 @@ function MinimalPopup:init()
         radius = not g.panel and Size.radius.window or nil,
         bordersize = g.border,
         padding = inset,
+        padding_right = self.hugs_text and self.hug_side or nil,
         padding_bottom = pad_bottom,
         margin = 0,
         background = Blitbuffer.COLOR_WHITE,

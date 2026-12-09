@@ -2084,12 +2084,12 @@ local SettingsSchema = {
                         { value = "box", label = _("Floating box (near the selection)"), short = _("Floating box") },
                         { value = "panel", label = _("Footnote panel (bottom of the screen)"), short = _("Footnote panel") },
                     },
-                    help_text = _("Where the popup appears. The floating box sits next to the selected text and is as wide as the chat window. The footnote panel sits at the bottom of the screen from edge to edge, like KOReader's footnote popups. Either one is as tall as the response needs, up to about half the screen."),
+                    help_text = _("Where the popup appears. The floating box sits next to the selected text, as wide as KOReader's own dictionary window, or only as wide as a short answer. The footnote panel sits at the bottom of the screen from edge to edge, like KOReader's footnote popups. Either one is as tall as the response needs, up to about half the screen."),
                 },
                 {
                     -- The popup's own text size (B803). Unset = the chat
-                    -- window's (the popup's lines are then that window's);
-                    -- the popup's own menus set any size from 12 to 32
+                    -- window's; the popup's own menus set any size from 12
+                    -- to 32
                     id = "minimal_popup_font_size",
                     type = "dropdown",
                     text = _("Popup Font Size"),
@@ -2109,7 +2109,7 @@ local SettingsSchema = {
                         { value = 30, label = "30" },
                         { value = 32, label = "32" },
                     },
-                    help_text = _("The text size in the Minimal Popup alone. 'As the chat window' uses the chat window's Font Size, so the popup's lines are the lines of the window a tap opens. The popup's own menus (a long-press on its + or tick, the menu of a saved answer) set it too, in steps of one."),
+                    help_text = _("The text size in the Minimal Popup alone. 'As the chat window' uses the chat window's Font Size. The popup's own menus (a long-press on its + or tick, the menu of a saved answer) set it too, in steps of one."),
                 },
                 {
                     -- A second door to the saved answers' switch (the row

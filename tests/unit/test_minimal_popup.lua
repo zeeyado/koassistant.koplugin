@@ -100,23 +100,76 @@ local function read(path)
     return s
 end
 
-TestRunner:test("where the text sits: the box is the chat window's rectangle, the panel the screen's width", function()
-    -- a 1072x1448 screen: the chat window 1018 wide, its text inset 22, a border of 2
-    local box = MinimalPopup.geometry("box", 1072, 1448, 1018, 22, 2)
-    TestRunner:assertEqual(box.text_w, 1018 - 44, "the chat window's text width: the same lines in the popup and the window")
+TestRunner:test("where the text sits: the box is KOReader's dictionary window's width, the panel the screen's", function()
+    -- a 1072x1448 screen: KOReader leaves 143 beside its dictionary window (its
+    -- 80 screen units there), the chat window's text inset 22, a border of 2
+    local box = MinimalPopup.geometry("box", 1072, 1448, 143, 22, 2)
+    TestRunner:assertEqual(box.text_w, 1072 - 143 - 4 - 44,
+        "the dictionary window's width, its border inside it as KOReader's is, the chat window's inset")
+    TestRunner:assertEqual(box.text_w + 44 + 4, 929, "the frame is exactly that window's width")
+    TestRunner:assertEqual(box.text_w < 1018 - 44, true, "narrower than the chat window's text (1018 wide there)")
     TestRunner:assertEqual(box.border, 2)
     TestRunner:assertEqual(box.panel, false)
     TestRunner:assertEqual(box.cap, math.floor(1448 * 0.45), "the text's height cap")
-    local panel = MinimalPopup.geometry("panel", 1072, 1448, 1018, 22, 2)
+    local panel = MinimalPopup.geometry("panel", 1072, 1448, 143, 22, 2)
     TestRunner:assertEqual(panel.text_w, 1072 - 44, "edge to edge, the same inset")
     TestRunner:assertEqual(panel.border, 0, "no frame, a rule above it")
     TestRunner:assertEqual(panel.panel, true)
     TestRunner:assertEqual(panel.cap, box.cap, "one cap for both shapes")
-    TestRunner:assertEqual(MinimalPopup.geometry(nil, 1072, 1448, 1018, 22, 2).panel, false, "the box when no shape is named")
-    TestRunner:assertEqual(MinimalPopup.geometry("sideways", 1072, 1448, 1018, 22, 2).panel, false, "and for a shape that is not one")
+    TestRunner:assertEqual(MinimalPopup.geometry(nil, 1072, 1448, 143, 22, 2).panel, false, "the box when no shape is named")
+    TestRunner:assertEqual(MinimalPopup.geometry("sideways", 1072, 1448, 143, 22, 2).panel, false, "and for a shape that is not one")
     -- a kept note shown again may be taller: the caller says how much of the screen
-    TestRunner:assertEqual(MinimalPopup.geometry("box", 1072, 1448, 1018, 22, 2, MinimalPopup.NOTE_CAP).cap, math.floor(1448 * 0.8))
-    TestRunner:assertEqual(MinimalPopup.geometry("panel", 1072, 1448, 1018, 22, 2, 0.8).cap, math.floor(1448 * 0.8))
+    TestRunner:assertEqual(MinimalPopup.geometry("box", 1072, 1448, 143, 22, 2, MinimalPopup.NOTE_CAP).cap, math.floor(1448 * 0.8))
+    TestRunner:assertEqual(MinimalPopup.geometry("panel", 1072, 1448, 143, 22, 2, 0.8).cap, math.floor(1448 * 0.8))
+end)
+
+TestRunner:test("the box's width is KOReader's own rule for its dictionary window", function()
+    TestRunner:assertEqual(MinimalPopup.SIDE, 80, "the screen units KOReader leaves beside its dictionary window")
+    -- held against the installed app's source, when there is one to read
+    local f = io.open("/Applications/KOReader.app/Contents/koreader/frontend/ui/widget/dictquicklookup.lua", "r")
+    if f then
+        local src = f:read("*a")
+        f:close()
+        TestRunner:assertEqual(src:find("Screen:getWidth() - Screen:scaleBySize(80)", 1, true) ~= nil, true,
+            "KOReader's dictionary window is still the screen's width less 80 of its units")
+    end
+end)
+
+TestRunner:test("how wide a short answer's text needs to be: its widest line, with the indent on its own side", function()
+    -- two short lines in a text area 900 wide
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 0, x1 = 300 }, { x0 = 0, x1 = 420.4 } }, 900, 0), 422,
+        "the widest line, a pixel more")
+    -- a list item keeps its indent on the left, a right-to-left line its own on the right
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 30, x1 = 330 } }, 900, 0), 331, "a list's indent")
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 570, x1 = 870 } }, 900, 0), 331, "a right-to-left line's")
+    -- a centred line counts as wider than it is: the box is only left wider
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 300, x1 = 600 } }, 900, 0), 601)
+    -- never under the least
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 0, x1 = 40 } }, 900, 250), 250, "a word: the least")
+    -- lines that fill the area keep it
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 0, x1 = 899.5 }, { x0 = 0, x1 = 100 } }, 900, 0), nil,
+        "a text that wraps keeps the width")
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 0, x1 = 100 } }, 900, 950), nil, "a least wider than the area")
+    -- worth a new layout only where it saves at least `gain` (a finger)
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 0, x1 = 800 } }, 900, 0, 106), nil,
+        "a paragraph whose widest line comes within a word of the width keeps it")
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { x0 = 0, x1 = 700 } }, 900, 0, 106), 701)
+    -- nothing measured
+    TestRunner:assertEqual(MinimalPopup.snugWidth({}, 900, 0), nil)
+    TestRunner:assertEqual(MinimalPopup.snugWidth(nil, 900, 0), nil)
+    TestRunner:assertEqual(MinimalPopup.snugWidth({ { word = "x" }, "x" }, 900, 0), nil, "no box on a line")
+end)
+
+TestRunner:test("where a box stands across the screen: under the selection's middle, kept off the screen's edges", function()
+    -- a screen 1072 wide, 71 kept at each side (KOReader's dictionary window's)
+    TestRunner:assertEqual(MinimalPopup.boxLeft(500, 300, 1072, 71), 350, "its middle under the selection's")
+    TestRunner:assertEqual(MinimalPopup.boxLeft(60, 300, 1072, 71), 71, "a word near the left edge: the box stops at the margin")
+    TestRunner:assertEqual(MinimalPopup.boxLeft(1050, 300, 1072, 71), 1072 - 71 - 300, "near the right edge")
+    -- the box as wide as it gets: the middle of the screen, wherever the selection is
+    TestRunner:assertEqual(MinimalPopup.boxLeft(100, 929, 1072, 71), 71)
+    TestRunner:assertEqual(MinimalPopup.boxLeft(1000, 929, 1072, 71), 72, "(a pixel of play: 143 does not halve)")
+    TestRunner:assertEqual(MinimalPopup.boxLeft(500, 1000, 1072, 71), 36, "wider than the room between the margins")
+    TestRunner:assertEqual(MinimalPopup.boxLeft(nil, 300, 1072, 71), 386, "no selection known: the middle")
 end)
 
 -- ── The flow, on stand-ins ──────────────────────────────────────────────────
@@ -219,6 +272,98 @@ TestRunner:test("the plain-text view fits and overflows by its lines", function(
         TestRunner:assertEqual(MinimalPopup.showForResponse({ history = history("long"), viewer = viewer }), true)
         TestRunner:assertEqual(shown:hasOverflow(), true)
     end)
+end)
+
+-- A Markdown view whose page holds lines this wide (from the area's left
+-- edge), 30 pixels each: a line wider than the area less `slack` breaks in
+-- two there. The scroll bar's room (18) beside the text, as KOReader's has it
+local function linedWidget(widths, slack)
+    return function(width, height)
+        local inner_w = width - 18
+        local lines = {}
+        for _i, lw in ipairs(widths) do
+            if lw + (slack or 0) <= inner_w then
+                lines[#lines + 1] = { x0 = 0, x1 = lw }
+            else
+                lines[#lines + 1] = { x0 = 0, x1 = inner_w }
+                lines[#lines + 1] = { x0 = 0, x1 = 30 }
+            end
+        end
+        local needs = #lines * 30
+        local w = { width = width, height = height, freed = false }
+        w.htmlbox_widget = {
+            page_count = needs <= height and 1 or 2, page_number = 1,
+            dimen = { w = inner_w, h = height },
+            document = { openPage = function()
+                return { getPageText = function() return lines end, close = function() end }
+            end },
+            free = function() w.freed = true end,
+        }
+        function w.getSinglePageHeight() return needs <= height and needs or nil end
+        built[#built + 1] = w
+        return w
+    end
+end
+local function showLined(widths, slack, style)
+    local viewer = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h)
+        return linedWidget(widths, slack)(w, h)
+    end }
+    MinimalPopup.showForResponse({ history = history("a"), viewer = viewer, style = style })
+end
+-- the box's text area on this screen: 800 less KOReader's 80 beside its
+-- dictionary window, less a border of 1 on each side (no inset here)
+local BOX_TEXT_W = 800 - 80 - 2
+
+TestRunner:test("a short answer's box is as narrow as its widest line, laid out again at that width", function()
+    withWidgets(function()
+        showLined({ 400, 300 })
+        TestRunner:assertEqual(shown.hugs_text, true)
+        TestRunner:assertEqual(shown.scroll_w.width, 401 + 18, "the widest line, a pixel more, and the scroll bar's room")
+        -- the frame's padding on the scroll bar's side gives way to the bar's room (here no padding at all)
+        TestRunner:assertEqual(shown.frame.padding_right, 0, "no more blank beside the text than on its other side")
+        TestRunner:assertEqual(#built > 1 and built[#built] == shown.scroll_w, true, "the narrower layout is the one shown")
+        local kept = 0
+        for _i, w in ipairs(built) do if not w.freed then kept = kept + 1 end end
+        TestRunner:assertEqual(kept, 1, "the wider layouts are let go")
+    end)
+    withWidgets(function()
+        showLined({ BOX_TEXT_W - 18, 100 })
+        TestRunner:assertEqual(shown.hugs_text, nil, "a line that fills the box keeps it")
+        TestRunner:assertEqual(shown.scroll_w.width, BOX_TEXT_W)
+        TestRunner:assertEqual(shown.frame.padding_right, nil, "and the frame's own padding")
+    end)
+    withWidgets(function()
+        -- the narrower layout would break the line: the box keeps its width
+        showLined({ 400 }, 5)
+        TestRunner:assertEqual(shown.hugs_text, nil, "a layout with other lines is not kept")
+        TestRunner:assertEqual(shown.scroll_w.width, BOX_TEXT_W)
+        local kept = 0
+        for _i, w in ipairs(built) do if not w.freed then kept = kept + 1 end end
+        TestRunner:assertEqual(kept, 1, "and is let go")
+    end)
+    withWidgets(function()
+        -- a text that scrolls keeps the box
+        showLined({ 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100 })
+        TestRunner:assertEqual(shown:hasOverflow(), true)
+        TestRunner:assertEqual(shown.scroll_w.width, BOX_TEXT_W, "a text that scrolls keeps the box's width")
+    end)
+    withWidgets(function()
+        showLined({ 400 }, nil, "panel")
+        TestRunner:assertEqual(shown.scroll_w.width, 800, "the panel keeps the screen's width")
+    end)
+end)
+
+TestRunner:test("a box hugging a short answer is never narrower than three fingers", function()
+    -- a screen of 254 dpi: a finger is about 90 pixels
+    Screen.getDPI = function() return 254 end
+    local finger = MinimalPopup.fingerSize(254)
+    local ok, err = pcall(withWidgets, function()
+        showLined({ 60 })
+        TestRunner:assertEqual(shown.hugs_text, true)
+        TestRunner:assertEqual(shown.scroll_w.width + 2, 3 * finger, "the frame is three fingers wide (its border of 1 counted)")
+    end)
+    Screen.getDPI = nil
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("the shape is the caller's: the box unless the panel is asked for", function()
