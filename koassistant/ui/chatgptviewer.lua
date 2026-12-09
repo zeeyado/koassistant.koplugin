@@ -4958,6 +4958,9 @@ end
 --- the kinds of the reader's data that text was made from (what the chat was
 --- given; a saved result's stamps).
 function ChatGPTViewer:windowDescription()
+  -- (a window built to draw something else says what it is: an entry of the
+  -- reader's dictionary in the Minimal Popup, B832)
+  if type(self.describe_window) == "function" then return self.describe_window() end
   local self_ref = self
   local window = { text = function() return ChatGPTViewer.windowText(self_ref) end }
   if self.simple_view then
@@ -5106,18 +5109,28 @@ end
 --- @param dict table the dictionary module the lookup goes through
 --- @param selection table|nil ChatGPTViewer.windowSelection's
 --- @param lookup function starts the lookup
+--- KOReader looks the word up off the main loop and is handed the word
+--- alone: where the word stands goes along too (`_koassistant_lookup_spot`,
+--- for this word, now), for the definition shown beside it in the Minimal
+--- Popup (DictPopup.take, B832), and is dropped when a run takes the lookup.
 --- @param window table|nil ChatGPTViewer.windowAt's
+--- @param word string|nil the selected word, where no window description says it
 --- @return boolean a run took the selection over: it takes the window's mark
 ---   off when it ends. false = nobody did (KOReader's own dictionary window,
 ---   an X-Ray card, no place known): the mark is still the caller's
-function ChatGPTViewer.lookupFromWindow(dict, selection, lookup, window)
+function ChatGPTViewer.lookupFromWindow(dict, selection, lookup, window, word)
   dict._koassistant_lookup_place = selection
   dict._koassistant_lookup_window = window
+  word = word or (type(window) == "table" and window.for_word) or nil
+  dict._koassistant_lookup_spot = selection and type(word) == "string"
+    and { boxes = selection.boxes, word = word, at = os.time() } or nil
   local ok, err = pcall(lookup)
   local taken = selection ~= nil and dict._koassistant_lookup_place == nil
   dict._koassistant_lookup_place = nil
+  if taken then dict._koassistant_lookup_spot = nil end
   if not ok then
     dict._koassistant_lookup_window = nil
+    dict._koassistant_lookup_spot = nil
     error(err, 0)
   end
   return taken

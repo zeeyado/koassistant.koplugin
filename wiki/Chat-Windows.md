@@ -151,6 +151,7 @@ Short answers can skip the full-screen window entirely. With the minimal popup o
 - The popup stands aside for an action you run from the buttons of KOReader's dictionary window: that answer is about the word in the book, which the window covers, so it opens in its usual window. Text you select inside the dictionary window gets the popup beside it, as in any window.
 - A Quick Settings tile (**Minimal Popup: On** / **Off**) toggles the whole feature and remembers whether you had Always or When it fits. Hold the tile for the view, the style, the popup's font size and the per-action toggles; **All Settings…** there opens Settings → Minimal Popup.
 - **Saved answers** open in the popup too, whatever the view above says, unless you turn **Show Saved Answers in the Minimal Popup** off (Settings → Minimal Popup, or Saved Answers & Anki: the same switch).
+- **KOReader's own dictionary** can show here too: with **Show KOReader's Dictionary in the Minimal Popup** on (Settings → Minimal Popup, or Dictionary Settings: the same switch; off by default), a word you hold shows the definitions of your KOReader dictionaries in the popup in place of KOReader's dictionary window, with arrows at the bottom to turn from one dictionary to the next. No AI is used ([Dictionary and Translation](Dictionary-and-Translation#koreaders-dictionary-in-the-minimal-popup)).
 
 ## Markdown and plain text
 

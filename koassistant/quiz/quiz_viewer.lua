@@ -694,7 +694,7 @@ function QuizViewer:handleTextSelection(text, hold_duration)
             if not ChatGPTViewer.lookupFromWindow(ui.dictionary,
                     ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(
                         self._html_widget and self._html_widget.htmlbox_widget), clear),
-                    function() ui.dictionary:onLookupWord(text) end) then
+                    function() ui.dictionary:onLookupWord(text) end, nil, text) then
                 clear()
             end
             return

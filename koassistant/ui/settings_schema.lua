@@ -1728,6 +1728,17 @@ local SettingsSchema = {
                     path = "features.dictionary_text_mode",
                     default = false,
                     help_text = _("Use Plain Text in dictionary windows whatever the View Mode."),
+                },
+                {
+                    -- KOReader's dictionaries in the Minimal Popup (B832;
+                    -- koassistant/ui/dict_popup.lua reads it per lookup). A
+                    -- second door: the Minimal Popup screen's row (the same key)
+                    id = "dictionary_in_popup",
+                    type = "toggle",
+                    text = _("Show KOReader's Dictionary in the Minimal Popup"),
+                    path = "features.dictionary_in_popup",
+                    default = false,
+                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup, or swipe left or right. Tap the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Minimal Popup → Show KOReader's Dictionary in the Minimal Popup."),
                     separator = true,
                 },
                 {
@@ -2125,6 +2136,17 @@ local SettingsSchema = {
                     path = "features.kept_answer_popup",
                     default = true,
                     help_text = _("A tap on a highlighted passage whose note holds an answer KOAssistant saved shows the note in the minimal popup, beside the passage. It applies to every saved answer, also while the view above is Off: that one is about new answers. Off: KOReader's note window opens at once. The same switch as Saved Answers & Anki → Show Saved Answers in the Minimal Popup."),
+                },
+                {
+                    -- A second door to Dictionary Settings' row (B832: the
+                    -- same key). It holds whatever the view above says: that
+                    -- one is about the answers of actions
+                    id = "minimal_popup_dictionary",
+                    type = "toggle",
+                    text = _("Show KOReader's Dictionary in the Minimal Popup"),
+                    path = "features.dictionary_in_popup",
+                    default = false,
+                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup, or swipe left or right. Tap the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup."),
                 },
                 {
                     id = "minimal_popup_actions",

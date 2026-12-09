@@ -1719,6 +1719,114 @@ TestRunner:test("text selected in a window stays marked until its popup goes", f
     end)
 end)
 
+-- ── Several answers to turn through (B832: KOReader's dictionaries) ─────────
+
+TestRunner:test("the turning row stands at the frame's foot, the next one where the reading goes", function()
+    -- a frame 600x200, a border of 2, an inset of 22, the row 30 tall over a foot of 4,
+    -- arrows a finger (106) wide each side of a count 60 wide
+    local s = { border = 2, inset = 22, foot = 4, row_h = 30, zone = 106, count_w = 60 }
+    local p = MinimalPopup.turnPlace(600, 200, s, false)
+    TestRunner:assertEqual(p.row.x, 24, "from the text's left edge (the keep mark has the right corner)")
+    TestRunner:assertEqual(p.row.y, 200 - 2 - 4 - 30, "on the frame's foot")
+    TestRunner:assertEqual(p.row.w, 2 * 106 + 60)
+    TestRunner:assertEqual(p.back.x, 24, "back on the left")
+    TestRunner:assertEqual(p.on.x, 24 + 106 + 60, "on on the right")
+    TestRunner:assertEqual(p.on.w, 106)
+    TestRunner:assertEqual(p.on.y + p.on.h, 200 - 2, "a zone reaches the frame's inner foot")
+    TestRunner:assertEqual(p.on.h, 106, "and is a finger tall, over the end of the text where the row is lower")
+    -- a mirrored layout: the row from the right edge, the arrow on the left the next one
+    local m = MinimalPopup.turnPlace(600, 200, s, true)
+    TestRunner:assertEqual(m.row.x + m.row.w, 600 - 2 - 22, "from the text's right edge")
+    TestRunner:assertEqual(m.on.x, m.row.x, "on: the left arrow")
+    TestRunner:assertEqual(m.back.x, m.row.x + 106 + 60, "back: the right one")
+    -- a frame lower than a finger: the zone stops at the frame's top
+    local low = MinimalPopup.turnPlace(600, 80, s, false)
+    TestRunner:assertEqual(low.on.y, 2)
+end)
+
+TestRunner:test("several answers: a tap on an arrow or a swipe turns, a tap elsewhere opens the full window (B832)", function()
+    -- the two widgets the row is built of, which the shared mock has no stub for
+    local extra = {}
+    for _i, name in ipairs({ "ui/widget/horizontalgroup", "ui/widget/verticalspan" }) do
+        if not package.loaded[name] then
+            local C = {}
+            function C:new(o) return setmetatable(o or {}, { __index = self }) end
+            package.loaded[name] = C
+            extra[#extra + 1] = name
+        end
+    end
+    local TextWidget = assert(captured(MinimalPopup.init, "TextWidget"), "the popup's text widget class")
+    local had_size = rawget(TextWidget, "getSize")
+    TextWidget.getSize = function(self) return { w = 12 * #(self.text or ""), h = 30 } end
+    local Screen = require("device").screen
+    local had_dpi = rawget(Screen, "getDPI")
+    Screen.getDPI = function() return 300 end
+    local ok, err = pcall(withWidgets, function()
+        local went, expanded = {}, 0
+        local function turning(index, count)
+            return { index = index, count = count, go = function(i, popup) went[#went + 1] = { index = i, popup = popup } end }
+        end
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
+            turn = turning(1, 3), on_expand = function() expanded = expanded + 1 end })
+        local p = shown
+        painted(p)
+        local place = p.turn_place
+        TestRunner:assertTrue(place ~= nil, "the row's place is known")
+        local finger = MinimalPopup.fingerSize(300)
+        TestRunner:assertEqual(place.on.w, finger, "an arrow is a finger wide")
+        TestRunner:assertEqual(p.frame.padding_bottom, 0, "the frame's foot under the row (Size.padding.small here)")
+        local function ignores(popup, name)
+            for _i, e in ipairs(popup.movable and popup.movable.ignore_events or {}) do
+                if e == name then return true end
+            end
+            return false
+        end
+        TestRunner:assertTrue(ignores(p, "swipe"), "a swipe is the popup's, not the box's to move it (KOReader's window's way)")
+        local function centre(r) return at(100 + r.x + r.w / 2, 100 + r.y + r.h / 2) end
+        TestRunner:assertEqual(p:onTap(nil, { pos = centre(place.on) }), true)
+        TestRunner:assertEqual(went[1].index, 2, "on: the next one")
+        TestRunner:assertEqual(went[1].popup, p, "the popup it turns from")
+        p:onTap(nil, { pos = centre(place.back) })
+        TestRunner:assertEqual(went[2].index, 3, "back from the first: the last")
+        -- a swipe left is the next one, right the one before (KOReader's window)
+        TestRunner:assertEqual(p:onSwipe(nil, { direction = "west", pos = at(300, 150) }), true)
+        TestRunner:assertEqual(went[3].index, 2)
+        p:onSwipe(nil, { direction = "east", pos = at(300, 150) })
+        TestRunner:assertEqual(went[4].index, 3)
+        TestRunner:assertEqual(expanded, 0, "no turn opened the full window")
+        -- the text above the row is the popup's as ever: the full window
+        p:onTap(nil, { pos = at(300, 120) })
+        TestRunner:assertEqual(expanded, 1)
+        TestRunner:assertEqual(#went, 4)
+        -- one answer: no row, a swipe sideways does nothing
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), turn = turning(1, 1) })
+        TestRunner:assertEqual(shown.turn_place, nil)
+        TestRunner:assertFalse(ignores(shown, "swipe"), "one answer: a swipe moves the box as before")
+        TestRunner:assertEqual(shown:onSwipe(nil, { direction = "west", pos = at(300, 150) }), false)
+        TestRunner:assertEqual(#went, 4)
+    end)
+    TextWidget.getSize = had_size
+    Screen.getDPI = had_dpi
+    for _i, name in ipairs(extra) do package.loaded[name] = nil end
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a caller's own mark, its own way to show again and a word's place (B832)", function()
+    withWidgets(function()
+        local toggled, again = 0, 0
+        local keep = { kept = true, toggle = function() toggled = toggled + 1 end, current = function() return "saved" end }
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
+            keep = keep, again = function() again = again + 1; return true end,
+            word_boxes = { { x = 500, y = 40, w = 60, h = 20 } }, marked = true })
+        local p = shown
+        TestRunner:assertEqual(p.keep, keep, "the caller's mark, not the chat window's Save to Note")
+        TestRunner:assertEqual(p.kept, true, "shown kept as the caller says")
+        p:reopen()
+        TestRunner:assertEqual(again, 1, "a size change shows the caller's answer again its own way")
+        TestRunner:assertEqual(p.word_boxes and p.word_boxes[1].x, 500, "the looked-up word's place, which the box stands beside")
+    end)
+end)
+
 Event.new = real_event_new
 for i = #added, 1, -1 do added[i][1][added[i][2]] = nil end
 for _i, name in ipairs(stubbed) do package.loaded[name] = nil end

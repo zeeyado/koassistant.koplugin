@@ -61,6 +61,12 @@ the answer and this module builds no HTML of its own. Without a builder the
 popup shows `text` as plain text in KOReader's interface font (the X-Ray
 card's popup style).
 
+Several answers to one question (a lookup's dictionaries, `turn`, B832):
+a row at the frame's foot turns from one to the next, the count between two
+arrows a finger wide each, the other foot corner's; a swipe left or right
+turns too, as in KOReader's dictionary window. Each answer is shown in a new
+popup at the same place (reopen), as tall and as wide as it needs.
+
 A kept note shown again carries the other sign in the same corner (`more`,
 its caller's rows): a tap on the sign or anywhere inside the popup opens them
 as a menu that hangs from that corner, the popup left standing under it, and
@@ -107,11 +113,14 @@ local MinimalPopup = InputContainer:extend{
     style = "box",          -- "box" by the selection | "panel" at the foot of the screen
     selection_data = nil,   -- {sboxes, ...} captured at highlight time (read-only!)
     window_selection = nil, -- { boxes, clear }: the answer is about text selected in a WINDOW (ChatGPTViewer.windowSelection)
+    word_boxes = nil,       -- a looked-up word's rectangles on the screen (KOReader hands a lookup's over, any document)
+    turn = nil,             -- { index, count, go = function(index, popup) }: several answers to turn through
     ui = nil,               -- ReaderUI-like (paging check only)
     para_direction_rtl = nil,  -- plain text only; nil = auto-detect per paragraph
     lang = nil,             -- BCP-ish language hint for xtext, optional (plain text only)
     on_expand = nil,        -- tap inside the popup
     on_close = nil,         -- dismissed without expanding
+    on_gone = nil,          -- function(popup), on the next tick after ANY close but a reopen (a close by other code included)
     on_select = nil,        -- function(text, hold_duration, clear_highlight, boxes): a word or a passage held in the text
     keep = nil,             -- { kept, toggle = function(set), menu = function(set, close, anchor) }: the mark that keeps the answer
     more = nil,             -- { rows = { { text, callback } | { separator = true }, ... }, title }: a kept note's own menu
@@ -132,6 +141,10 @@ MinimalPopup.SIDE = 80
 -- The narrowest a box hugging a short answer gets, in fingers (fingerSize):
 -- room for the keep mark and for a tap inside beside it (B838)
 MinimalPopup.LEAST_FINGERS = 3
+-- The turning row (B832): its signs' font sizes (the arrows as tall as the
+-- keep mark's plus), and the arrows each side of the count
+MinimalPopup.TURN_FONT = { arrow = 28, count = 18 }
+MinimalPopup.TURN_SIGNS = { left = "\u{2039}", right = "\u{203A}" }
 -- The least text height, of the screen's, worth a box of its own beside the
 -- selection (about four lines on an e-reader): with less room than that on
 -- both sides the box covers the selection, as it always did
@@ -352,6 +365,31 @@ function MinimalPopup.keepPlace(frame_w, frame_h, s, mirrored)
     }
 end
 
+--- Where the turning row stands and where its arrows take a touch, pure
+--- (B832): the row at the frame's foot, from the text's inner edge (the left
+--- one, the right in a mirrored layout, the keep mark having the other
+--- corner): an arrow a finger wide each side of the count. An arrow's zone is
+--- its column, a finger tall up from the frame's inner foot (over the end of
+--- the text's last lines where the row is lower than that); in a mirrored
+--- layout the row runs the other way, the arrow on the left the next one.
+-- @param s { border = the frame's, inset = its side padding, foot = its padding under the row,
+--            row_h = the row's height, zone = a finger, count_w = the count's width }
+-- @return table rectangles in the frame { row, back, on }, each { x, y, w, h }
+function MinimalPopup.turnPlace(frame_w, frame_h, s, mirrored)
+    local row_w = 2 * s.zone + s.count_w
+    local x = mirrored and (frame_w - s.border - s.inset - row_w) or (s.border + s.inset)
+    local y = frame_h - s.border - s.foot - s.row_h
+    local bottom = frame_h - s.border
+    local top = math.max(s.border, math.min(y, bottom - s.zone))
+    local left = { x = x, y = top, w = s.zone, h = bottom - top }
+    local right = { x = x + s.zone + s.count_w, y = top, w = s.zone, h = bottom - top }
+    return {
+        row = { x = x, y = y, w = row_w, h = s.row_h },
+        back = mirrored and right or left,
+        on = mirrored and left or right,
+    }
+end
+
 -- The corner's sign: a plus until the answer is kept, a tick once it is (the
 -- tick of KOReader's own menus), three bars for a kept note's menu. Signs of
 -- the interface font and its fallbacks: only their strokes are drawn, over
@@ -384,10 +422,12 @@ end
 
 -- The rectangles of what the answer is about, on the screen: text selected in
 -- a window (B819: that window's own rectangles, whatever book is under it,
--- and none at all), else the book's selection
+-- and none at all), a looked-up word's (B832: KOReader's own, on the screen
+-- of any document), else the book's selection
 local function anchorBoxes(self)
     local in_window = self.window_selection and self.window_selection.boxes
     if type(in_window) == "table" and #in_window > 0 then return in_window end
+    if type(self.word_boxes) == "table" and #self.word_boxes > 0 then return self.word_boxes end
     local boxes = self.selection_data and self.selection_data.sboxes
     if not boxes or #boxes == 0 then return nil end
     if not self.ui or self.ui.paging then return nil end -- EPUB only for now
@@ -572,15 +612,56 @@ function MinimalPopup:init()
             least = MinimalPopup.fingerSize(Screen.getDPI and Screen:getDPI() or nil),
         }
     end
+    local finger = MinimalPopup.fingerSize(Screen.getDPI and Screen:getDPI() or nil)
+    -- Several answers to turn through (B832): the row at the frame's foot,
+    -- an arrow a finger wide each side of the count (turnPlace)
+    local turn
+    if self.turn and (tonumber(self.turn.count) or 0) > 1 then
+        local mirrored = BD.mirroredUILayout() == true
+        local count = TextWidget:new{
+            text = T("%1 / %2", self.turn.index, self.turn.count),
+            face = Font:getFace("cfont", MinimalPopup.TURN_FONT.count),
+        }
+        local function arrow(side)
+            return TextWidget:new{
+                text = MinimalPopup.TURN_SIGNS[side],
+                face = Font:getFace("cfont", MinimalPopup.TURN_FONT.arrow),
+                bold = true,
+            }
+        end
+        -- (the arrow back points to where the row starts)
+        local back, on = arrow(mirrored and "right" or "left"), arrow(mirrored and "left" or "right")
+        local row_h = math.max(back:getSize().h, count:getSize().h)
+        -- an arrow's column: a finger wide (twice the sign where the screen's
+        -- density is not known)
+        local col_w = math.max(finger, 2 * back:getSize().w)
+        local function column(widget)
+            return CenterContainer:new{ dimen = Geom:new{ w = col_w, h = row_h }, widget }
+        end
+        -- (required here: a popup with one answer needs neither)
+        local HorizontalGroup = require("ui/widget/horizontalgroup")
+        turn = {
+            mirrored = mirrored,
+            row_h = row_h,
+            count_w = count:getSize().w,
+            foot = Size.padding.small,
+            col_w = col_w,
+            -- the row's own order; it runs the other way in a mirrored layout
+            row = HorizontalGroup:new{ column(back), count, column(on) },
+        }
+        turn.row_w = 2 * col_w + turn.count_w
+    end
     -- Beside the selection, not over it (B809): where the text would be
     -- taller than the room the roomier side leaves, it is laid out as tall
     -- as that room and scrolls there, so the selected text stays in view
     local cap = g.cap
     if self.beside then
         -- what the frame adds at most: its padding (under a text that scrolls
-        -- the foot is as tall as the sign), its border, a panel's rule
-        local chrome = inset + math.max(inset, sign and (sign.gap + sign.side) or 0)
-            + 2 * g.border + (g.panel and Size.line.thick or 0)
+        -- the foot is as tall as the sign; the turning row and its room), its
+        -- border, a panel's rule
+        local foot = math.max(inset, sign and (sign.gap + sign.side) or 0)
+        if turn then foot = inset + turn.row_h + turn.foot end
+        local chrome = inset + foot + 2 * g.border + (g.panel and Size.line.thick or 0)
         cap, self.stands_beside = MinimalPopup.capBeside(g.cap, self:selectionRoom(), chrome,
             math.floor(screen_h * MinimalPopup.BESIDE_LEAST), g.panel)
     end
@@ -595,9 +676,10 @@ function MinimalPopup:init()
     -- paragraph that wraps keeps the box; its lines come within a word of
     -- it). The panel keeps the screen's width
     if not g.panel then
-        local finger = MinimalPopup.fingerSize(Screen.getDPI and Screen:getDPI() or nil)
-        self:hugText(build, g.text_w, { least = MinimalPopup.LEAST_FINGERS * finger, gain = finger,
-            inset = inset, border = g.border })
+        -- (with room for the turning row and the keep mark's corner beside it)
+        local least = MinimalPopup.LEAST_FINGERS * finger
+        if turn then least = math.max(least, turn.row_w + finger + 2 * inset + 2 * g.border) end
+        self:hugText(build, g.text_w, { least = least, gain = finger, inset = inset, border = g.border })
     end
     -- A tap inside opens the full window, so the content widget's own tap (a
     -- scroll step by the half of the screen it lands in) stands down. On the
@@ -610,6 +692,18 @@ function MinimalPopup:init()
     if sign and self:hasOverflow() then
         pad_bottom = math.max(pad_bottom, sign.gap + sign.side)
     end
+    local content = self.scroll_w
+    if turn then
+        -- the row under the text, as far from it as the text is from the
+        -- frame's top, and the frame's foot under the row
+        content = VerticalGroup:new{
+            align = "left",
+            self.scroll_w,
+            require("ui/widget/verticalspan"):new{ width = pad_bottom },
+            turn.row,
+        }
+        pad_bottom = turn.foot
+    end
     self.frame = FrameContainer:new{
         radius = not g.panel and Size.radius.window or nil,
         bordersize = g.border,
@@ -618,8 +712,15 @@ function MinimalPopup:init()
         padding_bottom = pad_bottom,
         margin = 0,
         background = Blitbuffer.COLOR_WHITE,
-        self.scroll_w,
+        content,
     }
+    if turn then
+        local size = self.frame:getSize()
+        self.turn_place = MinimalPopup.turnPlace(size.w, size.h, {
+            border = g.border, inset = inset, foot = turn.foot, row_h = turn.row_h,
+            zone = turn.col_w, count_w = turn.count_w,
+        }, turn.mirrored)
+    end
     local whole = Geom:new{ x = 0, y = 0, w = screen_w, h = screen_h }
     -- The mark is drawn over the frame's foot corner
     local framed = self.frame
@@ -660,8 +761,11 @@ function MinimalPopup:init()
         self.movable = MovableContainer:new{
             anchor = self:buildAnchor(),
             -- A hold is this popup's to hand out (onPopupHold): the text's
-            -- where it lands on text, else the box's
-            ignore_events = { "hold", "hold_pan", "hold_release" },
+            -- where it lands on text, else the box's. With several answers a
+            -- swipe is the popup's too (onSwipe: sideways it turns, any other
+            -- way it moves the box), as in KOReader's dictionary window
+            ignore_events = self.turn_place and { "hold", "hold_pan", "hold_release", "swipe" }
+                or { "hold", "hold_pan", "hold_release" },
             framed,
         }
         self[1] = WidgetContainer:new{
@@ -674,9 +778,11 @@ function MinimalPopup:init()
         self.ges_events = {
             Tap = { GestureRange:new{ ges = "tap", range = whole } },
         }
-        if g.panel then
+        if g.panel or self.turn_place then
             -- as KOReader's footnote popup closes: a swipe down or back. One
-            -- that starts on the text is the content's (it scrolls)
+            -- that starts on the text is the content's (it scrolls). Several
+            -- answers: a swipe left or right turns (the content's own swipes
+            -- are up and down)
             self.ges_events.Swipe = { GestureRange:new{ ges = "swipe", range = whole } }
         end
         if self.on_select or self.keep or self.more or self.movable then
@@ -880,11 +986,34 @@ function MinimalPopup:openMore()
     return dialog
 end
 
+--- Whether a point is on one of the turning row's arrows: -1 back, 1 on, nil neither
+function MinimalPopup:onTurnArrow(pos)
+    local place = pos and self.turn_place
+    if not place then return nil end
+    for step, r in pairs({ [-1] = place.back, [1] = place.on }) do
+        local z = onScreen(self.frame, r)
+        if z and pos.x >= z.x and pos.x < z.x + z.w and pos.y >= z.y and pos.y < z.y + z.h then return step end
+    end
+    return nil
+end
+
+--- The next answer, or the one before, round the ends (as KOReader's
+--- dictionary window turns): its caller shows it in a new popup here
+function MinimalPopup:turnBy(step)
+    local t = self.turn
+    if not (t and t.go and (tonumber(t.count) or 0) > 1) then return false end
+    local index = (((tonumber(t.index) or 1) - 1 + step) % t.count) + 1
+    t.go(index, self)
+    return true
+end
+
 function MinimalPopup:onTap(_arg, ges)
     if self.keep and self:onKeepMark(ges.pos) then
         self.keep.toggle(function(kept) self:setKept(kept) end)
         return true
     end
+    local step = self:onTurnArrow(ges.pos)
+    if step then return self:turnBy(step) end
     if self.more and (self:onKeepMark(ges.pos)
             or (self.frame.dimen and ges.pos:intersectWith(self.frame.dimen))) then
         self:openMore()
@@ -900,9 +1029,21 @@ function MinimalPopup:onTap(_arg, ges)
     return true
 end
 
-function MinimalPopup:onSwipe(_arg, ges)
+function MinimalPopup:onSwipe(arg, ges)
     local direction = BD.flipDirectionIfMirroredUILayout(ges.direction)
-    if direction == "south" or direction == "east" then
+    -- several answers: a swipe left on the popup is the next one, right the
+    -- one before, as in KOReader's dictionary window (the content scrolls up
+    -- and down); any other swipe on the box moves it, as that window's does
+    if self.turn_place then
+        local on_frame = self.frame.dimen ~= nil and ges.pos ~= nil and ges.pos:intersectWith(self.frame.dimen)
+        if on_frame and (direction == "west" or direction == "east") then
+            return self:turnBy(direction == "west" and 1 or -1)
+        end
+        if on_frame and self.movable and self.style ~= "panel" then
+            return self.movable:onMovableSwipe(arg, ges)
+        end
+    end
+    if self.style == "panel" and (direction == "south" or direction == "east") then
         return self:onClose()
     end
     return false
@@ -990,7 +1131,7 @@ function MinimalPopup:onPopupHold(arg, ges)
         if self.more then
             self:openMore()
         else
-            self.keep.menu(function(kept) self:setKept(kept) end, function() self:onClose() end, self:keepAnchor())
+            self.keep.menu(function(kept) self:setKept(kept) end, function() self:onClose() end, self:keepAnchor(), self)
         end
         return true
     end
@@ -1095,20 +1236,29 @@ function MinimalPopup:onCloseWidget()
     if self.window_selection and not self.reopening and self.window_selection.clear then
         self.window_selection.clear()
     end
+    -- (after what closed it has run: a tap's on_expand or on_close comes
+    -- after this close; a close by other code has none)
+    if self.on_gone and not self.reopening then
+        local gone, popup = self.on_gone, self
+        UIManager:nextTick(function() gone(popup) end)
+    end
     UIManager:setDirty(nil, function()
         return "partial", self:region()
     end)
 end
 
---- The same answer in a new popup (the font size changed): this one closes
---- without ending anything (no on_close: the window behind it stays built,
---- the selection stays marked) and its layout is let go.
-function MinimalPopup:reopen()
-    if not self.again then return false end
+--- The same answer in a new popup (the font size changed), or another one
+--- (`again`: the next of several answers): this one closes without ending
+--- anything (no on_close: the window behind it stays built, the selection
+--- stays marked) and its layout is let go.
+-- @param again function(popup)|nil what shows the new one (the popup's own `again` when nil)
+function MinimalPopup:reopen(again)
+    again = again or self.again
+    if not again then return false end
     self.reopening = true
     UIManager:close(self)
     self:release()
-    return self.again(self)
+    return again(self)
 end
 
 --- The row that sets the popup's own font size (B803), for the menus that
@@ -1164,7 +1314,7 @@ end
 --- Convenience for the response flow: pull the latest assistant message out of
 -- a MessageHistory and show it.
 -- @param opts { history, viewer, style, selection_data, ui, only_if_fits,
---               on_expand, on_close, kept, auto, window_selection (the
+--               on_expand, on_close, on_gone, kept, auto, window_selection (the
 --               answer is about text selected in a window: the popup stands
 --               beside it there and takes its mark off when it goes, B819);
 --               without a viewer also
@@ -1191,8 +1341,14 @@ end
 --        language the response renders in (nil = auto-detect direction per
 --        paragraph), features = the request's (strip_markdown_in_text_mode),
 --        is_dictionary = dict-family launch (gates the IPA bidi reorder).
+--        A definition of KOReader's dictionary (B832, dict_popup.lua): keep =
+--        the caller's own mark (in place of the viewer's Save to Note; its
+--        menu is handed the popup too), turn = several answers to turn
+--        through, word_boxes = the looked-up word's rectangles on the
+--        screen, marked = KOReader marks the selection itself while it holds
+--        it (the popup's own mark only once it does not).
 -- @return boolean shown (false = nothing to show / does not fit; caller
---         should fall back to the full viewer)
+--         should fall back to the full viewer), and the popup
 function MinimalPopup.showForResponse(opts)
     opts = opts or {}
     local msgs = opts.history and opts.history.getMessages and opts.history:getMessages()
@@ -1211,9 +1367,12 @@ function MinimalPopup.showForResponse(opts)
         style = MinimalPopup.STYLES[opts.style] and opts.style or "box",
         selection_data = opts.selection_data,
         window_selection = opts.window_selection,
+        word_boxes = opts.word_boxes,
+        turn = opts.turn,
         ui = opts.ui,
         on_expand = opts.on_expand,
         on_close = opts.on_close,
+        on_gone = opts.on_gone,
         more = opts.more,
         cap_share = opts.cap_share,
         -- A popup that scrolls stands beside its selection (B809). Under
@@ -1241,6 +1400,9 @@ function MinimalPopup.showForResponse(opts)
             again.beside = popup and popup.beside
             return MinimalPopup.showForResponse(again)
         end
+        -- (a caller that shows its own answer again: the dictionary's popup
+        -- turns and changes its font size from the lookup's state, B832)
+        if opts.again then spec.again = opts.again end
         if viewer.handleTextSelection then
             -- what that window does with a held word or passage, here
             spec.on_select = function(selected, hold_duration, clear_highlight, boxes, widget)
@@ -1248,7 +1410,10 @@ function MinimalPopup.showForResponse(opts)
                     { clear_highlight = clear_highlight, boxes = boxes, widget = widget })
             end
         end
-        if viewer.canKeepNote and viewer:canKeepNote() then
+        if opts.keep then
+            -- a caller's own mark (a definition of KOReader's dictionary, B832)
+            spec.keep = opts.keep
+        elseif viewer.canKeepNote and viewer:canKeepNote() then
             -- that window's Save to Note, on the popup's mark. `kept` = the
             -- save this answer is kept by, while it is
             local kept = opts.kept
@@ -1353,7 +1518,11 @@ function MinimalPopup.showForResponse(opts)
     -- An answer about text selected in a window has that window's own mark
     -- (popup.window_selection, taken off at the close): the page is not its
     local SelectionMark = require("koassistant.ui.selection_mark")
-    if not opts.window_selection
+    if opts.marked and SelectionMark.plan(opts.ui and opts.ui.paging ~= nil, opts.selection_data) then
+        -- KOReader marks it now (its own selection, which its dictionary
+        -- window keeps too): the popup's own mark only once it does not
+        popup.marks_selection = true
+    elseif not opts.window_selection
             and SelectionMark.plan(opts.ui and opts.ui.paging ~= nil, opts.selection_data) then
         popup.marks_selection = true
         if popup.keep and popup.keep.kept then
@@ -1363,7 +1532,7 @@ function MinimalPopup.showForResponse(opts)
         end
     end
     UIManager:show(popup)
-    return true
+    return true, popup
 end
 
 --- The one kind of window a note's pieces belong to, pure: the kind they all

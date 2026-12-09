@@ -397,7 +397,8 @@ function AskGPT:init()
   self:syncTranslateTakeover()
 
   -- Register dictionary-popup AI buttons on KOReader's new addToDictButtons API
-  -- (no-op on older builds, which use the legacy onDictButtonsReady event).
+  -- (older builds use the legacy onDictButtonsReady event), and hand finished
+  -- lookups to the Minimal Popup first on every build (B832)
   self:installDictButtonRegistration()
 
   -- Register to main menu immediately
@@ -425,8 +426,8 @@ function AskGPT:init()
     self:syncTranslateTakeover()
     -- Ambient X-Ray marks (slice 2): install the paint module + first scan
     self:syncXrayMarks()
-    -- Backup: ensure new-API dict buttons are registered (idempotent;
-    -- covers cases where ui.dictionary wasn't ready at init time).
+    -- Backup: ensure the showDict wrapper and new-API dict buttons are in
+    -- place (idempotent; covers cases where ui.dictionary wasn't ready at init time).
     self:installDictButtonRegistration()
     -- Auto-reopen X-Ray browser after opening book from file browser
     local XrayBrowser = require("koassistant.xray.xray_browser")
@@ -7225,10 +7226,13 @@ end
 --- another dictionary window keeps its definition on the passage the reader
 --- started from (B800). The entry's headword is recorded, and stands above
 --- the definition where the reader's choice says so (B794).
--- @param popup KOReader's DictQuickLookup
+-- @param popup KOReader's DictQuickLookup (or a table of its fields: the
+--   Minimal Popup's definition, B832)
 -- @param part string|nil a selection inside the definition (nil = all of it)
--- @return boolean
-function AskGPT:keepDictionaryDefinition(popup, part)
+-- @param opts table|nil stay = the definition is in the Minimal Popup, which
+--   stays and shows it kept (no window to close, no notice of the save)
+-- @return boolean, table|nil what HighlightNote.save returned
+function AskGPT:keepDictionaryDefinition(popup, part, opts)
   local DictButtons = require("koassistant.ui.dict_buttons")
   local function notify(text)
     UIManager:show(Notification:new{ text = text, timeout = 2 })
@@ -7285,6 +7289,7 @@ function AskGPT:keepDictionaryDefinition(popup, part)
     notify(_("Failed to create highlight"))
     return false
   end
+  if opts and opts.stay then return true, saved end
   -- The windows are done once a definition is kept: the page shows again with
   -- the word highlighted. KOReader's own Highlight button on one of them would
   -- make a second highlight at the close: its mark is taken back, on the
@@ -7308,34 +7313,37 @@ function AskGPT:keepDictionaryDefinition(popup, part)
   else
     notify(_("Added to the highlight's note"))
   end
-  return true
+  return true, saved
 end
 
--- Install new-API (KOReader PR #15184+) dictionary button registration.
--- No-op on older KOReader (the legacy onDictButtonsReady event handles those).
+-- Install new-API (KOReader PR #15184+) dictionary button registration
+-- (older KOReader: the legacy onDictButtonsReady event adds the buttons).
 -- Wraps showDict — the single popup-builder for every lookup — so the button set
 -- is refreshed right before each popup builds. This per-popup refresh is what
 -- keeps reorders and the conditional X-Ray button live without relying on events
 -- (onWordLookedUp is unreliable: VocabBuilder consumes it before us).
+-- The same wrap carries KOReader's dictionaries in the Minimal Popup (B832):
+-- a finished lookup goes to the popup first (DictPopup.take decides), on
+-- every KOReader version (the buttons' part only where the new API is).
 function AskGPT:installDictButtonRegistration()
   local dictionary = self.ui and self.ui.dictionary
-  if not dictionary or type(dictionary.addToDictButtons) ~= "function" then
-    return  -- old API: nothing to install (legacy path covers it)
-  end
+  if not dictionary then return end
+  local new_api = type(dictionary.addToDictButtons) == "function"
 
   if not dictionary._koassistant_original_showDict then
     -- (only a function another plugin put on this object; KOReader's own is
     -- looked up at each call: AskGPT.nativeMethod)
     dictionary._koassistant_original_showDict = rawget(dictionary, "showDict") or true
     local self_ref = self
-    dictionary.showDict = function(dict_self, ...)
-      self_ref:syncDictButtons()
+    -- KOReader's own window for a lookup, with the plugin's buttons on it
+    local function window(dict_self, ...)
+      if new_api then self_ref:syncDictButtons() end
       local show = AskGPT.nativeMethod(dict_self, "showDict", dictionary._koassistant_original_showDict)
       local result = show and show(dict_self, ...)
       -- The window's passage for a kept definition, where no button of ours
       -- settled it (the dictionary buttons turned off): a selected part is
       -- still saved by its own switch
-      if type(dict_self.dict_window) == "table" then
+      if new_api and type(dict_self.dict_window) == "table" then
         require("koassistant.ui.dict_buttons").takeKeepSelection(dict_self.dict_window, dict_self,
           require("ui/widget/dictquicklookup").window_list)
       end
@@ -7345,12 +7353,23 @@ function AskGPT:installDictButtonRegistration()
       dict_self._koassistant_lookup_book = nil
       dict_self._koassistant_keep_selection = nil
       dict_self._koassistant_lookup_window = nil
+      dict_self._koassistant_lookup_spot = nil
       return result
+    end
+    dictionary.showDict = function(dict_self, ...)
+      -- the reader's dictionaries in the Minimal Popup, where it takes them
+      local ok, taken = pcall(require("koassistant.ui.dict_popup").take, self_ref, dict_self, window, ...)
+      if not ok then
+        logger.warn("KOAssistant: the dictionary's popup failed, KOReader's window instead:", tostring(taken))
+      elseif taken then
+        return
+      end
+      return window(dict_self, ...)
     end
   end
 
   -- Eager initial registration so the very first popup already has buttons.
-  self:syncDictButtons()
+  if new_api then self:syncDictButtons() end
 end
 
 function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
