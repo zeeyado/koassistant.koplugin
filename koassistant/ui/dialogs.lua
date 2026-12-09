@@ -519,6 +519,10 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
 
     local features = config.features or {}
     local SystemPrompts = require("koassistant.prompts.system_prompts")
+    -- The line that names the answer language at an action's end (B891) is
+    -- set by handlePredefinedPrompt after this bake, for its own request: a
+    -- config baked for anything else (a typed question) starts without it
+    features._answer_language_line = nil
 
     -- Quick controls (controls_parity_plan.md §10): one-shot session overrides,
     -- set just-in-time at dispatch (*_active pattern, like the Web chip) and
@@ -5884,6 +5888,12 @@ if prune_book_text then
     temp_config.features._research_mode_active = research_mode_active or nil
     local action = prompt._action or prompt  -- Use underlying action if available
     buildUnifiedRequestConfig(temp_config, domain_context, action, plugin)
+    -- The answer language once more at the request's end (B891): a built-in
+    -- action tapped with nothing typed. The prompt as this request sends it
+    -- (an X-Ray's, a section's) says whether it names a language itself;
+    -- BookToolRunner.queryWith puts the line on the wire of the first request
+    temp_config.features._answer_language_line = require("koassistant.prompts.system_prompts").answerLanguageLine(
+        prompt, temp_config.system and temp_config.system.response_language, additional_input)
 
     -- Capture the original action ID before any prompt modifications (for cache save)
     local original_action_id = prompt and prompt.id

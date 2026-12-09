@@ -24,6 +24,9 @@ local Constants = require("koassistant.core.constants")
 --   thinking_budget  - Token budget when extended_thinking="on" (1024-32000, default 4096)
 --   api_params       - Optional API parameters: { temperature, max_tokens }
 --   skip_language_instruction - Don't include user's language preferences in system prompt (optional)
+--   skip_language_line - A built-in whose prompt names its answer's language in words: no line
+--                      naming the answer language at its request's end (B891,
+--                      SystemPrompts.answerLanguageLine; a language placeholder needs none)
 --   skip_domain      - Don't include the domain layer in the system prompt (optional)
 --   skip_background  - Per-book Background gate (book_background_plan.md §3), tri-state:
 --                      nil = follow skip_domain (default), true = never send it,
