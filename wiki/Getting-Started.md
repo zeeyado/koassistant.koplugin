@@ -113,9 +113,9 @@ KOAssistant stores the login's access and refresh tokens in its settings and nev
 
 ## 5. Try It Out
 
-Open a book, select a passage (long-press and drag), and in the highlight menu tap a KOAssistant action such as **Explain (KOA)** or **Translate (KOA)**. "(KOA)" marks KOAssistant's buttons next to KOReader's own.
+Open a book, select a passage (long-press and drag), and in the highlight menu tap a KOAssistant action such as **Explain** or **Translate (KOA)**. "(KOA)" marks a KOAssistant button whose name one of KOReader's own buttons has too, such as Translate.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/first-action-highlight-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/first-action-highlight-menu.png" width="360" alt="A passage selected, and the highlight menu with KOAssistant's actions, each marked (KOA)"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/first-action-highlight-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/first-action-highlight-menu.png" width="360" alt="A passage selected, and the highlight menu with KOAssistant's actions; Translate and Dictionary marked (KOA)"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
 That's it: you're up and running. To check a key without opening a book, **Settings → Advanced → Test Connection** sends a short test message to the provider in use.

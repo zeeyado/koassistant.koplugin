@@ -177,6 +177,7 @@ TestRunner:test("chain reports changes and stamps every post-0.20.0 guard", func
         "_highlight_context_migrated", "_session_chips_registry_v1",
         "_privacy_ask_migrated", "_stream_autoscroll_off_migrated",
         "_minimal_popup_always_migrated", "_highlight_context_sentence_migrated",
+        "_koa_mark_same_name_migrated",
     }) do
         TestRunner:assertEqual(f[stamp], true, stamp)
     end
@@ -691,6 +692,55 @@ TestRunner:test("which built-in actions take the sentence now, and which keep th
     for _idx, id in ipairs({ "quick_define", "dictionary", "dictionary_deep" }) do
         TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(Actions.getById(id), {}, shipped), nil, id)
     end
+end)
+
+TestRunner:suite("The (KOA) mark's new default, only names KOReader has too (2026-12-09)")
+
+TestRunner:test("a stored every button is cleared once in each menu; picked again afterwards, it stays", function()
+    local Constants = require("koassistant.core.constants")
+    local f = { show_koa_suffix_in_highlight = true, show_koa_suffix_in_dictionary = true,
+        show_koa_suffix_in_file_browser = true, _privacy_ask_migrated = true }
+    TestRunner:assertTrue(Migrations.run(f), "a change")
+    for surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do
+        TestRunner:assertEqual(f[key], nil, key .. ": the old default leaves the file")
+        TestRunner:assertEqual(Constants.koaMode(surface, f), "same_name", surface .. " follows the new one")
+    end
+    TestRunner:assertEqual(f._koa_mark_same_name_migrated, true, "stamped")
+    f.show_koa_suffix_in_highlight = true   -- the reader picks Every KOAssistant button in Settings
+    Migrations.run(f)
+    TestRunner:assertEqual(f.show_koa_suffix_in_highlight, true, "the reader's own pick is kept")
+    TestRunner:assertEqual(Constants.koaMode("highlight", f), "all")
+end)
+
+TestRunner:test("a stored Never and a stored middle choice are the reader's own; an unset one is left unset", function()
+    local Constants = require("koassistant.core.constants")
+    local f = { show_koa_suffix_in_highlight = false, show_koa_suffix_in_dictionary = Constants.KOA_SAME_NAME,
+        _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.show_koa_suffix_in_highlight, false, "Never stays")
+    TestRunner:assertEqual(Constants.koaMode("highlight", f), "none")
+    TestRunner:assertEqual(f.show_koa_suffix_in_dictionary, Constants.KOA_SAME_NAME, "the middle choice stays")
+    TestRunner:assertEqual(f.show_koa_suffix_in_file_browser, nil, "nothing written")
+    TestRunner:assertEqual(Constants.koaMode("file_browser", f), "same_name")
+    TestRunner:assertEqual(f._koa_mark_same_name_migrated, true, "stamped all the same")
+end)
+
+TestRunner:test("the shipped choice is written once; the fresh install and the registry carry the stamp", function()
+    local Constants = require("koassistant.core.constants")
+    local Schema = require("koassistant.ui.settings_schema")
+    TestRunner:assertEqual(Constants.KOA_MARK_DEFAULT, Constants.KOA_SAME_NAME)
+    for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do
+        TestRunner:assertEqual(Schema.getDefaults()["features." .. key], Constants.KOA_MARK_DEFAULT,
+            key .. ": the schema's default is the constant")
+    end
+    local fh = assert(io.open("main.lua", "r"))
+    local main = fh:read("*a")
+    fh:close()
+    TestRunner:assertTrue(main:find("_koa_mark_same_name_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
+    fh = assert(io.open("koassistant/storage/storage_registry.lua", "r"))
+    local registry = fh:read("*a")
+    fh:close()
+    TestRunner:assertTrue(registry:find('"_koa_mark_same_name_migrated"', 1, true) ~= nil, "registered")
 end)
 
 return TestRunner:summary()

@@ -1231,16 +1231,16 @@ function SetupWizard.stepMarks(plugin, ctx, next_step)
     local now = select(2, SetupWizard.probeMarksF(feats(plugin)))
     dialog = ButtonDialog:new{
         title = _("BUTTON MARKS") .. "\n" ..
-            _("KOAssistant adds buttons to the highlight menu, the dictionary popup and the file browser's long-press menu, beside KOReader's own. A (KOA) mark at the end of their names tells them apart, which helps when several plugins add buttons there.") .. "\n" ..
-            _("For example: Explain (KOA)") .. "\n" ..
-            _("You can also mark only the buttons whose name KOReader has too, such as Translate and Dictionary.") .. "\n" ..
+            _("KOAssistant adds buttons to the highlight menu, the dictionary popup and the file browser's long-press menu, beside KOReader's own. A (KOA) mark at the end of a name tells them apart.") .. "\n" ..
+            _("As shipped, it marks only the buttons whose name KOReader has too, such as Translate (KOA) and Dictionary (KOA).") .. "\n" ..
+            _("Marking every button, as in Explain (KOA), helps when several plugins add buttons there.") .. "\n" ..
             T(_("The mark is %1 now."), now),
         buttons = {
             {
-                { text = _("Mark every button"), callback = function() pick(true) end },
+                { text = _("Mark only names KOReader has too"), callback = function() pick(Constants.KOA_SAME_NAME) end },
             },
             {
-                { text = _("Mark only names KOReader has too"), callback = function() pick(Constants.KOA_SAME_NAME) end },
+                { text = _("Mark every button"), callback = function() pick(true) end },
             },
             {
                 { text = _("Hide the mark"), callback = function() pick(false) end },

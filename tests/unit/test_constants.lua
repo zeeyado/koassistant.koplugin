@@ -191,15 +191,20 @@ function TestConstants:runAll()
     end)
 
     -- The "(KOA)" mark, one choice of three per surface (B348, B875)
-    self:test("koaLabel: (KOA) by default, gone only where the reader turned it off", function()
-        self:assertEquals(Constants.koaLabel("Explain", "highlight", nil), "Explain (KOA)", "no features")
-        self:assertEquals(Constants.koaLabel("Explain", "highlight", {}), "Explain (KOA)", "unset = every button")
+    self:test("koaLabel: as shipped only names KOReader has too; every button and never where the reader picked them", function()
+        local translate = { id = "translate", text = "Translate" }
+        self:assertEquals(Constants.KOA_MARK_DEFAULT, Constants.KOA_SAME_NAME, "the shipped choice (2026-12-09)")
+        self:assertEquals(Constants.koaLabel("Explain", "highlight", nil), "Explain", "no features: as shipped")
+        self:assertEquals(Constants.koaLabel("Explain", "highlight", {}), "Explain", "unset: as shipped")
+        self:assertEquals(Constants.koaLabel("Translate", "highlight", {}, translate), "Translate (KOA)",
+            "a name KOReader has too keeps it as shipped")
         self:assertEquals(Constants.koaLabel("Explain", "highlight", { show_koa_suffix_in_highlight = true }),
             "Explain (KOA)", "the old switch's on = every button")
         local f = { show_koa_suffix_in_highlight = false }
         self:assertEquals(Constants.koaLabel("Explain", "highlight", f), "Explain", "never")
-        self:assertEquals(Constants.koaLabel("Explain", "dictionary", f), "Explain (KOA)",
-            "another surface keeps it")
+        self:assertEquals(Constants.koaLabel("Translate", "highlight", f, translate), "Translate", "never is never")
+        self:assertEquals(Constants.koaLabel("Dictionary", "dictionary", f, { id = "dictionary", text = "Dictionary" }),
+            "Dictionary (KOA)", "another surface follows its own setting")
         self:assertEquals(Constants.koaLabel("Notebook", "file_browser",
             { show_koa_suffix_in_file_browser = false }), "Notebook", "file browser")
         -- a caller that names no surface (the selection menu inside a window,
@@ -212,15 +217,17 @@ function TestConstants:runAll()
 
     self:test("koaMode: the stored values of the old switch read as every button and never; one more for the middle", function()
         self:assertEquals(Constants.KOA_SAME_NAME, "same_name")
-        self:assertEquals(Constants.koaMode("highlight", nil), "all")
-        self:assertEquals(Constants.koaMode("highlight", {}), "all")
+        self:assertEquals(Constants.koaMode("highlight", nil), "same_name", "as shipped")
+        self:assertEquals(Constants.koaMode("highlight", {}), "same_name", "as shipped")
         self:assertEquals(Constants.koaMode("highlight", { show_koa_suffix_in_highlight = true }), "all")
         self:assertEquals(Constants.koaMode("highlight", { show_koa_suffix_in_highlight = false }), "none")
         self:assertEquals(Constants.koaMode("highlight", { show_koa_suffix_in_highlight = "same_name" }), "same_name")
-        self:assertEquals(Constants.koaMode("highlight", { show_koa_suffix_in_highlight = "something else" }), "all",
+        self:assertEquals(Constants.koaMode("highlight", { show_koa_suffix_in_highlight = "something else" }), "same_name",
             "an unknown value is the default")
-        self:assertEquals(Constants.koaMode("dictionary", { show_koa_suffix_in_highlight = "same_name" }), "all",
+        self:assertEquals(Constants.koaMode("dictionary", { show_koa_suffix_in_highlight = true }), "same_name",
             "each surface has its own")
+        self:assertEquals(Constants.koaMode("file_browser", { show_koa_suffix_in_highlight = false,
+            show_koa_suffix_in_dictionary = true }), "same_name", "each surface has its own")
         self:assertEquals(Constants.koaMode("somewhere", { show_koa_suffix_in_highlight = false }), "all",
             "a surface with no setting")
     end)
@@ -261,6 +268,14 @@ function TestConstants:runAll()
             "another button named Chat is judged by its name")
         self:assertEquals(Constants.koaLabel(chat.text, "dictionary", { show_koa_suffix_in_dictionary = false }, chat),
             "Chat", "never is never, for the Chat button too")
+        -- About in the file browser: a name that alone reads as KOReader's own
+        -- (beside its Book information), so it keeps its mark by its own word
+        local about = Actions.getById("book_info")
+        self:assert(about and about.keeps_koa_mark == true, "About keeps its mark")
+        self:assertEquals(Constants.koaLabel(about.text, "file_browser", f, about), "About (KOA)")
+        self:assertEquals(Constants.koaLabel(about.text, "file_browser", {}, about), "About (KOA)", "as shipped")
+        self:assertEquals(Constants.koaLabel(about.text, "file_browser", { show_koa_suffix_in_file_browser = false },
+            about), "About", "never is never")
         -- no other built-in action keeps the mark by its own word
         local keepers = {}
         for _group, list in pairs(Actions) do
@@ -270,7 +285,8 @@ function TestConstants:runAll()
                 end
             end
         end
-        self:assertEquals(table.concat(keepers, ","), "lookup_chat")
+        table.sort(keepers)
+        self:assertEquals(table.concat(keepers, ","), "book_info,lookup_chat")
     end)
 
     self:test("KOReader's button names are compared as KOReader shows them, in its own language", function()
@@ -333,7 +349,8 @@ function TestConstants:runAll()
             local row = Schema:getItemById(key)
             self:assert(row ~= nil, key .. " is a settings row")
             self:assertEquals(row.type, "dropdown", key)
-            self:assertEquals(row.default, true, key .. ": every button is the shipped choice")
+            self:assertEquals(row.default, Constants.KOA_MARK_DEFAULT,
+                key .. ": the shipped choice is the one constant koaMode reads")
             self:assertEquals(row.path, "features." .. key)
             options = options or row.options
             self:assert(row.options == options, key .. " shares the one list")

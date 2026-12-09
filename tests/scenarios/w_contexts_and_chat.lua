@@ -29,7 +29,7 @@ S.closeAll()
 -- Explain in Context's scope and source popup, from a selection's dialog
 W.select(0, 16)
 W.highlightMenu()
-S.tap("Chat/Action (KOA)")
+S.tap({ "^Chat/Action" })
 S.tap({ "^Explain in Context" })
 S.note("source popup:", table.concat(S.texts(), " | "))
 S.wiki("source_selection_popup.png")

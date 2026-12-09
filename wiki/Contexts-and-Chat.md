@@ -6,8 +6,8 @@ KOAssistant works in four contexts: a passage you highlight, a book, your librar
 
 | Context | How you start it | Built-in actions |
 |---|---|---|
-| **Highlight** | Select text in a book, then tap **Chat/Action (KOA)** in the highlight menu. See [Highlight mode](#highlight-mode) | Explain, Quick Explain, ELI5, Summarize, Elaborate, Connect, Connect (With Notes), Explain in Context, Analyze in Context, Thematic Connection, Fact Check, Counterpoint, Current Context, Translate, AI Wiki, Grammar, Dictionary, Quick Define, Deep Analysis, Look up in X-Ray, Generate Image |
-| **Book** | Long-press a book in the file browser, then **Chat/Action (KOA)**; while reading, Settings → Book Chat/Action or a gesture. See [Book/document mode](#bookdocument-mode) | About, Find Similar, Suggest from Library, About Author, Historical Context, Related Thinkers, Reviews, X-Ray, X-Ray (Simple), Recap, Analyze Notes, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Document Analysis, Document Summary, Extract Key Insights |
+| **Highlight** | Select text in a book, then tap **Chat/Action** in the highlight menu. See [Highlight mode](#highlight-mode) | Explain, Quick Explain, ELI5, Summarize, Elaborate, Connect, Connect (With Notes), Explain in Context, Analyze in Context, Thematic Connection, Fact Check, Counterpoint, Current Context, Translate, AI Wiki, Grammar, Dictionary, Quick Define, Deep Analysis, Look up in X-Ray, Generate Image |
+| **Book** | Long-press a book in the file browser, then **Chat/Action**; while reading, Settings → Book Chat/Action or a gesture. See [Book/document mode](#bookdocument-mode) | About, Find Similar, Suggest from Library, About Author, Historical Context, Related Thinkers, Reviews, X-Ray, X-Ray (Simple), Recap, Analyze Notes, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Document Analysis, Document Summary, Extract Key Insights |
 | **Library** | Settings → Library Chat/Action, the Quick Settings panel, a gesture, or several books selected in the file browser. See [Library mode](#library-mode) | Next Read, Discover New, Analyze Library, Challenge My Taste, Compare, Find Common Themes, Analyze Collection, Quick Summaries, Reading Order, Recommend, Analyze Notes |
 | **General** | Settings → General Chat/Action, the Quick Settings panel, or a gesture. See [General chat](#general-chat) | News Update |
 
@@ -20,11 +20,11 @@ KOAssistant works in four contexts: a passage you highlight, a book, your librar
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlightmenu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlightmenu.png" width="360" alt="The highlight menu with the model button and KOAssistant's actions"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-Select text in a document and tap **Chat/Action (KOA)** in the highlight menu. The [input dialog](#managing-the-input-dialog) opens with the highlight actions. There you can also add extra instructions to any action before it runs (for example "esp. the economic implications" or "in simple terms").
+Select text in a document and tap **Chat/Action** in the highlight menu. The [input dialog](#managing-the-input-dialog) opens with the highlight actions. There you can also add extra instructions to any action before it runs (for example "esp. the economic implications" or "in simple terms").
 
 Two faster routes skip the dialog:
 
-- **Actions in the highlight menu.** Frequently used actions can sit in KOReader's highlight menu as buttons of their own, such as "Explain (KOA)" or "Translate (KOA)". Add one in the Action Manager: hold the action, then **+ Highlight Menu**. The other enabled highlight actions stay one tap away behind **Chat/Action (KOA)**. See [Actions and Menus](Actions-and-Menus).
+- **Actions in the highlight menu.** Frequently used actions can sit in KOReader's highlight menu as buttons of their own, such as "Explain" or "Translate (KOA)" (the mark is on a name one of KOReader's own buttons has too). Add one in the Action Manager: hold the action, then **+ Highlight Menu**. The other enabled highlight actions stay one tap away behind **Chat/Action**. See [Actions and Menus](Actions-and-Menus).
 - **Highlight bypass.** Runs your chosen action as soon as you select text, with no menu at all: Settings → Highlight Settings → Enable Highlight Bypass, and the Bypass Action row below it (Translate by default). See [Setup, Gestures and Panels](Setup-Gestures-and-Panels).
 
 ### Highlight actions
@@ -53,7 +53,7 @@ Two faster routes skip the dialog:
 | **Look up in X-Ray** | Local, no AI call, works offline: searches the book's X-Rays (the main one and section X-Rays) by name and alias for the selected text. An exact match opens that entry (or its compact entity card first), several entries with the same name give a short chooser, and partial matches open a results list grouped by X-Ray. In the highlight menu and the dictionary popup, only when the book has an X-Ray. See [Using X-Ray](Using-X-Ray) |
 | **Generate Image** | Turns the selected text into an image (below) |
 
-**Generate Image** is a highlight action like the others, last in the highlight menu by default, but it goes to an image-generation provider (OpenAI, xAI, Gemini, OpenRouter or Replicate, or another provider of yours that you pick for images) instead of the chat pipeline, with its own provider, model and settings. Its **Generate Image (KOA)** button shows when the image provider in effect can generate images and has an API key, or, while the image Provider setting is on Follow main provider and your chat provider is not one of the image providers, when any image provider has a key (the first tap asks who makes your images), and you place it from the Highlight Menu manager like any other highlight action. Where images are kept, the Generated Images gallery and each book's images: [Image Generation](Image-Generation).
+**Generate Image** is a highlight action like the others, last in the highlight menu by default, but it goes to an image-generation provider (OpenAI, xAI, Gemini, OpenRouter or Replicate, or another provider of yours that you pick for images) instead of the chat pipeline, with its own provider, model and settings. Its **Generate Image** button shows when the image provider in effect can generate images and has an API key, or, while the image Provider setting is on Follow main provider and your chat provider is not one of the image providers, when any image provider has a key (the first tap asks who makes your images), and you place it from the Highlight Menu manager like any other highlight action. Where images are kept, the Generated Images gallery and each book's images: [Image Generation](Image-Generation).
 
 **What the AI sees:** your highlighted text, plus the document's metadata (title and author, as set by [Book info](Privacy-and-Data#what-gets-sent); Translate, Dictionary, Quick Define, Deep Analysis and Grammar leave it out). Explain in Context and Analyze in Context also use extracted document text to understand the surrounding content. Custom actions can use reading progress, chapter info, your highlights and annotations, the notebook, and extracted book text, depending on the action's settings and your [privacy settings](Privacy-and-Data). See [Template Variables](Template-Variables).
 
@@ -124,7 +124,7 @@ For documents you'll query many times, generate the summary ahead of time with t
 
 ![About chat response](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/bookinfowmetadata.png)
 
-Long-press a book in the file browser and tap **Chat/Action (KOA)**, or, while reading, use Settings → Book Chat/Action or a gesture (KOAssistant: Book Chat/Action).
+Long-press a book in the file browser and tap **Chat/Action**, or, while reading, use Settings → Book Chat/Action or a gesture (KOAssistant: Book Chat/Action).
 
 Some actions work from the file browser, using the document's metadata (title, author) and what is saved with the book (highlights, notes, notebook, reading progress); others need the book open, because they read its text or use the scope and source popup. Those are hidden in the file browser.
 

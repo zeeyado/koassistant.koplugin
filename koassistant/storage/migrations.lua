@@ -534,6 +534,29 @@ function Migrations.run(features)
     needs_save = true
   end
 
+  -- ONE-TIME migration (the maintainer, 2026-12-09): the (KOA) mark became
+  -- "Only names KOReader has too" in all three menus (Constants.KOA_MARK_DEFAULT;
+  -- it was every button). A stored "every button" (true) is cleared so those
+  -- installs follow the new default too: the setting was a switch until v0.26
+  -- and a settings reset writes the default into the file, so a stored true
+  -- says nothing about a choice. A stored Never (false) and a stored middle
+  -- choice are the reader's own and kept; the stamp means that Every
+  -- KOAssistant button picked afterwards sticks.
+  if not features._koa_mark_same_name_migrated then
+    local moved = false
+    for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do
+      if features[key] == true then
+        features[key] = nil
+        moved = true
+      end
+    end
+    if moved then
+      logger.info("KOAssistant: the (KOA) mark moved to its new default, only names KOReader has too")
+    end
+    features._koa_mark_same_name_migrated = true
+    needs_save = true
+  end
+
   return needs_save
 end
 

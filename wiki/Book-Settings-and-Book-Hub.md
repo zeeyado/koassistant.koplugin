@@ -9,7 +9,7 @@ A book must be in scope, so from the reader or the file browser:
 | Entry point | Where |
 |---|---|
 | **Quick Actions** | the **Book Settings** utility (reading mode); reorderable and hideable like any panel item |
-| **File browser** | long-press a book → **Book Settings (KOA)** |
+| **File browser** | long-press a book → **Book Settings** |
 | **The input dialog** | the gear menu → **Book Settings** (book and highlight chats) |
 | **The Book Hub** | the **Book Settings** row, with its "N customized" count |
 
@@ -107,7 +107,7 @@ One full-screen page per book with everything KOAssistant knows about it:
 - rows refresh in place as you generate things;
 - the title-bar ☰ menu: **Refresh index**, **Export all artifacts…** (as Markdown files, to a folder you pick), **Export saved answers for Anki** (the book's saved translations and definitions as a file Anki imports, see [Export saved answers for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki)), **Browse all books…** (the cross-book artifact browser), **Delete all artifacts…** (with a confirmation naming what it covers) and **Quick Settings** (the [panel](Setup-Gestures-and-Panels#quick-settings), over the page).
 
-Open it from a file-browser long-press ("Book Hub (KOA)", switchable under **Settings → Menus & Buttons → Show Book Hub button**), the KOAssistant menu (open book), the Quick Actions panel, a gesture ("KOAssistant: Book Hub"), the "Book Hub…" row on every View Artifacts surface, a book's row in its Group Hub, or the up-arrow at the top level of the book's X-Ray browser. A chat started from a closed book's hub while another book is open belongs to the closed book: its title, settings, saved position and chat storage are that book's ([Contexts and Chat](Contexts-and-Chat)).
+Open it from a file-browser long-press ("Book Hub", switchable under **Settings → Menus & Buttons → Show Book Hub button**), the KOAssistant menu (open book), the Quick Actions panel, a gesture ("KOAssistant: Book Hub"), the "Book Hub…" row on every View Artifacts surface, a book's row in its Group Hub, or the up-arrow at the top level of the book's X-Ray browser. A chat started from a closed book's hub while another book is open belongs to the closed book: its title, settings, saved position and chat storage are that book's ([Contexts and Chat](Contexts-and-Chat)).
 
 ## Related
 

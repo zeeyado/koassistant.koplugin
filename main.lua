@@ -1630,6 +1630,8 @@ function AskGPT:initSettings()
       _minimal_popup_always_migrated = true,
       -- Surrounding Context's new default, Sentence (B876), the same way
       _highlight_context_sentence_migrated = true,
+      -- The (KOA) mark's new default, only names KOReader has too, the same way
+      _koa_mark_same_name_migrated = true,
     }
     if user_config_loaded then
       for k, v in pairs(config_file_defaults.features) do

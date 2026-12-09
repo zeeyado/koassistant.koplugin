@@ -420,15 +420,21 @@ end
 
 -- The "(KOA)" mark on KOAssistant's buttons where they sit beside KOReader's
 -- own (B348, B875): one choice of three per surface under its Menus & Buttons
--- header. The stored values are the two of the switch it was (true or unset =
--- every button, the default; false = never) and one more, KOA_SAME_NAME: only
--- a button that could be taken for KOReader's own. Read through koaMode alone.
+-- header. The stored values are the two of the switch it was (true = every
+-- button; false = never) and one more, KOA_SAME_NAME: only a button that could
+-- be taken for KOReader's own. Unset = KOA_MARK_DEFAULT. Read through koaMode
+-- alone.
 Constants.KOA_SUFFIX_KEYS = {
     highlight = "show_koa_suffix_in_highlight",
     dictionary = "show_koa_suffix_in_dictionary",
     file_browser = "show_koa_suffix_in_file_browser",
 }
 Constants.KOA_SAME_NAME = "same_name"
+-- The mark as shipped, in all three menus (the maintainer, 2026-12-09): only
+-- where a button could be taken for KOReader's own. It was every button until
+-- v0.26; migrations.lua moved a stored "every button" once. The schema's
+-- three rows and koaMode both read this.
+Constants.KOA_MARK_DEFAULT = Constants.KOA_SAME_NAME
 
 -- The names of KOReader's own buttons in the three menus the plugin's buttons
 -- stand in (its highlight menu, its lookup window, the file browser's
@@ -500,17 +506,21 @@ function Constants.isKoreaderButtonName(text, names)
     return key ~= "" and names[key] == true
 end
 
+-- What each stored value of the three keys means
+local KOA_MODE_OF = { [true] = "all", [false] = "none", [Constants.KOA_SAME_NAME] = "same_name" }
+
 --- The reader's choice for the mark on one surface: "all" (every KOAssistant
---- button, the default), "same_name" (only a button that could be taken for
---- KOReader's own) or "none". A surface with no setting of its own is "all".
+--- button), "same_name" (only a button that could be taken for KOReader's
+--- own) or "none". Unset, or a value this version does not know, is the
+--- shipped choice (KOA_MARK_DEFAULT). A surface with no setting of its own
+--- is "all".
 --- @param surface string|nil "highlight" | "dictionary" | "file_browser"
 --- @param features table|nil the saved features
 function Constants.koaMode(surface, features)
     local key = Constants.KOA_SUFFIX_KEYS[surface]
-    local value = key and features and features[key]
-    if value == false then return "none" end
-    if value == Constants.KOA_SAME_NAME then return "same_name" end
-    return "all"
+    if not key then return "all" end
+    local value = features and features[key]
+    return KOA_MODE_OF[value] or KOA_MODE_OF[Constants.KOA_MARK_DEFAULT]
 end
 
 -- Highlight Settings → Surrounding Context as shipped (B876; the maintainer,
@@ -543,7 +553,8 @@ end
 --- (koaMode). Under "same_name" the mark stays only where the button could be
 --- taken for KOReader's own: its plain name is one KOReader's buttons have too
 --- (Translate, Dictionary), or the action says so itself (`keeps_koa_mark`:
---- the Chat button, which stands in KOReader's own lookup windows).
+--- the Chat button, which stands in KOReader's own lookup windows, and About
+--- in the file browser, a name that alone could be KOReader's).
 --- @param text string the label as shown (an action's may carry indicators)
 --- @param surface string|nil "highlight" | "dictionary" | "file_browser"
 --- @param features table|nil the saved features

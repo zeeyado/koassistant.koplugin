@@ -26,7 +26,7 @@ S.closeAll()
 -- Explain in Context with the Tools chip on: Smart retrieval preselected
 W.select(0, 16)
 W.highlightMenu()
-S.tap("Chat/Action (KOA)")
+S.tap({ "^Chat/Action" })
 S.tap({ "^🔍" })
 S.tap({ "^Explain in Context" })
 S.note("source popup:", table.concat(S.texts(), " | "))

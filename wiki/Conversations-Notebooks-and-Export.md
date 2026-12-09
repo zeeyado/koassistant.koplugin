@@ -78,7 +78,7 @@ Changing the location offers to move every existing notebook (Custom folder asks
 
 ### Saving to a notebook
 
-- **From the highlight menu:** select text in the book and tap **Add to notebook (KOA)**; the selection is appended to the book's notebook (created if needed) with a timestamp and page information, no AI call. The button is off by default; the **Show Add to Notebook button** row under **Settings → Menus & Buttons** turns it on, effective the next time the menu opens.
+- **From the highlight menu:** select text in the book and tap **Add to notebook**; the selection is appended to the book's notebook (created if needed) with a timestamp and page information, no AI call. The button is off by default; the **Show Add to Notebook button** row under **Settings → Menus & Buttons** turns it on, effective the next time the menu opens.
 - **From the chat window:** the **Notebook** button (book chats only) offers **Add Chat to Notebook** (the latest answer, with the chat's first question and its highlighted text), **Add (choose format)...** (the same, as Question + Response or Last response only this once), **View Notebook** and **Edit Notebook** (both over the chat window); with no notebook yet only the two Add rows show, and the first save creates it.
 - **From a text selection:** select two or more words (or hold one word longer) in any book-scoped KOAssistant window (the chat window, the X-Ray browser, the quiz, the Sources and Reasoning viewers, and with enhanced text selection KOReader's own text viewer and dictionary popup) and tap **Add to Notebook**; the selection is appended with a timestamp header. General and library chats have no book to target, so the button is hidden there. A toast names the book, which matters when the window's content belongs to a book other than the open one.
 
@@ -87,7 +87,7 @@ Changing the location offers to move every existing notebook (Custom folder asks
 ### Reading and editing a notebook
 
 - **Browse all notebooks:** **Settings → Browse Notebooks**, newest change first; its ☰ menu goes to Chat History and the artifact browser, and to **Quick Settings**.
-- **From the file browser:** long-press a book → **Notebook (KOA)** (when one exists).
+- **From the file browser:** long-press a book → **Notebook** (when one exists).
 - **From the chat window:** the Notebook button's View or Edit.
 - **Outside KOReader:** the `.md` file opens in any Markdown editor or in Obsidian.
 

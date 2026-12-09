@@ -379,10 +379,11 @@ end)
 -- Button marks (B511): the (KOA) mark's probe and its place in the wizard
 --------------------------------------------------------------------------
 
-TestRunner:test("marks: untouched boxes are shown but not decided; any explicit key decides; the detail says where", function()
+TestRunner:test("marks: untouched boxes read as the shipped choice but not decided; any explicit key decides; the detail says where", function()
     local ok, detail = SetupWizard.probeMarksF({})
     TestRunner:assertFalse(ok, "untouched boxes are not a decision")
-    TestRunner:assertEqual(detail, "shown", "the default shows the mark everywhere")
+    TestRunner:assertEqual(detail, "shown only on names KOReader has too",
+        "as shipped (2026-12-09) the mark shows only on names KOReader has too")
     local ok2, detail2 = SetupWizard.probeMarksF({ show_koa_suffix_in_highlight = true,
         show_koa_suffix_in_dictionary = true, show_koa_suffix_in_file_browser = true })
     TestRunner:assertTrue(ok2, "Mark every button writes true: a kept default reads as decided")
@@ -401,7 +402,11 @@ TestRunner:test("marks: untouched boxes are shown but not decided; any explicit 
     TestRunner:assertEqual(detail5, "shown only on names KOReader has too")
     local ok6, detail6 = SetupWizard.probeMarksF({ show_koa_suffix_in_highlight = "same_name" })
     TestRunner:assertTrue(ok6)
-    TestRunner:assertEqual(detail6, "set menu by menu", "one menu on the middle choice, two on every button")
+    TestRunner:assertEqual(detail6, "shown only on names KOReader has too",
+        "one menu on the middle choice and two as shipped read the same")
+    local ok7, detail7 = SetupWizard.probeMarksF({ show_koa_suffix_in_highlight = true })
+    TestRunner:assertTrue(ok7)
+    TestRunner:assertEqual(detail7, "set menu by menu", "one menu on every button, two as shipped")
 end)
 
 TestRunner:test("marks: the step offers the three answers, one to a row, and each writes all three menus", function()
@@ -416,7 +421,8 @@ TestRunner:test("marks: the step offers the three answers, one to a row, and eac
         order[#order + 1] = label .. " = " .. value
     end
     TestRunner:assertEqual(table.concat(order, " | "),
-        "Mark every button = true | Mark only names KOReader has too = Constants.KOA_SAME_NAME | Hide the mark = false")
+        "Mark only names KOReader has too = Constants.KOA_SAME_NAME | Mark every button = true | Hide the mark = false",
+        "the shipped choice first")
     TestRunner:assertTrue(body:find("for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = value end", 1, true) ~= nil,
         "one answer writes the three keys")
 end)

@@ -80,14 +80,18 @@ function T:runAll()
     end)
 
     -- ---- label ----
-    self:test("label appends (KOA) suffix", function()
-        self:assertEquals(DictButtons.label("AI Dictionary"), "AI Dictionary (KOA)")
+    self:test("label: as shipped the (KOA) mark only on names KOReader has too; every button where picked", function()
+        self:assertEquals(DictButtons.label("AI Dictionary"), "AI Dictionary", "as shipped")
+        self:assertEquals(DictButtons.label("Dictionary", nil, { id = "dictionary", text = "Dictionary" }),
+            "Dictionary (KOA)", "a name KOReader has too, as shipped")
+        self:assertEquals(DictButtons.label("AI Dictionary", { show_koa_suffix_in_dictionary = true }),
+            "AI Dictionary (KOA)", "every button")
     end)
 
-    self:test("label drops the suffix only where the reader unticked it (B348)", function()
+    self:test("label drops the suffix where the reader picked Never (B348)", function()
         self:assertEquals(DictButtons.label("AI Wiki", { show_koa_suffix_in_dictionary = false }), "AI Wiki")
-        self:assertEquals(DictButtons.label("AI Wiki", { show_koa_suffix_in_highlight = false }),
-            "AI Wiki (KOA)")
+        self:assertEquals(DictButtons.label("AI Wiki", { show_koa_suffix_in_highlight = false,
+            show_koa_suffix_in_dictionary = true }), "AI Wiki (KOA)", "the highlight menu's choice does not reach it")
         local spec = DictButtons.scaffold({ id = "ai_wiki" }, 4, "AI Wiki",
             { show_koa_suffix_in_dictionary = false })
         self:assertEquals(spec.text, "AI Wiki")
@@ -109,7 +113,7 @@ function T:runAll()
 
     -- ---- scaffold ----
     self:test("scaffold returns conditional, bold, correctly-keyed spec", function()
-        local spec = DictButtons.scaffold({ id = "ai_wiki" }, 4, "AI Wiki")
+        local spec = DictButtons.scaffold({ id = "ai_wiki" }, 4, "AI Wiki", { show_koa_suffix_in_dictionary = true })
         self:assertEquals(spec.id, "koassistant_dict_04_ai_wiki")
         self:assertEquals(spec.text, "AI Wiki (KOA)")
         self:assertEquals(spec.font_bold, true)

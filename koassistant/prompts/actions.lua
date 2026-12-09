@@ -74,7 +74,7 @@ local Constants = require("koassistant.core.constants")
 --   keeps_koa_mark   - The button keeps its (KOA) mark where the reader marks only the
 --                      names KOReader has too (Constants.koaLabel): it stands among
 --                      KOReader's own buttons under a name that says nothing of this
---                      plugin (lookup_chat, B875)
+--                      plugin (lookup_chat, B875; book_info's About in the file browser)
 --   menu_button      - A button of the highlight menu and the dictionary popup, not an
 --                      action on the selection (model_switch): it goes first when added,
 --                      and the input dialogs and the bypass pickers leave it out
@@ -1583,6 +1583,10 @@ Actions.book = {
         reasoning_config = "off",  -- Straightforward recall doesn't benefit from reasoning
         doi_web_override = true,
         text = _("About"),
+        -- the file browser's long-press menu: "About" alone reads as KOReader's own
+        -- (beside its Book information), so it keeps its (KOA) mark under the
+        -- shipped "only names KOReader has too" (the maintainer, 2026-12-09)
+        keeps_koa_mark = true,
         description = _("Comprehensive overview: what the work is about, its themes, significance, and reading experience. Based on AI knowledge: no book data needed."),
         context = "book",
         template = "book_info",

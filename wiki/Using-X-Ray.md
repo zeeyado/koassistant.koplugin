@@ -22,7 +22,7 @@ The X-Ray is saved with the book. Build it once, then update it as you read furt
 
 **X-Ray does not send your highlights.** The browser matches your highlights on the device and lists them on each entry page. They leave the device only if you then chat about that entry: on Ask that chat asks first, under Never they stay out, and only a provider your highlights value allows receives them. See [Privacy and Data](Privacy-and-Data).
 
-**Building needs the book open.** X-Ray reads the live document, so it is not among the file browser's actions. An X-Ray you built can still be opened from the file browser: long-press the book → **Book Hub (KOA)** (its X-Ray, chats, notebook and settings in one place) or **View Artifacts (KOA)**.
+**Building needs the book open.** X-Ray reads the live document, so it is not among the file browser's actions. An X-Ray you built can still be opened from the file browser: long-press the book → **Book Hub** (its X-Ray, chats, notebook and settings in one place) or **View Artifacts**.
 
 ## X-Ray and X-Ray (Simple)
 
