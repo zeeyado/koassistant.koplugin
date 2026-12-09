@@ -991,7 +991,9 @@ local ModelLists = {
         -- pick keeps the name honest; the old id would still answer.
         gemini = {
             ["gemini-3.7-flash"] = "gemini-3.8-flash",
-            ["gemini-3.5-flash"] = "gemini-3.6-flash",
+            -- Google answers it with 3.6 Flash, which left the menu 2026-12-09: the
+            -- pick moves to the menu's flash, as 3.7 Flash's does
+            ["gemini-3.5-flash"] = "gemini-3.8-flash",
             -- AI Studio changelog 2026-11-02: the 2.5 pair is rerouted on 2026-12-01
             -- (mapped 2026-11-07; the old ids would answer with the new models anyway)
             ["gemini-2.5-pro"] = "gemini-3.8-flash",
