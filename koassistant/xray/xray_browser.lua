@@ -1061,6 +1061,7 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
     self.ui = ui
     self.on_delete = on_delete
     self.nav_stack = {}
+    self._lines_page = nil
     self._mentions_spoiler_warned = nil
     -- Singleton hygiene (round 26): self IS the module table, so every per-view
     -- field must die with the previous view or it leaks into the NEXT book —
@@ -1190,6 +1191,9 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
         items_font_size = self.menu.items_font_size,
         items_mandatory_font_size = self.menu.items_mandatory_font_size,
     }
+    -- A row that carries a second line (item.list_row: the lists of entries)
+    -- is drawn inside the row this list builds for it
+    require("koassistant.ui.list_rows").install(self.menu)
     -- TOC-style expand/collapse for the appearances tree (readertoc idiom):
     -- a tap on the state-arrow side of a row with a state button toggles the
     -- node instead of selecting it; everything else keeps Menu's default
@@ -1489,6 +1493,45 @@ function XrayBrowser:_carriedView()
         and self.metadata.plugin and self.metadata.book_file) and true or false
 end
 
+--- Whether a list of entries shows a line of description under each name
+--- (the default) or the names alone (Settings: X-Ray, Entry Lists; B906).
+function XrayBrowser:_describedRows()
+    local features = self.metadata and self.metadata.configuration
+        and self.metadata.configuration.features
+    return not (features and features.xray_entry_lists == "names")
+end
+
+--- How a page is shown whose rows carry a second line (item.list_row), nil
+--- for a page of plain rows: one row height for the whole page, and as many
+--- rows as two lines allow (never more than a page of names holds).
+--- @param items table The page's rows
+--- @return table|nil display For navigateForward
+function XrayBrowser:_displayFor(items)
+    local has_lines = false
+    for _idx, item in ipairs(items or {}) do
+        if item.list_row then has_lines = true break end
+    end
+    if not has_lines then return nil end
+    local plain = (self._base_metrics and self._base_metrics.items_per_page)
+        or G_reader_settings:readSetting("items_per_page") or Menu.items_per_page_default or 14
+    return {
+        single_line = true,
+        items_per_page = require("koassistant.ui.list_rows").perPage(self.menu, plain),
+        lines_page = true,
+    }
+end
+
+--- Give the list its own row count back after a page of described rows:
+--- that page holds fewer, taller rows, and the count is that page's alone
+--- (a page that states no display would keep it, and so would the first
+--- page when the browser is rebuilt from it after an edit).
+function XrayBrowser:_plainRows()
+    if not (self.menu and self._lines_page) then return end
+    self._lines_page = nil
+    self.menu.items_per_page = (self._base_metrics or {}).items_per_page
+    if self.menu._recalculateDimen then self.menu:_recalculateDimen() end
+end
+
 --- Whether carried entries are listed inside the categories (#116, B393): the
 --- per-book dial (book, then the group it follows, then global).
 function XrayBrowser:_carriedInCategories()
@@ -1762,8 +1805,22 @@ function XrayBrowser:_carriedItems(rows, tagged)
     local self_ref = self
     local items = {}
     local src_label = not tagged and self:_carriedSourceLabeler() or nil
+    local described = self:_describedRows()
+    local XrayCard = described and require("koassistant.xray.xray_card")
     for i, r in ipairs(rows) do
         local captured_i, captured, display_i = r.idx, r.stub, i
+        -- With a line of description under each name the role stands beside
+        -- the name, as on this book's own rows, and the row's end keeps where
+        -- the entry comes from (and its kind, on a list of several kinds)
+        local function sourceWord()
+            if tagged then
+                local short_cat = CHAPTER_CATEGORY_SHORT[captured.category]
+                local source = type(captured.source) == "string" and captured.source or ""
+                if short_cat and source ~= "" then return short_cat .. " · " .. source end
+                return short_cat or source
+            end
+            return (src_label(captured))
+        end
         local function rightColumn()
             if tagged then
                 local short_cat = CHAPTER_CATEGORY_SHORT[captured.category]
@@ -1790,14 +1847,8 @@ function XrayBrowser:_carriedItems(rows, tagged)
         -- row, and a long series carries hundreds of rows into one category
         -- (a category page lists them by default). The Menu asks only for
         -- the rows of the page on screen.
-        local fitted
-        table.insert(items, {
+        local row = {
             text = captured.name,
-            mandatory_func = function()
-                if fitted == nil then fitted = rightColumn() end
-                return fitted
-            end,
-            mandatory_dim = true,
             callback = function()
                 -- ◀/▶ walk the DISPLAYED rows (filtered + sorted); the ledger
                 -- index rides along for the edit ops, which address the raw
@@ -1805,7 +1856,24 @@ function XrayBrowser:_carriedItems(rows, tagged)
                 self_ref:showDormantDetail(captured_i, captured,
                     { rows = rows, index = display_i })
             end,
-        })
+        }
+        if described then
+            -- Worded when the row is drawn, as the right column is: only the
+            -- page on screen is paid for
+            row.list_row = {
+                beside = type(captured.role) == "string" and captured.role or nil,
+                right = sourceWord,
+                detail = function() return XrayCard.listLine(captured, captured.name) end,
+            }
+        else
+            local fitted
+            row.mandatory_func = function()
+                if fitted == nil then fitted = rightColumn() end
+                return fitted
+            end
+            row.mandatory_dim = true
+        end
+        table.insert(items, row)
     end
     return items
 end
@@ -1872,7 +1940,7 @@ function XrayBrowser:showCarriedCategory(key, label)
     local title, items = build()
     if not items then return end
     self.location = nil
-    self:navigateForward(title, items)
+    self:navigateForward(title, items, nil, self:_displayFor(items))
     self.page = { gen = self._ledger_gen, rebuild = build }
 end
 
@@ -1911,7 +1979,7 @@ function XrayBrowser:showDormantList(opts)
     -- A carried stub is not a live entity in THIS book, so there is no honest
     -- "→ Group" target from these pages
     self.location = nil
-    self:navigateForward(title, items)
+    self:navigateForward(title, items, nil, self:_displayFor(items))
     self.page = { gen = self._ledger_gen, rebuild = build }
 end
 
@@ -2617,10 +2685,16 @@ function XrayBrowser:navigateForward(title, items, focus_idx, display)
             items_per_page = self.menu.items_per_page,
             items_font_size = self.menu.items_font_size,
             items_mandatory_font_size = self.menu.items_mandatory_font_size,
+            lines_page = self._lines_page,
         },
     })
     self.current_title = title
     self.page = nil
+    if not display then
+        -- A page that states no display keeps the look of the page it opens
+        -- from, but never the row count of a page of described rows
+        self:_plainRows()
+    end
     if display then
         -- Protocol: a display-passing level states everything it needs;
         -- unstated fields drop to the Menu class defaults (nil clears the
@@ -2650,6 +2724,7 @@ function XrayBrowser:navigateForward(title, items, focus_idx, display)
         if self.menu._recalculateDimen then
             self.menu:_recalculateDimen()
         end
+        self._lines_page = display.lines_page or nil
     end
 
     -- Add to paths so back arrow becomes enabled via updatePageInfo
@@ -2732,6 +2807,7 @@ function XrayBrowser:navigateBack()
         self.menu.items_per_page = prev.display.items_per_page
         self.menu.items_font_size = prev.display.items_font_size
         self.menu.items_mandatory_font_size = prev.display.items_mandatory_font_size
+        self._lines_page = prev.display.lines_page
     end
 
     -- Remove from paths so back arrow disables when we reach root
@@ -2799,6 +2875,9 @@ function XrayBrowser:_categoryPage(category)
 
     -- Event-based categories: guarantee minimum mandatory (chapter label) width
     local is_event_category = category.key == "timeline" or category.key == "argument_development"
+    -- A line of description under each name (B906), or the names alone
+    local described = self:_describedRows()
+    local XrayCard = described and require("koassistant.xray.xray_card")
 
     for _idx, item in ipairs(category.items) do
         local name = XrayParser.getItemName(item, category.key)
@@ -2839,29 +2918,10 @@ function XrayBrowser:_categoryPage(category)
             end
         end
 
-        -- Fit mandatory (role / chapter label) beside the name. Round 28: the
-        -- shared measured, UTF-8-safe fitter replaces the byte-counting math
-        -- (which mis-sized every non-latin label and could cut mid-glyph).
-        -- Event categories keep a higher minimum so chapter labels aren't
-        -- squashed to 2-3 chars.
-        if secondary ~= "" then
-            secondary = fitMandatory(name, secondary, {
-                content_width = content_width,
-                text_face = text_face,
-                mandatory_face = mandatory_face,
-                padding = padding,
-                min_chars = is_event_category and 15 or 5,
-                -- Event rows are ABOUT their chapter label — let it take more
-                max_share = is_event_category and 0.5 or nil,
-            })
-        end
-
         local captured_item = item
         local captured_idx = _idx
-        table.insert(items, {
+        local row = {
             text = name,
-            mandatory = secondary,
-            mandatory_dim = true,
             callback = function()
                 self_ref:showItemDetail(captured_item, category.key, name, nil, {
                     items = category.items,
@@ -2870,7 +2930,37 @@ function XrayBrowser:_categoryPage(category)
                     category_label = category.label,
                 })
             end,
-        })
+        }
+        if described then
+            -- The name in bold; a person's or a work's role beside it, an
+            -- event's chapter at the row's end; under them the first sentence
+            -- of the entry's text, worded when the row is drawn
+            row.list_row = {
+                beside = not is_event_category and secondary ~= "" and secondary or nil,
+                right = is_event_category and secondary ~= "" and secondary or nil,
+                detail = function() return XrayCard.listLine(captured_item, name) end,
+            }
+        else
+            -- Fit mandatory (role / chapter label) beside the name. Round 28: the
+            -- shared measured, UTF-8-safe fitter replaces the byte-counting math
+            -- (which mis-sized every non-latin label and could cut mid-glyph).
+            -- Event categories keep a higher minimum so chapter labels aren't
+            -- squashed to 2-3 chars.
+            if secondary ~= "" then
+                secondary = fitMandatory(name, secondary, {
+                    content_width = content_width,
+                    text_face = text_face,
+                    mandatory_face = mandatory_face,
+                    padding = padding,
+                    min_chars = is_event_category and 15 or 5,
+                    -- Event rows are ABOUT their chapter label — let it take more
+                    max_share = is_event_category and 0.5 or nil,
+                })
+            end
+            row.mandatory = secondary
+            row.mandatory_dim = true
+        end
+        table.insert(items, row)
     end
 
     local title = category.label .. " (" .. #category.items .. ")"
@@ -2908,7 +2998,7 @@ function XrayBrowser:showCategoryItems(category)
     local location = { category_key = category.key, category_label = category.label }
     self.location = location
 
-    self:navigateForward(title, items)
+    self:navigateForward(title, items, nil, self:_displayFor(items))
     -- A page that can list carried entries rebuilds after a carried-list edit
     -- (the entry moved to this book's own rows, or left)
     if self:_carriedView() then
@@ -4345,6 +4435,7 @@ function XrayBrowser:_unwindToRoot()
     self.nav_stack = {}
     self.location = nil
     self.page = nil
+    self:_plainRows()
     local base_paths = self._level_up and 1 or 0
     while #self.menu.paths > base_paths do table.remove(self.menu.paths) end
     self.menu:switchItemTable(self:buildMainTitle(), self:buildCategoryItems(), -1)

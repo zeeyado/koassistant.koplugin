@@ -173,6 +173,8 @@ Current State and Current Position appear on an X-Ray that stops short of the en
 
 If your device has emoji fonts, Settings → Display Settings → Emoji → Emoji Menu Icons adds an icon to each category. The ☰ menu holds the version rows, the merges and more; see [The browser menu](#the-browser-menu).
 
+Tap a category for its entries. Each row has the entry's name in bold, a person's or a work's role beside it, and the start of its description on a second line. A Story Arc or Argument Development row ends with its chapter, and an entry carried from another book ends with that book (**Book 2** in a series, its title otherwise). When a description opens with the entry's own name, the line starts after the name and is marked **…**, because the name stands right above it. Settings → Reading & Library → X-Ray → Entry Lists switches to **Names only**: one line per entry, with the role at the end of the row and a little more on each page.
+
 The browsable menu was first inspired by the [X-Ray Plugin for KOReader by 0zd3m1r](https://github.com/0zd3m1r/koreader-xray-plugin). Chapter distribution, linkable connections and local lookup were informed by [Dynamic X-Ray by smartscripts-nl](https://github.com/smartscripts-nl/dynamic-xray), a comprehensive manual X-Ray system with curated character databases, live page markers and a custom histogram widget. KOAssistant differs by generating the X-Ray with AI instead of curating it by hand, and by using menus instead of custom widgets, but Dynamic X-Ray showed the value of per-entry chapter tracking and cross-reference linking.
 
 ### Entry pages

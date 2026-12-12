@@ -118,6 +118,7 @@ Gen.DYNAMIC_LABELS = {
     xray_card_style = "Card Style: Footnote Panel / Floating Popup",
     xray_marking_density = "Marking Density: All Occurrences / Once per Page / After 10 Unseen Pages / After 25 Unseen Pages / First Appearance Only",
     xray_marking_families = "Mark: All Entities / People Only / People & Places",
+    xray_entry_lists = "Entry Lists: Name and Description / Names Only",
     xray_appearances_rows = "Chapter Appearances Rows: KOReader ToC Settings / Compact",
     library_scan_folders_reading = "Default Scan Folders: …",
     interaction_languages = "Your Languages: …",

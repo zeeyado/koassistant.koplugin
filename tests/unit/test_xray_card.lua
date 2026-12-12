@@ -394,6 +394,65 @@ TestRunner:test("the folder reaches the page widget the panel builds, and the wi
     assert(ok3 and r3 == 7 and not touched, "nothing is wrapped when there is no folder")
     package.loaded[MOD] = saved_mod
 end)
+
+-- The line under a name in the X-Ray browser's lists (B906): the entry's
+-- first sentence, and an own name at its start is not said twice.
+local ll = XrayCard.listLine
+TestRunner:suite("listLine - the line under a name in the browser's lists")
+TestRunner:test("the first sentence of whatever text the entry has", function()
+    TestRunner:eq(ll({ description = "A crossing on the old road. It floods." }, "The Ford"), "A crossing on the old road.")
+    TestRunner:eq(ll({ definition = "Reading knots as writing. Rare." }, "Runecraft"), "Reading knots as writing.")
+    TestRunner:eq(ll({ significance = "Nobody can cross. The town waits." }, "The ford floods"), "Nobody can cross.")
+    TestRunner:eq(ll({ summary = "It is spent slowly. And never won back." }, "Trust"), "It is spent slowly.")
+end)
+TestRunner:test("an entry with no text has no line", function()
+    TestRunner:eq(ll({ name = "Zora" }, "Zora"), "")
+    TestRunner:eq(ll({ description = "   " }, "Zora"), "")
+    TestRunner:eq(ll(nil, "Zora"), "")
+    TestRunner:eq(ll("not an entry", "Zora"), "")
+end)
+TestRunner:test("the entry's own name and a space at the start: the line starts after it, the cut marked", function()
+    TestRunner:eq(ll({ description = "Tamsin Vael has come inland to mind the orchard. She is new." }, "Tamsin Vael"),
+        "… has come inland to mind the orchard.")
+    TestRunner:eq(ll({ description = "Zora  leads the crossing." }, "Zora"), "… leads the crossing.",
+        "any run of spaces after the name goes with it")
+end)
+TestRunner:test("the capitals of A to Z aside", function()
+    TestRunner:eq(ll({ description = "The Warden inspects the manifests." }, "the Warden"), "… inspects the manifests.")
+    TestRunner:eq(ll({ description = "the warden inspects the manifests." }, "The Warden"), "… inspects the manifests.")
+end)
+TestRunner:test("only before a space: nothing is guessed about what follows a name", function()
+    TestRunner:eq(ll({ description = "Vex, the grey cat, boards the warmest boat." }, "Vex"),
+        "Vex, the grey cat, boards the warmest boat.", "a comma")
+    TestRunner:eq(ll({ description = "Zora's crossing is the last." }, "Zora"), "Zora's crossing is the last.", "a possessive")
+    TestRunner:eq(ll({ description = "Zora: the lead." }, "Zora"), "Zora: the lead.", "a colon")
+    TestRunner:eq(ll({ description = "Zoran keeps the ford." }, "Zora"), "Zoran keeps the ford.", "a longer name")
+    TestRunner:eq(ll({ description = "Runecraft (also knotwork) is reading knots." }, "Runecraft"),
+        "… (also knotwork) is reading knots.", "a bracket after the space still reads on from the name")
+end)
+TestRunner:test("only the name as the row shows it", function()
+    TestRunner:eq(ll({ description = "Jory drives the cart.", aliases = { "Jory" } }, "Jory Pell"),
+        "Jory drives the cart.", "a shorter form of the name is another word")
+    TestRunner:eq(ll({ description = "She leads. Zora is tired." }, "Zora"), "She leads.", "a name later in the text")
+    TestRunner:eq(ll({ description = "Zora leads." }, nil), "Zora leads.", "no name to compare")
+    TestRunner:eq(ll({ description = "Zora leads." }, ""), "Zora leads.")
+end)
+TestRunner:test("a text that is the name and nothing more stays whole", function()
+    TestRunner:eq(ll({ description = "Zora" }, "Zora"), "Zora")
+    TestRunner:eq(ll({ description = "Zora " }, "Zora"), "Zora")
+end)
+TestRunner:test("names in other scripts: compared byte for byte, cut on a whole letter", function()
+    -- an Arabic name, then a space
+    local name = "\217\133\216\173\217\133\216\175"
+    TestRunner:eq(ll({ description = name .. " \217\136\217\132\216\175." }, name),
+        "… \217\136\217\132\216\175.")
+    -- an accented capital is another letter to this rule: nothing is skipped
+    TestRunner:eq(ll({ description = "\195\137lise sings." }, "\195\169lise"), "\195\137lise sings.")
+    -- a name written without spaces after it (Japanese) is left alone
+    local jp = "\233\171\152\230\169\139"
+    TestRunner:eq(ll({ description = jp .. "\227\129\175\230\155\184\232\168\152\227\128\130" }, jp),
+        jp .. "\227\129\175\230\155\184\232\168\152\227\128\130")
+end)
 os.execute(string.format("rm -rf %q", TMP_ROOT))
 
 print(string.format("\n  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

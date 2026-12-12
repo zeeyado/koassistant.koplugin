@@ -1343,6 +1343,22 @@ local SettingsSchema = {
                             end,
                         },
                         {
+                            id = "xray_entry_lists",
+                            type = "radio",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Entry Lists: %1"),
+                                    f.xray_entry_lists == "names" and _("Names Only") or _("Name and Description"))
+                            end,
+                            path = "features.xray_entry_lists",
+                            default = "described",
+                            options = {
+                                { value = "described", text = _("Name with a line of description") },
+                                { value = "names", text = _("Names only") },
+                            },
+                            help_text = _("How the X-Ray browser lists the entries of a category (Cast, World, Ideas and the others). With a line of description, each name stands in bold with the start of its description underneath, and a page holds slightly fewer entries. Names only shows one line per entry, with its role at the end of the row."),
+                        },
+                        {
                             id = "xray_appearances_rows",
                             type = "radio",
                             text_func = function(plugin)

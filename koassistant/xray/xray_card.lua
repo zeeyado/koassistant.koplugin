@@ -118,6 +118,34 @@ local function itemText(item)
 end
 XrayCard.itemText = itemText
 
+-- A to Z as a to z and nothing else, whatever the system's locale makes of
+-- the other bytes
+local function asciiLower(s)
+    return (s:gsub("[A-Z]", function(c) return string.char(c:byte() + 32) end))
+end
+
+--- The line under a name in the X-Ray browser's lists: the first sentence of
+--- the entry's text. A sentence that opens with the entry's own name and a
+--- space starts after it, the cut marked ("… has come inland to mind the
+--- orchard."): the name stands right above the line, so read together they
+--- are the sentence as written. Only the name as the entry spells it (the
+--- capitals of A to Z aside: "The Warden inspects..." under "the Warden"),
+--- and only before a space, so nothing is guessed about grammar and the rule
+--- holds in any language. Pure.
+--- @param item table The entry (or a carried entry)
+--- @param name string|nil The name the row shows
+--- @return string ("" when the entry has no text)
+function XrayCard.listLine(item, name)
+    local line = XrayCard.firstSentence(itemText(item))
+    if line == "" or type(name) ~= "string" or name == "" then return line end
+    local n = #name
+    if line:sub(n + 1, n + 1) == " " and asciiLower(line:sub(1, n)) == asciiLower(name) then
+        local rest = line:sub(n + 2):match("^%s*(.-)$")
+        if rest ~= "" then return "… " .. rest end
+    end
+    return line
+end
+
 --- The card's body at "Full entry": the entry as its own page words it
 --- (XrayParser.formatItemDetail: other names, the description, details,
 --- evidence, significance, what other books add), without the name line the
