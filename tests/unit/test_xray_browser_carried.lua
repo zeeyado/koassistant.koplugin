@@ -1163,6 +1163,121 @@ TestRunner:test("the entry page shows it and Chat about this does not send it", 
         and not body:find('chat_text .. "\\n\\n" .. first_last', 1, true), "never to the text a chat sends")
 end)
 
+print("")
+print("  [" .. "going back: the list on the page it was left on (B026)" .. "]")
+
+-- KOReader's Menu as far as going back needs it: switchItemTable picks the
+-- page BEFORE the rows a page are recalculated; no item number means page 1,
+-- a negative one keeps the page; the layout clamps a page past the end.
+local function pagedMenu(b, plain_rows)
+    local menu = b.menu
+    menu.page = 1
+    menu.perpage = plain_rows
+    function menu:_recalculateDimen()
+        self.perpage = self.items_per_page or plain_rows
+        self.page_num = math.max(1, math.ceil(#self.item_table / self.perpage))
+        if self.page > self.page_num then self.page = self.page_num end
+    end
+    function menu:switchItemTable(title, items, itemnumber)
+        self.title = title
+        self.item_table = items
+        if itemnumber == nil then
+            self.page = 1
+        elseif itemnumber >= 0 then
+            self.page = math.max(1, math.ceil(math.min(itemnumber, #items) / self.perpage))
+        end
+        self:_recalculateDimen()
+    end
+    return menu
+end
+local function castOf(n)
+    local people = {}
+    for i = 1, n do
+        people[i] = string.format('{"name": "Hand %02d", "role": "Deckhand", "description": "Works the boats."}', i)
+    end
+    return XrayParser.parse('{ "type": "fiction", "characters": [' .. table.concat(people, ",")
+        .. '], "current_state": {"summary": "now"} }')
+end
+
+TestRunner:test("a list of names comes back on its page, and the first page on its own", function()
+    dial = "list"
+    local b = namesBrowser(castOf(40))
+    local menu = pagedMenu(b, 14)
+    b:showCategoryItems(categoryOf(b, "characters"))
+    TestRunner:assertEqual(menu.title, "Cast (40)")
+    TestRunner:assertEqual(menu.page, 1)
+    menu.page = 3 -- the reader turns to the list's last page
+    b:navigateForward("Results", { { text = "x" } })
+    TestRunner:assertEqual(menu.page, 1, "a page opened from it starts on its first page")
+    b:navigateBack()
+    TestRunner:assertEqual(menu.title, "Cast (40)")
+    TestRunner:assertEqual(menu.page, 3, "the list as it was left")
+    b:navigateBack()
+    TestRunner:assertEqual(menu.page, 1, "the first page was left on its page 1, not on the list's 3")
+end)
+
+TestRunner:test("a described list's page is counted in that list's own rows", function()
+    dial = "list"
+    local ListRows = require("koassistant.ui.list_rows")
+    local saved_per_page = ListRows.perPage
+    ListRows.perPage = function() return 11 end
+    local ok, err = pcall(function()
+        local b = browser(castOf(40))
+        b._base_metrics = {}
+        local menu = pagedMenu(b, 14)
+        b:showCategoryItems(categoryOf(b, "characters"))
+        TestRunner:assertEqual(menu.perpage, 11, "eleven described rows a page")
+        menu.page = 4 -- rows 34 to 40: a page that a list of 14 rows a page does not have
+        b:navigateForward("Results", { { text = "x" } })
+        TestRunner:assertEqual(menu.perpage, 14, "the page opened from it holds a list's own rows")
+        b:navigateBack()
+        TestRunner:assertEqual(menu.perpage, 11)
+        TestRunner:assertEqual(menu.page, 4, "page 4 of 4, not cut to the 3 pages of 14 rows")
+    end)
+    ListRows.perPage = saved_per_page
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a list rebuilt shorter while a page was open over it ends on its last page", function()
+    dial = "list"
+    local b = namesBrowser(castOf(40))
+    local menu = pagedMenu(b, 14)
+    b:showCategoryItems(categoryOf(b, "characters"))
+    menu.page = 3
+    b:navigateForward("Results", { { text = "x" } })
+    -- the page under it lists fewer rows by the time the reader comes back
+    local under = b.nav_stack[#b.nav_stack]
+    while #under.items > 20 do table.remove(under.items) end
+    b:navigateBack()
+    TestRunner:assertEqual(menu.page, 2, "20 rows are two pages: the last one")
+end)
+
+-- B907, the line above a list of mentions: a count of one reads "1 mention",
+-- in every scope such a list has
+
+TestRunner:test("one mention is '1 mention': in a chapter, up to a page, in the whole book", function()
+    local line = XrayBrowser.mentionsLine
+    TestRunner:assertEqual(line("The Grafter", nil, 1), "The Grafter: 1 mention")
+    TestRunner:assertEqual(line("The Grafter", nil, 2), "The Grafter: 2 mentions")
+    TestRunner:assertEqual(line("The Grafter", 4, 1), "The Grafter (up to p. 4): 1 mention")
+    TestRunner:assertEqual(line("The Grafter", 4, 0), "The Grafter (up to p. 4): 0 mentions")
+    TestRunner:assertEqual(line(nil, 4, 1), "Whole book (up to p. 4): 1 mention")
+    TestRunner:assertEqual(line(nil, 4, 12), "Whole book (up to p. 4): 12 mentions")
+    TestRunner:assertEqual(line(nil, nil, 1), "Whole book: 1 mention")
+    TestRunner:assertEqual(line(nil, nil, 3), "Whole book: 3 mentions")
+end)
+
+TestRunner:test("no list of mentions words its count by hand", function()
+    local f = assert(io.open("koassistant/xray/xray_browser.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    -- the one builder, and the chapter list without a title (its own two strings)
+    local _s, plural = src:gsub('_%("[^"\n]-%%%d mentions"%)', "")
+    TestRunner:assertEqual(plural, 5, "four scopes in mentionsLine, and the untitled chapter's")
+    local _t, singular = src:gsub('_%("[^"\n]-%%%d mention"%)', "")
+    TestRunner:assertEqual(singular, 5, "each with its form for a count of one")
+end)
+
 -- ------------------------------------------------------------------ cleanup
 SDS.resolve = saved_resolve
 ActionCache.getAvailableArtifactsWithPinned = saved_artifacts

@@ -274,7 +274,7 @@ One hold selects what is on the screen of a window. The popup's first row makes 
 - **What you see meanwhile:** the selection stays marked wherever it is on screen, also while you scroll and come back, and while your finger rests on the next word everything from the selection to that word is marked.
 - **Select all** opens the popup again on the window's whole text, so Copy, Translate, a quick action, Chat/Action or Add to Notebook act on all of it.
 
-Both are there in every window with a selection popup: a chat window, the Minimal Popup, an X-Ray page, and, with Enhance text selection on, KOReader's dictionary and Wikipedia window, its text viewers and footnote popups. What is selected is the window's own text, paragraph breaks included.
+Both are there in every window with a selection popup: a chat window, the Minimal Popup, an X-Ray page, an X-Ray card shown as a floating popup, and, with Enhance text selection on, KOReader's dictionary and Wikipedia window, its text viewers and footnote popups. What is selected is the window's own text, paragraph breaks included.
 
 ### What an action is given in a window
 

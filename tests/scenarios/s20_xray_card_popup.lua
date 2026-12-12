@@ -1,0 +1,396 @@
+--[[
+B905, the X-Ray card's popup style on a real page: a name tapped in the book
+is answered by a card drawn and selected as an answer's popup is (a chat
+window built for it and never shown draws the text and takes what is held).
+
+  1. A tap on an underlined name, as a finger's (KOReader's own touch zones):
+     the card is the popup on top, beside the name, in the Markdown view: the
+     name in bold, the role beside it, where else the entry is in small grey
+     letters, the entry's first sentence. No keep mark, and no window of the
+     plugin's but the popup is on screen.
+  2. A word held in the card is marked, then looked up as a lookup from a
+     window of this book; the card stays and its mark comes off.
+  3. A passage held and dragged gets the selection menu, told that the text is
+     an X-Ray entry and handed the whole entry (the card shows one sentence);
+     the card stays under the menu.
+  4. A tap inside opens the entry's page; a tap outside closes the card.
+  5. The card set to show the whole entry: each part of it a paragraph.
+  6. The reader's view set to Plain Text: the plain-text widget, the name in
+     bold with no marks around it; a word held there is looked up too.
+  7. Words that Markdown reads as marks (an underscore inside a term, a line
+     that opens with a number or a hash, angle brackets) are shown as written.
+  8. A right-to-left entry is laid out from the right, in its script's face.
+  9. An upcoming entry: the name alone under its warning, then one sentence,
+     then its caller's question before the full entry.
+
+Parts 7 to 9 hand the card an entry the fixture does not hold (the same call
+a tapped name ends in); the book's own state decides nothing there: an
+earlier scenario of a whole run installs the checkpoint that was ahead.
+]]
+local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
+S.features({ xray_card_style = "popup", xray_marking_density = "all" })
+local Event = require("ui/event")
+local Geom = require("ui/geometry")
+local Screen, UIManager = S.Screen, S.UIManager
+local Viewer = require("koassistant.ui.chatgptviewer")
+local XrayBrowser = require("koassistant.xray.xray_browser")
+local XrayCard = require("koassistant.xray.xray_card")
+-- the labels in the language the run is in (an earlier scenario may have changed it)
+local tr = require("koassistant.core.gettext")
+
+local ui = S.open("Mock Series 3")
+local file = ui.document.file
+local features = S.plugin.settings:readSetting("features")
+
+-- the HTML the content widget is given
+local Box = require("ui/widget/htmlboxwidget")
+local setContent, last_html = Box.setContent, ""
+Box.setContent = function(self, body, ...)
+    last_html = body
+    return setContent(self, body, ...)
+end
+-- what the selection menu is told
+local buildMenu, menu_for = Viewer.buildTextSelectionPopup, nil
+Viewer.buildTextSelectionPopup = function(text, opts)
+    menu_for = { text = text, opts = opts }
+    return buildMenu(text, opts)
+end
+-- the reader's dictionary: the word it is asked for, no lookup run
+local dict = ui.dictionary
+local own_lookup, looked = rawget(dict, "onLookupWord"), {}
+dict.onLookupWord = function(_d, word) looked[#looked + 1] = word end
+
+local function gesture(kind, x, y)
+    UIManager:sendEvent(Event:new("Gesture", { ges = kind,
+        pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, time = require("ui/time").now() }))
+    S.settle(1)
+end
+-- the popup on top, or nil
+local function card()
+    local top = S.top()
+    return (type(top) == "table" and top.scroll_w and top.hasOverflow and top.frame) and top or nil
+end
+local function markOf(name)
+    for _idx, m in ipairs(S.marks()) do
+        if m.name == name then return m end
+    end
+end
+-- a finger on the middle of an underlined name
+local function tapMark(m)
+    gesture("tap", m.x + math.floor(m.w / 2), m.y + math.floor(m.h / 2))
+    S.settle()
+    UIManager:forceRePaint()
+    return card()
+end
+local function tapInside(p)
+    local f = p.frame.dimen
+    gesture("tap", f.x + math.floor(f.w / 2), f.y + math.floor(f.h / 2))
+    S.settle()
+    UIManager:forceRePaint()
+end
+-- the words of the page the Markdown view shows, each with its box
+local function pageWords(p)
+    local box = p.scroll_w.htmlbox_widget
+    if not box then return {}, nil end
+    local pg = box.document:openPage(box.page_number)
+    local lines = pg:getPageText()
+    pg:close()
+    local out = {}
+    for _i, line in ipairs(lines) do
+        for _j, w in ipairs(line) do
+            if type(w) == "table" and type(w.word) == "string" then out[#out + 1] = w end
+        end
+    end
+    return out, box
+end
+local function shownText(p)
+    local words = {}
+    for _idx, w in ipairs((pageWords(p))) do words[#words + 1] = w.word end
+    return table.concat(words, " ")
+end
+-- the middle of a word on the page shown, on screen
+local function wordAt(p, word)
+    local words, box = pageWords(p)
+    for _idx, w in ipairs(words) do
+        if w.word == word then
+            return box.dimen.x + math.floor((w.x0 + w.x1) / 2), box.dimen.y + math.floor((w.y0 + w.y1) / 2)
+        end
+    end
+end
+-- how tall a word's letters are laid out, and the darkest dot the screen
+-- shows inside its box (0 = black)
+local function inkOf(p, word)
+    local words, box = pageWords(p)
+    for _idx, w in ipairs(words) do
+        if w.word == word then
+            local darkest = 255
+            for x = math.floor(box.dimen.x + w.x0), math.ceil(box.dimen.x + w.x1) do
+                for y = math.floor(box.dimen.y + w.y0), math.ceil(box.dimen.y + w.y1) do
+                    local a = Screen.bb:getPixel(x, y):getColor8().a
+                    if a < darkest then darkest = a end
+                end
+            end
+            return w.y1 - w.y0, darkest
+        end
+    end
+end
+local function away()
+    S.closeAll()
+    UIManager:forceRePaint()
+end
+
+-- ── 1. A tap on an underlined name ──
+S.chapter("The Orchard Post")
+local mark = markOf("Tamsin Vael")
+S.check(mark ~= nil, "the name is underlined on the page")
+local active_before = rawget(_G, "ActiveChatViewer")
+local windows_before = #UIManager._window_stack
+local p = mark and tapMark(mark)
+if S.check(p ~= nil, "a tap on the name opens the card as a popup") then
+    S.check(p.scroll_w.htmlbox_widget ~= nil, "in the Markdown view, as an answer's popup is")
+    S.check(last_html:find("<strong>Tamsin Vael</strong>", 1, true) ~= nil, "the name in bold")
+    local shown = shownText(p)
+    S.note("the card:", shown)
+    S.check(shown:find("Tamsin Vael", 1, true) ~= nil and shown:find("(Orchard warden)", 1, true) ~= nil,
+        "the name and the role beside it")
+    -- (the page engine may break the hyphenated word over two lines)
+    S.check(shown:find("has come inland to mind the sea", 1, true) ~= nil
+        and shown:find("distrusts", 1, true) == nil, "the entry's first sentence, and no more")
+    S.check(shown:find(tr("Tap for the full entry"), 1, true) == nil, "no line about the tap: the popup's own way to more is the tap")
+    -- where else the entry is: small and grey, as the footnote panel's card has it
+    local also = shown:find("Mock Series", 1, true) ~= nil
+    if S.check(also, "the other books that hold the entry are named") then
+        local small_h, small_dark = inkOf(p, "Series")
+        local body_h, body_dark = inkOf(p, "inland")
+        S.check(small_h and body_h and small_h < body_h * 0.9,
+            string.format("in smaller letters (%.1f beside %.1f)", small_h or 0, body_h or 0))
+        S.check(small_dark and body_dark and small_dark > body_dark + 40,
+            string.format("and grey (its darkest dot %d, the text's %d)", small_dark or -1, body_dark or -1))
+    end
+    S.check(p.keep == nil and p.keep_mark == nil, "no keep mark: a card is no answer to keep")
+    local f = p.frame.dimen
+    S.check(f.y >= mark.y + mark.h or f.y + f.h <= mark.y,
+        "the card stands beside the name, not over it (name at " .. mark.y .. ", card from " .. f.y .. " to " .. (f.y + f.h) .. ")")
+    S.check(#UIManager._window_stack == windows_before + 1 and rawget(_G, "ActiveChatViewer") == active_before,
+        "the window that draws it is not on screen, and is not made the chat on screen")
+    S.shot("card_first_sentence")
+
+    -- ── 2. A word held in the card ──
+    local box = p.scroll_w.htmlbox_widget
+    local x, y = wordAt(p, "inland")
+    if S.check(x ~= nil, "a word of the entry is on the card's page") then
+        gesture("hold", x, y)
+        S.check(box.highlight_text == "inland", "the held word is marked (" .. tostring(box.highlight_text) .. ")")
+        gesture("hold_release", x, y)
+        S.check(looked[1] == "inland" and #looked == 1, "and looked up (" .. tostring(looked[1]) .. ")")
+        S.check(dict._koassistant_non_reader_lookup == true and dict._koassistant_lookup_book == file,
+            "as a lookup from a window about this book")
+        S.check(card() == p, "the card stays")
+        S.check(box.highlight_rects == nil, "its mark is taken off")
+        dict._koassistant_non_reader_lookup, dict._koassistant_lookup_book = nil, nil
+
+        -- ── 3. A passage held and dragged ──
+        local x2, y2 = wordAt(p, "mind")
+        gesture("hold", x, y)
+        gesture("hold_pan", x2, y2)
+        gesture("hold_release", x2, y2)
+        local menu = S.top()
+        local rows = table.concat(S.texts(menu), " | ")
+        S.check(menu ~= p and rows:find(tr("Copy"), 1, true) ~= nil, "a passage gets the selection menu (" .. rows .. ")")
+        S.check(rows:find(tr("Add to reply"), 1, true) == nil, "without Add to reply: no reply box is on screen")
+        S.check(#looked == 1, "and is not looked up")
+        local told = menu_for and menu_for.opts.window
+        S.check(x2 ~= nil and menu_for ~= nil and menu_for.text == "inland to mind",
+            "the menu is about the words between the hold and the lift (" .. tostring(menu_for and menu_for.text) .. ")")
+        S.check(type(told) == "table" and told.kind == "xray" and type(told.entry) == "table"
+            and told.entry.name == "Tamsin Vael", "it is told the words are an X-Ray entry's, and whose")
+        S.check(type(told) == "table" and type(told.text) == "string"
+            and told.text:find("She distrusts the quiet.", 1, true) ~= nil,
+            "and handed the whole entry, of which the card shows one sentence")
+        S.check(menu_for ~= nil and menu_for.opts.document_path == file
+            and type(menu_for.opts.selection_boxes) == "table" and #menu_for.opts.selection_boxes > 0,
+            "with this book as the window's and where the selection stands")
+        S.shot("card_selection_menu")
+        if menu ~= p then
+            UIManager:close(menu)
+            S.settle(1)
+        end
+        S.check(card() == p, "the card is still there under the menu")
+    end
+
+    -- ── 4. A tap inside, a tap outside ──
+    tapInside(p)
+    local top = S.top()
+    local title = top and (top.title_bar and top.title_bar.title or top.title) or ""
+    S.check(top == XrayBrowser._detail_viewer and tostring(title):find("Tamsin Vael", 1, true) ~= nil,
+        "a tap inside opens the entry's page (" .. tostring(title) .. ")")
+    S.shot("entry_page")
+end
+away()
+mark = markOf("Tamsin Vael")
+p = mark and tapMark(mark)
+if S.check(p ~= nil, "the card again") then
+    gesture("tap", 5, 5)
+    S.check(card() == nil and S.top() == ui, "a tap outside closes it, and nothing opens")
+end
+away()
+
+-- ── 5. The whole entry in the card ──
+features.xray_card_length = "full"
+mark = markOf("Tamsin Vael")
+p = mark and tapMark(mark)
+if S.check(p ~= nil, "the card set to the whole entry opens") then
+    local shown = shownText(p)
+    S.check(shown:find("She distrusts the quiet.", 1, true) ~= nil, "the whole description")
+    S.check(shown:find("Kept the harbor lantern", 1, true) ~= nil, "and what an earlier book adds")
+    local _html, paragraphs = last_html:gsub("<p[ >]", "")
+    S.check(paragraphs >= 4, "each part a paragraph of its own (" .. paragraphs .. ")")
+    S.check(last_html:find("<br", 1, true) == nil, "no line break inside a paragraph")
+    S.shot("card_whole_entry")
+end
+away()
+features.xray_card_length = nil
+
+-- ── 6. The reader's view is Plain Text ──
+local view_before = features.render_markdown
+features.render_markdown = false
+mark = markOf("Tamsin Vael")
+p = mark and tapMark(mark)
+if S.check(p ~= nil, "Plain Text view: the card opens") then
+    local tw = p.scroll_w.text_widget
+    if S.check(tw ~= nil and p.scroll_w.htmlbox_widget == nil, "it is the plain-text widget") then
+        local text = tostring(tw.text)
+        -- (KOReader's text box keeps which letters are bold beside the text)
+        local bold = type(tw._ptf_char_is_bold) == "table" and tw._ptf_char_is_bold or {}
+        S.check(text:find("^Tamsin Vael") ~= nil and text:find("**", 1, true) == nil
+            and bold[1] == true and bold[#"Tamsin Vael"] == true and not bold[#"Tamsin Vael" + 3],
+            "the name in bold and nothing after it, no marks around it")
+        S.check(text:find("has come inland to mind the sea-orchard.", 1, true) ~= nil, "the entry's first sentence")
+        S.shot("card_plain_text")
+        looked = {}
+        local x = tw.dimen.x + Screen:scaleBySize(Viewer.markdown_font_size)
+        local y = tw.dimen.y + math.floor(p.scroll_w:getLineHeight() / 2)
+        gesture("hold", x, y)
+        gesture("hold_release", x, y)
+        S.check(looked[1] == "Tamsin", "a word held there is looked up (" .. tostring(looked[1]) .. ")")
+        S.check(card() == p, "and the card stays")
+        dict._koassistant_non_reader_lookup, dict._koassistant_lookup_book = nil, nil
+    end
+end
+away()
+features.render_markdown = view_before
+
+-- The card for an entry the fixture does not hold: the call a tapped name ends in
+local function show(hit, more)
+    local opts = { style = "popup", ui = ui, features = features, plugin = S.plugin, document_path = file }
+    for k, v in pairs(more or {}) do opts[k] = v end
+    XrayCard.show(hit, opts)
+    S.settle()
+    UIManager:forceRePaint()
+    return card()
+end
+
+-- ── 7. Words Markdown reads as marks ──
+p = show({
+    source = "live", name = "max_tokens", query = "max_tokens",
+    category_key = "lexicon", category_label = "Lexicon",
+    item = { term = "max_tokens", definition = "The cap max_tokens and its twin min_tokens bound a reply.\n"
+        .. "1. This line opens with a number and is no list.\n"
+        .. "# Nor is this a heading, <b>nor this bold</b> & so on, 3 * 4 and 5*2." },
+}, { card_length = "full" })
+if S.check(p ~= nil, "an entry whose words hold Markdown's marks opens") then
+    local shown = shownText(p)
+    S.note("the card:", shown)
+    S.check(shown:find("max_tokens and its twin min_tokens", 1, true) ~= nil, "underscores inside terms stay underscores")
+    S.check(shown:find("1. This line opens with a number", 1, true) ~= nil, "a line that opens with a number is that line")
+    S.check(shown:find("# Nor is this a heading, <b>nor this bold</b> & so on, 3 * 4 and 5*2.", 1, true) ~= nil,
+        "a hash, angle brackets, an ampersand and asterisks are shown as written")
+    local stray
+    for _idx, tag in ipairs({ "<em>", "<ol", "<li", "<h1", "<b>" }) do
+        if last_html:find(tag, 1, true) then stray = tag end
+    end
+    S.check(stray == nil, "nothing of it became a list, a heading or a slanted run (" .. tostring(stray) .. ")")
+    S.shot("card_marks_as_written")
+end
+away()
+
+-- ── 8. A right-to-left entry ──
+p = show({
+    source = "live", name = "سلمى", query = "سلمى",
+    category_key = "characters", category_label = "Cast",
+    item = { name = "سلمى", role = "حارسة", description = "سلمى تحرس البستان عند البحر منذ سنين. لا تثق بالهدوء." },
+}, { card_length = "full" })
+if S.check(p ~= nil, "a right-to-left entry opens") then
+    S.check(last_html:find('<p dir="rtl"', 1, true) ~= nil, "its paragraphs are laid out from the right")
+    S.check(last_html:find('class="koa-arab"', 1, true) ~= nil, "its letters in their script's face")
+    -- the description's lines end at the text area's right edge
+    local words, box = pageWords(p)
+    local right = 0
+    for _idx, w in ipairs(words) do
+        if w.x1 > right then right = w.x1 end
+    end
+    S.check(#words > 0 and right > box.dimen.w - Screen:scaleBySize(Viewer.markdown_font_size),
+        string.format("the text reaches the right edge (%.0f of %d)", right, box.dimen.w))
+    S.shot("card_right_to_left")
+end
+away()
+
+-- ── 9. An upcoming entry, staged ──
+local asked = 0
+local ahead = {
+    source = "ahead", name = "Hester Lune", query = "Hester Lune", ahead_progress = 0.7,
+    category_key = "characters", category_label = "Cast",
+    item = { name = "Hester Lune", role = "Surveyor",
+        description = "Hester Lune walks the salt line with brass instruments and writes to someone nightly." },
+}
+p = show(ahead, { on_full = function() asked = asked + 1 end })
+if S.check(p ~= nil, "an upcoming entry's card opens") then
+    local shown = shownText(p)
+    S.note("the card:", shown)
+    S.check(shown:find("^\u{26A0} Hester Lune") ~= nil and last_html:find("<strong>Hester Lune</strong>", 1, true) ~= nil,
+        "the name in bold behind its warning sign")
+    S.check(shown:find("70%", 1, true) ~= nil, "the line that says it comes from the next checkpoint")
+    S.check(shown:find("Surveyor", 1, true) == nil and shown:find("brass", 1, true) == nil,
+        "neither the role nor a word of the entry yet")
+    S.check(shown:find(tr("Tap to show a one-line description"), 1, true) ~= nil, "and what a tap does")
+    S.shot("card_upcoming_name")
+    tapInside(p)
+    local second = card()
+    if S.check(second ~= nil and second ~= p and asked == 0, "a tap inside shows the card again, one step on") then
+        shown = shownText(second)
+        S.check(shown:find("(Surveyor)", 1, true) ~= nil and shown:find("brass instruments", 1, true) ~= nil,
+            "now with the role and the entry's first sentence")
+        S.check(shown:find(tr("Tap to show a one-line description"), 1, true) == nil, "and no hint left")
+        S.shot("card_upcoming_sentence")
+        tapInside(second)
+        S.check(card() == nil and asked == 1, "the next tap goes to its caller, which asks before the full entry")
+    end
+end
+away()
+
+-- the book's own upcoming name, where this run's book still has a checkpoint ahead
+S.chapter("Old Ledgers")
+local hester = markOf("Hester Lune")
+-- (asked as a tapped name asks)
+local hit = XrayCard.resolve(file, "Hester Lune", { include_ahead = S.plugin:_xrayAheadEnabled(file),
+    position = S.plugin:_xrayReaderPosition(file) })
+if hester and hit and hit.source == "ahead" then
+    p = tapMark(hester)
+    if S.check(p ~= nil, "the book's own upcoming name, tapped, opens its card") then
+        S.check(shownText(p):find("Surveyor", 1, true) == nil, "staged: the name alone")
+        tapInside(p)
+        tapInside(card() or p)
+        local confirm = S.top()
+        S.check(confirm ~= nil and confirm ~= ui and card() == nil
+            and table.concat(S.texts(confirm), " | "):find(tr("Reveal"), 1, true) ~= nil,
+            "and after the sentence the question before the full entry")
+    end
+    away()
+else
+    S.note("this run's book has no checkpoint ahead (an earlier scenario installed it): the book's own upcoming name is not tapped")
+end
+
+dict.onLookupWord = own_lookup
+Viewer.buildTextSelectionPopup = buildMenu
+Box.setContent = setContent
+S.finish()

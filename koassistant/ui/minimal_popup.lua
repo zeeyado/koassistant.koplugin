@@ -58,8 +58,7 @@ answer that is the chat window's own drawing (ChatGPTViewer:answerWidget: the
 Markdown view where the window a tap opens would show Markdown, the plain-text
 widget where it would show Plain Text), so the popup IS that window's view of
 the answer and this module builds no HTML of its own. Without a builder the
-popup shows `text` as plain text in KOReader's interface font (the X-Ray
-card's popup style).
+popup shows `text` as plain text in KOReader's interface font.
 
 Several answers to one question (a lookup's dictionaries, `turn`, B832):
 a row at the frame's foot turns from one to the next, the count between two
@@ -76,8 +75,11 @@ is read for itself, a new answer against its page.
 Consumers: actions registered in the Minimal Popup settings
 (features.minimal_popup_actions, Translate and Quick Define by default;
 showResponseDialog decides; this module never reads settings), the X-Ray
-card, and a kept answer shown again when its passage is tapped (showForNote:
-the same popup, with the note's menu where a new answer has its keep mark).
+card's popup style and a kept answer shown again when its passage is tapped
+(showForNote: the same popup, with the note's menu where a new answer has its
+keep mark). Those two have no chat of their own: a chat window is built for
+them and never shown (windowBehind), so their text is drawn and selected as
+an answer's is.
 "When it fits" mode rides opts.only_if_fits: the caller asks whether the
 whole answer fits under the cap (hasOverflow: the laid-out content, so script
 density and font size are handled by construction) and falls back to the full
@@ -1154,8 +1156,8 @@ function MinimalPopup:onPopupHold(arg, ges)
             owner = area and MinimalPopup.holdOwner(ges.pos, frame, area, strip, self:textLines(),
                 Screen:scaleBySize(MinimalPopup.LINE_SLACK))
         else
-            -- a popup with no chat window behind it (the X-Ray card's):
-            -- nothing in it takes a selection, the whole box is the box's
+            -- a popup with no chat window behind it: nothing in it takes
+            -- a selection, the whole box is the box's
             owner = MinimalPopup.holdOwner(ges.pos, frame, { x = 0, y = 0, w = 0, h = 0 }, strip)
         end
         if owner == "box" then
@@ -1272,7 +1274,7 @@ end
 --- The row that sets the popup's own font size (B803), for the menus that
 --- hang from its corner (the keep mark's choices, a kept note's menu): a
 --- setting, so its place is under their double line. nil for a popup with no
---- chat window behind it (the X-Ray card's).
+--- chat window behind it.
 -- @return table|nil { text, callback }
 function MinimalPopup:fontRow()
     local viewer = self.viewer
@@ -1329,7 +1331,9 @@ end
 --               rtl_language, features, is_dictionary; text = the answer
 --               itself, for a caller that has no history (showForNote), whose
 --               are also more = a kept note's menu { rows, title } and
---               cap_share = how tall the text may be }
+--               cap_share = how tall the text may be; html = the text as
+--               paragraphs of the caller's own making, for that window's
+--               Markdown view (ChatGPTViewer:answerWidget; the X-Ray card) }
 --        viewer: the chat window a tap opens (built, not shown). The popup
 --        shows the answer the way that window would (answerWidget): its view
 --        mode, font, size, alignment and direction; a word or a passage held
@@ -1400,7 +1404,8 @@ function MinimalPopup.showForResponse(opts)
         local size = MinimalPopup.ownFontSize(MinimalPopup.liveFeatures(viewer))
         spec.viewer = viewer
         spec.content = function(w, h, dialog)
-            return viewer:answerWidget(text, w, h, dialog, size and { font_size = size } or nil)
+            return viewer:answerWidget(text, w, h, dialog,
+                (size or opts.html) and { font_size = size, html = opts.html } or nil)
         end
         spec.font_size = size or viewer.markdown_font_size
         -- (a caller's own drawing at that size: an entry of KOReader's
@@ -1556,6 +1561,39 @@ function MinimalPopup.showForResponse(opts)
     return true, popup
 end
 
+--- The chat window behind a popup that shows something other than a new
+--- answer (a kept note, an X-Ray entry's card): built for this and never
+--- shown. It draws the text the way the reader's windows do (the Markdown
+--- view or Plain Text, the font, the size, each block's direction) and takes
+--- a word or a passage held in it, on a copy of the settings: it reads its
+--- view from them, and the marks of the last request have no business there.
+-- @param spec { text, features = the reader's settings, document_path = the book the window is about,
+--               plugin, ui, fields = more of the window's own fields }
+-- @return table the window
+-- @return function lets go of what the window's own layout made (the popup's
+--   content is a widget of its own); safe to call any number of times
+function MinimalPopup.windowBehind(spec)
+    local f = {}
+    for k, v in pairs(spec.features or {}) do f[k] = v end
+    f.compact_view, f.dictionary_view, f.translate_view, f.minimal_buttons = nil, nil, nil, nil
+    f.page_printed_lines, f.is_full_page_translate = nil, nil
+    local o = {
+        title = "",
+        text = spec.text,
+        configuration = { features = f, document_path = spec.document_path },
+        _plugin = spec.plugin,
+        _ui = spec.ui,
+    }
+    for k, v in pairs(spec.fields or {}) do o[k] = v end
+    local viewer = require("koassistant.ui.chatgptviewer"):new(o)
+    local released = false
+    return viewer, function()
+        if released then return end
+        released = true
+        if viewer.free then pcall(viewer.free, viewer) end
+    end
+end
+
 --- The one kind of window a note's pieces belong to, pure: the kind they all
 --- share, else "chat" (a translation and an explanation kept on one passage)
 function MinimalPopup.noteKind(parts)
@@ -1623,26 +1661,19 @@ function MinimalPopup.showForNote(opts)
         for i, part in ipairs(parts) do pieces[i] = part.text and drawn(part) or "" end
         text = table.concat(pieces, "\n\n")
     end
-    -- A copy of the settings for that window: it reads its view from them,
-    -- and the marks of the last request have no business on a note
-    local f = {}
-    for k, v in pairs(features) do f[k] = v end
-    f.compact_view, f.dictionary_view, f.translate_view, f.minimal_buttons = nil, nil, nil, nil
-    f.page_printed_lines, f.is_full_page_translate = nil, nil
-    local viewer = Viewer:new{
-        title = "",
-        text = text,
-        configuration = { features = f, document_path = opts.ui and opts.ui.document and opts.ui.document.file },
-        compact_view = kind == "dictionary" or nil,
-        translate_view = kind == "translate" or nil,
-        _plugin = opts.plugin,
-        _ui = opts.ui,
-    }
     -- That window is never shown: what its own layout made is let go once
-    -- the popup is done with it (the popup's content is a widget of its own)
-    local function release()
-        if viewer.free then pcall(viewer.free, viewer) end
-    end
+    -- the popup is done with it
+    local viewer, release = MinimalPopup.windowBehind({
+        text = text,
+        features = features,
+        document_path = opts.ui and opts.ui.document and opts.ui.document.file,
+        plugin = opts.plugin,
+        ui = opts.ui,
+        fields = {
+            compact_view = kind == "dictionary" or nil,
+            translate_view = kind == "translate" or nil,
+        },
+    })
     local shown = MinimalPopup.showForResponse({
         text = text,
         viewer = viewer,

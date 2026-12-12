@@ -77,12 +77,14 @@ function R:top()
     return self.stack[#self.stack]
 end
 
--- A ButtonDialog's or InputDialog's buttons (rows), or a ConfirmBox's two
+-- A ButtonDialog's or InputDialog's buttons (rows), a TextViewer's button
+-- rows (buttons_table), or a ConfirmBox's two
 local function buttonsOf(w)
     local out = {}
     if type(w) ~= "table" then return out end
-    if type(w.buttons) == "table" then
-        for _idx, row in ipairs(w.buttons) do
+    local rows = type(w.buttons) == "table" and w.buttons or w.buttons_table
+    if type(rows) == "table" then
+        for _idx, row in ipairs(rows) do
             for _j, b in ipairs(type(row) == "table" and row or {}) do
                 if type(b) == "table" and b.text then out[#out + 1] = b end
             end

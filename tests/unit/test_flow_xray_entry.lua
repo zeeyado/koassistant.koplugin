@@ -925,6 +925,117 @@ TestRunner:test("a PDF hit counts when the term is the matched words as a whole 
         "a Chinese name whose characters arrive spaced apart keeps its mention")
 end)
 
+print("")
+print("  [Back from an entry's connections (B026)]")
+
+-- The entry page with the browser's real code under it. The page is a
+-- TextViewer, which closes as KOReader's does: the close, then its
+-- close_callback. The list underneath keeps its title and rows.
+local function connectionsHarness()
+    local TextViewer = require("ui/widget/textviewer")
+    local h = { saved_close = rawget(TextViewer, "onClose") }
+    TextViewer.onClose = function(w)
+        UIManager:close(w)
+        if w.close_callback then w.close_callback() end
+    end
+    local data, file = KoaMock.xray("Mock Series 3")
+    local tamsin = entry(data, "characters", "Tamsin Vael")
+    tamsin.connections = { "Gil Rook (taught her the knots)", "Oswin Tarr (rival)", "Jory (brother)" }
+    local b = browser(data, file)
+    -- one box for connections: the entry page draws "All connections (3)…"
+    b.metadata.configuration = { features = { provider = "anthropic", xray_connection_buttons = 1 } }
+    b.menu = { item_table = {}, paths = {}, title = "X-Ray" }
+    function b.menu:switchItemTable(title, items) self.title = title; self.item_table = items end
+    ui.stack = {}
+    b:navigateForward("Cast (7)", { { text = "Tamsin Vael" } })
+    local index
+    for i, it in ipairs(data.characters) do
+        if it == tamsin then index = i end
+    end
+    b:showItemDetail(tamsin, "characters", "Tamsin Vael", nil,
+        { items = data.characters, index = index, category_key = "characters", category_label = "Cast" })
+    h.b, h.page, h.tamsin = b, ui:top(), tamsin
+    function h.restore() TextViewer.onClose = h.saved_close end
+    return h
+end
+
+TestRunner:test("All connections: the list is a page of its own, and going back from it reopens the entry", function()
+    local h = connectionsHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        TestRunner:assertEqual(h.page._widget, "ui/widget/textviewer", "the entry page")
+        TestRunner:assertEqual(h.page.title, "(1/7) Tamsin Vael")
+        ui:tap("All connections (3)…", h.page)
+        TestRunner:assertTrue(not UIManager:isWidgetShown(h.page), "the entry page closed")
+        TestRunner:assertEqual(b.menu.title, "Tamsin Vael: connections (3)")
+        TestRunner:assertEqual(#b.menu.item_table, 3)
+        TestRunner:assertEqual(#b.nav_stack, 2, "the list over the category page")
+        -- a row opens its target over the list; that page's back button returns to the list
+        b.menu.item_table[2].callback()
+        local target = ui:top()
+        TestRunner:assertEqual(target.title, "(2/3) Oswin Tarr", "the connections are the carousel")
+        local last = target.buttons_table[#target.buttons_table]
+        TestRunner:assertEqual(last[1].text, "←", "back names no entry: the list is underneath")
+        last[1].callback()
+        TestRunner:assertTrue(not UIManager:isWidgetShown(target), "the target closed")
+        TestRunner:assertEqual(ui:top(), nil, "nothing over the list")
+        TestRunner:assertEqual(b.menu.title, "Tamsin Vael: connections (3)", "the list is still the page")
+        -- back from the list: the category page, and the entry over it as it was reached
+        b:navigateBack()
+        TestRunner:assertEqual(b.menu.title, "Cast (7)")
+        TestRunner:assertEqual(#b.nav_stack, 1)
+        local again = ui:top()
+        TestRunner:assertTrue(again ~= nil and again ~= h.page, "the entry's page is opened again")
+        TestRunner:assertEqual(again.title, "(1/7) Tamsin Vael", "with its place in the category")
+        -- and the entry's own back button then shows the category page
+        local row = again.buttons_table[#again.buttons_table]
+        row[1].callback()
+        TestRunner:assertEqual(ui:top(), nil)
+        TestRunner:assertEqual(b.menu.title, "Cast (7)")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("More…, List connections: the same way back", function()
+    local h = connectionsHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        ui:tap("More…", h.page)
+        local popup = ui:top()
+        ui:tap("List connections (3)…", popup)
+        TestRunner:assertEqual(b.menu.title, "Tamsin Vael: connections (3)")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(h.page), "the entry page closed")
+        b:navigateBack()
+        TestRunner:assertEqual(b.menu.title, "Cast (7)")
+        TestRunner:assertEqual(ui:top().title, "(1/7) Tamsin Vael", "the entry again")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an entry reached from another entry keeps its own way back", function()
+    local h = connectionsHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        -- Tamsin's page was opened from Gil Rook's connection button
+        b:_dismissDetail(h.page)
+        local gil = entry(b.xray_data, "characters", "Gil Rook")
+        local from = { item = gil, category_key = "characters", title = "Gil Rook" }
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", from, nil)
+        local page = ui:top()
+        local last = page.buttons_table[#page.buttons_table]
+        TestRunner:assertEqual(last[1].text, "← Gil Rook")
+        ui:tap("All connections (3)…", page)
+        b:navigateBack()
+        local again = ui:top()
+        last = again.buttons_table[#again.buttons_table]
+        TestRunner:assertEqual(last[1].text, "← Gil Rook", "back from the list: the entry with its way back to Gil Rook")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
 -- ------------------------------------------------------------------ cleanup
 ui:restore()
 ActionCache.getPromotedStubs, ActionCache.getXrayLadderCount = saved_promoted, saved_ladder

@@ -395,6 +395,53 @@ TestRunner:test("the folder reaches the page widget the panel builds, and the wi
     package.loaded[MOD] = saved_mod
 end)
 
+-- The popup style's card (B905): the same lines twice, as text for the Plain
+-- Text view and as paragraphs for the Markdown view of the chat window that
+-- draws it. An entry's words are data: read as Markdown, an underscore inside
+-- a term set half a line in italics, a line that opens with a number became a
+-- list, and a "<" swallowed what came after it.
+TestRunner:suite("the popup style's card: an entry's words as written")
+TestRunner:test("the name in bold with its kind, the line above the text, each line of the text a paragraph", function()
+    local c = { name = "Mira Fenn", kind = "Cast (Ferrywoman)", line = "Carried from The Salt Road",
+        body = "Rows the ferry.\n\nSignificance: She knows.\nA second line.", hint = "Tap for the full entry" }
+    TestRunner:eq(XrayCard._popupPage(c),
+        "<p><strong>Mira Fenn</strong> · Cast (Ferrywoman)</p>"
+        .. '<p><span style="font-size:80%; color:#555555">Carried from The Salt Road</span></p>'
+        .. "<p>Rows the ferry.</p><p>Significance: She knows.</p><p>A second line.</p>", "the page")
+    TestRunner:eq(XrayCard._popupText(c),
+        "**Mira Fenn** · Cast (Ferrywoman)\n\nCarried from The Salt Road\n\nRows the ferry.\n\nSignificance: She knows.\nA second line.",
+        "the text")
+    -- no kind, no line, no text
+    TestRunner:eq(XrayCard._popupPage({ name = "Mira Fenn", kind = "", body = "", hint = "Tap" }), "<p><strong>Mira Fenn</strong></p>")
+    TestRunner:eq(XrayCard._popupText({ name = "Mira Fenn", kind = "", body = "", hint = "Tap" }), "**Mira Fenn**")
+end)
+TestRunner:test("only bare paragraphs: the chat window's direction pass reads no other", function()
+    local page = XrayCard._popupPage({ name = "N", kind = "K", line = "L", body = "One.\nTwo.", hint = "H", next_stage = "sentence" })
+    local _all, opened = page:gsub("<p[ >]", "")
+    local _bare, bare = page:gsub("<p>", "")
+    assert(opened == 5 and bare == 5, "five paragraphs, none with an attribute: " .. page)
+end)
+TestRunner:test("marks that Markdown or HTML would read are shown as the entry has them", function()
+    local c = { name = "max_tokens & <b>", kind = "Terms", body = "1. The max_tokens and min_tokens fields.\n# of *them*: a < b > c", hint = "Tap" }
+    local page = XrayCard._popupPage(c)
+    assert(has(page, "<strong>max_tokens &amp; &lt;b&gt;</strong>"), page)
+    assert(has(page, "<p>1. The max_tokens and min_tokens fields.</p>"), "no list, no italics: " .. page)
+    assert(has(page, "<p># of *them*: a &lt; b &gt; c</p>"), "no heading, no tag of the entry's making: " .. page)
+    assert(not has(page, "<em>") and not has(page, "<ol>") and not has(page, "<h1>"), page)
+end)
+TestRunner:test("an upcoming entry: the triangle on the name line, and the staged card says what a tap does", function()
+    local c = { name = "Hester", kind = "Cast", warn = true, line = "\u{26A0} From the next checkpoint (to 40%), may contain spoilers",
+        body = "", hint = "Tap to show a one-line description", next_stage = "sentence" }
+    local page = XrayCard._popupPage(c)
+    assert(has(page, "<p>\u{26A0} <strong>Hester</strong> · Cast</p>"), page)
+    assert(has(page, '#555555">Tap to show a one-line description</span></p>'), "the hint, small and grey: " .. page)
+    assert(has(XrayCard._popupText(c), "\n\nTap to show a one-line description"), "and in the text")
+    -- a card that is not staged carries no hint: the popup's own way to more is the tap itself
+    c.next_stage = nil
+    assert(not has(XrayCard._popupPage(c), "Tap to show"), "no hint")
+    assert(not has(XrayCard._popupText(c), "Tap to show"), "no hint in the text")
+end)
+
 -- The line under a name in the X-Ray browser's lists (B906): the entry's
 -- first sentence, and an own name at its start is not said twice.
 local ll = XrayCard.listLine

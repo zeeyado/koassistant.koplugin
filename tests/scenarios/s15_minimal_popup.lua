@@ -18,8 +18,10 @@ What a reader must see:
 - a tap inside opens the full window, a tap outside closes the popup;
 - a word held in the text is looked up and a passage gets the selection
   menu, as in the chat window; the popup stays;
-- the X-Ray card's popup style (plain text, no chat window behind it) still
-  shows and opens its entry;
+- a popup handed bare text and no chat window (the popup's own fallback, which
+  no window of the plugin uses now) shows it as plain text and takes its tap;
+  the X-Ray card's popup style has a scenario of its own
+  (s20_xray_card_popup.lua);
 - a kept answer shown again when its passage is tapped (B722): the same
   popup, drawn by a chat window of the note's kind that is built for it and
   never shown, with no keep mark; a tap inside is its caller's (KOReader's
@@ -433,7 +435,9 @@ if S.check(r.popup ~= nil and r.popup.scroll_w.text_widget ~= nil, "a Plain Text
 end
 done(r)
 
--- 8. A caller with no chat window (the fallback) and the X-Ray card's popup style
+-- 8. A caller with no chat window, and a popup handed bare text: the popup's
+-- own fallback (the X-Ray card was its one caller until B905; its popup style
+-- is s20_xray_card_popup.lua)
 r = ask(SHORT, { no_viewer = true })
 S.check(r.popup ~= nil and r.popup.scroll_w.text_widget ~= nil, "without a chat window the answer is shown as plain text")
 done(r)
@@ -445,14 +449,14 @@ local card = MinimalPopup:new{
 UIManager:show(card)
 S.settle()
 UIManager:forceRePaint()
-S.check(S.top() == card and card.scroll_w.text_widget ~= nil and not card:hasOverflow(), "the X-Ray card's popup style shows its text")
-S.check(card.ges_events.HoldReleaseText == nil, "a hold in it is the box's, as before (no selection)")
+S.check(S.top() == card and card.scroll_w.text_widget ~= nil and not card:hasOverflow(), "a popup handed bare text shows it")
+S.check(card.ges_events.HoldReleaseText == nil, "a hold in it is the box's (nobody to hand a selection to)")
 S.check(card.hugs_text == true and card.scroll_w.width < box_text_w,
     "in the same box, as narrow as its short lines (" .. card.scroll_w.width .. " of " .. box_text_w .. ")")
 S.shot("popup_card")
 local cf = card.frame.dimen
 gesture("tap", cf.x + math.floor(cf.w / 2), cf.y + math.floor(cf.h / 2))
-S.check(S.top() ~= card and opened == 1, "and a tap opens its entry")
+S.check(S.top() ~= card and opened == 1, "and a tap inside is its caller's")
 
 -- 9. A kept answer shown again (showForNote): a chat window of the note's
 -- kind built for it and never shown, the same popup, no keep mark; shown

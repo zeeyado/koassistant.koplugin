@@ -179,4 +179,43 @@ function Waiting.message(opts)
     return widget
 end
 
+--- A task run in a child process behind a waiting message that a tap cancels:
+--- KOReader's Trapper:dismissableRunInSubprocess, with the message shown and
+--- closed here. Call it inside Trapper:wrap (outside one KOReader runs the
+--- task in this process). KOReader's helper answers "not completed" for the
+--- reader's tap and, at once, when no child process could start, and then
+--- leaves a caller's message on screen for good (it closes only a widget it
+--- made itself). Here the message is closed either way, and where no child
+--- started the reader is told that nothing ran.
+--- @param text string the message's text (it says that a tap cancels)
+--- @param task function run in the child; what it returns comes back serialized
+--- @return boolean completed, any the task's first result
+function Waiting.runInSubprocess(text, task)
+    local UIManager = uiManager()
+    local info = Waiting.message{ text = text }
+    -- A tap closes the message itself, and KOReader's helper returns from
+    -- inside that close: a close under way says the reader cancelled
+    local closing = false
+    local onCloseWidget = info.onCloseWidget
+    info.onCloseWidget = function(self, ...)
+        closing = true
+        if onCloseWidget then return onCloseWidget(self, ...) end
+    end
+    UIManager:show(info)
+    UIManager:forceRePaint()
+    local completed, result = require("ui/trapper"):dismissableRunInSubprocess(task, info)
+    local cancelled = closing
+    -- KOReader's message runs its dismiss callback on any close: this one is done
+    info.dismiss_callback = nil
+    UIManager:close(info)
+    if not completed and not cancelled then
+        logger.warn("KOAssistant: no child process started for a background task")
+        UIManager:show(require("ui/widget/infomessage"):new{
+            text = _("This could not be started just now. Try again in a moment."),
+            timeout = 4,
+        })
+    end
+    return completed, result
+end
+
 return Waiting

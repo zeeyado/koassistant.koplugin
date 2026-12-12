@@ -1691,11 +1691,22 @@ ChatGPTViewer._flushTop = flushTop
 --- touched (its own pipeline call records where its reply breaks; this one
 --- does not). The text starts at the top of its area on every page (no
 --- margin above the first block): the frame around it is the other window's.
--- @param opts table|nil font_size = that other window's own size for the text (nil = this window's)
+-- @param opts table|nil font_size = that other window's own size for the text (nil = this window's);
+--   html = the text as paragraphs of its caller's own making, shown in the
+--   Markdown view in place of `text` read as Markdown (an X-Ray entry's card:
+--   its words are data, and an underscore inside a term set half a line in
+--   italics). Plain <p> blocks, which get the pipeline's whole-document
+--   passes: each block's direction, each script's face. The Plain Text view
+--   shows `text`.
 function ChatGPTViewer:answerWidget(text, width, height, dialog, opts)
   local font_size = opts and opts.font_size or nil
   if self.render_markdown then
-    local html_body = flushTop(markdownHtml(self, text, { ipa_fix = self:_needsRtlFix() }))
+    local html_body
+    if opts and opts.html then
+      html_body = flushTop((finishHtml(self, opts.html, {})))
+    else
+      html_body = flushTop(markdownHtml(self, text, { ipa_fix = self:_needsRtlFix() }))
+    end
     return self:_htmlWidget(html_body, width, height, dialog, font_size)
   end
   local display_text = self.strip_markdown_in_text_mode and stripMarkdown(text, self.para_direction_rtl) or text

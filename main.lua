@@ -22001,8 +22001,12 @@ function AskGPT:openXrayCard(query, opts)
     on_full = openFull,
     card_length = marking.card_length,
     ahead_card = marking.ahead_card,
-    -- the footnote panel's page takes the reader's Arabic font from it
+    -- the footnote panel's page takes the reader's Arabic font from it, the
+    -- popup the view of its text
     features = features,
+    -- (the popup style: a word or a passage held in the card)
+    plugin = self,
+    document_path = file,
   })
 end
 

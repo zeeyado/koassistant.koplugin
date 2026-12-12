@@ -221,9 +221,11 @@ local function showSearchReturnButton(return_state)
     -- always propagates them to widgets below, so this overlay won't block the search dialog.
     btn.toast = true
 
-    -- Position at top-center (avoids keyboard overlap at bottom)
+    -- At the top (the search window's keyboard takes the bottom), in the
+    -- corner where a line ends: in the middle it stood on a chapter's heading
     local btn_width = btn:getSize().w
-    local pos_x = math.floor((Screen:getWidth() - btn_width) / 2)
+    local pos_x = Screen:getWidth() - btn_width - margin
+    if require("ui/bidi").mirroredUILayout() then pos_x = margin end
     local pos_y = margin
 
     XrayBrowser._search_return_overlay = btn
@@ -427,15 +429,10 @@ end
 --- inside Trapper:wrap (outside one, Trapper falls back to a blocking run).
 --- @return table|nil hits, nil when the reader cancelled
 local function gatherMentionHitsInSubprocess(ui, terms, exclude)
-    local Trapper = require("ui/trapper")
-    local info = require("koassistant.ui.waiting").message{ text = _("Searching the book… (tap to cancel)") }
-    UIManager:show(info)
-    UIManager:forceRePaint()
-    local completed, hits = Trapper:dismissableRunInSubprocess(function()
-        return gatherMentionHits(ui, terms, exclude)
-    end, info)
+    local completed, hits = require("koassistant.ui.waiting").runInSubprocess(
+        _("Searching the book… (tap to cancel)"),
+        function() return gatherMentionHits(ui, terms, exclude) end)
     if not completed then return nil end
-    UIManager:close(info)
     if type(hits) ~= "table" then
         require("koassistant.core.logger").warn("KOAssistant XrayBrowser: mention search process returned no result")
         return {}
@@ -2746,6 +2743,8 @@ function XrayBrowser:navigateForward(title, items, focus_idx, display)
         -- What the page being left is, when it lists carried entries (#116):
         -- { gen, rebuild, location }. The new page sets its own after this.
         page = self.page,
+        -- The page of the list the reader stood on: going back shows it again
+        menu_page = self.menu.page,
         display = {
             single_line = self.menu.single_line,
             multilines_forced = self.menu.multilines_forced,
@@ -2881,6 +2880,11 @@ function XrayBrowser:navigateBack()
         self.menu.items_mandatory_font_size = prev.display.items_mandatory_font_size
         self._lines_page = prev.display.lines_page
     end
+    -- The list comes back on the page it was left on. The number was counted
+    -- in that list's own rows (the display above is restored first), -1 makes
+    -- KOReader's Menu keep it, and its layout clamps a page past the end (a
+    -- carried list rebuilt shorter). With no number the Menu shows page 1.
+    self.menu.page = prev.menu_page or 1
 
     -- Remove from paths so back arrow disables when we reach root
     table.remove(self.menu.paths)
@@ -2905,10 +2909,11 @@ function XrayBrowser:navigateBack()
             prev.page.gen = self._ledger_gen
             self.current_title = title
         end
-        self.menu:switchItemTable(title, items)
+        self.menu:switchItemTable(title, items, -1)
     end
 
-    -- Reopen item detail TextViewer if distribution was entered from one
+    -- Reopen the entry's page when the page being left was opened from one
+    -- (Chapter Appearances, the list of an entry's connections)
     if prev.reopen_detail then
         local d = prev.reopen_detail
         local nav_ctx = d.nav_context
@@ -3086,13 +3091,16 @@ function XrayBrowser:showCategoryItems(category)
 end
 
 --- Every connection of one entity as a paged list (the overflow behind the
---- entity page's button cap). Uses the browser's own nav stack, so back
---- returns to the category the reader came from, and each row opens the target
---- with the full carousel in place.
+--- entity page's button cap). A page of the browser's own nav stack between
+--- the entry and its connections: a row opens its target over the list with
+--- the full carousel in place, that page's back button returns to the list,
+--- and going back from the list reopens the entry it belongs to (as it was
+--- reached: its own way back and its carousel).
 --- @param conn_entries table Resolved, target-deduped connection entries
---- @param source table|nil Back-navigation chain from the entity page
+--- @param owner table|nil The entry these belong to: { item, category_key,
+---   title, source, nav_context } as its page was opened
 --- @param owner_title string Name of the entity these belong to
-function XrayBrowser:_showConnectionList(conn_entries, source, owner_title)
+function XrayBrowser:_showConnectionList(conn_entries, owner, owner_title)
     if not self.menu then return end
     local self_ref = self
     local items = {}
@@ -3107,9 +3115,8 @@ function XrayBrowser:_showConnectionList(conn_entries, source, owner_title)
             text = row_text,
             callback = function()
                 self_ref:showItemDetail(entry.item, entry.category_key,
-                    entry.name, source, {
+                    entry.name, nil, {
                         entries = conn_entries, index = captured_idx,
-                        source = source,
                     })
             end,
             -- Some relationships run to several hundred characters — past what
@@ -3130,6 +3137,16 @@ function XrayBrowser:_showConnectionList(conn_entries, source, owner_title)
         multilines_forced = true,
         items_max_lines = 3,
     })
+    local top = self.nav_stack[#self.nav_stack]
+    if top and owner and owner.item then
+        top.reopen_detail = {
+            item = owner.item,
+            category_key = owner.category_key,
+            title = owner.title,
+            source = owner.source,
+            nav_context = owner.nav_context,
+        }
+    end
 end
 
 --- Show detail view for a single item (overlays as TextViewer)
@@ -4146,7 +4163,10 @@ function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, n
             callback = function()
                 UIManager:close(dialog)
                 self_ref:_dismissDetail(viewer)
-                self_ref:_showConnectionList(payload.connections, source, title)
+                self_ref:_showConnectionList(payload.connections, {
+                    item = item, category_key = category_key, title = title,
+                    source = source, nav_context = nav_context,
+                }, title)
             end,
         }})
     end
@@ -6808,6 +6828,23 @@ function XrayBrowser:_carriedMentionsFromIndex(layout, first, last)
     return results
 end
 
+--- A count of mentions with its scope, as one sentence. A count of one reads "1 mention".
+--- Pure but for the translation.
+--- @param scope string|nil a chapter's title; nil = the whole book
+--- @param boundary number|nil the page the list stops at (the spoiler limit); nil = none
+--- @param n number
+function XrayBrowser.mentionsLine(scope, boundary, n)
+    local one = n == 1
+    if scope and boundary then
+        return T(one and _("%1 (up to p. %2): %3 mention") or _("%1 (up to p. %2): %3 mentions"), scope, boundary, n)
+    elseif scope then
+        return T(one and _("%1: %2 mention") or _("%1: %2 mentions"), scope, n)
+    elseif boundary then
+        return T(one and _("Whole book (up to p. %1): %2 mention") or _("Whole book (up to p. %1): %2 mentions"), boundary, n)
+    end
+    return T(one and _("Whole book: %1 mention") or _("Whole book: %1 mentions"), n)
+end
+
 --- Show all X-Ray items in a specific chapter (given boundaries)
 --- Called from distribution view when tapping a chapter.
 --- Unlike showMentions(), takes arbitrary chapter boundaries
@@ -6883,9 +6920,9 @@ function XrayBrowser:showChapterItemsAt(chapter)
 
         local title
         if chapter.title and chapter.title ~= "" then
-            title = T(_("%1: %2 mentions"), chapter.title, #found)
+            title = XrayBrowser.mentionsLine(chapter.title, nil, #found)
         else
-            title = T(_("Chapter: %1 mentions"), #found)
+            title = T(#found == 1 and _("Chapter: %1 mention") or _("Chapter: %1 mentions"), #found)
         end
 
         self_ref:navigateForward(title, items)
@@ -7608,19 +7645,8 @@ function XrayBrowser:_showChapterMentions(item, category_key, item_title, chapte
 
         -- Scope + count as a header LINE above the entries (round 5: the
         -- menu title truncates — it carries only the entity name now)
-        local scope_line
-        if chapter and boundary then
-            scope_line = T(_("%1 (up to p. %2): %3 mentions"),
-                chapter.title or _("Chapter"), boundary, #mentions)
-        elseif chapter then
-            scope_line = T(_("%1: %2 mentions"),
-                chapter.title or _("Chapter"), #mentions)
-        elseif boundary then
-            scope_line = T(_("Whole book (up to p. %1): %2 mentions"),
-                boundary, #mentions)
-        else
-            scope_line = T(_("Whole book: %1 mentions"), #mentions)
-        end
+        local scope_line = XrayBrowser.mentionsLine(
+            chapter and (chapter.title or _("Chapter")) or nil, boundary, #mentions)
         table.insert(list_items, 1, {
             text = scope_line,
             bold = true,
@@ -7671,15 +7697,10 @@ function XrayBrowser:_showChapterMentions(item, category_key, item_title, chapte
             show(indexMentionRows(doc, pages, dist.set, dist.handles))
         else
             require("ui/trapper"):wrap(function()
-                local Trapper = require("ui/trapper")
-                local info = require("koassistant.ui.waiting").message{ text = _("Collecting the mentions… (tap to cancel)") }
-                UIManager:show(info)
-                UIManager:forceRePaint()
-                local completed, rows = Trapper:dismissableRunInSubprocess(function()
-                    return indexMentionRows(doc, pages, dist.set, dist.handles)
-                end, info)
+                local completed, rows = require("koassistant.ui.waiting").runInSubprocess(
+                    _("Collecting the mentions… (tap to cancel)"),
+                    function() return indexMentionRows(doc, pages, dist.set, dist.handles) end)
                 if not completed then return end
-                UIManager:close(info)
                 show(type(rows) == "table" and rows or {})
             end)
         end

@@ -996,20 +996,15 @@ function XrayIndex.buildNow(ui, forms, opts)
         if span[2] - span[1] + 1 <= XrayIndex.IN_PROCESS_PAGES then
             return { stamp = stamp, forms = XrayIndex.scan(doc, forms, span[1], span[2]), span = span }
         end
-        local Trapper = require("ui/trapper")
-        local info = require("koassistant.ui.waiting").message{ text = _("Finding the X-Ray names in this section… (tap to cancel)") }
-        UIManager:show(info)
-        UIManager:forceRePaint()
         UIManager:unschedule(startPass)
         foreground = file
-        local completed, res = Trapper:dismissableRunInSubprocess(function()
-            return XrayIndex.scan(doc, forms, span[1], span[2])
-        end, info)
+        local completed, res = require("koassistant.ui.waiting").runInSubprocess(
+            _("Finding the X-Ray names in this section… (tap to cancel)"),
+            function() return XrayIndex.scan(doc, forms, span[1], span[2]) end)
         foreground = nil
         -- The whole book keeps coming in the background
         if pending and pending.file == file then scheduleStart() end
         if not completed then return nil end
-        UIManager:close(info)
         if type(res) ~= "table" then return nil end
         return { stamp = stamp, forms = res, span = span }
     end
@@ -1022,22 +1017,17 @@ function XrayIndex.buildNow(ui, forms, opts)
     if #missing == 0 then return stored end
     if running and running.file == file then XrayIndex.stop() end
     UIManager:unschedule(startPass)
-    local Trapper = require("ui/trapper")
-    local info = require("koassistant.ui.waiting").message{ text = _("Finding the X-Ray names in the book… (tap to cancel)") }
-    UIManager:show(info)
-    UIManager:forceRePaint()
     local started = os.time()
     foreground = file
-    local completed, res = Trapper:dismissableRunInSubprocess(function()
-        return XrayIndex.scan(doc, missing, 1, total)
-    end, info)
+    local completed, res = require("koassistant.ui.waiting").runInSubprocess(
+        _("Finding the X-Ray names in the book… (tap to cancel)"),
+        function() return XrayIndex.scan(doc, missing, 1, total) end)
     foreground = nil
     if not completed then
-        -- Cancelled: the background pass picks the forms up again later
+        -- Cancelled, or nothing ran: the background pass picks the forms up again later
         if pending and pending.file == file then scheduleStart(START_DELAY_S * 6) end
         return nil
     end
-    UIManager:close(info)
     if type(res) ~= "table" then
         logger.warn("KOAssistant XrayIndex: name search process returned no result")
         return nil

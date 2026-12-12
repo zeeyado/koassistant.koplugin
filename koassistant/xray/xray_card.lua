@@ -659,17 +659,24 @@ local function windowFor(hit, c)
 end
 XrayCard._windowFor = windowFor  -- test seam
 
---- Floating-popup style: the plugin's MinimalPopup, anchored at the tapped
---- word when opts.sboxes carries geometry (EPUB; centered fallback). Tap
---- inside = full entry (the popup's native expand idiom); outside = dismiss.
-local function showPopupCard(hit, opts)
-    local MinimalPopup = require("koassistant.ui.minimal_popup")
-    local ok_v, Viewer = pcall(require, "koassistant.ui.chatgptviewer")
-    local can_md = ok_v and Viewer and Viewer.stripMarkdown
-    -- Ahead hits: the NAME line leads with the triangle too (device round
-    -- 2026-08-17 — the warning line alone sat below where the eye lands)
-    local c = cardContent(hit, opts)
-    local head = can_md and ("**" .. c.name .. "**") or c.name
+-- An entry's words in a page of HTML: data, shown as written
+local function esc(s)
+    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+-- The popup's small grey lines (where an entry comes from, an upcoming
+-- entry's warning, a staged card's hint), as the footnote panel's are. On a
+-- span inside a plain paragraph: the chat window's direction pass gives a
+-- paragraph its direction only where it carries no attribute of its own.
+local MUTED = '<span style="font-size:80%; color:#555555">'
+
+--- The popup card as text: what the Plain Text view shows, the name in bold.
+--- Ahead hits: the NAME line leads with the triangle too (device round
+--- 2026-08-17: the warning line alone sat below where the eye lands). The
+--- staged name-only card says what the tap does (the popup's own way to more
+--- is the tap itself).
+local function popupText(c)
+    local head = "**" .. c.name .. "**"
     if c.warn then head = "\u{26A0} " .. head end
     if c.kind ~= "" then head = head .. " · " .. c.kind end
     local parts = { head }
@@ -677,25 +684,76 @@ local function showPopupCard(hit, opts)
     -- warning; the carried "From <title>" provenance rides the same slot)
     if c.line then parts[#parts + 1] = c.line end
     if c.body ~= "" then parts[#parts + 1] = c.body end
-    -- The staged name-only card says what the tap does (the popup's own
-    -- expand affordance is the tap itself)
     if c.next_stage then parts[#parts + 1] = c.hint end
-    local text = table.concat(parts, "\n\n")
-    local rtl = nil
-    if can_md then
-        if Viewer.hasDominantRTL and Viewer.hasDominantRTL(text) then rtl = true end
-        text = Viewer.stripMarkdown(text, rtl)
+    return table.concat(parts, "\n\n")
+end
+XrayCard._popupText = popupText  -- test seam
+
+--- The same lines as paragraphs, for the Markdown view of the window behind
+--- the popup (ChatGPTViewer:answerWidget's `html`). An entry's words are data:
+--- read as Markdown, an underscore inside a term set half a line in italics
+--- and a line that opens with a number became a list. Every line of the text
+--- is a paragraph of its own (HTML reads a line break as a space).
+local function popupPage(c)
+    local out = { "<p>" .. (c.warn and "\u{26A0} " or "") .. "<strong>" .. esc(c.name) .. "</strong>"
+        .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</p>" }
+    if c.line then out[#out + 1] = "<p>" .. MUTED .. esc(c.line) .. "</span></p>" end
+    for line in (c.body .. "\n"):gmatch("(.-)\n") do
+        if line:find("%S") then out[#out + 1] = "<p>" .. esc(line) .. "</p>" end
     end
-    local popup = MinimalPopup:new{
+    if c.next_stage then out[#out + 1] = "<p>" .. MUTED .. esc(c.hint) .. "</span></p>" end
+    return table.concat(out)
+end
+XrayCard._popupPage = popupPage  -- test seam
+
+--- Floating-popup style: the plugin's MinimalPopup, anchored at the tapped
+--- word when opts.sboxes carries geometry (EPUB; centered fallback). Tap
+--- inside = full entry (the popup's native expand idiom); outside = dismiss.
+--- The card is shown the way the popup shows an answer or a kept note: a chat
+--- window built for it and never shown draws the text as the reader's windows
+--- do (the Markdown view or Plain Text, their font and size, each block's
+--- direction, each script's face), and a word or a passage held in it is that
+--- window's (a word is looked up, a passage gets the selection menu), told
+--- what the card is as the footnote panel's card tells it (windowFor).
+local function showPopupCard(hit, opts)
+    local MinimalPopup = require("koassistant.ui.minimal_popup")
+    local c = cardContent(hit, opts)
+    local text = popupText(c)
+    -- The card's bold name is the card's own Markdown, whatever the reader's
+    -- Plain Text view does with an answer's
+    local features = {}
+    for k, v in pairs(opts.features or {}) do features[k] = v end
+    features.strip_markdown_in_text_mode = nil
+    local fields = { describe_window = function() return windowFor(hit, c) end }
+    -- (the Plain Text view: a card of right-to-left text is laid out so)
+    if require("koassistant.ui.chatgptviewer").hasDominantRTL(text) then
+        fields.para_direction_rtl, fields.auto_para_direction = true, false
+    end
+    local viewer, release = MinimalPopup.windowBehind({
         text = text,
+        features = features,
+        -- the card's own book: a word looked up in a chat about another book
+        -- than the open one gets that book's card
+        document_path = opts.document_path or (opts.ui and opts.ui.document and opts.ui.document.file),
+        plugin = opts.plugin,
+        ui = opts.ui,
+        fields = fields,
+    })
+    local shown = MinimalPopup.showForResponse({
+        text = text,
+        html = popupPage(c),
+        viewer = viewer,
         selection_data = opts.sboxes and { sboxes = opts.sboxes } or nil,
         ui = opts.ui,
-        para_direction_rtl = rtl,
         on_expand = function()
+            release()
             tapAction(hit, opts, c)
         end,
-    }
-    UIManager:show(popup)
+        on_close = release,
+        -- (closed by other code)
+        on_gone = release,
+    })
+    if not shown then release() end
 end
 
 --- KOReader's FootnoteWidget builds its page without a resource folder, and
@@ -730,9 +788,6 @@ XrayCard._withFontFolder = withFontFolder  -- test seam
 --- from. Pure but for the font files it looks up.
 --- @return string html, string css, string|nil font_dir
 local function footnotePage(c, features)
-    local function esc(s)
-        return s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
-    end
     -- Ahead hits: the NAME line leads with the triangle too (device round
     -- 2026-08-17); the warning line below stays
     local html = "<div>" .. (c.warn and "\u{26A0} " or "") .. "<b>" .. esc(c.name) .. "</b>"
@@ -840,7 +895,9 @@ local function showFootnoteCard(hit, opts)
 end
 
 --- Show the card. opts = { style ("footnote"|"popup"), ui, sboxes, features
---- (the Arabic font of the footnote panel is read from it),
+--- (the reader's settings: the Arabic font of the footnote panel, the view of
+--- the popup's text), plugin and document_path (the popup style: the plugin
+--- and the card's own book, for a word or a passage held in the card),
 --- on_full(hit), card_length ("sentence"|"full"), ahead_card ("entry"|"name"),
 --- stage (internal: the staged card's current stage) } — on_full opens the
 --- full entry (router-owned).

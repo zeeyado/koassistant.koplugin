@@ -464,9 +464,14 @@ TestRunner:test("the popup builds no HTML of its own; the chat window has one bu
     TestRunner:assertTrue(answer:find("return self:_htmlWidget(html_body, width, height, dialog, font_size)", 1, true) ~= nil
         and answer:find("width, height, dialog, font_size)", 1, true) ~= nil,
         "both views are handed the window that shows them, and that window's own size for the text")
-    -- the X-Ray card's popup style is this popup
+    -- the X-Ray card's popup style is this popup, shown the way an answer or
+    -- a kept note is (B905): no popup, text widget or selection handling of
+    -- the card's own
     local card = read("koassistant/xray/xray_card.lua")
-    TestRunner:assertTrue(card:find("MinimalPopup:new{", 1, true) ~= nil, "the X-Ray card's popup style")
+    TestRunner:assertTrue(card:find("MinimalPopup.showForResponse({", 1, true) ~= nil
+        and card:find("MinimalPopup.windowBehind({", 1, true) ~= nil, "the X-Ray card's popup style")
+    TestRunner:assertTrue(card:find("MinimalPopup:new", 1, true) == nil and card:find("buildTextSelectionPopup", 1, true) == nil
+        and card:find("stripMarkdown", 1, true) == nil, "on the window behind it, with nothing built by hand")
 end)
 
 TestRunner:test("the chat window's builders work for a window that is not it", function()
@@ -478,6 +483,35 @@ TestRunner:test("the chat window's builders work for a window that is not it", f
     end, 10, 400, 400, 20)
     TestRunner:assertEqual(tried[1], 400, "laid out at the cap first")
     TestRunner:assertTrue(h >= 120 and h < 400 and w.height == h, "then at the height the text needs (" .. tostring(h) .. ")")
+end)
+
+TestRunner:test("the chat window draws a caller's own paragraphs in its Markdown view, and the text in Plain Text", function()
+    local got
+    local window = {
+        render_markdown = true, text_align = "auto", strip_markdown_in_text_mode = true,
+        configuration = { features = {} },
+        _needsRtlFix = function() return false end,
+        _htmlWidget = function(_self, html_body, _w, _h, _dialog, font_size)
+            got = { html = html_body, font_size = font_size }
+            return "html"
+        end,
+        _plainWidget = function(_self, text, _w, _h, _dialog, font_size)
+            got = { plain = text, font_size = font_size }
+            return "plain"
+        end,
+    }
+    local page = "<p><strong>max_tokens</strong> · Terms</p><p>قنديل البحر مصباح يضيء الرصيف.</p>"
+    TestRunner:assertEqual(Viewer.answerWidget(window, "**max_tokens** · Terms", 300, 200, {}, { html = page, font_size = 26 }), "html")
+    TestRunner:assertTrue(got.html:find('<p style="margin-top:0"><strong>max_tokens</strong> · Terms</p>', 1, true) ~= nil,
+        "the paragraphs as handed over (no Markdown reading: the underscore stays), flush with the frame's top: " .. got.html)
+    TestRunner:assertTrue(got.html:find('<p dir="rtl">', 1, true) ~= nil, "each block in its own direction: " .. got.html)
+    TestRunner:assertTrue(got.html:find("<em>", 1, true) == nil)
+    TestRunner:assertEqual(got.font_size, 26, "at the size the other window asks for")
+    -- the Plain Text view shows the text, the paragraphs are not its
+    window.render_markdown = false
+    TestRunner:assertEqual(Viewer.answerWidget(window, "**max_tokens** · Terms", 300, 200, {}, { html = page }), "plain")
+    TestRunner:assertTrue(got.plain:find("max_tokens", 1, true) ~= nil and got.plain:find("<p>", 1, true) == nil
+        and got.plain:find("**", 1, true) == nil, "the name in bold by the text widget's own marks: " .. got.plain)
 end)
 
 -- ── No blank the text does not need ─────────────────────────────────────────
@@ -583,7 +617,7 @@ TestRunner:test("a word or a passage held in the popup goes to the chat window's
         shown.on_select("ledger", 123, function() end, boxes)
         TestRunner:assertEqual(got[6].boxes, boxes, "the popup's own place of the selection")
     end)
-    -- a caller with no chat window (the X-Ray card's popup style) is as before
+    -- a caller with no chat window is as before
     withWidgets(function()
         local ScrollText = require("ui/widget/scrolltextwidget")
         local real = ScrollText.new
@@ -1192,7 +1226,7 @@ TestRunner:test("a hold on the box lifted where it began: back to where the box 
     end)
 end)
 
-TestRunner:test("a popup nothing is selected in (the X-Ray card's): a hold anywhere on it is the box's", function()
+TestRunner:test("a popup nothing is selected in: a hold anywhere on it is the box's", function()
     withWidgets(function()
         local p = MinimalPopup:new{ content = htmlWidget(100), font_size = 20 }
         TestRunner:assertTrue(p.on_select == nil and p.keep == nil, "no chat window behind it: nothing to select, nothing to keep")
@@ -1226,7 +1260,7 @@ end)
 -- ── a kept answer shown again (showForNote) ─────────────────────────────────
 -- The chat window the popup builds for a note, as a stand-in: what it was
 -- built with, and a drawing of `needs` pixels
-local function withNoteWindow(needs, fn)
+local function withNoteWindow(needs, fn, methods)
     local real_viewer_new = Viewer.new
     local made = {}
     Viewer.new = function(_cls, o)
@@ -1234,10 +1268,11 @@ local function withNoteWindow(needs, fn)
         o.markdown_font_size = 20
         o.freed = 0
         o.free = function(self) self.freed = self.freed + 1 end
-        o.answerWidget = function(_self, text, w, h)
-            o.drawn = text
+        o.answerWidget = function(_self, text, w, h, _dialog, opts)
+            o.drawn, o.drawn_opts = text, opts
             return htmlWidget(needs)(w, h)
         end
+        for name, method in pairs(methods or {}) do o[name] = method end
         return o
     end
     local ok, err = pcall(withWidgets, function() fn(made) end)
@@ -1628,7 +1663,7 @@ TestRunner:test("the popup's own font size: the reader's number, else the chat w
         UIManager.close = real_close
         package.loaded["ui/widget/spinwidget"] = real_spin
     end)
-    -- a popup with no chat window behind it (the X-Ray card's) has no such row
+    -- a popup with no chat window behind it has no such row
     TestRunner:assertEqual(MinimalPopup.fontRow({}), nil)
 end)
 
@@ -1842,6 +1877,219 @@ TestRunner:test("a caller's own mark, its own way to show again and a word's pla
         p:reopen()
         TestRunner:assertEqual(again, 1, "a size change shows the caller's answer again its own way")
         TestRunner:assertEqual(p.word_boxes and p.word_boxes[1].x, 500, "the looked-up word's place, which the box stands beside")
+    end)
+end)
+
+-- ── The window behind a popup with no chat of its own ───────────────────────
+TestRunner:test("the window behind a popup: the reader's settings on a copy, the caller's fields, let go once", function()
+    withNoteWindow(100, function(made)
+        local features = { markdown_font_size = 24, compact_view = true, translate_view = true, minimal_buttons = true }
+        local plugin, ui = { name = "plugin" }, { name = "ui" }
+        local describe = function() return { kind = "xray" } end
+        local viewer, release = MinimalPopup.windowBehind({
+            text = "Some text.", features = features, document_path = "/books/b.epub", plugin = plugin, ui = ui,
+            fields = { describe_window = describe, translate_view = true },
+        })
+        TestRunner:assertEqual(viewer, made[1])
+        TestRunner:assertEqual(viewer.title, "", "never shown: no title")
+        TestRunner:assertEqual(viewer.text, "Some text.")
+        TestRunner:assertEqual(viewer._plugin, plugin)
+        TestRunner:assertEqual(viewer._ui, ui)
+        TestRunner:assertEqual(viewer.configuration.document_path, "/books/b.epub")
+        TestRunner:assertEqual(viewer.describe_window, describe, "the caller's own fields ride along")
+        TestRunner:assertEqual(viewer.translate_view, true)
+        local f = viewer.configuration.features
+        TestRunner:assertTrue(f ~= features and f.markdown_font_size == 24, "a copy of the settings")
+        TestRunner:assertTrue(f.compact_view == nil and f.translate_view == nil and f.minimal_buttons == nil,
+            "without the marks a request left on them")
+        TestRunner:assertEqual(features.compact_view, true, "the reader's table is not written to")
+        release()
+        release()
+        TestRunner:assertEqual(viewer.freed, 1, "let go once, however often it is asked")
+        -- nothing but a text
+        local bare = MinimalPopup.windowBehind({ text = "x" })
+        TestRunner:assertTrue(type(bare.configuration.features) == "table" and bare.configuration.document_path == nil)
+    end)
+end)
+
+TestRunner:test("a caller's own paragraphs reach the window's drawing, beside the popup's font size", function()
+    withWidgets(function()
+        local got
+        local viewer = { markdown_font_size = 20,
+            configuration = { features = {} },
+            answerWidget = function(_self, text, w, h, _dialog, opts)
+                got = { text = text, opts = opts }
+                return htmlWidget(100)(w, h)
+            end }
+        MinimalPopup.showForResponse({ text = "**Name**", html = "<p><strong>Name</strong></p>", viewer = viewer })
+        TestRunner:assertEqual(got.text, "**Name**", "the text, for the Plain Text view")
+        TestRunner:assertEqual(got.opts.html, "<p><strong>Name</strong></p>", "the paragraphs, for the Markdown view")
+        TestRunner:assertEqual(got.opts.font_size, nil, "at the chat window's size")
+        viewer.configuration.features.minimal_popup_font_size = 26
+        MinimalPopup.showForResponse({ text = "**Name**", html = "<p><strong>Name</strong></p>", viewer = viewer })
+        TestRunner:assertEqual(got.opts.font_size, 26, "or at the popup's own")
+        TestRunner:assertEqual(got.opts.html, "<p><strong>Name</strong></p>")
+        -- an answer has none: the window reads its Markdown, as before
+        MinimalPopup.showForResponse({ text = "An answer.", viewer = viewer })
+        TestRunner:assertEqual(got.opts.html, nil)
+        viewer.configuration.features.minimal_popup_font_size = nil
+        MinimalPopup.showForResponse({ text = "An answer.", viewer = viewer })
+        TestRunner:assertEqual(got.opts, nil)
+    end)
+end)
+
+-- ── The X-Ray card's popup style (B905) ─────────────────────────────────────
+-- The card is shown the way a kept note is: a chat window built for it and
+-- never shown draws its lines and takes a word or a passage held in them.
+-- (The maintainer, 2026-12-12: "x ray pop up (not footnote), text not
+-- selectable etc. basically why dont we re-use code instead of hardcoding
+-- different things for different windows".)
+local XrayCard = require("koassistant.xray.xray_card")
+local function cardHit(source)
+    return {
+        name = "Tamsin Vael", query = "Tamsin", source = source or "live",
+        category_key = "characters", category_label = "Cast",
+        item = { name = "Tamsin Vael", role = "Keeper",
+            description = "Keeps the sea-lamp of the north pier. Minds the orchard too." },
+    }
+end
+
+TestRunner:test("the X-Ray card as a popup: a window behind it draws the card and says what it is", function()
+    withNoteWindow(100, function(made)
+        local features = { markdown_font_size = 24, strip_markdown_in_text_mode = false, translate_view = true,
+            minimal_popup_style = "panel", minimal_popup_font_size = 26 }
+        local plugin, ui = { name = "plugin" }, { document = { file = "/books/open.epub" } }
+        local boxes = { { x = 40, y = 120, w = 90, h = 30 } }
+        local hit, full = cardHit(), {}
+        XrayCard.show(hit, { style = "popup", ui = ui, plugin = plugin, features = features, sboxes = boxes,
+            document_path = "/books/other.epub", card_length = "sentence",
+            on_full = function(h) full[#full + 1] = h end })
+        TestRunner:assertEqual(#made, 1, "one chat window is built for it")
+        local v = made[1]
+        TestRunner:assertEqual(v.text, "**Tamsin Vael** · Cast (Keeper)\n\nKeeps the sea-lamp of the north pier.",
+            "the card's lines, for the Plain Text view")
+        TestRunner:assertEqual(v.drawn, v.text)
+        TestRunner:assertEqual(v.drawn_opts.html,
+            "<p><strong>Tamsin Vael</strong> · Cast (Keeper)</p><p>Keeps the sea-lamp of the north pier.</p>",
+            "and as paragraphs for the Markdown view: an entry's words are never read as Markdown")
+        TestRunner:assertEqual(v.drawn_opts.font_size, 26, "at the popup's own font size")
+        TestRunner:assertEqual(v._plugin, plugin)
+        TestRunner:assertEqual(v._ui, ui)
+        TestRunner:assertEqual(v.configuration.document_path, "/books/other.epub", "the card's own book, not the open one")
+        local f = v.configuration.features
+        TestRunner:assertTrue(f ~= features and f.markdown_font_size == 24, "the reader's settings on a copy")
+        TestRunner:assertEqual(f.strip_markdown_in_text_mode, nil, "the card's bold name is the card's own Markdown")
+        TestRunner:assertEqual(f.translate_view, nil)
+        TestRunner:assertEqual(features.strip_markdown_in_text_mode, false, "the reader's table is not written to")
+        TestRunner:assertEqual(v.para_direction_rtl, nil, "a card of left-to-right text")
+        -- what the window says it is, to a chat or a run about words held in it
+        local window = Viewer.windowDescription(v)
+        TestRunner:assertEqual(window.kind, "xray")
+        TestRunner:assertEqual(window.entry.name, "Tamsin Vael")
+        TestRunner:assertEqual(window.entry.category, "Cast")
+        TestRunner:assertTrue(type(window.text) == "string" and window.text:find("Minds the orchard too.", 1, true) ~= nil,
+            "the whole entry stands behind the first sentence, for this book's own X-Ray")
+        -- the popup itself
+        TestRunner:assertTrue(shown ~= nil, "shown")
+        TestRunner:assertEqual(shown.style, "box", "the card's own shape, whatever the Minimal Popup's is")
+        TestRunner:assertEqual(shown.selection_data.sboxes, boxes, "by the tapped name")
+        TestRunner:assertEqual(shown.beside, true, "and beside it, never over it while there is room")
+        TestRunner:assertEqual(shown.ui, ui)
+        TestRunner:assertTrue(shown.keep == nil and shown.more == nil, "no keep mark, no menu: a tap inside is the entry")
+        TestRunner:assertEqual(v.freed, 0, "the window lives while the popup shows its drawing")
+        shown.on_expand()
+        TestRunner:assertEqual(#full, 1, "a tap inside opens the entry, as before")
+        TestRunner:assertEqual(full[1], hit)
+        TestRunner:assertEqual(v.freed, 1, "and the window that was never shown is let go")
+    end)
+    -- no book named by the caller: the open one
+    withNoteWindow(100, function(made)
+        XrayCard.show(cardHit(), { style = "popup", ui = { document = { file = "/books/open.epub" } }, features = {} })
+        TestRunner:assertEqual(made[1].configuration.document_path, "/books/open.epub")
+    end)
+end)
+
+TestRunner:test("a word or a passage held in the card is the window's: looked up, or the selection menu, told it is an X-Ray entry", function()
+    local real_build = Viewer.buildTextSelectionPopup
+    local given
+    Viewer.buildTextSelectionPopup = function(text, opts) given = { text = text, opts = opts } end
+    local looked
+    local dictionary = { onLookupWord = function(_d, word) looked = word end }
+    local ok, err = pcall(withNoteWindow, 100, function(made)
+        XrayCard.show(cardHit(), { style = "popup", ui = { dictionary = dictionary }, features = {},
+            document_path = "/books/other.epub" })
+        TestRunner:assertTrue(type(shown.on_select) == "function", "the popup hands what is held in it to the window")
+        local cleared = 0
+        local boxes = { { x = 300, y = 400, w = 80, h = 28 } }
+        -- one word, a short hold: the reader's dictionary, for the card's own book
+        shown.on_select("orchard", nil, function() cleared = cleared + 1 end, boxes)
+        TestRunner:assertEqual(looked, "orchard")
+        TestRunner:assertEqual(dictionary._koassistant_lookup_book, "/books/other.epub")
+        TestRunner:assertEqual(dictionary._koassistant_lookup_window.kind, "xray", "a run that takes the lookup over knows the window")
+        TestRunner:assertEqual(given, nil, "no menu for a word")
+        -- a passage: the selection menu
+        shown.on_select("the north pier", nil, function() cleared = cleared + 1 end, boxes)
+        TestRunner:assertEqual(given.text, "the north pier")
+        TestRunner:assertEqual(given.opts.window.kind, "xray", "told what the window is, as the footnote panel's card tells it")
+        TestRunner:assertEqual(given.opts.window.entry.name, "Tamsin Vael")
+        TestRunner:assertEqual(given.opts.document_path, "/books/other.epub")
+        TestRunner:assertEqual(given.opts.selection_boxes, boxes, "where the selection stands in the popup")
+        TestRunner:assertEqual(given.opts.add_to_reply, nil, "no reply box behind a card")
+        TestRunner:assertEqual(given.opts.save_selection, nil, "and nothing to keep as a note")
+        given.opts.clear_highlight()
+        TestRunner:assertTrue(cleared >= 1, "the mark to clear is the popup's")
+    end, {
+        -- the chat window's own handling, on the stand-in
+        handleTextSelection = Viewer.handleTextSelection,
+        showTextSelectionPopup = Viewer.showTextSelectionPopup,
+        _selectionWidget = Viewer._selectionWidget,
+    })
+    Viewer.buildTextSelectionPopup = real_build
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an upcoming entry's card is staged in the popup too: each tap a new popup, each window let go", function()
+    withNoteWindow(100, function(made)
+        local hit, full = cardHit("ahead"), 0
+        hit.ahead_progress = 0.4
+        XrayCard.show(hit, { style = "popup", features = {}, ahead_card = "name", on_full = function() full = full + 1 end })
+        local first = shown
+        TestRunner:assertEqual(made[1].text, "\u{26A0} **Tamsin** · Cast\n\n"
+            .. "\u{26A0} From the next checkpoint (to 40%), may contain spoilers\n\nTap to show a one-line description",
+            "the tapped name, the warning and what a tap does")
+        local html = made[1].drawn_opts.html
+        TestRunner:assertTrue(html:find("<p>\u{26A0} <strong>Tamsin</strong> · Cast</p>", 1, true) ~= nil)
+        TestRunner:assertTrue(html:find('color:#555555">\u{26A0} From the next checkpoint (to 40%), may contain spoilers</span></p>', 1, true) ~= nil,
+            "the warning in the small grey line, as the footnote panel has it")
+        TestRunner:assertTrue(html:find('color:#555555">Tap to show a one-line description</span></p>', 1, true) ~= nil)
+        first.on_expand()
+        TestRunner:assertEqual(#made, 2, "the next stage is a new card")
+        TestRunner:assertTrue(shown ~= first)
+        TestRunner:assertEqual(made[1].freed, 1, "the first one's window is let go")
+        TestRunner:assertTrue(made[2].text:find("Keeps the sea-lamp of the north pier.", 1, true) ~= nil, "with the one line")
+        TestRunner:assertEqual(full, 0)
+        shown.on_expand()
+        TestRunner:assertEqual(full, 1, "then the full entry, which the router keeps behind its confirm")
+        TestRunner:assertEqual(made[2].freed, 1)
+    end)
+end)
+
+TestRunner:test("the card's window is let go once however the popup goes; a right-to-left card is laid out so in Plain Text", function()
+    withNoteWindow(100, function(made)
+        XrayCard.show(cardHit(), { style = "popup", features = {} })
+        shown.on_close()
+        shown.on_gone(shown)
+        TestRunner:assertEqual(made[1].freed, 1, "closed by a tap outside, then the popup's own last word")
+        XrayCard.show(cardHit(), { style = "popup", features = {} })
+        shown.on_gone(shown)
+        TestRunner:assertEqual(made[2].freed, 1, "closed by other code")
+        -- an entry in Arabic letters
+        local hit = cardHit()
+        hit.name, hit.category_label = "قنديل البحر", "مصطلحات"
+        hit.item = { name = hit.name, description = "مصباح يضيء الرصيف الشمالي." }
+        XrayCard.show(hit, { style = "popup", features = {} })
+        TestRunner:assertEqual(made[3].para_direction_rtl, true)
+        TestRunner:assertEqual(made[3].auto_para_direction, false)
     end)
 end)
 

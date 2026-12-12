@@ -193,6 +193,74 @@ TestRunner:test("a message whose text widget cannot be found still shows, standi
     TestRunner:assertEqual(#queue, 0, "nothing ticks")
 end)
 
+suite("a task in a child process behind a message that a tap cancels")
+
+-- KOReader's UIManager for this suite: a close sends the widget its CloseWidget, as the real one does
+local shown, closed = {}, {}
+local UIStub = package.loaded["ui/uimanager"]
+UIStub.show = function(_self, w)
+    shown[#shown + 1] = w
+    if w.onShow then w:onShow() end
+end
+UIStub.close = function(_self, w)
+    closed[#closed + 1] = w
+    if w.onCloseWidget then w:onCloseWidget() end
+end
+UIStub.forceRePaint = function() end
+
+-- run(task, widget) stands in for KOReader's Trapper:dismissableRunInSubprocess
+local function withTrapper(run, body)
+    local saved_trapper = package.loaded["ui/trapper"]
+    package.loaded["ui/trapper"] = {
+        dismissableRunInSubprocess = function(_self, task, widget) return run(task, widget) end,
+    }
+    queue, shown, closed = {}, {}, {}
+    local ok, err = pcall(body)
+    package.loaded["ui/trapper"] = saved_trapper
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("a finished task hands its result back; the message is closed and no dismiss runs", function()
+    local dismissed = 0
+    withTrapper(function(task, widget)
+        widget.dismiss_callback = function() dismissed = dismissed + 1 end  -- KOReader's helper sets its own
+        return true, task()
+    end, function()
+        local completed, rows = Waiting.runInSubprocess("Searching the book… (tap to cancel)", function() return { "a", "b" } end)
+        TestRunner:assertTrue(completed, "completed")
+        TestRunner:assertEqual(#rows, 2, "the task's result")
+        TestRunner:assertEqual(#shown, 1, "one window: the message")
+        TestRunner:assertTrue(shown[1].text_box.text:find("^Searching the book… %(tap to cancel%)\nElapsed: ") ~= nil,
+            "a moving message: " .. shown[1].text_box.text)
+        TestRunner:assertTrue(closed[1] == shown[1], "closed here")
+        TestRunner:assertEqual(dismissed, 0, "the close of a finished wait is no cancel")
+        TestRunner:assertEqual(#queue, 0, "the dots stopped")
+    end)
+end)
+
+TestRunner:test("the reader's tap: KOReader's helper returns from inside the message's close, and nothing more is said", function()
+    withTrapper(function(_task, widget)
+        widget.dismiss_callback = function() end
+        widget:onCloseWidget()  -- the tap's close is under way when the helper returns
+        return false
+    end, function()
+        local completed, rows = Waiting.runInSubprocess("Searching… (tap to cancel)", function() return {} end)
+        TestRunner:assertTrue(completed == false and rows == nil, "not completed")
+        TestRunner:assertEqual(#shown, 1, "no second window")
+    end)
+end)
+
+TestRunner:test("no child process: the message is closed (KOReader leaves it up) and the reader is told", function()
+    withTrapper(function() return false end, function()
+        local completed = Waiting.runInSubprocess("Finding the X-Ray names in the book… (tap to cancel)", function() return {} end)
+        TestRunner:assertTrue(completed == false, "not completed")
+        TestRunner:assertTrue(closed[1] == shown[1], "the message does not stay on screen")
+        TestRunner:assertEqual(#shown, 2, "a second window")
+        TestRunner:assertEqual(shown[2].text, "This could not be started just now. Try again in a moment.")
+        TestRunner:assertEqual(shown[2].timeout, 4, "it goes by itself")
+    end)
+end)
+
 suite("every wait moves through this module")
 
 local function source(rel)
@@ -220,25 +288,22 @@ TestRunner:test("no wait writes the pace by hand: a ticker is Waiting.tick", fun
     TestRunner:assertEqual(table.concat(hits, ", "), "", "a 0.4 s ticker outside Waiting.INTERVAL")
 end)
 
-TestRunner:test("every tap-to-cancel wait hands KOReader a moving message", function()
+TestRunner:test("every tap-to-cancel wait runs through Waiting.runInSubprocess", function()
     local files = pluginFiles()
-    local sites, bare = 0, {}
+    local sites, own = 0, {}
     for _idx, rel in ipairs(files) do
-        local lines = {}
-        for line in (source(rel) .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
-        for i, line in ipairs(lines) do
-            if line:find("dismissableRunInSubprocess%(") and not line:find("^%s*%-%-") then
-                sites = sites + 1
-                local found = false
-                for j = math.max(1, i - 8), i do
-                    if lines[j]:find('koassistant.ui.waiting"%)%.message') then found = true end
+        for line in (source(rel) .. "\n"):gmatch("([^\n]*)\n") do
+            if not line:find("^%s*%-%-") then
+                if line:find("dismissableRunInSubprocess%(") and rel ~= "koassistant/ui/waiting.lua" then
+                    own[#own + 1] = rel
                 end
-                if not found then bare[#bare + 1] = rel .. ":" .. i end
+                if line:find('koassistant%.ui%.waiting"%)%.runInSubprocess%(') then sites = sites + 1 end
             end
         end
     end
-    TestRunner:assertTrue(sites >= 4, "the whole-book searches were found: " .. sites)
-    TestRunner:assertEqual(table.concat(bare, ", "), "", "a tap-to-cancel wait with a message that stands still")
+    TestRunner:assertTrue(sites >= 5, "the whole-book searches and the guide's check were found: " .. sites)
+    TestRunner:assertEqual(table.concat(own, ", "), "",
+        "a wait that calls KOReader's helper itself: its message stands still, and stays up where no child starts")
 end)
 
 TestRunner:test("the lookup's Loading box, the update's waits and the catalog fetch are waiting messages", function()

@@ -255,18 +255,9 @@ end
 UI._lineUp = function(document, guide)
     local info_or_paged = require("koassistant.request.context_extractor").pageTexts(document)
     if not info_or_paged then return nil, "paged" end
-    local UIManager = require("ui/uimanager")
-    local Trapper = require("ui/trapper")
-    local info = require("koassistant.ui.waiting").message{
-        text = _("Checking the guide against your copy… (tap to cancel)"),
-    }
-    UIManager:show(info)
-    UIManager:forceRePaint()
-    local completed, read = Trapper:dismissableRunInSubprocess(function()
-        return Import.readBook(document, guide)
-    end, info)
-    -- a tap closed the message itself; where no subprocess could start it is still up
-    UIManager:close(info)
+    local completed, read = require("koassistant.ui.waiting").runInSubprocess(
+        _("Checking the guide against your copy… (tap to cancel)"),
+        function() return Import.readBook(document, guide) end)
     if not completed then return nil, "cancelled" end
     if type(read) ~= "table" then return nil, "paged" end
     return read
