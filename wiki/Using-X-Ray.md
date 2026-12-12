@@ -173,7 +173,7 @@ Current State and Current Position appear on an X-Ray that stops short of the en
 
 If your device has emoji fonts, Settings → Display Settings → Emoji → Emoji Menu Icons adds an icon to each category. The ☰ menu holds the version rows, the merges and more; see [The browser menu](#the-browser-menu).
 
-Tap a category for its entries. Each row has the entry's name in bold, a person's or a work's role beside it, and the start of its description on a second line. A Story Arc or Argument Development row ends with its chapter, and an entry carried from another book ends with that book (**Book 2** in a series, its title otherwise). When a description opens with the entry's own name, the line starts after the name and is marked **…**, because the name stands right above it. Settings → Reading & Library → X-Ray → Entry Lists switches to **Names only**: one line per entry, with the role at the end of the row and a little more on each page.
+Tap a category for its entries. Each row has the entry's name in bold, a person's or a work's role beside it, and the start of its description on a second line. A Story Arc or Argument Development row ends with its chapter, and an entry carried from another book ends with that book (**Book 2** in a series, its title otherwise). When a description opens with the entry's own name, the line starts after the name and is marked **…**, because the name stands right above it. Settings → Reading & Library → X-Ray → Entry Lists switches to **Names only**: one line per entry, with the role at the end of the row and a little more on each page. Search results, the lists **Look up in X-Ray** opens and the list you pick from when you link a carried name use the same rows and follow the same setting.
 
 The browsable menu was first inspired by the [X-Ray Plugin for KOReader by 0zd3m1r](https://github.com/0zd3m1r/koreader-xray-plugin). Chapter distribution, linkable connections and local lookup were informed by [Dynamic X-Ray by smartscripts-nl](https://github.com/smartscripts-nl/dynamic-xray), a comprehensive manual X-Ray system with curated character databases, live page markers and a custom histogram widget. KOAssistant differs by generating the X-Ray with AI instead of curating it by hand, and by using menus instead of custom widgets, but Dynamic X-Ray showed the value of per-entry chapter tracking and cross-reference linking.
 
@@ -224,6 +224,8 @@ In a book group, an entry page also lists what the group's other X-Rays say abou
 ### Search X-Ray
 
 **Search X-Ray** finds any entry across all categories by name, alias or description. When the book has more than one X-Ray, a row at the bottom extends the search: **Search this book's section X-Rays (N)** from the main X-Ray, **Search the main X-Ray** or **Search the main X-Ray and other sections (N)** from inside a section. Results are grouped by X-Ray. In a book group, the other books' hits are in the same list, under **From *Title***. **Add "…" as an alias…** sits at the top of the results (see [Look up in X-Ray](#look-up-in-x-ray)).
+
+Each result is a row like a category page's: the name, a role beside it, and a line of description underneath, with the entry's category at the end of the row (a carried entry's book instead: **Book 2**). An entry found by a word of its description is tagged **(desc.)**, and its line is the sentence that holds the word, starting a few words before it when the sentence is long. One found by another of its names is tagged **(alias)**. With Entry Lists on **Names only**, a result is its name with the category in the right column.
 
 ### Chat about an entry
 
@@ -298,7 +300,7 @@ Selecting text, or looking up a word in the dictionary, when it exactly matches 
 
 Select text while reading and tap **Look up in X-Ray** (in the highlight menu and the dictionary popup, once the book has any X-Ray, main or section) for an instant lookup in the saved X-Ray: no AI call, no network. It handles multi-word names, which tapping a single word in the text cannot. It searches names and aliases, not descriptions, so a common word does not hit every entry whose description uses it.
 
-- An exact name or alias match opens that entry; several entries sharing the name give a short chooser. Partial matches always open a results list (a lone partial match is never opened for you), grouped by X-Ray when they span several.
+- An exact name or alias match opens that entry; several entries sharing the name give a short chooser. Partial matches always open a results list (a lone partial match is never opened for you), grouped by X-Ray when they span several, with the rows [Search X-Ray](#search-x-ray) shows.
 - With more than one X-Ray (the main X-Ray and section X-Rays), it searches them all at once.
 - In a book group, a name this book has no entry for is answered from its carried list, then from the group's other X-Rays.
 - When a lookup finds nothing, its message offers **Add as alias of an entry…**; when it finds the wrong entries, the results list starts with **Add "…" as an alias…**. Pick the entry the name belongs to, and it is remembered for this book, so marking and lookup recognize it from then on. When your X-Ray is well behind your position, the no-results message also hints that updating it may find the entry.

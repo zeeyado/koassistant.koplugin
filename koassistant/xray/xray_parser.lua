@@ -1825,6 +1825,35 @@ function XrayParser.searchCharacters(data, query)
     return results
 end
 
+--- The substring search's rule as a function of a text: whether `text`
+--- holds the query, with capitals, typeset apostrophes and hyphens and the
+--- Arabic forms folded on both sides (and, for an Arabic query, without its
+--- article too: "النار" finds "نار"). searchAll's substring branch asks it
+--- for every name, alias and description; a list of results asks it again to
+--- find the sentence that holds the match (XrayCard.matchLine).
+--- @param query string
+--- @return function holds(text) -> boolean
+function XrayParser.searchMatcher(query)
+    -- A pasted "_" spelling finds the dotted entry (#90)
+    -- Typeset apostrophes and hyphens fold like the plain ones on both sides
+    -- (B596 did it for the exact lookups and the marks; this substring path
+    -- still said "No results" for a word the page underlines, audit 2026-11-12)
+    local query_lower = XrayParser.normalizeArabic(XrayParser.foldCase(
+        XrayParser.foldPunctuation(repairSeparators(query))))
+    -- Arabic: also try ال-stripped query so "النار" finds "نار" and vice versa
+    local query_stripped = nil
+    if XrayParser.containsArabic(query_lower) then
+        local s = stripArabicArticle(query_lower)
+        if s ~= query_lower and #s > 4 then query_stripped = s end
+    end
+    return function(text)
+        if type(text) ~= "string" or text == "" then return false end
+        local t = XrayParser.normalizeArabic(XrayParser.foldPunctuation(XrayParser.foldCase(text)))
+        if t:find(query_lower, 1, true) then return true end
+        return (query_stripped ~= nil and t:find(query_stripped, 1, true) ~= nil)
+    end
+end
+
 --- Search across all categories (name, term, event, description, etc.)
 --- @param data table Parsed X-Ray data
 --- @param query string Search query
@@ -1849,21 +1878,8 @@ function XrayParser.searchAll(data, query, opts)
     end
 
     local categories = XrayParser.getCategories(data)
-    -- A pasted "_" spelling finds the dotted entry (#90)
-    -- Typeset apostrophes and hyphens fold like the plain ones on both sides
-    -- (B596 did it for the exact lookups and the marks; this substring path
-    -- still said "No results" for a word the page underlines, audit 2026-11-12)
-    local query_lower = XrayParser.normalizeArabic(XrayParser.foldCase(
-        XrayParser.foldPunctuation(repairSeparators(query))))
-    local function normalize(text)
-        return XrayParser.normalizeArabic(XrayParser.foldPunctuation(text))
-    end
-    -- Arabic: also try ال-stripped query so "النار" finds "نار" and vice versa
-    local query_stripped = nil
-    if XrayParser.containsArabic(query_lower) then
-        local s = stripArabicArticle(query_lower)
-        if s ~= query_lower and #s > 4 then query_stripped = s end
-    end
+    -- The substring rule (one copy: searchMatcher)
+    local holds = not exact and XrayParser.searchMatcher(query)
     local results = {}
 
     for _idx, cat in ipairs(categories) do
@@ -1883,12 +1899,8 @@ function XrayParser.searchAll(data, query, opts)
                                 and capsHit(item, name) then
                             match_field = "name"
                         end
-                    else
-                        local n = normalize(XrayParser.foldCase(name))
-                        if n:find(query_lower, 1, true)
-                            or (query_stripped and n:find(query_stripped, 1, true)) then
-                            match_field = "name"
-                        end
+                    elseif holds(name) then
+                        match_field = "name"
                     end
                 end
                 -- Check aliases
@@ -1900,25 +1912,17 @@ function XrayParser.searchAll(data, query, opts)
                                 match_field = "alias"
                                 break
                             end
-                        else
-                            local a = normalize(XrayParser.foldCase(alias))
-                            if a:find(query_lower, 1, true)
-                                or (query_stripped and a:find(query_stripped, 1, true)) then
-                                match_field = "alias"
-                                break
-                            end
+                        elseif holds(alias) then
+                            match_field = "alias"
+                            break
                         end
                     end
                 end
                 -- Check description/definition/significance
                 if not match_field and not skip_description then
                     local desc = item.description or item.definition or item.significance or ""
-                    if desc ~= "" then
-                        local d = normalize(XrayParser.foldCase(desc))
-                        if d:find(query_lower, 1, true)
-                            or (query_stripped and d:find(query_stripped, 1, true)) then
-                            match_field = "description"
-                        end
+                    if holds(desc) then
+                        match_field = "description"
                     end
                 end
                 if match_field then

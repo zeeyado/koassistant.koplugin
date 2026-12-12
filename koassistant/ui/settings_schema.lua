@@ -1356,7 +1356,7 @@ local SettingsSchema = {
                                 { value = "described", text = _("Name with a line of description") },
                                 { value = "names", text = _("Names only") },
                             },
-                            help_text = _("How the X-Ray browser lists the entries of a category (Cast, World, Ideas and the others). With a line of description, each name stands in bold with the start of its description underneath, and a page holds slightly fewer entries. Names only shows one line per entry, with its role at the end of the row."),
+                            help_text = _("How the X-Ray's lists show their entries: a category's page (Cast, World, Ideas and the others), search results and the lists Look up in X-Ray opens. With a line of description, each name stands in bold with the start of its description underneath (for an entry found by a word of its description, the sentence with that word), and a page holds slightly fewer entries. Names only shows one line per entry, with its role or its category at the end of the row."),
                         },
                         {
                             id = "xray_appearances_rows",

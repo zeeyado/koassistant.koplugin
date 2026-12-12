@@ -453,6 +453,53 @@ TestRunner:test("names in other scripts: compared byte for byte, cut on a whole 
     TestRunner:eq(ll({ description = jp .. "\227\129\175\230\155\184\232\168\152\227\128\130" }, jp),
         jp .. "\227\129\175\230\155\184\232\168\152\227\128\130")
 end)
+
+-- The line under a name in a list of search results (B906): the sentence
+-- that holds the match, found by the search's own rule.
+local ml = XrayCard.matchLine
+local function holds(query) return require("koassistant.xray.xray_parser").searchMatcher(query) end
+TestRunner:suite("matchLine - the line under a name in a list of search results")
+TestRunner:test("a match near the start of the first sentence: the line every list shows", function()
+    local item = { description = "Tamsin Vael has come inland to mind the orchard. She keeps bees." }
+    TestRunner:eq(ml(item, "Tamsin Vael", holds("inland")), "… has come inland to mind the orchard.")
+    TestRunner:eq(ml(item, "Tamsin Vael", holds("inland")), ll(item, "Tamsin Vael"))
+end)
+TestRunner:test("a match in a later sentence: that sentence, whole", function()
+    local item = { description = "Tamsin Vael has come inland to mind the orchard. She keeps bees. Nobody asks why." }
+    TestRunner:eq(ml(item, "Tamsin Vael", holds("bees")), "She keeps bees.")
+    TestRunner:eq(ml(item, "Tamsin Vael", holds("NOBODY")), "Nobody asks why.")
+    -- a later sentence that opens with the name keeps it: only the first one stands under the name
+    TestRunner:eq(ml({ description = "A warden. Tamsin Vael keeps bees." }, "Tamsin Vael", holds("bees")),
+        "Tamsin Vael keeps bees.")
+end)
+TestRunner:test("a match far into a long sentence: the line starts a few words before it, the cut marked", function()
+    local item = { description = "The warden of the northern orchard, who had kept its ledgers through three bad winters and one flood, sold the bees to a stranger from the coast. Nobody asked." }
+    TestRunner:eq(ml(item, "The Warden", holds("stranger")),
+        "… one flood, sold the bees to a stranger from the coast.")
+    -- a match of several words starts where its first word starts
+    TestRunner:eq(ml(item, "The Warden", holds("bad winters")),
+        "… its ledgers through three bad winters and one flood, sold the bees to a stranger from the coast.")
+    -- a match that ends within what a row shows starts at the sentence's start
+    TestRunner:eq(ml(item, "The Warden", holds("northern")), ll(item, "The Warden"))
+end)
+TestRunner:test("the search's own folds find the sentence", function()
+    local item = { description = "A ferryman. He was called O\226\128\153Brien by the crew." }
+    TestRunner:eq(ml(item, "Fen", holds("o'brien")), "He was called O\226\128\153Brien by the crew.")
+end)
+TestRunner:test("no single sentence holds the match: the first sentence", function()
+    local item = { description = "She keeps bees. Nobody asks why." }
+    TestRunner:eq(ml(item, "Tamsin", holds("bees. nobody")), "She keeps bees.")
+end)
+TestRunner:test("a sentence written without spaces is cut between letters, never inside one", function()
+    local letter, name = "\230\151\165", "\233\171\152\230\169\139"
+    local item = { description = string.rep(letter, 40) .. name .. "\227\128\130" }
+    TestRunner:eq(ml(item, "X", holds(name)), "… " .. string.rep(letter, 10) .. name .. "\227\128\130")
+end)
+TestRunner:test("no text, or no rule to ask: as listLine", function()
+    TestRunner:eq(ml({ name = "Zora" }, "Zora", holds("z")), "")
+    TestRunner:eq(ml({ description = "A crossing. It floods." }, "The Ford", nil), "A crossing.")
+    TestRunner:eq(ml({ description = "The Ford is a crossing. It floods." }, "The Ford"), "… is a crossing.")
+end)
 os.execute(string.format("rm -rf %q", TMP_ROOT))
 
 print(string.format("\n  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

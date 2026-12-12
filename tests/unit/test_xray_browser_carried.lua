@@ -257,7 +257,9 @@ TestRunner:test("a category page: own entries, the header, then carried entries 
     local items = b.menu.item_table
     TestRunner:assertEqual(items[2].separator, true, "a line closes this book's own rows")
     TestRunner:assertEqual(items[3].bold, true, "the header")
-    TestRunner:assertEqual(items[3].list_row, nil, "a plain row")
+    TestRunner:assertEqual(items[3].list_row.heading, true,
+        "among bold names it is drawn as a heading: regular weight, low on its line")
+    TestRunner:assertEqual(type(items[3].callback), "function", "a row that does nothing")
     -- The second line (the default): the role beside the name, where the
     -- entry comes from at the row's end, its first sentence underneath
     TestRunner:assertEqual(items[1].list_row.beside, "Lead")
@@ -290,6 +292,8 @@ TestRunner:test("names alone: the same rows, the role and the source in the righ
     b:showCategoryItems(categoryOf(b, "characters"))
     local items = b.menu.item_table
     TestRunner:assertEqual(texts(items), "Zora|Abel|From earlier books (3)|brandt|Kell|Tove")
+    TestRunner:assertEqual(items[3].bold, true, "the header is the bold row it was")
+    TestRunner:assertEqual(items[3].list_row, nil)
     TestRunner:assertEqual(items[1].list_row, nil, "no second line")
     TestRunner:assertEqual(right(items[1]), "Lead")
     TestRunner:assertEqual(right(items[6]), "Netmender · Book 1", "role, then the book's number in the series")
@@ -446,6 +450,141 @@ TestRunner:test("names alone: a category page states no display", function()
     TestRunner:assertEqual(b:_displayFor(b.menu.item_table), nil)
     TestRunner:assertEqual(b.menu.items_per_page, nil)
     TestRunner:assertEqual(b._lines_page, nil)
+end)
+
+-- The lists of search results and the picker of the entry a carried name
+-- belongs to are built from one row (XrayBrowser.resultRow): described, the
+-- line under a name found by its text is the sentence that holds the match.
+print("")
+print("  [" .. "search results and the entry picker: one row" .. "]")
+
+TestRunner:test("a result's row, described: the role beside, the label at the row's end, the matching sentence below", function()
+    local item = { name = "Abel", role = "Smith", description = "Abel forges nails. He is Zora's rival at the fair." }
+    local holds = XrayParser.searchMatcher("RIVAL")
+    local row = XrayBrowser.resultRow({ name = "Abel", item = item, category_key = "characters",
+        label = "Cast (desc.)", match_field = "description", holds = holds, indent = true }, true)
+    TestRunner:assertEqual(row.text, "Abel", "no indent: the row has two lines of its own")
+    TestRunner:assertEqual(row.mandatory, nil)
+    TestRunner:assertEqual(row.list_row.beside, "Smith")
+    TestRunner:assertEqual(row.list_row.right, "Cast (desc.)")
+    TestRunner:assertEqual(row.list_row.detail(), "He is Zora's rival at the fair.", "the sentence that holds the match")
+    local by_name = XrayBrowser.resultRow({ name = "Abel", item = item, category_key = "characters",
+        label = "Cast", match_field = "name", holds = holds }, true)
+    TestRunner:assertEqual(by_name.list_row.detail(), "… forges nails.", "found by its name: the line every list shows")
+    local event = XrayBrowser.resultRow({ name = "The ford floods", category_key = "timeline", label = "Story Arc",
+        item = { event = "The ford floods", chapter = "Chapter 2", significance = "Nobody can cross." } }, true)
+    TestRunner:assertEqual(event.list_row.beside, nil, "an event's chapter is no role")
+    TestRunner:assertEqual(event.list_row.detail(), "Nobody can cross.")
+    local bare = XrayBrowser.resultRow({ name = "Saltrest", item = { name = "Saltrest" }, category_key = "locations", label = "" }, true)
+    TestRunner:assertEqual(bare.list_row.right, nil, "no label: nothing at the row's end")
+    TestRunner:assertEqual(bare.list_row.detail(), "")
+end)
+
+TestRunner:test("a result's row, names alone: the row it was", function()
+    local row = XrayBrowser.resultRow({ name = "Abel", item = { name = "Abel", role = "Smith" }, category_key = "characters",
+        label = "Cast (alias)", indent = true }, false)
+    TestRunner:assertEqual(row.text, "  Abel", "indented under its group's heading")
+    TestRunner:assertEqual(row.mandatory, "Cast (alias)")
+    TestRunner:assertEqual(row.mandatory_dim, true)
+    TestRunner:assertEqual(row.list_row, nil)
+    local fitted = XrayBrowser.resultRow({ name = "Tove", label = "Volume One (alias)", names_label = "Vol… (alias)" }, false)
+    TestRunner:assertEqual(fitted.text, "Tove")
+    TestRunner:assertEqual(fitted.mandatory, "Vol… (alias)", "the right column takes the fitted label")
+end)
+
+TestRunner:test("a group's heading: the bold row among names, a heading among described rows", function()
+    local plain = XrayBrowser.headingRow("From Volume One", false)
+    TestRunner:assertEqual(plain.text, "From Volume One")
+    TestRunner:assertEqual(plain.bold, true)
+    TestRunner:assertEqual(plain.list_row, nil, "KOReader's own row")
+    TestRunner:assertEqual(type(plain.callback), "function", "KOReader's list needs one")
+    local quiet = XrayBrowser.headingRow("From Volume One", true)
+    TestRunner:assertEqual(quiet.text, "From Volume One")
+    TestRunner:assertEqual(quiet.list_row.heading, true)
+    TestRunner:assertEqual(quiet.bold, true, "the bold row stays underneath, should the heading not be drawn")
+    TestRunner:assertTrue(quiet.list_row ~= XrayBrowser.headingRow("x", true).list_row, "a table of its own each time")
+end)
+
+TestRunner:test("the search's results: this book's entries and the carried ones, each with the sentence that holds the match", function()
+    dial, group_kind = "categories", "series"
+    local ListRows = require("koassistant.ui.list_rows")
+    local saved_per_page = ListRows.perPage
+    ListRows.perPage = function() return 11 end
+    local ok, err = pcall(function()
+        local data = xray()
+        data.characters[2].description = "This book's rival. He mends nets badly."
+        local b = browser(data)
+        b._base_metrics = {}
+        b:showSearchResults("nets")
+        TestRunner:assertEqual(b.menu.title, "Results for \"nets\" (2)")
+        local items = b.menu.item_table
+        local abel = rowByText(items, "Abel")
+        TestRunner:assertEqual(abel.mandatory, nil)
+        TestRunner:assertEqual(abel.list_row.beside, "Rival")
+        TestRunner:assertEqual(abel.list_row.right, "Cast (desc.)")
+        TestRunner:assertEqual(abel.list_row.detail(), "He mends nets badly.")
+        local tove = rowByText(items, "Tove")
+        TestRunner:assertEqual(tove.list_row.beside, "Netmender")
+        TestRunner:assertEqual(tove.list_row.right, "Book 1", "a carried entry's book, as the carried lists name it")
+        TestRunner:assertEqual(tove.list_row.detail(), "Mended the nets.")
+        TestRunner:assertEqual(rowByText(items, "Add \"nets\" as an alias…").list_row, nil, "the page's other rows are plain")
+        TestRunner:assertEqual(rowByText(items, "Carried from earlier books").list_row.heading, true,
+            "the carried group's heading is one among described rows")
+        TestRunner:assertEqual(b.menu.items_per_page, 11, "a described page: as many rows as two lines allow")
+        TestRunner:assertEqual(b._lines_page, true)
+        TestRunner:assertEqual(type(abel.callback), "function")
+        -- found by another name: the tag stays, the line is the entry's first sentence
+        data[XrayParser.DORMANT_KEY][1].aliases = { "the Mender" }
+        local b2 = browser(data)
+        local _title, by_alias = b2:_searchResultsPage("mender")
+        local tove2 = rowByText(by_alias, "Tove")
+        TestRunner:assertEqual(tove2.list_row.right, "Book 1 (alias)")
+        TestRunner:assertEqual(tove2.list_row.detail(), "Mended the nets.")
+    end)
+    ListRows.perPage = saved_per_page
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the search's results, names alone: the rows and the page they were", function()
+    dial, group_kind = "categories", "series"
+    local data = xray()
+    data.characters[2].description = "This book's rival. He mends nets badly."
+    local b = namesBrowser(data)
+    b:showSearchResults("nets")
+    local items = b.menu.item_table
+    local abel, tove = rowByText(items, "Abel"), rowByText(items, "Tove")
+    TestRunner:assertEqual(abel.list_row, nil)
+    TestRunner:assertEqual(abel.mandatory, "Cast (desc.)")
+    TestRunner:assertEqual(tove.list_row, nil)
+    TestRunner:assertEqual(tove.mandatory, "Volume One", "the source's title, fitted")
+    local heading = rowByText(items, "Carried from earlier books")
+    TestRunner:assertEqual(heading.list_row, nil, "the group's heading is the bold row it was")
+    TestRunner:assertEqual(heading.bold, true)
+    TestRunner:assertEqual(b.menu.items_per_page, nil, "no display stated")
+    TestRunner:assertEqual(b._lines_page, nil)
+end)
+
+TestRunner:test("the picker of the entry a carried name belongs to: each entry with its line, its first other name at the row's end", function()
+    dial, group_kind = "categories", "series"
+    local data = xray()
+    data.characters[1].aliases = { "the Lead", "Z" }
+    local b = browser(data)
+    b:showDormantLinkPicker(1, data[XrayParser.DORMANT_KEY][1])
+    TestRunner:assertEqual(b.menu.title, "Tove is which Cast entry?")
+    TestRunner:assertEqual(texts(b.menu.item_table), "Zora|Abel")
+    local zora, abel = b.menu.item_table[1], b.menu.item_table[2]
+    TestRunner:assertEqual(zora.list_row.beside, "Lead")
+    TestRunner:assertEqual(zora.list_row.right, "the Lead")
+    TestRunner:assertEqual(zora.list_row.detail(), "This book's lead.")
+    TestRunner:assertEqual(abel.list_row.right, nil, "no other name: nothing at the row's end")
+    TestRunner:assertEqual(type(zora.callback), "function")
+    TestRunner:assertEqual(b._lines_page, true, "the page is pushed as a described page")
+    local n = namesBrowser(data)
+    n:showDormantLinkPicker(1, data[XrayParser.DORMANT_KEY][1])
+    TestRunner:assertEqual(n.menu.item_table[1].list_row, nil)
+    TestRunner:assertEqual(n.menu.item_table[1].mandatory, "the Lead", "names alone: the other name in the right column, as it was")
+    TestRunner:assertEqual(n.menu.item_table[2].mandatory, nil)
+    TestRunner:assertEqual(n._lines_page, nil)
 end)
 
 TestRunner:test("a section or an archived version never lists carried entries", function()

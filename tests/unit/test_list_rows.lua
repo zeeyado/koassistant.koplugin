@@ -7,6 +7,8 @@
 --     the first, a long text leaves no word beside it, the word at the end
 --     never takes more than its share
 --   * a row that cannot be drawn stays KOReader's row, and the others are drawn
+--   * a heading over a group of such rows: its text alone in regular weight,
+--     low on the line that opens the group
 --   * a page of such rows holds as many as fit, never more than a page of names
 --
 -- These run the engine against stand-ins for KOReader's widgets that keep
@@ -306,6 +308,56 @@ TestRunner:test("a list that builds its rows another way is left as it is", func
 end)
 
 print("")
+print("  [a heading over a group of rows]")
+
+TestRunner:test("its text alone, in regular weight, low on the line that opens the group", function()
+    local menu = show({
+        { text = "From earlier books (3)", bold = true, list_row = { heading = true } },
+        { text = "Zora", list_row = { detail = "This book's lead." } },
+    })
+    local row = menu.item_group[1]
+    local t = drawn(row._underline_container[1])
+    TestRunner:assertEqual(#t, 1, "nothing but its text")
+    TestRunner:assertEqual(t[1].text, "From earlier books (3)")
+    TestRunner:assertEqual(t[1].bold, nil, "not bold: the texts of the rows under it are")
+    TestRunner:assertEqual(t[1].face.size, 18, "at the list's own size")
+    TestRunner:assertEqual(t[1].fgcolor, nil, "black")
+    TestRunner:assertEqual(t[1].max_width, 600, "cut at the row's end")
+    TestRunner:assertEqual(t[1].auto_para_direction, nil, "the interface's own words, in its direction")
+    -- the row is 60 high and the text 26: the gap and the row's line (3) under
+    -- it, the rest of the row's white above
+    local group = row._underline_container[1][1]
+    TestRunner:assertEqual(group[1].width, 31, "the white of the row is above the text")
+    TestRunner:assertTrue(group[2] == t[1])
+    TestRunner:assertEqual(group[3].width, 3, "the text stands just over the row's line")
+    TestRunner:assertEqual(row._underline_container[1].dimen.w, 600, "the row's own width")
+    TestRunner:assertEqual(row._underline_container[1].dimen.h, 60, "and height")
+    TestRunner:assertTrue(row._stock._freed, "what KOReader drew there is let go")
+    TestRunner:assertEqual(words(menu.item_group[2]), "Zora|This book's lead.", "the rows under it are drawn as ever")
+end)
+
+TestRunner:test("a heading is its text and nothing else; a dim one keeps its grey", function()
+    local asked = 0
+    local menu = show({
+        { text = "Chapter 2", dim = true, list_row = { heading = true, beside = "Part One", right = "12",
+            detail = function() asked = asked + 1 return "A line." end } },
+    })
+    local t = drawn(menu.item_group[1]._underline_container[1])
+    TestRunner:assertEqual(#t, 1)
+    TestRunner:assertEqual(t[1].text, "Chapter 2")
+    TestRunner:assertTrue(t[1].fgcolor ~= nil)
+    TestRunner:assertEqual(asked, 0, "no other part is asked for")
+end)
+
+TestRunner:test("a heading in a row lower than its text still shows", function()
+    local menu = show({ { text = "Chapter 2", list_row = { heading = true } } }, { height = 20 })
+    local group = menu.item_group[1]._underline_container[1][1]
+    TestRunner:assertEqual(group[1].width, 0)
+    TestRunner:assertEqual(group[2].text, "Chapter 2")
+    TestRunner:assertEqual(group[3].width, 0)
+end)
+
+print("")
 print("  [how many rows a page holds]")
 
 TestRunner:test("as many as two lines allow, never more than a page of names", function()
@@ -328,6 +380,34 @@ end)
 TestRunner:test("a KOReader that keeps the list's height to itself: its rows times their height", function()
     local old = { perpage = 14, item_dimen = { h = 43 }, font_size = 18, linesize = 1 }   -- 602
     TestRunner:assertEqual(ListRows.perPage(old, 14), 11)
+end)
+
+TestRunner:test("a list shown on its own: its described rows are drawn and its pages sized for them", function()
+    local menu = fakeMenu({ { text = "Zora", list_row = { detail = "Leads the crossing." } }, { text = "A heading" } })
+    menu.perpage = 14
+    menu:updateItems()
+    TestRunner:assertEqual(menu.builds, 1)
+    ListRows.fit(menu)
+    TestRunner:assertEqual(menu.items_per_page, 11, "as many rows as two lines allow")
+    TestRunner:assertEqual(menu.builds, 2, "built once more, for the new rows")
+    TestRunner:assertEqual(words(menu.item_group[1]), "Zora|Leads the crossing.")
+    TestRunner:assertEqual(menu.item_group[2]._underline_container[1]._stock, true, "a row without a spec is untouched")
+    -- a reader's fewer, taller rows are kept
+    local tall = fakeMenu({ { text = "Zora", list_row = { detail = "Leads." } } })
+    tall.perpage = 8
+    ListRows.fit(tall)
+    TestRunner:assertEqual(tall.items_per_page, 8)
+end)
+
+TestRunner:test("a list with no described row is left as it was built", function()
+    local menu = fakeMenu({ { text = "Zora" }, { text = "Abel" } })
+    menu.perpage = 14
+    menu:updateItems()
+    ListRows.fit(menu)
+    TestRunner:assertEqual(menu.builds, 1, "not built again")
+    TestRunner:assertEqual(menu.items_per_page, nil)
+    TestRunner:assertEqual(rawget(menu, "_list_rows"), nil, "and nothing is installed on it")
+    ListRows.fit(nil)
 end)
 
 TestRunner:test("the sizes follow the list's own, with a floor", function()

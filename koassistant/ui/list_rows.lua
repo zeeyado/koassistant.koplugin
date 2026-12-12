@@ -23,9 +23,18 @@ A row's spec sits on the list item beside its usual fields:
 
 Functions are called when the row is drawn, so a list of hundreds of rows
 pays only for the page on screen. A list of such rows is shown with fewer
-rows to a page than a list of names (perPage), every row the same height.
+rows to a page than a list of names (perPage; a list shown on its own: fit),
+every row the same height.
 A row with a spec is its words alone: its right column (`mandatory`) and its
 state widget are not drawn, and a row marked `dim` keeps its grey.
+
+A heading over a group of such rows says so, and nothing else:
+
+    item.list_row = { heading = true }
+
+Its text is then written in regular weight, low on the line that opens the
+group, with the white of its row above it: among rows whose texts are bold,
+a bold heading would read as one more of them.
 
 Nothing here knows what the rows are about: the caller words them.
 ]]
@@ -125,6 +134,35 @@ local function onBaseline(widget, baseline, line_h)
     }
 end
 
+-- A heading over the rows that follow it: the row's text alone, in regular
+-- weight (the texts of the rows under it are bold), set low on the line that
+-- opens its group, so the white of its own row parts the group from what
+-- stands above. In the interface's direction, as KOReader writes the row.
+local function dressHeading(row, frame, w, h)
+    local caption = TextWidget:new{
+        text = text(row.text) or "",
+        face = Font:getFace(FONT, ListRows.sizes(row.font_size).title),
+        fgcolor = row.dim and Blitbuffer.COLOR_DARK_GRAY or nil,
+        padding = 0,
+        max_width = w,
+    }
+    local caption_h = caption:getSize().h
+    -- Over the row's own line, as far from it as a row's text is from its edge
+    local below = math.min(Size.span.vertical_default + (row.linesize or Size.line.medium),
+        math.max(h - caption_h, 0))
+    local stock = frame[1]
+    frame[1] = LeftContainer:new{
+        dimen = Geom:new{ w = w, h = h },
+        VerticalGroup:new{
+            align = "left",
+            VerticalSpan:new{ width = math.max(h - caption_h - below, 0) },
+            caption,
+            VerticalSpan:new{ width = below },
+        },
+    }
+    if type(stock.free) == "function" then stock:free() end
+end
+
 -- Draw a row's spec inside the row KOReader built for it
 local function dress(row)
     local spec = row.entry and row.entry.list_row
@@ -132,6 +170,8 @@ local function dress(row)
     if type(spec) ~= "table" or type(frame) ~= "table" or not frame[1] then return end
     local w, h = row.content_width, row.dimen and row.dimen.h
     if type(w) ~= "number" or type(h) ~= "number" or w <= 0 then return end
+
+    if spec.heading then return dressHeading(row, frame, w, h) end
 
     local sizes = ListRows.sizes(row.font_size)
     -- The text, the word beside it and the line below are the caller's
@@ -239,6 +279,25 @@ function ListRows.install(menu)
             end
         end
     end
+end
+
+--- A list shown on its own (a results window, a picker), built already:
+--- when any of its rows carries a spec, draw them and give its pages as many
+--- rows as two lines allow. A list with no such row is left as it was built.
+--- (A list whose pages differ, like a browser's, calls install once and
+--- states perPage page by page.)
+--- @param menu table A KOReader Menu, after Menu:new
+function ListRows.fit(menu)
+    if type(menu) ~= "table" then return end
+    local has_lines = false
+    for _idx, item in ipairs(menu.item_table or {}) do
+        if type(item) == "table" and item.list_row then has_lines = true break end
+    end
+    if not has_lines then return end
+    ListRows.install(menu)
+    local fit = ListRows.perPage(menu, menu.perpage)
+    if fit then menu.items_per_page = fit end
+    menu:updateItems(1)
 end
 
 return ListRows

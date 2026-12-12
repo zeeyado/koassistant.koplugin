@@ -1495,10 +1495,77 @@ end
 
 --- Whether a list of entries shows a line of description under each name
 --- (the default) or the names alone (Settings: X-Ray, Entry Lists; B906).
+--- @param features table|nil The reader's settings
+function XrayBrowser.describedRows(features)
+    return not (type(features) == "table" and features.xray_entry_lists == "names")
+end
+
 function XrayBrowser:_describedRows()
-    local features = self.metadata and self.metadata.configuration
-        and self.metadata.configuration.features
-    return not (features and features.xray_entry_lists == "names")
+    return XrayBrowser.describedRows(self.metadata and self.metadata.configuration
+        and self.metadata.configuration.features)
+end
+
+--- One row of a list of search results, built once for every such list (the
+--- browser's results page and its other X-Rays' results, the lookup's lists
+--- in dialogs.lua), so they read alike. With a line of description under
+--- each name: the name, a person's or a work's role beside it, `label` at
+--- the row's end, and under them the entry's first sentence or, for an entry
+--- found by its text, the sentence that holds the match. With names alone:
+--- the row of before, `label` in the right column and the name indented
+--- under a group's heading.
+--- @param r table { name, item, category_key, label, names_label,
+---   match_field, holds, indent }: item = the entry or a carried entry;
+---   label = what the row's end says; names_label = the same, fitted for the
+---   right column (default: label); holds = XrayParser.searchMatcher(query);
+---   indent = the row stands under a group's heading
+--- @param described boolean XrayBrowser.describedRows(features)
+--- @return table row The caller adds its callback
+function XrayBrowser.resultRow(r, described)
+    if not described then
+        return {
+            text = (r.indent and "  " or "") .. r.name,
+            mandatory = r.names_label or r.label,
+            mandatory_dim = true,
+        }
+    end
+    local item, key = r.item, r.category_key
+    local role = ""
+    if type(item) == "table" and key ~= "timeline" and key ~= "argument_development" then
+        role = XrayParser.getItemSecondary(item, key) or ""
+    end
+    return {
+        text = r.name,
+        list_row = {
+            beside = role ~= "" and role or nil,
+            right = type(r.label) == "string" and r.label ~= "" and r.label or nil,
+            -- Worded when the row is drawn: only the page on screen is paid for
+            detail = function()
+                local XrayCard = require("koassistant.xray.xray_card")
+                if r.match_field == "description" then
+                    return XrayCard.matchLine(item, r.name, r.holds)
+                end
+                return XrayCard.listLine(item, r.name)
+            end,
+        },
+    }
+end
+
+--- The heading over a group of rows in a list of entries (a book's results,
+--- the carried entries), built once for every such list. Among names alone
+--- it is the bold row of before. Where a line of description stands under
+--- each name the names are bold, so the heading is set in regular weight low
+--- on the line that opens its group (the list's row engine draws it).
+--- @param text string
+--- @param described boolean XrayBrowser.describedRows(features)
+--- @return table row
+function XrayBrowser.headingRow(text, described)
+    return {
+        text = text,
+        bold = true,
+        separator = true,
+        list_row = described and { heading = true } or nil,
+        callback = function() end,
+    }
 end
 
 --- How a page is shown whose rows carry a second line (item.list_row), nil
@@ -2456,33 +2523,38 @@ function XrayBrowser:showDormantLinkPicker(stub_idx, stub, filter)
         })
     end
     local needle = filter and filter:lower() or nil
+    local described = self:_describedRows()
     for _idx, item in ipairs(cat_items) do
         local name = XrayParser.getItemName(item, cat_key)
         if type(name) == "string" and name ~= ""
             and (not needle or name:lower():find(needle, 1, true)) then
             local captured = name
-            table.insert(items, {
-                text = captured,
-                mandatory = (type(item.aliases) == "table" and item.aliases[1]) or nil,
-                mandatory_dim = true,
-                callback = function()
-                    if self_ref:_commitDormantOp(
-                        function(data)
-                            return XrayParser.wakeStubInto(data, stub_idx, stub.name, cat_key, captured)
-                        end,
-                        T(_("Linked \"%1\" to \"%2\". Its carried history now shows there."),
-                            stub.name, captured)) then
-                        -- Pop the picker; the list underneath re-reads the ledger
-                        self_ref:navigateBack()
-                        self_ref:_refreshDormantPage()
-                    end
-                end,
-            })
+            -- An entry's row as its category lists it, with its first other
+            -- name at the row's end: what tells two entries apart
+            local first_alias = (type(item.aliases) == "table" and item.aliases[1]) or nil
+            local row = XrayBrowser.resultRow({
+                name = captured, item = item, category_key = cat_key,
+                label = type(first_alias) == "string" and first_alias or nil,
+                names_label = first_alias,
+            }, described)
+            row.callback = function()
+                if self_ref:_commitDormantOp(
+                    function(data)
+                        return XrayParser.wakeStubInto(data, stub_idx, stub.name, cat_key, captured)
+                    end,
+                    T(_("Linked \"%1\" to \"%2\". Its carried history now shows there."),
+                        stub.name, captured)) then
+                    -- Pop the picker; the list underneath re-reads the ledger
+                    self_ref:navigateBack()
+                    self_ref:_refreshDormantPage()
+                end
+            end
+            table.insert(items, row)
         end
     end
     self.location = nil
     self:navigateForward(T(_("%1 is which %2 entry?"), stub.name,
-        cat_label or _("existing")), items)
+        cat_label or _("existing")), items, nil, self:_displayFor(items))
 end
 
 --- Land a group jump as close to the reader's previous position as this book
@@ -2972,11 +3044,8 @@ function XrayBrowser:_categoryPage(category)
         local carried = (XrayParser.ledgerByCategory(self.xray_data))[category.key]
         if carried and #carried > 0 then
             if #items > 0 then items[#items].separator = true end
-            table.insert(items, {
-                text = carriedSectionTitle(self.metadata.book_file, #carried),
-                bold = true,
-                callback = function() end,
-            })
+            table.insert(items, XrayBrowser.headingRow(
+                carriedSectionTitle(self.metadata.book_file, #carried), described))
             for _idx, row in ipairs(self:_carriedItems(carried)) do
                 table.insert(items, row)
             end
@@ -8020,6 +8089,9 @@ function XrayBrowser:_showCrossXrayResults(query)
         -- Build grouped results view
         local items = {}
         local total_results = 0
+        local described = self_ref:_describedRows()
+        local holds = described and type(query) == "string" and query ~= ""
+            and XrayParser.searchMatcher(query) or nil
         for _idx, group in ipairs(filtered) do
             total_results = total_results + #group.results
 
@@ -8036,12 +8108,7 @@ function XrayBrowser:_showCrossXrayResults(query)
             if group.in_range then
                 header_label = "▸ " .. header_label
             end
-            table.insert(items, {
-                text = header_label,
-                bold = true,
-                separator = true,
-                callback = function() end,
-            })
+            table.insert(items, XrayBrowser.headingRow(header_label, described))
 
             -- Result items
             for _idx2, result in ipairs(group.results) do
@@ -8054,20 +8121,21 @@ function XrayBrowser:_showCrossXrayResults(query)
                 end
                 local captured_group = group
                 local captured_result = result
-                table.insert(items, {
-                    text = "  " .. item_name,
-                    mandatory = match_label,
-                    mandatory_dim = true,
-                    callback = function()
-                        self_ref:_openOtherXrayAtItem(captured_group, captured_result)
-                    end,
-                })
+                local row = XrayBrowser.resultRow({
+                    name = item_name, item = result.item, category_key = result.category_key,
+                    label = match_label, match_field = result.match_field, holds = holds,
+                    indent = true,
+                }, described)
+                row.callback = function()
+                    self_ref:_openOtherXrayAtItem(captured_group, captured_result)
+                end
+                table.insert(items, row)
             end
         end
 
         local title = T(_("Other X-Rays: \"%1\" (%2 across %3)"),
             query, total_results, #filtered)
-        self_ref:navigateForward(title, items)
+        self_ref:navigateForward(title, items, nil, self_ref:_displayFor(items))
     end)
 end
 
@@ -8081,6 +8149,11 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
     local items = {}
     local self_ref = self
     local other_count = self:_countOtherXrays()
+    -- A line of description under each name (B906): for an entry found by
+    -- its text, the sentence that holds the match, by the search's own rule
+    local described = self:_describedRows()
+    local holds = described and type(query) == "string" and query ~= ""
+        and XrayParser.searchMatcher(query) or nil
 
     -- "Add as alias…" (ref #63): the no-hits dialog covers zero-hit
     -- lookups, but a handle worth adding usually DOES substring-hit other
@@ -8136,12 +8209,7 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
         else
             header = _("Main X-Ray")
         end
-        table.insert(items, {
-            text = header,
-            bold = true,
-            separator = true,
-            callback = function() end,
-        })
+        table.insert(items, XrayBrowser.headingRow(header, described))
     end
 
     if #results == 0 then
@@ -8172,16 +8240,16 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
             end
 
             local captured_idx = _idx
-            table.insert(items, {
-                text = nav_entry.name,
-                mandatory = match_label,
-                mandatory_dim = true,
-                callback = function()
-                    self_ref:showItemDetail(nav_entry.item, nav_entry.category_key, nav_entry.name, nil, {
-                        entries = nav_entries, index = captured_idx,
-                    })
-                end,
-            })
+            local row = XrayBrowser.resultRow({
+                name = nav_entry.name, item = nav_entry.item, category_key = nav_entry.category_key,
+                label = match_label, match_field = result.match_field, holds = holds,
+            }, described)
+            row.callback = function()
+                self_ref:showItemDetail(nav_entry.item, nav_entry.category_key, nav_entry.name, nil, {
+                    entries = nav_entries, index = captured_idx,
+                })
+            end
+            table.insert(items, row)
         end
     end
 
@@ -8191,38 +8259,44 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
     -- the main artifact's list — by construction, not by gate.
     local stub_hits = XrayParser.searchLedger(self.xray_data, query)
     if #stub_hits > 0 then
-        table.insert(items, {
-            -- The kind's own wording: only a series has "earlier" books
-            text = dormantListTitle(self.metadata.book_file),
-            bold = true,
-            separator = true,
-            callback = function() end,
-        })
+        -- The kind's own wording: only a series has "earlier" books
+        table.insert(items, XrayBrowser.headingRow(dormantListTitle(self.metadata.book_file), described))
         local dormant_rows = self:_dormantRows()
+        -- With a line of description the row's end names the source as the
+        -- carried lists do ("Book 2" in a series, the title otherwise)
+        local src_label = described and self:_carriedSourceLabeler() or nil
         for _idx, sh in ipairs(stub_hits) do
             local captured = sh
             local alias_tag = captured.match_field == "alias" and ("(" .. _("alias") .. ")") or ""
-            local mand = XrayBrowser.fitSourceTitle(captured.stub.name, captured.source_title,
-                alias_tag ~= "" and (" " .. alias_tag) or nil)
-            if alias_tag ~= "" then
-                mand = mand ~= "" and (mand .. " " .. alias_tag) or alias_tag
+            local label, mand
+            if described then
+                label = (src_label(captured.stub)) or ""
+                if alias_tag ~= "" then
+                    label = label ~= "" and (label .. " " .. alias_tag) or alias_tag
+                end
+            else
+                mand = XrayBrowser.fitSourceTitle(captured.stub.name, captured.source_title,
+                    alias_tag ~= "" and (" " .. alias_tag) or nil)
+                if alias_tag ~= "" then
+                    mand = mand ~= "" and (mand .. " " .. alias_tag) or alias_tag
+                end
             end
-            table.insert(items, {
-                text = captured.stub.name,
-                mandatory = mand,
-                mandatory_dim = true,
-                callback = function()
-                    local display_i
-                    for ri, r in ipairs(dormant_rows) do
-                        if r.idx == captured.stub_idx then
-                            display_i = ri
-                            break
-                        end
+            local row = XrayBrowser.resultRow({
+                name = captured.stub.name, item = captured.stub, category_key = captured.category_key,
+                label = label, names_label = mand, match_field = captured.match_field, holds = holds,
+            }, described)
+            row.callback = function()
+                local display_i
+                for ri, r in ipairs(dormant_rows) do
+                    if r.idx == captured.stub_idx then
+                        display_i = ri
+                        break
                     end
-                    self_ref:showDormantDetail(captured.stub_idx, captured.stub,
-                        display_i and { rows = dormant_rows, index = display_i } or nil)
-                end,
-            })
+                end
+                self_ref:showDormantDetail(captured.stub_idx, captured.stub,
+                    display_i and { rows = dormant_rows, index = display_i } or nil)
+            end
+            table.insert(items, row)
         end
     end
 
@@ -8256,34 +8330,31 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
             table.insert(items, { text = none, dim = true, callback = function() end })
         end
         for _g, g in ipairs(groups) do
-            table.insert(items, {
-                text = g.direction == "later" and T(_("From %1 (later in the series)"), g.title)
-                    or T(_("From %1"), g.title),
-                bold = true,
-                separator = true,
-                callback = function() end,
-            })
+            table.insert(items, XrayBrowser.headingRow(
+                g.direction == "later" and T(_("From %1 (later in the series)"), g.title)
+                    or T(_("From %1"), g.title), described))
             for _r, ghit in ipairs(g.rows) do
                 local captured = ghit
                 local match_label = captured.category_label or ""
                 if captured.match_field == "alias" then
                     match_label = match_label .. " (" .. _("alias") .. ")"
                 end
-                table.insert(items, {
-                    text = "  " .. captured.name,
-                    mandatory = match_label,
-                    mandatory_dim = true,
-                    callback = function()
-                        Dialogs.showPredecessorEntity{
-                            ui = self_ref.metadata.plugin and self_ref.metadata.plugin.ui,
-                            config = self_ref.metadata.configuration,
-                            plugin = self_ref.metadata.plugin,
-                            book_metadata = { title = self_ref.metadata.title },
-                            document_path = sweep_file,
-                            hit = captured,
-                        }
-                    end,
-                })
+                local row = XrayBrowser.resultRow({
+                    name = captured.name, item = captured.item, category_key = captured.category_key,
+                    label = match_label, match_field = captured.match_field, holds = holds,
+                    indent = true,
+                }, described)
+                row.callback = function()
+                    Dialogs.showPredecessorEntity{
+                        ui = self_ref.metadata.plugin and self_ref.metadata.plugin.ui,
+                        config = self_ref.metadata.configuration,
+                        plugin = self_ref.metadata.plugin,
+                        book_metadata = { title = self_ref.metadata.title },
+                        document_path = sweep_file,
+                        hit = captured,
+                    }
+                end
+                table.insert(items, row)
             end
         end
     end
@@ -8341,7 +8412,7 @@ end
 function XrayBrowser:showSearchResults(query, skip_cross_search)
     local self_ref = self
     local title, items = self:_searchResultsPage(query, skip_cross_search)
-    self:navigateForward(title, items)
+    self:navigateForward(title, items, nil, self:_displayFor(items))
     -- The list can hold carried entries: an edit made from one of its rows
     -- (remove, add as an entry, merge into an entry) repaints it in place
     if self:_carriedView() then

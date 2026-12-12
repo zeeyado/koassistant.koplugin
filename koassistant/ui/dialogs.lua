@@ -12353,34 +12353,34 @@ end
 local function predGroupsMenu(opts, groups, title)
     local Menu = require("ui/widget/menu")
     local items = {}
+    -- One row for every list of results (the browser's builder): a line of
+    -- description under each name, or the names alone (B906)
+    local XrayBrowser = require("koassistant.xray.xray_browser")
+    local described = XrayBrowser.describedRows(opts.config and opts.config.features)
     for _g, g in ipairs(groups) do
-        table.insert(items, {
-            text = g.direction == "later" and T(_("From %1 (later in the series)"), g.title)
-                or T(_("From %1"), g.title),
-            bold = true,
-            separator = true,
-            callback = function() end,
-        })
+        table.insert(items, XrayBrowser.headingRow(
+            g.direction == "later" and T(_("From %1 (later in the series)"), g.title)
+                or T(_("From %1"), g.title), described))
         for _r, ghit in ipairs(g.rows) do
             local captured = ghit
             local match_label = captured.category_label or ""
             if captured.match_field == "alias" then
                 match_label = match_label .. " (" .. _("alias") .. ")"
             end
-            table.insert(items, {
-                text = "  " .. captured.name,
-                mandatory = match_label,
-                mandatory_dim = true,
-                callback = function()
-                    showPredecessorEntity{
-                        ui = opts.ui, config = opts.config, plugin = opts.plugin,
-                        book_metadata = opts.book_metadata,
-                        cleanup_widgets = opts.cleanup_widgets,
-                        document_path = opts.document_path,
-                        hit = captured,
-                    }
-                end,
-            })
+            local row = XrayBrowser.resultRow({
+                name = captured.name, item = captured.item, category_key = captured.category_key,
+                label = match_label, match_field = captured.match_field, indent = true,
+            }, described)
+            row.callback = function()
+                showPredecessorEntity{
+                    ui = opts.ui, config = opts.config, plugin = opts.plugin,
+                    book_metadata = opts.book_metadata,
+                    cleanup_widgets = opts.cleanup_widgets,
+                    document_path = opts.document_path,
+                    hit = captured,
+                }
+            end
+            table.insert(items, row)
         end
     end
     local next_book = nextLaterBook(opts)
@@ -12404,6 +12404,7 @@ local function predGroupsMenu(opts, groups, title)
         items_font_size = 18,
         items_mandatory_font_size = 14,
     }
+    require("koassistant.ui.list_rows").fit(results_menu)
     if opts.cleanup_widgets then
         table.insert(opts.cleanup_widgets, results_menu)
     end
@@ -12636,6 +12637,13 @@ local function showCrossSectionResults(grouped_results, query, ui, config, plugi
     end
 
     local items = {}
+    -- One row for every list of results (the browser's builder): a line of
+    -- description under each name, for an entry found by its text the
+    -- sentence that holds the match; or the names alone (B906)
+    local XrayBrowser = require("koassistant.xray.xray_browser")
+    local described = XrayBrowser.describedRows(config and config.features)
+    local holds = described and type(query) == "string" and query ~= ""
+        and XrayParser.searchMatcher(query) or nil
     -- "Add as alias…" first, as on the browser's results list (ref #63): a
     -- book with section X-Rays lands here instead, and a name worth adding
     -- usually hits the entry it belongs to (a first name inside a full name).
@@ -12678,13 +12686,8 @@ local function showCrossSectionResults(grouped_results, query, ui, config, plugi
         if group.in_range then
             header_label = "▸ " .. header_label
         end
-        table.insert(items, {
-            text = header_label,
-            bold = true,
-            dim = false,
-            separator = true,
-            callback = function() end, -- non-tappable but needs callback for Menu
-        })
+        -- (a row that does nothing: KOReader's list needs a callback)
+        table.insert(items, XrayBrowser.headingRow(header_label, described))
 
         -- Result items under this section
         for _idx2, result in ipairs(group.results) do
@@ -12699,52 +12702,52 @@ local function showCrossSectionResults(grouped_results, query, ui, config, plugi
             local captured_group = group
             local captured_result = result
             local captured_name = item_name
-            table.insert(items, {
-                text = "  " .. item_name,
-                mandatory = match_label,
-                mandatory_dim = true,
-                callback = function()
-                    -- Open that section's X-Ray browser at this item
-                    local best = {
-                        entry = captured_group.cache_entry,
-                        key = captured_group.key,
-                        is_section = captured_group.is_section,
-                        label = captured_group.label,
-                    }
-                    local data = XrayParser.parse(captured_group.cache_entry.result)
-                    if not data then return end
-                    local XrayBrowser = openXrayBrowserFromCache(
-                        ui, data, captured_group.cache_entry, config, plugin, book_metadata, best,
-                        cleanup_widgets, document_path)
-                    XrayBrowser:showItemDetail(
-                        captured_result.item, captured_result.category_key, captured_name)
-                end,
-            })
+            local row = XrayBrowser.resultRow({
+                name = item_name, item = result.item, category_key = result.category_key,
+                label = match_label, match_field = result.match_field, holds = holds, indent = true,
+            }, described)
+            row.callback = function()
+                -- Open that section's X-Ray browser at this item
+                local best = {
+                    entry = captured_group.cache_entry,
+                    key = captured_group.key,
+                    is_section = captured_group.is_section,
+                    label = captured_group.label,
+                }
+                local data = XrayParser.parse(captured_group.cache_entry.result)
+                if not data then return end
+                local browser = openXrayBrowserFromCache(
+                    ui, data, captured_group.cache_entry, config, plugin, book_metadata, best,
+                    cleanup_widgets, document_path)
+                browser:showItemDetail(
+                    captured_result.item, captured_result.category_key, captured_name)
+            end
+            table.insert(items, row)
         end
     end
 
     -- Carried group (S1, ref #90): the main ledger's matches, one section
     -- like the artifact groups; a row opens the stub's carried-detail page
     if carried and carried.hits and #carried.hits > 0 then
-        table.insert(items, {
-            text = _("Carried from earlier books"),
-            bold = true,
-            dim = false,
-            separator = true,
-            callback = function() end,
-        })
+        table.insert(items, XrayBrowser.headingRow(_("Carried from earlier books"), described))
+        -- With a line of description the row's end names the source as the
+        -- carried lists do ("Book 2" in a series, the title otherwise)
+        local src_label = described
+            and require("koassistant.books.book_groups").carriedSourceLabeler(document_path) or nil
         for _idx2, sh in ipairs(carried.hits) do
             local captured_sh = sh
-            table.insert(items, {
-                text = "  " .. captured_sh.stub.name,
-                mandatory = require("koassistant.xray.xray_browser").fitSourceTitle(
-                    "  " .. captured_sh.stub.name, captured_sh.source_title),
-                mandatory_dim = true,
-                callback = function()
-                    openCarriedStubDetail(ui, carried.data, config, plugin, book_metadata,
-                        cleanup_widgets, document_path, captured_sh.stub_idx, captured_sh.stub)
-                end,
-            })
+            local row = XrayBrowser.resultRow({
+                name = captured_sh.stub.name, item = captured_sh.stub, category_key = captured_sh.category_key,
+                label = described and (src_label(captured_sh.stub)) or nil,
+                names_label = not described and XrayBrowser.fitSourceTitle(
+                    "  " .. captured_sh.stub.name, captured_sh.source_title) or nil,
+                match_field = captured_sh.match_field, holds = holds, indent = true,
+            }, described)
+            row.callback = function()
+                openCarriedStubDetail(ui, carried.data, config, plugin, book_metadata,
+                    cleanup_widgets, document_path, captured_sh.stub_idx, captured_sh.stub)
+            end
+            table.insert(items, row)
         end
     end
 
@@ -12764,6 +12767,7 @@ local function showCrossSectionResults(grouped_results, query, ui, config, plugi
         -- No close_callback (Menu calls it after EVERY item tap, not just X button)
         -- No onReturn (hides the return arrow; X button works via Menu's default onClose)
     }
+    require("koassistant.ui.list_rows").fit(results_menu)
 
     -- Add results menu to cleanup list so browser can close it during book text search
     if cleanup_widgets then

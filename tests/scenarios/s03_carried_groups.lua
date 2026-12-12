@@ -78,9 +78,13 @@ S.settle()
 XrayBrowser:showSearchResults("Warden")
 S.settle()
 local verdict
--- the rows under "From Mock Series 2 - The Ferry" are indented
+-- book 2's own entry is the row under the heading "From Mock Series 2 - The
+-- Ferry" (the carried one, of the same name, stands before that heading)
+local under_book2 = false
 for _idx, it in ipairs(S.top().item_table or {}) do
-    if it.text == "  the Warden" and it.callback then
+    if it.text == "From Mock Series 2 - The Ferry" then
+        under_book2 = true
+    elseif under_book2 and it.text == "the Warden" and it.callback then
         it.callback()
         S.settle()
         verdict = table.concat(S.texts(), " | ")
