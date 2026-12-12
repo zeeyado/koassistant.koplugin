@@ -154,8 +154,6 @@ A book follows its group's value only once that value is applied to it (the grou
 
 ## Browsing the X-Ray
 
-![The X-Ray browser: categories with their counts, then Mentions, Search and Full View](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/Xraybrowser.png)
-
 An X-Ray opens in a browsable category menu, not as a plain document. Each category shows its count:
 
 - **Fiction**: Cast, World, Ideas, Lexicon, Story Arc, then Current State (or Conclusion).
@@ -175,11 +173,17 @@ If your device has emoji fonts, Settings → Display Settings → Emoji → Emoj
 
 Tap a category for its entries. Each row has the entry's name in bold, a person's or a work's role beside it, and the start of its description on a second line. A Story Arc or Argument Development row ends with its chapter, and an entry carried from another book ends with that book (**Book 2** in a series, its title otherwise). When a description opens with the entry's own name, the line starts after the name and is marked **…**, because the name stands right above it. Settings → Reading & Library → X-Ray → Entry Lists switches to **Names only**: one line per entry, with the role at the end of the row and a little more on each page. Search results, the lists **Look up in X-Ray** opens and the list you pick from when you link a carried name use the same rows and follow the same setting.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browser.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browser.png" width="300" alt="An X-Ray's first page: the categories with their counts, then Current State, Mentions, Search X-Ray and Full View"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry-list.png" width="300" alt="A category's entries: each name in bold, its role beside it, the start of its description below"></a><br>
+<sub>KOAssistant 0.26.0</sub>
+
 The browsable menu was first inspired by the [X-Ray Plugin for KOReader by 0zd3m1r](https://github.com/0zd3m1r/koreader-xray-plugin). Chapter distribution, linkable connections and local lookup were informed by [Dynamic X-Ray by smartscripts-nl](https://github.com/smartscripts-nl/dynamic-xray), a comprehensive manual X-Ray system with curated character databases, live page markers and a custom histogram widget. KOAssistant differs by generating the X-Ray with AI instead of curating it by hand, and by using menus instead of custom widgets, but Dynamic X-Ray showed the value of per-entry chapter tracking and cross-reference linking.
 
 ### Entry pages
 
 Tap an entry for its page: its description, the aliases the AI found (a nickname, a formal name, a title; shown for every category), and its connections as buttons.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png" width="360" alt="An entry's page: its other names and its description, then Chapter Appearances, AI Wiki, More… and its connections as buttons"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 Under the description, **First appears** and **Last seen** name the chapter and page where the book first writes the entry's name and where it last does, as far as you have read (with spoiler protection off, or in a finished book, the second line reads **Last appears** and counts the whole book). The two lines come from the book's name index, not from the AI, so they cost nothing and are exact; they show in EPUBs once the index holds the entry's names (the underlines keep it up to date, and Chapter Appearances builds it when asked). They are on the page only: **Chat about this** does not send them.
 
@@ -207,9 +211,10 @@ In a book group, an entry page also lists what the group's other X-Rays say abou
 
 ### Chapter Appearances
 
-![Chapter Appearances: mentions per chapter with comparison bars](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/xrayapps.png)
-
 **Chapter Appearances** on an entry page shows the book's whole table of contents as a tree, with a mention count and a comparison bar at every level. Parent rows expand and collapse, and the current chapter is bold. Settings → Reading & Library → X-Ray → Chapter Appearances Rows sets the density: Compact (20 rows per page, the default) or KOReader's own table of contents settings (its items per page and font size).
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-chapter-appearances.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-chapter-appearances.png" width="360" alt="Chapter Appearances: mentions per chapter with comparison bars, the chapters past the reader's place dimmed"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 - **Counting.** Every match of the entry's name and aliases is collected, overlapping matches are merged, and the unique matches counted, as KOReader's text search does. A match inside another entry's longer name counts only for that longer entry, so where the text has an entry's full name, it does not also count for an entry named by the surname alone (Mentions and the underlines follow the same rule). Names match as whole words: Chinese, Japanese, Korean and Thai names match inside words, and Arabic names match with or without vowel marks, at the start of a word or after the prefixes a word carries (such as و, ب or the article).
 - **Spoiler gating.** While spoiler protection is on, chapters beyond the greater of your X-Ray's coverage and your reading position are dimmed: tap one to reveal it (after a spoiler warning), or **Reveal all chapters** for all of them. The chapter that crosses your position counts only up to it. A complete X-Ray shows every chapter with no gating.
@@ -285,6 +290,9 @@ Words on the page that match an X-Ray entry's name or alias get a discreet dotte
 ### Entity cards
 
 An exact hit (tapping a marked word, or selecting text that matches an entry) opens a compact card first: the name, category and role, and a one-line identification, with the full entry one tap on the card away. Tapping elsewhere closes it. The card can be a **footnote panel** at the bottom of the screen (like KOReader's footnote popups, following the book's margins and font size) or a **floating popup** next to the tapped word, or you can turn the card off to open the full entry directly.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-card.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-card.png" width="360" alt="A page of a book with names underlined, and the card of the tapped one at the foot of the screen"></a><br>
+<sub>KOAssistant 0.26.0</sub>
 
 For an entry in your installed X-Ray, the card shows its first sentence; **Card Shows** can make it show the whole entry: the description and what the entry's page has under it, such as its other names, its Significance and what other books add, without the connections (swipe to scroll it, in the footnote panel and in the floating popup alike). The footnote panel shows Arabic, Persian, Urdu, Hebrew and Devanagari names and text in the same faces as the chat windows ([Chat Windows](Chat-Windows#markdown-and-plain-text)). A card also says where an entry comes from: **From the section X-Ray: *section*** for a section X-Ray's entry, **Also in *Title*'s X-Ray** when other books of the group know the name too, and the carried list or the book's name for a name this book has not reached.
 
