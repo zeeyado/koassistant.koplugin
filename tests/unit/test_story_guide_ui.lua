@@ -126,7 +126,9 @@ local function reader(page, opts)
         opened = 0,
         ui = { document = doc, doc_settings = { readSetting = function() return nil end },
             doc_props = { title = opts.book_title or "The Lantern at Oslet" } },
-        settings = { readSetting = function() return {} end },
+        settings = { readSetting = function(_self, key)
+            if key == "features" then return opts.features or { story_guide_import = true } end
+        end },
     }
     function plugin.ui:getCurrentPage() return doc.page end
     function plugin:_xrayPosture() return self.posture end
@@ -228,11 +230,18 @@ end)
 
 -- ------------------------------------------------------------------ the row and the flow
 
-TestRunner:test("the import row: for the open book without an X-Ray of its own, nowhere else", function()
+TestRunner:test("the import row: only once turned on, for the open book without an X-Ray of its own, nowhere else", function()
     fresh()
+    TestRunner:assertEqual(UI.importRow(reader(1, { features = {} }), BOOK, function() end), nil,
+        "off as shipped (BookOrbit stopped sharing guide files): no row")
+    TestRunner:assertEqual(UI.importRow(reader(1, { features = { story_guide_import = false } }), BOOK, function() end), nil,
+        "turned off: no row")
+    local schema_row = require("koassistant.ui.settings_schema"):getItemById("story_guide_import")
+    TestRunner:assertTrue(schema_row and schema_row.type == "toggle" and schema_row.default == false
+        and schema_row.path == "features.story_guide_import", "the switch is a row of the Settings, off by default")
     local plugin = reader(1)
     local row = UI.importRow(plugin, BOOK, function() end)
-    TestRunner:assertEqual(row and row[1].text, "Import a story guide…", "the row")
+    TestRunner:assertEqual(row and row[1].text, "Import a story guide…", "the row, once turned on")
     TestRunner:assertEqual(UI.importRow(plugin, ROOT .. "/another.epub", function() end), nil, "not for a book that is not open")
     TestRunner:assertEqual(UI.importRow({ ui = {} }, BOOK, function() end), nil, "not with no book open")
     ActionCache.setXrayCache(BOOK, '{"type":"fiction","characters":[{"name":"Own Entry","description":"Mine."}]}', 0.4,

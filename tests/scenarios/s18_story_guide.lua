@@ -41,6 +41,9 @@ do
     local LuaSettings = require("luasettings")
     local store = LuaSettings:open(require("datastorage"):getSettingsDir() .. "/koassistant_settings.lua")
     store:saveSetting("features", { auto_check_updates = false })
+    -- the import is turned on through the plugin's Settings menu below, and a reader who changes
+    -- a setting has been through the Setup Wizard (unfinished, its welcome opens over the page)
+    store:saveSetting("setup_wizard_completed", true)
     store:flush()
     require("koassistant.core.gettext").reload()
 end
@@ -460,12 +463,30 @@ do
         return rows():find(text, 1, true) ~= nil
     end
 
-    -- the X-Ray button on a book with no X-Ray
+    -- the X-Ray button on a book with no X-Ray: as shipped, no import (BookOrbit stopped sharing
+    -- guide files), until the reader turns it on in Settings, Advanced
     goTo(3)
     plugin:executeBookLevelAction("xray")
     S.settle()
+    S.check(has("Create X-Ray…") and not has("Import a story guide…"),
+        "as shipped, the X-Ray button of a book with no X-Ray offers Create X-Ray… and no import")
+    S.closeAll()
+    do
+        local function on() return (plugin.settings:readSetting("features") or {}).story_guide_import == true end
+        S.check(not on(), "the switch is off as shipped")
+        S.menuPath({ "KOAssistant", "Advanced" })
+        local rows = table.concat(S.menuRows(), " | ")
+        S.check(rows:find("Import Story Guides (BookOrbit)", 1, true) ~= nil,
+            "Settings, Advanced lists Import Story Guides (BookOrbit) (" .. rows .. ")")
+        local item = S.menuTap("Import Story Guides (BookOrbit)")
+        S.check(on() and item.checked_func and item.checked_func() == true, "a tap on it turns the import on, ticked")
+        S.closeMenu()
+    end
+    plugin:executeBookLevelAction("xray")
+    S.settle()
     S.check(has("Create X-Ray…") and has("Import a story guide…"),
-        "the X-Ray button of a book with no X-Ray offers Create X-Ray… and Import a story guide…")
+        "turned on, the X-Ray button of a book with no X-Ray offers Create X-Ray… and Import a story guide… ("
+            .. rows() .. ")")
     S.tap("Import a story guide…")
     S.settle()
     local picker = S.top()

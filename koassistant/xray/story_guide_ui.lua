@@ -3,7 +3,8 @@ What a reader sees of a story guide (B840): the row that starts an import, the m
 says how a guide fits their copy, the short menu of a book that shows one, and the words.
 Keeping a guide with its book and bringing it along is koassistant/xray/story_guide_import.lua.
 
-  importRow(plugin, file, close)   "Import a story guide…", for a book with no X-Ray of its own
+  importRow(plugin, file, close)   "Import a story guide…", for a book with no X-Ray of its own,
+                                   once the reader turned the import on (Settings, Advanced)
   start(plugin, file)              the file picker
   check(plugin, file, path)        the file read and checked, the book read page by page behind a
                                    moving message, then the fit message and its buttons
@@ -394,10 +395,14 @@ function UI.start(plugin, file)
     })
 end
 
---- The row that starts an import, or nil where none can start: the book must be the open one
---- (its pages are read) and have no X-Ray of its own.
+--- The row that starts an import, or nil where none can start: the reader turned the import on
+--- (Settings, Advanced: off as shipped, since BookOrbit stopped sharing guide files), and the
+--- book is the open one (its pages are read) with no X-Ray of its own. Only this door follows
+--- the switch: a guide already imported keeps its menu, its following and Remove.
 --- @param close function closes the surface the row stands on
 function UI.importRow(plugin, file, close)
+    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
+    if features.story_guide_import ~= true then return nil end
     local document = plugin and plugin.ui and plugin.ui.document
     if not (file and document and document.file == file) then return nil end
     if not Import.canImport(file) then return nil end

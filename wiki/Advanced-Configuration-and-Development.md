@@ -69,6 +69,8 @@ The debug rows sit under **Settings → Advanced**:
 - **AI Book Tools: Show Lookups (debug)**: appends the AI's book lookups, their raw results and the token usage to each answer; may include book text. See [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
 - **Test Connection**: sends one short message (capped at 512 tokens) to the current provider and model, over the endpoint you use (a custom endpoint from `configuration.lua`, the Ollama server picked in the menu, a Z.AI, Qwen, Kimi or Bedrock region), and shows the reply or the error until you tap it away.
 
+On the same screen, **Import Story Guides (BookOrbit)** (off by default) adds **Import a story guide…** to the X-Ray button. It is no debug row: it waits here while that work is paused, and [Story guides from BookOrbit](Using-X-Ray#story-guides-from-bookorbit) says why.
+
 The **Everything (debug)** export level (**Settings → Chat & Export Settings → Content Format**) is not the debug block: it adds every context message (long ones shortened) to the export, but not the settings line or the system prompt.
 
 ## The request inspector

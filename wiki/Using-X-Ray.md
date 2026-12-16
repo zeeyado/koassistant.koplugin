@@ -53,7 +53,7 @@ Tapping X-Ray always opens its popup, whatever the coverage. Without an X-Ray it
 
 Rows with nothing to offer are left out, and a group holding a single row shows that row directly. While a build or a background update runs, its progress row (tap to cancel) takes the update row's place. The title adds your position and what is waiting ("You're at 34%. The next checkpoint (40%) is already built and installs when you reach it."), and "Last auto-update failed" with the reason after a background update failed. The popup redraws itself while it is open.
 
-Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…** (for the open book: [Story guides from BookOrbit](#story-guides-from-bookorbit)), the Section X-Rays group, a Versions group when archived versions or checkpoints exist, the Automatic X-Ray row, and **Marking & lookup…** when the book has section X-Rays or belongs to a group whose other books have X-Rays.
+Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…** (for the open book, once turned on in Settings → Advanced: [Story guides from BookOrbit](#story-guides-from-bookorbit)), the Section X-Rays group, a Versions group when archived versions or checkpoints exist, the Automatic X-Ray row, and **Marking & lookup…** when the book has section X-Rays or belongs to a group whose other books have X-Rays.
 
 ### The creation form
 
@@ -457,14 +457,17 @@ Search and marking use every X-Ray of the book, main and sections. Section X-Ray
 
 ## Story guides from BookOrbit
 
-[BookOrbit](https://github.com/bookorbit/bookorbit) is a self-hosted library app. Its **story guides** describe the people of a book chapter by chapter, and a guide can be saved as a `.storyguide` file and shared. KOAssistant imports such a file and shows it as the book's X-Ray. No AI provider is asked for it and it costs nothing.
+> **Paused, and off by default.** [BookOrbit](https://github.com/bookorbit/bookorbit), a popular self-hosted library app, makes **story guides**: the people of a book described chapter by chapter, with chapter summaries, which it could save as a `.storyguide` file to share. This started as work toward one shared format for X-Ray guides, beginning with reading BookOrbit's. In December 2026 BookOrbit removed the sharing of guide files, so the work here is paused until that changes. Guide files you already have can still be imported: turn on **Settings → Advanced → Import Story Guides (BookOrbit)**.
+
+KOAssistant imports a guide file and shows it as the book's X-Ray. No AI provider is asked for it and it costs nothing.
 
 **Importing one:**
 
-1. Put the `.storyguide` file on your device (beside the book is handy: the file picker starts there).
-2. Open the book, tap **X-Ray**, then **Import a story guide…**. The row is there for an open book that has no X-Ray of its own (main or section).
-3. In KOReader's file picker, **long-press** the file and confirm.
-4. KOAssistant checks the guide against your copy (a few seconds; tap the message to cancel) and says whose guide it is, what it holds and how it fits. **Show story guide** keeps it with the book and opens it.
+1. Turn on **Settings → Advanced → Import Story Guides (BookOrbit)**.
+2. Put the `.storyguide` file on your device (beside the book is handy: the file picker starts there).
+3. Open the book, tap **X-Ray**, then **Import a story guide…**. The row is there for an open book that has no X-Ray of its own (main or section).
+4. In KOReader's file picker, **long-press** the file and confirm.
+5. KOAssistant checks the guide against your copy (a few seconds; tap the message to cancel) and says whose guide it is, what it holds and how it fits. **Show story guide** keeps it with the book and opens it.
 
 **How it fits your copy.** A guide is made from one edition's text and is placed in yours by passages both hold, so another edition of the same text still fits ("It fits your copy", or "most of your copy" where parts differ and a line may show a little early or late). A different text (another translation) or a book with fixed pages (a PDF) cannot be lined up: there you choose between **Follow my position roughly** (by how far you are in the book, one chapter behind) and **Show everything**.
 
@@ -483,6 +486,7 @@ Search and marking use every X-Ray of the book, main and sections. Section X-Ray
 - A chat about an entry and an AI Wiki page ask your AI provider, as for any X-Ray. Nothing is asked first, since a guide's entry holds none of your book's text, highlights or notes.
 - Automatic X-Ray builds nothing for a book that shows a guide, and a guide's entries are not carried into the other books of a [group](#series-and-book-groups).
 - The file is kept with the book's own settings and follows the book when you move it. **Delete all** for the book (the Book Hub's ☰) removes the guide with the rest.
+- Turning **Import Story Guides (BookOrbit)** off again only takes the import row away: a guide you imported keeps following your reading until you remove it from its menu.
 - After a font-size change the guide still follows the text. In a book whose chapters run on without a page break, a chapter's lines can then show up to a page late, never early.
 
 ## Series and book groups

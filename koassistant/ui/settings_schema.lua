@@ -4043,6 +4043,18 @@ local SettingsSchema = {
                     depends_on = { id = "debug", value = true },
                     separator = true,
                 },
+                -- Story guides from BookOrbit (B840): the import's row on the X-Ray button.
+                -- Off since BookOrbit stopped sharing guide files (2026-12-11); a guide
+                -- already imported keeps working whatever this says (story_guide_ui.importRow)
+                {
+                    id = "story_guide_import",
+                    type = "toggle",
+                    text = _("Import Story Guides (BookOrbit)"),
+                    help_text = _("Adds Import a story guide… to the X-Ray button of a book that has no X-Ray of its own. A story guide describes a book's people chapter by chapter; BookOrbit, a self-hosted library app, saved its guides as .storyguide files. BookOrbit stopped sharing guide files in December 2026, so work on this is paused, but a guide file you already have can be imported. A guide you imported stays until you remove it from its menu."),
+                    path = "features.story_guide_import",
+                    default = false,
+                    separator = true,
+                },
                 {
                     id = "test_connection",
                     type = "action",
