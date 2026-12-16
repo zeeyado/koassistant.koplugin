@@ -1072,7 +1072,7 @@ local DISPATCH_TRANSIENTS = {
         "_web_search_active", "_data_once",
         "_quick_answer_active", "_reasoning_override_active", "_model_override_active",
         "_session_quick_answer", "_chat_view_mode", "_session_reasoning", "_session_model",
-        "_session_book_info", "_run_variant",
+        "_session_book_info", "_session_language", "_run_variant",
     },
     later = {
         "_attachments_active", "_xray_context_prefix", "_non_document_selection",
@@ -1954,6 +1954,7 @@ local function privateChatConfig(viewer, cfg)
         qf._chat_view_mode = nil
         qf._session_reasoning = nil
         qf._session_model = nil
+        qf._session_language = nil
         qf._quick_reply_orig = nil
     end
     if viewer then viewer.configuration = copy end
@@ -3941,6 +3942,12 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     if config and config.features then
         for _idx, k in ipairs(DISPATCH_TRANSIENTS.entry) do config.features[k] = nil end
     end
+    -- The AI response language picked for the chat (B893) is the chat's: a
+    -- result the book keeps is written in the book's language
+    if temp_config.features then
+        temp_config.features._session_language = require("koassistant.prompts.system_prompts").chatLanguage(
+            prompt, temp_config.features._session_language)
+    end
     -- DIRECT entries (highlight menu / gestures / QA tiles — no dialog) must not
     -- inherit chip state: a reply-⚡ write on a shared-identity chat config can
     -- leave _session_* on the shared table, and the copy above would hand it to
@@ -4414,18 +4421,13 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- Language. Named again at the JSON rules because thousands of chars of
     -- non-primary source text pull models off the far-away system instruction
     -- (device report 2026-08-02: Arabic book → Arabic X-Ray despite "Always
-    -- respond in English" on the wire).
-    local response_lang_fields = BookSettings.applyResponseLanguageOverride({
-        interaction_languages = config.features.interaction_languages,
-        user_languages = config.features.user_languages,
-        primary_language = config.features.primary_language,
-        answer_in_book_language = config.features.answer_in_book_language,
-    }, per_book_ds, function()
-        return BookSettings.bookLanguage(per_book_ds, per_book_file, ui)
-    end)
-    local effective_response_language = SystemPrompts.parseUserLanguages(
-        response_lang_fields.interaction_languages or response_lang_fields.user_languages,
-        response_lang_fields.primary_language)
+    -- respond in English" on the wire). A language picked for this chat (B893)
+    -- is the one the request's system text names on the wire: these name it too.
+    local effective_response_language = BookSettings.followResponseLanguage(
+        config.features, per_book_ds, per_book_file, ui)
+    if type(temp_config.features._session_language) == "string" and temp_config.features._session_language ~= "" then
+        effective_response_language = temp_config.features._session_language
+    end
 
     -- Build data for consolidated message
     logger.dbg("KOAssistant: buildConsolidatedMessage - highlightedText:", highlightedText and #highlightedText or "nil/empty")
@@ -5891,9 +5893,11 @@ if prune_book_text then
     -- The answer language once more at the request's end (B891): a built-in
     -- action tapped with nothing typed. The prompt as this request sends it
     -- (an X-Ray's, a section's) says whether it names a language itself;
-    -- BookToolRunner.queryWith puts the line on the wire of the first request
+    -- BookToolRunner.queryWith puts the line on the wire of the first request.
+    -- A language picked for the chat (B893) is the one it names
     temp_config.features._answer_language_line = require("koassistant.prompts.system_prompts").answerLanguageLine(
-        prompt, temp_config.system and temp_config.system.response_language, additional_input)
+        prompt, temp_config.features._session_language or (temp_config.system and temp_config.system.response_language),
+        additional_input, temp_config.features._session_language)
 
     -- Capture the original action ID before any prompt modifications (for cache save)
     local original_action_id = prompt and prompt.id
@@ -7665,6 +7669,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 and true or nil
             configuration.features._session_reasoning = nil
             configuration.features._session_model = nil
+            -- The AI response language picked in the gear (B893): a fresh
+            -- dialog follows the setting again
+            configuration.features._session_language = nil
             -- Attach chip staging (attach_plan.md): MODULE-resident, not on
             -- features — configuration.features shares identity with the
             -- persisted settings table, and staged text must never reach a
@@ -10733,6 +10740,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- the next dialog starts on the setting
                         shared_features._data_once = nil
                         shared_features._session_book_info = nil
+                        shared_features._session_language = nil
                         -- The consent to read past the position (written just
                         -- above, before this copy) is this request's alone: it
                         -- rides the copy, which spends it. Left on the shared
@@ -11707,6 +11715,18 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 local top = require("koassistant.ui.model_switch").gearRows(plugin, {
                     close = function() UIManager:close(gear_menu) end,
                     after = function() refreshInputDialog() end,
+                    -- The AI response language of the chat this window starts
+                    -- (B893): on the config through the dialog's life, as Send
+                    -- book info; the dispatch takes it to the chat's own copy
+                    language = {
+                        picked = function() return configuration.features._session_language end,
+                        follows = function()
+                            return (BookSettings.followResponseLanguage(configuration.features,
+                                document_path and require("koassistant.storage.doc_settings").resolve(document_path, ui_instance),
+                                document_path, ui_instance))
+                        end,
+                        pick = function(language) configuration.features._session_language = language end,
+                    },
                 })
                 for i = #top, 1, -1 do table.insert(gear_buttons, 1, top[i]) end
             end
@@ -11814,9 +11834,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
         if configuration and configuration.features then
             configuration.features._session_library = nil
-            -- The dialog's Send book info switch ends with it, and the chat's
-            -- allowance (B395)
+            -- The dialog's Send book info switch ends with it, its AI response
+            -- language pick (B893), and the chat's allowance (B395)
             configuration.features._session_book_info = nil
+            configuration.features._session_language = nil
             configuration.features._data_once = nil
         end
     end
@@ -11837,9 +11858,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
         if configuration and configuration.features then
             configuration.features._session_library = nil
-            -- The dialog's Send book info switch ends with it, and the chat's
-            -- allowance (B395)
+            -- The dialog's Send book info switch ends with it, its AI response
+            -- language pick (B893), and the chat's allowance (B395)
             configuration.features._session_book_info = nil
+            configuration.features._session_language = nil
             configuration.features._data_once = nil
         end
         return true
@@ -14646,6 +14668,7 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     configuration.features._session_quick_answer = nil
     configuration.features._session_reasoning = nil
     configuration.features._session_model = nil
+    configuration.features._session_language = nil
 
     -- Domain layer (injection_gating_audit): artifact chat used to pass a literal
     -- nil domain_context — the only chat surface with no domain at all, silently

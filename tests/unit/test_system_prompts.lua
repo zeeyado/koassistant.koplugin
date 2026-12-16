@@ -320,9 +320,33 @@ TestRunner:suite("buildLanguageInstruction()")
 TestRunner:test("builds instruction with primary", function()
     -- buildLanguageInstruction uses English names (not native script) for AI clarity
     local result = SystemPrompts.buildLanguageInstruction("English, German", nil)
-    TestRunner:assertContains(result, "The user understands:", "contains user understands")
-    TestRunner:assertContains(result, "English, German", "contains languages in English")
-    TestRunner:assertContains(result, "respond in English", "primary in response")
+    TestRunner:assertContains(result, "respond in that language: English, German.", "the languages in English")
+    TestRunner:assertContains(result, "holds no words of their own, respond in English.", "primary in response")
+end)
+
+-- B893 (measured on eight models, docs/research/2026-12-09/language_framing/):
+-- two or more languages put the switch to the language the reader writes in
+-- first; one language keeps the sentence it always had
+TestRunner:test("two languages: the reader's own words decide first, the primary after", function()
+    local result = SystemPrompts.buildLanguageInstruction({ "Norwegian (Bokmål)", "English", "Arabic" }, "Arabic")
+    TestRunner:assertEqual(result,
+        "Response language: when the user writes words of their own (a question, a comment, a reply) "
+        .. "in one of these languages, respond in that language: Norwegian (Bokmål), English, Arabic. "
+        .. "When the user's message holds no words of their own, respond in Arabic. "
+        .. "If the user asks for a language, use it. "
+        .. "The language of any quoted text, excerpts, or source material you are asked to analyze "
+        .. "never decides the response language.", "the measured text, word for word")
+    if result:find("IMPORTANT", 1, true) or result:find("Always", 1, true) then
+        error("no IMPORTANT, no Always: they beat the exception")
+    end
+end)
+
+TestRunner:test("one language: the sentence it always had", function()
+    local result = SystemPrompts.buildLanguageInstruction({ "English" }, nil)
+    TestRunner:assertContains(result, "IMPORTANT - Response language: Always respond in English.", "the primary")
+    TestRunner:assertContains(result, "The user understands: English.", "the list")
+    local auto = SystemPrompts.buildLanguageInstruction(nil, nil)
+    TestRunner:assertContains(auto, "IMPORTANT - Response language: Always respond in", "no languages set: one, detected")
 end)
 
 -- B698 (the maintainer, 2026-11-17: "refuse to write in a langauge even when
@@ -331,9 +355,12 @@ end)
 -- the primary language, met no clause
 TestRunner:test("a reader who asks for another language is answered in it", function()
     local result = SystemPrompts.buildLanguageInstruction("English, Arabic", nil)
-    TestRunner:assertContains(result, "Only switch languages if the user explicitly asks you to answer in another language, "
-        .. "or writes their own question or comment in another language from this list.", "both ways to ask for a switch")
-    TestRunner:assertContains(result, "does NOT affect your response language", "quoted text still changes nothing")
+    TestRunner:assertContains(result, "If the user asks for a language, use it.", "an ask")
+    TestRunner:assertContains(result, "never decides the response language", "quoted text still changes nothing")
+    local one = SystemPrompts.buildLanguageInstruction("English", nil)
+    TestRunner:assertContains(one, "Only switch languages if the user explicitly asks you to answer in another language, "
+        .. "or writes their own question or comment in another language from this list.", "one language: both ways")
+    TestRunner:assertContains(one, "does NOT affect your response language", "one language: quoted text changes nothing")
 end)
 
 TestRunner:test("respects primary_override", function()
@@ -407,7 +434,7 @@ TestRunner:test("includes language in components", function()
         user_languages = "English, Spanish",
     })
     TestRunner:assertNotNil(result.components.language, "language component")
-    TestRunner:assertContains(result.text, "The user understands:", "language in text")
+    TestRunner:assertContains(result.text, "Response language:", "language in text")
 end)
 
 TestRunner:test("behavior=none excludes behavior from components", function()
@@ -439,7 +466,7 @@ TestRunner:test("skip_language_instruction excludes language from system", funct
     })
     TestRunner:assertNil(result.components.language, "no language component when skipped")
     -- Text should not contain language instruction
-    if result.text:find("The user understands:") then
+    if result.text:find("Response language") then
         error("language instruction should be skipped")
     end
 end)
@@ -451,7 +478,7 @@ TestRunner:test("skip_language_instruction=false includes language", function()
         skip_language_instruction = false,
     })
     TestRunner:assertNotNil(result.components.language, "has language component")
-    TestRunner:assertContains(result.text, "The user understands:", "has language instruction")
+    TestRunner:assertContains(result.text, "Response language:", "has language instruction")
 end)
 
 TestRunner:test("skip_language_instruction=nil includes language (default)", function()

@@ -244,7 +244,10 @@ end
 ---              follows = function() -> boolean          it has no model of its own,
 ---              pick = function(provider, model)         this chat's own model,
 ---              follow = function() }                    this chat follows the reader's model
---- @return table rows in a ButtonDialog's shape: { { model row }, { settings row } }
+---   language nil = no language row; else the AI response language row's spec
+---            (LanguageSwitch.row: picked, follows, pick, say), placed under
+---            the model when Your Languages holds two or more (B893)
+--- @return table rows in a ButtonDialog's shape: { { model row }, [{ language row },] { settings row } }
 function ModelSwitch.gearRows(plugin, opts)
     opts = opts or {}
     local chat = opts.chat
@@ -345,7 +348,12 @@ function ModelSwitch.gearRows(plugin, opts)
             after()
         end)
     end }
-    return { { model_row }, { settings_row } }
+    local rows = { { model_row } }
+    local language_row = opts.language
+        and require("koassistant.ui.language_switch").row(plugin, opts.language, done)
+    if language_row then rows[#rows + 1] = { language_row } end
+    rows[#rows + 1] = { settings_row }
+    return rows
 end
 
 return ModelSwitch

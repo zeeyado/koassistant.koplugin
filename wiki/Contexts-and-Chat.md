@@ -229,6 +229,7 @@ Under the text field come, in order:
 ### The gear menu
 
 - **Your model**, first: 🤖 and its name (or "Model: …" without emoji icons). Tap it for your [favorite models](Providers-and-Models), recent picks and **More models…**. A pick changes your model, as the highlight menu's model button does, and the dialog reopens on it.
+- **AI response language** (when Your Languages holds two or more): the language the chat this dialog starts is answered in. **Follow** (the row names your primary language or the book's), or one of Your Languages for that chat alone; the dialog follows again the next time it opens ([Languages](Languages#a-chats-own-language)).
 - **Quick Settings:** the streamlined settings panel ([Setup, Gestures and Panels](Setup-Gestures-and-Panels)).
 - **Choose and Sort Actions…:** reorder, show or hide the actions of this dialog's context.
 - **Show More Actions…:** expands the grid to every enabled action for this context; it reads **Show Fewer Actions** once expanded.

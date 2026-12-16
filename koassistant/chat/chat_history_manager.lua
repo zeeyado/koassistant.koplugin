@@ -177,6 +177,10 @@ function ChatHistoryManager.captureControlState(config)
         -- A run option's model (B345): the resumed chat continues on it
         cs.model = { provider = f._run_model.provider, model = f._run_model.model }
     end
+    -- The AI response language picked for the chat in its gear (B893)
+    if type(f._session_language) == "string" and f._session_language ~= "" then
+        cs.language = f._session_language
+    end
     if config and config.enable_web_search ~= nil then
         cs.web_search = config.enable_web_search == true
     end

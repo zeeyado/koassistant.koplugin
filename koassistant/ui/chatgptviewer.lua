@@ -5874,35 +5874,40 @@ function ChatGPTViewer:toggleMarkdown()
 
   -- Write-through to the SAVED chat (device round 2026-08-12: tap → close →
   -- reopen reverted, because close-without-reply never reaches a save site —
-  -- the transient only persists when something saves). Unsaved chats (no
-  -- chat_id yet) rely on the transient at their first save.
-  local hist = self._message_history or self.original_history
-  local chat_id = hist and hist.chat_id
-  if chat_id then
-    local cfg = self.configuration or {}
-    local cfgf = cfg.features or {}
-    local store_path = cfg.document_path
-    if not store_path then
-      if cfgf.is_library_context then
-        store_path = "__LIBRARY_CHATS__"
-      elseif cfgf.is_general_context then
-        store_path = "__GENERAL_CHATS__"
-      end
-    end
-    if store_path then
-      local ok_m, CHM = pcall(require, "koassistant.chat.chat_history_manager")
-      if ok_m and CHM and CHM.new then
-        local ok_w = CHM:new():updateChatControlState(store_path, chat_id,
-          { render_markdown = self.render_markdown })
-        logger.dbg("KOAssistant: toggleMarkdown — write-through",
-          ok_w and "ok" or "FAILED", store_path)
-      end
-    else
-      logger.dbg("KOAssistant: toggleMarkdown — no store path; transient only")
-    end
-  end
+  -- the transient only persists when something saves).
+  self:saveControlState({ render_markdown = self.render_markdown })
 
   self:rebuildScrollWidget()
+end
+
+--- A change of this chat's controls written through to its saved copy: a
+--- change followed by a close with no reply reaches no save site. Unsaved
+--- chats (no chat_id yet) keep it on their config until their first save.
+--- @param patch table fields merged into the saved control_state
+function ChatGPTViewer:saveControlState(patch)
+  local hist = self._message_history or self.original_history
+  local chat_id = hist and hist.chat_id
+  if not chat_id then return end
+  local cfg = self.configuration or {}
+  local cfgf = cfg.features or {}
+  local store_path = cfg.document_path
+  if not store_path then
+    if cfgf.is_library_context then
+      store_path = "__LIBRARY_CHATS__"
+    elseif cfgf.is_general_context then
+      store_path = "__GENERAL_CHATS__"
+    end
+  end
+  if store_path then
+    local ok_m, CHM = pcall(require, "koassistant.chat.chat_history_manager")
+    if ok_m and CHM and CHM.new then
+      local ok_w = CHM:new():updateChatControlState(store_path, chat_id, patch)
+      logger.dbg("KOAssistant: control state write-through",
+        ok_w and "ok" or "FAILED", store_path)
+    end
+  else
+    logger.dbg("KOAssistant: control state — no store path; transient only")
+  end
 end
 
 -- Rebuild the scroll widget for the CURRENT render mode (markdown or plain text).
@@ -7301,8 +7306,9 @@ end
 --- the next reply goes to, and Quick Settings. The model's list has two tabs:
 --- For this chat (a pick is THIS chat's model, written on the chat's own
 --- config, never the shared one) and Global (the reader's model for good,
---- which the chat then follows). A window with no reply gets Quick Settings
---- alone.
+--- which the chat then follows). Under the model, the chat's AI response
+--- language (B893, chatLanguageSpec). A window with no reply gets Quick
+--- Settings alone.
 -- @param close function that closes the menu the rows are in
 -- @param after function run after a pick or when the panel closes (may be nil)
 function ChatGPTViewer:chatGearRows(close, after)
@@ -7311,7 +7317,7 @@ function ChatGPTViewer:chatGearRows(close, after)
   local ModelSwitch = require("koassistant.ui.model_switch")
   if not self:hasReplyModel() then
     local rows = ModelSwitch.gearRows(plugin, { close = close, after = after })
-    return { rows[2] }
+    return { rows[#rows] }
   end
   local viewer = self
   return ModelSwitch.gearRows(plugin, {
@@ -7348,7 +7354,43 @@ function ChatGPTViewer:chatGearRows(close, after)
         cfg.features._session_model = { follow = true }
       end,
     },
+    language = self:chatLanguageSpec(),
   })
+end
+
+--- The chat's AI response language, for its gear (B893): nil when its system
+--- text names no language (a chat an action that names its own started:
+--- Translate, the dictionary). A pick is the chat's own (its private config,
+--- written through to the saved chat); Follow takes it away and the chat is
+--- answered as its system text was built.
+function ChatGPTViewer:chatLanguageSpec()
+  local cfg = self.configuration
+  local system = type(cfg) == "table" and cfg.system or nil
+  if type(system) ~= "table" or type(system.components) ~= "table"
+      or type(system.components.language) ~= "string" then
+    return nil
+  end
+  local viewer = self
+  return {
+    picked = function()
+      local f = type(viewer.configuration) == "table" and viewer.configuration.features
+      return type(f) == "table" and f._session_language or nil
+    end,
+    -- the language the chat's own system text names (nil for a chat saved
+    -- before it was recorded: the global one is named)
+    follows = function()
+      local sys = type(viewer.configuration) == "table" and viewer.configuration.system
+      return type(sys) == "table" and sys.response_language or nil
+    end,
+    pick = function(language)
+      local private = require("koassistant.ui.dialogs").privateChatConfig(viewer)
+      private.features = private.features or {}
+      private.features._session_language = language
+      -- false: Follow (a patch cannot remove a key)
+      viewer:saveControlState({ language = language or false })
+    end,
+    say = true,
+  }
 end
 
 function ChatGPTViewer:showViewerSettings()

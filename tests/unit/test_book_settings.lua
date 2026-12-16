@@ -580,7 +580,8 @@ TestRunner:test("end-to-end: the response-language instruction switches to the b
         { interaction_languages = { "english" }, primary_language = "english" },
         makeDocSettings({ [KRL] = "spanish" }))
     local instr = SystemPrompts.buildLanguageInstruction(cfg.interaction_languages, cfg.primary_language)
-    TestRunner:assertContains(instr, "Always respond in spanish")
+    -- the book's language joins the reader's: two languages, the switch first (B893)
+    TestRunner:assertContains(instr, "holds no words of their own, respond in spanish.")
     -- without the override the instruction would say english
     local base = SystemPrompts.buildLanguageInstruction({ "english" }, "english")
     TestRunner:assertContains(base, "Always respond in english")

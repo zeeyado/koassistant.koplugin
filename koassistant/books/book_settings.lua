@@ -997,6 +997,7 @@ local function languageList(langs)
     end
     return list
 end
+BookSettings.languageList = languageList
 
 --- The language a book's requests are answered in when it is not the global primary, or
 --- nil for the global primary. The book's (or its group's) AI response language wins; then,
@@ -1098,6 +1099,33 @@ function BookSettings.applyResponseLanguageOverride(config, doc_settings, book_l
     c.interaction_languages = list
     c.primary_language = lang
     return c
+end
+
+--- The language a request is answered in when its chat picked none: the book's (or its
+--- group's) AI response language, the book's own with Answer in the Book's Language, else
+--- the global primary. What {response_language} names, and the language the Follow row of
+--- a gear's AI response language list names (B893).
+-- @param features table the reader's features (Your Languages, the primary, the switch)
+-- @param doc_settings table|nil the book's settings; nil = no book (the global primary)
+-- @param book_path string|nil the book
+-- @param ui table|nil the ReaderUI-like instance the caller has
+-- @return string language, boolean from_book (the book decided it, not the global setting)
+function BookSettings.followResponseLanguage(features, doc_settings, book_path, ui)
+    features = features or {}
+    local SystemPrompts = require("koassistant.prompts.system_prompts")
+    local fields = BookSettings.applyResponseLanguageOverride({
+        interaction_languages = features.interaction_languages,
+        user_languages = features.user_languages,
+        primary_language = features.primary_language,
+        answer_in_book_language = features.answer_in_book_language,
+    }, doc_settings, function()
+        return BookSettings.bookLanguage(doc_settings, book_path, ui)
+    end)
+    local language = SystemPrompts.parseUserLanguages(
+        fields.interaction_languages or fields.user_languages, fields.primary_language)
+    local global = SystemPrompts.parseUserLanguages(
+        features.interaction_languages or features.user_languages, features.primary_language)
+    return language, language ~= global
 end
 
 -- Per-book PRIVACY values (2026-08-02; the eighth kind 2026-10-14): tri-state

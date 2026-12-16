@@ -309,11 +309,13 @@ TestRunner:test("on, a German book: German becomes the primary, the list keeps i
     TestRunner:assertEqual(list(out.interaction_languages), "English|German|French", "same list")
     TestRunner:assertEqual(cfg.primary_language, "English", "the input is not changed")
     local instr = SystemPrompts.buildLanguageInstruction(out.interaction_languages, out.primary_language)
-    TestRunner:assertTrue(instr:find("Always respond in German.", 1, true) ~= nil, "the instruction's primary")
-    TestRunner:assertTrue(instr:find("The user understands: English, German, French.", 1, true) ~= nil,
+    TestRunner:assertTrue(instr:find("holds no words of their own, respond in German.", 1, true) ~= nil,
+        "the instruction's primary")
+    TestRunner:assertTrue(instr:find("respond in that language: English, German, French.", 1, true) ~= nil,
         "the reader's languages as before")
-    TestRunner:assertTrue(instr:find("writes their own question or comment in another language from this list", 1, true) ~= nil,
-        "switching on the reader's own language is unchanged")
+    TestRunner:assertTrue(instr:find("when the user writes words of their own (a question, a comment, a reply) "
+        .. "in one of these languages, respond in that language", 1, true) ~= nil,
+        "switching on the reader's own language first (B893)")
 end)
 
 TestRunner:test("off (the default): the same table back, whatever the book", function()
@@ -438,19 +440,19 @@ end
 TestRunner:test("a highlight on the open German book: the instruction says German", function()
     local text = bake({ interaction_languages = { "English", "German" }, primary_language = "English",
         answer_in_book_language = true }, readerOn("/books/roman.epub", "de"))
-    TestRunner:assertTrue(text:find("Always respond in German.", 1, true) ~= nil, "German: " .. text:sub(-300))
+    TestRunner:assertTrue(text:find("holds no words of their own, respond in German.", 1, true) ~= nil, "German: " .. text:sub(-300))
 end)
 
 TestRunner:test("the same request with the setting off says the primary", function()
     local text = bake({ interaction_languages = { "English", "German" }, primary_language = "English" },
         readerOn("/books/roman.epub", "de"))
-    TestRunner:assertTrue(text:find("Always respond in English.", 1, true) ~= nil, "English: " .. text:sub(-300))
+    TestRunner:assertTrue(text:find("holds no words of their own, respond in English.", 1, true) ~= nil, "English: " .. text:sub(-300))
 end)
 
 TestRunner:test("a general chat beside the open German book keeps the primary", function()
     local text = bake({ interaction_languages = { "English", "German" }, primary_language = "English",
         answer_in_book_language = true, is_general_context = true }, readerOn("/books/roman.epub", "de"))
-    TestRunner:assertTrue(text:find("Always respond in English.", 1, true) ~= nil, "English: " .. text:sub(-300))
+    TestRunner:assertTrue(text:find("holds no words of their own, respond in English.", 1, true) ~= nil, "English: " .. text:sub(-300))
 end)
 
 TestRunner:test("a book from the file browser is read from its sidecar", function()
@@ -458,7 +460,7 @@ TestRunner:test("a book from the file browser is read from its sidecar", functio
     local text = bake({ interaction_languages = { "English", "French" }, primary_language = "English",
         answer_in_book_language = true, is_book_context = true,
         book_metadata = { file = "/books/closed.epub", title = "T" } }, readerOn("/books/roman.epub", "de"))
-    TestRunner:assertTrue(text:find("Always respond in French.", 1, true) ~= nil, "French: " .. text:sub(-300))
+    TestRunner:assertTrue(text:find("holds no words of their own, respond in French.", 1, true) ~= nil, "French: " .. text:sub(-300))
 end)
 
 TestRunner:test("a library action keeps the primary, even with its first book's metadata", function()
@@ -466,7 +468,7 @@ TestRunner:test("a library action keeps the primary, even with its first book's 
     local text = bake({ interaction_languages = { "English", "French" }, primary_language = "English",
         answer_in_book_language = true, is_library_context = true,
         book_metadata = { file = "/books/closed.epub", title = "T" } }, readerOn("/books/roman.epub", "de"))
-    TestRunner:assertTrue(text:find("Always respond in English.", 1, true) ~= nil, "English: " .. text:sub(-300))
+    TestRunner:assertTrue(text:find("holds no words of their own, respond in English.", 1, true) ~= nil, "English: " .. text:sub(-300))
 end)
 
 -- {response_language} as handlePredefinedPrompt resolves it: its own lines,
@@ -488,11 +490,12 @@ local cut_ok, responseLanguageOfRequest = pcall(function()
     local context_fn = cut(src, "local function getPromptContext(config)", "\n    return \"highlight\"  -- default\nend\n")
     local hpp = assert(src:find("\nhandlePredefinedPrompt = function(", 1, true))
     local pick, after = cut(src, "    local per_book_file\n", "        per_book_ds = SafeDocSettings.resolve(per_book_file, ui)\n    end\n", hpp)
-    local language = cut(src, "    local response_lang_fields = BookSettings.applyResponseLanguageOverride({",
-        "        response_lang_fields.primary_language)\n", after)
+    local language = cut(src, "    local effective_response_language = BookSettings.followResponseLanguage(",
+        "        effective_response_language = temp_config.features._session_language\n    end\n", after)
     local load_fn = loadstring or load
     return assert(load_fn("local SafeDocSettings, BookSettings, SystemPrompts = ...\n"
-        .. context_fn .. "return function(config, ui)\n    local context = getPromptContext(config)\n"
+        .. context_fn .. "return function(config, ui, temp_config)\n    local context = getPromptContext(config)\n"
+        .. "    temp_config = temp_config or { features = {} }\n"
         .. pick .. language .. "    return effective_response_language\nend\n"))(
         require("koassistant.storage.doc_settings"), BookSettings, SystemPrompts)
 end)
@@ -521,6 +524,16 @@ TestRunner:test("{response_language} of the real dispatch follows the book's lan
         book_metadata = { file = "/books/closed.epub" } }) }, ui), "English", "a library action")
 end)
 
+TestRunner:test("{response_language} names a language picked for the chat (B893)", function()
+    local ui = readerOn("/books/roman.epub", "de").ui
+    local f = { interaction_languages = { "English", "German", "French" }, primary_language = "English",
+        answer_in_book_language = true }
+    TestRunner:assertEqual(responseLanguageOfRequest({ features = f }, ui,
+        { features = { _session_language = "French" } }), "French", "the pick, over the book's German")
+    TestRunner:assertEqual(responseLanguageOfRequest({ features = f }, ui,
+        { features = { _session_language = "" } }), "German", "an empty pick is none")
+end)
+
 TestRunner:test("the system instruction and {response_language} name the same language", function()
     SIDECARS["/books/closed.epub"] = { doc_props = { language = "fr-FR" } }
     local shapes = {
@@ -541,7 +554,7 @@ TestRunner:test("the system instruction and {response_language} name the same la
             local plugin = readerOn("/books/roman.epub", "de")
             local said = responseLanguageOfRequest({ features = features() }, plugin.ui)
             local text = bake(features(), plugin)
-            TestRunner:assertTrue(text:find("Always respond in " .. said .. ".", 1, true) ~= nil,
+            TestRunner:assertTrue(text:find("holds no words of their own, respond in " .. said .. ".", 1, true) ~= nil,
                 shape.name .. (on and " (on)" or " (off)") .. ": " .. said .. " vs " .. text:sub(-300))
         end
     end

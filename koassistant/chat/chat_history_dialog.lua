@@ -1718,6 +1718,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     config.features._session_quick_answer = nil
     config.features._session_reasoning = nil
     config.features._session_model = nil
+    config.features._session_language = nil
 
     -- Private per-resume copy (parity §8c): the passed config is usually the
     -- shared module table, and reply-time Quick overrides (model/reasoning —
@@ -1765,6 +1766,10 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
             config.features._session_model = {
                 provider = cs.model.provider, model = cs.model.model,
             }
+        end
+        -- The AI response language picked for the chat (B893)
+        if type(cs.language) == "string" and cs.language ~= "" then
+            config.features._session_language = cs.language
         end
         if cs.web_search ~= nil then
             config.enable_web_search = cs.web_search
