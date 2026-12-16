@@ -123,8 +123,9 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
     local want = {
         translate_settings = "translate_engine translation_language"
             .. " | translate_takeover_koreader translate_use_context translate_auto_note",
+        -- (KOReader's dictionary in the Minimal Popup with what a long-press on a word does, B921)
         dictionary_settings = "dictionary_language | dictionary_bypass_enabled dictionary_bypass_action dictionary_short_selection_words"
-            .. " | dictionary_context_mode dictionary_auto_note",
+            .. " dictionary_in_popup | dictionary_context_mode dictionary_auto_note",
         -- (the saved answers' switch is on the Settings screen alone: set once, and
         -- the popup's long-press screen is nearly a screen tall with its actions)
         minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size",
@@ -173,6 +174,9 @@ TestRunner:test("a dial's words: a switch, a list by its value, a long value cut
         "Enable Streaming: On")
     TestRunner:assertEqual(QuickPanel.dialText(toggle, { text = "Enable Streaming", checked_func = function() return false end }),
         "Enable Streaming: Off")
+    -- a switch's shorter name for a panel (the schema's `quick_text`)
+    TestRunner:assertEqual(QuickPanel.dialText({ type = "toggle", quick_text = "Streaming" },
+        { text = "Enable Streaming", checked_func = function() return true end }), "Streaming: On")
     local dropdown = { type = "dropdown" }
     TestRunner:assertEqual(QuickPanel.dialText(dropdown, { text_func = function() return "Translate With: AI model" end }),
         "Translate With: AI model ▾")
@@ -249,7 +253,19 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
         if t == "==" then lines = lines + 1 else TestRunner:assertTrue(t:find(" + ", 1, true) == nil or t == "All Settings… + Close", "one setting to a row: " .. t) end
     end
     TestRunner:assertEqual(lines, 3, "two double lines between its three groups and one above the foot")
-    TestRunner:assertEqual(#texts, 10, "six rows, three lines, the foot: " .. table.concat(texts, " / "))
+    TestRunner:assertEqual(#texts, 11, "seven rows, three lines, the foot: " .. table.concat(texts, " / "))
+    -- a switch whose Settings name is longer than a row holds: its shorter name here (B921)
+    TestRunner:assertEqual(texts[6], "KOReader's Dictionary in the Popup: Off")
+    local long = Schema:getItemById("dictionary_in_popup")
+    TestRunner:assertEqual(long.text, "Show KOReader's Dictionary in the Minimal Popup", "the Settings row keeps its name")
+    TestRunner:assertTrue(#long.quick_text + #": Off" <= 40, "a row of a panel at its own size (" .. #long.quick_text .. ")")
+    -- the row flips the one switch both Settings rows show
+    reset()
+    local p2, store = plugin()
+    local dict = QuickPanel.show(p2, "dictionary_settings")
+    find(dict, "^KOReader's Dictionary in the Popup").callback()
+    TestRunner:assertEqual(store.features.dictionary_in_popup, true, "the key of Dictionary Settings' and the Minimal Popup's row")
+    TestRunner:assertEqual(rowTexts(shown[#shown])[6], "KOReader's Dictionary in the Popup: On", "drawn again, on")
 end)
 
 TestRunner:test("a tap on a choice picks it, a tap on a switch flips it, and the panel is drawn again; a list opens in the list popup", function()

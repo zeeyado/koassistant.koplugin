@@ -1754,13 +1754,16 @@ local SettingsSchema = {
                 {
                     -- KOReader's dictionaries in the Minimal Popup (B832;
                     -- koassistant/ui/dict_popup.lua reads it per lookup). A
-                    -- second door: the Minimal Popup screen's row (the same key)
+                    -- second door: the Minimal Popup screen's row (the same key).
+                    -- On the tile's long-press panel under a shorter name (B921)
                     id = "dictionary_in_popup",
                     type = "toggle",
+                    quick = 2,
+                    quick_text = _("KOReader's Dictionary in the Popup"),
                     text = _("Show KOReader's Dictionary in the Minimal Popup"),
                     path = "features.dictionary_in_popup",
                     default = false,
-                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup, or swipe left or right. Tap the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Minimal Popup → Show KOReader's Dictionary in the Minimal Popup."),
+                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup, or swipe left or right. Tap a link to another entry to look it up. Tap anywhere else in the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Minimal Popup → Show KOReader's Dictionary in the Minimal Popup."),
                 },
                 {
                     -- B895: the popup's own choice; the note's is Headword in the Note
@@ -1776,6 +1779,21 @@ local SettingsSchema = {
                     },
                     depends_on = { id = "dictionary_in_popup", value = true },
                     help_text = _("A dictionary lists a word under its headword: \"sow\" for \"sowed\". When KOReader's dictionary shows in the Minimal Popup, the headword stands in bold above the definition, as at the top of KOReader's dictionary window: always, only when it is not the word in the book, or never. It is not shown twice (a definition that starts with its headword). What is saved in a note follows Headword in the Note."),
+                },
+                {
+                    -- B921: which dictionary an entry is from, at the popup's foot
+                    id = "dict_popup_name",
+                    type = "dropdown",
+                    text = _("Dictionary Name in the Popup"),
+                    path = "features.dict_popup_name",
+                    default = "several",
+                    options = {
+                        { value = "several", label = _("With several entries") },
+                        { value = "always", label = _("Always") },
+                        { value = "never", label = _("Never") },
+                    },
+                    depends_on = { id = "dictionary_in_popup", value = true },
+                    help_text = _("When KOReader's dictionary shows in the Minimal Popup, the name of the dictionary an entry is from stands in small grey text at the bottom of the popup, beside the arrows: only when a word has entries to turn through, always, or never. A long name is cut short. It never makes the popup wider."),
                     separator = true,
                 },
                 {
@@ -2183,7 +2201,7 @@ local SettingsSchema = {
                     text = _("Show KOReader's Dictionary in the Minimal Popup"),
                     path = "features.dictionary_in_popup",
                     default = false,
-                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup, or swipe left or right. Tap the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup."),
+                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup, or swipe left or right. Tap a link to another entry to look it up. Tap anywhere else in the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup."),
                 },
                 {
                     id = "minimal_popup_actions",

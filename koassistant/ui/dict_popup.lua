@@ -16,7 +16,11 @@ headword above it in bold by the reader's choice (Headword in the Popup), by
 a dictionary window built for this and never shown, which takes a word held
 in the text and the mark's rows. Several dictionaries' answers: the popup's
 foot turns from one to the next (the arrows and a count; a swipe left or
-right, as in KOReader's window).
+right, as in KOReader's window), each entry in the place of the one before
+(the same side of the word, the same width), with the dictionary's name in
+small grey beside the count by the reader's choice (Dictionary Name in the
+Popup, B921). No swipe and no drag moves this popup, as the text of
+KOReader's window moves nothing (a hold and a drag does).
 
 The word stays selected as KOReader's own window keeps it while it is open:
 the selection is KOReader's. A tap inside closes the popup and opens
@@ -33,6 +37,10 @@ A word held in the popup's text is looked up again (the dictionary window's
 own handling) and its definition stands beside it, over the first; what is
 kept there goes on the first word's passage, as a lookup made inside
 KOReader's window keeps on the passage that window was opened for (B800).
+A tapped link to another entry ("bword://word", or the word alone) is looked
+up by KOReader's own function for its window's links, in that dictionary,
+and shown the same way, beside the link (B921); a link of any other kind is
+a link as in any answer.
 
 Which lookups it takes is `takes` (pure); the rest is the reader's own
 dictionary window, as before.
@@ -118,6 +126,63 @@ end
 function DictPopup.headwordMode(features)
     local mode = type(features) == "table" and features.dict_popup_headword or nil
     return DictButtons.HEADWORD_MODES[mode] and mode or "always"
+end
+
+--- The reader's choice of the dictionary's name at the popup's foot
+--- (Dictionary Name in the Popup, `dict_popup_name`), pure: "several" as
+--- shipped (a lookup with more than one entry to tell apart), "always",
+--- "never".
+DictPopup.NAME_MODES = { several = true, always = true, never = true }
+function DictPopup.nameMode(features)
+    local mode = type(features) == "table" and features.dict_popup_name or nil
+    return DictPopup.NAME_MODES[mode] and mode or "several"
+end
+
+--- The line at the popup's foot, pure: the name of the dictionary the shown
+--- entry is from, by the reader's choice (nameMode); nil = no line.
+-- @param count how many entries the lookup has
+function DictPopup.footName(mode, name, count)
+    if type(name) ~= "string" or not name:find("%S") then return nil end
+    if mode == "never" then return nil end
+    if mode ~= "always" and (tonumber(count) or 0) < 2 then return nil end
+    return name
+end
+
+--- The word a link of a dictionary's entry leads to, pure, as KOReader's
+--- window reads one: "bword://word", or the word alone. nil for an address
+--- of any other kind (a web page) and for none.
+function DictPopup.linkedWord(uri)
+    if type(uri) ~= "string" then return nil end
+    local word
+    if uri:sub(1, 8) == "bword://" then
+        word = uri:sub(9)
+    elseif uri:find("://", 1, true) then
+        return nil
+    else
+        word = uri
+    end
+    if word == "" then return nil end
+    return word
+end
+
+--- A link's rectangle on the screen, pure: KOReader's HTML widget gives a
+--- link's place in the entry's own page, in fractions of a pixel; the popup
+--- that shows the linked entry stands beside it on the screen.
+-- @param link { uri, x0, y0, x1, y1 }
+-- @param at { x, y } where the HTML widget stands on the screen (nil = at the origin)
+-- @return table|nil the link, placed
+function DictPopup.linkOnScreen(link, at)
+    if type(link) ~= "table" then return nil end
+    for _idx, key in ipairs({ "x0", "y0", "x1", "y1" }) do
+        if type(link[key]) ~= "number" then return nil end
+    end
+    local dx = type(at) == "table" and tonumber(at.x) or 0
+    local dy = type(at) == "table" and tonumber(at.y) or 0
+    return {
+        uri = link.uri,
+        x0 = math.floor(link.x0 + dx), y0 = math.floor(link.y0 + dy),
+        x1 = math.ceil(link.x1 + dx), y1 = math.ceil(link.y1 + dy),
+    }
 end
 
 -- Text as HTML text
@@ -442,6 +507,24 @@ local function showMenu(state, popup, anchor)
     UIManager:show(dialog)
 end
 
+-- A tap on a link of the shown entry. One that leads to another entry is
+-- looked up as KOReader's window looks one up (its own function: in that
+-- dictionary, the word as the link names it; KOReader's selection of the
+-- first word stays this lookup's to clear, the popup holds it), and the
+-- lookup comes back through `take` with the link's place: its popup stands
+-- beside the link, over this one.
+-- @return boolean taken (false: a link as in any answer)
+local function followLink(state, result, link, box)
+    if not DictPopup.linkedWord(type(link) == "table" and link.uri or nil) then return false end
+    local dict = state.dict
+    if type(dict.onHtmlDictionaryLinkTapped) ~= "function" then return false end
+    local placed = DictPopup.linkOnScreen(link, type(box) == "table" and box.dimen or nil)
+    if not placed then return false end
+    local ok, err = pcall(dict.onHtmlDictionaryLinkTapped, dict, result.dict, placed)
+    if not ok then logger.warn("KOAssistant: a dictionary link's lookup failed:", tostring(err)) end
+    return true
+end
+
 -- The keep mark: the shown definition as the word's note, and back out
 local function keepSpec(state)
     if not state.selection then return nil end
@@ -525,13 +608,24 @@ function DictPopup.show(state)
     state.viewer = viewer
     local MinimalPopup = require("koassistant.ui.minimal_popup")
     local count = #state.results
+    -- (where the popup this one follows stood: another entry, another size)
+    local stay = state.stay
+    state.stay = nil
     local shown, popup = MinimalPopup.showForResponse({
         text = text,
         viewer = viewer,
-        -- the entry as KOReader's window draws it, at the popup's font size
+        -- the entry as KOReader's window draws it, at the popup's font size;
+        -- its links to other entries are followed
         content = function(w, h, dialog, font_size)
-            return viewer:entryWidget(html, w, h, dialog, { css = css, folder = folder, font_size = font_size })
+            return viewer:entryWidget(html, w, h, dialog, { css = css, folder = folder, font_size = font_size,
+                on_link = function(link, box) return followLink(state, result, link, box) end })
         end,
+        -- the dictionary's name beside the count, by the reader's choice
+        caption = DictPopup.footName(DictPopup.nameMode(features), from and from.dictionary, count),
+        stay = stay,
+        -- (as the text of KOReader's window: a swipe turns or scrolls and
+        -- moves nothing)
+        still = true,
         -- (the first look: built where KOReader builds its window, and shown
         -- by KOReader in its place)
         unshown = state.unshown,
@@ -552,9 +646,13 @@ function DictPopup.show(state)
             end,
         } or nil,
         -- (shown again, at another font size or for another result: from the
-        -- lookup's state, kept or not as it is by then; a result with nothing
-        -- to show opens KOReader's window, as a first look with nothing does)
-        again = function()
+        -- lookup's state, kept or not as it is by then; one of several
+        -- entries in the place of the popup it follows, while a single
+        -- entry's box, as narrow as its text, is placed by its word again; a
+        -- result with nothing to show opens KOReader's window, as a first
+        -- look with nothing does)
+        again = function(before)
+            state.stay = count > 1 and type(before) == "table" and before.placed and before:placed() or nil
             if DictPopup.show(state) then return true end
             DictPopup.expand(state)
             return false

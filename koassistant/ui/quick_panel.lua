@@ -19,7 +19,8 @@ How a row looks, one setting to a row:
 - a row with `quick_choices = true` shows its choices side by side, the one in
   use marked ("● AI model" "○ Google Translate"; an option's `short` label
   where it has one): a tap picks;
-- a switch reads "Name: On" and a tap flips it;
+- a switch reads "Name: On" and a tap flips it (under the row's `quick_text`
+  where its Settings name is longer than a panel's row holds at its size);
 - a list reads "Name: value ▾" and opens in the quick list popup; a number
   opens its spinner;
 - a held row shows the Settings row's own help.
@@ -85,7 +86,9 @@ end
 function QuickPanel.dialText(item, menu_item)
     local label = labelOf(menu_item)
     if item.type == "toggle" then
-        return T(_("%1: %2"), label, menu_item.checked_func() and _("On") or _("Off"))
+        -- (a switch's shorter name for a panel: KOReader draws a row wider
+        -- than the panel in a smaller font)
+        return T(_("%1: %2"), item.quick_text or label, menu_item.checked_func() and _("On") or _("Off"))
     end
     if item.type == "radio" and not item.text_func then
         -- a radio row names itself alone: its value is the checked choice

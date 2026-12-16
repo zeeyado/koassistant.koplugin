@@ -7,9 +7,10 @@
 -- window, what it shows of a result and the turning (pure); a lookup's flow
 -- on stand-ins (shown, closed, opened in KOReader's window, kept and taken
 -- out, a failed show handing everything back, a word looked up inside the
--- popup, the mark's menu); main.lua's wrapper of showDict, cut from the
--- source; the two doors of the switch. The popup's own turning row is in
--- test_minimal_popup.lua; the real widgets in the real app's scenario.
+-- popup, a tapped link, the mark's menu); main.lua's wrapper of showDict, cut
+-- from the source; the two doors of the switch. The popup's own foot line and
+-- its staying in place are in test_minimal_popup.lua; the real widgets in the
+-- real app's scenario.
 --
 -- Run: lua tests/unit/test_dict_popup.lua  (or lua tests/run_tests.lua --unit)
 
@@ -140,6 +141,63 @@ TestRunner:test("the headword's choice: Always as shipped, the note's choice its
     TestRunner:assertEqual(Schema.getDefaults()["features.dict_popup_headword"], "always")
 end)
 
+TestRunner:test("the dictionary's name at the foot: with several entries as shipped, always, never (B921)", function()
+    TestRunner:assertEqual(DictPopup.nameMode({}), "several")
+    TestRunner:assertEqual(DictPopup.nameMode(nil), "several")
+    TestRunner:assertEqual(DictPopup.nameMode({ dict_popup_name = "always" }), "always")
+    TestRunner:assertEqual(DictPopup.nameMode({ dict_popup_name = "never" }), "never")
+    TestRunner:assertEqual(DictPopup.nameMode({ dict_popup_name = "sometimes" }), "several", "an unknown value")
+    local Schema = require("koassistant.ui.settings_schema")
+    TestRunner:assertEqual(Schema.getDefaults()["features.dict_popup_name"], "several")
+    -- the schema offers exactly the choices the reader of the setting knows
+    local row = Schema:getItemById("dict_popup_name")
+    local offered = {}
+    for _i, option in ipairs(row.options) do offered[#offered + 1] = option.value end
+    table.sort(offered)
+    TestRunner:assertEqual(table.concat(offered, " "), "always never several")
+    for _i, value in ipairs(offered) do TestRunner:assertTrue(DictPopup.NAME_MODES[value], value) end
+    TestRunner:assertEqual(row.depends_on.id, "dictionary_in_popup", "greyed while the popup does not show the dictionary")
+    -- the line itself
+    TestRunner:assertEqual(DictPopup.footName("several", "First Dictionary", 3), "First Dictionary", "entries to tell apart")
+    TestRunner:assertEqual(DictPopup.footName("several", "First Dictionary", 1), nil, "one entry: no line at all")
+    TestRunner:assertEqual(DictPopup.footName("always", "First Dictionary", 1), "First Dictionary")
+    TestRunner:assertEqual(DictPopup.footName("never", "First Dictionary", 3), nil)
+    TestRunner:assertEqual(DictPopup.footName("always", "  ", 3), nil, "a dictionary with no name")
+    TestRunner:assertEqual(DictPopup.footName("always", nil, 3), nil)
+end)
+
+TestRunner:test("a link of an entry: the word it leads to as KOReader's window reads one, its place on the screen (B921)", function()
+    TestRunner:assertEqual(DictPopup.linkedWord("bword://lamp"), "lamp")
+    TestRunner:assertEqual(DictPopup.linkedWord("bword://oil lamp"), "oil lamp", "the word as the link names it")
+    TestRunner:assertEqual(DictPopup.linkedWord("lamp"), "lamp", "no protocol: the word alone")
+    TestRunner:assertEqual(DictPopup.linkedWord("https://example.org/lamp"), nil, "a web page is no entry")
+    TestRunner:assertEqual(DictPopup.linkedWord("bword://"), nil, "no word")
+    TestRunner:assertEqual(DictPopup.linkedWord(""), nil)
+    TestRunner:assertEqual(DictPopup.linkedWord(nil), nil)
+    -- held against the installed app's own reading of a link, when there is one to read
+    local f = io.open("/Applications/KOReader.app/Contents/koreader/frontend/apps/reader/modules/readerdictionary.lua", "r")
+    if f then
+        local src = f:read("*a")
+        f:close()
+        local body = src:match("function ReaderDictionary:onHtmlDictionaryLinkTapped%(dictionary, link%)(.-)\nend\n")
+        TestRunner:assertTrue(body ~= nil, "KOReader still follows a dictionary's links in this function")
+        TestRunner:assertTrue(body:find('local url_prefix = "bword://"', 1, true) ~= nil, "bword:// names an entry")
+        TestRunner:assertTrue(body:find('link.uri:find("://")', 1, true) ~= nil, "any other address is left alone")
+        TestRunner:assertTrue(body:find("x = link.x0", 1, true) ~= nil and body:find("{link_box}", 1, true) ~= nil,
+            "the link's rectangle is handed on as the looked-up word's place")
+    end
+    -- the HTML widget gives a link's place in the entry's page, in fractions of a pixel
+    local placed = DictPopup.linkOnScreen({ uri = "bword://lamp", x0 = 10.4, y0 = 30.2, x1 = 80.6, y1 = 52.9 }, { x = 100, y = 400 })
+    TestRunner:assertEqual(placed.uri, "bword://lamp")
+    TestRunner:assertEqual(placed.x0, 110)
+    TestRunner:assertEqual(placed.y0, 430)
+    TestRunner:assertEqual(placed.x1, 181, "whole pixels: the popup beside it is laid out by them")
+    TestRunner:assertEqual(placed.y1, 453)
+    TestRunner:assertEqual(DictPopup.linkOnScreen({ uri = "x", x0 = 1, y0 = 2, x1 = 3, y1 = 4 }, nil).x0, 1, "a widget not yet placed")
+    TestRunner:assertEqual(DictPopup.linkOnScreen({ uri = "x" }, { x = 1, y = 1 }), nil, "a link with no rectangle")
+    TestRunner:assertEqual(DictPopup.linkOnScreen(nil, { x = 1, y = 1 }), nil)
+end)
+
 TestRunner:test("turning: one step on or back, round the ends as KOReader's window turns", function()
     TestRunner:assertEqual(DictPopup.turned(1, 3, 1), 2)
     TestRunner:assertEqual(DictPopup.turned(3, 3, 1), 1, "on from the last: the first")
@@ -176,7 +234,9 @@ function Viewer:entryWidget(html, w, h, dialog, opts)
 end
 
 local function popupStandIn(opts)
-    local p = { opts = opts, closed = 0, reopened = 0 }
+    -- (where it stands on the screen: a number per popup, so each one's is its own)
+    local p = { opts = opts, closed = 0, reopened = 0, place = { x = 71, top = 100 + #asked, bottom = 300, side = "above" } }
+    function p:placed() return self.place end
     function p:onClose() self.closed = self.closed + 1; if opts.on_close then opts.on_close() end; return true end
     function p:reopen() self.reopened = self.reopened + 1; return opts.again and opts.again(self) end
     function p:fontRow() return { text = "Popup font size", callback = function() end } end
@@ -306,6 +366,86 @@ TestRunner:test("turning: the next dictionary in a popup at the same place, kept
     TestRunner:assertEqual(asked[3].text, "past of sow")
     TestRunner:assertEqual(log.closed, 0, "turning ends nothing")
     TestRunner:assertEqual(log.cleared, 0)
+    -- each one in the place of the one before (B921): where that popup stood, read at the turn
+    TestRunner:assertEqual(asked[1].stay, nil, "the first look is placed by the word")
+    TestRunner:assertEqual(asked[2].stay, asked[1]._popup.place, "the second where the first stood")
+    TestRunner:assertEqual(asked[3].stay, asked[2]._popup.place, "and after a size change where the second stood")
+    -- no swipe and no drag moves it, as the text of KOReader's window; the dictionary's name beside the count
+    for i = 1, 3 do TestRunner:assertEqual(asked[i].still, true) end
+    TestRunner:assertEqual(asked[1].caption, "First Dictionary")
+    TestRunner:assertEqual(asked[2].caption, "Second Dictionary", "the name of the entry shown")
+end)
+
+TestRunner:test("one entry: no name unless the reader asked for it always, and a size change places the box by its word again", function()
+    useStandIns()
+    local plugin, dict, window, close = reader(ON)
+    DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+    TestRunner:assertEqual(asked[1].caption, nil, "nothing to tell apart: no line at the foot")
+    TestRunner:assertEqual(asked[1].turn, nil)
+    TestRunner:assertEqual(asked[1].still, true)
+    asked[1]._popup:reopen()
+    TestRunner:assertEqual(asked[2].stay, nil, "a box as narrow as its text stands under its word's middle, at any size")
+    useStandIns()
+    plugin, dict, window, close = reader({ dictionary_in_popup = true, dict_popup_name = "always" })
+    DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+    TestRunner:assertEqual(asked[1].caption, "First Dictionary")
+    useStandIns()
+    plugin, dict, window, close = reader({ dictionary_in_popup = true, dict_popup_name = "never" })
+    DictPopup.take(plugin, dict, window, "sowed", results(3), BOXES, nil, close)
+    TestRunner:assertEqual(asked[1].caption, nil, "Never: the count alone")
+    TestRunner:assertEqual(asked[1].turn.count, 3)
+end)
+
+TestRunner:test("a tapped link to another entry: looked up by KOReader's own function, shown beside the link over the first (B921)", function()
+    useStandIns()
+    local plugin, dict, window, close, log = reader(ON)
+    local followed = {}
+    dict.onHtmlDictionaryLinkTapped = function(self, dictionary, link)
+        followed[#followed + 1] = { self = self, dictionary = dictionary, link = link }
+        -- (KOReader's function: only the first window keeps the selection)
+        self.highlight = nil
+    end
+    DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
+    asked[1].turn.go(2, asked[1]._popup)
+    local on_link = asked[2].content(300, 200, "the popup", 18).drawn.opts.on_link
+    TestRunner:assertTrue(type(on_link) == "function", "the entry's drawing is handed the popup's link handling")
+    -- the HTML widget stands at 120, 400 on the screen; the link's place is in its page
+    local box = { dimen = { x = 120, y = 400, w = 500, h = 200 } }
+    TestRunner:assertEqual(on_link({ uri = "bword://lamp", x0 = 10.5, y0 = 20, x1 = 70, y1 = 44 }, box), true, "taken")
+    TestRunner:assertEqual(#followed, 1)
+    TestRunner:assertEqual(followed[1].self, dict, "KOReader's dictionary module's own function")
+    TestRunner:assertEqual(followed[1].dictionary, "Second Dictionary", "in the dictionary of the entry shown, as KOReader's window asks")
+    TestRunner:assertEqual(followed[1].link.uri, "bword://lamp")
+    TestRunner:assertEqual(followed[1].link.x0, 130, "the link's place on the screen")
+    TestRunner:assertEqual(followed[1].link.y1, 444)
+    -- a web link is a link as in any answer; nothing is looked up
+    TestRunner:assertEqual(on_link({ uri = "https://example.org", x0 = 1, y0 = 2, x1 = 3, y1 = 4 }, box), false)
+    TestRunner:assertEqual(on_link({ x0 = 1, y0 = 2, x1 = 3, y1 = 4 }, box), false, "a link that names nothing")
+    TestRunner:assertEqual(#followed, 1)
+    -- KOReader's lookup comes back with the link's rectangle as the word's place: a popup of its own,
+    -- over the first, and what is kept there goes on the first word's passage
+    local link_boxes = { { x = 130, y = 420, w = 60, h = 24 } }
+    TestRunner:assertTrue(DictPopup.take(plugin, dict, window, "lamp", results(1), link_boxes, nil, function() end))
+    TestRunner:assertEqual(#DictPopup.open, 2, "the first popup stays under it")
+    TestRunner:assertEqual(asked[3].word_boxes, link_boxes, "beside the link")
+    TestRunner:assertEqual(asked[3].stay, nil, "placed by the link, not in the first popup's place")
+    TestRunner:assertEqual(asked[3].selection_data, nil, "no passage of its own")
+    TestRunner:assertTrue(asked[3].keep ~= nil, "it can be kept: on the first word's passage")
+    -- the first word's selection is still the first popup's to clear
+    asked[3]._popup:onClose()
+    TestRunner:assertEqual(log.cleared, 0, "closing the link's popup leaves the first word selected")
+    asked[2]._popup:onClose()
+    TestRunner:assertEqual(log.cleared, 1, "the first popup's close takes it off, though KOReader's function dropped its own hold of it")
+    -- a KOReader with no such function, or one that fails: the link is not the popup's, and nothing breaks
+    useStandIns()
+    plugin, dict, window, close = reader(ON)
+    DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+    on_link = asked[1].content(300, 200, "the popup", 18).drawn.opts.on_link
+    TestRunner:assertEqual(on_link({ uri = "bword://lamp", x0 = 1, y0 = 2, x1 = 3, y1 = 4 }, box), false,
+        "no function to follow it: a link as in any answer")
+    dict.onHtmlDictionaryLinkTapped = function() error("a failure of KOReader's") end
+    TestRunner:assertEqual(on_link({ uri = "bword://lamp", x0 = 1, y0 = 2, x1 = 3, y1 = 4 }, box), true,
+        "the link was the dictionary's: no External link box for it")
 end)
 
 TestRunner:test("a tap inside: KOReader's window for the same lookup, at the entry shown, with all it carried", function()

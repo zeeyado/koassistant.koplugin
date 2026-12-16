@@ -1864,6 +1864,302 @@ TestRunner:test("several answers: a tap on an arrow or a swipe turns, a tap else
     if not ok then error(err, 0) end
 end)
 
+-- ── The foot line, and a popup in the place of the one before (B921) ────────
+-- The widgets the foot line is built of, which the shared mock has no stub
+-- for; a text widget that measures itself; a screen that knows its density;
+-- KOReader's small padding as a number that shows
+local function withFoot(fn)
+    local extra = {}
+    for _i, name in ipairs({ "ui/widget/horizontalgroup", "ui/widget/verticalspan", "ui/widget/horizontalspan" }) do
+        if not package.loaded[name] then
+            local C = {}
+            function C:new(o) return setmetatable(o or {}, { __index = self }) end
+            package.loaded[name] = C
+            extra[#extra + 1] = name
+        end
+    end
+    local TextWidget = assert(captured(MinimalPopup.init, "TextWidget"), "the popup's text widget class")
+    local had_size = rawget(TextWidget, "getSize")
+    TextWidget.getSize = function(self) return { w = 12 * #(self.text or ""), h = 30 } end
+    local had_dpi = rawget(Screen, "getDPI")
+    Screen.getDPI = function() return 300 end
+    local had_small = Size.padding.small
+    Size.padding.small = 4
+    local ok, err = pcall(withWidgets, fn)
+    Size.padding.small = had_small
+    TextWidget.getSize = had_size
+    Screen.getDPI = had_dpi
+    for _i, name in ipairs(extra) do package.loaded[name] = nil end
+    if not ok then error(err, 0) end
+end
+local function turningTo(went)
+    return function(index, count)
+        return { index = index, count = count, go = function(i, popup) went[#went + 1] = { index = i, popup = popup } end }
+    end
+end
+
+TestRunner:test("several answers: one low line under the text, the name in grey beside the count, cut to its room (B921)", function()
+    withFoot(function()
+        local turning = turningTo({})
+        local finger = MinimalPopup.fingerSize(300)
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
+            turn = turning(2, 7), caption = "A Dictionary With a Very Long Name" })
+        local p = shown
+        local content = p.frame[1]
+        TestRunner:assertEqual(content[1], p.scroll_w, "the text first")
+        TestRunner:assertTrue(content[2].width <= 4, "the line right under it: the small padding at most (" .. tostring(content[2].width) .. ")")
+        TestRunner:assertEqual(p.frame.padding_bottom, 4, "and the small padding under the line: no row of its own, no inset")
+        local line = content[3]
+        local row, name = line[1], line[3]
+        TestRunner:assertEqual(row[2].text, "2 / 7", "the count between the arrows")
+        TestRunner:assertEqual(row[1][1].text, MinimalPopup.TURN_SIGNS.left)
+        TestRunner:assertEqual(row[3][1].text, MinimalPopup.TURN_SIGNS.right)
+        TestRunner:assertEqual(row[1].dimen.h, 30, "the line is as tall as its small text: the arrows stand inside it")
+        TestRunner:assertEqual(row[1].dimen.w, finger, "an arrow's column is still a finger wide")
+        TestRunner:assertTrue(MinimalPopup.FOOT_FONT.text <= 16 and MinimalPopup.FOOT_FONT.arrow < 28,
+            "small text, smaller arrows than the row of its own had")
+        TestRunner:assertEqual(p.turn_place.on.h, finger, "and an arrow still takes a touch a finger tall, up over the text's end")
+        TestRunner:assertEqual(name.text, "A Dictionary With a Very Long Name")
+        TestRunner:assertEqual(name.face, row[2].face, "in the count's small face")
+        TestRunner:assertTrue(name.fgcolor ~= nil, "in grey")
+        -- what the line has left beside the arrows, a gap and the corner sign: KOReader's
+        -- text widget cuts the name there with an ellipsis
+        TestRunner:assertEqual(name.max_width, BOX_TEXT_W - (2 * finger + 60) - 10 - (22 + 4))
+        TestRunner:assertEqual(p.scroll_w.width, BOX_TEXT_W, "the name never widens the box")
+        -- a popup that turns keeps its width whatever its text: the next entry stands in its place
+        local lined = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h)
+            return linedWidget({ 400, 300 })(w, h)
+        end }
+        MinimalPopup.showForResponse({ history = history("a"), viewer = lined, turn = turning(1, 2) })
+        TestRunner:assertEqual(shown.hugs_text, nil, "no hugging while there are answers to turn through")
+        TestRunner:assertEqual(shown.scroll_w.width, BOX_TEXT_W)
+        -- one answer with a name (the caller's choice): the name alone, and the box still hugs its text
+        MinimalPopup.showForResponse({ history = history("a"), viewer = lined, caption = "A Dictionary With a Very Long Name" })
+        p = shown
+        TestRunner:assertEqual(p.turn_place, nil, "no arrows")
+        TestRunner:assertEqual(p.hugs_text, true)
+        line = p.frame[1][3]
+        TestRunner:assertEqual(#line, 1, "the name alone in the line")
+        TestRunner:assertEqual(line[1].max_width, p.scroll_w.width, "cut to the box its text made")
+        -- no name and one answer: no line at all, the frame as it always was
+        MinimalPopup.showForResponse({ history = history("a"), viewer = lined, caption = "  " })
+        TestRunner:assertEqual(shown.frame[1], shown.scroll_w)
+        MinimalPopup.showForResponse({ history = history("a"), viewer = lined })
+        TestRunner:assertEqual(shown.frame[1], shown.scroll_w)
+    end)
+    -- the room a name has, pure
+    TestRunner:assertEqual(MinimalPopup.captionRoom({ content_w = 700, turn_w = 274, gap = 10, sign_w = 26, least = 90 }), 390)
+    TestRunner:assertEqual(MinimalPopup.captionRoom({ content_w = 700, turn_w = 0, gap = 10, sign_w = 26, least = 90 }), 674,
+        "alone in the line: no gap to keep from a count")
+    TestRunner:assertEqual(MinimalPopup.captionRoom({ content_w = 380, turn_w = 274, gap = 10, sign_w = 26, least = 90 }), nil,
+        "too little for a few letters: no name, the count alone")
+end)
+
+TestRunner:test("where the next answer stands: on the side of the word the one before stood on, its edge by the word kept (B921)", function()
+    -- which side of its word a box is on, read off the screen
+    local word = { x = 300, y = 400, w = 80, h = 30 }
+    TestRunner:assertEqual(MinimalPopup.sideOf({ x = 71, y = 150, w = 600, h = 240 }, word, word), "above")
+    TestRunner:assertEqual(MinimalPopup.sideOf({ x = 71, y = 440, w = 600, h = 240 }, word, word), "below")
+    TestRunner:assertEqual(MinimalPopup.sideOf({ x = 71, y = 150, w = 600, h = 262 }, word, word), "above",
+        "a box that reaches a few pixels into the word's line is still above it")
+    TestRunner:assertEqual(MinimalPopup.sideOf({ x = 71, y = 300, w = 600, h = 240 }, word, word), nil, "over the word: neither")
+    TestRunner:assertEqual(MinimalPopup.sideOf({ x = 71, y = 150, w = 600, h = 240 }, nil, nil), nil, "no word known")
+    -- a passage over several lines: above its first line, under its last
+    local first, last = { x = 300, y = 400, w = 80, h = 30 }, { x = 40, y = 520, w = 200, h = 30 }
+    TestRunner:assertEqual(MinimalPopup.sideOf({ x = 71, y = 560, w = 600, h = 100 }, first, last), "below")
+    TestRunner:assertEqual(MinimalPopup.sideOf({ x = 71, y = 440, w = 600, h = 60 }, first, last), nil, "between its lines")
+
+    -- how tall the next one may be there: a cap of 650, a frame that adds 60, 170 the least worth a box,
+    -- a screen 1448 tall
+    local above = { x = 71, top = 150, bottom = 390, side = "above" }
+    TestRunner:assertEqual(MinimalPopup.capStaying(above, 650, 60, 170, 1448), 330, "above: down to where the foot was, up to the screen's top")
+    TestRunner:assertEqual(MinimalPopup.capStaying({ x = 71, top = 700, bottom = 900, side = "above" }, 650, 60, 170, 1448), 650,
+        "room enough: the cap as it is")
+    TestRunner:assertEqual(MinimalPopup.capStaying({ x = 71, top = 20, bottom = 229, side = "above" }, 650, 60, 170, 1448), nil,
+        "too little there for a few lines: placed as a first popup is")
+    TestRunner:assertEqual(MinimalPopup.capStaying({ x = 71, top = 20, bottom = 230, side = "above" }, 650, 60, 170, 1448), 170)
+    local below = { x = 71, top = 1000, bottom = 1200, side = "below" }
+    TestRunner:assertEqual(MinimalPopup.capStaying(below, 650, 60, 170, 1448), 388, "below: from where the top was to the screen's foot")
+    TestRunner:assertEqual(MinimalPopup.capStaying({ x = 71, top = 1300, bottom = 1440, side = "below" }, 650, 60, 170, 1448), nil)
+    TestRunner:assertEqual(MinimalPopup.capStaying({ x = 71, top = 1000, bottom = 1200 }, 650, 60, 170, 1448), 388,
+        "a box the reader moved over its word: its top stays")
+    TestRunner:assertEqual(MinimalPopup.capStaying(nil, 650, 60, 170, 1448), nil, "a first popup")
+    TestRunner:assertEqual(MinimalPopup.capStaying({ side = "above" }, 650, 60, 170, 1448), nil, "a place that is not one")
+
+    -- where KOReader's container puts it then: its own rule for an anchored window that hangs under its
+    -- anchor (MovableContainer:ensureAnchor), in either direction of the interface
+    local function koreader(a, w, h, screen_w, screen_h, mirrored)
+        local left = mirrored and (a.x + a.w - w) or a.x
+        if left < 0 then left = 0 elseif left + w > screen_w then left = screen_w - w end
+        local over, under = a.y - h, screen_h - (a.y + a.h + h)
+        local top
+        if under >= 0 then top = a.y + a.h
+        elseif over >= 0 then top = a.y - h
+        elseif over >= under then top = 0
+        else top = screen_h - h end
+        return left, math.max(top, 0)
+    end
+    for _i, mirrored in ipairs({ false, true }) do
+        -- a short entry after a tall one, above the word: its foot stays on the word's side
+        local a, under = MinimalPopup.stayAnchor(above, 600, 120, 1448)
+        TestRunner:assertEqual(under, true)
+        local left, top = koreader(a, 600, 120, 1072, 1448, mirrored)
+        TestRunner:assertEqual(left, 71, "the left edge where it was")
+        TestRunner:assertEqual(top + 120, 390, "the foot where it was: it does not jump under the word")
+        -- a tall one after a short one: it grows upward
+        left, top = koreader(MinimalPopup.stayAnchor(above, 600, 380, 1448), 600, 380, 1072, 1448, mirrored)
+        TestRunner:assertEqual(top + 380, 390)
+        -- one a pixel taller than the room above stays on the screen and on its side
+        left, top = koreader(MinimalPopup.stayAnchor(above, 600, 391, 1448), 600, 391, 1072, 1448, mirrored)
+        TestRunner:assertEqual(top, 0, "never under the word, where KOReader's own rule would put it")
+        -- under the word: the top stays, whatever the height
+        left, top = koreader(MinimalPopup.stayAnchor(below, 600, 120, 1448), 600, 120, 1072, 1448, mirrored)
+        TestRunner:assertEqual(top, 1000)
+        left, top = koreader(MinimalPopup.stayAnchor(below, 600, 440, 1448), 600, 440, 1072, 1448, mirrored)
+        TestRunner:assertEqual(top, 1000)
+        TestRunner:assertEqual(left, 71)
+        -- taller than the room under it: up as far as it must to be whole on the screen
+        left, top = koreader(MinimalPopup.stayAnchor(below, 600, 500, 1448), 600, 500, 1072, 1448, mirrored)
+        TestRunner:assertEqual(top + 500, 1448)
+    end
+    -- (a rectangle of its own at every call: KOReader's container writes on the one it is given)
+    TestRunner:assertTrue(MinimalPopup.stayAnchor(above, 600, 120, 1448) ~= MinimalPopup.stayAnchor(above, 600, 120, 1448))
+end)
+
+TestRunner:test("the next answer is laid out for the place it takes, and says where it stands for the one after (B921)", function()
+    withFoot(function()
+        local MovableContainer = assert(captured(MinimalPopup.buildAnchor, "MovableContainer"), "the popup's container class")
+        local had = rawget(MovableContainer, "ensureAnchor")
+        MovableContainer.ensureAnchor = function() end
+        local ok, err = pcall(function()
+            local turning = turningTo({})
+            local word = { { x = 300, y = 410, w = 60, h = 20 } }
+            local long = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h) return htmlWidget(5000)(w, h) end }
+            local short = keepingViewer({})
+            -- what the frame adds here: the line (30) between two small paddings, a border of 1 each side
+            local chrome = 4 + 30 + 4 + 2
+            -- the one before stood above its word, from 190 to 400
+            MinimalPopup.showForResponse({ history = history("short"), viewer = short, turn = turning(2, 3),
+                word_boxes = word, ui = {}, stay = { x = 50, top = 190, bottom = 400, side = "above" } })
+            local p = shown
+            TestRunner:assertTrue(p.stay ~= nil, "the place is taken")
+            TestRunner:assertEqual(p.cap, CAP, "room enough above: the cap as it is")
+            local a, under = p.movable.anchor()
+            TestRunner:assertEqual(a.x, 50, "the left edge where it was")
+            TestRunner:assertEqual(a.y + 200, 400, "the foot where it was (a frame 200 tall here)")
+            TestRunner:assertEqual(a.w, 600, "as wide as the frame: the edge holds in an interface that runs right to left")
+            TestRunner:assertEqual(a.h, 0)
+            TestRunner:assertEqual(under, true)
+            -- a long entry in a low place: as tall as the room above the word, and it scrolls there
+            MinimalPopup.showForResponse({ history = history("long"), viewer = long, turn = turning(2, 3),
+                word_boxes = word, ui = {}, stay = { x = 50, top = 60, bottom = 200, side = "above" } })
+            p = shown
+            TestRunner:assertEqual(p.cap, 200 - chrome, "the room down to where the foot was, less the frame")
+            TestRunner:assertEqual(p.stands_beside, true)
+            TestRunner:assertTrue(p:hasOverflow(), "the entry scrolls in it")
+            -- the one before stood under its word: the top stays
+            MinimalPopup.showForResponse({ history = history("long"), viewer = long, turn = turning(2, 3),
+                word_boxes = word, ui = {}, stay = { x = 50, top = 440, bottom = 520, side = "below" } })
+            p = shown
+            TestRunner:assertEqual(p.cap, 600 - 440 - chrome, "the room from where the top was to the screen's foot")
+            MinimalPopup.showForResponse({ history = history("short"), viewer = short, turn = turning(2, 3),
+                word_boxes = word, ui = {}, stay = { x = 50, top = 300, bottom = 380, side = "below" } })
+            a = shown.movable.anchor()
+            TestRunner:assertEqual(a.y, 300, "the top where it was")
+            -- that side has too little room for a few lines: placed as a first popup, by its word
+            MinimalPopup.showForResponse({ history = history("short"), viewer = short, turn = turning(2, 3),
+                word_boxes = word, ui = {}, stay = { x = 50, top = 10, bottom = 100, side = "above" } })
+            p = shown
+            TestRunner:assertEqual(p.stay, nil, "the place is let go")
+            a, under = p.movable.anchor()
+            TestRunner:assertEqual(a.y, 410 - 4, "anchored on the word, the small padding off it")
+            TestRunner:assertEqual(a.h, 20 + 8)
+            TestRunner:assertEqual(under, true, "under it by preference, as any first popup")
+            -- the panel is at the screen's foot whatever stood before
+            MinimalPopup.showForResponse({ history = history("short"), viewer = short, turn = turning(2, 3), style = "panel",
+                word_boxes = word, ui = {}, stay = { x = 50, top = 190, bottom = 400, side = "above" } })
+            TestRunner:assertEqual(shown.stay, nil)
+            TestRunner:assertEqual(shown.movable, nil)
+            TestRunner:assertEqual(shown:placed(), nil, "and has no place to hand on")
+
+            -- where a popup stands, for the one that takes its place
+            MinimalPopup.showForResponse({ history = history("short"), viewer = short, turn = turning(1, 3),
+                word_boxes = word, ui = {} })
+            p = shown
+            TestRunner:assertEqual(p:placed(), nil, "not on the screen yet: nothing to take the place of")
+            painted(p)
+            p.home = { x = 0, y = 0 }
+            local at_now = p:placed()
+            TestRunner:assertEqual(at_now.x, 100)
+            TestRunner:assertEqual(at_now.top, 100)
+            TestRunner:assertEqual(at_now.bottom, 300)
+            TestRunner:assertEqual(at_now.side, "above", "read off the screen: its foot is over the word (at 410)")
+            -- moved by the reader under the word, or over it
+            p.movable.dimen = { x = 100, y = 440, w = 600, h = 150 }
+            TestRunner:assertEqual(p:placed().side, "below")
+            p.movable.dimen = { x = 100, y = 300, w = 600, h = 200 }
+            TestRunner:assertEqual(p:placed().side, nil, "over its word: neither side, its top stays")
+            TestRunner:assertEqual(p:placed().top, 300)
+            -- the caller hands it on at a turn
+            local spec_src = read("koassistant/ui/minimal_popup.lua")
+            TestRunner:assertTrue(spec_src:find("stay = opts.stay,", 1, true) ~= nil, "showForResponse takes the place")
+            TestRunner:assertTrue(spec_src:find("still = opts.still,", 1, true) ~= nil)
+            TestRunner:assertTrue(spec_src:find("caption = opts.caption,", 1, true) ~= nil)
+        end)
+        MovableContainer.ensureAnchor = had
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("a popup that is still: no swipe and no drag moves it, a swipe sideways turns, a hold is handed out as ever (B921)", function()
+    withFoot(function()
+        local went = {}
+        local turning = turningTo(went)
+        local function ignores(popup, name)
+            for _i, e in ipairs(popup.movable and popup.movable.ignore_events or {}) do
+                if e == name then return true end
+            end
+            return false
+        end
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
+            turn = turning(1, 3), still = true })
+        local p = shown
+        painted(p)
+        for _i, name in ipairs({ "swipe", "touch", "pan", "pan_release" }) do
+            TestRunner:assertTrue(ignores(p, name), "KOReader's container is given no " .. name .. " to move the box by")
+        end
+        for _i, name in ipairs({ "hold", "hold_pan", "hold_release" }) do
+            TestRunner:assertTrue(ignores(p, name), "a " .. name .. " is the popup's to hand out, as for any popup")
+        end
+        local moved = 0
+        p.movable.onMovableSwipe = function() moved = moved + 1 return true end
+        TestRunner:assertEqual(p:onSwipe(nil, { direction = "north", pos = at(300, 150) }), false, "up and down are the text's (it scrolls)")
+        TestRunner:assertEqual(p:onSwipe(nil, { direction = "southeast", pos = at(300, 150) }), false)
+        TestRunner:assertEqual(moved, 0, "no swipe moves the box")
+        TestRunner:assertEqual(p:onSwipe(nil, { direction = "west", pos = at(300, 150) }), true)
+        TestRunner:assertEqual(went[1].index, 2, "sideways still turns")
+        -- a hold on the box still moves it (the popup hands it to KOReader's container itself)
+        local held = 0
+        p.movable.onMovableHold = function() held = held + 1 return true end
+        p:onPopupHold(nil, { pos = at(102, 290) })
+        TestRunner:assertEqual(held, 1, "a hold on the frame's own margin is the box's")
+        -- one answer: no swipe is the container's either
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), still = true })
+        TestRunner:assertTrue(ignores(shown, "swipe") and ignores(shown, "pan"), "a single entry does not move on a swipe either")
+        TestRunner:assertEqual(shown.turn_place, nil)
+        -- a popup that is not still moves on a swipe that does not turn, and on a drag, as before
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), turn = turning(1, 3) })
+        p = shown
+        painted(p)
+        p.movable.onMovableSwipe = function() moved = moved + 1 return true end
+        TestRunner:assertEqual(p:onSwipe(nil, { direction = "north", pos = at(300, 150) }), true)
+        TestRunner:assertEqual(moved, 1, "an answer's popup with several answers: a swipe up moves the box")
+        TestRunner:assertFalse(ignores(p, "pan"), "and a drag is KOReader's container's")
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}) })
+        TestRunner:assertFalse(ignores(shown, "swipe"), "one answer, not still: a swipe moves the box as before")
+    end)
+end)
+
 TestRunner:test("a caller's own mark, its own way to show again and a word's place (B832)", function()
     withWidgets(function()
         local toggled, again = 0, 0

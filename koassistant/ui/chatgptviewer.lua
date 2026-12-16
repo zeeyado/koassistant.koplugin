@@ -1631,11 +1631,20 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, 
     highlight_text_selection = true,
     html_link_tapped_callback = handleLinkTap,
   }
+  local widget
   if own then
     spec.css = (own.css or "") .. (font_css or "")
     spec.html_resource_directory = own.folder or font_dir
+    -- a caller's own links (a dictionary entry's links to other entries):
+    -- handed the link and the HTML widget it is in; what the caller does not
+    -- take is a link as in any answer
+    if own.on_link then
+      spec.html_link_tapped_callback = function(link)
+        if own.on_link(link, widget and widget.htmlbox_widget) ~= true then handleLinkTap(link) end
+      end
+    end
   end
-  local widget = ScrollHtmlWidget:new(spec)
+  widget = ScrollHtmlWidget:new(spec)
   -- a finger on a word of a line that mixes Arabic and English finds that
   -- word (B821: KOReader's own hit test gives another one there)
   require("koassistant.ui.html_selection").install(widget.htmlbox_widget)
@@ -1724,11 +1733,14 @@ end
 --- frame around it is the popup's.
 -- @param html string the entry's HTML (DictPopup.entryHtml)
 -- @param opts { css = the stylesheet, folder = the dictionary's own resource folder or nil,
---               font_size = the popup's size for the text }
+--               font_size = the popup's size for the text,
+--               on_link = function(link, html_widget) -> true when the caller took a tapped link
+--               (one that leads to another entry; any other is a link as in any answer) }
 function ChatGPTViewer:entryWidget(html, width, height, dialog, opts)
   opts = opts or {}
   local html_body = flushTop(ScriptFonts.markRuns(html))
-  return self:_htmlWidget(html_body, width, height, dialog, opts.font_size, { css = opts.css or "", folder = opts.folder })
+  return self:_htmlWidget(html_body, width, height, dialog, opts.font_size,
+    { css = opts.css or "", folder = opts.folder, on_link = opts.on_link })
 end
 
 --- An artifact window is about its own book. Its creators build it on the
