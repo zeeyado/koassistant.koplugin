@@ -8182,9 +8182,14 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- consumes them from the source right after copying). Model/
                 -- reasoning follow the Web pattern (explicit action pins win at
                 -- bake); Quick Answer additionally needs the action's opt-in
-                -- (accept_quick_answer — gated at bake).
+                -- (accept_quick_answer — gated at bake). The chip's state goes
+                -- on as on or off, never as nothing said (B912): the chip
+                -- stores off as nil, and handlePredefinedPrompt takes a run
+                -- with all three consumables absent for a tap with no window,
+                -- which it seeds from Quick Answer On by Default. A chip the
+                -- reader turned off was answered quick that way.
                 configuration.features._quick_answer_active =
-                    configuration.features._session_quick_answer
+                    configuration.features._session_quick_answer == true
                 configuration.features._reasoning_override_active =
                     configuration.features._session_reasoning
                 configuration.features._model_override_active =
