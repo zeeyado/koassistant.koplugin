@@ -103,6 +103,19 @@ local function rowOf(menu, name)
         end
     end
 end
+-- That row on whichever page of the list holds it, as a reader turns the
+-- pages (a roomy page holds fewer rows, and how many entries are carried
+-- depends on the scenarios run before this one in the same home)
+local function rowOnAnyPage(menu, name)
+    for p = 1, menu.page_num or 1 do
+        if menu.page ~= p then
+            menu:onGotoPage(p)
+            UIManager:forceRePaint()
+        end
+        local row = rowOf(menu, name)
+        if row then return row, p end
+    end
+end
 -- The row under that one
 local function rowUnder(menu, name)
     local _row, i = rowOf(menu, name)
@@ -169,8 +182,8 @@ menu = S.top()
 local cast_perpage, cast_h = menu.perpage, menu.item_dimen.h
 S.note("Cast:", #menu.item_table, "rows,", cast_perpage, "a page, each", cast_h, "px; a page of names:",
     plain_perpage, "rows of", plain_h, "px")
-S.check(cast_perpage < plain_perpage and cast_perpage >= plain_perpage - 3,
-    "a page of described rows holds a few rows fewer than a page of names")
+S.check(cast_perpage < plain_perpage and menu.list_rows_look == "roomy",
+    "a page of described rows holds fewer rows than a page of names, in the look a new install has (roomy)")
 S.check(#menu.item_group == math.min(cast_perpage, #menu.item_table), "and the page is full of them")
 local same_height = true
 for _idx, row in ipairs(menu.item_group) do
@@ -184,6 +197,7 @@ S.check(words(first) == "Tamsin Vael|  ·  |Orchard warden|… has come inland t
 local t = drawn(first)
 S.check(t[1].bold == true and not t[3].bold and t[4].face.size < t[1].face.size,
     "the name in bold, the role in regular weight, the line below in a smaller size")
+S.check(t[1].face.size > t[3].face.size, "the name larger than the role beside it (roomy)")
 local all_drawn, shown = true, 0
 for _idx, row in ipairs(menu.item_group) do
     if row.entry.list_row and not row.entry.list_row.heading then
@@ -196,21 +210,27 @@ for _idx, row in ipairs(menu.item_group) do
         end
     end
 end
-S.check(shown >= 10 and all_drawn, "both lines of every described row are painted inside the row's own rectangle ("
+S.check(shown >= cast_perpage - 1 and all_drawn, "both lines of every described row are painted inside the row's own rectangle ("
     .. shown .. " rows)")
 -- (how many are carried depends on the scenarios run before this one in the
 -- same home, so the heading is found by its words)
-local header = rowOf(menu, { "^From earlier books %(%d+%)$" })
+local header = rowOnAnyPage(menu, { "^From earlier books %(%d+%)$" })
 local is_heading, heading_said = isHeading(header)
 S.check(is_heading, "the heading between this book's entries and the carried ones: its words in regular weight, "
     .. "low on the line that opens them, white above (" .. heading_said .. ")")
 S.check(header and header.dimen.h == cast_h, "in a row as high as the others")
-local carried = rowOf(menu, "Cass Merrow")
+local carried, carried_page = rowOnAnyPage(menu, "Cass Merrow")
+S.note("the carried entry's row is on page", tostring(carried_page), "of", tostring(menu.page_num))
 S.check(carried and words(carried) == "Cass Merrow|  ·  |Tide clerk|Book 1|… records the tides and keeps Tamsin honest.",
     "a carried entry's row names its book at the row's end (" .. words(carried) .. ")")
 local book_word = carried and drawn(carried)[4]
 S.check(book_word and book_word.face.size < t[1].face.size
     and book_word.fgcolor:getColor8().a > t[1].fgcolor:getColor8().a, "in a small grey word")
+if menu.page ~= 1 then
+    menu:onGotoPage(1)
+    UIManager:forceRePaint()
+end
+first = menu.item_group[1]
 S.check(rowOf(menu, "Tamsin Vael").entry.mandatory == nil, "a described row has no right column")
 S.shot("cast")
 
@@ -359,7 +379,7 @@ S.check(hit and hit.entry.list_row and words(hit) == "Tamsin finds the cracked l
 S.closeAll()
 
 -- ── 6. The setting, as a reader changes it ──────────────────────────────────
-S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Name and Description" } })
+S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Roomy" } })
 S.menuTap("Names only")
 S.closeMenu()
 menu = openXray()
@@ -393,15 +413,69 @@ S.check(hit and not hit.entry.list_row and words(hit) == "  Tamsin Vael|Cast"
     and rawget(names_across, "_list_rows") == nil,
     "the lookup's list across X-Rays is KOReader's own list again (" .. words(hit) .. ")")
 S.closeAll()
+-- Compact: the name at the list's size, as many described rows as two lines allow
 S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Names Only" } })
-S.menuTap("Name with a line of description")
+S.menuTap("Compact (more entries on a page)")
+S.closeMenu()
+menu = openXray()
+S.tap({ "^Cast" })
+UIManager:forceRePaint()
+local compact_perpage = menu.perpage
+first = menu.item_group[1]
+t = drawn(first)
+S.check(menu.list_rows_look == "compact" and compact_perpage > cast_perpage and compact_perpage < plain_perpage
+    and compact_perpage >= plain_perpage - 3,
+    "Compact: a few rows fewer than a page of names, more than a roomy page (" .. compact_perpage .. " a page)")
+S.check(words(first) == "Tamsin Vael|  ·  |Orchard warden|… has come inland to mind the sea-orchard."
+    and t[1].bold == true and t[1].face.size == t[3].face.size and bothLines(first),
+    "its rows: the name in bold at the list's own size, the line below, both painted inside the row")
+S.closeAll()
+
+-- Two lines: more of each description, in a box of two lines
+S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Compact" } })
+S.menuTap("Two lines of description")
+S.closeMenu()
+menu = openXray()
+S.tap({ "^Cast" })
+UIManager:forceRePaint()
+first = menu.item_group[1]
+t = drawn(first)
+local box = t[4]
+S.note("Two lines:", menu.perpage, "rows a page, each", menu.item_dimen.h, "px;", words(first))
+S.check(menu.list_rows_look == "two_lines" and menu.perpage < compact_perpage and menu.perpage <= cast_perpage,
+    "Two lines: the fewest described rows a page (" .. menu.perpage .. ")")
+S.check(box and type(box.vertical_string_list) == "table" and #box.vertical_string_list >= 1
+    and box.text:find("^… has come inland to mind the sea%-orchard%. %S") ~= nil
+    and t[1].face.size > t[3].face.size,
+    "its rows: the description runs on past its first sentence, under the larger name (" .. tostring(box and box.text) .. ")")
+local two_ok, two_seen = true, 0
+for _idx, row in ipairs(menu.item_group) do
+    if row.entry.list_row and not row.entry.list_row.heading then
+        two_seen = two_seen + 1
+        local d = drawn(row)
+        local detail = d[#d]
+        if not bothLines(row) then two_ok = false end
+        if detail and detail.vertical_string_list and #detail.vertical_string_list > 2
+                and not detail.text:find("…", 1, true) then
+            -- more than two lines of text: the box shows two and marks the cut itself
+            if (detail.lines_per_page or 2) > 2 then two_ok = false end
+        end
+    end
+end
+S.check(two_seen >= menu.perpage - 1 and two_ok, "every row's name and description painted inside its row ("
+    .. two_seen .. " rows)")
+S.closeAll()
+
+S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Two Lines" } })
+S.menuTap("Roomy (a larger name, a line of description)")
 S.closeMenu()
 menu = openXray()
 S.tap({ "^Cast" })
 UIManager:forceRePaint()
 S.check(menu.perpage == cast_perpage and menu.item_group[1].entry.list_row ~= nil
-    and words(menu.item_group[1]):find("has come inland", 1, true) ~= nil,
-    "changed back, the line under each name returns")
+    and menu.list_rows_look == "roomy"
+    and words(menu.item_group[1]) == "Tamsin Vael|  ·  |Orchard warden|… has come inland to mind the sea-orchard.",
+    "changed back to Roomy, the rows are as a new install shows them")
 S.closeAll()
 
 -- ── 7. A right-to-left interface ────────────────────────────────────────────

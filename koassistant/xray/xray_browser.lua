@@ -1502,6 +1502,20 @@ function XrayBrowser:_describedRows()
         and self.metadata.configuration.features)
 end
 
+--- The look of a list of entries that shows descriptions, as the list's row
+--- engine names it (koassistant/ui/list_rows.lua LOOKS): "roomy" (the
+--- default: a larger name, white around the lines), "compact" or
+--- "two_lines"; nil for names alone (Settings: X-Ray, Entry Lists; B908).
+--- Every list of X-Ray entries asks here, so they change together.
+--- @param features table|nil The reader's settings
+--- @return string|nil
+function XrayBrowser.listLook(features)
+    local picked = type(features) == "table" and features.xray_entry_lists or nil
+    if picked == "names" then return nil end
+    if picked == "compact" or picked == "two_lines" then return picked end
+    return "roomy"
+end
+
 --- One row of a list of search results, built once for every such list (the
 --- browser's results page and its other X-Rays' results, the lookup's lists
 --- in dialogs.lua), so they read alike. With a line of description under
@@ -1535,13 +1549,14 @@ function XrayBrowser.resultRow(r, described)
         list_row = {
             beside = role ~= "" and role or nil,
             right = type(r.label) == "string" and r.label ~= "" and r.label or nil,
-            -- Worded when the row is drawn: only the page on screen is paid for
-            detail = function()
+            -- Worded when the row is drawn: only the page on screen is paid
+            -- for, and the row says how many lines it shows
+            detail = function(lines)
                 local XrayCard = require("koassistant.xray.xray_card")
                 if r.match_field == "description" then
-                    return XrayCard.matchLine(item, r.name, r.holds)
+                    return XrayCard.matchLine(item, r.name, r.holds, lines)
                 end
-                return XrayCard.listLine(item, r.name)
+                return XrayCard.listLine(item, r.name, lines)
             end,
         },
     }
@@ -1567,7 +1582,7 @@ end
 
 --- How a page is shown whose rows carry a second line (item.list_row), nil
 --- for a page of plain rows: one row height for the whole page, and as many
---- rows as two lines allow (never more than a page of names holds).
+--- rows as the lists' look allows (never more than a page of names holds).
 --- @param items table The page's rows
 --- @return table|nil display For navigateForward
 function XrayBrowser:_displayFor(items)
@@ -1578,6 +1593,9 @@ function XrayBrowser:_displayFor(items)
     if not has_lines then return nil end
     local plain = (self._base_metrics and self._base_metrics.items_per_page)
         or G_reader_settings:readSetting("items_per_page") or Menu.items_per_page_default or 14
+    -- Read at every page: a look picked in Settings shows on the next one
+    self.menu.list_rows_look = XrayBrowser.listLook(self.metadata and self.metadata.configuration
+        and self.metadata.configuration.features)
     return {
         single_line = true,
         items_per_page = require("koassistant.ui.list_rows").perPage(self.menu, plain),
@@ -1927,7 +1945,7 @@ function XrayBrowser:_carriedItems(rows, tagged)
             row.list_row = {
                 beside = type(captured.role) == "string" and captured.role or nil,
                 right = sourceWord,
-                detail = function() return XrayCard.listLine(captured, captured.name) end,
+                detail = function(lines) return XrayCard.listLine(captured, captured.name, lines) end,
             }
         else
             local fitted
@@ -3015,7 +3033,7 @@ function XrayBrowser:_categoryPage(category)
             row.list_row = {
                 beside = not is_event_category and secondary ~= "" and secondary or nil,
                 right = is_event_category and secondary ~= "" and secondary or nil,
-                detail = function() return XrayCard.listLine(captured_item, name) end,
+                detail = function(lines) return XrayCard.listLine(captured_item, name, lines) end,
             }
         else
             -- Fit mandatory (role / chapter label) beside the name. Round 28: the

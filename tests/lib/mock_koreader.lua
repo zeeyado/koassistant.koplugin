@@ -246,7 +246,7 @@ end
 for _idx, name in ipairs({
     "ui/widget/buttontable", "ui/widget/checkbutton", "ui/widget/infomessage",
     "ui/widget/notification", "ui/widget/scrolltextwidget", "ui/widget/scrollhtmlwidget",
-    "ui/widget/spinwidget", "ui/widget/titlebar", "ui/widget/verticalgroup",
+    "ui/widget/spinwidget", "ui/widget/textboxwidget", "ui/widget/titlebar", "ui/widget/verticalgroup",
     "ui/widget/container/centercontainer", "ui/widget/container/framecontainer",
     "ui/widget/container/inputcontainer", "ui/widget/container/movablecontainer",
     "ui/widget/container/widgetcontainer",

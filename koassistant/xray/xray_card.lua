@@ -79,6 +79,23 @@ function XrayCard.sentenceEnd(s)
     end
 end
 
+-- A text of more than `cap` bytes cut at its last whole word within them,
+-- the cut marked
+local function capped(first, cap)
+    if #first > cap then
+        first = first:sub(1, cap)
+        -- Never split a multibyte character (a CJK sentence has no spaces
+        -- for the word-boundary trim to find)
+        while #first > 0 and first:byte(-1) >= 0x80 and first:byte(-1) < 0xC0 do
+            first = first:sub(1, -2)
+        end
+        if #first > 0 and first:byte(-1) >= 0xC0 then first = first:sub(1, -2) end
+        if first:find("%s") then first = first:gsub("%s+%S*$", "") end
+        first = first .. "…"
+    end
+    return first
+end
+
 --- First sentence of a description, capped — the identification line.
 --- Pure (unit-testable). Sentence end = period/question/exclamation (ASCII +
 --- Arabic ؟ / ۔) followed by whitespace; falls back to a word-boundary cap.
@@ -93,19 +110,7 @@ function XrayCard.firstSentence(desc)
     -- description rendered (device 2026-09-07: some cards full, some cut)
     s = (s:gsub("\194\160", " "))
     local cut = XrayCard.sentenceEnd(s)
-    local first = cut and s:sub(1, cut) or s
-    if #first > 220 then
-        first = first:sub(1, 220)
-        -- Never split a multibyte character (a CJK sentence has no spaces
-        -- for the word-boundary trim to find)
-        while #first > 0 and first:byte(-1) >= 0x80 and first:byte(-1) < 0xC0 do
-            first = first:sub(1, -2)
-        end
-        if #first > 0 and first:byte(-1) >= 0xC0 then first = first:sub(1, -2) end
-        if first:find("%s") then first = first:gsub("%s+%S*$", "") end
-        first = first .. "…"
-    end
-    return first
+    return capped(cut and s:sub(1, cut) or s, 220)
 end
 
 --- The item's description-ish text, whatever field the category uses.
@@ -122,6 +127,17 @@ XrayCard.itemText = itemText
 -- the other bytes
 local function asciiLower(s)
     return (s:gsub("[A-Z]", function(c) return string.char(c:byte() + 32) end))
+end
+
+-- What a row of `lines` lines shows of a text that starts at `s`: its first
+-- sentence in one line; in more, the text as it runs on, cut where a row of
+-- that many lines has long ended on any screen
+local RUN_ON_BYTES = 300
+local function shownText(s, lines)
+    if type(lines) ~= "number" or lines <= 1 then return XrayCard.firstSentence(s) end
+    if type(s) ~= "string" then return "" end
+    s = ((s:match("^%s*(.-)%s*$") or ""):gsub("\194\160", " "))
+    return capped(s, 220 + RUN_ON_BYTES * (lines - 1))
 end
 
 -- A sentence that opens with the entry's own name and a space, from after
@@ -143,18 +159,23 @@ end
 --- are the sentence as written. Only the name as the entry spells it (the
 --- capitals of A to Z aside: "The Warden inspects..." under "the Warden"),
 --- and only before a space, so nothing is guessed about grammar and the rule
---- holds in any language. Pure.
+--- holds in any language. A row that shows two lines of it (the lists' Two
+--- lines look) gets the text as it runs on past its first sentence, cut
+--- where no such row shows more. Pure.
 --- @param item table The entry (or a carried entry)
 --- @param name string|nil The name the row shows
+--- @param lines number|nil The lines the row shows (default 1)
 --- @return string ("" when the entry has no text)
-function XrayCard.listLine(item, name)
-    return afterOwnName(XrayCard.firstSentence(itemText(item)), name)
+function XrayCard.listLine(item, name, lines)
+    return afterOwnName(shownText(itemText(item), lines), name)
 end
 
 -- A match that ends within this many bytes of its sentence's start shows in
 -- a row that starts at the sentence's start (a row of a 6 inch screen holds
 -- about sixty letters of the line)
 local MATCH_IN_VIEW = 48
+-- Each further line of a row holds at least this many bytes more
+local MATCH_PER_LINE = 60
 -- How much of the sentence stands before a match the line starts close to
 local MATCH_LEAD = 30
 -- A stretch without spaces longer than this is cut letter by letter (a
@@ -203,10 +224,15 @@ end
 --- @param name string|nil The name the row shows
 --- @param holds function|nil The search's own rule for a text
 ---   (XrayParser.searchMatcher(query)); without it, listLine
+--- @param lines number|nil The lines the row shows (default 1): in more than
+---   one the text runs on past the sentence, and a match that far in is
+---   still in view from the sentence's start
 --- @return string ("" when the entry has no text)
-function XrayCard.matchLine(item, name, holds)
+function XrayCard.matchLine(item, name, holds, lines)
     local text = itemText(item)
-    if type(holds) ~= "function" or text == "" then return XrayCard.listLine(item, name) end
+    if type(holds) ~= "function" or text == "" then return XrayCard.listLine(item, name, lines) end
+    local more = type(lines) == "number" and lines > 1
+    local in_view = MATCH_IN_VIEW + (more and MATCH_PER_LINE * (lines - 1) or 0)
     local s = ((text:match("^%s*(.-)%s*$") or ""):gsub("\194\160", " "))
     local pos, first = 1, true
     while pos <= #s do
@@ -218,25 +244,27 @@ function XrayCard.matchLine(item, name, holds)
             local n = #starts
             -- The word the match ends in, then the word it starts in
             local k = n > 0 and firstTrue(1, n, function(i) return holds(sentence:sub(1, ends[i])) end) or 0
-            if k > 0 and ends[k] > MATCH_IN_VIEW then
+            if k > 0 and ends[k] > in_view then
                 local j = k + 1 - firstTrue(1, k, function(i)
                     return holds(sentence:sub(starts[k + 1 - i], ends[k]))
                 end)
                 local from = j
                 while from > 1 and starts[j] - starts[from - 1] <= MATCH_LEAD do from = from - 1 end
                 if from > 1 then
-                    return "… " .. XrayCard.firstSentence(sentence:sub(starts[from]))
+                    return "… " .. shownText(more and rest:sub(starts[from]) or sentence:sub(starts[from]), lines)
                 end
             end
-            if first then return afterOwnName(XrayCard.firstSentence(sentence), name) end
-            return XrayCard.firstSentence(sentence)
+            -- In more than one line the text runs on from the sentence
+            local shown = shownText(more and rest or sentence, lines)
+            if first then return afterOwnName(shown, name) end
+            return shown
         end
         if not cut then break end
         pos = pos + cut
         pos = s:find("%S", pos) or (#s + 1)
         first = false
     end
-    return XrayCard.listLine(item, name)
+    return XrayCard.listLine(item, name, lines)
 end
 
 --- The card's body at "Full entry": the entry as its own page words it

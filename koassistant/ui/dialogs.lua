@@ -12426,7 +12426,7 @@ local function predGroupsMenu(opts, groups, title)
         items_font_size = 18,
         items_mandatory_font_size = 14,
     }
-    require("koassistant.ui.list_rows").fit(results_menu)
+    require("koassistant.ui.list_rows").fit(results_menu, XrayBrowser.listLook(opts.config and opts.config.features))
     if opts.cleanup_widgets then
         table.insert(opts.cleanup_widgets, results_menu)
     end
@@ -12789,7 +12789,7 @@ local function showCrossSectionResults(grouped_results, query, ui, config, plugi
         -- No close_callback (Menu calls it after EVERY item tap, not just X button)
         -- No onReturn (hides the return arrow; X button works via Menu's default onClose)
     }
-    require("koassistant.ui.list_rows").fit(results_menu)
+    require("koassistant.ui.list_rows").fit(results_menu, XrayBrowser.listLook(config and config.features))
 
     -- Add results menu to cleanup list so browser can close it during book text search
     if cleanup_widgets then

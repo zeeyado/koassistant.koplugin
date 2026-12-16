@@ -22,9 +22,17 @@ A row's spec sits on the list item beside its usual fields:
     }
 
 Functions are called when the row is drawn, so a list of hundreds of rows
-pays only for the page on screen. A list of such rows is shown with fewer
-rows to a page than a list of names (perPage; a list shown on its own: fit),
-every row the same height.
+pays only for the page on screen; `detail` is handed the number of lines the
+row shows of it (1 or 2), so a caller can word more for a taller row. A list
+of such rows is shown with fewer rows to a page than a list of names (perPage;
+a list shown on its own: fit), every row the same height.
+
+A list takes one of three looks (LOOKS), named on the list itself as
+`menu.list_rows_look` (fit takes it as its second argument): "compact", the
+rows as close as their two lines allow; "roomy", the row's text two points
+larger with white around the lines; "two_lines", the larger text over a detail
+of up to two lines, cut with a mark where it runs on. A list that names none
+is compact.
 A row with a spec is its words alone: its right column (`mandatory`) and its
 state widget are not drawn, and a row marked `dim` keeps its grey.
 
@@ -47,6 +55,7 @@ local LeftContainer = require("ui/widget/container/leftcontainer")
 local OverlapGroup = require("ui/widget/overlapgroup")
 local RightContainer = require("ui/widget/container/rightcontainer")
 local Size = require("ui/size")
+local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
@@ -60,13 +69,34 @@ local FONT = "smallinfofont"
 local SEPARATOR = "  ·  "
 -- The word at the right end never takes more of the row than this
 local RIGHT_MAX_SHARE = 0.45
+-- A detail of several lines sets them closer than KOReader's text box does
+-- by itself (in em, over the letters' own size)
+local BOX_LINE_HEIGHT = 0.15
+
+--- The looks a list of such rows can take. `larger`: the points a row's text
+--- is written larger than the list's own size; `lines`: the lines its detail
+--- may take; `air`: the white around a row's lines beyond the row's usual
+--- padding, as a share of one line of detail.
+ListRows.LOOKS = {
+    compact = { larger = 0, lines = 1, air = 0 },
+    roomy = { larger = 2, lines = 1, air = 0.5 },
+    two_lines = { larger = 2, lines = 2, air = 0.25 },
+}
+
+local function lookOf(name)
+    return ListRows.LOOKS[name] or ListRows.LOOKS.compact
+end
 
 --- The sizes of a row's parts in a list written at `font_size`.
---- @return table { title, detail, right }
-function ListRows.sizes(font_size)
+--- @param font_size number|nil The list's own size
+--- @param look string|nil A key of LOOKS
+--- @return table { title, beside, detail, right }: beside = the word beside
+---   the text and a group's heading, at the list's own size
+function ListRows.sizes(font_size, look)
     font_size = font_size or 18
     return {
-        title = font_size,
+        title = font_size + lookOf(look).larger,
+        beside = font_size,
         detail = math.max(font_size - 3, 10),
         right = math.max(font_size - 4, 10),
     }
@@ -79,16 +109,28 @@ local function lineHeight(size, bold)
     return h
 end
 
---- The height a row of two lines needs in a list written at `font_size`.
-function ListRows.rowHeight(font_size, linesize)
-    local sizes = ListRows.sizes(font_size)
-    return lineHeight(sizes.title, true) + lineHeight(sizes.detail)
+-- The height of one line in a detail of several lines (KOReader's text box
+-- works it out the same way)
+local function boxLine(size)
+    return math.floor((1 + BOX_LINE_HEIGHT) * Font:getFace(FONT, size).size + 0.5)
+end
+
+--- The height a row needs in a list written at `font_size`: its text, its
+--- detail and the look's white.
+--- @param look string|nil A key of LOOKS
+function ListRows.rowHeight(font_size, linesize, look)
+    local l = lookOf(look)
+    local sizes = ListRows.sizes(font_size, look)
+    local one = lineHeight(sizes.detail)
+    local detail = l.lines > 1 and l.lines * boxLine(sizes.detail) or one
+    return lineHeight(sizes.title, true) + detail + math.floor(l.air * one)
         + 2 * Size.span.vertical_default + (linesize or Size.line.medium)
 end
 
---- How many rows of two lines a list shows on a page: as many as fit its
---- height, and never more than its rows of one line (`plain_perpage`: a
---- reader who set KOReader's lists to fewer, taller rows keeps them).
+--- How many such rows a list shows on a page in its look
+--- (`menu.list_rows_look`): as many as fit its height, and never more than
+--- its rows of one line (`plain_perpage`: a reader who set KOReader's lists
+--- to fewer, taller rows keeps them).
 --- @param menu table A KOReader Menu that has been laid out once
 --- @param plain_perpage number|nil
 --- @return number|nil nil while the list has no height yet
@@ -102,20 +144,21 @@ function ListRows.perPage(menu, plain_perpage)
         available = menu.perpage * menu.item_dimen.h
     end
     if type(available) ~= "number" or available <= 0 then return nil end
-    local fit = math.max(1, math.floor(available / ListRows.rowHeight(menu.font_size, menu.linesize)))
+    local fit = math.max(1, math.floor(available
+        / ListRows.rowHeight(menu.font_size, menu.linesize, menu.list_rows_look)))
     if type(plain_perpage) == "number" and plain_perpage >= 1 then
         fit = math.min(fit, plain_perpage)
     end
     return fit
 end
 
-local function value(v)
-    if type(v) == "function" then return v() end
+local function value(v, arg)
+    if type(v) == "function" then return v(arg) end
     return v
 end
 
-local function text(v)
-    v = value(v)
+local function text(v, arg)
+    v = value(v, arg)
     if type(v) == "string" and v:find("%S") then return (v:gsub("%s+", " ")) end
     return nil
 end
@@ -141,7 +184,7 @@ end
 local function dressHeading(row, frame, w, h)
     local caption = TextWidget:new{
         text = text(row.text) or "",
-        face = Font:getFace(FONT, ListRows.sizes(row.font_size).title),
+        face = Font:getFace(FONT, ListRows.sizes(row.font_size).beside),
         fgcolor = row.dim and Blitbuffer.COLOR_DARK_GRAY or nil,
         padding = 0,
         max_width = w,
@@ -163,8 +206,8 @@ local function dressHeading(row, frame, w, h)
     if type(stock.free) == "function" then stock:free() end
 end
 
--- Draw a row's spec inside the row KOReader built for it
-local function dress(row)
+-- Draw a row's spec inside the row KOReader built for it, in its list's look
+local function dress(row, look)
     local spec = row.entry and row.entry.list_row
     local frame = row._underline_container
     if type(spec) ~= "table" or type(frame) ~= "table" or not frame[1] then return end
@@ -173,7 +216,7 @@ local function dress(row)
 
     if spec.heading then return dressHeading(row, frame, w, h) end
 
-    local sizes = ListRows.sizes(row.font_size)
+    local sizes = ListRows.sizes(row.font_size, look)
     -- The text, the word beside it and the line below are the caller's
     -- content, which need not be in the interface's language: each takes its
     -- direction from its own first letter, so a mark at its start or end
@@ -213,12 +256,12 @@ local function dress(row)
         -- whichever way each of them reads
         local separator = TextWidget:new{
             text = SEPARATOR,
-            face = Font:getFace(FONT, sizes.title),
+            face = Font:getFace(FONT, sizes.beside),
             padding = 0,
         }
         local beside = TextWidget:new{
             text = beside_text,
-            face = Font:getFace(FONT, sizes.title),
+            face = Font:getFace(FONT, sizes.beside),
             padding = 0,
             auto_para_direction = true,
             max_width = rest - separator:getWidth(),
@@ -240,16 +283,33 @@ local function dress(row)
     end
 
     local lines = VerticalGroup:new{ align = "left", title_line }
-    local detail_text = text(spec.detail)
-    -- A row too low for two lines (a list set to many rows a page) keeps the first
-    if detail_text and h >= line_h + lineHeight(sizes.detail) then
-        table.insert(lines, TextWidget:new{
-            text = detail_text,
-            face = Font:getFace(FONT, sizes.detail),
-            padding = 0,
-            auto_para_direction = true,
-            max_width = w,
-        })
+    -- A row too low for two lines (a list set to many rows a page) keeps the
+    -- first; a detail of several lines takes as many as the row has room for
+    if h >= line_h + lineHeight(sizes.detail) then
+        local box_line = boxLine(sizes.detail)
+        local shown = math.min(lookOf(look).lines, math.floor((h - line_h) / box_line))
+        if shown < 1 then shown = 1 end
+        local detail_text = text(spec.detail, shown)
+        if detail_text and shown > 1 then
+            table.insert(lines, TextBoxWidget:new{
+                text = detail_text,
+                face = Font:getFace(FONT, sizes.detail),
+                width = w,
+                height = shown * box_line,
+                height_adjust = true,
+                height_overflow_show_ellipsis = true,
+                line_height = BOX_LINE_HEIGHT,
+                auto_para_direction = true,
+            })
+        elseif detail_text then
+            table.insert(lines, TextWidget:new{
+                text = detail_text,
+                face = Font:getFace(FONT, sizes.detail),
+                padding = 0,
+                auto_para_direction = true,
+                max_width = w,
+            })
+        end
     end
 
     local stock = frame[1]
@@ -271,7 +331,7 @@ function ListRows.install(menu)
             if type(row.entry) == "table" and row.entry.list_row then
                 -- The one place that leans on how KOReader builds a row: a
                 -- row that cannot be redrawn stays the row KOReader built
-                local ok, err = pcall(dress, row)
+                local ok, err = pcall(dress, row, self.list_rows_look)
                 if not ok and not warned then
                     warned = true
                     logger.warn("KOAssistant: a list row could not be drawn with its second line:", err)
@@ -282,18 +342,20 @@ function ListRows.install(menu)
 end
 
 --- A list shown on its own (a results window, a picker), built already:
---- when any of its rows carries a spec, draw them and give its pages as many
---- rows as two lines allow. A list with no such row is left as it was built.
---- (A list whose pages differ, like a browser's, calls install once and
---- states perPage page by page.)
+--- when any of its rows carries a spec, draw them in `look` and give its
+--- pages as many rows as that look allows. A list with no such row is left as
+--- it was built. (A list whose pages differ, like a browser's, calls install
+--- once, names its look and states perPage page by page.)
 --- @param menu table A KOReader Menu, after Menu:new
-function ListRows.fit(menu)
+--- @param look string|nil A key of LOOKS (default: compact)
+function ListRows.fit(menu, look)
     if type(menu) ~= "table" then return end
     local has_lines = false
     for _idx, item in ipairs(menu.item_table or {}) do
         if type(item) == "table" and item.list_row then has_lines = true break end
     end
     if not has_lines then return end
+    menu.list_rows_look = look
     ListRows.install(menu)
     local fit = ListRows.perPage(menu, menu.perpage)
     if fit then menu.items_per_page = fit end

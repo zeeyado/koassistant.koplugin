@@ -501,6 +501,20 @@ TestRunner:test("names in other scripts: compared byte for byte, cut on a whole 
         jp .. "\227\129\175\230\155\184\232\168\152\227\128\130")
 end)
 
+TestRunner:test("a row that shows two lines: the text runs on past its first sentence", function()
+    local item = { description = "Tamsin Vael has come inland to mind the orchard. She is new.\nNobody asked her." }
+    TestRunner:eq(ll(item, "Tamsin Vael", 2), "… has come inland to mind the orchard. She is new.\nNobody asked her.")
+    TestRunner:eq(ll(item, "Tamsin Vael", 1), ll(item, "Tamsin Vael"), "one line: the first sentence, as without a count")
+    TestRunner:eq(ll({ description = "A crossing.\194\160It floods." }, "The Ford", 2), "A crossing. It floods.")
+    TestRunner:eq(ll({ name = "Zora" }, "Zora", 2), "")
+    -- cut where no row of two lines shows more, at a whole word, the cut marked
+    local long = string.rep("orchard ", 100)
+    local line = ll({ description = long }, "X", 2)
+    TestRunner:eq(#line <= 520 + #"…", true, "capped: " .. #line)
+    TestRunner:eq(#line > 400, true, "well past one sentence's cap")
+    TestRunner:eq(line:sub(-(#"orchard…")), "orchard…")
+end)
+
 -- The line under a name in a list of search results (B906): the sentence
 -- that holds the match, found by the search's own rule.
 local ml = XrayCard.matchLine
@@ -541,6 +555,23 @@ TestRunner:test("a sentence written without spaces is cut between letters, never
     local letter, name = "\230\151\165", "\233\171\152\230\169\139"
     local item = { description = string.rep(letter, 40) .. name .. "\227\128\130" }
     TestRunner:eq(ml(item, "X", holds(name)), "… " .. string.rep(letter, 10) .. name .. "\227\128\130")
+end)
+TestRunner:test("a row that shows two lines: the text runs on from the sentence that holds the match", function()
+    local item = { description = "Tamsin Vael has come inland to mind the orchard. She keeps bees. Nobody asks why." }
+    TestRunner:eq(ml(item, "Tamsin Vael", holds("inland"), 2),
+        "… has come inland to mind the orchard. She keeps bees. Nobody asks why.")
+    TestRunner:eq(ml(item, "Tamsin Vael", holds("bees"), 2), "She keeps bees. Nobody asks why.")
+    TestRunner:eq(ml(item, "Tamsin Vael", holds("bees"), 1), "She keeps bees.", "one line: the sentence alone")
+    -- a match that one line would lose is still in view in two, from the sentence's start
+    local far = { description = "The warden of the northern orchard, who had kept its ledgers through three bad winters and one flood, sold the bees to a stranger from the coast. Nobody asked." }
+    TestRunner:eq(ml(far, "X", holds("bad winters"), 2), far.description)
+    TestRunner:eq(ml(far, "X", holds("bad winters"), 1),
+        "… its ledgers through three bad winters and one flood, sold the bees to a stranger from the coast.")
+    -- and one further in than two lines hold starts a few words before it and runs on
+    local deep = { description = string.rep("word ", 40) .. "then the stranger came. Nobody asked." }
+    TestRunner:eq(ml(deep, "X", holds("stranger"), 2), "… word word word word then the stranger came. Nobody asked.")
+    -- no rule to ask: as listLine with the same lines
+    TestRunner:eq(ml({ description = "A crossing. It floods." }, "The Ford", nil, 2), "A crossing. It floods.")
 end)
 TestRunner:test("no text, or no rule to ask: as listLine", function()
     TestRunner:eq(ml({ name = "Zora" }, "Zora", holds("z")), "")

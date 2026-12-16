@@ -417,6 +417,7 @@ TestRunner:test("a described page's row count is that page's alone", function()
         TestRunner:assertEqual(b:_displayFor(b:buildCategoryItems()), nil, "a page of plain rows states nothing")
         b:showCategoryItems(categoryOf(b, "characters"))
         TestRunner:assertEqual(b.menu.items_per_page, 11, "as many rows as two lines allow")
+        TestRunner:assertEqual(b.menu.list_rows_look, "roomy", "the list is told the look the setting names")
         TestRunner:assertEqual(asked_with, 14, "never more than the list's rows of one line")
         TestRunner:assertEqual(b.menu.single_line, true)
         TestRunner:assertEqual(b._lines_page, true)
@@ -1214,6 +1215,42 @@ TestRunner:test("a list of names comes back on its page, and the first page on i
     TestRunner:assertEqual(menu.page, 3, "the list as it was left")
     b:navigateBack()
     TestRunner:assertEqual(menu.page, 1, "the first page was left on its page 1, not on the list's 3")
+end)
+
+-- The lists' look (Settings: X-Ray, Entry Lists; B908): one reader for every
+-- list of entries, and the row tells the wording how many lines it shows.
+TestRunner:test("the lists' look: roomy unless the reader picked another; names alone have none", function()
+    TestRunner:assertEqual(XrayBrowser.listLook(nil), "roomy")
+    TestRunner:assertEqual(XrayBrowser.listLook({}), "roomy")
+    TestRunner:assertEqual(XrayBrowser.listLook({ xray_entry_lists = "roomy" }), "roomy")
+    TestRunner:assertEqual(XrayBrowser.listLook({ xray_entry_lists = "compact" }), "compact")
+    TestRunner:assertEqual(XrayBrowser.listLook({ xray_entry_lists = "two_lines" }), "two_lines")
+    TestRunner:assertEqual(XrayBrowser.listLook({ xray_entry_lists = "names" }), nil)
+    TestRunner:assertEqual(XrayBrowser.listLook({ xray_entry_lists = "described" }), "roomy",
+        "a value of before the looks is the default")
+    -- every look but names alone shows descriptions
+    for _i, look in ipairs({ "roomy", "compact", "two_lines", "described" }) do
+        TestRunner:assertEqual(XrayBrowser.describedRows({ xray_entry_lists = look }), true, look)
+    end
+    TestRunner:assertEqual(XrayBrowser.describedRows({ xray_entry_lists = "names" }), false)
+    -- the looks the setting names are looks the row engine has
+    local ListRows = require("koassistant.ui.list_rows")
+    for _i, look in ipairs({ "roomy", "compact", "two_lines" }) do
+        TestRunner:assertEqual(type(ListRows.LOOKS[look]), "table", look)
+    end
+end)
+
+TestRunner:test("a result's line is worded for the lines its row shows", function()
+    local item = { name = "Zora", description = "Zora leads the crossing. She counts the boats twice." }
+    local row = XrayBrowser.resultRow({ name = "Zora", item = item, category_key = "characters", label = "Cast" }, true)
+    TestRunner:assertEqual(row.list_row.detail(), "… leads the crossing.")
+    TestRunner:assertEqual(row.list_row.detail(1), "… leads the crossing.")
+    TestRunner:assertEqual(row.list_row.detail(2), "… leads the crossing. She counts the boats twice.")
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local found = XrayBrowser.resultRow({ name = "Zora", item = item, category_key = "characters", label = "Cast",
+        match_field = "description", holds = XrayParser.searchMatcher("boats") }, true)
+    TestRunner:assertEqual(found.list_row.detail(1), "She counts the boats twice.")
+    TestRunner:assertEqual(found.list_row.detail(2), "She counts the boats twice.")
 end)
 
 TestRunner:test("a described list's page is counted in that list's own rows", function()

@@ -1347,16 +1347,22 @@ local SettingsSchema = {
                             type = "radio",
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
+                                local picked = f.xray_entry_lists
                                 return T(_("Entry Lists: %1"),
-                                    f.xray_entry_lists == "names" and _("Names Only") or _("Name and Description"))
+                                    picked == "names" and _("Names Only")
+                                    or picked == "compact" and _("Compact")
+                                    or picked == "two_lines" and _("Two Lines")
+                                    or _("Roomy"))
                             end,
                             path = "features.xray_entry_lists",
-                            default = "described",
+                            default = "roomy",
                             options = {
-                                { value = "described", text = _("Name with a line of description") },
+                                { value = "roomy", text = _("Roomy (a larger name, a line of description)") },
+                                { value = "two_lines", text = _("Two lines of description") },
+                                { value = "compact", text = _("Compact (more entries on a page)") },
                                 { value = "names", text = _("Names only") },
                             },
-                            help_text = _("How the X-Ray's lists show their entries: a category's page (Cast, World, Ideas and the others), search results and the lists Look up in X-Ray opens. With a line of description, each name stands in bold with the start of its description underneath (for an entry found by a word of its description, the sentence with that word), and a page holds slightly fewer entries. Names only shows one line per entry, with its role or its category at the end of the row."),
+                            help_text = _("How the X-Ray's lists show their entries: a category's page (Cast, World, Ideas and the others), search results and the lists Look up in X-Ray opens. Roomy writes each name larger and in bold, with the start of its description underneath (for an entry found by a word of its description, the sentence with that word) and space around each entry. Two lines shows more of each description and fewer entries on a page. Compact keeps the name at the list's size and fits the most described entries on a page. Names only shows one line per entry, with its role or its category at the end of the row."),
                         },
                         {
                             id = "xray_appearances_rows",

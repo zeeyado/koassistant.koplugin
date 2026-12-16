@@ -10,6 +10,9 @@
 --   * a heading over a group of such rows: its text alone in regular weight,
 --     low on the line that opens the group
 --   * a page of such rows holds as many as fit, never more than a page of names
+--   * the looks: compact as close as two lines allow, roomy with the text two
+--     points larger and white around the lines, two lines with the detail in
+--     a box of two lines; the detail is asked for with the lines it shows
 --
 -- These run the engine against stand-ins for KOReader's widgets that keep
 -- what they were built with; the real drawing is the headless scenario's.
@@ -77,6 +80,10 @@ function TextWidget:getSize() return { w = self:getWidth(), h = self.face.size +
 function TextWidget:getBaseline() return self.face.size end
 function TextWidget:setMaxWidth(w) self.max_width = w end
 stub("ui/widget/textwidget", TextWidget)
+-- A box of several lines: a text too, as high as it was built
+local TextBox = widget("text")
+function TextBox:getSize() return { w = self.width, h = self.height } end
+stub("ui/widget/textboxwidget", TextBox)
 
 local had_engine = package.loaded["koassistant.ui.list_rows"]
 package.loaded["koassistant.ui.list_rows"] = nil
@@ -87,7 +94,8 @@ local logger = require("koassistant.core.logger")
 -- per item, each with the frame its content is drawn in
 local function fakeMenu(items, opts)
     opts = opts or {}
-    local menu = { item_table = items, font_size = 18, linesize = 1, available_height = 600, builds = 0 }
+    local menu = { item_table = items, font_size = 18, linesize = 1, available_height = 600, builds = 0,
+        list_rows_look = opts.look }
     function menu:updateItems()
         self.builds = self.builds + 1
         self.item_group = {}
@@ -419,6 +427,94 @@ TestRunner:test("the sizes follow the list's own, with a floor", function()
     TestRunner:assertEqual(s.detail, 10)
     TestRunner:assertEqual(s.right, 10)
     TestRunner:assertEqual(ListRows.sizes().title, 18, "a list that names no size is KOReader's default")
+end)
+
+print("")
+print("  [the looks]")
+
+TestRunner:test("roomy: the text two points larger, everything else at the list's sizes", function()
+    local menu = show({
+        { text = "Zora", list_row = { beside = "Lead", right = "Book 2", detail = "Leads the crossing." } },
+        { text = "From earlier books", list_row = { heading = true } },
+    }, { look = "roomy", height = 80 })
+    local t = drawn(menu.item_group[1]._underline_container[1])
+    TestRunner:assertEqual(words(menu.item_group[1]), "Zora|  ·  |Lead|Book 2|Leads the crossing.")
+    TestRunner:assertEqual(t[1].face.size, 20, "the text, two points larger")
+    TestRunner:assertEqual(t[1].bold, true)
+    TestRunner:assertEqual(t[2].face.size, 18, "the separator at the list's size")
+    TestRunner:assertEqual(t[3].face.size, 18, "and the word beside the text")
+    TestRunner:assertEqual(t[4].face.size, 14, "the word at the end as ever")
+    TestRunner:assertEqual(t[5].face.size, 15, "the line below as ever")
+    TestRunner:assertEqual(t[5].height, nil, "one line: no box")
+    local heading = drawn(menu.item_group[2]._underline_container[1])
+    TestRunner:assertEqual(heading[1].face.size, 18, "a heading keeps the list's size")
+end)
+
+TestRunner:test("two lines: the detail in a box of two lines, asked for with the lines it shows", function()
+    local asked = {}
+    local function detail(lines)
+        asked[#asked + 1] = lines
+        return "Leads the crossing.\nShe counts the boats twice."
+    end
+    -- the text is 28 high (20 + 8), a line of the box 17 (1.15 times 15)
+    local menu = show({ { text = "Zora", list_row = { detail = detail } } }, { look = "two_lines", height = 90 })
+    local t = drawn(menu.item_group[1]._underline_container[1])
+    TestRunner:assertEqual(asked[1], 2, "the caller is told the row shows two lines")
+    TestRunner:assertEqual(#t, 2)
+    TestRunner:assertEqual(t[2].text, "Leads the crossing. She counts the boats twice.")
+    TestRunner:assertEqual(t[2].height, 34, "a box of two lines")
+    TestRunner:assertEqual(t[2].width, 600, "as wide as the row")
+    TestRunner:assertEqual(t[2].height_adjust, true, "no higher than its text")
+    TestRunner:assertEqual(t[2].height_overflow_show_ellipsis, true, "the cut is marked")
+    TestRunner:assertEqual(t[2].auto_para_direction, true)
+    TestRunner:assertEqual(t[2].face.size, 15)
+    -- a row with room for one line of detail only: one line, and the caller is told
+    asked = {}
+    menu = show({ { text = "Zora", list_row = { detail = detail } } }, { look = "two_lines", height = 60 })
+    t = drawn(menu.item_group[1]._underline_container[1])
+    TestRunner:assertEqual(asked[1], 1)
+    TestRunner:assertEqual(t[2].height, nil, "one line: no box")
+    -- compact and roomy rows always ask for one
+    asked = {}
+    show({ { text = "Zora", list_row = { detail = detail } } }, { look = "roomy", height = 200 })
+    show({ { text = "Zora", list_row = { detail = detail } } }, { height = 200 })
+    TestRunner:assertEqual(asked[1], 1)
+    TestRunner:assertEqual(asked[2], 1)
+end)
+
+TestRunner:test("a page holds fewer rows in a roomier look; a look nobody knows is compact", function()
+    -- roomy: 28 (text) + 23 (line) + 11 (half a line of white) + 2 * 2 + 1
+    TestRunner:assertEqual(ListRows.rowHeight(18, 1, "roomy"), 67)
+    -- two lines: 28 + 2 * 17 + 5 (a quarter line of white) + 2 * 2 + 1
+    TestRunner:assertEqual(ListRows.rowHeight(18, 1, "two_lines"), 72)
+    TestRunner:assertEqual(ListRows.rowHeight(18, 1, "compact"), 54)
+    TestRunner:assertEqual(ListRows.rowHeight(18, 1, "airy"), 54)
+    local menu = { available_height = 600, font_size = 18, linesize = 1 }
+    TestRunner:assertEqual(ListRows.perPage(menu, 14), 11)
+    menu.list_rows_look = "roomy"
+    TestRunner:assertEqual(ListRows.perPage(menu, 14), 8)
+    menu.list_rows_look = "two_lines"
+    TestRunner:assertEqual(ListRows.perPage(menu, 14), 8)
+    TestRunner:assertEqual(ListRows.perPage(menu, 6), 6, "a reader's fewer rows are kept in every look")
+    TestRunner:assertEqual(ListRows.sizes(18, "roomy").title, 20)
+    TestRunner:assertEqual(ListRows.sizes(18, "roomy").beside, 18)
+    TestRunner:assertEqual(ListRows.sizes(18, "two_lines").title, 20)
+    TestRunner:assertEqual(ListRows.sizes(18, "compact").title, 18)
+end)
+
+TestRunner:test("a list shown on its own takes the look it is handed", function()
+    local menu = fakeMenu({ { text = "Zora", list_row = { detail = "Leads the crossing." } } })
+    menu.perpage = 14
+    ListRows.fit(menu, "roomy")
+    TestRunner:assertEqual(menu.list_rows_look, "roomy")
+    TestRunner:assertEqual(menu.items_per_page, 8)
+    local t = drawn(menu.item_group[1]._underline_container[1])
+    TestRunner:assertEqual(t[1].face.size, 20)
+    -- handed none: compact
+    menu = fakeMenu({ { text = "Zora", list_row = { detail = "Leads the crossing." } } })
+    menu.perpage = 14
+    ListRows.fit(menu)
+    TestRunner:assertEqual(menu.items_per_page, 11)
 end)
 
 -- ------------------------------------------------------------------ cleanup
