@@ -12469,6 +12469,52 @@ local function collectPredGroups(preds, query, exact)
                 entry = pred.entry, rows = rows, direction = pred.direction }
         end
     end
+    -- One entry once in a LIST (B910): a book's carried copy of an entry is
+    -- left out when the book it was carried from is in the same walk and
+    -- lists the entry itself (from the third book of a series a first-book
+    -- name was listed under the first book and again under the second, as
+    -- that book's carried copy). "The same entry" is the parser's identity
+    -- rule on the source book's own data, never a match of two rows' names,
+    -- and the source is the copy's recorded file, never a title (two books of
+    -- a series may carry one title). The exact pass keeps every row: there
+    -- the nearest book that holds the handle answers.
+    if not exact and #groups > 1 then
+        local by_file, listed = {}, {}
+        for _idx, pred in ipairs(preds) do
+            if type(pred.file) == "string" then by_file[pred.file] = pred end
+        end
+        for _idx, g in ipairs(groups) do
+            local own = {}
+            for _i, row in ipairs(g.rows) do
+                if not row.pred_stub then own[row.item] = true end
+            end
+            if type(g.file) == "string" then listed[g.file] = own end
+        end
+        local kept_groups = {}
+        for _idx, g in ipairs(groups) do
+            local kept = {}
+            for _i, row in ipairs(g.rows) do
+                local twin = false
+                local from = row.pred_stub and type(row.item) == "table" and row.item.file or nil
+                if type(from) == "string" and from ~= g.file and by_file[from] and listed[from] then
+                    local names = { row.item.name }
+                    if type(row.item.aliases) == "table" then
+                        for _a, alias in ipairs(row.item.aliases) do
+                            if type(alias) == "string" and alias ~= "" then names[#names + 1] = alias end
+                        end
+                    end
+                    local entry = XrayParser.findByIdentity(by_file[from].data, names, row.category_key)
+                    twin = entry ~= nil and listed[from][entry] == true
+                end
+                if not twin then kept[#kept + 1] = row end
+            end
+            if #kept > 0 then
+                g.rows = kept
+                kept_groups[#kept_groups + 1] = g
+            end
+        end
+        groups = kept_groups
+    end
     return groups
 end
 
