@@ -157,8 +157,8 @@ TestRunner.assert(ModelLists.getModelForTier("anthropic", "frontier", false) == 
     "anthropic frontier = claude-fable-5-2")
 TestRunner.assert(ModelLists.getModelForTier("anthropic", "flagship", false) == "claude-opus-5-5",
     "anthropic flagship = claude-opus-5-5")
-TestRunner.assert(ModelLists.getModelForTier("openai", "frontier", false) == "gpt-6.2-astra",
-    "openai frontier = gpt-6.2-astra")
+TestRunner.assert(ModelLists.getModelForTier("openai", "frontier", false) == "gpt-6.3-astra",
+    "openai frontier = gpt-6.3-astra")
 
 -- Legacy "reasoning" request resolves to the flagship entry, never frontier
 TestRunner.assert(ModelLists.getModelForTier("anthropic", "reasoning", true) == "claude-opus-5-5",

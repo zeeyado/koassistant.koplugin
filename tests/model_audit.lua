@@ -200,12 +200,14 @@ ModelAudit.DELIBERATE_SKIPS = {
         -- gemini-2.5-flash and -pro are in _retired since 2026-11-07 (rerouted 2026-12-01)
         ["gemini-2.5-flash-lite"] = "left the picker 2026-10-14: served only to accounts that used 2.5 before",
         ["gemini-3.1-pro-preview"] = "left the picker 2026-11-18: one previous frontier per line (argon)",
+        ["gemini-3.6-flash"] = "left the picker 2026-12-09: one previous flash per line (3.8 Flash); still served, saved picks stay",
     },
     openai = {
         ["chat-latest"] = "ChatGPT-tuned rolling alias",
         ["gpt-5.3-chat-latest"] = "ChatGPT-tuned rolling alias",
         ["gpt-5.6-sol"] = "left the picker 2026-10-11: one previous sol per line (6-sol)",
         ["gpt-6-sol"] = "left the picker 2026-11-18: one previous sol per line (6.1-sol)",
+        ["gpt-6-astra"] = "left the picker 2026-12-16: one previous astra per line (6.2-astra)",
         ["gpt-5.5"] = "left the picker 2026-10-11: previous flagship, pricier than 6.1-sol",
         ["gpt-5.4"] = "left the picker 2026-10-11: the 5.4 line ended, 6-luna is cheaper",
         ["gpt-5.4-mini"] = "left the picker 2026-10-11: the 5.4 line ended, 6-luna is cheaper",
@@ -216,6 +218,10 @@ ModelAudit.DELIBERATE_SKIPS = {
         ["gpt-6.1-sol-healthcare"] = "healthcare variant of a listed model",
         ["gpt-6.2-astra-healthcare"] = "healthcare variant of a listed model",
         ["gpt-6.2-sol-healthcare"] = "healthcare variant of a listed model",
+        -- 2026-12-16
+        ["gpt-6-luna-healthcare"] = "healthcare variant of a listed model",
+        ["gpt-6.1-terra-healthcare"] = "healthcare variant of a listed model",
+        ["gpt-6.3-astra-healthcare"] = "healthcare variant of a listed model",
     },
     mistral = {
         ["mistral-medium"] = "curated via mistral-medium-latest",
@@ -276,6 +282,7 @@ ModelAudit.DELIBERATE_SKIPS = {
         ["qwen3.8-2.4t-a95b"] = "battery green 2026-09-28; qwen3.8-max holds the flagship slot",
         ["qwen3.8-27b"] = "battery green 2026-09-28; small open-weight sibling of the curated 3.8 pair",
         ["qwen3.7-plus"] = "battery green 2026-09-28; superseded by the curated 3.8 pair",
+        ["qwen3.5-flash"] = "left the picker 2026-12-16: closed to new accounts 2026-12-30, offline 2027-03-01 (replacement qwen3.8-flash)",
     },
     cohere = {
         ["command-a-03-2025"] = "previous default, superseded by command-a-plus-05-2026",
@@ -324,18 +331,20 @@ ModelAudit.SAMPLING_DEPRECATED = {
 ModelAudit.REVIEWED = {
     -- #108 seed rule (docs/a2agent_provider_plan.md): the newest model per family
     -- was probed and curated; these older ones stay reachable via Fetch models.
-    a2agent = { date = "2026-12-08", ids = {
+    a2agent = { date = "2026-12-16", ids = {
             "Kimi-K2.5", "MiniMax-M2.5", "MiniMax-M2.7", "glm-5", "glm-5.1", "glm-5.2",
             "kimi-k2.7-code", "qwen3.5-plus", "qwen3.6-flash", "qwen3.7-flash", "qwen3.7-max",
             "qwen3.7-plus",
             "kimi-k2.5",   -- 2026-12-08: a lower-case second name of Kimi-K2.5
+            -- 2026-12-16: the list spells the default deepseek-v4.1-flash-1017 now (curated
+            -- under that spelling; the capitalised one answers too and moves via _retired)
     } },
     -- Catalog probes 2026-08-20/29 plus the 2026-09-28 round: kimi-k3, glm-5.3,
     -- glm-5.3-flash and deepseek-v4.1-flash time out, nemotron-nano-3-30b-a3b
     -- 404s, nemotron-3.5-lightning hangs on constraint prompts (see the model
     -- list note); the rest are older generations or not chat models (reward,
     -- parse, safety, translation, vision, clip, video detection).
-    nvidia = { date = "2026-12-08", ids = {
+    nvidia = { date = "2026-12-16", ids = {
             "01-ai/yi-large", "adept/fuyu-8b", "ai21labs/jamba-1.5-large-instruct",
             "aisingapore/sea-lion-7b-instruct", "bigcode/starcoder2-15b",
             "databricks/dbrx-instruct", "deepseek-ai/deepseek-coder-6.7b-instruct",
@@ -372,6 +381,10 @@ ModelAudit.REVIEWED = {
             -- model of a new lab (not probed)
             "fastino/gliner2-pii", "perplexity-ai/pplx-decider-v1.3",
             "thinkingmachines/inkling-2-small",
+            -- 2026-12-16, judged by name: a decision model (no chat model, as Model
+            -- Studio's) and the smaller sibling of inkling-2-small (qwen/qwen4-35b-a3b
+            -- is left to print as new, as on Qwen: not probed)
+            "nvidia/nemotron-3.5-decision-8b", "thinkingmachines/inkling-2-mini",
     } },
     -- The whole /v1/models catalog probed through the handler 2026-09-28
     -- (docs/perplexity_agent_plan.md, round 2); exceptions live in
@@ -423,6 +436,9 @@ ModelAudit.REVIEWED = {
             "anthropic/claude-fable-5-2", "openai/gpt-6.2-astra", "openai/gpt-6-sol",
             "google/gemini-4-carbon", "google/gemini-4-hydrogen",
             "perplexity/nemotron-3.5-super-120b-a12b",
+            -- 2026-12-16, judged: no frontier id is listed here (the astra line lives on
+            -- OpenAI and OpenRouter); perplexity/hydra-1-flash is left to print as new
+            "openai/gpt-6.3-astra",
     } },
 }
 

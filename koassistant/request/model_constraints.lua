@@ -504,7 +504,7 @@ ModelConstraints.capabilities = {
             "deepseek-v4-flash",
             "deepseek-v4-pro",
             "deepseek-v4.1-flash",
-            "DeepSeek-V4.1-Flash-1017",   -- battery 2026-11-06 (forced + replay green)
+            "deepseek-v4.1-flash-1017",   -- battery 2026-11-06 (forced + replay green); the gateway lists it in lower case since 2026-12-16
             "MiniMax-M3.1-Flash",         -- battery 2026-11-06 (forced + replay green)
             "MiniMax-M4",                 -- battery 2026-12-08 (forced + replay green; always thinks)
             "glm-5.3-flash",
@@ -519,7 +519,7 @@ ModelConstraints.capabilities = {
             "deepseek-v4-flash",
             "deepseek-v4-pro",
             "deepseek-v4.1-flash",
-            "DeepSeek-V4.1-Flash-1017",   -- battery 2026-11-06 (forced + replay green)
+            "deepseek-v4.1-flash-1017",   -- battery 2026-11-06 (forced + replay green); the gateway lists it in lower case since 2026-12-16
             "MiniMax-M3.1-Flash",         -- battery 2026-11-06 (forced + replay green)
             "MiniMax-M4",                 -- battery 2026-12-08 (forced + replay green; always thinks)
             "glm-5.3-flash",
@@ -676,10 +676,13 @@ ModelConstraints.capabilities = {
         -- Magistral models always think (no toggle, extraction only)
         -- Returns structured content blocks with type: "thinking"
         -- ("magistral" = family fallback, item 19a)
-        -- Large 4 thinks by default, no controls (battery 2026-11-06); mistral-large-latest
-        -- is Large 4 since (recheck 2026-12-08). The Magistral names left the list that day:
+        -- Large 4 thinks by default (battery 2026-11-06); mistral-large-latest is Large 4
+        -- since (recheck 2026-12-08). The Magistral names left the list that day:
         -- Mistral answers them as Medium and Small, which do not think.
         thinking = { "magistral-medium", "magistral-small", "magistral", "mistral-large-4", "mistral-large-latest" },
+        -- Large 4 takes reasoning_effort low..high on Mistral's own API (B894, 2026-12-16;
+        -- the profile below); Magistral has no control.
+        reasoning = { "mistral-large-4", "mistral-large-latest" },
         -- Function calling for the book-tool workflows (tools wave 1; all current
         -- families per docs.mistral.ai/capabilities/function_calling). Magistral
         -- included: tool_calls coexists with structured thinking content, though a
@@ -866,7 +869,7 @@ ModelConstraints._max_output_tokens = {
         ["MiniMax-M3"] = 524288,
         ["MiniMax-M3.1-Flash"] = 524288,          -- battery 2026-11-06
         ["MiniMax-M4"] = 262144,                  -- battery 2026-12-08
-        ["DeepSeek-V4.1-Flash-1017"] = 393216,    -- battery 2026-11-06
+        ["deepseek-v4.1-flash-1017"] = 393216,    -- battery 2026-11-06
         ["deepseek-v4-flash"] = 393216,           -- stated in the refusal (recheck 2026-11-18)
         ["deepseek-v4-pro"] = 393216,             -- stated in the refusal (recheck 2026-11-06)
         ["deepseek-v4.1-flash"] = 393216,         -- same
@@ -1324,6 +1327,12 @@ ModelConstraints.reasoning_profiles = {
           can_disable = false, can_enable = true,
           options = { "low", "medium", "high", "xhigh" }, default_option = "medium",
           stance_map = { minimal = { option = "low" }, maximum = { state = "on", option = "xhigh" } } },
+        -- GPT-6.3 Astra (2026-12-11; battery 2026-12-16): the 6.2 shape, "none",
+        -- "minimal" and "max" refused; the prefix covers later 6.3 ids on the safe side.
+        { match = "gpt-6.3-", axis = "effort", default_state = "on",
+          can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh" }, default_option = "medium",
+          stance_map = { minimal = { option = "low" }, maximum = { state = "on", option = "xhigh" } } },
         { match = "gpt-6", axis = "effort", default_state = "on",
           can_disable = true, can_enable = true,
           options = { "low", "medium", "high", "xhigh" }, default_option = "medium",
@@ -1613,6 +1622,10 @@ ModelConstraints.reasoning_profiles = {
         -- GPT-6.2 Sol and Astra (batteries 2026-11-18): "Reasoning is mandatory" for
         -- effort none and enabled=false, as on their own API.
         { match = "openai/gpt-6.2-", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh" }, default_option = "medium",
+          stance_map = { minimal = { option = "low" }, maximum = { option = "xhigh" } } },
+        -- GPT-6.3 Astra (battery 2026-12-16): "Reasoning is mandatory" here too.
+        { match = "openai/gpt-6.3-", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "low", "medium", "high", "xhigh" }, default_option = "medium",
           stance_map = { minimal = { option = "low" }, maximum = { option = "xhigh" } } },
         { match = "openai/gpt-6", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
@@ -1961,7 +1974,7 @@ ModelConstraints.reasoning_profiles = {
         -- provider-wide catch-all: an unprobed id sends nothing, always safe.
         -- Temperature: the qwen ids reject 2.0 (recorded, not clamped, the
         -- opencode_go precedent); kimi-k3 is forced to 1.0 in the table above.
-        { match = "DeepSeek-V4.1-Flash-1017", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+        { match = "deepseek-v4.1-flash-1017", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
           options = { "minimal", "low", "medium", "high", "xhigh", "max" }, default_option = "high",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },   -- battery 2026-11-06
         { match = "deepseek-v4.1-flash", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
@@ -2069,8 +2082,18 @@ ModelConstraints.reasoning_profiles = {
     mistral = {
         -- Magistral: always thinks, no control (extraction only).
         -- ("magistral" = family fallback, item 19a)
-        { match = "mistral-large-4", axis = "none", default_state = "on", can_disable = false, can_enable = false },   -- battery 2026-11-06
-        { match = "mistral-large-latest", axis = "none", default_state = "on", can_disable = false, can_enable = false },   -- Large 4 since (recheck 2026-12-08)
+        -- Large 4 (B894, eight requests on Mistral's own API 2026-12-16): reasoning_effort
+        -- low, medium and high accepted, "none" refused (the refusal names the three);
+        -- output tokens for one short question: not sent 220 to 253, high 283, medium 134,
+        -- low 90 to 92, so nothing sent behaves as high. It cannot stop thinking: Minimal
+        -- is low. The battery of 2026-11-06 had recorded no controls. mistral-large-latest
+        -- is Large 4 (recheck 2026-12-08) and took the same values that day.
+        { match = "mistral-large-4", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "high",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "high" } } },
+        { match = "mistral-large-latest", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "high",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "high" } } },
         { match = "magistral-medium", axis = "none", default_state = "on", can_disable = false, can_enable = false },
         { match = "magistral-small", axis = "none", default_state = "on", can_disable = false, can_enable = false },
         { match = "magistral", axis = "none", default_state = "on", can_disable = false, can_enable = false },
@@ -3404,7 +3427,7 @@ end
 ModelConstraints.REASONING_WIRE_KEYS = {
     "thinking", "output_config", "reasoning", "thinking_budget", "thinking_level",
     "deepseek_thinking", "zai_thinking", "sambanova_thinking", "kimi_thinking", "qwen_thinking",
-    "openrouter_reasoning", "requesty_reasoning", "groq_reasoning", "nvidia_reasoning",
+    "openrouter_reasoning", "requesty_reasoning", "groq_reasoning", "nvidia_reasoning", "mistral_reasoning",
     "together_reasoning", "fireworks_reasoning", "xai_reasoning", "opencode_reasoning",
     "a2agent_reasoning",
     "perplexity_reasoning", "custom_reasoning", "_reasoning",
@@ -3513,6 +3536,10 @@ function ModelConstraints.applyReasoningParams(provider, api_params, decision)
         elseif decision.off_option then api_params.nvidia_reasoning = { effort = decision.off_option } end
     elseif provider == "groq" then
         if on then api_params.groq_reasoning = { effort = decision.effort } end
+    elseif provider == "mistral" then
+        -- Large 4 cannot stop thinking (can_disable=false), so only on is sent: the
+        -- level, which mistral.lua puts on reasoning_effort (B894).
+        if on then api_params.mistral_reasoning = { effort = decision.effort } end
     elseif provider == "together" then
         -- The curated rows reason by default (batteries 2026-12-08), so off has to be
         -- SENT: their off_option "none", which all four accept.

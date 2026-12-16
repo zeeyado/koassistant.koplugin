@@ -49,17 +49,21 @@ local ModelLists = {
         -- shape, reason by default and cannot turn it off ("none" and "minimal"
         -- refused), low..xhigh (no max), 128K out, temperature 1.0 only, tools +
         -- web search on Responses; they take the flagship and frontier slots.
+        -- GPT-6.3 Astra (2026-12-11; battery 2026-12-16): the 6.2 shape at 6.2's
+        -- price, a forced function call green on Responses; it takes the frontier
+        -- slot and 6.2 Astra is the previous astra.
         "gpt-6.1-terra",                -- default + standard: the balanced pick ($1/$5)
         "gpt-6.2-sol",                  -- flagship ($2/$10, like 6.1-sol); cannot turn reasoning off
-        "gpt-6.2-astra",                -- frontier ($8/$40, below 6-astra's $10/$50); cannot turn reasoning off
+        "gpt-6.3-astra",                -- frontier ($8/$40, as 6.2-astra); cannot turn reasoning off
         "gpt-6-luna",                   -- fast + ultrafast: the cheapest OpenAI model ($0.10/$0.50; half of 5.6-luna, below 5.4-nano); off = "none"
         -- Previous generation, one per line. Still served on the API, so an explicit
         -- pick of an id that left the picker is kept (resolveModelRefresh). Left
         -- 2026-10-11: gpt-5.6-sol, gpt-5.5, gpt-5.4, gpt-5.4-mini, gpt-5.4-nano.
         -- Left 2026-11-18: gpt-6-sol (6.1-sol is the one previous sol now).
+        -- Left 2026-12-16: gpt-6-astra (6.2-astra is the one previous astra now).
         "gpt-5.6-terra",                -- previous terra ($2/$12); the default until 2026-11-06
         "gpt-6.1-sol",                  -- previous sol ($2/$10); cannot turn reasoning off
-        "gpt-6-astra",                  -- previous astra ($10/$50); cannot turn reasoning off
+        "gpt-6.2-astra",                -- previous astra ($8/$40); cannot turn reasoning off
         "gpt-5.6-luna",                 -- previous luna ($0.20/$1.20); reasoning opt-in
         -- NOTE: *-pro variants are v1/responses only (not chat-completions): excluded.
     },
@@ -254,11 +258,11 @@ local ModelLists = {
         -- gpt-5.6: sol > terra > luna)
         "openai/gpt-6.1-terra",         -- 2026-10-26; battery 2026-11-06 (reasons by default, off = none)
         "openai/gpt-6.2-sol",           -- 2026-11-17; battery 2026-11-18 (reasoning mandatory here)
-        "openai/gpt-6.2-astra",         -- 2026-11-17; battery 2026-11-18 (reasoning mandatory here)
+        "openai/gpt-6.3-astra",         -- 2026-12-11; battery 2026-12-16 (reasoning mandatory here; tools, a forced call and the replay green)
         "openai/gpt-6-luna",
         "openai/gpt-5.6-terra",         -- previous terra
         "openai/gpt-6.1-sol",           -- previous sol; cannot turn reasoning off (battery 2026-09-30)
-        "openai/gpt-6-astra",           -- previous astra
+        "openai/gpt-6.2-astra",         -- previous astra (battery 2026-11-18); openai/gpt-6-astra left 2026-12-16
         "openai/gpt-5.6-luna",          -- previous luna
         -- OpenAI open-weight (Apache 2.0; ids live-verified on the catalog
         -- 2026-08-04, a 20b ":free" variant also exists)
@@ -355,7 +359,8 @@ local ModelLists = {
         -- (https://router.requesty.ai/v1/models, public, 2026-07-05).
 
         -- OpenAI
-        "openai/gpt-4o-mini",           -- default (fast, low-cost)
+        "openai/gpt-6-luna",            -- default since 2026-12-16 ($0.10/$0.50 in the catalog; unverified by request, no key):
+                                        -- OpenAI's named replacement for gpt-4o-mini, which it shuts down 2027-01-14
         "openai/gpt-5.5",
         "openai/gpt-5.4",
 
@@ -389,13 +394,16 @@ local ModelLists = {
         -- default, enable_thinking on and off, temp [0, 2), tools + a forced call + the
         -- replay green while thinking (the 3.8 pair refuses the forced call then).
         "qwen4-max",                    -- default + flagship (since 2026-11-18)
-        "qwen3.8-flash",                -- standard (since 2026-11-18: Qwen's own replacement for 3.5-plus)
-        "qwen3.5-flash",                -- fast + ultrafast
+        "qwen3.8-flash",                -- standard (since 2026-11-18: Qwen's own replacement for 3.5-plus), fast + ultrafast (since 2026-12-16)
+        -- qwen3.5-flash left the picker 2026-12-16: Qwen stops selling it to new accounts
+        -- on 2026-12-30 ("new customers can no longer activate pay-as-you-go") and takes
+        -- it offline 2027-03-01, naming qwen3.8-flash (its notice 2345). An account that
+        -- already uses it keeps it until then, so a saved pick stays (not in _retired).
         "qwen3.8-max",                  -- previous flagship; the default from 2026-10-14 to 2026-11-18
-        "qwen3.5-plus",                 -- Qwen retires it 2027-01-19 (its notice of 2026-11-18 names
-                                        -- 3.5-plus, its two dated snapshots and 3.5-397b-a17b; the
-                                        -- replacement it names is qwen3.8-flash). Still served: listed
-                                        -- until the release nearest that date, no tier points at it
+        -- qwen3.5-plus: Qwen retires it 2027-01-19 (its notice of 2026-11-18 names 3.5-plus,
+        -- its two dated snapshots and 3.5-397b-a17b; the replacement it names is
+        -- qwen3.8-flash). Moved with the v0.26.0 model check (2026-12-16), the release
+        -- before that date: saved picks go to qwen3.8-flash via _retired.
         "deepseek-v4.1-flash-1017",     -- DeepSeek V4.1 Flash (2026-10-17) as Model Studio serves it; battery 2026-11-06: thinks by default, enable_thinking off works, temperature 0 to 2, tools + forced + replay green
         "kimi-k3.1-pro",                -- Kimi K3.1 Pro as Model Studio serves it; battery 2026-11-18: thinks by default, enable_thinking on and off, temperature 1 only, 1M out, tools + forced + replay green
         -- Gone 2026-10-14 (saved picks move via _retired): qwen3-max and qwen3-coder-plus
@@ -606,7 +614,9 @@ local ModelLists = {
         "nvidia/nemotron-3.5-bolt-e4b",             -- fast + ultrafast since 2026-11-18 (0.2 s that day); a compact model (8B, 65,536-token context per NVIDIA's page); battery 2026-11-06: no reasoning by default (every effort accepted, as this gateway does)
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", -- ~1.2s 2026-08-29 (effort low/none ok, SSE ok, 65536 ok; forced tools 503 ~1 in 3, so no tools grant); answered 2026-09-28 15:47 then HUNG (3 x 90 s) at 16:40 while the rest answered in 0-2 s, so it lost the fast/ultrafast picks
         "stepfun-ai/step-5-preview",                -- battery 2026-11-06: reasons by default (reasoning_content), none..max accepted, 1M out
-        "mistralai/mistral-large-4-1t-a52b",        -- battery 2026-11-18: reasons by default, effort low/medium/high (none, minimal, xhigh, max refused), temperature 0 to 2, 1M out; one green tools pass (no grant: see model_constraints)
+        -- mistralai/mistral-large-4-1t-a52b, listed since 2026-11-18: HTTP 410 "has
+        -- reached its end of life on 2026-12-15T09:00:00Z" (2026-12-16). Saved picks
+        -- move via _retired.
         -- openai/gpt-oss-20b, the fast and ultrafast pick since 2026-09-28: HTTP 410
         -- "has reached its end of life on 2026-11-18T08:00:00Z". Saved picks move via
         -- _retired; the tiers went to nemotron-3.5-bolt-e4b.
@@ -647,8 +657,10 @@ local ModelLists = {
     chutes = {
         -- Chutes' own live catalog (chutes.ai/app, fetched 2026-08-14) lists
         -- every current id with a -TEE suffix; the old bare "deepseek-ai/
-        -- DeepSeek-V4" appears nowhere in it.
-        "deepseek-ai/DeepSeek-V4-Flash-0731-TEE",   -- catalog 2026-08-14
+        -- DeepSeek-V4" appears nowhere in it. The 0731 TEE pick left the
+        -- catalog by 2026-12-16 (its public /v1/models): the newest DeepSeek
+        -- Flash in the same TEE form takes its place; saved picks move via _retired.
+        "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE", -- catalog 2026-12-16 ($0.35/$1.40, 1M context; unverified by request, no key)
     },
     featherless = {
         "Qwen/Qwen3-32B",                           -- seed (unverified)
@@ -727,8 +739,8 @@ local ModelLists = {
         "qwen3.7-plus",                             -- same
         "deepseek-v4.1-flash",                      -- the v4-flash line's successor, in Go's catalog 2026-10-20; unprobed here (no Go subscription): no grants, no profile
         "deepseek-v4-pro",                          -- OPT-IN (China-hosted; enable in the OpenCode console)
-        "muse-spark-1.3-contributor",               -- OPT-IN (data-collection consent)
-        "muse-spark-1.2-contributor",               -- OPT-IN (same)
+        -- muse-spark-1.3-contributor and -1.2-contributor (OPT-IN, data-collection
+        -- consent) left Go's public catalog by 2026-12-16; saved picks move via _retired.
     },
     -- A2Agent (#108, added 2026-09-27; CURATED: donated key, /models read the
     -- same day, every id below ran the full model_audit battery and a live
@@ -737,7 +749,7 @@ local ModelLists = {
     -- the rest (22 ids). Meta router: NO tier placements. Facts per id:
     -- koassistant/request/model_constraints.lua.
     a2agent = {
-        "DeepSeek-V4.1-Flash-1017",                 -- default since 2026-11-06: the newest DeepSeek the gateway serves (2026-10-17; battery: none..max, temperature free, 393K out, tools + forced + replay green)
+        "deepseek-v4.1-flash-1017",                 -- default since 2026-11-06: the newest DeepSeek the gateway serves (2026-10-17; battery: none..max, temperature free, 393K out, tools + forced + replay green); spelled as the gateway's list spells it since 2026-12-16 (it listed "DeepSeek-V4.1-Flash-1017" before, which still answers, unlisted)
         "deepseek-v4-flash",                        -- previous default: the cheapest id with tools + a reasoning switch
         "deepseek-v4-pro",
         "deepseek-v4.1-flash",
@@ -820,7 +832,7 @@ local ModelLists = {
         mistral    = { "mistral-large-4", "mistral-large-latest" },
         xai        = { "grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3", "grok-4.20-beta-0309-non-reasoning", "grok-4-1-fast-non-reasoning" },
         openrouter = { "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5", "anthropic/claude-sonnet-4.6", "anthropic/claude-sonnet-4.5" },
-        requesty   = { "openai/gpt-4o-mini" },
+        requesty   = { "openai/gpt-6-luna", "openai/gpt-4o-mini" },
         qwen       = { "qwen4-max", "qwen3.8-max", "qwen3-max" },
         kimi       = { "kimi-k3", "kimi-k2.6", "kimi-k2.5", "kimi-k2-0905-preview" },
         together   = { "deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4-Pro-0813", "deepseek-ai/DeepSeek-V4-Pro", "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8" },
@@ -831,7 +843,8 @@ local ModelLists = {
         perplexity = { "perplexity/sonar", "fast", "sonar-pro", "sonar" },
         zai        = { "glm-5.2", "glm-5.1", "glm-5-turbo", "glm-5" },
         opencode   = { "deepseek-v4.1-flash", "deepseek-v4-flash" },
-        a2agent    = { "DeepSeek-V4.1-Flash-1017", "deepseek-v4-flash" },
+        a2agent    = { "deepseek-v4.1-flash-1017", "DeepSeek-V4.1-Flash-1017", "deepseek-v4-flash" },
+        chutes     = { "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE", "deepseek-ai/DeepSeek-V4-Flash-0731-TEE" },
         nvidia     = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-super-120b-a12b" },
     },
 
@@ -884,6 +897,9 @@ local ModelLists = {
             -- found"); it and the earlier mapping onto it go to the 3.5 Super VL
             ["nvidia/nemotron-3-super-120b-a12b"] = "nvidia/nemotron-3.5-super-vl-120b-a12b",
             ["minimaxai/minimax-m3"] = "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            -- 2026-12-16: Mistral Large 4 reached its end of life on 2026-12-15 (410);
+            -- to the default, as minimax-m3 went
+            ["mistralai/mistral-large-4-1t-a52b"] = "nvidia/nemotron-3.5-super-vl-120b-a12b",
         },
         opencode_go = {   -- the server's own "use ..." where we list it (kimi-k2.7-code is not curated here)
             ["glm-5.1"] = "glm-5.3",
@@ -905,6 +921,10 @@ local ModelLists = {
             ["longcat-2.0"] = "longcat-2.5",
             ["glm-5.2"] = "glm-5.3",
             ["hy3"] = "hy4-flash",
+            -- left Go's catalog by 2026-12-16 (catalog evidence), no successor named: to
+            -- the default, which a Go plan runs without the contributor consent
+            ["muse-spark-1.3-contributor"] = "kimi-k3",
+            ["muse-spark-1.2-contributor"] = "kimi-k3",
         },
         -- Mistral's /v1/models 2026-12-08: the two Magistral names are aliases of Medium 3.5
         -- and Small 4 (Magistral retired 2026-07-31), so a pick goes where Mistral sends it;
@@ -923,6 +943,9 @@ local ModelLists = {
         -- and Cerebras' ids also answer 404 to a keyless request for the model).
         requesty = {
             ["deepseek/deepseek-v4-pro"] = "deepseek/deepseek-v4-pro-0813",
+            -- OpenAI shuts gpt-4o-mini down 2027-01-14 and names gpt-6-luna (its
+            -- deprecations page, read 2026-12-16); moved in the release before that date
+            ["openai/gpt-4o-mini"] = "openai/gpt-6-luna",
         },
         novita = {
             ["meta-llama/llama-3.3-70b-instruct"] = "deepseek/deepseek-v4.1-flash",
@@ -1006,7 +1029,13 @@ local ModelLists = {
         qwen = {
             ["qwen3-max"] = "qwen3.8-max",
             ["qwen3-coder-plus"] = "qwen3.8-max",
-            ["qwen-turbo"] = "qwen3.5-flash",
+            ["qwen-turbo"] = "qwen3.8-flash",   -- 3.5-flash until 2026-12-16 (it left the picker)
+            -- Qwen retires these 2027-01-19 (its notice of 2026-11-18) and names qwen3.8-flash
+            -- as the replacement; mapped 2026-12-16, in the release before that date
+            ["qwen3.5-plus"] = "qwen3.8-flash",
+            ["qwen3.5-plus-2026-02-15"] = "qwen3.8-flash",
+            ["qwen3.5-plus-2026-04-20"] = "qwen3.8-flash",
+            ["qwen3.5-397b-a17b"] = "qwen3.8-flash",
         },
         -- OpenRouter 2026-10-14: both 404 "deprecated on Oct 9, 2026" (its own advice:
         -- Qwen3.8 Max (0902) and Qwen3.7 Plus; the curated flash stands in for the latter).
@@ -1029,6 +1058,15 @@ local ModelLists = {
             -- Gone from the live model list and the pricing page by 2026-11-18.
             ["Meta-Llama-3.3-70B-Instruct"] = "gpt-oss-120b",
         },
+        -- 2026-12-16: the gateway's list now spells its DeepSeek snapshot in lower case;
+        -- the old spelling still answers, unlisted
+        a2agent = {
+            ["DeepSeek-V4.1-Flash-1017"] = "deepseek-v4.1-flash-1017",
+        },
+        -- Gone from Chutes' public catalog by 2026-12-16 (catalog evidence; no key)
+        chutes = {
+            ["deepseek-ai/DeepSeek-V4-Flash-0731-TEE"] = "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE",
+        },
     },
 
     _tiers = {
@@ -1047,7 +1085,7 @@ local ModelLists = {
         -- Sparse by design: most providers have no frontier-class model.
         frontier = {
             anthropic = "claude-fable-5-2",          -- $8/$40 (2026-11-09); thinks by default, cannot turn it off
-            openai = "gpt-6.2-astra",                -- $8/$40 (2026-11-17); cannot turn reasoning off
+            openai = "gpt-6.3-astra",                -- $8/$40 (2026-12-11; battery 2026-12-16); cannot turn reasoning off
             openai_codex = "gpt-6-astra",            -- opt-in like every frontier pick; needs a paid plan (refused on free accounts with the plan tip, 2026-10-11)
             gemini = "gemini-4-carbon",              -- paid only (no free tier); Google's strongest, replaces Argon here 2026-11-18
         },
@@ -1111,7 +1149,7 @@ local ModelLists = {
             together = "deepseek-ai/DeepSeek-V4.1-Flash-1017",   -- Llama 3.3 is dedicated-only (2026-12-08); off = none for the fast-tier actions
             fireworks = "accounts/fireworks/models/deepseek-v4p1-flash", -- gpt-oss-120b leaves serverless 2026-11-07
             sambanova = "gpt-oss-120b",              -- Llama 3.3 left the catalog by 2026-11-18; this is its cheapest model
-            qwen = "qwen3.5-flash",
+            qwen = "qwen3.8-flash",                  -- 3.5-flash closes to new accounts 2026-12-30 (offline 2027-03-01); reasoning off for the fast-tier actions
             kimi = "kimi-k3",   -- reasoning off for the fast-tier actions; k2.6 closed to new accounts (2026-11-06)
             doubao = "doubao-seed-2.0-lite",
             zai = "glm-5-turbo",
@@ -1133,7 +1171,7 @@ local ModelLists = {
             together = "deepseek-ai/DeepSeek-V4.1-Flash-1017",   -- Llama 3.3 is dedicated-only (2026-12-08); off = none for the fast-tier actions
             fireworks = "accounts/fireworks/models/deepseek-v4p1-flash", -- gpt-oss-20b stopped serving 2026-09; reasoning can turn off
             sambanova = "gpt-oss-120b",              -- Llama 3.3 left the catalog by 2026-11-18; this is its cheapest model
-            qwen = "qwen3.5-flash",                  -- qwen-turbo gone 2026-10-14; the fast pick fills both
+            qwen = "qwen3.8-flash",                  -- the fast pick fills both (3.5-flash until 2026-12-16)
             kimi = "kimi-k3",   -- see the fast tier
             doubao = "doubao-seed-2.0-lite",
             zai = "glm-4.7-flash",

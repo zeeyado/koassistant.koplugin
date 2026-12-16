@@ -317,6 +317,37 @@ TestRunner:test("no reasoning for unsupported model", function()
     TestRunner:assertNil(result.reasoning_effort, "should not add reasoning_effort")
 end)
 
+TestRunner:suite("Mistral reasoning injection (B894)")
+
+local MistralHandler = require("mistral")
+
+TestRunner:test("Mistral Large 4: Minimal sends low, Default nothing, Maximum high; Magistral and Medium nothing", function()
+    local function wire(model, stance)
+        local d = ModelConstraints.resolveReasoning("mistral", model, { global_stance = stance })
+        local api_params = {}
+        ModelConstraints.applyReasoningParams("mistral", api_params, d)
+        local body = MistralHandler:customizeRequestBody({ model = model, messages = {} }, { api_params = api_params })
+        return body.reasoning_effort
+    end
+    for _i, model in ipairs({ "mistral-large-4", "mistral-large-latest" }) do
+        TestRunner:assertEqual(wire(model, "minimal"), "low", model .. ": it cannot stop, Minimal is low")
+        TestRunner:assertNil(wire(model, "default"), model .. ": Default sends nothing")
+        TestRunner:assertEqual(wire(model, "maximum"), "high", model .. ": Maximum is high")
+    end
+    for _i, model in ipairs({ "magistral-medium-latest", "mistral-medium-latest", "mistral-small-latest" }) do
+        TestRunner:assertNil(wire(model, "minimal"), model .. ": no control, nothing sent")
+    end
+    -- never "none": Mistral refuses it for Large 4
+    local prof = ModelConstraints.getReasoningProfile("mistral", "mistral-large-4")
+    TestRunner:assertEqual(prof.can_disable, false, "Large 4 cannot be switched off")
+end)
+
+TestRunner:test("Mistral: a level on a model without the control is not sent", function()
+    local body = MistralHandler:customizeRequestBody({ model = "mistral-small-latest", messages = {} },
+        { api_params = { mistral_reasoning = { effort = "low" } } })
+    TestRunner:assertNil(body.reasoning_effort, "no reasoning_effort for a model that takes none")
+end)
+
 TestRunner:suite("Together reasoning injection")
 
 local TogetherHandler = require("together")
@@ -711,6 +742,9 @@ local capability_checks = {
     { "mistral", "magistral-medium", "thinking", true },
     { "mistral", "magistral-small", "thinking", true },
     { "mistral", "mistral-large-latest", "thinking", true },   -- an alias of Large 4 (Mistral's list, 2026-12-08)
+    { "mistral", "mistral-large-4", "reasoning", true },       -- reasoning_effort low..high (B894, 2026-12-16)
+    { "mistral", "mistral-large-latest", "reasoning", true },
+    { "mistral", "magistral-medium", "reasoning", false },     -- no control
     { "mistral", "mistral-medium-latest", "thinking", false },
     -- Z.AI thinking capabilities
     { "zai", "glm-5.1", "thinking", true },
@@ -1661,8 +1695,9 @@ TestRunner:test("round 2026-11-18: Minimal and an action's off send only what th
         "fable 5.2 refuses a forced tool call: gather rounds send auto")
     TestRunner:assertEqual(ModelConstraints.resolveReasoning("anthropic", "claude-fable-5-2", { global_stance = "maximum" }).effort,
         "max", "max is accepted")
-    -- GPT-6.2 Sol and Astra: "none" and "minimal" refused on their own API and through OpenRouter
-    for _i, model in ipairs({ "gpt-6.2-sol", "gpt-6.2-astra" }) do
+    -- GPT-6.2 Sol and Astra, and 6.3 Astra (battery 2026-12-16): "none" and "minimal"
+    -- refused on their own API, "none" and enabled=false through OpenRouter
+    for _i, model in ipairs({ "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra" }) do
         for _j, ap in ipairs({ both("openai", model) }) do
             TestRunner:assertEqual(ap.reasoning and ap.reasoning.effort, "low", model .. ": lowest, never none")
         end
@@ -1703,10 +1738,13 @@ TestRunner:test("round 2026-11-18: Minimal and an action's off send only what th
     for _i, pm in ipairs({ { "anthropic", "claude-fable-5-2" }, { "openai", "gpt-6.2-sol" }, { "openai", "gpt-6.2-astra" },
             { "a2agent", "qwen4-max" }, { "openrouter", "anthropic/claude-fable-5.2" }, { "openrouter", "openai/gpt-6.2-sol" },
             { "openrouter", "qwen/qwen4-max" }, { "perplexity", "openai/gpt-6.2-sol" },
-            { "nvidia", "mistralai/mistral-large-4-1t-a52b" } }) do
+            { "openai", "gpt-6.3-astra" }, { "openrouter", "openai/gpt-6.3-astra" }, { "openrouter", "openai/gpt-6.2-astra" } }) do
         TestRunner:assertTrue(listed(pm[1], pm[2]), pm[1] .. " lists " .. pm[2])
     end
-    for _i, pm in ipairs({ { "anthropic", "claude-fable-5" }, { "openai", "gpt-6-sol" }, { "nvidia", "openai/gpt-oss-20b" } }) do
+    -- NVIDIA's Mistral Large 4 reached its end of life on 2026-12-15 (the model check of 2026-12-16)
+    for _i, pm in ipairs({ { "anthropic", "claude-fable-5" }, { "openai", "gpt-6-sol" }, { "nvidia", "openai/gpt-oss-20b" },
+            { "nvidia", "mistralai/mistral-large-4-1t-a52b" },
+            { "openai", "gpt-6-astra" }, { "openrouter", "openai/gpt-6-astra" } }) do
         TestRunner:assertEqual(listed(pm[1], pm[2]), false, pm[2] .. " left " .. pm[1] .. "'s picker")
     end
 end)

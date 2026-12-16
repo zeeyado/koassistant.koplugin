@@ -172,5 +172,41 @@ TestRunner:test("_retired data integrity", function()
     TestRunner:assertEqual(ModelLists.retiredReplacement(nil, nil), nil, "nil-safe")
 end)
 
+TestRunner:test("the model check of 2026-12-16: ids that left their lists move, even when picked on purpose", function()
+    local function moves(provider, from, to, why)
+        local action, dest = ModelLists.resolveModelRefresh({ model = from, explicit = true,
+            current_default = ModelLists[provider][1], known_models = ModelLists[provider],
+            shipped_defaults = ModelLists._shipped_defaults[provider], retired = ModelLists._retired[provider] })
+        TestRunner:assertEqual(action, "retired", why)
+        TestRunner:assertEqual(dest, to, why)
+    end
+    moves("nvidia", "mistralai/mistral-large-4-1t-a52b", "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "NVIDIA's Mistral Large 4 answers 410 since 2026-12-15: to the default")
+    moves("a2agent", "DeepSeek-V4.1-Flash-1017", "deepseek-v4.1-flash-1017", "A2Agent's list spells it in lower case")
+    moves("chutes", "deepseek-ai/DeepSeek-V4-Flash-0731-TEE", "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE",
+        "gone from Chutes' catalog: the newest DeepSeek Flash in TEE form")
+    moves("opencode_go", "muse-spark-1.3-contributor", "kimi-k3", "gone from Go's catalog: to the default")
+    moves("qwen", "qwen3.5-plus", "qwen3.8-flash", "Qwen retires it 2027-01-19 and names qwen3.8-flash")
+    TestRunner:assertEqual(ModelLists.a2agent[1], "deepseek-v4.1-flash-1017", "A2Agent's default as the gateway lists it")
+    TestRunner:assertEqual(ModelLists.chutes[1], "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE", "Chutes' default")
+    -- the old A2Agent spelling, baked as a default, moves too
+    local action, dest = ModelLists.resolveModelRefresh({ model = "DeepSeek-V4.1-Flash-1017",
+        current_default = ModelLists.a2agent[1], known_models = ModelLists.a2agent,
+        shipped_defaults = ModelLists._shipped_defaults.a2agent, retired = ModelLists._retired.a2agent })
+    TestRunner:assertTrue(action == "retired" or action == "refresh", "a baked old spelling moves (" .. tostring(action) .. ")")
+    TestRunner:assertEqual(dest, "deepseek-v4.1-flash-1017", "to the listed spelling")
+    -- Requesty: OpenAI shuts gpt-4o-mini down 2027-01-14 and names gpt-6-luna
+    moves("requesty", "openai/gpt-4o-mini", "openai/gpt-6-luna", "OpenAI's named replacement")
+    TestRunner:assertEqual(ModelLists.requesty[1], "openai/gpt-6-luna", "Requesty's default")
+    -- Qwen 3.5 Flash closes to new accounts 2026-12-30: the cheap tiers take 3.8 Flash; an
+    -- account that already uses it keeps a saved pick until it goes offline (2027-03-01)
+    TestRunner:assertEqual(ModelLists.getModelForTier("qwen", "fast", false), "qwen3.8-flash", "Qwen's fast pick")
+    TestRunner:assertEqual(ModelLists.getModelForTier("qwen", "ultrafast", false), "qwen3.8-flash", "Qwen's ultrafast pick")
+    local kept = ModelLists.resolveModelRefresh({ model = "qwen3.5-flash", explicit = true,
+        current_default = ModelLists.qwen[1], known_models = ModelLists.qwen,
+        shipped_defaults = ModelLists._shipped_defaults.qwen, retired = ModelLists._retired.qwen })
+    TestRunner:assertEqual(kept, "keep", "a saved pick of qwen3.5-flash stays")
+end)
+
 local ok = TestRunner:summary()
 return ok

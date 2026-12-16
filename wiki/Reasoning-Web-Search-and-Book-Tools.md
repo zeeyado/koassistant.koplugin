@@ -33,7 +33,7 @@ The Reasoning tile in Quick Settings shows the effective state for the current m
 | Gemini 4 (Carbon, Neon, Hydrogen), Gemini 3 (3.8 / 3.6 flash, 3.1 pro) | thinks by default | effort low to high (Neon and Hydrogen also xhigh, 3.6 flash also minimal); cannot be fully disabled |
 | Gemini 3 flash-lite (3.5, 3.1) | off by default | Off / effort minimal to high |
 | OpenAI GPT-6 sol / luna | reasons by default | Off / effort low to xhigh |
-| OpenAI GPT-6.2 sol / astra, GPT-6.1 sol, GPT-6 astra | reasons by default | effort low to xhigh; cannot be fully disabled |
+| OpenAI GPT-6.3 astra, GPT-6.2 sol / astra, GPT-6.1 sol, GPT-6 astra | reasons by default | effort low to xhigh; cannot be fully disabled |
 | OpenAI GPT-6.1 terra (the default), GPT-5.6 terra, GPT-5.6 family | reasons by default (medium) | Off / effort low to xhigh |
 | OpenAI GPT-5.4 family | off by default (gated) | Off / effort low to xhigh |
 | OpenAI GPT-5.5 | reasons by default | effort low / medium / high; cannot be fully disabled |
@@ -47,12 +47,11 @@ The Reasoning tile in Quick Settings shows the effective state for the current m
 | Together's DeepSeek V4.1 Flash, GLM-5.2, Kimi K3.1 Pro | reason by default | Off / effort minimal to max (the plain DeepSeek V4.1 Flash: low, high, xhigh, max) |
 | Groq Qwen 3.8 27B | off by default | Off / effort low / medium / high |
 | Fireworks models | reason by default | Off / effort (GLM-5.3: effort only) |
-| Mistral Large 4 | thinks by default | no control on Mistral's own wire (low / medium / high through OpenCode Zen and OpenRouter) |
+| Mistral Large 4 | thinks by default | effort low / medium / high, no Off |
 | Kimi K3 | thinks by default | On / Off |
 | Kimi K3.1 Pro | always thinks | no control |
 | NVIDIA Step 5 preview and the Nemotron 3 and 3.5 models | reason by default | Off / effort low / medium / high |
 | NVIDIA Nemotron 3.5 Bolt | does not reason | no control |
-| Mistral Large 4 through NVIDIA | reasons by default | effort low / medium / high, no Off |
 | A2Agent DeepSeek-V4.1-Flash, MiniMax-M3.1-Flash | reason by default | Off / effort (MiniMax: effort only) |
 
 Temperature is forced to 1.0 where a model's reasoning requires it (Claude adaptive and extended thinking, Z.AI thinking). Sonnet 5.5, Opus 5.5, Haiku 5.5, Opus 5, Fable 5.2, Fable 5.1, Fable 5, Sonnet 5, Opus 4.8 and Opus 4.7 reject sampling parameters outright, and Google deprecated them for every Gemini 3 and Gemini 4 model, so those requests carry none; **Settings → Advanced → Temperature** says "ignored by this model" for them.
