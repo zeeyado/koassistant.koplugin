@@ -472,6 +472,14 @@ local function runAll()
             return r.body.generationConfig.thinkingConfig
         end
         TestRunner:assertEquals(thinking("gemini-nano-banana-2.1", nil).thinkingLevel, "minimal", "Draft is the default")
+        TestRunner:assertEquals(thinking("gemini-nano-banana-3", "draft").thinkingLevel, "minimal")
+        TestRunner:assertEquals(thinking("gemini-nano-banana-3", "standard"), nil, "Standard: the model's own")
+        -- The model a reader gets without picking one: a model round that
+        -- changes it probes the level on the new model and adds its id to the
+        -- list (Nano Banana 3 was the default for two weeks without it)
+        local shipped = thinking(ModelLists.resolveImageModel("gemini", ""), "draft")
+        TestRunner:assertEquals(shipped and shipped.thinkingLevel, "minimal",
+            "the default Gemini image model draws its Draft without thinking first")
         TestRunner:assertEquals(thinking("gemini-3-pro-image", "draft").thinkingLevel, "minimal")
         TestRunner:assertEquals(thinking("gemini-nano-banana-2.1", "standard"), nil, "Standard: the model's own")
         TestRunner:assertEquals(thinking("gemini-3-pro-image", "best"), nil, "Best: the model's own")

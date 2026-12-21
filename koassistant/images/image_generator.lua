@@ -1996,9 +1996,13 @@ local GEMINI_RATIOS = { "1:1", "5:4", "4:5", "4:3", "3:4", "3:2", "2:3", "16:9",
 -- The Gemini image models that think before they draw and take the level
 -- "minimal", which Draft sends (a probe, 2026-10-15: Nano Banana 2.1 drew in
 -- about 9 s instead of 13 to 23 s, with no thinking tokens and pictures as
--- good). Exact ids: a level a model refuses is a 400. Flash Lite does not
--- think, so it gets nothing.
-local GEMINI_THINKING_MINIMAL = { ["gemini-nano-banana-2.1"] = true, ["gemini-3-pro-image"] = true }
+-- good; 2026-12-21: Nano Banana 3 in 7 to 9 s instead of 14 to 18 s, with a
+-- quarter of the thinking tokens). Exact ids: a level a model refuses is a
+-- 400, so a model that becomes the default is probed and added here in that
+-- model round (test_image_gen fails on a default that is not listed). Flash
+-- Lite does not think, so it gets nothing.
+local GEMINI_THINKING_MINIMAL = { ["gemini-nano-banana-3"] = true, ["gemini-nano-banana-2.1"] = true,
+    ["gemini-3-pro-image"] = true }
 -- The three sizes every gpt-image model takes, with their ratios
 local OPENAI_SIZES = { { "1024x1024", 1 }, { "1536x1024", 3 / 2 }, { "1024x1536", 2 / 3 } }
 
