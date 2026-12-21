@@ -17690,6 +17690,9 @@ end
 --- lost) and park the build for onNetworkConnected to pick the same step back
 --- up. Never returns true: Suspend is a broadcast every module must see.
 function AskGPT:onSuspend()
+  -- runs the reader sent to the background follow the same rule, by their
+  -- own count (koassistant/ui/background_tasks.lua)
+  require("koassistant.ui.background_tasks").onSuspend()
   if not Device:hasWifiManager() then return end
   -- A reconnect fire still in its settle delay would land in this sleep's
   -- dead radio; its flags stay set for the next reconnect
@@ -17732,6 +17735,9 @@ end
 --- with the radio on, so a sleep inside the delay keeps it for the next
 --- reconnect. Never returns true (broadcast).
 function AskGPT:onNetworkConnected()
+  -- what a sleep stopped in the background is sent again, with or without
+  -- an open book
+  require("koassistant.ui.background_tasks").onNetworkConnected()
   local file = self.ui and self.ui.document and self.ui.document.file
   if not file then return end
   local XrayAuto = require("koassistant.xray.xray_auto")
@@ -18575,7 +18581,10 @@ end
 --- @param title string: Dialog title
 --- @param menu_items table: Array of menu items from build*Menu functions
 --- @param close_on_select boolean: If true, close popup after selection (default: true)
-function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_close_callback)
+--- @param on_close_callback function: Optional, run at every exit of the popup
+--- @param anchor function: Optional, the button the popup hangs from (returns its dimen):
+---   the list opens beside it, as wide as its rows, instead of in the middle of the screen
+function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_close_callback, anchor)
   local ButtonDialog = require("ui/widget/buttondialog")
   local self_ref = self
 
@@ -18625,7 +18634,7 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
           if item.replace_items then
             UIManager:close(self_ref._quick_settings_dialog)
             self_ref._quick_settings_dialog = nil
-            self_ref:showQuickSettingsPopup(title, item.replace_items(), close_on_select, on_close_callback)
+            self_ref:showQuickSettingsPopup(title, item.replace_items(), close_on_select, on_close_callback, anchor)
             return
           end
           if item.callback then
@@ -18635,7 +18644,7 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
           if not close_on_select then
             -- Reopen to show updated state
             self_ref._quick_settings_dialog = nil
-            self_ref:showQuickSettingsPopup(title, menu_items, close_on_select, on_close_callback)
+            self_ref:showQuickSettingsPopup(title, menu_items, close_on_select, on_close_callback, anchor)
           else
             self_ref._quick_settings_dialog = nil
             -- Call the close callback if provided (e.g., to reopen parent dialog)
@@ -18678,6 +18687,8 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
   self._quick_settings_dialog = ButtonDialog:new{
     title = title,
     buttons = buttons,
+    anchor = anchor,
+    shrink_unneeded_width = anchor ~= nil,
     -- Handle escape key and tap-outside to return to parent dialog
     tap_close_callback = function()
       self_ref._quick_settings_dialog = nil
@@ -19922,6 +19933,23 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
     end,
   }
 
+  -- Background tasks: what the reader sent to the background and what
+  -- finished there (koassistant/ui/background_tasks.lua). Only while there is
+  -- something: the row the Quick Actions panel shows, for the file browser too.
+  do
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    if BackgroundTasks.any() then
+      button_defs["background_tasks"] = {
+        text = E(BackgroundTasks.EMOJI, BackgroundTasks.label()),
+        callback = function()
+          opening_subdialog = true
+          UIManager:close(dialog)
+          self_ref:showBackgroundTasks()
+        end,
+      }
+    end
+  end
+
   -- Round 29: Groups joins the cross-book family in Quick Settings. This is the
   -- GLOBAL surface (like Browse Artifacts / Browse Notebooks), so it opens the
   -- manager unconditionally — a panel item labelled "Groups" that could not
@@ -20154,6 +20182,7 @@ function AskGPT:onKOAssistantQuickActions()
     chat_history = "\u{1F4DC}",        -- 📜
     notebook = "\u{1F4D3}",            -- 📓
     view_caches = "\u{1F4E6}",         -- 📦
+    background_tasks = require("koassistant.ui.background_tasks").EMOJI, -- ⏳
     book_group = "\u{1F5C2}\u{FE0F}",  -- 🗂️ (one icon for groups everywhere)
     book_overview = "\u{1F4CB}",       -- 📋 (the overview page)
     ai_quick_settings = "\u{1F501}",   -- 🔁 cross-panel link (pairs with QS's Quick Actions tile)
@@ -20182,6 +20211,19 @@ function AskGPT:onKOAssistantQuickActions()
               callback = function()
                 -- Don't close QA panel yet — close only when user picks an artifact
                 self_ref:viewCache(dialog)
+              end,
+            })
+          end
+        elseif util_id == "background_tasks" then
+          -- The same dynamic rule: the row exists only while something runs
+          -- or waits in the background, and says how many
+          local BackgroundTasks = require("koassistant.ui.background_tasks")
+          if BackgroundTasks.any() then
+            addButton({
+              text = Constants.getEmojiText(qa_emoji_map[util_id], BackgroundTasks.label(), qa_enable_emoji),
+              callback = function()
+                UIManager:close(dialog)
+                self_ref:showBackgroundTasks()
               end,
             })
           end
@@ -20276,6 +20318,14 @@ function AskGPT:onKOAssistantQuickActions()
     end,
   }
   UIManager:show(dialog)
+  return true
+end
+
+--- The list of background tasks (koassistant/ui/background_tasks.lua): what
+--- the reader sent to the background, and what finished there and was not
+--- opened. The panels' "Background tasks (N)" row.
+function AskGPT:showBackgroundTasks()
+  require("koassistant.ui.background_tasks").show()
   return true
 end
 

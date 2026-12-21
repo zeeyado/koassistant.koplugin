@@ -539,7 +539,12 @@ StreamHandler._buildInChatFrame = buildInChatFrame   -- for tests
 --- @param opts table: { settings = {large_stream_dialog, response_font_size, enable_emoji_icons},
 ---                      initial_text = string, on_stop = function, on_skip = function,
 ---                      on_quick = function,
+---                      on_background = function, background_kind = string,
 ---                      title = string (optional; defaults to "AI is responding") }
+--- on_background (optional) adds the Background button beside Stop (the one
+--- every waiting window shows, koassistant/ui/background_tasks.lua): the caller
+--- closes this window and lets the work go on without it; background_kind names
+--- the kind of result (the button's long-press shows how the reader is told).
 --- on_skip (optional) adds a "Skip lookups" button: stop gathering but continue the
 --- request with whatever was collected (vs Stop, which kills the whole request).
 --- on_quick (optional) adds a ⚡ button: abandon gathering and resend with quick posture
@@ -578,6 +583,16 @@ function StreamHandler.showToolStatusDialog(opts)
             id = "close",
             callback = function() opts.on_hide() end,
         })
+    end
+    if opts.on_background then
+        table.insert(button_row, require("koassistant.ui.background_tasks").button({
+            kind = opts.background_kind, on_background = opts.on_background,
+            -- the long-press list hangs from the button itself
+            anchor = function()
+                local button = dialog and dialog.button_table and dialog.button_table:getButtonById("background")
+                return button and button.dimen
+            end,
+        }))
     end
     if opts.on_skip then
         table.insert(button_row, {

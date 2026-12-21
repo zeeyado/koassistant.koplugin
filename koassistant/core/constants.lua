@@ -127,6 +127,7 @@ Constants.QUICK_ACTION_UTILITIES = {
     { id = "chat_history",       callback = "onKOAssistantChatHistory",         default = true },
     { id = "notebook",           callback = "onKOAssistantNotebook",            default = true },
     { id = "view_caches",        callback = "viewCache",                        default = true },  -- "View Artifacts": single button, opens cache picker
+    { id = "background_tasks",   callback = "showBackgroundTasks",              default = true },  -- "Background tasks (N)": only rendered while something runs or waits in the background (dynamic, like view_caches)
     { id = "book_group",         callback = "onKOAssistantBookGroup",           default = true },  -- "Group": only rendered when this book is IN a group (dynamic, like view_caches)
     { id = "book_overview",      callback = "onKOAssistantBookOverview",        default = true },  -- the Book Hub page (before book_settings per maintainer; stored orders append it at tail — reorder via the manager; id stays book_overview — settings keys never rename)
     { id = "book_settings",      callback = "onKOAssistantBookSettings",        default = true },  -- per-book settings (domain, research, AI title/author)
@@ -147,6 +148,7 @@ function Constants.getQuickActionUtilityText(id, _)
         chat_history = _("Chat History"),
         notebook = _("Notebook"),
         view_caches = _("View Artifacts"),
+        background_tasks = _("Background tasks"),
         book_group = _("Group Hub"),
         -- Rename alongside BookPage.pageName()/entryLabel() (can't require
         -- book_page from here — cycle)
@@ -177,15 +179,17 @@ Constants.QS_ITEMS_DEFAULT_ORDER = {
     -- prunes retired ids from stored orders automatically.)
     "language", "translation_language", "dictionary_language",
     "text_extraction",
-    "chat_history", "browse_notebooks", "browse_artifacts", "book_groups",
+    "chat_history", "browse_notebooks", "browse_artifacts", "background_tasks", "book_groups",
     "library_actions",
     "general_chat", "continue_last_chat",
     "manage_actions", "quick_actions",
     "more_settings",
 }
 
--- QS items that only appear when a book is open (dynamic)
-Constants.QS_DYNAMIC_ITEMS = { quick_actions = true }
+-- QS items that are not always there (dynamic): Quick Actions only with a
+-- book open, Background tasks only while something runs or waits in the
+-- background
+Constants.QS_DYNAMIC_ITEMS = { quick_actions = true, background_tasks = true }
 
 -- Session chips shown above the input field, in CANONICAL render order (order is fixed;
 -- only membership is user-configurable, via the input dialog's gear menu → "Toolbar
@@ -407,6 +411,7 @@ function Constants.getQsItemText(id, _)
         chat_history = _("Chat History"),
         browse_notebooks = _("Browse Notebooks"),
         browse_artifacts = _("Browse Artifacts"),
+        background_tasks = _("Background tasks"),
         book_groups = _("Groups"),
         library_actions = _("Library Chat/Action"),
         general_chat = _("General Chat/Action"),

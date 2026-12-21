@@ -51,6 +51,7 @@ Gen.OWNERS = {
     highlight_display_settings = "Chat-Windows",
     chat_settings = "Conversations-Notebooks-and-Export",
     streaming_settings = "Chat-Windows",
+    background_tasks_settings = "Chat-Windows",
     quick_answer_preset = "Contexts-and-Chat",
     content_format = "Conversations-Notebooks-and-Export",
     reading_and_library = "Reading-Analysis-Actions",

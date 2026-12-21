@@ -670,6 +670,27 @@ local SettingsSchema = {
                         },
                     },
                 },
+                -- Background tasks: how the reader is told that a run they sent
+                -- to the background is ready, one row for each kind of result
+                -- (koassistant/ui/background_tasks.lua holds the two ways; the
+                -- question's "Only notify from now on", the Background button's
+                -- long-press and the list's own row change the same value)
+                {
+                    id = "background_tasks_settings",
+                    type = "submenu",
+                    text = _("Background Tasks"),
+                    items = {
+                        {
+                            id = "background_ready_picture",
+                            type = "dropdown",
+                            text = _("Pictures"),
+                            path = "features.background_ready_picture",
+                            default = "ask",
+                            options = require("koassistant.ui.background_tasks").WAYS,
+                            help_text = _("While a picture is being made, its window has a Background button beside Stop: tap it to go on reading. This row says how you are told when such a picture is ready.\n\nAsk: a question with View and Later. Later keeps the picture under Background tasks, a row the Quick Actions and Quick Settings panels show while something runs or waits there.\n\nNotify: one line at the top of the page, and the picture waits under Background tasks.\n\nThe same choice is behind a long-press on the Background button."),
+                        },
+                    },
+                },
                 -- Quick Answer preset (controls_parity_plan.md §2): what the ⚡ chip's
                 -- tap applies for that chat. Also editable from the chip's hold menu
                 -- ("Preset settings…"). Check patterns: posture toggles are opt-out

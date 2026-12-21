@@ -79,6 +79,8 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 
 In the reader, one more tile appears (the others shift to make room): **Quick Actions...** switches to the Quick Actions panel. Book Chat/Action lives there as a utility; it is no longer a Quick Settings tile.
 
+While something runs in the background or waits to be opened, a **Background tasks (N)** tile is there too, in the reader and in the file browser: it opens the list of those tasks ([Background tasks](Chat-Windows#background-tasks)).
+
 With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Translate, Dictionary, Book Tools, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(research mode)" or "(book finished)"). A tap on an on/off tile still changes the global default.
 
 The panel's **gear icon** (top-left) opens **Sort Items** (reorder and show or hide the tiles), **Align Buttons** (left-aligned or centered; Quick Settings starts left-aligned) and **How to Use This Panel** (a few sentences on what a tap, a hold and the gear do). The same tile manager is **Settings → Menus & Buttons → Quick Settings Items**, and the alignment is also **Settings → Display Settings → Panel Alignment**.
@@ -92,7 +94,7 @@ Assign **KOAssistant: Quick Actions** to a gesture for fast access to reading-re
 
 - **Default actions:** X-Ray, Recap, About, Document Summary, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz, Suggest from Library.
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the thirteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
-- **Utilities:** Translate Page, Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
+- **Utilities:** Translate Page, Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
 You can add any book action to Quick Actions from Manage Actions (hold the action, then **+ Quick Actions**), and holding an action on the panel opens its long-press menu. The panel's **gear icon** (top-left) opens **Panel Actions** (reorder or remove actions), **Panel Utilities** (show, hide and reorder the utility buttons), **Align Buttons** (Quick Actions starts centered) and **How to Use This Panel**. The two managers are also in the hamburger menu of Manage Actions, and at **Settings → Menus & Buttons → Panel Actions** and **Settings → Menus & Buttons → Panel Utilities**. Default actions can be removed too.
 

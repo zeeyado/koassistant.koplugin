@@ -314,6 +314,9 @@ local function showSet(set, on_close)
 
     local function onTap(item)
         local entry = item.entry
+        -- a picture made in the background is opened here: it no longer
+        -- waits in the list of background tasks
+        require("koassistant.ui.background_tasks").opened("picture", item.name)
         viewImage(item.path, entry and type(entry.prompt) == "string"
             and ImageGenerator.promptShown(entry.prompt, type(entry.provenance) == "string" and entry.provenance or nil)
             or nil)

@@ -745,5 +745,56 @@ TestRunner:test("a book search that ends well keeps the allowance for the run it
     TestRunner:assertEqual(shown[1], "Searched the book: 2 lookups")
 end)
 
+TestRunner:test("a run sent to the background in a book, then the book closed: it is announced by the settings as they are then", function()
+    -- The list of background tasks is the module's, not a plugin instance's
+    -- (B930): the reader's instance is gone when the book closes, the file
+    -- browser's is another one, and a result that comes then is announced
+    -- through it, by the Pictures row as it stands at that moment.
+    local KEYS = { "ui/uimanager", "ui/widget/notification", "ui/widget/confirmbox",
+        "koassistant.ui.background_tasks" }
+    local saved = {}
+    for _i, k in ipairs(KEYS) do saved[k] = package.loaded[k] end
+    local shown = {}
+    package.loaded["ui/uimanager"] = { show = function(_self, w) shown[#shown + 1] = w end, close = function() end }
+    local function class(kind)
+        return { new = function(_self, o)
+            o = o or {}
+            o.kind = kind
+            return o
+        end }
+    end
+    package.loaded["ui/widget/notification"] = class("toast")
+    package.loaded["ui/widget/confirmbox"] = class("confirm")
+    package.loaded["koassistant.ui.background_tasks"] = nil
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    local function instance(features)
+        return { settings = { readSetting = function(_self, key) return key == "features" and features or nil end } }
+    end
+    local reader, browser = instance({}), instance({ background_ready_picture = "notify" })
+    local live = reader
+    local real = BackgroundTasks.pluginInstance
+    BackgroundTasks.pluginInstance = function() return live end
+
+    local ok, err = pcall(function()
+        -- A: sent away while the book is open (the reader's instance: Ask)
+        local task = BackgroundTasks.add({ kind = "picture", title = "Mara ran.", stop = function() end })
+        TestRunner:assertEqual(BackgroundTasks.way("picture"), "ask", "the reader's instance asks")
+        -- B: the book is closed; the file browser's instance is the live one
+        live = browser
+        TestRunner:assertEqual(BackgroundTasks.label(), "Background tasks (1)", "the list is still there for its panel")
+        local opened = 0
+        task:ready({ view = function() opened = opened + 1 end, key = "a.png" })
+        local last = shown[#shown]
+        TestRunner:assertEqual(last.kind, "toast", "announced by the settings as they are now: a notice")
+        TestRunner:assertEqual(last.text, "Your picture is ready (Background tasks).")
+        BackgroundTasks.rows()[1].task:open()
+        TestRunner:assertEqual(opened, 1, "and opened from the list in the file browser")
+    end)
+    BackgroundTasks.pluginInstance = real
+    BackgroundTasks._reset()
+    for _i, k in ipairs(KEYS) do package.loaded[k] = saved[k] end
+    if not ok then error(err, 0) end
+end)
+
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

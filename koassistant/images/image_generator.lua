@@ -692,11 +692,13 @@ local function resolveImageModel(provider, features)
     return ModelLists.resolveImageModel(provider, features and features["image_gen_model_" .. provider])
 end
 
---- Show a simple error / informational notice.
-local function showNotice(text)
+--- Show a simple error / informational notice. `unasked`: it comes while the
+--- reader is busy with the book (a picture made in the background), so the
+--- taps already on their way are dropped instead of dismissing it unread.
+local function showNotice(text, unasked)
     local UIManager  = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
-    UIManager:show(InfoMessage:new{ text = text })
+    UIManager:show(InfoMessage:new{ text = text, flush_events_on_show = unasked or nil })
 end
 
 --- Return v only when it is a string, nil otherwise. KOReader's json.decode
@@ -1126,9 +1128,13 @@ end
 --- @param names table array of image file names
 function ImageGenerator.deleteImages(names)
     local dir = ImageGenerator.getImagesDir()
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
     for _idx, name in ipairs(names) do
         os.remove(dir .. "/" .. name)
         os.remove(ImageGenerator.thumbnailPath(name))
+        -- a picture made in the background and not opened yet is no longer
+        -- waiting to be
+        BackgroundTasks.opened("picture", name)
     end
     ImageGenerator.removeIndexEntries(names)
 end
@@ -1305,12 +1311,21 @@ end
 --- `description` stays the raw selection — it drives filename + viewer title.
 --- provenance = the prompt writer's line, recorded and shown before the prompt.
 --- meta = { provider, model, kinds } for the index (S7).
-local function showImage(image_data, description, on_close, book_info, full_prompt, provenance, meta, on_saved)
+--- task = the run's background task (koassistant/ui/background_tasks.lua)
+--- when its window was sent away: the reader is in the book, so the picture
+--- is saved and the task tells them (a question, or a notice), and it opens
+--- when they ask for it.
+local function showImage(image_data, description, on_close, book_info, full_prompt, provenance, meta, on_saved, task)
     local UIManager  = require("ui/uimanager")
 
     local path, bb = ImageGenerator.saveImage(image_data, description, book_info, full_prompt, provenance, meta)
     if not path then
-        showNotice(_("Failed to save generated image to disk."))
+        local message = _("Failed to save generated image to disk.")
+        if task then
+            message = task:failureText(message)
+            task:leave()
+        end
+        showNotice(message, task ~= nil)
         return
     end
     -- the new picture is on disk: a replace may delete the old one now (S9),
@@ -1325,7 +1340,8 @@ local function showImage(image_data, description, on_close, book_info, full_prom
     if not ok then
         -- Older KOReader builds may not have ImageViewer — offer a save notice
         if bb then bb:free() end
-        showNotice(T(_("Image saved to:\n%1"), path))
+        if task then task:leave() end
+        showNotice(T(_("Image saved to:\n%1"), path), task ~= nil)
         if on_close then on_close() end
         return
     end
@@ -1352,24 +1368,49 @@ local function showImage(image_data, description, on_close, book_info, full_prom
     end
     -- the picture decoded once for its thumbnail is the one shown (the
     -- viewer frees it on close); the file when it did not decode here
-    local viewer = ImageViewer:new{
-        file = (not bb) and path or nil,
-        image = bb,
-        image_disposable = true,
-        with_title_bar = true,
-        title_text = title_text,
-        caption = caption,
-        caption_visible = false,
-        is_doc_page = false,
-    }
-    if on_close then
-        local orig_onClose = viewer.onClose
-        viewer.onClose = function(self_v, ...)
-            if orig_onClose then orig_onClose(self_v, ...) end
-            on_close()
+    local function view()
+        local viewer = ImageViewer:new{
+            file = (not bb) and path or nil,
+            image = bb,
+            image_disposable = true,
+            with_title_bar = true,
+            title_text = title_text,
+            caption = caption,
+            caption_visible = false,
+            is_doc_page = false,
+        }
+        if on_close then
+            local orig_onClose = viewer.onClose
+            viewer.onClose = function(self_v, ...)
+                if orig_onClose then orig_onClose(self_v, ...) end
+                on_close()
+            end
         end
+        UIManager:show(viewer)
     end
-    UIManager:show(viewer)
+    if task then
+        -- Nothing decoded is held while the picture waits to be opened (it
+        -- may wait for as long as the reader reads on): the viewer opens the
+        -- file
+        if bb then bb:free() end
+        bb = nil
+        task:ready({
+            key = path:match("([^/]+)$"),
+            view = function()
+                -- a button's callback is outside the run's guard
+                local ok_v, err_v = pcall(view)
+                if not ok_v then
+                    logger.err("KOAssistant: showing a generated image:", err_v)
+                    showNotice(T(_("Image saved to:\n%1"), path))
+                end
+            end,
+            -- not opened now: what follows a viewer's close follows this too
+            -- (the gallery shows the new picture)
+            kept = on_close,
+        })
+        return
+    end
+    view()
 end
 
 -- ---------------------------------------------------------------------------
@@ -3225,6 +3266,19 @@ function ImageGenerator._run(st)
     local start_ts = os.time()
     local phase_text = ""
     local status, stop_tick
+    -- Background (the window's second button; koassistant/ui/background_tasks.lua):
+    -- the run goes on with no window, and the reader is told when the picture
+    -- is ready. bg.hidden from that tap on; bg.task = this run's task while
+    -- the run is on its way; bg.flight = the request on the wire, which a
+    -- sleep must be able to stop and send again (bg.sleep, bg.wake). One
+    -- table, for the closures below (60 upvalues a function).
+    local bg = { hidden = false }
+    local function leaveBackground()
+        if not bg.task then return end
+        local task = bg.task
+        bg.task = nil
+        task:leave()
+    end
     -- The waiting line at the chat window's pace (koassistant/ui/waiting.lua):
     -- an Onyx Boox stopped waking KOReader about 10 s into a picture while
     -- this window redrew every 5 s (frozen until a tap, the picture waiting in
@@ -3244,14 +3298,52 @@ function ImageGenerator._run(st)
     local function cancelRequest()
         cancelled = true
         stopTicker()
+        leaveBackground()
         if writer_cancel then pcall(writer_cancel) end
         if active_pid then
             ffiutil.terminateSubProcess(active_pid)
         end
         if status then status.close() end
     end
+    -- A sleep that takes the radio with it (BackgroundTasks.onSuspend): the
+    -- request on the wire can never complete, so it is stopped and its late
+    -- answer ignored; true when something was stopped. bg.wake sends that
+    -- step again (the provider may charge for the stopped one as well, which
+    -- is why the list counts a task's stops).
+    function bg.sleep()
+        local flight = bg.flight
+        if cancelled or not flight or flight.dropped then return false end
+        flight.dropped = true
+        if writer_cancel then
+            pcall(writer_cancel)
+            writer_cancel = nil
+        end
+        if active_pid then
+            ffiutil.terminateSubProcess(active_pid)
+            active_pid = nil
+        end
+        return true
+    end
+    local function sendToBackground()
+        if bg.hidden or cancelled then return end
+        -- no room for one more: said by the list, and the run stays in its window
+        local task = require("koassistant.ui.background_tasks").add({
+            kind = "picture", title = description, started = start_ts, phase = phase_text,
+            stop = cancelRequest, sleep = bg.sleep, wake = bg.wake,
+        })
+        if not task then return end
+        bg.hidden, bg.task = true, task
+        stopTicker()
+        if status then status.close() end
+        status = nil
+    end
     local function setPhase(text)
         phase_text = text
+        if bg.hidden then
+            -- no window: the phase is kept for the list of background tasks
+            if bg.task then bg.task:setPhase(text) end
+            return
+        end
         if status then
             status.setText(statusText())
             return
@@ -3261,8 +3353,21 @@ function ImageGenerator._run(st)
             title = opts.entry and _("Illustrating") or _("Generating image"),
             initial_text = statusText(),
             on_stop = cancelRequest,
+            on_background = sendToBackground,
+            background_kind = "picture",
         })
         stop_tick = Waiting.tick(function() status.setText(statusText()) end)
+    end
+    -- What a notice about a run with no window starts with: the reader is in
+    -- the book by then and may have more than one picture on its way. That
+    -- sentence says the picture failed, so the window's own header ("Image
+    -- generation failed:") is not said under it a second time: a refusal's
+    -- question, with its rows, stands whole on an e-reader's screen.
+    local function backgroundNotice(msg)
+        if not bg.hidden then return msg end
+        local header = _("Image generation failed:\n\n%1"):match("^(.-)%%1")
+        if header and header ~= "" and msg:sub(1, #header) == header then msg = msg:sub(#header + 1) end
+        return require("koassistant.ui.background_tasks").failureText("picture", description, msg)
     end
 
     -- pollSubprocess callbacks run from the UI task queue, outside generate()'s
@@ -3273,17 +3378,26 @@ function ImageGenerator._run(st)
             if not cb_ok then
                 stopTicker()
                 if status then status.close() end
+                leaveBackground()
                 logger.err("KOAssistant: image generation callback error:", cb_err)
-                showNotice(T(_("Image generation error:\n\n%1"), tostring(cb_err)))
+                showNotice(backgroundNotice(T(_("Image generation error:\n\n%1"), tostring(cb_err))), bg.hidden)
             end
         end
+    end
+    -- What the sleep stopped, sent again (BackgroundTasks.onNetworkConnected,
+    -- or the reader's Resume)
+    function bg.wake()
+        local flight = bg.flight
+        if cancelled or not (flight and flight.dropped) then return end
+        guarded(flight.again)()
     end
 
     -- Close the status window and report an error
     local function fail(msg)
         stopTicker()
         if status then status.close() end
-        showNotice(msg)
+        leaveBackground()
+        showNotice(backgroundNotice(msg), bg.hidden)
     end
 
     -- What the failure of a server asked at the reader's word most likely
@@ -3331,7 +3445,9 @@ function ImageGenerator._run(st)
                 api_key, resolved_model = resolveApiKey(p, settings), resolveImageModel(p, features)
                 provider_name = ImageGenerator.providerName(p, opts.plugin, features)
                 -- a new status window and clock; the refused try's process is over
+                -- (the reader is here again, so this try has its window)
                 status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
+                bg.hidden = false
                 draw(final_prompt, (provenance and (provenance .. "\n") or "")
                     .. T(what == "prompt" and _("Sent to %1 after %2 refused the prompt.")
                         or _("Sent to %1 after %2 refused the picture."), provider_name, refused_by),
@@ -3360,6 +3476,9 @@ function ImageGenerator._run(st)
         end
         stopTicker()
         if status then status.close() end
+        -- a background run needs the reader now: it is no longer on its way
+        leaveBackground()
+        message = backgroundNotice(message)
         local ButtonDialog = require("ui/widget/buttondialog")
         local dialog
         local why
@@ -3404,7 +3523,9 @@ function ImageGenerator._run(st)
                             if plainer_tried then return end
                             plainer_tried = true
                             -- a new status window and clock; the first try's process is over
+                            -- (the reader is here again, so this try has its window)
                             status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
+                            bg.hidden = false
                             askWriter(st.writer_provider, st.writer_model, PromptWriter.plainerSystemText(),
                                 PromptWriter.restyleMaterial(final_prompt), _("Rewriting the prompt with %1 / %2…"),
                                 function(prompt, failure, model_id)
@@ -3430,6 +3551,12 @@ function ImageGenerator._run(st)
         } }
         dialog = ButtonDialog:new{ title = message .. "\n\n" .. why, buttons = buttons }
         UIManager:show(dialog)
+        if bg.hidden then
+            -- unasked, as a background run's notices are (ButtonDialog has no
+            -- flush_events_on_show): the taps already on their way are dropped
+            local Input = require("device").input
+            if Input and Input.inhibitInputUntil then Input:inhibitInputUntil(true) end
+        end
     end
 
     -- The picture: the request as the provider takes it (OpenAI-style images
@@ -3455,6 +3582,16 @@ function ImageGenerator._run(st)
         -- so the window says so first
         local function saveAndShow(bytes)
             stopTicker()
+            bg.flight = nil
+            if bg.hidden then
+                -- the reader is in the book: the picture is saved and the
+                -- task tells them (a question, or a notice). The list keeps
+                -- the finished picture from here; the run is over.
+                showImage(bytes, description, opts.on_viewer_close, book_info, final_prompt, provenance, meta,
+                    opts.on_saved, bg.task)
+                bg.task = nil
+                return
+            end
             setPhase(_("Saving the picture…"))
             UIManager:forceRePaint()
             local time = require("ui/time")
@@ -3485,96 +3622,110 @@ function ImageGenerator._run(st)
                 return again and BaseHandler.encodeBody(again) or nil
             end
         end
-        local bg_fn = makeBackgroundFn(request.url, api_key, request_body_str, endpoint, request.headers, resend)
-        local pid, parent_read_fd = ffiutil.runInSubProcess(bg_fn, true)
-        if not pid then
-            fail(_("Failed to start image generation subprocess."))
-            return
-        end
-        active_pid = pid
-        pollSubprocess(pid, parent_read_fd, guarded(function(raw)
-            -- (a Replicate prediction's head is not logged: its picture's
-            -- link is signed in the query)
-            logger.dbg("KOAssistant: image gen result:", raw and #raw or 0, "bytes; head:",
-                endpoint.is_replicate and "-" or (raw and raw:sub(1, 120) or "<empty>"))
-            if cancelled then return end
-            if not raw or raw == "" then
-                fail(_("Empty response from image generation API."))
+        -- The request, as a step a sleep can stop and send again (bg.flight)
+        local function send()
+            local flight = { again = send }
+            bg.flight = flight
+            local bg_fn = makeBackgroundFn(request.url, api_key, request_body_str, endpoint, request.headers, resend)
+            local pid, parent_read_fd = ffiutil.runInSubProcess(bg_fn, true)
+            if not pid then
+                fail(_("Failed to start image generation subprocess."))
                 return
             end
-            -- The safety check's refusal: a plainer description can be tried (B844)
-            if raw:sub(1, 8) == "REFUSED:" then
-                refusedPicture(T(_("Image generation failed:\n\n%1"), raw:sub(9)), final_prompt, provenance,
-                    kinds, written, style)
-                return
-            end
-            -- The prompt itself refused: another provider may still draw it (B880)
-            if raw:sub(1, 15) == "REFUSED_PROMPT:" then
-                refusedPicture(T(_("Image generation failed:\n\n%1"), raw:sub(16)), final_prompt, provenance,
-                    kinds, written, style, "prompt")
-                return
-            end
-            -- Check for error prefix
-            if raw:sub(1, 4) == "ERR:" then
-                local hint = endpoint.is_replicate
-                    and ImageGenerator.replicateHint(raw:sub(5):match("^HTTP (%d+):")) or customHint(raw:sub(5))
-                fail(T(_("Image generation failed:\n\n%1"), raw:sub(5)) .. hint)
-                return
-            end
-            if raw:sub(1, 3) ~= "OK:" then
-                -- Subprocess died mid-write; show what we got
-                fail(T(_("Image generation failed:\n\n%1"), raw:sub(1, 200)))
-                return
-            end
-            -- Strip "OK:" prefix and read the answer: the image's bytes, a link
-            -- to it, or the reason there is none
-            local result, parse_err, was_refused = ImageGenerator.parseResponse(provider, raw:sub(4))
-            if not result then
-                if was_refused then
-                    refusedPicture(parse_err, final_prompt, provenance, kinds, written, style, was_refused)
-                else
-                    fail(parse_err)
-                end
-                return
-            end
-            if result.bytes then
-                saveAndShow(result.bytes)
-                return
-            end
-            -- Download phase: same window, same elapsed clock
-            setPhase(_("Downloading generated image…"))
-            local image_url, download_key = result.url, nil
-            if endpoint.open then
-                -- An open server's link (PR #130): one without a host is on
-                -- the server itself; the key goes along only to that server
-                if image_url:match("^/[^/]") then image_url = endpoint.origin .. image_url end
-                local origin, origin_key = httpOrigin(image_url)
-                if not origin then
-                    fail(_("The image server answered with a link that cannot be fetched."))
+            active_pid = pid
+            pollSubprocess(pid, parent_read_fd, guarded(function(raw)
+                -- (a Replicate prediction's head is not logged: its picture's
+                -- link is signed in the query)
+                logger.dbg("KOAssistant: image gen result:", raw and #raw or 0, "bytes; head:",
+                    endpoint.is_replicate and "-" or (raw and raw:sub(1, 120) or "<empty>"))
+                if cancelled or flight.dropped then return end
+                if bg.flight == flight then bg.flight = nil end
+                if not raw or raw == "" then
+                    fail(_("Empty response from image generation API."))
                     return
                 end
-                if origin_key == endpoint.origin_key then download_key = api_key end
-            end
-            local dl_pid, dl_fd = ffiutil.runInSubProcess(makeDownloadFn(image_url, download_key), true)
-            if not dl_pid then
-                fail(_("Failed to download generated image."))
-                return
-            end
-            active_pid = dl_pid
-            pollSubprocess(dl_pid, dl_fd, guarded(function(dl_raw)
-                if cancelled then return end
-                if not dl_raw or dl_raw:sub(1, 4) == "ERR:" then
-                    fail(T(_("Image download failed:\n\n%1"), dl_raw and dl_raw:sub(5) or ""))
+                -- The safety check's refusal: a plainer description can be tried (B844)
+                if raw:sub(1, 8) == "REFUSED:" then
+                    refusedPicture(T(_("Image generation failed:\n\n%1"), raw:sub(9)), final_prompt, provenance,
+                        kinds, written, style)
                     return
                 end
-                if dl_raw:sub(1, 3) ~= "OK:" or #dl_raw <= 3 then
-                    fail(_("Image download failed."))
+                -- The prompt itself refused: another provider may still draw it (B880)
+                if raw:sub(1, 15) == "REFUSED_PROMPT:" then
+                    refusedPicture(T(_("Image generation failed:\n\n%1"), raw:sub(16)), final_prompt, provenance,
+                        kinds, written, style, "prompt")
                     return
                 end
-                -- "OK:" prefix + binary
-                saveAndShow(dl_raw:sub(4))
+                -- Check for error prefix
+                if raw:sub(1, 4) == "ERR:" then
+                    local hint = endpoint.is_replicate
+                        and ImageGenerator.replicateHint(raw:sub(5):match("^HTTP (%d+):")) or customHint(raw:sub(5))
+                    fail(T(_("Image generation failed:\n\n%1"), raw:sub(5)) .. hint)
+                    return
+                end
+                if raw:sub(1, 3) ~= "OK:" then
+                    -- Subprocess died mid-write; show what we got
+                    fail(T(_("Image generation failed:\n\n%1"), raw:sub(1, 200)))
+                    return
+                end
+                -- Strip "OK:" prefix and read the answer: the image's bytes, a link
+                -- to it, or the reason there is none
+                local result, parse_err, was_refused = ImageGenerator.parseResponse(provider, raw:sub(4))
+                if not result then
+                    if was_refused then
+                        refusedPicture(parse_err, final_prompt, provenance, kinds, written, style, was_refused)
+                    else
+                        fail(parse_err)
+                    end
+                    return
+                end
+                if result.bytes then
+                    saveAndShow(result.bytes)
+                    return
+                end
+                -- Download phase: same window, same elapsed clock
+                setPhase(_("Downloading generated image…"))
+                local image_url, download_key = result.url, nil
+                if endpoint.open then
+                    -- An open server's link (PR #130): one without a host is on
+                    -- the server itself; the key goes along only to that server
+                    if image_url:match("^/[^/]") then image_url = endpoint.origin .. image_url end
+                    local origin, origin_key = httpOrigin(image_url)
+                    if not origin then
+                        fail(_("The image server answered with a link that cannot be fetched."))
+                        return
+                    end
+                    if origin_key == endpoint.origin_key then download_key = api_key end
+                end
+                -- The download, a step of its own for a sleep
+                local function download()
+                    local dl_flight = { again = download }
+                    bg.flight = dl_flight
+                    local dl_pid, dl_fd = ffiutil.runInSubProcess(makeDownloadFn(image_url, download_key), true)
+                    if not dl_pid then
+                        fail(_("Failed to download generated image."))
+                        return
+                    end
+                    active_pid = dl_pid
+                    pollSubprocess(dl_pid, dl_fd, guarded(function(dl_raw)
+                        if cancelled or dl_flight.dropped then return end
+                        if bg.flight == dl_flight then bg.flight = nil end
+                        if not dl_raw or dl_raw:sub(1, 4) == "ERR:" then
+                            fail(T(_("Image download failed:\n\n%1"), dl_raw and dl_raw:sub(5) or ""))
+                            return
+                        end
+                        if dl_raw:sub(1, 3) ~= "OK:" or #dl_raw <= 3 then
+                            fail(_("Image download failed."))
+                            return
+                        end
+                        -- "OK:" prefix + binary
+                        saveAndShow(dl_raw:sub(4))
+                    end))
+                end
+                download()
             end))
-        end))
+        end
+        send()
     end
 
     -- One request to the prompt writer (S5, and S9's restyle): its own
@@ -3582,6 +3733,9 @@ function ImageGenerator._run(st)
     -- model) once (the answer made a prompt by finish(), or the failure)
     askWriter = function(w_provider, w_model, system, material, phase_fmt, on_done)
         local cfg, model_id = ImageGenerator.writerConfig(st.config_table, w_provider, w_model, system)
+        -- a step a sleep can stop and send again (bg.flight)
+        local flight = { again = function() askWriter(w_provider, w_model, system, material, phase_fmt, on_done) end }
+        bg.flight = flight
         cfg._register_cancel = function(fn) writer_cancel = fn end
         setPhase(T(phase_fmt, ImageGenerator.providerName(w_provider, opts.plugin), model_id or "?"))
         logger.dbg("KOAssistant: image prompt writer:", w_provider, model_id, "material", #material, "bytes")
@@ -3594,6 +3748,10 @@ function ImageGenerator._run(st)
         local function settle(prompt, failure)
             if settled then return end
             settled = true
+            -- stopped for a sleep: the step is sent again, and this answer
+            -- (the stop's own) is no failure of the writer
+            if flight.dropped then return end
+            if bg.flight == flight then bg.flight = nil end
             writer_cancel = nil
             if cancelled then return end
             on_done(prompt, failure, model_id)

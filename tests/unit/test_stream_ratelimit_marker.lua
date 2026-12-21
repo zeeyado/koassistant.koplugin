@@ -690,6 +690,44 @@ TestRunner:test("both stream windows are built through it, at their sources", fu
     TestRunner:assertTrue(not src:find("title_bar:init()", 1, true), "no title bar is laid out again without the clear")
 end)
 
+TestRunner:test("the status window: the Background button beside Stop only where the caller offers it (B930)", function()
+    local heard = {}
+    local function ids(dialog)
+        local out = {}
+        for _idx, b in ipairs(dialog.buttons[1]) do out[#out + 1] = b.id end
+        return table.concat(out, ",")
+    end
+    local function button(dialog, id)
+        for _idx, b in ipairs(dialog.buttons[1]) do
+            if b.id == id then return b end
+        end
+        error("no button " .. id)
+    end
+    -- the picture's window
+    StreamHandler.showToolStatusDialog({
+        settings = { large_stream_dialog = false },
+        on_stop = function() heard[#heard + 1] = "stop" end,
+        on_background = function() heard[#heard + 1] = "background" end,
+        background_kind = "picture",
+    })
+    local picture = last_dialog
+    TestRunner:assertEqual(ids(picture), "close,background",
+        "Stop keeps the id KOReader's InputDialog closes with; Background has its own")
+    TestRunner:assertEqual(button(picture, "background").text, "Background", "the word on it")
+    TestRunner:assertEqual(type(button(picture, "background").hold_callback), "function",
+        "a long-press shows how the reader is told")
+    button(picture, "background").callback()
+    TestRunner:assertEqual(table.concat(heard, ","), "background")
+    picture.title_bar.close_callback()
+    TestRunner:assertEqual(table.concat(heard, ","), "background,stop", "the window's close is Stop, as before")
+    -- the book tools' window: as before
+    StreamHandler.showToolStatusDialog({
+        settings = { large_stream_dialog = false },
+        on_stop = function() end, on_skip = function() end,
+    })
+    TestRunner:assertEqual(ids(last_dialog), "close,skip_lookups", "no Background where it is not offered")
+end)
+
 TestRunner:test("a window built twice shows its scroll arrows once: each build has rows of its own", function()
     -- KOReader's InputDialog appends its scroll buttons to the first row it is
     -- handed (InputDialog:_addScrollButtons: `row = self.buttons[1]`), the
