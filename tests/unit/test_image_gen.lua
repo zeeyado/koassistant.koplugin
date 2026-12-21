@@ -5045,6 +5045,120 @@ local function runAll()
             TestRunner:assertEquals(B.holdText({ prompt = "P", provider = "openai", model = "m1", shape = "panorama" }),
                 "Drawn by OpenAI / m1.\nP", "a value nobody lists is not shown")
         end)
+
+        -- A picture drawn again puts its own sentence before its source's whole
+        -- line: drawn again five times, it said so five times
+        local AGAIN = "Drawn again from an earlier picture's prompt."
+        local EDIT = "Drawn from your edit of an earlier picture's prompt."
+        local RESTYLED = "Prompt restyled by gpt-6.1-terra."
+        local SOURCE = "Prompt written by gpt-6.1-terra from: the passage, the text around it."
+        local function styled(name) return "Drawn again in another style (" .. name .. ") from an earlier picture's prompt." end
+        local function line(...) return table.concat({ ... }, " ") end
+
+        TestRunner:test("tidyProvenance: a picture drawn again says so once, and keeps what still describes its prompt", function()
+            local tidy = ImageGenerator.tidyProvenance
+            -- the sentences the rounds write and the ones found again are the same words
+            TestRunner:assertEquals(ImageGenerator.redrawnSentence("again"), AGAIN)
+            TestRunner:assertEquals(ImageGenerator.redrawnSentence("edit"), EDIT)
+            TestRunner:assertEquals(ImageGenerator.redrawnSentence("style", "Watercolor"), styled("Watercolor"))
+            TestRunner:assertEquals(ImageGenerator.redrawnSentence("restyled", "gpt-6.1-terra"), RESTYLED)
+            local FAILED = ImageGenerator.redrawnSentence("failed", "HTTP 500: upstream down")
+            TestRunner:assertEquals(FAILED, "The prompt writer failed (HTTP 500: upstream down), so the style was added as a line.")
+            -- nothing to trim
+            TestRunner:assertEquals(tidy(nil), nil)
+            TestRunner:assertEquals(tidy(""), "")
+            TestRunner:assertEquals(tidy(SOURCE), SOURCE)
+            TestRunner:assertEquals(tidy(line(AGAIN, SOURCE)), line(AGAIN, SOURCE))
+            -- drawn again three times
+            TestRunner:assertEquals(tidy(line(AGAIN, AGAIN, AGAIN, SOURCE)), line(AGAIN, SOURCE))
+            TestRunner:assertEquals(tidy(line(AGAIN, AGAIN)), AGAIN, "a prompt nobody wrote: the sentence alone")
+            -- the reader's edit stays, once
+            TestRunner:assertEquals(tidy(line(AGAIN, EDIT, SOURCE)), line(AGAIN, EDIT, SOURCE), "drawn again from the reader's edit")
+            TestRunner:assertEquals(tidy(line(EDIT, AGAIN, EDIT, SOURCE)), line(EDIT, SOURCE), "edited twice")
+            -- a restyle: the newest round's words; of an older one only who restyled the prompt
+            TestRunner:assertEquals(tidy(line(styled("Woodcut"), RESTYLED, styled("Watercolor"), RESTYLED, AGAIN, SOURCE)),
+                line(styled("Woodcut"), RESTYLED, SOURCE), "restyled twice: the style it has")
+            TestRunner:assertEquals(tidy(line(AGAIN, styled("Watercolor"), RESTYLED, SOURCE)), line(AGAIN, RESTYLED, SOURCE),
+                "a model's id holds dots: its sentence ends at the last one")
+            TestRunner:assertEquals(tidy(line(AGAIN, EDIT, styled("Ink drawing"), RESTYLED, AGAIN, SOURCE)),
+                line(AGAIN, EDIT, RESTYLED, SOURCE))
+            TestRunner:assertEquals(tidy(line(AGAIN, styled("Watercolor"), FAILED, SOURCE)), line(AGAIN, FAILED, SOURCE))
+            -- a style the reader typed, with a bracket and a full stop of its own
+            local typed = styled("Custom (oil on canvas, rough. Thick paint)")
+            TestRunner:assertEquals(tidy(line(typed, AGAIN, typed, SOURCE)), line(typed, SOURCE))
+            -- the first picture's own line is never taken for a round's, though the writer failed there too
+            local FRAMED = "The prompt writer failed (no answer), so the picture was made from the passage as framed."
+            TestRunner:assertEquals(tidy(line(AGAIN, AGAIN, FRAMED)), line(AGAIN, FRAMED))
+            TestRunner:assertEquals(tidy(FRAMED), FRAMED)
+            -- the lines under the first stay, the same one once
+            local LEFT = "Left out by your privacy settings: the text around it."
+            local SENT = "Sent to xAI (Grok) after OpenAI refused the picture."
+            TestRunner:assertEquals(tidy(line(AGAIN, AGAIN, SOURCE) .. "\n" .. LEFT .. "\n" .. SENT .. "\n" .. SENT),
+                line(AGAIN, SOURCE) .. "\n" .. LEFT .. "\n" .. SENT)
+            TestRunner:assertEquals(tidy(line(AGAIN, AGAIN) .. "\n" .. SENT), AGAIN .. "\n" .. SENT,
+                "no writer's line: the next line follows at once")
+            -- a tidy line stays as it is
+            for _idx, text in ipairs({ line(AGAIN, EDIT, RESTYLED, SOURCE), line(styled("Woodcut"), RESTYLED, SOURCE),
+                    line(AGAIN, SOURCE) .. "\n" .. LEFT .. "\n" .. SENT }) do
+                TestRunner:assertEquals(tidy(text), text)
+            end
+            -- a sentence in other words (another language's, or the reader's own text) is left alone
+            local other = "Nochmal gezeichnet. Nochmal gezeichnet. " .. SOURCE
+            TestRunner:assertEquals(tidy(other), other)
+        end)
+        TestRunner:test("drawn again from a picture that was drawn again: the new picture's record says so once", function()
+            withApikeys(KEYS, function()
+                -- as it was made, from a copy and from a picture that already carries the pile
+                for _idx, before in ipairs({ line(AGAIN, SOURCE), line(AGAIN, AGAIN, AGAIN, SOURCE) }) do
+                    withTransport({ respond = function() return 200, PICTURE end }, function(cap)
+                        local entry = recorded({ provenance = before })
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
+                            config(today()), mockSettings({}))
+                        cap.step()
+                        TestRunner:assertEquals(cap.saved.provenance, line(AGAIN, SOURCE))
+                    end)
+                end
+                -- the reader's edit of a copy
+                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
+                    local entry = recorded({ provenance = line(AGAIN, AGAIN, SOURCE) })
+                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = "My own words.", edited = true, entry = entry,
+                        as_made = true }, config(today()), mockSettings({}))
+                    cap.step()
+                    TestRunner:assertEquals(cap.saved.provenance, line(EDIT, SOURCE))
+                end)
+                -- with the settings now, in another style: that round's sentence, and the copy before it gone
+                withTransport({ respond = function() return 200, GEMINI_PICTURE end }, function(cap)
+                    local entry = recorded({ provenance = line(AGAIN, AGAIN, SOURCE) })
+                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry },
+                        config(today()), mockSettings({}))
+                    cap.step()
+                    TestRunner:assertEquals(cap.saved.provenance, line(styled("Watercolor"), SOURCE))
+                end)
+                -- a prompt the writer wrote, restyled by the writer; then that picture drawn again as it was made
+                withTransport({ respond = function() return 200, GEMINI_PICTURE end,
+                        writer = function() return "A watercolor of Mara running." end }, function(cap)
+                    local entry = recorded({ written = true, provenance = line(AGAIN, SOURCE) })
+                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry },
+                        config(today()), mockSettings({}))
+                    TestRunner:assertEquals(#cap.writers, 1, "the writer restyles a prompt it wrote")
+                    cap.step()
+                    local restyled = cap.saved.provenance
+                    local who = restyled:match("Prompt restyled by (%S+)%. ")
+                    TestRunner:assert(who ~= nil, "the restyle names its model: " .. restyled)
+                    TestRunner:assertEquals(restyled, line(styled("Watercolor"), "Prompt restyled by " .. who .. ".", SOURCE))
+                    TestRunner:assertEquals(ImageGenerator.tidyProvenance(line(AGAIN, restyled)),
+                        line(AGAIN, "Prompt restyled by " .. who .. ".", SOURCE), "and its copy keeps who restyled it")
+                end)
+            end)
+        end)
+        TestRunner:test("a picture that carries the pile is shown with each round's words once", function()
+            local B = loadBrowser()
+            TestRunner:assertEquals(B.holdText({ prompt = "P", provenance = line(AGAIN, AGAIN, AGAIN, SOURCE) }),
+                line(AGAIN, SOURCE) .. "\n\nP")
+            TestRunner:assertEquals(ImageGenerator.promptShown("P", line(EDIT, AGAIN, EDIT, SOURCE)), line(EDIT, SOURCE) .. "\n\nP",
+                "the caption under the picture too")
+            TestRunner:assertEquals(ImageGenerator.promptShown("P", nil), "P")
+        end)
     end
 
     print("  [The main provider (B462)]")

@@ -1150,10 +1150,11 @@ function ImageGenerator.sweepThumbnails()
 end
 
 --- What an image's caption and the gallery's hold view show: the provenance
---- line first (D13), then the prompt sent.
+--- line first (D13; each round's words once, tidyProvenance), then the prompt
+--- sent.
 function ImageGenerator.promptShown(prompt, provenance)
     if type(provenance) == "string" and provenance ~= "" then
-        return provenance .. "\n\n" .. (prompt or "")
+        return ImageGenerator.tidyProvenance(provenance) .. "\n\n" .. (prompt or "")
     end
     return prompt
 end
@@ -1771,6 +1772,113 @@ function ImageGenerator.regeneratedProvenance(head, line, source)
     if line then parts[#parts + 1] = line end
     if source then parts[#parts + 1] = source end
     return table.concat(parts, " ")
+end
+
+-- The sentences a picture drawn again puts before its source's line (S7, S9):
+-- how the round drew it (again, in another style, from the reader's edit) and
+-- what the round did to the prompt (restyled, or the style added as a line).
+-- Worded in ONE place: the rounds write them through redrawnSentence, and
+-- tidyProvenance finds them again in a recorded line. Each is read at its use
+-- (the reader's language can change).
+local REDRAWN = {
+    again = function() return _("Drawn again from an earlier picture's prompt.") end,
+    style = function() return _("Drawn again in another style (%1) from an earlier picture's prompt.") end,
+    edit = function() return _("Drawn from your edit of an earlier picture's prompt.") end,
+    restyled = function() return _("Prompt restyled by %1.") end,
+    failed = function() return _("The prompt writer failed (%1), so the style was added as a line.") end,
+}
+local REDRAWN_KINDS = { "again", "style", "edit", "restyled", "failed" }
+
+--- One of those sentences: kind = "again" | "style" (value: the style's
+--- name) | "edit" | "restyled" (value: the model) | "failed" (value: why).
+function ImageGenerator.redrawnSentence(kind, value)
+    local template = REDRAWN[kind]()
+    if value == nil then return template end
+    return T(template, value)
+end
+
+--- A picture's provenance with each round's words said once (B880). A picture
+--- drawn again puts its own sentence before its source's whole line, so one
+--- drawn again five times said so five times. Kept: the newest round's
+--- sentence; of the older rounds only what still describes the prompt, once
+--- each (that it was the reader's edit; what the restyle did to it); then the
+--- line of the picture it all began with. An older round's "Drawn again"
+--- says nothing of this picture and goes. A line said twice (sent to the same
+--- other provider again) is said once. The sentences are found as the
+--- reader's language words them now: a line written under another language
+--- stays as it is. Every new picture's line passes here (_run's draw), and a
+--- recorded line where it is shown (promptShown), so a picture that already
+--- carries the pile reads the same. Pure.
+function ImageGenerator.tidyProvenance(text)
+    if type(text) ~= "string" or text == "" then return text end
+    -- a sentence ends where the text does, or before a space or a line break
+    -- (a model's id holds dots: "Prompt restyled by gpt-6.1." ends at its last)
+    local function ends(e)
+        local c = text:sub(e + 1, e + 1)
+        return c == "" or c == " " or c == "\n"
+    end
+    -- where the sentence of `kind` that starts at `from` ends, or nil
+    local function sentenceEnd(kind, from)
+        local template = REDRAWN[kind]()
+        local before, after = template:match("^(.-)%%1(.*)$")
+        if not before then
+            local e = from + #template - 1
+            return text:sub(from, e) == template and ends(e) and e or nil
+        end
+        -- a translation that ends on its value cannot be told from what follows it
+        if after == "" or text:sub(from, from + #before - 1) ~= before then return nil end
+        local value_from = from + #before
+        local init = value_from
+        while true do
+            local s, e = text:find(after, init, true)
+            if not s then return nil end
+            local value = text:sub(value_from, s - 1)
+            -- a value stays on its line, and a model's id holds no space (so
+            -- the line of the first picture is never read as a restyle's)
+            if value:find("\n", 1, true) or (kind == "restyled" and value:find(" ", 1, true)) then return nil end
+            if value ~= "" and ends(e) then return e end
+            init = s + 1
+        end
+    end
+    local kept, pos, rounds, has_edit, has_line = {}, 1, 0, false, false
+    while true do
+        local kind, stop
+        for _idx, k in ipairs(REDRAWN_KINDS) do
+            stop = sentenceEnd(k, pos)
+            if stop then
+                kind = k
+                break
+            end
+        end
+        if not kind then break end
+        local is_line = kind == "restyled" or kind == "failed"
+        if rounds == 0 or (kind == "edit" and not has_edit) or (is_line and not has_line) then
+            kept[#kept + 1] = text:sub(pos, stop)
+        end
+        has_edit = has_edit or kind == "edit"
+        has_line = has_line or is_line
+        rounds = rounds + 1
+        pos = stop + 1
+        local _s, spaces = text:find("^ +", pos)
+        if spaces then pos = spaces + 1 end
+    end
+    local out = text
+    if rounds > 0 then
+        local rest = text:sub(pos)
+        out = table.concat(kept, " ")
+        if rest ~= "" then out = out .. (rest:sub(1, 1) == "\n" and "" or " ") .. rest end
+    end
+    if out:find("\n", 1, true) then
+        local lines, seen = {}, {}
+        for line in (out .. "\n"):gmatch("(.-)\n") do
+            if line == "" or not seen[line] then
+                lines[#lines + 1] = line
+                seen[line] = true
+            end
+        end
+        out = table.concat(lines, "\n")
+    end
+    return out
 end
 
 --- Whether the prompt writer wrote a recorded prompt (S9): what the record
@@ -2781,12 +2889,11 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
         end
         local head
         if spec.edited then
-            head = _("Drawn from your edit of an earlier picture's prompt.")
+            head = ImageGenerator.redrawnSentence("edit")
         elseif restyle then
-            head = T(_("Drawn again in another style (%1) from an earlier picture's prompt."),
-                PromptWriter.styleLabel(run_features))
+            head = ImageGenerator.redrawnSentence("style", PromptWriter.styleLabel(run_features))
         else
-            head = _("Drawn again from an earlier picture's prompt.")
+            head = ImageGenerator.redrawnSentence("again")
         end
         local recipients = { provider }
         if writer_provider and writer_provider ~= provider then recipients = { writer_provider, provider } end
@@ -3327,6 +3434,8 @@ function ImageGenerator._run(st)
     -- writer's failure); kinds = what the prompt carries, written = the
     -- writer wrote it, style = its style in the prompt's words, for the index
     draw = function(final_prompt, provenance, note, kinds, written, style)
+        -- each round's words once, however often the picture was drawn again
+        provenance = ImageGenerator.tidyProvenance(provenance)
         -- With who drew it, what Regenerate needs to draw it as it was made
         -- (B880): the Shape, the Detail where the model takes one, the
         -- screen where the Shape fitted it, and what a model picked from
@@ -3514,14 +3623,14 @@ function ImageGenerator._run(st)
             PromptWriter.restyleMaterial(st.fixed_prompt), _("Restyling the prompt with %1 / %2…"),
             function(prompt, failure, model_id)
                 if prompt then
-                    draw(prompt, provenanceWith(T(_("Prompt restyled by %1."), model_id or "?")), nil, kindsSent(),
-                        true, r.style)
+                    draw(prompt, provenanceWith(ImageGenerator.redrawnSentence("restyled", model_id or "?")), nil,
+                        kindsSent(), true, r.style)
                     return
                 end
                 local why = PromptWriter.failureText(failure)
                 logger.warn("KOAssistant: image prompt restyle failed:", tostring(failure))
                 draw(ImageGenerator.restyleFramed(st.fixed_prompt, r.style, r.default),
-                    provenanceWith(T(_("The prompt writer failed (%1), so the style was added as a line."), why)),
+                    provenanceWith(ImageGenerator.redrawnSentence("failed", why)),
                     T(_("The prompt writer failed (%1); the style is added as a line."), why),
                     kindsSent(), true, r.style)
             end)
