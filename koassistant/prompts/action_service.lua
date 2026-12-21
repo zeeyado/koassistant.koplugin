@@ -2283,32 +2283,86 @@ end
 -- Display Text with Action Indicators (the setting: Emoji Action Indicators)
 -- ============================================================
 
--- Get action display text with data access emoji indicators (static method)
--- When enable_data_access_indicators is enabled, appends emoji showing what data the action accesses:
---   📄 = document text (use_book_text, use_xray_cache, use_analyze_cache, use_summary_cache)
---   📝 = annotations (use_annotations; degrades to highlights-only)
---   📓 = notebook (use_notebook)
---   📚 = library (use_library)
---   📊 = advanced stats / engagement groups (use_advanced_stats)
---   🌐 = web search active (per-action force-on; parenthesized when following the
---        effective default — the input dialog passes its session Web chip state via
---        opts, every other place an action is tapped the book's own value over the
---        default, ActionService.tapIndicatorOpts)
---   (🔍) = smart retrieval available (action.smart_retrieval + opts.tools_allowed —
---        the AI may search the book for targeted passages; hidden for an action that
---        takes Quick while the preset turns book tools off, opts.quick_tools_strip)
---   ⚡ = this action takes the Quick preset and Quick is on (opts.quick_on; the
---        maintainer 2026-10-20: the chips describe the typed message, the marks
---        each button)
+-- The marks after an action's name (the setting: Emoji Action Indicators;
+-- its key, enable_data_access_indicators, keeps the marks' first name).
+--
+-- ONE RULE: a mark says one thing a tap on that button will use, with the
+-- reader's settings as they are now. One look: no mark in parentheses.
+--
+--   the book, ONE mark at most:
+--     🔍  the tap searches the book (AI Book Tools: the model looks up the
+--         passages it needs; action.smart_retrieval where opts.book_search),
+--         otherwise
+--     📄  it sends the book's text, or a saved summary, analysis or X-Ray
+--         made from it (use_book_text, use_xray_cache, use_analyze_cache,
+--         use_summary_cache)
+--   what it reads of the reader's:
+--     🔖  highlights (use_highlights; and use_annotations where notes are
+--         held back and highlights are not)
+--     📝  highlights with their notes (use_annotations)
+--     📓  the notebook (use_notebook)
+--     📚  the library list (use_library)
+--     📊  reading habits (use_advanced_stats)
+--   how it answers:
+--     🌐  the request can search the web: the action always asks for it, or
+--         it follows the reader's web search value and that is on
+--     ⚡  the action takes the Quick preset and this tap runs with it
+--
+-- What decides "as they are now" is handed in by the place (opts):
+--   usable              { kind = false } for a kind Privacy & Data holds back
+--                       (Never) for this book and provider: no mark for it
+--                       (ActionService.usableKinds). On Ask the run asks
+--                       first, so the mark stays
+--   book_search         a tap here searches the book: a direct tap gathers
+--                       silently (ActionService.tapIndicatorOpts); in the
+--                       input window the source popup opens with Smart
+--                       retrieval picked (its Tools chip on)
+--   source_popup        the place opens the source popup (the input window):
+--                       only a highlight action that does not require the
+--                       whole text has the search as a row there; any other
+--                       gets the text, whatever book_search says
+--   effective_web_search the web search value a tap here runs with (nil =
+--                       the setting for all books)
+--   web_supported       false where the reader's provider or model cannot
+--                       search: no web mark, an action's own included (but
+--                       an action that names a provider, a model or a tier of
+--                       its own is not judged by the reader's: its mark
+--                       follows its flag, as before; the resolver per action
+--                       is B920's next step)
+--   quick_on            Quick is on for a tap here
+--   quick_web_strip, quick_tools_strip   the Quick preset turns that off
+--                       for an action that takes it
+-- A place where a tap RUNS the action hands them in (the input window its
+-- chips, any other place tapIndicatorOpts). A list that only names actions
+-- (the managers, a picker of which action a hold runs) hands none and says
+-- so, `-- static-marks: <reason>` (tests/unit/test_action_display_text.lua):
+-- there the marks are what the action is built to use, with the web search
+-- setting for all books.
+
+--- The marks themselves, by what they stand for: a mark is changed here and
+--- nowhere else (the wiki's legend and the setting's description name them).
+ActionService.MARKS = {
+    book_text = "\u{1F4C4}",    -- 📄
+    book_search = "\u{1F50D}",  -- 🔍 (the Tools chip's)
+    highlights = "\u{1F516}",   -- 🔖
+    notes = "\u{1F4DD}",        -- 📝
+    notebook = "\u{1F4D3}",     -- 📓
+    library = "\u{1F4DA}",      -- 📚
+    habits = "\u{1F4CA}",       -- 📊
+    web = "\u{1F310}",          -- 🌐 (the Web chip's)
+    quick = "\u{26A1}",         -- ⚡ (the Quick chip's)
+}
+
+local function requiresBookText(action)
+    for _idx, r in ipairs(action.requires or {}) do
+        if r == "book_text" then return true end
+    end
+    return false
+end
+
 -- @param action: Action definition table (needs flag fields)
 -- @param features: Features settings table (needs enable_data_access_indicators, enable_web_search)
--- @param opts: optional { effective_web_search = bool (overrides the global for the
---        follows-default 🌐 case), tools_allowed = bool (gates the (🔍) indicator),
---        quick_web_strip = bool, quick_tools_strip = bool, quick_on = bool }.
---        A place where a tap RUNS the action hands them in (the input window its
---        chips, any other place tapIndicatorOpts); a list that only names actions
---        (the managers, a picker of which action a hold runs) hands none and says
---        so: `-- static-marks: <reason>` (tests/unit/test_action_display_text.lua)
+-- @param opts: optional, the place's state (above)
 -- @return string: Display text with optional emoji suffix
 function ActionService.getActionDisplayText(action, features, opts)
     local text = action.text or action.id
@@ -2316,67 +2370,94 @@ function ActionService.getActionDisplayText(action, features, opts)
         return text
     end
 
+    local M = ActionService.MARKS
+    local usable = opts and opts.usable or nil
+    local function may(kind) return not (usable and usable[kind] == false) end
+    local takes_quick = action.accept_quick_answer == true
     local indicators = {}
-    -- Document text (direct or via caches derived from document text)
-    if action.use_book_text or action.use_xray_cache
-       or action.use_analyze_cache or action.use_summary_cache then
-        table.insert(indicators, "📄")
+
+    -- The book: a search of it where this tap searches, else its text. Never
+    -- both: one run takes one of them (the source popup's rows, the silent
+    -- gather of a direct tap: Dialogs.executeDirectAction).
+    local searches = action.smart_retrieval == true and opts ~= nil and opts.book_search == true
+        and not (opts.quick_tools_strip and takes_quick)
+    if searches and opts.source_popup then
+        -- The input window: the search is a row of the source popup, which only
+        -- a highlight action that does not require the whole text gets
+        -- (_showUnifiedActionPopup's smart_row_shown)
+        searches = (action.context == "highlight" or action.context == "both")
+            and not requiresBookText(action)
     end
-    -- Highlights only (no annotations)
-    if action.use_highlights and not action.use_annotations then
-        table.insert(indicators, "🔖")
+    if searches then
+        table.insert(indicators, M.book_search)
+    elseif (action.use_book_text or action.use_xray_cache
+            or action.use_analyze_cache or action.use_summary_cache) and may("book_text") then
+        table.insert(indicators, M.book_text)
     end
-    -- Annotations (implies highlights — show single icon)
-    if action.use_annotations then
-        table.insert(indicators, "📝")
+    -- Highlights with their notes; highlights alone where the notes are held
+    -- back (the request then carries the highlights without them)
+    if action.use_annotations and may("annotations") then
+        table.insert(indicators, M.notes)
+    elseif (action.use_highlights or action.use_annotations) and may("highlights") then
+        table.insert(indicators, M.highlights)
     end
-    -- Notebook
-    if action.use_notebook then
-        table.insert(indicators, "📓")
+    if action.use_notebook and may("notebook") then
+        table.insert(indicators, M.notebook)
     end
-    -- Library
-    if action.use_library then
-        table.insert(indicators, "📚")
+    if action.use_library and may("book_list") then
+        table.insert(indicators, M.library)
     end
-    -- Advanced stats (engagement groups)
-    if action.use_advanced_stats then
-        table.insert(indicators, "📊")
+    -- (engagement groups)
+    if action.use_advanced_stats and may("habits") then
+        table.insert(indicators, M.habits)
     end
-    -- Web search: show when effectively enabled (per-action override, else the
-    -- caller-supplied effective value — session chip in the input dialog — else global)
+    -- Web search: the action's own flag, else the value a tap here runs with
+    -- (the input window's Web chip, a book's own value, the setting for all
+    -- books); and only where the provider and model can search
     local effective_web = features.enable_web_search == true
     if opts and opts.effective_web_search ~= nil then
         effective_web = opts.effective_web_search == true
     end
+    local own_target = action.provider ~= nil or action.model ~= nil or action.model_tier ~= nil
     if action.local_handler then
         -- Runs a handler of its own (Generate Image, the X-Ray lookup): no search is sent
+    elseif opts and opts.web_supported == false and not own_target then
+        -- Nothing can search here (the Web chip reads "N/A"). An action with a
+        -- provider, a model or a tier of its own goes elsewhere: not judged here
     elseif action.enable_web_search == true then
-        -- Forced on: solid icon
-        table.insert(indicators, "🌐")
+        table.insert(indicators, M.web)
     elseif action.enable_web_search == nil and effective_web
-        and not (opts and opts.quick_web_strip and action.accept_quick_answer == true) then
-        -- Follows the effective default (currently on): parenthesized.
-        -- quick_web_strip (A9 (b) verify round 2026-08-17): under the ⚡ preset
-        -- an ACCEPTING action's send has web stripped at bake, so its
-        -- follows-default badge hides; non-accepting actions ignore Quick
-        -- (governance matrix) and keep the raw chip value — per-action honesty.
-        table.insert(indicators, "(🌐)")
+        and not (opts and opts.quick_web_strip and takes_quick) then
+        -- quick_web_strip: under the ⚡ preset an ACCEPTING action's send has
+        -- web stripped at the bake; the others ignore Quick and keep the value
+        table.insert(indicators, M.web)
     end
-    -- Smart retrieval: the action may search the book via tools (parenthesized — the
-    -- source popup / silent gather decides per run). Only when the caller says tools
-    -- could actually run (posture, provider, consent — see smartRetrievalAllowed).
-    if action.smart_retrieval == true and opts and opts.tools_allowed
-        and not (opts.quick_tools_strip and action.accept_quick_answer == true) then
-        table.insert(indicators, "(🔍)")
-    end
-    if opts and opts.quick_on and action.accept_quick_answer == true then
-        table.insert(indicators, "⚡")
+    if opts and opts.quick_on and takes_quick then
+        table.insert(indicators, M.quick)
     end
 
     if #indicators > 0 then
         text = text .. " " .. table.concat(indicators)
     end
     return text
+end
+
+--- Which kinds of the reader's data Privacy & Data lets a request carry, for
+--- the marks: everything but Never (on Ask the run asks first). Judged for
+--- the reader's main provider, as the marks' web search is.
+--- @param features table the settings' features
+--- @param provider string|nil the provider id (its trusted column)
+--- @param book table|nil { ds = , path = , ui = } naming the book the buttons
+---   are about (Gates.context's opts); nil = no book (a library or a general chat)
+--- @return table { book_text, highlights, annotations, notebook, book_list, habits = boolean }
+function ActionService.usableKinds(features, provider, book)
+    local Gates = require("koassistant.request.privacy_gates")
+    local ctx = Gates.context(features, provider, book or {})
+    local out = {}
+    for _idx, kind in ipairs({ "book_text", "highlights", "annotations", "notebook", "book_list", "habits" }) do
+        out[kind] = Gates.usable(kind, ctx)
+    end
+    return out
 end
 
 --- The marks' state for an action's button OUTSIDE the chat input window (the
@@ -2389,10 +2470,12 @@ end
 ---                can search (where the Web chip reads "N/A", no mark)
 ---   Quick        Quick Answer On by Default for this book, with what the
 ---                preset then turns off for an action that takes it
----   book search  whether a direct tap would gather silently: the book open,
----                a model with tools, the book's text on Allow (on Ask a tap
----                does not gather, so the mark stays off; the input window
----                offers the row there and counts Ask)
+---   book search  whether a direct tap gathers silently: the book open, a
+---                model with tools, the book's text on Allow (on Ask a tap
+---                does not gather: it asks and then sends the text, so the
+---                mark there is the text's)
+---   usable       the kinds Privacy & Data does not hold back for this book
+---                (usableKinds)
 --- Until B920's first step only the input window handed its state in: every
 --- other place showed the global web switch alone and never the Quick mark.
 --- nil while the marks are off: nothing is read. Build it ONCE for a menu,
@@ -2421,8 +2504,9 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path)
     probe.provider = ConfigHelper.mainProvider(features)
     probe.model = features.model or probe.model
     local ds = SafeDocSettings.resolve(document_path, ui)
+    local can_search = ConfigHelper:supportsWebSearch(probe) == true
     local web = BookSettings.resolveWebSearch(ds, features, ConfigHelper:getProvider(probe))
-    if web then web = ConfigHelper:supportsWebSearch(probe) == true end
+    if web then web = can_search end
     local quick_on = BookSettings.resolveQuickAnswerDefault(ds, features) == true
     -- (a direct entry drops a window's touch marks before the preset is read:
     -- the rule is asked with the preset's two switches alone)
@@ -2434,11 +2518,13 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path)
         and (document_path == nil or SafeDocSettings.samePath(open_file, document_path))
     return {
         effective_web_search = web == true,
+        web_supported = can_search,
         quick_on = quick_on,
         quick_web_strip = Dialogs.quickPresetForces("web", quick_on, preset),
         quick_tools_strip = Dialogs.quickPresetForces("tools", quick_on, preset),
-        tools_allowed = about_open
+        book_search = about_open
             and require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(probe, ui) == true,
+        usable = ActionService.usableKinds(features, probe.provider, { ds = ds, path = document_path }),
     }
 end
 

@@ -27,7 +27,10 @@ S.note("book privacy:", table.concat(S.texts(), " | "))
 S.wiki("book-privacy-overrides.png")
 S.closeAll()
 
--- Quick Actions with Emoji Action Indicators on
+-- Quick Actions with Emoji Action Indicators on. The book's Never from the
+-- shot above comes off first: a kind set to Never carries no mark, and this
+-- picture shows the marks.
+W.bookDS():delSetting(BookSettings.KEY_HIGHLIGHTS_SHARING)
 W.features({ enable_emoji_icons = true, enable_emoji_panel_icons = true, enable_data_access_indicators = true })
 S.plugin:onKOAssistantQuickActions()
 S.settle()

@@ -306,7 +306,9 @@ end
 --- fact is read from what the request's assembly reads, never restated:
 ---   domain   the reader's domain and the book's Background: unless the action leaves them out
 ---   web      the action's own flag beats the chip (always / never); none = the chip
----   tools    a typed message alone: an action's chat stays free of book tools
+---   tools    a typed message, and a highlight action that can search the book
+---            (smart retrieval): its source popup opens with the search picked
+---            while the chip is on. Any other action's chat stays free of book tools
 ---   quick    only an action that takes the Quick preset
 ---   ctx      the text around the selection, by the rule of the request itself
 ---            (Actions.effectiveSurroundingContextMode); highlight actions only
@@ -324,9 +326,11 @@ function ActionHold.chipFacts(action, features)
     if action.enable_web_search == true then state.web = "always"
     elseif action.enable_web_search == false then state.web = "never"
     else state.web = "follows" end
-    state.tools = "never"
     state.quick = action.accept_quick_answer and "follows" or "never"
     local context = action.original_context or action.context
+    -- (the marks' own rule for the search of the book: ActionService.getActionDisplayText)
+    state.tools = (action.smart_retrieval == true
+        and (context == "highlight" or context == "both")) and "follows" or "never"
     if context == "highlight" or context == "both" then
         local Actions = require("koassistant.prompts.actions")
         if Actions.effectiveSurroundingContextMode(action, features, nil) then

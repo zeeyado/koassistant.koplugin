@@ -418,7 +418,7 @@ local SettingsSchema = {
                             text = _("Emoji Action Indicators"),
                             path = "features.enable_data_access_indicators",
                             default = false,
-                            help_text = _("Show marks after each action's name for what it uses: 📄 document text, 🔖 highlights, 📝 annotations, 📓 notebook, 📚 library, 📊 reading stats, 🌐 web search (in parentheses when the action searches only because your web search setting is on), (🔍) a search of the book that a tap here can use (smart retrieval), ⚡ the Quick preset where a tap here runs with it. Needs the emoji font (the Emoji Font row above installs it)."),
+                            help_text = _("Show marks after each action's name for what a tap on it will use, with your settings as they are: 📄 the book's text, 🔍 a search of the book (Smart retrieval), 🔖 your highlights, 📝 your notes, 📓 your notebook, 📚 your library list, 📊 your reading habits, 🌐 web search, ⚡ the Quick preset. Nothing is marked that will not be used: a kind of data set to Never, or web search that is off or that your provider cannot do. Needs the emoji font (the Emoji Font row above installs it)."),
                         },
                     },
                 },

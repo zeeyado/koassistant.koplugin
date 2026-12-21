@@ -134,6 +134,16 @@ TestRunner:test("the chips line: what an action follows, always does and never d
         "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools.")
     TestRunner:assertEqual(line("quick_explain"),
         "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools.")
+    -- an action that can search the book follows the Tools chip (its source
+    -- popup opens with the search picked while the chip is on); until
+    -- 2026-12-21 the line said "Never: Tools" for it (B915's first label)
+    TestRunner:assertEqual(line("explain_in_context"),
+        "Follows: your domain, Tools, Quick, Attach, Spoiler Protection. Never: Web, Ctx.")
+    TestRunner:assertEqual(line("analyze_in_context"),
+        "Follows: your domain, Tools, Attach, Spoiler Protection. Never: Web, Quick, Ctx.")
+    -- (a book action flagged for it has no source row for the search: never)
+    TestRunner:assertEqual(ActionHold.followsLine({ id = "bk", context = "book", prompt = "About {title}",
+        smart_retrieval = true }, {}), "Follows: your domain, Web, Attach, Spoiler Protection. Never: Tools, Quick.")
     TestRunner:assertEqual(line("translate"), "Follows none of the toolbar chips.")
     TestRunner:assertEqual(line("translate", { translate_use_context = true }), "Always: Ctx. Follows none of the other toolbar chips.",
         "with its own context switch on it takes the text around the selection, whatever the chip says")

@@ -133,21 +133,29 @@ Attaching your notebook with the Attach chip in a chat follows the notebook's va
 
 ### Seeing What an Action Uses
 
-If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Action Indicators** (independent of Emoji Menu Icons) to see at a glance what each action uses. The marks follow action names in the action manager, Quick Actions, the highlight and dictionary menus, the file browser buttons and the buttons of an input dialog:
+If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of an input dialog and the action manager.
 
-- 📄 document text (directly or through a saved summary, analysis or X-Ray)
-- 🔖 highlights only (no personal notes)
-- 📝 annotations (highlights with your notes)
+How the action gets the book (one of the two at most):
+
+- 📄 it sends the book's text, or a saved summary, analysis or X-Ray made from it
+- 🔍 it searches the book with AI Book Tools (Smart retrieval): the AI looks up the passages it needs instead of getting the whole text (a text short enough is read whole, see [AI Book Tools](Reasoning-Web-Search-and-Book-Tools#ai-book-tools)). A button you tap directly shows it when that tap searches without asking (a model that can use tools, the book open, its text set to Allow). In an input dialog the button shows it while the Tools chip is on, because the source popup then opens with Smart retrieval picked. Everywhere else the action shows 📄
+
+What it reads of yours:
+
+- 🔖 highlights, without your notes
+- 📝 highlights with your notes
 - 📓 notebook
 - 📚 library catalog
 - 📊 reading habits (reading engagement groups)
-- 🌐 web search, always on for this action; (🌐) the action follows your web search setting and a tap here would search: the book's own value, else the default for all books (in an input dialog, its Web chip), with a provider and model that can search
-- (🔍) the action may search the book with AI Book Tools (smart retrieval). On a button you tap directly it shows while the book's text is set to Allow, since such a tap searches without asking; in an input dialog also on Ask (the run asks first; the Tools chip only decides whether the source popup preselects it)
-- ⚡ the action takes the Quick preset and a tap here runs with it: in an input dialog while its ⚡ chip is on, everywhere else while Quick Answer On by Default is on (for this book or for all books); the buttons without it run as they always do
 
-The last three marks say what a tap will run with, so they are the same wherever you tap an action. The action manager's lists run nothing: there (🌐) follows the default for all books and the other two do not show.
+How it answers:
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png" width="360" alt="Quick Actions with the data marks after each action"></a><br>
+- 🌐 it can search the web: the action always does, or it follows your web search setting and that is on (the book's own value, else the default for all books; in an input dialog, its Web chip). It shows only with a provider and model that can search
+- ⚡ it takes the Quick preset and a tap here runs with it: in an input dialog while its ⚡ chip is on, everywhere else while Quick Answer On by Default is on (for this book or for all books)
+
+A mark means this tap will use it, so nothing is marked that will not be used. A kind of data set to **Never** (for this book or for all books) carries no mark; on **Ask** the mark stays, and the run asks first. The action manager's lists run nothing: there the marks show what each action is built to use, with your web search setting for all books.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png" width="360" alt="Quick Actions with the marks after each action"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
 ## Per-Book Values
@@ -260,7 +268,7 @@ Which flags each data type needs (relevant when you create custom actions from s
 
 \* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is the Surrounding Context mode (**Settings → Highlight Settings → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups and actions with their own source selection don't use it. Per action it is a tri-state value in the action's Lua definition (not an editor checkbox): leave `use_surrounding_context` unset to follow that setting, or set it to `true` or `false` in a custom action to pin it always on or never. **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
 
-> **Tip:** turn on **Emoji Action Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) to see each action's flags on its name, with no need to open its settings.
+> **Tip:** turn on **Emoji Action Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) and open the action manager: its lists show each action's flags on its name, with no need to open its settings.
 
 ### When an Action Is Blocked
 

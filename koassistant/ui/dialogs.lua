@@ -9238,18 +9238,22 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     local has_more_actions = false  -- Set by buildInputDialogButtons, read by gear menu
     local buildInputDialogButtons
     buildInputDialogButtons = function()
-        -- Data-access indicator context: the 🌐 follows-default indicator tracks the
-        -- SESSION Web chip (which dialog-launched nil-flag actions follow), and (🔍)
-        -- marks smart-retrieval actions when tools could run this session (book
-        -- text not Never, a tool-capable provider, the open book), whatever the
-        -- Tools chip says (the chip governs the popup's default pick only).
+        -- The marks' state for this window's buttons (ActionService
+        -- .getActionDisplayText): what a tap here runs with, read from the
+        -- chips. Web: the SESSION Web chip (which nil-flag actions follow).
+        -- The book: a tap on a smart-retrieval action opens the source popup,
+        -- which opens with Smart retrieval picked while the Tools chip is on
+        -- (and the session could run tools) and with the book's text
+        -- otherwise: the button shows that pick, the search's mark or the
+        -- text's, never both.
+        local can_search = ConfigHelper:supportsWebSearch(configuration) == true
         local indicator_opts = {
             -- (and only where this provider can search: where the Web chip
-            -- reads "N/A" no button says it follows it)
-            effective_web_search = session_web_search == true
-                and ConfigHelper:supportsWebSearch(configuration) == true,
+            -- reads "N/A" no button says it searches)
+            effective_web_search = session_web_search == true and can_search,
+            web_supported = can_search,
             -- A9 (b) verify round: hide an ACCEPTING action's follows-default
-            -- (🌐) when the ⚡ preset would strip web from its send — the chip
+            -- web mark when the ⚡ preset would strip web from its send — the chip
             -- label describes the freeform posture, the button badge the action
             quick_web_strip = require("koassistant.ui.dialogs").quickPresetForces("web",
                 configuration.features._session_quick_answer == true,
@@ -9260,14 +9264,25 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 configuration.features._session_quick_answer == true,
                 configuration.features),
             quick_on = configuration.features._session_quick_answer == true,
-            -- The source popup's own rule (B479): its Smart retrieval row is
-            -- offered whenever the session could run tools (a tool-capable
-            -- model, the open book, the book's text not Never: on Ask the Run
-            -- asks first), and the Tools chip only decides whether the popup
-            -- preselects it. The mark follows that rule, chip on or off
-            -- (maintainer 2026-10-20): chip-gated it hid for most readers, and
-            -- needing Allow hid it for everyone after the Ask reset.
-            tools_allowed = BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,
+            -- The source popup's own default (_showUnifiedActionPopup's
+            -- state.source): Smart retrieval when its row is offered (a
+            -- tool-capable model, the open book, the book's text not Never:
+            -- on Ask the Run asks first; B479) AND the Tools chip is on
+            -- (session_tools at this window's three popup calls). Until
+            -- 2026-12-21 the mark showed chip on or off, in parentheses, beside
+            -- the text's mark: it said "can", never what the tap would do.
+            source_popup = true,
+            book_search = session_book_tools == true
+                and BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,
+            -- the kinds Privacy & Data holds back (Never) for this window's
+            -- book and the provider its sends go to (a pending model pick
+            -- included, as the Send's own consent check reads it); a library
+            -- or a general chat has no book of its own
+            usable = ActionServiceModule.usableKinds(configuration.features,
+                require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                    configuration.features, nil, configuration.provider),
+                (not is_general_context and not is_library_context)
+                    and { path = document_path, ui = ui_instance } or nil),
         }
         -- Session chips (book_scoped_controls_plan.md §4): [Domain][Web][Tools][Scope]
         -- [Spoiler] by membership (gear menu → "Toolbar Buttons…"), replacing the old
