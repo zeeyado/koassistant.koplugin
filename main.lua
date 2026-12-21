@@ -10936,6 +10936,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
           self_ref:_cancelXrayLadderBuild()
         end,
       }})
+      table.insert(buttons, self:_xrayBuildWindowRow(function() UIManager:close(dialog) end))
     elseif self.ui and self.ui.document and self.ui.document.file
         and not (self.ui.document.info and self.ui.document.info.has_pages) then
       local nc_ac = require("koassistant.artifacts.action_cache")
@@ -10999,12 +11000,10 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
               rebuild = (nc_stop and nc_stop.rebuild) or nil })
           end,
         }})
-      elseif not nc_auto_on and not nc_xa.isAutoSuppressed(self.ui.document.file)
-          and nc_rungs > 0 and (nc_highest or 0) < 1.0 - 0.005
-          and nc_xa.resumeOpts(nc_xa.lastLadderStop(self.ui.document.file)) then
-        -- Round 24b: a cancel this session means "stop" — with auto toggled
-        -- off afterwards the manual Resume row must not reappear either.
-        -- The suppression clears on book close, so next open offers it again.
+      elseif nc_xa.manualResumeOffered({ auto_on = nc_auto_on, rungs = nc_rungs, highest = nc_highest,
+          stop = nc_xa.lastLadderStop(self.ui.document.file) }) then
+        -- B896: offered at once after a cancel too (a cancel's pause used to
+        -- hide the row until the book was opened again).
         -- B361: automatic building builds on as the reader reads, so with it on
         -- there is nothing to resume (checkpoints ahead and none installed is
         -- its normal state after front matter; the row front-loaded the rest),
@@ -11280,6 +11279,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
           self_ref:_cancelXrayLadderBuild()
         end,
       }})
+      table.insert(buttons, self:_xrayBuildWindowRow(function() UIManager:close(dialog) end))
     elseif XrayAuto.isInFlight() and XrayAuto.inFlightFile() == sx_file then
       -- A manual run while a background one is in flight is safe (completion guard),
       -- just wasteful — surface the state instead of the Update button. File-scoped
@@ -11348,16 +11348,12 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
           end,
         }})
       else
-        -- Round 24b: not while cancel-suppressed — cancelling then turning
-        -- auto off must not leave a lingering Resume nag (suppression clears
-        -- on book close; the authoring form is the in-session re-entry).
+        -- B896: offered at once after a cancel too (XrayAuto.manualResumeOffered).
         -- Item 40: CHAIN rungs only — a lone manual-fold point (slice 2) is a
         -- kept version, not a paused build to resume.
-        if c_flowing and not c_auto_on and XrayAuto.chainRungCount(ladder_rungs) > 0
-            and not XrayAuto.isAutoSuppressed(sx_file)
-            and (ladder_highest or 0) < 1.0 - 0.005
-            and not (ext_goal and (ladder_highest or 0) >= ext_goal - 0.01)
-            and XrayAuto.resumeOpts(XrayAuto.lastLadderStop(sx_file)) then
+        if c_flowing and XrayAuto.manualResumeOffered({ auto_on = c_auto_on,
+            rungs = XrayAuto.chainRungCount(ladder_rungs), highest = ladder_highest, goal = ext_goal,
+            stop = XrayAuto.lastLadderStop(sx_file) }) then
           local sx_stop = XrayAuto.lastLadderStop(sx_file)
           local sx_reason = sx_stop and self:_xrayStopReasonLabel(sx_stop.kind)
           table.insert(buttons, {{
@@ -16147,12 +16143,16 @@ function AskGPT:_fireXrayLadderPromotion(opts)
   end
   -- 50(f) revert: a FULL-posture promotion may have installed a version ahead
   -- of the reader (stamped posture_promoted). With spoiler protection back on,
-  -- drop back to the position rung — the ahead version stays in the ladder.
-  -- Deliberate ahead installs (manual switches/version-card installs) are
-  -- never stamped and never reverted (item 40 keeps them active).
-  if posture == "track" and live and live.result and live.posture_promoted
+  -- or once the reader picked "Follow my reading position" with protection off
+  -- (the hold; B929: the pick changed which version came NEXT and left the one
+  -- ahead in place), drop back to the reader's place: the checkpoint at or
+  -- below it, before the first one the introduction (XrayAuto.rungAtPosition).
+  -- The ahead version stays in the ladder. Deliberate ahead installs (manual
+  -- switches/version-card installs) are never stamped and never reverted
+  -- (item 40 keeps them active).
+  if (posture == "track" or hold) and live and live.result and live.posture_promoted
       and live_p > decimal + XrayAuto.LADDER_TOLERANCE then
-    local back = XrayAuto.pickPromotableRung(ladder, 0, decimal)
+    local back = XrayAuto.rungAtPosition(ladder, decimal)
     local ok_back = false
     if back and back.timestamp ~= live.timestamp then
       ok_back = ActionCache.promoteXrayLadderRung(file, back,
@@ -16160,16 +16160,20 @@ function AskGPT:_fireXrayLadderPromotion(opts)
       if ok_back then
         self._file_dialog_row_cache = { file = nil, rows = nil }
         logger.info("KOAssistant: X-Ray posture revert - back to", tostring(back.progress_decimal))
+        local back_pct = math.floor((tonumber(back.progress_decimal) or 0) * 100 + 0.5)
         UIManager:show(Notification:new{
-          text = T(_("Spoiler protection is on: X-Ray back to your position (%1%). Newer versions are kept."),
-            math.floor((tonumber(back.progress_decimal) or 0) * 100 + 0.5)),
+          text = back.intro and _("X-Ray back to its introduction. Newer versions are kept.")
+            or (hold and T(_("X-Ray back to your position (%1%). Newer versions are kept."), back_pct)
+              or T(_("Spoiler protection is on: X-Ray back to your position (%1%). Newer versions are kept."),
+                back_pct)),
         })
       end
       self:_refreshXrayAutoState()
       return ok_back
     end
-    -- No rung at-or-below the reader: nothing safe to revert to — keep the
-    -- ahead version (the popup's paid rebuild-to-position path covers it)
+    -- No rung at-or-below the reader and no introduction: nothing safe to go
+    -- back to — keep the ahead version (the popup's paid rebuild-to-position
+    -- path covers it)
   end
   local rung = XrayAuto.pickPromotableRung(ladder, live_p, decimal,
       (posture == "full" and not hold) and { ahead_ok = true } or nil)
@@ -16993,6 +16997,12 @@ function AskGPT:_fireXrayLadderRung()
     UIManager:show(InfoMessage:new{ text = _("Checkpoint build stopped: WiFi is off."), timeout = 3 })
     return
   end
+  -- B897: Wi-Fi is on and the connection is not there yet (a build started
+  -- while it was coming up): the step waits for it instead of failing into it
+  if not NetworkMgr:isConnected() then
+    self:_waitXrayBuildForNetwork(XrayAuto.NET_POLL_FAST_S)
+    return
+  end
 
   local ActionCache = require("koassistant.artifacts.action_cache")
   local XrayParser = require("koassistant.xray.xray_parser")
@@ -17113,24 +17123,27 @@ function AskGPT:_fireXrayLadderRung()
   else
     logger.dbg("KOAssistant: ladder step", step_no, "of", build.total, "firing (to", target, ")")
   end
+  -- Item 50(a): a one-step build is a background one-shot, not a chain
+  local toast_text = build.single_step
+      and T(_("Generating X-Ray in the background (to %1%)…"),
+        math.floor(target * 100 + 0.5))
+    or is_intro
+      and T(_("X-Ray checkpoints: %1 of %2 (introduction)…"), step_no, build.total)
+    or T(_("X-Ray checkpoints: %1 of %2 (to %3%)…"),
+      step_no, build.total, math.floor(target * 100 + 0.5))
+  build.started_at = build.started_at or os.time()
   -- Silent chains (round 21: the auto scheduler) toast only on the
   -- xray_auto_notify opt-in; failures below stay visible regardless
   if not build.silent or features.xray_auto_notify == true then
-    -- Item 50(a): a one-step build is a background one-shot, not a chain
-    local toast_text = build.single_step
-        and T(_("Generating X-Ray in the background (to %1%)…"),
-          math.floor(target * 100 + 0.5))
-      or is_intro
-        and T(_("X-Ray checkpoints: %1 of %2 (introduction)…"), step_no, build.total)
-      or T(_("X-Ray checkpoints: %1 of %2 (to %3%)…"),
-        step_no, build.total, math.floor(target * 100 + 0.5))
     if config_copy.features._ladder_size_check then
       -- Follow-up 2: nothing may announce a build the size warning can still
       -- cancel — the toast rides to the send seam and fires with the request
       config_copy.features._ladder_send_toast = toast_text
     else
-      UIManager:show(Notification:new{ text = toast_text })
+      self:_sayXrayBuildStep(toast_text)
     end
+  else
+    self:_sayXrayBuildStep(toast_text, true)
   end
   local step_started = os.time()
   Dialogs.executeActionForResult(action, config_copy.features.book_context, self.ui, config_copy, self,
@@ -17223,6 +17236,18 @@ function AskGPT:_fireXrayLadderRung()
           return
         end
         local kind, transient = XrayAuto.classifyStopReason(err_text)
+        -- B897: a step that failed for the network waits for the connection
+        -- (a short wait, then a look for it) and says so, instead of "Model
+        -- busy" and the fixed minute; the tries per step are the same budget
+        local net_wait = kind == "network" and not cur.cancel_requested
+          and XrayAuto.networkRetryWait(cur.retried or 0) or nil
+        if net_wait then
+          cur.retried = (cur.retried or 0) + 1
+          logger.dbg("KOAssistant: ladder step", cur.step or cur.idx,
+            "failed for the network - waiting for the connection:", err_text)
+          self_ref:_waitXrayBuildForNetwork(net_wait)
+          return
+        end
         -- Item 45 / B322: silent retries per step for transient provider
         -- failures (503/429/5xx/network): the field specimen healed on a resume
         -- 76s later. The build state stays ALIVE through the wait so cancel
@@ -17238,12 +17263,9 @@ function AskGPT:_fireXrayLadderRung()
           cur.retried = (cur.retried or 0) + 1
           logger.dbg("KOAssistant: ladder step", cur.step or cur.idx, "transient failure (",
             kind, ") - retrying in", retry_in, "s:", err_text)
-          if not cur.silent or features.xray_auto_notify == true then
-            UIManager:show(Notification:new{
-              text = T(_("Model busy, retrying checkpoint %1 of %2 in %3 s…"),
-                cur.step or cur.idx, cur.total, retry_in),
-            })
-          end
+          self_ref:_sayXrayBuildStep(T(_("Model busy, retrying checkpoint %1 of %2 in %3 s…"),
+              cur.step or cur.idx, cur.total, retry_in),
+            cur.silent and features.xray_auto_notify ~= true)
           local retry_fn = function()
             self_ref._xray_ladder_retry = nil
             local live = XrayAuto.ladderBuild()
@@ -17352,6 +17374,155 @@ function AskGPT:_fireXrayLadderRung()
     end)
 end
 
+--- The one place a running build says where it is. The line is kept on the
+--- build (its window shows it), and said: the first line of a build of
+--- several steps that the reader started opens the build's window (B898),
+--- any other line is a notice unless that window is open.
+--- @param text string
+--- @param quiet boolean|nil kept only (an automatic build that tells nothing)
+function AskGPT:_sayXrayBuildStep(text, quiet)
+  local build = require("koassistant.xray.xray_auto").ladderBuild()
+  if build then build.status_text = text end
+  if quiet then return end
+  if build and not build.silent and not build.single_step and not build.window_shown then
+    build.window_shown = true
+    self:_showXrayBuildWindow()
+  end
+  if self._xray_build_window then return end
+  UIManager:show(Notification:new{ text = text })
+end
+
+--- What a build that waits for the connection says (B897). One line on any
+--- screen (a notice is cut at the screen's edge, about sixty characters), with
+--- two-digit step numbers too.
+function AskGPT:_xrayNoConnectionLine(build)
+  if build.single_step then
+    return _("No connection yet: the X-Ray waits for it.")
+  end
+  return T(_("No connection yet: checkpoint %1 of %2 waits for it."), build.step or build.idx, build.total)
+end
+
+--- B898: the running build's own window. Its last line moves
+--- (koassistant/ui/waiting.lua), which keeps awake a device that sleeps a
+--- few seconds after the last screen update, where a build behind the page
+--- only moves at each page turn. "Keep reading" (the title bar's X, the
+--- Back key) takes the window away and the build goes on behind the page;
+--- the X-Ray popup's row brings it back; it closes itself when the build
+--- ends. One at a time.
+function AskGPT:_showXrayBuildWindow()
+  if self._xray_build_window then return end
+  local XrayAuto = require("koassistant.xray.xray_auto")
+  local build = XrayAuto.ladderBuild()
+  if not build then return end
+  local Waiting = require("koassistant.ui.waiting")
+  local features = self.settings:readSetting("features") or {}
+  local self_ref = self
+  local dots = Waiting.dots()
+  local handle, stop_tick
+  local function text()
+    local live = XrayAuto.ladderBuild()
+    local line = live and (live.awaiting_network and self_ref:_xrayNoConnectionLine(live) or live.status_text) or ""
+    return line .. "\n\n"
+      .. _("On a device that sleeps between page turns, the build runs without pauses while this window is open. Or keep reading: it goes on in the background.")
+      .. "\n\n" .. Waiting.line(os.time() - ((live and live.started_at) or os.time()), dots.getNextFrame())
+  end
+  local function close()
+    if stop_tick then
+      stop_tick()
+      stop_tick = nil
+    end
+    self_ref._xray_build_window = nil
+    if handle then handle.close() end
+  end
+  handle = require("koassistant.request.stream_handler").showToolStatusDialog({
+    settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size },
+    title = _("Building the X-Ray"),
+    initial_text = text(),
+    -- Short: the row also holds the window's two scroll buttons, and KOReader
+    -- wraps a longer label in a smaller font
+    hide_text = _("Keep reading"),
+    on_hide = close,
+    stop_text = _("Cancel build"),
+    on_stop = function()
+      close()
+      self_ref:_cancelXrayLadderBuild()
+    end,
+  })
+  self._xray_build_window = { close = close }
+  stop_tick = Waiting.tick(function()
+    if not XrayAuto.ladderBuild() then
+      close()
+      return false
+    end
+    handle.setText(text())
+  end)
+end
+
+--- The X-Ray popup's row that brings the build's window back (both copies
+--- of the popup; `close_popup` closes the popup the row is in).
+function AskGPT:_xrayBuildWindowRow(close_popup)
+  local self_ref = self
+  return {{
+    text = _("Show build progress…"),
+    callback = function()
+      close_popup()
+      self_ref:_showXrayBuildWindow()
+    end,
+  }}
+end
+
+--- B897: the running build waits for the connection. It is parked as a sleep
+--- parks it (nothing fires until it is released; the popup's row says it
+--- waits), says so once, and looks for the connection: where the system
+--- brings it up by itself KOReader sends no NetworkConnected. A look that
+--- finds it sends the waiting step; after XrayAuto.NET_POLL_MAX_N looks the
+--- build stops as any failed step does, with its Resume.
+--- @param wait number seconds before the first look
+function AskGPT:_waitXrayBuildForNetwork(wait)
+  local XrayAuto = require("koassistant.xray.xray_auto")
+  local build = XrayAuto.ladderBuild()
+  if not build then return end
+  local file = build.file
+  XrayAuto.setAwaitingNetwork(true)
+  build.net_looks = 0
+  local features = self.settings:readSetting("features") or {}
+  self:_sayXrayBuildStep(self:_xrayNoConnectionLine(build),
+    build.silent and features.xray_auto_notify ~= true)
+  if self._xray_net_watch then
+    UIManager:unschedule(self._xray_net_watch)
+  end
+  local self_ref = self
+  local look
+  look = function()
+    self_ref._xray_net_watch = nil
+    local live = XrayAuto.ladderBuild()
+    -- Released meanwhile (NetworkConnected), cancelled, or the book closed
+    if not (live and live.awaiting_network and live.file == file and not live.cancel_requested) then return end
+    if not (self_ref.ui and self_ref.ui.document and self_ref.ui.document.file == file) then return end
+    if NetworkMgr:isWifiOn() and NetworkMgr:isConnected() and not XrayAuto.isInFlight() then
+      XrayAuto.setAwaitingNetwork(false)
+      logger.dbg("KOAssistant: connection is there, the checkpoint build goes on")
+      self_ref:_fireXrayLadderRung()
+      return
+    end
+    live.net_looks = (live.net_looks or 0) + 1
+    local next_in = XrayAuto.nextNetworkPoll(live.net_looks)
+    if not next_in then
+      XrayAuto.endLadderBuild()
+      XrayAuto.recordLadderStop(file, { step = live.step or live.idx, total = live.total, kind = "network",
+        rebuild = (live.rebuild and not live.rebuild_swapped) or nil }, live)
+      logger.dbg("KOAssistant: ladder build stopped at step", live.step or live.idx, "- no connection")
+      self_ref:_showXrayLadderStop(file, T(_("Checkpoint build stopped at %1 of %2 (%3)."),
+        live.step or live.idx, live.total, self_ref:_xrayStopReasonLabel("network")))
+      return
+    end
+    self_ref._xray_net_watch = look
+    UIManager:scheduleIn(next_in, look)
+  end
+  self._xray_net_watch = look
+  UIManager:scheduleIn(wait, look)
+end
+
 --- The notice a stopped or paused checkpoint build leaves (B322): it stays
 --- until closed (a 4 s message vanished before the reader saw it, and a long
 --- chain gave no other sign it had stopped) and resumes in one tap, as the X-Ray
@@ -17453,10 +17624,15 @@ end
 --- (resume re-plans from the highest one).
 function AskGPT:_cancelXrayLadderBuild()
   local XrayAuto = require("koassistant.xray.xray_auto")
-  -- Item 45: a pending transient-failure retry dies with the build
+  -- Item 45: a pending transient-failure retry dies with the build, and the
+  -- look for the connection (B897)
   if self._xray_ladder_retry then
     UIManager:unschedule(self._xray_ladder_retry)
     self._xray_ladder_retry = nil
+  end
+  if self._xray_net_watch then
+    UIManager:unschedule(self._xray_net_watch)
+    self._xray_net_watch = nil
   end
   -- Round 22 (D3): an explicit cancel must stick — without suppression the
   -- next page turn re-plans the very chain the user just cancelled (the
@@ -17482,9 +17658,25 @@ function AskGPT:_cancelXrayLadderBuild()
   XrayAuto.endLadderBuild()
   -- Short toast (Notification renders ONE line — long text truncates); the
   -- popup's "Resume automatic building (paused)…" / Resume rows are the way
-  -- back in, and reopening the book clears the pause
+  -- back in, and reopening the book clears the pause. It names that way back
+  -- only where the popup will hold one (B896): the paused row while automatic
+  -- building is on for the book, else the Resume row (a checkpoint built)
+  local way_back = false
+  if build and build.file and self.ui and self.ui.document and self.ui.document.file == build.file
+      and self.ui.doc_settings and not (self.ui.document.info and self.ui.document.info.has_pages) then
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local BookSettings = require("koassistant.books.book_settings")
+    local ladder = ActionCache.getXrayLadder(build.file)
+    way_back = BookSettings.resolveXrayAuto(self.ui.doc_settings, self.settings:readSetting("features") or {})
+      or XrayAuto.manualResumeOffered({ rungs = XrayAuto.chainRungCount(ladder),
+        highest = ActionCache.highestXrayLadderProgress(ladder),
+        goal = tonumber(self:_openBookDS():readSetting(BookSettings.KEY_XRAY_GOAL)),
+        stop = XrayAuto.lastLadderStop(build.file) })
+  end
   UIManager:show(Notification:new{
-    text = _("Build cancelled: resume from the X-Ray popup."),
+    text = way_back and _("Build cancelled: resume from the X-Ray popup.")
+      or build and build.single_step and _("X-Ray generation cancelled.")
+      or _("Checkpoint build cancelled."),
   })
 end
 
@@ -17523,6 +17715,12 @@ function AskGPT:onSuspend()
     if self._xray_ladder_retry then
       UIManager:unschedule(self._xray_ladder_retry)
       self._xray_ladder_retry = nil
+    end
+    -- A build that was looking for the connection (B897) waits for the
+    -- reconnect like any other: the radio is off for the sleep
+    if self._xray_net_watch then
+      UIManager:unschedule(self._xray_net_watch)
+      self._xray_net_watch = nil
     end
   end
 end

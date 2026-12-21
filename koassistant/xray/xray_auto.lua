@@ -42,6 +42,38 @@ function XrayAuto.nextRetryWait(retried, wait)
   return math.min(wait * (retried + 1), XrayAuto.RETRY_MAX_WAIT_S)
 end
 
+-- B897: a step that failed for the network (no connection yet, a name that
+-- did not resolve, a connection that broke) waits for the connection, never
+-- the fixed minute: a short wait, then a look for it. A build that waits is
+-- parked as a sleep parks it (setAwaitingNetwork), and looked for: where the
+-- system brings the connection up by itself KOReader sends no event.
+XrayAuto.NET_FAIL_WAITS = { 10, 30 }  -- seconds before the first look after the step's first, second failure
+XrayAuto.NET_POLL_FAST_S = 5          -- then a look this often, for NET_POLL_FAST_N looks (a minute),
+XrayAuto.NET_POLL_FAST_N = 12
+XrayAuto.NET_POLL_SLOW_S = 30         -- then this often,
+XrayAuto.NET_POLL_MAX_N = 30          -- up to this many looks in all (ten minutes): then the build stops
+
+--- The wait before a step that failed for the network is looked at again, or
+--- nil when the step's tries are spent (STEP_RETRIES, the budget every kind of
+--- failure shares: a connection that broke mid-answer was paid for). Pure.
+--- @param retried number retries already made for this step
+--- @return number|nil seconds
+function XrayAuto.networkRetryWait(retried)
+  if retried >= XrayAuto.STEP_RETRIES then return nil end
+  return XrayAuto.NET_FAIL_WAITS[retried + 1] or XrayAuto.NET_FAIL_WAITS[#XrayAuto.NET_FAIL_WAITS]
+end
+
+--- The wait before a waiting build's next look for the connection, or nil
+--- when it has looked long enough (the build stops, with its Resume). Looks
+--- are counted, not seconds: a device that slept through the wait has not
+--- looked. Pure.
+--- @param looks number looks already made
+--- @return number|nil seconds
+function XrayAuto.nextNetworkPoll(looks)
+  if looks >= XrayAuto.NET_POLL_MAX_N then return nil end
+  return looks < XrayAuto.NET_POLL_FAST_N and XrayAuto.NET_POLL_FAST_S or XrayAuto.NET_POLL_SLOW_S
+end
+
 --- Seconds the one retry waits: the provider's own delay when it named one
 --- (the wording, or the retry-after header: RateLimits.retryAfter), plus a
 --- second of slack, else RETRY_DELAY_S. nil = the provider asked for longer
@@ -342,9 +374,15 @@ function XrayAuto.classifyStopReason(err)
   if text:find("timed out", 1, true) or text:find("timeout", 1, true) then
     return "timeout", true
   end
+  -- "cannot reach": the request's own words for a server it never got to
+  -- (BaseHandler: "Cannot reach <address>: <the socket's reason>"). The reason
+  -- for a name that did not resolve ("host or service not provided", a
+  -- connection still coming up) has none of the other words, and was read as
+  -- "other": the build stopped at once instead of waiting (B897)
   if text:find("connect", 1, true) or text:find("network", 1, true)
       or text:find("socket", 1, true) or text:find("ssl", 1, true)
-      or text:find("wifi", 1, true) or text:find("resolve host", 1, true) then
+      or text:find("wifi", 1, true) or text:find("resolve host", 1, true)
+      or text:find("cannot reach", 1, true) then
     return "network", true
   end
   -- The plugin's own "Empty response from <provider>" (#111): nothing came back
@@ -754,6 +792,27 @@ function XrayAuto.chainRungCount(ladder)
   return n
 end
 
+--- Whether the X-Ray popup offers "Resume building checkpoints…" by hand: a
+--- chain with a checkpoint built, short of the book's end and of its own goal,
+--- whose stop the same plan can get past, while automatic building is off for
+--- the book (with it on the build goes on as the reader reads, and its paused
+--- row is the door back). A cancel earlier in the session does not hide the
+--- row (B896): the reader who stopped a build may take it up again at once,
+--- as the cancel's own notice says. Pure; both copies of the popup ask here.
+--- @param o table { auto_on, rungs = chain checkpoints built, highest = the
+---   furthest one (0..1), goal = the book's own goal (0..1) or nil, stop =
+---   lastLadderStop(file) }
+--- @return boolean
+function XrayAuto.manualResumeOffered(o)
+  if o.auto_on then return false end
+  if (tonumber(o.rungs) or 0) <= 0 then return false end
+  local highest = tonumber(o.highest) or 0
+  if highest >= 1.0 - 0.005 then return false end
+  local goal = tonumber(o.goal)
+  if goal and highest >= goal - 0.01 then return false end
+  return XrayAuto.resumeOpts(o.stop) ~= nil
+end
+
 --- Pick the rung to promote into the live cache: the highest rung at-or-below
 --- the reading position (½% tolerance) that is AHEAD of the live entry. Rungs
 --- ahead of the reader never qualify under the default TRACK posture (spoiler
@@ -781,6 +840,25 @@ function XrayAuto.pickPromotableRung(ladder, live_progress, position, opts)
     end
   end
   return best
+end
+
+--- The version a book that follows its reader shows at `position`: the highest
+--- built checkpoint at-or-below it and, before the first checkpoint, the
+--- introduction when the ladder has one (premise only, safe at any place).
+--- It is what an X-Ray the newest-first rule installed ahead goes BACK to:
+--- when spoiler protection comes back on, and when the reader picks "Follow
+--- my reading position" with protection off (B929).
+--- @param ladder table Rung array (any order)
+--- @param position number reading position 0..1
+--- @return table|nil rung entry (nil: nothing at-or-below the reader)
+function XrayAuto.rungAtPosition(ladder, position)
+  local rung = XrayAuto.pickPromotableRung(ladder, 0, position)
+  if rung then return rung end
+  if type(position) ~= "number" then return nil end
+  for _idx, r in ipairs(ladder or {}) do
+    if r.intro and r.result then return r end
+  end
+  return nil
 end
 
 --- B282 (2026-09-06): true when a built rung sits BETWEEN the live coverage

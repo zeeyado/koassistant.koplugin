@@ -1716,8 +1716,242 @@ TestRunner:test("B361: a rebuild plans the introduction like a create, which swa
   TestRunner:assertTrue(dialogs:find("if xa_build and xa_build.rebuild and not xa_build.rebuild_swapped\n%s*and cache_answer then"),
     "the first saved part swaps, the intro included")
   -- With automatic building on nothing is resumed by hand: it builds on as you read
-  TestRunner:assertTrue(main:find("elseif not nc_auto_on and not nc_xa.isAutoSuppressed(self.ui.document.file)", 1, true),
+  -- (the rule itself: XrayAuto.manualResumeOffered, tested below)
+  TestRunner:assertTrue(main:find("elseif nc_xa.manualResumeOffered({ auto_on = nc_auto_on, rungs = nc_rungs,", 1, true),
     "the Resume row waits for automatic building to be off")
+end)
+
+TestRunner:test("B897: a step that failed for the network waits for the connection, never the fixed minute", function()
+  -- The request's own words for a server it never got to: a name that did not
+  -- resolve (the connection still coming up) was read as "other" and stopped
+  -- the build at once
+  for _i, err in ipairs({
+      "Cannot reach https://api.example.com/v1/messages: host or service not provided, or not known",
+      "Cannot reach https://api.example.com/v1/messages: Temporary failure in name resolution",
+      "Cannot reach http://192.168.1.20:11434/api/chat: No route to host",
+      "Cannot reach https://api.example.com/v1/messages: closed",
+      "custom_x/model: Cannot reach https://api.example.com/v1/messages: Network is unreachable",
+      "Connection error: connection refused" }) do
+    local kind, transient = XrayAuto.classifyStopReason(err)
+    TestRunner:assertEqual(kind, "network", err)
+    TestRunner:assertEqual(transient, true, "a wait heals it")
+  end
+  -- A connect that timed out stays a timeout, and a server's own refusal its own kind
+  TestRunner:assertEqual((XrayAuto.classifyStopReason("Cannot reach https://api.example.com/v1/messages: timeout")),
+    "timeout", "a timeout is named as one")
+  TestRunner:assertEqual((XrayAuto.classifyStopReason("gemini/x: HTTP 503: The model is overloaded")), "overloaded",
+    "the provider's own refusal is not the network")
+  -- The waits: short, then a look for the connection; the tries per step are
+  -- the budget every kind of failure shares
+  TestRunner:assertEqual(XrayAuto.networkRetryWait(0), 10, "the first failure: ten seconds")
+  TestRunner:assertEqual(XrayAuto.networkRetryWait(1), 30, "the second: thirty")
+  TestRunner:assertEqual(XrayAuto.networkRetryWait(XrayAuto.STEP_RETRIES), nil, "then the step stops")
+  TestRunner:assertTrue(XrayAuto.networkRetryWait(0) < XrayAuto.RETRY_DELAY_S, "shorter than the fixed minute")
+  -- The looks: a minute of quick ones, then slow ones, ten minutes in all
+  TestRunner:assertEqual(XrayAuto.nextNetworkPoll(0), 5, "at first every five seconds")
+  TestRunner:assertEqual(XrayAuto.nextNetworkPoll(XrayAuto.NET_POLL_FAST_N - 1), 5, "for a minute")
+  TestRunner:assertEqual(XrayAuto.nextNetworkPoll(XrayAuto.NET_POLL_FAST_N), 30, "then every thirty")
+  TestRunner:assertEqual(XrayAuto.nextNetworkPoll(XrayAuto.NET_POLL_MAX_N), nil, "then the build stops")
+  local total = 0
+  for looks = 0, XrayAuto.NET_POLL_MAX_N - 1 do total = total + XrayAuto.nextNetworkPoll(looks) end
+  TestRunner:assertEqual(total, 600, "ten minutes of looks")
+end)
+
+TestRunner:test("B897: the step runner's door and its failure path wait for the connection (source guard)", function()
+  local here = debug.getinfo(1, "S").source:match("@?(.*)")
+  local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
+  local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
+  local main = f:read("*a")
+  f:close()
+  local step = main:match("\nfunction AskGPT:_fireXrayLadderRung%(%)\n(.-)\nend\n")
+  TestRunner:assertTrue(step, "the step runner found")
+  -- Before anything is built or sent: Wi-Fi on without a connection waits
+  local door = step:find("if not NetworkMgr:isConnected() then\n    self:_waitXrayBuildForNetwork(XrayAuto.NET_POLL_FAST_S)", 1, true)
+  local sent = step:find("Dialogs.executeActionForResult(", 1, true)
+  TestRunner:assertTrue(door and sent and door < sent, "the door stands before the request")
+  -- A failure for the network takes the wait before "Model busy" can
+  local net = step:find('local net_wait = kind == "network" and not cur.cancel_requested', 1, true)
+  local busy = step:find('T(_("Model busy, retrying checkpoint %1 of %2 in %3 s…")', 1, true)
+  TestRunner:assertTrue(net and busy and net < busy, "the network's wait is decided first")
+  TestRunner:assertTrue(step:find("cur.retried = (cur.retried or 0) + 1\n          logger.dbg(\"KOAssistant: ladder step\", cur.step or cur.idx,\n"
+    .. "            \"failed for the network", 1, true), "and counts as a try of the step")
+  -- The wait parks the build, and a cancel, a sleep and a look that finds the
+  -- connection all end the looking
+  local wait = main:match("\nfunction AskGPT:_waitXrayBuildForNetwork%(wait%)\n(.-)\nend\n")
+  TestRunner:assertTrue(wait, "the wait found")
+  TestRunner:assertTrue(wait:find("XrayAuto.setAwaitingNetwork(true)", 1, true), "parked as a sleep parks it")
+  TestRunner:assertTrue(wait:find("if NetworkMgr:isWifiOn() and NetworkMgr:isConnected() and not XrayAuto.isInFlight() then\n"
+    .. "      XrayAuto.setAwaitingNetwork(false)", 1, true), "released when the connection is there")
+  TestRunner:assertTrue(wait:find("local next_in = XrayAuto.nextNetworkPoll(live.net_looks)", 1, true), "the looks are counted")
+  local _n, unscheduled = main:gsub("UIManager:unschedule%(self%._xray_net_watch%)", "")
+  TestRunner:assertEqual(unscheduled, 3, "a new wait, a cancel and a sleep stop the looking")
+end)
+
+TestRunner:test("B898: a build has one place to say where it is, and its window is built on the shared parts (source guard)", function()
+  local here = debug.getinfo(1, "S").source:match("@?(.*)")
+  local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
+  local function src(rel)
+    local f = assert(io.open(plugin_dir .. "/" .. rel, "r"))
+    local s = f:read("*a")
+    f:close()
+    return s
+  end
+  local main, dialogs = src("main.lua"), src("koassistant/ui/dialogs.lua")
+  -- Every line of a running build goes through the one function: the step's
+  -- start, the retry, the wait for the connection, and the first request's
+  -- line that rides to the send
+  local step = main:match("\nfunction AskGPT:_fireXrayLadderRung%(%)\n(.-)\nend\n")
+  TestRunner:assertTrue(step, "the step runner found")
+  TestRunner:assertTrue(not step:find("Notification:new{ text = toast_text }", 1, true)
+    and step:find("self:_sayXrayBuildStep(toast_text)", 1, true), "the step's own line")
+  TestRunner:assertTrue(step:find('self_ref:_sayXrayBuildStep(T(_("Model busy, retrying checkpoint %1 of %2 in %3 s…")', 1, true),
+    "the retry's line")
+  local wait = main:match("\nfunction AskGPT:_waitXrayBuildForNetwork%(wait%)\n(.-)\nend\n")
+  TestRunner:assertTrue(wait and wait:find("self:_sayXrayBuildStep(self:_xrayNoConnectionLine(build),", 1, true),
+    "the wait's line")
+  TestRunner:assertTrue(dialogs:find("plugin:_sayXrayBuildStep(toast)", 1, true), "the first request's line, at the send")
+  -- The window opens once, for a build of several steps the reader started
+  local say = main:match("\nfunction AskGPT:_sayXrayBuildStep%(text, quiet%)\n(.-)\nend\n")
+  TestRunner:assertTrue(say, "the one place found")
+  TestRunner:assertTrue(say:find("if build and not build.silent and not build.single_step and not build.window_shown then", 1, true),
+    "never for an automatic build or a single request")
+  TestRunner:assertTrue(say:find("if self._xray_build_window then return end\n  UIManager:show(Notification:new{ text = text })", 1, true),
+    "no notice over the open window")
+  -- Built on the shared status window and the shared tick, never a ticker of its own
+  local window = main:match("\nfunction AskGPT:_showXrayBuildWindow%(%)\n(.-)\nend\n")
+  TestRunner:assertTrue(window, "the window found")
+  TestRunner:assertTrue(window:find('require("koassistant.request.stream_handler").showToolStatusDialog({', 1, true),
+    "the status window the picture's wait uses")
+  TestRunner:assertTrue(window:find("stop_tick = Waiting.tick(function()", 1, true) and window:find("Waiting.line(", 1, true),
+    "the shared tick and waiting line")
+  TestRunner:assertTrue(window:find("if not XrayAuto.ladderBuild() then\n      close()\n      return false", 1, true),
+    "it closes itself when the build ends")
+  TestRunner:assertTrue(window:find("on_hide = close,", 1, true), "Keep reading only takes the window away")
+  -- Both copies of the popup offer the way back to it
+  local _n, rows = main:gsub("self:_xrayBuildWindowRow%(function%(%) UIManager:close%(dialog%) end%)", "")
+  TestRunner:assertEqual(rows, 2, "both popups' rows")
+  -- The status window: with a hide button, Back and the title bar's X hide, and Stop keeps its own id
+  local stream = src("koassistant/request/stream_handler.lua")
+  TestRunner:assertTrue(stream:find('id = opts.on_hide and "stop" or "close",', 1, true), "Stop is not the Back key's button then")
+  TestRunner:assertTrue(stream:find('end, window_height, "plain", opts.on_hide or stop)', 1, true), "nor the title bar's")
+end)
+
+TestRunner:test("B929: the version a book that follows its reader shows (rungAtPosition)", function()
+  local ladder = {
+    { progress_decimal = 0, result = "i", intro = true, timestamp = 1 },
+    { progress_decimal = 0.28, result = "a", timestamp = 2 },
+    { progress_decimal = 0.67, result = "b", timestamp = 3 },
+    { progress_decimal = 1.0, result = "c", timestamp = 4 },
+  }
+  local function at(l, pos)
+    local r = XrayAuto.rungAtPosition(l, pos)
+    return r and r.timestamp
+  end
+  TestRunner:assertEqual(at(ladder, 0.36), 2, "between two checkpoints: the one behind the reader")
+  TestRunner:assertEqual(at(ladder, 0.67), 3, "at a checkpoint: that one")
+  TestRunner:assertEqual(at(ladder, 0.6699), 3, "a hair before it: still that one (the install's own tolerance)")
+  TestRunner:assertEqual(at(ladder, 0.99), 3, "never one ahead of the reader")
+  TestRunner:assertEqual(at(ladder, 1.0), 4, "at the end: the last")
+  TestRunner:assertEqual(at(ladder, 0.05), 1, "before the first checkpoint: the introduction")
+  TestRunner:assertEqual(at({ ladder[2], ladder[3] }, 0.05), nil, "no introduction built: nothing to go back to")
+  TestRunner:assertEqual(at({ { progress_decimal = 0, intro = true, timestamp = 9 }, ladder[2] }, 0.05), nil,
+    "an introduction with no text is no version")
+  TestRunner:assertEqual(at({ { progress_decimal = 1.0, result = "w", full_document = true, timestamp = 7 } }, 1.0), nil,
+    "a whole-book X-Ray is never a checkpoint to go back to")
+  TestRunner:assertEqual(at(ladder, nil), nil, "no position: nothing")
+  TestRunner:assertEqual(at(nil, 0.5), nil, "no ladder: nothing")
+end)
+
+TestRunner:test("B929: Follow my reading position brings an X-Ray installed ahead back; one installed by hand stays", function()
+  local here = debug.getinfo(1, "S").source:match("@?(.*)")
+  local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
+  local function src(rel)
+    local f = assert(io.open(plugin_dir .. "/" .. rel, "r"))
+    local s = f:read("*a")
+    f:close()
+    return s
+  end
+  local main = src("main.lua")
+  local fire = main:match("\nfunction AskGPT:_fireXrayLadderPromotion%(opts%)\n(.-)\nend\n")
+  TestRunner:assertTrue(fire, "the install rule found")
+  -- The rule's own condition, cut from the source and asked each case
+  local cond = fire:match("\n  if (%(posture == \"track\" or hold%) and live and live%.result and live%.posture_promoted.-) then\n")
+  TestRunner:assertTrue(cond, "the condition that sends an X-Ray back found")
+  local goes_back = assert(load("local posture, hold, live, live_p, decimal, XrayAuto = ...; return "
+    .. cond:gsub("\n", " "), "goes_back"))
+  local function case(posture, hold, live, decimal)
+    return goes_back(posture, hold, live, live and live.progress_decimal or 0, decimal, XrayAuto) and true or false
+  end
+  local ahead = { result = "x", progress_decimal = 1.0, posture_promoted = true }
+  local by_hand = { result = "x", progress_decimal = 1.0 }
+  TestRunner:assertEqual(case("full", true, ahead, 0.36), true,
+    "protection off, Follow my reading position picked, the newest was installed ahead: back")
+  TestRunner:assertEqual(case("full", false, ahead, 0.36), false, "Newest first: the newest stays")
+  TestRunner:assertEqual(case("full", true, by_hand, 0.36), false, "a version the reader installed by hand stays")
+  TestRunner:assertEqual(case("track", false, ahead, 0.36), true, "spoiler protection back on: back, as before")
+  TestRunner:assertEqual(case("track", false, by_hand, 0.36), false, "and a hand install stays there too")
+  TestRunner:assertEqual(case("full", true, ahead, 1.0), false, "a reader who is there: nothing to do")
+  TestRunner:assertEqual(case("full", true, nil, 0.36), false, "no X-Ray installed: nothing to do")
+  -- It goes back to the version at the reader's place, with a notice of its own
+  TestRunner:assertTrue(fire:find("local back = XrayAuto.rungAtPosition(ladder, decimal)", 1, true),
+    "the checkpoint behind the reader, or the introduction")
+  TestRunner:assertTrue(fire:find('hold and T(_("X-Ray back to your position (%1%). Newer versions are kept."), back_pct)', 1, true),
+    "the pick's own notice")
+  TestRunner:assertTrue(fire:find('back.intro and _("X-Ray back to its introduction. Newer versions are kept.")', 1, true),
+    "and the introduction's")
+  -- The hold is true only with spoiler protection off (the rule reads it so)
+  TestRunner:assertTrue(fire:find('local hold = posture == "full"\n    and require("koassistant.books.book_settings").xrayPromotionHold(self.ui.doc_settings)', 1, true),
+    "the hold is the pick under protection off")
+  -- The pick itself asks the rule at once (the door), for the open book
+  local book_settings = src("koassistant/books/book_settings.lua")
+  local pick = book_settings:match("local function pickHold%(on%)\n(.-)\n            end\n")
+  TestRunner:assertTrue(pick and pick:find("plugin:_scheduleXrayLadderPromotion()", 1, true),
+    "the pick re-evaluates the installed version at once")
+  -- One line on a 6 inch screen (KOReader cuts a notice at the screen's edge)
+  TestRunner:assertTrue(#"X-Ray back to your position (99%). Newer versions are kept." <= 60, "the notice is one line")
+  TestRunner:assertTrue(#"X-Ray back to its introduction. Newer versions are kept." <= 60, "the introduction's too")
+end)
+
+TestRunner:test("B896: the Resume row is offered at once after a cancel, in both copies of the popup", function()
+  local stop = { kind = "cancelled", goal = 1.0 }
+  -- A chain with checkpoints built, short of the end: offered, whatever the
+  -- session's pause says (a cancel used to hide it until the book was reopened)
+  XrayAuto.suppressAuto("/books/c.epub")
+  TestRunner:assertEqual(XrayAuto.manualResumeOffered({ rungs = 3, highest = 0.3, stop = stop }), true,
+    "cancelled with checkpoints built: Resume at once")
+  XrayAuto.clearAutoSuppression("/books/c.epub")
+  TestRunner:assertEqual(XrayAuto.manualResumeOffered({ rungs = 3, highest = 0.3 }), true,
+    "no stop on record (a new session): continue to the end")
+  -- With automatic building on the paused row is the door, never a second one
+  TestRunner:assertEqual(XrayAuto.manualResumeOffered({ auto_on = true, rungs = 3, highest = 0.3, stop = stop }),
+    false, "automatic building on: no manual row")
+  TestRunner:assertEqual(XrayAuto.manualResumeOffered({ rungs = 0, highest = nil, stop = stop }), false,
+    "nothing built: nothing to resume")
+  TestRunner:assertEqual(XrayAuto.manualResumeOffered({ rungs = 10, highest = 1.0, stop = stop }), false,
+    "built to the end")
+  TestRunner:assertEqual(XrayAuto.manualResumeOffered({ rungs = 5, highest = 0.5, goal = 0.5, stop = stop }),
+    false, "built to the book's own goal")
+  TestRunner:assertEqual(XrayAuto.manualResumeOffered({ rungs = 5, highest = 0.3, goal = 0.5, stop = stop }),
+    true, "short of the goal")
+  TestRunner:assertEqual(XrayAuto.manualResumeOffered({ rungs = 2, highest = 0.2,
+    stop = { kind = "nothing_built" } }), false, "a stop the same plan cannot get past")
+  -- Both copies of the popup ask the one function, and neither adds the pause to it
+  local here = debug.getinfo(1, "S").source:match("@?(.*)")
+  local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
+  local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
+  local main = f:read("*a")
+  f:close()
+  local asks = 0
+  for _at in main:gmatch("manualResumeOffered%(") do asks = asks + 1 end
+  TestRunner:assertEqual(asks, 3, "the two popup copies and the cancel's notice")
+  TestRunner:assertTrue(not main:find("not nc_xa.isAutoSuppressed", 1, true)
+    and not main:find("not XrayAuto.isAutoSuppressed(sx_file)", 1, true),
+    "no copy hides the row behind the cancel's pause")
+  -- The cancel's notice names the popup's Resume only where the popup will hold one
+  local cancel = main:match("function AskGPT:_cancelXrayLadderBuild%(%)(.-)\nend\n")
+  TestRunner:assertTrue(cancel, "the cancel found")
+  TestRunner:assertTrue(cancel:find('text = way_back and _("Build cancelled: resume from the X-Ray popup.")', 1, true),
+    "the way back is named only when there is one")
 end)
 
 TestRunner:test("a tap outside the spacing picker is Back: the form comes back (source guard)", function()

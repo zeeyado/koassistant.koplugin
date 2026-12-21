@@ -544,6 +544,10 @@ StreamHandler._buildInChatFrame = buildInChatFrame   -- for tests
 --- request with whatever was collected (vs Stop, which kills the whole request).
 --- on_quick (optional) adds a ⚡ button: abandon gathering and resend with quick posture
 --- (a plain fast answer, ignoring the book work — vs Skip, which answers with it).
+--- on_hide (optional, with hide_text) adds a first button that only takes the window
+--- away, for work that goes on without it (a checkpoint build): the title bar's X and
+--- the Back key then do the same, and Stop (stop_text names it) is the one that ends
+--- the work.
 --- @return table handle: { setText = fn(text), close = fn() } (close is idempotent)
 function StreamHandler.showToolStatusDialog(opts)
     opts = opts or {}
@@ -562,11 +566,19 @@ function StreamHandler.showToolStatusDialog(opts)
     end
     local button_row = {
         {
-            text = _("Stop"),
-            id = "close",
+            text = opts.stop_text or _("Stop"),
+            -- InputDialog runs the button named "close" for the Back key
+            id = opts.on_hide and "stop" or "close",
             callback = stop,
         },
     }
+    if opts.on_hide then
+        table.insert(button_row, 1, {
+            text = opts.hide_text or _("Close"),
+            id = "close",
+            callback = function() opts.on_hide() end,
+        })
+    end
     if opts.on_skip then
         table.insert(button_row, {
             text = _("Skip lookups"),
@@ -610,7 +622,7 @@ function StreamHandler.showToolStatusDialog(opts)
             scroll_by_pan = true,
             buttons = ownRows({ button_row }),
         }
-    end, window_height, "plain", stop)
+    end, window_height, "plain", opts.on_hide or stop)
     if large_dialog then clampDialogToChatRegion(dialog) end
     UIManager:show(dialog)
 

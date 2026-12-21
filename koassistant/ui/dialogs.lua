@@ -7175,7 +7175,12 @@ if prune_book_text then
         local function ladderSendToast()
             local toast = config.features and config.features._ladder_send_toast
             if toast then
-                UIManager:show(require("ui/widget/notification"):new{ text = toast })
+                -- The build's one place to say where it is (its window, or a notice)
+                if plugin and plugin._sayXrayBuildStep then
+                    plugin:_sayXrayBuildStep(toast)
+                else
+                    UIManager:show(require("ui/widget/notification"):new{ text = toast })
+                end
             end
         end
         local ladder_cw_note = contextWindowNote(extracted_chars)
