@@ -875,6 +875,159 @@ local TEXT_MATCH_EXCLUDED = {
 -- skipped (slice 2 round 5)
 XrayParser.TEXT_MATCH_EXCLUDED = TEXT_MATCH_EXCLUDED
 
+--- The reading of a connection/reference string over one X-Ray, as a function
+--- that can be asked many times: the names are folded once, so resolving every
+--- link of every entry (linkIndex) costs one pass over the X-Ray and not one per
+--- string. resolveConnection is this resolver built for a single string; the
+--- rule itself lives here alone.
+--- @param data table Parsed X-Ray data
+--- @return function resolve(connection_string) -> { item, category_key, name_portion, relationship } | nil
+function XrayParser.connectionResolver(data)
+    local normalize = XrayParser.normalizeArabic
+
+    -- Every item of every category but the singletons (current_state,
+    -- current_position, reader_engagement, conclusion), in the categories' order:
+    -- the first entry that fits wins, at every step below.
+    local searchable = {}
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
+        if not SINGLETON_CATEGORIES[cat.key] then
+            for _idx2, item in ipairs(cat.items) do
+                searchable[#searchable + 1] = { item = item, category_key = cat.key }
+            end
+        end
+    end
+
+    -- A name is folded when a walk first reaches it and kept for the next walk.
+    local names, folded_to = {}, 0
+    local function foldedName(n)
+        if n > folded_to then
+            local item_name = getItemSearchName(searchable[n].item)
+            names[n] = type(item_name) == "string" and normalize(item_name:lower()) or false
+            folded_to = n
+        end
+        return names[n]
+    end
+
+    -- The entry of a folded name. A resolver asked once walks the names, folding
+    -- only as far as it gets (most links name one of the first entries); asked
+    -- again, it builds a lookup table and every later string is one lookup.
+    local asked, by_name = 0, nil
+    local function nameOwner(key)
+        if asked < 2 then
+            for n = 1, #searchable do
+                if foldedName(n) == key then return searchable[n] end
+            end
+            return nil
+        end
+        if not by_name then
+            by_name = {}
+            for n = 1, #searchable do
+                local folded = foldedName(n)
+                if folded and by_name[folded] == nil then by_name[folded] = searchable[n] end
+            end
+        end
+        return by_name[key]
+    end
+
+    -- Aliases are folded only when a string reaches them (no name fitted).
+    local by_alias
+    local function aliasOwner(key)
+        if not by_alias then
+            by_alias = {}
+            for _idx, entry in ipairs(searchable) do
+                local aliases = ensure_array(entry.item.aliases)
+                if aliases then
+                    for _idx2, alias in ipairs(aliases) do
+                        if type(alias) == "string" then
+                            local folded = normalize(alias:lower())
+                            if by_alias[folded] == nil then by_alias[folded] = entry end
+                        end
+                    end
+                end
+            end
+        end
+        return by_alias[key]
+    end
+
+    local function trim(v) return v and (v:match("^%s*(.-)%s*$")) or v end
+
+    return function(connection_string)
+        if type(connection_string) ~= "string" or connection_string == "" then return nil end
+        if #searchable == 0 then return nil end
+        asked = asked + 1
+
+        -- A connection is written "Name (relationship)", but a NAME may itself
+        -- carry a disambiguating parenthetical: one artifact holds both
+        -- "John Jackson (the black)" and "John Jackson (the white)", another both
+        -- "Ayesha (of Titlipur)" and "Ayesha (wife of Mahound)". So the string is
+        -- ambiguous on its face and we try three readings, longest first, each as
+        -- a (handle, annotation) pair:
+        --   1. the WHOLE string is the name          -- "John Jackson (the black)"
+        --   2. all but the LAST group is the name    -- "John Jackson (the black)" + "killed by Yumas"
+        --   3. up to the FIRST group is the name     -- "John Jackson" + "the black"
+        -- Reading 3 alone (the original) reduced every such connection to the
+        -- shared handle, which the exact pass missed and the substring pass then
+        -- resolved to whichever entry sorted first — so half the buttons opened
+        -- the wrong character, and the name's own qualifier was displayed as if it
+        -- were the relationship.
+        local last_group = connection_string:match("(%b())%s*$")
+        local candidates = {
+            { handle = trim(connection_string) },
+        }
+        if last_group then
+            local without_last = trim(connection_string:match("^(.*)%s*%b()%s*$"))
+            if without_last and without_last ~= "" then
+                candidates[#candidates + 1] = {
+                    handle = without_last, relationship = last_group:sub(2, -2),
+                }
+            end
+        end
+        local first_group = connection_string:match("%((.-)%)")
+        local short_handle = trim(connection_string:match("^(.-)%s*%("))
+        if short_handle and short_handle ~= "" then
+            candidates[#candidates + 1] = { handle = short_handle, relationship = first_group }
+        end
+
+        -- De-duplicate identical handles, keeping the FIRST (longest) reading
+        local seen_handle, ordered = {}, {}
+        for _idx, c in ipairs(candidates) do
+            if c.handle and c.handle ~= "" and not seen_handle[c.handle] then
+                seen_handle[c.handle] = true
+                ordered[#ordered + 1] = c
+            end
+        end
+        if #ordered == 0 then return nil end
+
+        local function hit(entry, c)
+            return { item = entry.item, category_key = entry.category_key,
+                     name_portion = c.handle, relationship = c.relationship }
+        end
+
+        -- Exact name (name, term or event), longest reading first: a name carrying
+        -- its own parenthetical beats the ambiguous shared handle
+        local last, name_lower = ordered[#ordered], nil
+        for _ci, c in ipairs(ordered) do
+            name_lower = normalize(c.handle:lower())
+            local entry = nameOwner(name_lower)
+            if entry then return hit(entry, c) end
+        end
+
+        -- An alias, for the shortest reading
+        local owner = aliasOwner(name_lower)
+        if owner then return hit(owner, last) end
+
+        -- The shortest reading inside a name ("Elizabeth" finds "Elizabeth Bennet")
+        for n, entry in ipairs(searchable) do
+            local folded = foldedName(n)
+            if folded and folded:find(name_lower, 1, true) then
+                return hit(entry, last)
+            end
+        end
+
+        return nil
+    end
+end
+
 --- Resolve a connection/reference string to any X-Ray item
 --- Searches all categories: characters, locations, concepts, themes, etc.
 --- Connection strings follow the format "Name (relationship)" or just "Name"
@@ -883,119 +1036,124 @@ XrayParser.TEXT_MATCH_EXCLUDED = TEXT_MATCH_EXCLUDED
 --- @return table|nil result { item, category_key, name_portion, relationship } or nil if not found
 function XrayParser.resolveConnection(data, connection_string)
     if not connection_string or connection_string == "" then return nil end
+    return XrayParser.connectionResolver(data)(connection_string)
+end
 
-    -- A connection is written "Name (relationship)", but a NAME may itself
-    -- carry a disambiguating parenthetical: one artifact holds both
-    -- "John Jackson (the black)" and "John Jackson (the white)", another both
-    -- "Ayesha (of Titlipur)" and "Ayesha (wife of Mahound)". So the string is
-    -- ambiguous on its face and we try three readings, longest first, each as
-    -- a (handle, annotation) pair:
-    --   1. the WHOLE string is the name          -- "John Jackson (the black)"
-    --   2. all but the LAST group is the name    -- "John Jackson (the black)" + "killed by Yumas"
-    --   3. up to the FIRST group is the name     -- "John Jackson" + "the black"
-    -- Reading 3 alone (the original) reduced every such connection to the
-    -- shared handle, which the exact pass missed and the substring pass then
-    -- resolved to whichever entry sorted first — so half the buttons opened
-    -- the wrong character, and the name's own qualifier was displayed as if it
-    -- were the relationship.
-    local function trim(v) return v and (v:match("^%s*(.-)%s*$")) or v end
-    local last_group = connection_string:match("(%b())%s*$")
-    local candidates = {
-        { handle = trim(connection_string) },
-    }
-    if last_group then
-        local without_last = trim(connection_string:match("^(.*)%s*%b()%s*$"))
-        if without_last and without_last ~= "" then
-            candidates[#candidates + 1] = {
-                handle = without_last, relationship = last_group:sub(2, -2),
+-- The lists of events (the story's arc, an argument's development): an event that
+-- names somebody is no entry about them, so it gives no link back (linkIndex).
+local EVENT_LISTS = { timeline = true, argument_development = true }
+
+--- The field that holds an entry's links to other entries, as a list: people and
+--- works keep "connections", every other category "references" (or "characters").
+--- @param item table
+--- @param category_key string
+--- @return table|nil strings
+function XrayParser.linkNamesOf(item, category_key)
+    if type(item) ~= "table" then return nil end
+    if category_key == "characters" or category_key == "key_figures" or category_key == "referenced_works" then
+        return ensure_array(item.connections)
+    end
+    return ensure_array(item.references or item.characters)
+end
+
+local function linkRows(resolve, item, category_key)
+    local rows, seen = {}, {}
+    for _idx, raw in ipairs(XrayParser.linkNamesOf(item, category_key) or {}) do
+        local resolved = type(raw) == "string" and resolve(raw)
+        -- One row per TARGET, not per string (an update restates a relationship by
+        -- extending its annotation, so several strings can name one entry), and
+        -- never the entry itself.
+        if resolved and resolved.item ~= item and not seen[resolved.item] then
+            seen[resolved.item] = true
+            rows[#rows + 1] = {
+                item = resolved.item,
+                category_key = resolved.category_key,
+                name = getItemSearchName(resolved.item) or _("Details"),
+                button_text = resolved.name_portion,
+                relationship = resolved.relationship,
+                raw = raw,
             }
         end
     end
-    local first_group = connection_string:match("%((.-)%)")
-    local short_handle = trim(connection_string:match("^(.-)%s*%("))
-    if short_handle and short_handle ~= "" then
-        candidates[#candidates + 1] = { handle = short_handle, relationship = first_group }
-    end
+    return rows
+end
 
-    -- De-duplicate identical handles, keeping the FIRST (longest) reading
-    local seen_handle, ordered = {}, {}
-    for _idx, c in ipairs(candidates) do
-        if c.handle and c.handle ~= "" and not seen_handle[c.handle] then
-            seen_handle[c.handle] = true
-            ordered[#ordered + 1] = c
-        end
-    end
-    if #ordered == 0 then return nil end
-
-    local categories = XrayParser.getCategories(data)
-    local normalize = XrayParser.normalizeArabic
-
-    -- Build flat list of searchable items with their category keys
-    -- Skip singleton categories (current_state, current_position, reader_engagement)
-    local searchable = {}
-    for _idx, cat in ipairs(categories) do
+--- Every link of an X-Ray, resolved once: for each entry its own links (`own`)
+--- and the entries that name it among theirs (`back`), both keyed by the entry's
+--- table. Good only while the data is unchanged: build it again after an edit.
+--- Hand it to connectionsOf when several entries of the same data are shown.
+--- @param data table Parsed X-Ray data
+--- @return table index { own = { [item] = rows }, back = { [item] = rows }, resolve = function }
+function XrayParser.linkIndex(data)
+    local resolve = XrayParser.connectionResolver(data)
+    local own, back = {}, {}
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
         if not SINGLETON_CATEGORIES[cat.key] then
             for _idx2, item in ipairs(cat.items) do
-                table.insert(searchable, { item = item, category_key = cat.key })
-            end
-        end
-    end
-
-    if #searchable == 0 then return nil end
-
-    local function hit(entry, c)
-        return { item = entry.item, category_key = entry.category_key,
-                 name_portion = c.handle, relationship = c.relationship }
-    end
-
-    -- Pass 0: exact name match, longest reading first — a name carrying its own
-    -- parenthetical beats the ambiguous shared handle
-    for _ci, c in ipairs(ordered) do
-        local c_lower = normalize(c.handle:lower())
-        for _idx, entry in ipairs(searchable) do
-            local item_name = getItemSearchName(entry.item)
-            if item_name and normalize(item_name:lower()) == c_lower then
-                return hit(entry, c)
-            end
-        end
-    end
-
-    local name_portion = ordered[#ordered].handle
-    local relationship = ordered[#ordered].relationship
-    local name_lower = normalize(name_portion:lower())
-
-    -- Pass 1: exact name match (name, term, or event)
-    for _idx, entry in ipairs(searchable) do
-        local item_name = getItemSearchName(entry.item)
-        if item_name and normalize(item_name:lower()) == name_lower then
-            return { item = entry.item, category_key = entry.category_key,
-                     name_portion = name_portion, relationship = relationship }
-        end
-    end
-
-    -- Pass 2: alias match (characters/key_figures only)
-    for _idx, entry in ipairs(searchable) do
-        local aliases = ensure_array(entry.item.aliases)
-        if aliases then
-            for _idx2, alias in ipairs(aliases) do
-                if normalize(alias:lower()) == name_lower then
-                    return { item = entry.item, category_key = entry.category_key,
-                             name_portion = name_portion, relationship = relationship }
+                local rows = linkRows(resolve, item, cat.key)
+                own[item] = rows
+                if not EVENT_LISTS[cat.key] then
+                    for _idx3, row in ipairs(rows) do
+                        local list = back[row.item]
+                        if not list then
+                            list = {}
+                            back[row.item] = list
+                        end
+                        list[#list + 1] = { item = item, category_key = cat.key, relationship = row.relationship }
+                    end
                 end
             end
         end
     end
+    return { own = own, back = back, resolve = resolve }
+end
 
-    -- Pass 3: substring match on name (e.g., "Elizabeth" matches "Elizabeth Bennet")
-    for _idx, entry in ipairs(searchable) do
-        local item_name = getItemSearchName(entry.item)
-        if item_name and normalize(item_name:lower()):find(name_lower, 1, true) then
-            return { item = entry.item, category_key = entry.category_key,
-                     name_portion = name_portion, relationship = relationship }
+--- An entry's links as ONE resolved list, seen from both sides: its own links in
+--- their order, then the entries that name it among THEIR links and that it does
+--- not name itself (many ties are written in one of the two entries only).
+--- A row: { item, category_key, name, button_text, relationship, raw } for a
+--- link of the entry's own, where `relationship` is what THIS entry says of the
+--- other; plus `their_relationship` when the other entry links back (what the
+--- OTHER entry says of this one, which may be nil: a bare name). A row the
+--- entry does not hold itself has `reverse = true`, no `relationship` and no
+--- `raw`, and `their_relationship` likewise. Rows from the lists of events are
+--- not added (an event that names somebody is no entry about them).
+--- @param data table Parsed X-Ray data
+--- @param item table The entry
+--- @param category_key string The entry's category
+--- @param index table|nil XrayParser.linkIndex(data), when the caller keeps one
+--- @return table rows
+function XrayParser.connectionsOf(data, item, category_key, index)
+    index = index or XrayParser.linkIndex(data)
+    local rows, at = {}, {}
+    for _idx, row in ipairs(index.own[item] or linkRows(index.resolve, item, category_key)) do
+        local copy = {}
+        for k, v in pairs(row) do copy[k] = v end
+        rows[#rows + 1] = copy
+        at[row.item] = copy
+    end
+    for _idx, from in ipairs(index.back[item] or {}) do
+        local mine = at[from.item]
+        if mine then
+            if not mine.links_back then
+                mine.links_back = true
+                mine.their_relationship = from.relationship
+            end
+        else
+            local name = getItemSearchName(from.item) or _("Details")
+            local row = {
+                item = from.item,
+                category_key = from.category_key,
+                name = name,
+                button_text = name,
+                their_relationship = from.relationship,
+                reverse = true,
+            }
+            rows[#rows + 1] = row
+            at[from.item] = row
         end
     end
-
-    return nil
+    return rows
 end
 
 --- Get category definitions for building menus

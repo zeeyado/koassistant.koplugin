@@ -78,6 +78,25 @@ function JsonRepair.quoteBareKeys(text)
     return out
 end
 
+-- True when the text from `from` on reads as one more member of an object: a comma,
+-- a quoted key and a colon (whitespace between them allowed).
+local function memberFollows(text, from)
+    local key_start = text:match('^%s*,%s*"()', from)
+    if not key_start then return false end
+    local i, n = key_start, #text
+    while i <= n do
+        local c = text:sub(i, i)
+        if c == "\\" then
+            i = i + 2
+        elseif c == '"' then
+            return text:find("^%s*:", i + 1) ~= nil
+        else
+            i = i + 1
+        end
+    end
+    return false
+end
+
 function JsonRepair.dropExtraClosers(text)
     if type(text) ~= "string" or text == "" then return text end
     local out = {}
@@ -105,10 +124,15 @@ function JsonRepair.dropExtraClosers(text)
             elseif c == "}" or c == "]" then
                 local want = (c == "}") and "{" or "["
                 if stack[#stack] == want then
-                    stack[#stack] = nil
-                    out[#out + 1] = c
+                    -- The outermost object closed, and what follows is one more member
+                    -- (a comma, a quoted key, a colon): this closer came too early and the
+                    -- one at the end is the object's own (B931: `..."type":"x"},"key_figures":[...]}`).
+                    if not (c == "}" and #stack == 1 and memberFollows(text, i + 1)) then
+                        stack[#stack] = nil
+                        out[#out + 1] = c
+                    end
                 end
-                -- stray (nothing open, or mismatched): dropped
+                -- stray (nothing open, mismatched, or closing an object that goes on): dropped
             else
                 out[#out + 1] = c
             end

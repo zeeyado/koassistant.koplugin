@@ -664,6 +664,36 @@ TestRunner:test("closers inside strings and escapes are untouched", function()
     TestRunner:eq(JR.dropExtraClosers(text), text, "string content never counts as structure")
 end)
 
+TestRunner:test("an outer object closed too early is read on to its real end (B931)", function()
+    local JR = require("koassistant.core.json_repair")
+    TestRunner:eq(JR.dropExtraClosers('{"a":[1],"type":"x"},"b":[2],"type":"x"}'),
+        '{"a":[1],"type":"x","b":[2],"type":"x"}', "the early } is the stray one, the last one closes the object")
+    TestRunner:eq(JR.dropExtraClosers('{"a":[1]} ,\n "b" : [2]}'), '{"a":[1] ,\n "b" : [2]}',
+        "whitespace around the comma, the key and the colon")
+    TestRunner:eq(JR.dropExtraClosers('{"a":[1]},"k\\"}":[2]}'), '{"a":[1],"k\\"}":[2]}', "an escaped quote inside the key")
+    local inner = '{"a":{"x":1},"b":[2]}'
+    TestRunner:eq(JR.dropExtraClosers(inner), inner, "an inner object closing before a member is not the outer one")
+    local two = '{"a":[1]},{"b":[2]}'
+    TestRunner:eq(JR.dropExtraClosers(two), two, "two objects in a row are left alone")
+    local words = '{"a":[1]}, "and so on"'
+    TestRunner:eq(JR.dropExtraClosers(words), words, "a comma and a string that is no key are left alone")
+    local parsed = XrayParser.parse('```json\n{"terminology":[{"name":"T","description":"d"}],"type":"nonfiction"},'
+        .. '"key_figures":[{"name":"A","description":"d"}],"type":"nonfiction"}\n```')
+    TestRunner:eq(parsed ~= nil, true, "parse reads the answer")
+    TestRunner:eq(parsed.key_figures ~= nil and parsed.key_figures[1].name, "A", "the members after the early close are read")
+    TestRunner:eq(parsed.terminology[1].name, "T", "and the ones before it")
+end)
+
+TestRunner:test("the suite's JSON decoder refuses text after the first value, as KOReader's does (B931)", function()
+    local json = require("json")
+    local ok = pcall(json.decode, '{"a":[1]},"b":[2]}')
+    TestRunner:eq(ok, false, "an object closed early is no readable document")
+    ok = pcall(json.decode, '{"a":[1]}}')
+    TestRunner:eq(ok, false, "nor is one with a closer too many")
+    local ok2, data = pcall(json.decode, '{"a":[1]}\n  ')
+    TestRunner:eq(ok2 and type(data) == "table" and data.a[1], 1, "whitespace after the value is fine")
+end)
+
 TestRunner:test("balanced input is byte-identical; missing closers are not papered over", function()
     local JR = require("koassistant.core.json_repair")
     local good = '{"characters":[{"name":"A"}]}'
@@ -705,6 +735,118 @@ TestRunner:test("balanced input untouched", function()
     local JR = require("koassistant.core.json_repair")
     local good = '{"characters":[{"name":"A"}]}'
     TestRunner:eq(JR.closeUnclosed(good), good, "no-op when nothing is open")
+end)
+
+TestRunner:suite("Links: resolveConnection, connectionResolver, connectionsOf")
+local LINKS_JSON = '{"type":"fiction","characters":['
+    .. '{"name":"Tamsin Vael","aliases":["the ferryman\'s daughter"],"description":"d","connections":["Orrin Blackwood (father)","Vex","Tamsin Vael (herself)"]},'
+    .. '{"name":"Orrin Blackwood","description":"d"},'
+    .. '{"name":"Vex","description":"d","connections":["Tamsin Vael (keeper)"]},'
+    .. '{"name":"John Jackson (the black)","description":"d"},'
+    .. '{"name":"John Jackson (the white)","description":"d","connections":["John Jackson (the black) (rival)"]},'
+    .. '{"name":"Ilse Marrow","description":"d","connections":["the ferryman\'s daughter (friend)","Tamsin Vael (friend, later)","Nobody Here (stranger)"]}],'
+    .. '"locations":[{"name":"Saltmere","description":"d","references":["Orrin Blackwood"]}],'
+    .. '"timeline":[{"event":"The ferry sinks","chapter":"1","characters":["Orrin Blackwood","Tamsin Vael"]}]}'
+local function linkNames(rows)
+    local out = {}
+    for _i, row in ipairs(rows) do
+        out[#out + 1] = row.name .. (row.reverse and " <" or " >")
+    end
+    return table.concat(out, " | ")
+end
+
+TestRunner:test("resolveConnection: the name, its own bracket, an alias, a part of a name, nobody", function()
+    local data = XrayParser.parse(LINKS_JSON)
+    local r = XrayParser.resolveConnection(data, "Orrin Blackwood (father)")
+    TestRunner:eq(r.item.name, "Orrin Blackwood", "the name before the bracket")
+    TestRunner:eq(r.name_portion, "Orrin Blackwood", "its name part")
+    TestRunner:eq(r.relationship, "father", "the bracket is the relationship")
+    TestRunner:eq(r.category_key, "characters", "its category")
+    r = XrayParser.resolveConnection(data, "John Jackson (the black) (rival)")
+    TestRunner:eq(r.item.name, "John Jackson (the black)", "a name that carries a bracket of its own")
+    TestRunner:eq(r.relationship, "rival", "only the last bracket is the relationship")
+    r = XrayParser.resolveConnection(data, "John Jackson (the white)")
+    TestRunner:eq(r.item.name, "John Jackson (the white)", "the whole string as a name beats the shared short name")
+    TestRunner:eq(r.relationship, nil, "and then there is no relationship")
+    r = XrayParser.resolveConnection(data, "the ferryman's daughter (friend)")
+    TestRunner:eq(r.item.name, "Tamsin Vael", "another name of an entry")
+    TestRunner:eq(r.relationship, "friend", "with its relationship")
+    r = XrayParser.resolveConnection(data, "Orrin")
+    TestRunner:eq(r.item.name, "Orrin Blackwood", "a part of a name finds the first entry that holds it")
+    r = XrayParser.resolveConnection(data, "Saltmere")
+    TestRunner:eq(r.category_key, "locations", "any category is searched")
+    TestRunner:eq(XrayParser.resolveConnection(data, "Nobody Here (stranger)"), nil, "nobody's name")
+    TestRunner:eq(XrayParser.resolveConnection(data, ""), nil, "an empty string")
+    TestRunner:eq(XrayParser.resolveConnection(data, nil), nil, "no string")
+end)
+
+TestRunner:test("connectionResolver: asked many times it answers as resolveConnection does for each string", function()
+    local data = XrayParser.parse(LINKS_JSON)
+    local resolve = XrayParser.connectionResolver(data)
+    local strings = { "Orrin Blackwood (father)", "Vex", "John Jackson (the black) (rival)", "John Jackson (the white)",
+        "the ferryman's daughter (friend)", "Orrin", "Saltmere", "Nobody Here (stranger)", "The ferry sinks",
+        "Tamsin Vael (friend, later)", "Jackson" }
+    for round = 1, 2 do
+        for _i, text in ipairs(strings) do
+            local one, many = XrayParser.resolveConnection(data, text), resolve(text)
+            TestRunner:eq(many and many.item, one and one.item, "round " .. round .. ", the same entry: " .. text)
+            TestRunner:eq(many and many.name_portion, one and one.name_portion, "the same name part: " .. text)
+            TestRunner:eq(many and many.relationship, one and one.relationship, "the same relationship: " .. text)
+        end
+    end
+end)
+
+TestRunner:test("connectionsOf: an entry's own links, then the entries that name it and that it does not name", function()
+    local data = XrayParser.parse(LINKS_JSON)
+    local tamsin, orrin, vex = data.characters[1], data.characters[2], data.characters[3]
+    -- The father's entry holds no link at all: his daughter's entry and the town's name him
+    local rows = XrayParser.connectionsOf(data, orrin, "characters")
+    TestRunner:eq(linkNames(rows), "Tamsin Vael < | Saltmere <", "both come back, people before places, no event")
+    TestRunner:eq(rows[1].reverse, true, "marked as held by the other entry")
+    TestRunner:eq(rows[1].their_relationship, "father", "what the OTHER entry says of this one")
+    TestRunner:eq(rows[1].relationship, nil, "this entry says nothing itself")
+    TestRunner:eq(rows[1].raw, nil, "and holds no string for it")
+    TestRunner:eq(rows[1].button_text, "Tamsin Vael", "the other entry's name on the button")
+    TestRunner:eq(rows[1].category_key, "characters", "with its category")
+    TestRunner:eq(rows[2].category_key, "locations", "a place that refers to the person")
+    TestRunner:eq(rows[2].their_relationship, nil, "a bare name carries no relationship")
+    -- The daughter: her own two links in her order (herself left out), then who names her
+    rows = XrayParser.connectionsOf(data, tamsin, "characters")
+    TestRunner:eq(linkNames(rows), "Orrin Blackwood > | Vex > | Ilse Marrow <", "own links first, then the one-sided ones")
+    TestRunner:eq(rows[1].relationship, "father", "her own word for him")
+    TestRunner:eq(rows[1].raw, "Orrin Blackwood (father)", "the string as stored")
+    TestRunner:eq(rows[1].links_back, nil, "he does not link back")
+    TestRunner:eq(rows[2].links_back, true, "the cat links back")
+    TestRunner:eq(rows[2].their_relationship, "keeper", "and calls her its keeper")
+    TestRunner:eq(rows[2].reverse, nil, "a link she holds herself is no reverse row")
+    TestRunner:eq(rows[3].their_relationship, "friend", "two strings to one entry count once, the first one's word")
+    -- The cat's one link is held on both sides: no row twice
+    rows = XrayParser.connectionsOf(data, vex, "characters")
+    TestRunner:eq(linkNames(rows), "Tamsin Vael >", "one row for a tie both entries hold")
+    TestRunner:eq(rows[1].links_back, true, "marked as held by both")
+    TestRunner:eq(rows[1].their_relationship, nil, "she names it bare")
+end)
+
+TestRunner:test("connectionsOf: a kept index gives the same rows; an entry of another table gets its own links only", function()
+    local data = XrayParser.parse(LINKS_JSON)
+    local index = XrayParser.linkIndex(data)
+    for _i, item in ipairs(data.characters) do
+        TestRunner:eq(linkNames(XrayParser.connectionsOf(data, item, "characters", index)),
+            linkNames(XrayParser.connectionsOf(data, item, "characters")), "the same rows for " .. item.name)
+    end
+    local rows = XrayParser.connectionsOf(data, data.locations[1], "locations", index)
+    TestRunner:eq(linkNames(rows), "Orrin Blackwood >", "a place's links are its references")
+    local stranger = { name = "A Stranger", connections = { "Vex (pet)", "Saltmere" } }
+    rows = XrayParser.connectionsOf(data, stranger, "characters", index)
+    TestRunner:eq(linkNames(rows), "Vex > | Saltmere >", "its own links resolve against the X-Ray")
+    -- The rows are the caller's: changing one changes nothing for the next ask
+    rows = XrayParser.connectionsOf(data, data.characters[1], "characters", index)
+    rows[1].relationship = "changed"
+    TestRunner:eq(XrayParser.connectionsOf(data, data.characters[1], "characters", index)[1].relationship, "father", "rows are copies")
+    TestRunner:eq(XrayParser.linkNamesOf({ connections = "Vex" }, "characters")[1], "Vex", "one name as a string is a list of one")
+    TestRunner:eq(XrayParser.linkNamesOf({ references = { "Vex" }, connections = { "Orrin" } }, "locations")[1], "Vex",
+        "every category but people and works keeps its links in references")
+    TestRunner:eq(XrayParser.linkNamesOf({}, "characters"), nil, "no links")
 end)
 
 TestRunner:suite("S1 — searchLedger / addStubAlias / ledger folds (ref #90)")

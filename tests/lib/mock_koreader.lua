@@ -106,7 +106,20 @@ end
 -- dkjson is a pure Lua JSON library available via luarocks
 local json_ok, dkjson = pcall(require, "dkjson")
 if json_ok then
-    package.loaded["json"] = dkjson
+    -- KOReader's decoder refuses a text that goes on after its first value (an object
+    -- closed too early, a closer too many); dkjson reads the first value and stops.
+    -- A parser's repair steps are tested against what the app sees, so the stand-in
+    -- refuses such a text too, by raising as KOReader's does (B931). One difference
+    -- stays: two whole objects in a row give KOReader's decoder the last one.
+    local strict = setmetatable({}, { __index = dkjson })
+    function strict.decode(text, ...)
+        local value, pos, err = dkjson.decode(text, ...)
+        if err == nil and type(text) == "string" and type(pos) == "number" and text:find("%S", pos) then
+            error("unexpected character @ character: " .. pos, 0)
+        end
+        return value, pos, err
+    end
+    package.loaded["json"] = strict
 else
     -- Fallback: try cjson
     local cjson_ok, cjson = pcall(require, "cjson")
