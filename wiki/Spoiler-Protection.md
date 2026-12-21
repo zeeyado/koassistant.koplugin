@@ -47,7 +47,7 @@ While protection is on for a book, a request about it carries only the highlight
 
 This holds for every action that takes highlights or notes, Recap and Analyze Notes included (they word their own reminder, but follow the same page), and for **Chat about this** on an X-Ray entry, which carries the highlights that mention the entry.
 
-- **Some left out:** the request says how many, so the AI knows the list is not whole, and a short notice tells you ("Spoiler protection left out later highlights: 2").
+- **Some left out:** the request says how many, so the AI knows the list is not whole, and a short notice tells you ("Spoiler protection left out later highlights: 2"). When the request asks first (Highlights on Ask), the question counts only what goes: "your highlights up to this page (3)".
 - **All of them on later pages:** an action that needs highlights asks before it sends (**Send without them** or **Cancel**), and the line above the answer reads "highlights (all on later pages)".
 - **To send them all:** run **Analyze Notes (complete)**, turn the chat's Spoiler chip off, or turn protection off for the book. A section or range you confirmed to reach past your page is not cut either, nor is a book in research mode or marked Finished. A Full document run keeps the cut, as it keeps the reminder.
 

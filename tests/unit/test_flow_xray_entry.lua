@@ -12,6 +12,9 @@
 --   * Merge with another entry…: the entry page stays under the pick (Cancel,
 --     Back and a tap outside land on it); a merge, by hand or by the AI,
 --     lands on the kept entry
+--   * B918: a long press on an entry's row in a list opens the entry's menu
+--     (the page's More… rows plus what the page has as buttons), hanging
+--     from the row, and what a row of it opens comes back to the list
 --
 -- Run: lua tests/unit/test_flow_xray_entry.lua  (or lua tests/run_tests.lua --unit)
 
@@ -80,6 +83,7 @@ stub("koassistant.books.book_groups", {
     groupsFor = function() return {} end,
     kindOf = function(g) return g.kind end,
     displayTitle = function(path) return path end,
+    shortName = function(text) return text end,
     -- no groups here: a carried row names its source title
     carriedSourceLabeler = function() return function(s) return s.source or "", false end end,
 })
@@ -1034,6 +1038,269 @@ TestRunner:test("an entry reached from another entry keeps its own way back", fu
     end)
     h.restore()
     if not ok then error(err, 0) end
+end)
+
+print("")
+print("  [A long press on an entry's row: its menu, without opening the entry (B918)]")
+
+-- A category's list as the browser builds it, and the row of one entry
+local function listWith(b, name)
+    local _title, rows = b:_categoryPage({ key = "characters", label = "Cast", items = b.xray_data.characters })
+    for _idx, row in ipairs(rows) do
+        if row.entry_ref and row.entry_ref.title == name then return row, rows end
+    end
+    error("no row for " .. name)
+end
+-- The page's rows that the menu on a list adds (the page has them as buttons)
+local PAGE_BUTTONS = { ["Chapter Appearances"] = true, ["AI Wiki"] = true, ["View AI Wiki"] = true,
+    ["Chat about this"] = true }
+
+TestRunner:test("a held row: the entry's menu, named after it, hanging from the row", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local b = browser(data, file)
+    local held, rows = listWith(b, "Gil Rook")
+    TestRunner:assertTrue(held.entry_ref.item == entry(data, "characters", "Gil Rook"), "the row names its entry")
+    TestRunner:assertEqual(held.entry_ref.nav_context.category_label, "Cast", "and the list the page would walk")
+    -- the list has drawn its rows: the menu hangs from the held one
+    local at = { x = 0, y = 240, w = 800, h = 60 }
+    b.menu.item_group = { { entry = rows[1], dimen = { x = 0, y = 60, w = 800, h = 60 } },
+        { entry = held, dimen = at } }
+    if rows[1] == held then b.menu.item_group = { { entry = held, dimen = at } } end
+    ui.stack = {}
+    local ok, err = pcall(withKeys, function()
+        local menu = b:_showEntryMenu(held)
+        TestRunner:assertTrue(menu ~= nil and ui:top() == menu, "a menu is shown")
+        TestRunner:assertEqual(menu.title, "Gil Rook")
+        local got, below = menu.anchor()
+        TestRunner:assertTrue(got == at and below == true, "under the held row")
+        local texts = table.concat(ui:texts(menu), " | ")
+        for _idx, want in ipairs({ "Chapter Appearances", "AI Wiki", "Chat about this", "Illustrate…",
+                "Edit this entry:", "Names and matching…", "Merge with another entry…" }) do
+            TestRunner:assertTrue(ui:has(want, menu), want .. " in: " .. texts)
+        end
+        TestRunner:assertTrue(not ui:has("Cancel", menu), "a tap outside closes it: no Cancel row")
+        for _idx, row in ipairs(menu.buttons) do
+            for _idx2, button in ipairs(row) do
+                TestRunner:assertEqual(button.align, "left", tostring(button.text))
+            end
+        end
+    end)
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the page's More… and the held row's menu are one list", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local b = browser(data, file)
+    local tamsin = entry(data, "characters", "Tamsin Vael")
+    tamsin.connections = { "Gil Rook (taught her the knots)", "Oswin Tarr (rival)" }
+    local ok, err = pcall(withKeys, function()
+        local held = listWith(b, "Tamsin Vael")
+        ui.stack = {}
+        local on_list = ui:texts(b:_showEntryMenu(held))
+        ui.stack = {}
+        b:_showEntityManagePopup(tamsin, "characters", "Tamsin Vael", nil, held.entry_ref.nav_context, nil, true,
+            { connections = b:_connectionEntries(tamsin, "characters") })
+        local on_page = ui:texts(ui:top())
+        TestRunner:assertEqual(table.remove(on_page), "Cancel", "the page's popup ends with Cancel")
+        local shared = {}
+        for _idx, text in ipairs(on_list) do
+            if PAGE_BUTTONS[text] then
+                TestRunner:assertTrue(not ui:has(text, ui:top()), text .. " is a button of the page, not of its More…")
+            else
+                shared[#shared + 1] = text
+            end
+        end
+        TestRunner:assertEqual(table.concat(shared, " | "), table.concat(on_page, " | "),
+            "the same rows in the same order")
+        TestRunner:assertTrue(#shared < #on_list, "and the list's menu adds the page's buttons")
+        TestRunner:assertTrue(table.concat(on_page, " | "):find("List connections (2)…", 1, true) ~= nil,
+            table.concat(on_page, " | "))
+    end)
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("List connections from a held row: the list, and Back shows the list it was held in", function()
+    local h = connectionsHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        -- the reader is on the category's list: no entry page over it
+        b:_dismissDetail(h.page)
+        TestRunner:assertEqual(ui:top(), nil, "the list alone")
+        TestRunner:assertEqual(b.menu.title, "Cast (7)")
+        local held = listWith(b, "Tamsin Vael")
+        local menu = b:_showEntryMenu(held)
+        ui:tap("List connections (3)…", menu)
+        TestRunner:assertTrue(not UIManager:isWidgetShown(menu), "the menu closed first")
+        TestRunner:assertEqual(b.menu.title, "Tamsin Vael: connections (3)")
+        TestRunner:assertEqual(#b.nav_stack, 2, "the list of connections over the category's list")
+        -- its rows are entries too: the whole line first, then that entry's menu
+        local row = b.menu.item_table[1]
+        TestRunner:assertEqual(row.text, "Gil Rook (taught her the knots)")
+        TestRunner:assertEqual(row.entry_ref.title, "Gil Rook")
+        local target_menu = b:_showEntryMenu(row)
+        TestRunner:assertEqual(target_menu.title, "Gil Rook")
+        TestRunner:assertEqual(ui:texts(target_menu)[1], "Read the whole line")
+        ui:tap("Read the whole line", target_menu)
+        TestRunner:assertEqual(ui:top()._widget, "ui/widget/textviewer")
+        TestRunner:assertEqual(ui:top().text, "Gil Rook (taught her the knots)")
+        UIManager:close(ui:top())
+        -- back: the category's list, and NO entry page opened over it
+        b:navigateBack()
+        TestRunner:assertEqual(b.menu.title, "Cast (7)")
+        TestRunner:assertEqual(#b.nav_stack, 1)
+        TestRunner:assertEqual(ui:top(), nil, "nothing over the list: the entry was never opened")
+        -- a row whose text is the name alone has no line to read
+        ui.stack = {}
+        TestRunner:assertTrue(ui:texts(b:_showEntryMenu(held))[1] ~= "Read the whole line",
+            "a category's row is the name")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Chapter Appearances, AI Wiki and Chat about this from a held row come back to the list", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local b = browser(data, file)
+    local gil = entry(data, "characters", "Gil Rook")
+    local held = listWith(b, "Gil Rook")
+    local saved_wiki = ActionCache.getWikiEntry
+    local cached
+    ActionCache.getWikiEntry = function() return cached end
+    local seen = {}
+    b.showItemDistribution = function(_self, item, cat, name, ctx) seen.dist = { item, cat, name, ctx } end
+    b._showReaderRequired = function(_self, o) seen.reader = o end
+    b.runWikiForItem = function(_self, ...) seen.run = { n = select("#", ...), ... } end
+    b.showWikiViewer = function(_self, ...) seen.view = { n = select("#", ...), ... } end
+    b.chatAboutItem = function(_self, text, about) seen.chat = { text = text, about = about } end
+    local ok, err = pcall(function()
+        -- no book open: the appearances need the reader
+        ui.stack = {}
+        ui:tap("Chapter Appearances", b:_showEntryMenu(held))
+        TestRunner:assertTrue(seen.dist == nil and seen.reader and seen.reader.item_name == "Gil Rook",
+            "asked to open the book")
+        -- the book open on page 40 of 300, with two highlights that name him
+        b.ui = {
+            document = { info = { has_pages = true, number_of_pages = 300 } },
+            view = { state = { page = 40 } },
+            annotation = { annotations = {
+                { text = "Gil Rook was up a ladder.", drawer = "lighten", page = 12 },
+                { text = "A row of salt-apples.", drawer = "lighten", page = 20 },
+                { text = "Nobody had seen Gil Rook since.", drawer = "lighten", page = 200 },
+            } },
+        }
+        ui.stack = {}
+        local with_book = b:_showEntryMenu(held)
+        TestRunner:assertTrue(ui:has("Your highlights (2)…", with_book), table.concat(ui:texts(with_book), " | "))
+        ui:tap("Your highlights (2)…", with_book)
+        TestRunner:assertEqual(ui:top().text, "> Gil Rook was up a ladder.\n\n> Nobody had seen Gil Rook since.",
+            "every highlight that names him is shown on the device, the later one too")
+        UIManager:close(ui:top())
+        ui.stack = {}
+        ui:tap("Chapter Appearances", b:_showEntryMenu(held))
+        TestRunner:assertTrue(seen.dist[1] == gil and seen.dist[3] == "Gil Rook", "the entry's appearances")
+        TestRunner:assertTrue(seen.dist[4].from_list == true, "told it came from a list")
+        TestRunner:assertTrue(seen.dist[4].nav_context == held.entry_ref.nav_context, "with the list's own walk")
+        TestRunner:assertEqual(ui:top(), nil, "the menu closed")
+        -- Chat about this with the book open: the highlights up to the page, never the later one (B917)
+        ui.stack = {}
+        ui:tap("Chat about this", b:_showEntryMenu(held))
+        TestRunner:assertTrue(seen.chat.text:find("> Gil Rook was up a ladder.", 1, true) ~= nil, seen.chat.text)
+        TestRunner:assertTrue(not seen.chat.text:find("Nobody had seen", 1, true), "the later highlight stays out")
+        TestRunner:assertTrue(seen.chat.about.highlights ~= nil
+            and seen.chat.text:sub(-#seen.chat.about.highlights.block) == seen.chat.about.highlights.block,
+            "and the block is recorded with the chat")
+        seen.chat = nil
+        b.ui = nil
+        -- AI Wiki: made from the list, then read from the list
+        ui.stack = {}
+        ui:tap("AI Wiki", b:_showEntryMenu(held))
+        TestRunner:assertTrue(seen.run[1] == gil and seen.run.n == 6 and seen.run[6].from_list == true,
+            "the run is told it came from a list")
+        cached = { result = "A grafter." }
+        ui.stack = {}
+        local menu = b:_showEntryMenu(held)
+        TestRunner:assertTrue(ui:has("View AI Wiki", menu) and not ui:has("AI Wiki", menu), "a saved one is viewed")
+        ui:tap("View AI Wiki", menu)
+        TestRunner:assertTrue(seen.view[3] == cached and seen.view.n == 7 and seen.view[7].from_list == true,
+            "and so is the viewer")
+        -- Chat about this: what the page's own button hands over
+        ui.stack = {}
+        ui:tap("Chat about this", b:_showEntryMenu(held))
+        TestRunner:assertEqual(seen.chat.about.name, "Gil Rook")
+        TestRunner:assertEqual(seen.chat.about.category, "Cast", "the category by its label, as on the page")
+        TestRunner:assertEqual(seen.chat.text, XrayParser.formatItemDetail(gil, "characters"), "the entry's full text")
+    end)
+    ActionCache.getWikiEntry = saved_wiki
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an AI Wiki opened from a list leaves the list showing: no entry page after Delete or a new one", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local gil = entry(data, "characters", "Gil Rook")
+    local had_viewer = package.loaded["koassistant.ui.chatgptviewer"]
+    local had_dialogs = package.loaded["koassistant.ui.dialogs"]
+    local saved_clear, saved_set, saved_get = ActionCache.clearWikiEntry, ActionCache.setWikiEntry, ActionCache.getWikiEntry
+    local DataAccess = require("koassistant.ui.data_access")
+    local saved_access = DataAccess.withAccess
+    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) o._widget = "wiki"; return o end }
+    package.loaded["koassistant.ui.dialogs"] = {
+        executeActionForResult = function(_action, _text, _ui, _config, _plugin, _bm, done) done("A grafter.", {}) end,
+    }
+    ActionCache.clearWikiEntry = function() end
+    ActionCache.setWikiEntry = function() end
+    ActionCache.getWikiEntry = function() return { result = "A grafter." } end
+    DataAccess.withAccess = function(_plugin, _action, _opts, run) run({}) end
+    local ok, err = pcall(function()
+        for _idx, from_list in ipairs({ true, false }) do
+            local b = browser(data, file)
+            local opened = 0
+            b.showItemDetail = function() opened = opened + 1 end
+            local opts = from_list and { from_list = true } or nil
+            local what = from_list and "from a list" or "from the entry's page"
+            -- made: the viewer over the list, or over the entry's page opened again
+            ui.stack = {}
+            b:runWikiForItem(gil, "characters", "Gil Rook", nil, nil, opts)
+            local viewer = ui:top()
+            TestRunner:assertTrue(viewer and viewer._widget == "wiki", "the AI Wiki is shown, " .. what)
+            TestRunner:assertEqual(opened, from_list and 0 or 1, "the entry's page under a new AI Wiki, " .. what)
+            -- deleted
+            opened = 0
+            viewer.on_delete()
+            TestRunner:assertEqual(opened, from_list and 0 or 1, "the entry's page after Delete, " .. what)
+            -- made again from the viewer: the same way
+            opened = 0
+            viewer.on_regenerate()
+            TestRunner:assertEqual(opened, from_list and 0 or 1, "the entry's page after Regenerate, " .. what)
+        end
+    end)
+    package.loaded["koassistant.ui.chatgptviewer"] = had_viewer
+    package.loaded["koassistant.ui.dialogs"] = had_dialogs
+    ActionCache.clearWikiEntry, ActionCache.setWikiEntry, ActionCache.getWikiEntry = saved_clear, saved_set, saved_get
+    DataAccess.withAccess = saved_access
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the list hands a held row to the entry's menu, and takes no hold on any other row", function()
+    -- The hook the browser puts on its list, cut from the source and run
+    local path = debug.getinfo(1, "S").source:match("@?(.*)"):gsub("tests/unit/[^/]+$", "")
+        .. "koassistant/xray/xray_browser.lua"
+    local fh = assert(io.open(path, "r"))
+    local src = fh:read("*a")
+    fh:close()
+    local hook = src:match("self%.menu%.onMenuHold = (function%(_menu, held%).-\n    end)\n")
+    TestRunner:assertTrue(hook ~= nil, "the browser's list takes a hold")
+    local shown = {}
+    local self_ref = { _showEntryMenu = function(_self, row) shown[#shown + 1] = row end }
+    local onMenuHold = assert((loadstring or load)("local self_ref = ...; return " .. hook))(self_ref)
+    local entry_row = { text = "Gil Rook", entry_ref = { title = "Gil Rook" } }
+    TestRunner:assertEqual(onMenuHold({}, entry_row), true, "the hold is taken")
+    TestRunner:assertTrue(#shown == 1 and shown[1] == entry_row, "an entry's row: its menu")
+    TestRunner:assertEqual(onMenuHold({}, { text = "Cast (7)" }), true)
+    TestRunner:assertEqual(onMenuHold({}, nil), true)
+    TestRunner:assertEqual(#shown, 1, "a category's row, a heading, nothing: no menu")
+    -- every list of this book's entries builds its rows through entryRow
+    local _n, built = src:gsub("entryRow%(self_ref, ", "")
+    TestRunner:assertEqual(built, 6, "the builder itself and the five lists (a new list of entries: one more)")
 end)
 
 -- ------------------------------------------------------------------ cleanup
