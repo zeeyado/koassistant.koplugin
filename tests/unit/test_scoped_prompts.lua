@@ -153,9 +153,43 @@ TestRunner:test("Document Summary on a section asks for that part, as a stand-in
     assert(out:find("Summarize: " .. SECTION_SUBJECT .. ".{doi_clause}", 1, true), "the first line")
     assert(out:find("Cover that part evenly from beginning to end", 1, true), "even coverage of the part")
     assert(out:find("leave out the rest of the work", 1, true), "the rest left out")
-    assert(out:find("a stand-in for that part's text in future queries and analysis, so preserve key details", 1, true),
+    assert(out:find("a stand-in for that part's text in future queries and analysis, so keep the main points, the arguments, and the structure.", 1, true),
         "the sentence still joins what follows it")
     assert(out:find("{full_document_section}", 1, true), "the text placeholder is where it was")
+end)
+
+-- B928: under the whole work's words a section's summary came back 36 to 87% as
+-- long as the section (three models, four texts). A run on a part names what a
+-- summary's length is; the whole-work prompt, whose result other actions read
+-- in place of the book, keeps its words.
+TestRunner:test("Document Summary on a part says how long a summary is; the whole work's prompt keeps its words", function()
+    local action = Actions.getById("summarize_full_document")
+    local WHOLE_OPENING = "Provide a comprehensive summary capturing the essential content."
+    local WHOLE_TAIL = "so preserve key details, arguments, and structure while being as concise as the content's length and density allow."
+    local LENGTH = "It must be far shorter than the text it summarizes: for a page or two, one short paragraph of a few sentences; "
+        .. "for a chapter, a few paragraphs, about a tenth of its length; for a longer part, a smaller share still."
+    local OMIT = "Leave out examples, illustrations, and secondary details, and do not retell the text passage by passage."
+
+    -- The whole work: as it was, and it ends with the old last sentence
+    assert(action.prompt:find(WHOLE_OPENING, 1, true), "the whole run's opening")
+    TestRunner:assertEqual(action.prompt:sub(-#WHOLE_TAIL), WHOLE_TAIL, "the whole run ends as it did")
+    TestRunner:assertEqual(action.prompt:find("far shorter", 1, true), nil, "the whole run names no length")
+
+    for name, scope in pairs({
+        section = SECTION,
+        ["so far"] = { kind = "so_far", position = "42%" },
+        ["a section so far"] = { kind = "section_so_far", section = "Chapter 9", position = "61%" },
+    }) do
+        local out = Actions.scopedPrompt(action, scope)
+        assert(out:find("Provide a summary that captures the essential content. Cover that part evenly", 1, true),
+            name .. ": the opening, joined to the next sentence")
+        TestRunner:assertEqual(out:find("comprehensive", 1, true), nil, name .. ': no "comprehensive"')
+        TestRunner:assertEqual(out:find("preserve key details", 1, true), nil, name .. ": the whole work's last clause is gone")
+        TestRunner:assertEqual(out:find("as concise as", 1, true), nil, name .. ": and its soft ending")
+        TestRunner:assertEqual(count(out, LENGTH), 1, name .. ": the length, once")
+        -- The length and what to leave out are the prompt's last words
+        TestRunner:assertEqual(out:sub(-#(LENGTH .. " " .. OMIT)), LENGTH .. " " .. OMIT, name .. ": the prompt ends with them")
+    end
 end)
 
 TestRunner:test("the other section wordings", function()

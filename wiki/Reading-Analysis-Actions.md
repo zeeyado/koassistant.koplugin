@@ -70,6 +70,7 @@ A comprehensive summary that keeps the key details, arguments and structure and 
 
 - It requires the book's text: it asks the first time, is refused when the text is set to Never, and its other sources are grayed out.
 - It can target a section. When another action is scoped to that section and uses the summary, the section summary is used.
+- A summary of a section, or of the part you have read so far, is asked to stay clearly shorter than that text: a short paragraph for a page or two, a few paragraphs (about a tenth of the length) for a chapter. It keeps the main points and the argument and leaves out examples and side details. The summary of a whole work is the detailed one, since other actions read it in place of the book.
 - For documents you'll query several times, generate the summary early.
 - Custom actions read it with `{summary_cache_section}` ([Template Variables](Template-Variables)).
 

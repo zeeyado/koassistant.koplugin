@@ -2310,6 +2310,17 @@ Provide analysis appropriate to this document's type and purpose. Address what's
         part_wording = {
             { whole = "Cover the entire work evenly from beginning to end — do not front-load detail on early sections at the expense of later ones. This summary will be used as a stand-in for the full text in future queries and analysis,",
               part = "Cover that part evenly from beginning to end — do not front-load detail on its opening at the expense of what follows — and leave out the rest of the work. This summary will be used as a stand-in for that part's text in future queries and analysis," },
+            -- A part is short, and under the whole work's words ("comprehensive",
+            -- "preserve key details", no length named) a summary of it came back
+            -- 36 to 87% as long as the part itself, retold passage by passage
+            -- (three models, B928). A run on a part says what a summary's length
+            -- is, as a shape a model can check. The whole-work prompt keeps its
+            -- words: its result is what other actions read in place of the book,
+            -- and the same sentences made that summary a third to a half shorter.
+            { whole = "Provide a comprehensive summary capturing the essential content.",
+              part = "Provide a summary that captures the essential content." },
+            { whole = "so preserve key details, arguments, and structure while being as concise as the content's length and density allow.",
+              part = "so keep the main points, the arguments, and the structure. It must be far shorter than the text it summarizes: for a page or two, one short paragraph of a few sentences; for a chapter, a few paragraphs, about a tenth of its length; for a longer part, a smaller share still. Leave out examples, illustrations, and secondary details, and do not retell the text passage by passage." },
         },
         prompt = [[Summarize: "{title}"{author_clause}.{doi_clause}
 
