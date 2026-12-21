@@ -1774,33 +1774,51 @@ end)
 
 -- ── Several answers to turn through (B832: KOReader's dictionaries) ─────────
 
-TestRunner:test("the turning row stands at the frame's foot, the next one where the reading goes", function()
-    -- a frame 600x200, a border of 2, an inset of 22, the row 30 tall over a foot of 4,
-    -- arrows a finger (106) wide each side of a count 60 wide
-    local s = { border = 2, inset = 22, foot = 4, row_h = 30, zone = 106, count_w = 60 }
+TestRunner:test("the turning row stands at the frame's foot, its arrows close by the count, a touch a finger wide each side of the count's middle", function()
+    -- a frame 600x200, a border of 2, an inset of 22, the row 30 tall over a foot of 4:
+    -- an arrow 14 wide, 10 off a count 60 wide; a finger is 106
+    local s = { border = 2, inset = 22, foot = 4, row_h = 30, zone = 106, count_w = 60, arrow_w = 14, gap = 10 }
+    -- from the frame's edge to the count's middle: 24 + 14 + 10 + 30 = 78, a finger less 28
+    TestRunner:assertEqual(MinimalPopup.turnLead(s), 28, "the row starts as far in as gives the arrow back a finger of the frame")
     local p = MinimalPopup.turnPlace(600, 200, s, false)
-    TestRunner:assertEqual(p.row.x, 24, "from the text's left edge (the keep mark has the right corner)")
+    TestRunner:assertEqual(p.row.x, 24 + 28, "near the text's left edge (the keep mark has the right corner)")
     TestRunner:assertEqual(p.row.y, 200 - 2 - 4 - 30, "on the frame's foot")
-    TestRunner:assertEqual(p.row.w, 2 * 106 + 60)
-    TestRunner:assertEqual(p.back.x, 24, "back on the left")
-    TestRunner:assertEqual(p.on.x, 24 + 106 + 60, "on on the right")
-    TestRunner:assertEqual(p.on.w, 106)
+    TestRunner:assertEqual(p.row.w, 2 * 14 + 2 * 10 + 60, "the two arrows, the count and what stands between them: no columns a finger wide")
+    TestRunner:assertEqual(p.back.x, 0, "back: from the frame's own edge")
+    TestRunner:assertEqual(p.back.w, 106, "a finger wide")
+    TestRunner:assertEqual(p.on.x, 106, "on: from the count's middle")
+    TestRunner:assertEqual(p.on.x, p.row.x + 14 + 10 + 30)
+    TestRunner:assertEqual(p.on.w, 106, "a finger wide, over the start of what follows the row")
     TestRunner:assertEqual(p.on.y + p.on.h, 200 - 2, "a zone reaches the frame's inner foot")
     TestRunner:assertEqual(p.on.h, 106, "and is a finger tall, over the end of the text where the row is lower")
+    -- each arrow lies inside its own zone
+    TestRunner:assertTrue(p.row.x >= p.back.x and p.row.x + 14 <= p.back.x + p.back.w)
+    TestRunner:assertTrue(p.row.x + p.row.w - 14 >= p.on.x and p.row.x + p.row.w <= p.on.x + p.on.w)
     -- a mirrored layout: the row from the right edge, the arrow on the left the next one
     local m = MinimalPopup.turnPlace(600, 200, s, true)
-    TestRunner:assertEqual(m.row.x + m.row.w, 600 - 2 - 22, "from the text's right edge")
-    TestRunner:assertEqual(m.on.x, m.row.x, "on: the left arrow")
-    TestRunner:assertEqual(m.back.x, m.row.x + 106 + 60, "back: the right one")
+    TestRunner:assertEqual(m.row.x + m.row.w, 600 - 24 - 28, "near the text's right edge")
+    TestRunner:assertEqual(m.back.x + m.back.w, 600, "back: the right one, to the frame's edge")
+    TestRunner:assertEqual(m.on.x + m.on.w, m.back.x, "on: the left one, up to the count's middle")
+    TestRunner:assertEqual(m.on.w, 106)
     -- a frame lower than a finger: the zone stops at the frame's top
     local low = MinimalPopup.turnPlace(600, 80, s, false)
     TestRunner:assertEqual(low.on.y, 2)
+    -- a wide inset (the count's middle further in than a finger): the row at the text's edge, a finger each side of the middle
+    local wide = { border = 2, inset = 90, foot = 4, row_h = 30, zone = 106, count_w = 60, arrow_w = 14, gap = 10 }
+    TestRunner:assertEqual(MinimalPopup.turnLead(wide), 0)
+    local w = MinimalPopup.turnPlace(600, 200, wide, false)
+    TestRunner:assertEqual(w.row.x, 92)
+    TestRunner:assertEqual(w.back.x, 92 + 14 + 10 + 30 - 106)
+    TestRunner:assertEqual(w.back.x + w.back.w, w.on.x, "the two zones meet at the count's middle")
+    -- a box hardly wider than the row: a zone stops at the frame's far edge
+    local narrow = MinimalPopup.turnPlace(180, 200, s, false)
+    TestRunner:assertEqual(narrow.on.x + narrow.on.w, 180)
 end)
 
 TestRunner:test("several answers: a tap on an arrow or a swipe turns, a tap elsewhere opens the full window (B832)", function()
     -- the two widgets the row is built of, which the shared mock has no stub for
     local extra = {}
-    for _i, name in ipairs({ "ui/widget/horizontalgroup", "ui/widget/verticalspan" }) do
+    for _i, name in ipairs({ "ui/widget/horizontalgroup", "ui/widget/verticalspan", "ui/widget/horizontalspan" }) do
         if not package.loaded[name] then
             local C = {}
             function C:new(o) return setmetatable(o or {}, { __index = self }) end
@@ -1841,6 +1859,13 @@ TestRunner:test("several answers: a tap on an arrow or a swipe turns, a tap else
         TestRunner:assertEqual(went[1].popup, p, "the popup it turns from")
         p:onTap(nil, { pos = centre(place.back) })
         TestRunner:assertEqual(went[2].index, 3, "back from the first: the last")
+        -- the two zones meet at the count's middle: a tap on the count's first half is back, on its second half on
+        TestRunner:assertEqual(place.back.x + place.back.w, place.on.x)
+        p:onTap(nil, { pos = at(100 + place.on.x - 1, 100 + place.on.y + 5) })
+        TestRunner:assertEqual(went[3].index, 3, "just before the middle: back")
+        p:onTap(nil, { pos = at(100 + place.on.x, 100 + place.on.y + 5) })
+        TestRunner:assertEqual(went[4].index, 2, "from the middle on: the next one")
+        went[3], went[4] = nil, nil
         -- a swipe left is the next one, right the one before (KOReader's window)
         TestRunner:assertEqual(p:onSwipe(nil, { direction = "west", pos = at(300, 150) }), true)
         TestRunner:assertEqual(went[3].index, 2)
@@ -1854,7 +1879,7 @@ TestRunner:test("several answers: a tap on an arrow or a swipe turns, a tap else
         -- one answer: no row, a swipe sideways does nothing
         MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), turn = turning(1, 1) })
         TestRunner:assertEqual(shown.turn_place, nil)
-        TestRunner:assertFalse(ignores(shown, "swipe"), "one answer: a swipe moves the box as before")
+        TestRunner:assertTrue(ignores(shown, "swipe"), "one answer: no swipe moves the box either")
         TestRunner:assertEqual(shown:onSwipe(nil, { direction = "west", pos = at(300, 150) }), false)
         TestRunner:assertEqual(#went, 4)
     end)
@@ -1911,20 +1936,35 @@ TestRunner:test("several answers: one low line under the text, the name in grey 
         TestRunner:assertEqual(p.frame.padding_bottom, 4, "and the small padding under the line: no row of its own, no inset")
         local line = content[3]
         local row, name = line[1], line[3]
-        TestRunner:assertEqual(row[2].text, "2 / 7", "the count between the arrows")
-        TestRunner:assertEqual(row[1][1].text, MinimalPopup.TURN_SIGNS.left)
-        TestRunner:assertEqual(row[3][1].text, MinimalPopup.TURN_SIGNS.right)
-        TestRunner:assertEqual(row[1].dimen.h, 30, "the line is as tall as its small text: the arrows stand inside it")
-        TestRunner:assertEqual(row[1].dimen.w, finger, "an arrow's column is still a finger wide")
+        -- the row: what it starts in from the text's edge, an arrow, a gap, the count, a gap, an arrow
+        -- (here: the count "2 / 7" 60 wide and 30 tall, an arrow 36 wide, a gap a third of the line's height)
+        local back, count, on = row[2], row[4], row[6]
+        TestRunner:assertEqual(count.text, "2 / 7", "the count between the arrows")
+        TestRunner:assertEqual(back[1].text, MinimalPopup.TURN_SIGNS.left)
+        TestRunner:assertEqual(on[1].text, MinimalPopup.TURN_SIGNS.right)
+        TestRunner:assertEqual(back.dimen.h, 30, "the line is as tall as its small text: the arrows stand inside it")
+        TestRunner:assertEqual(back.dimen.w, 36, "an arrow takes its own width: no column a finger wide around it")
+        TestRunner:assertEqual(row[3].width, 10, "a small gap off the count")
+        TestRunner:assertEqual(row[5].width, 10)
         TestRunner:assertTrue(MinimalPopup.FOOT_FONT.text <= 16 and MinimalPopup.FOOT_FONT.arrow < 28,
             "small text, smaller arrows than the row of its own had")
-        TestRunner:assertEqual(p.turn_place.on.h, finger, "and an arrow still takes a touch a finger tall, up over the text's end")
+        TestRunner:assertEqual(p.turn_place.on.h, finger, "an arrow still takes a touch a finger tall, up over the text's end")
+        TestRunner:assertEqual(p.turn_place.on.w, finger, "and a finger wide, from the count's middle")
+        TestRunner:assertEqual(p.turn_place.back.w, finger)
+        local lead = MinimalPopup.turnLead({ border = p.frame.bordersize, inset = p.frame.padding, zone = finger,
+            count_w = 60, arrow_w = 36, gap = 10 })
+        TestRunner:assertEqual(row[1].width, lead, "the row starts where the arrow back has a finger of the frame")
+        TestRunner:assertEqual(p.turn_place.back.x, 0)
+        TestRunner:assertEqual(p.turn_place.row.x, p.frame.bordersize + p.frame.padding + lead)
         TestRunner:assertEqual(name.text, "A Dictionary With a Very Long Name")
-        TestRunner:assertEqual(name.face, row[2].face, "in the count's small face")
+        TestRunner:assertEqual(name.face, count.face, "in the count's small face")
         TestRunner:assertTrue(name.fgcolor ~= nil, "in grey")
-        -- what the line has left beside the arrows, a gap and the corner sign: KOReader's
+        TestRunner:assertEqual(line[2].width, 20, "set off from the arrows by twice their gap")
+        -- what the line has left beside the row, that gap and the corner sign: KOReader's
         -- text widget cuts the name there with an ellipsis
-        TestRunner:assertEqual(name.max_width, BOX_TEXT_W - (2 * finger + 60) - 10 - (22 + 4))
+        local row_w = lead + 2 * 36 + 2 * 10 + 60
+        TestRunner:assertEqual(name.max_width, BOX_TEXT_W - row_w - 20 - (22 + 4))
+        TestRunner:assertTrue(row_w < 2 * finger, "the whole row is narrower than the two columns it had")
         TestRunner:assertEqual(p.scroll_w.width, BOX_TEXT_W, "the name never widens the box")
         -- a popup that turns keeps its width whatever its text: the next entry stands in its place
         local lined = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h)
@@ -1949,6 +1989,20 @@ TestRunner:test("several answers: one low line under the text, the name in grey 
     end)
     -- the room a name has, pure
     TestRunner:assertEqual(MinimalPopup.captionRoom({ content_w = 700, turn_w = 274, gap = 10, sign_w = 26, least = 90 }), 390)
+    -- a screen whose density is not known (no finger): an arrow's touch is its half of the row
+    withFoot(function()
+        local had = rawget(Screen, "getDPI")
+        Screen.getDPI = nil
+        local ok, err = pcall(function()
+            MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), turn = turningTo({})(1, 3) })
+            local place = shown.turn_place
+            TestRunner:assertEqual(place.on.w, 36 + 10 + 30, "an arrow, the gap and half the count")
+            TestRunner:assertEqual(place.back.x + place.back.w, place.on.x)
+            TestRunner:assertEqual(place.back.x, place.row.x, "the row at the text's edge, the zone its first half")
+        end)
+        Screen.getDPI = had
+        if not ok then error(err, 0) end
+    end)
     TestRunner:assertEqual(MinimalPopup.captionRoom({ content_w = 700, turn_w = 0, gap = 10, sign_w = 26, least = 90 }), 674,
         "alone in the line: no gap to keep from a count")
     TestRunner:assertEqual(MinimalPopup.captionRoom({ content_w = 380, turn_w = 274, gap = 10, sign_w = 26, least = 90 }), nil,
@@ -2103,7 +2157,6 @@ TestRunner:test("the next answer is laid out for the place it takes, and says wh
             -- the caller hands it on at a turn
             local spec_src = read("koassistant/ui/minimal_popup.lua")
             TestRunner:assertTrue(spec_src:find("stay = opts.stay,", 1, true) ~= nil, "showForResponse takes the place")
-            TestRunner:assertTrue(spec_src:find("still = opts.still,", 1, true) ~= nil)
             TestRunner:assertTrue(spec_src:find("caption = opts.caption,", 1, true) ~= nil)
         end)
         MovableContainer.ensureAnchor = had
@@ -2111,7 +2164,7 @@ TestRunner:test("the next answer is laid out for the place it takes, and says wh
     end)
 end)
 
-TestRunner:test("a popup that is still: no swipe and no drag moves it, a swipe sideways turns, a hold is handed out as ever (B921)", function()
+TestRunner:test("no swipe and no drag moves a popup: a swipe sideways turns, a hold is handed out as ever (B921)", function()
     withFoot(function()
         local went = {}
         local turning = turningTo(went)
@@ -2122,14 +2175,14 @@ TestRunner:test("a popup that is still: no swipe and no drag moves it, a swipe s
             return false
         end
         MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
-            turn = turning(1, 3), still = true })
+            turn = turning(1, 3) })
         local p = shown
         painted(p)
         for _i, name in ipairs({ "swipe", "touch", "pan", "pan_release" }) do
             TestRunner:assertTrue(ignores(p, name), "KOReader's container is given no " .. name .. " to move the box by")
         end
         for _i, name in ipairs({ "hold", "hold_pan", "hold_release" }) do
-            TestRunner:assertTrue(ignores(p, name), "a " .. name .. " is the popup's to hand out, as for any popup")
+            TestRunner:assertTrue(ignores(p, name), "a " .. name .. " is the popup's to hand out")
         end
         local moved = 0
         p.movable.onMovableSwipe = function() moved = moved + 1 return true end
@@ -2143,20 +2196,21 @@ TestRunner:test("a popup that is still: no swipe and no drag moves it, a swipe s
         p.movable.onMovableHold = function() held = held + 1 return true end
         p:onPopupHold(nil, { pos = at(102, 290) })
         TestRunner:assertEqual(held, 1, "a hold on the frame's own margin is the box's")
-        -- one answer: no swipe is the container's either
-        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), still = true })
-        TestRunner:assertTrue(ignores(shown, "swipe") and ignores(shown, "pan"), "a single entry does not move on a swipe either")
-        TestRunner:assertEqual(shown.turn_place, nil)
-        -- a popup that is not still moves on a swipe that does not turn, and on a drag, as before
-        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), turn = turning(1, 3) })
+        -- an answer's popup with nothing to turn through: the same
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}) })
         p = shown
         painted(p)
+        for _i, name in ipairs({ "swipe", "touch", "pan", "pan_release" }) do
+            TestRunner:assertTrue(ignores(p, name), "one answer: no " .. name .. " for the container either")
+        end
+        TestRunner:assertEqual(p.turn_place, nil)
         p.movable.onMovableSwipe = function() moved = moved + 1 return true end
-        TestRunner:assertEqual(p:onSwipe(nil, { direction = "north", pos = at(300, 150) }), true)
-        TestRunner:assertEqual(moved, 1, "an answer's popup with several answers: a swipe up moves the box")
-        TestRunner:assertFalse(ignores(p, "pan"), "and a drag is KOReader's container's")
-        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}) })
-        TestRunner:assertFalse(ignores(shown, "swipe"), "one answer, not still: a swipe moves the box as before")
+        TestRunner:assertEqual(p:onSwipe(nil, { direction = "east", pos = at(300, 150) }), false, "and nothing to turn")
+        TestRunner:assertEqual(moved, 0)
+        -- nothing asks for the old way: the popup has no switch for it
+        local src = read("koassistant/ui/minimal_popup.lua")
+        TestRunner:assertTrue(src:find("onMovableSwipe", 1, true) == nil, "the popup never hands a swipe to KOReader's container")
+        TestRunner:assertTrue(src:find("opts.still", 1, true) == nil and read("koassistant/ui/dict_popup.lua"):find("still = true", 1, true) == nil)
     end)
 end)
 

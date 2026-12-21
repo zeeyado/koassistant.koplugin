@@ -62,8 +62,10 @@ popup shows `text` as plain text in KOReader's interface font.
 
 Several answers to one question (a lookup's dictionaries, `turn`, B832):
 one low line at the frame's foot turns from one to the next, the count
-between two arrows a finger wide each (the keep mark has the other foot
-corner); a swipe left or right turns too, as in KOReader's dictionary window.
+between two arrows that stand close by it (the keep mark has the other foot
+corner). Where a touch is an arrow's is wider than the arrow: a finger each
+side of the count's middle (turnPlace). A swipe left or right turns too, as
+in KOReader's dictionary window.
 The line is small text right under the answer, where the frame's own foot
 would be (B921: as a row of its own under a blank it took three lines'
 height). A caller's `caption` (a dictionary's name) stands in grey beside the
@@ -73,9 +75,9 @@ THE PLACE of the one before (`stay`, placed()): the same width (a popup that
 turns does not hug a short answer), the same side of the word, the edge by
 the word where it was, as tall as that answer needs.
 
-A popup that is `still` (KOReader's dictionary in it) is not moved by a swipe
-or a drag, as the text of KOReader's dictionary window is not: a hold and a
-drag moves it.
+No swipe and no drag moves the box, as the text of KOReader's dictionary
+window moves nothing: a swipe is the text's (it scrolls) or turns to the next
+answer, and what moves the box is a hold on white and a drag.
 
 A kept note shown again carries the other sign in the same corner (`more`,
 its caller's rows): a tap on the sign or anywhere inside the popup opens them
@@ -129,7 +131,6 @@ local MinimalPopup = InputContainer:extend{
     word_boxes = nil,       -- a looked-up word's rectangles on the screen (KOReader hands a lookup's over, any document)
     turn = nil,             -- { index, count, go = function(index, popup) }: several answers to turn through
     caption = nil,          -- a short line for the frame's foot, small and grey (a dictionary's name); cut to its room
-    still = nil,            -- true: a swipe or a drag never moves the box (a hold and a drag does)
     stay = nil,             -- { x, top, bottom, side }: where the popup this one takes the place of stood (placed())
     ui = nil,               -- ReaderUI-like (paging check only)
     para_direction_rtl = nil,  -- plain text only; nil = auto-detect per paragraph
@@ -452,28 +453,48 @@ function MinimalPopup.keepPlace(frame_w, frame_h, s, mirrored)
     }
 end
 
+--- How far in from the text's inner edge the turning row starts, pure: the
+--- arrows stand close by the count, and the count's middle is the line
+--- between their two touch zones. It lies a finger from the frame's own edge
+--- at least, so the arrow back has a finger's width of the frame to itself
+--- (the frame's padding counts: a tap outside the frame closes the popup).
+-- @param s { border = the frame's, inset = its side padding, zone = a finger, count_w = the count's width,
+--            arrow_w = an arrow's, gap = between an arrow and the count }
+function MinimalPopup.turnLead(s)
+    local middle = s.border + s.inset + s.arrow_w + s.gap + math.floor(s.count_w / 2)
+    return math.max(0, s.zone - middle)
+end
+
 --- Where the turning row stands and where its arrows take a touch, pure
---- (B832): the row at the frame's foot, from the text's inner edge (the left
+--- (B832): the row at the frame's foot, near the text's inner edge (the left
 --- one, the right in a mirrored layout, the keep mark having the other
---- corner): an arrow a finger wide each side of the count. An arrow's zone is
---- its column, a finger tall up from the frame's inner foot (over the end of
---- the text's last lines where the row is lower than that); in a mirrored
---- layout the row runs the other way, the arrow on the left the next one.
+--- corner): an arrow, the count, an arrow, a small gap between them
+--- (turnLead says how far in the first one stands). An arrow's zone is a
+--- finger wide from the count's middle outward, over the frame's padding on
+--- one side and the start of whatever follows the row on the other, and a
+--- finger tall up from the frame's inner foot (over the end of the text's
+--- last lines where the row is lower than that); in a mirrored layout the row
+--- runs the other way, the arrow on the left the next one.
 -- @param s { border = the frame's, inset = its side padding, foot = its padding under the row,
---            row_h = the row's height, zone = a finger, count_w = the count's width }
+--            row_h = the row's height, zone = a finger, count_w = the count's width,
+--            arrow_w = an arrow's, gap = between an arrow and the count }
 -- @return table rectangles in the frame { row, back, on }, each { x, y, w, h }
 function MinimalPopup.turnPlace(frame_w, frame_h, s, mirrored)
-    local row_w = 2 * s.zone + s.count_w
-    local x = mirrored and (frame_w - s.border - s.inset - row_w) or (s.border + s.inset)
+    local row_w = 2 * s.arrow_w + 2 * s.gap + s.count_w
+    -- (measured as the reading goes, from the frame's edge the row starts at)
+    local start = s.border + s.inset + MinimalPopup.turnLead(s)
+    local middle = start + s.arrow_w + s.gap + math.floor(s.count_w / 2)
     local y = frame_h - s.border - s.foot - s.row_h
     local bottom = frame_h - s.border
     local top = math.max(s.border, math.min(y, bottom - s.zone))
-    local left = { x = x, y = top, w = s.zone, h = bottom - top }
-    local right = { x = x + s.zone + s.count_w, y = top, w = s.zone, h = bottom - top }
+    local function zone(from, to)
+        from, to = math.max(0, from), math.min(frame_w, to)
+        return { x = mirrored and (frame_w - to) or from, y = top, w = to - from, h = bottom - top }
+    end
     return {
-        row = { x = x, y = y, w = row_w, h = s.row_h },
-        back = mirrored and right or left,
-        on = mirrored and left or right,
+        row = { x = mirrored and (frame_w - start - row_w) or start, y = y, w = row_w, h = s.row_h },
+        back = zone(middle - s.zone, middle),
+        on = zone(middle, middle + s.zone),
     }
 end
 
@@ -724,9 +745,9 @@ function MinimalPopup:init()
         }
     end
     local finger = MinimalPopup.fingerSize(Screen.getDPI and Screen:getDPI() or nil)
-    -- The foot line (B832, B921): several answers to turn through, an arrow
-    -- a finger wide each side of the count (turnPlace), and the caller's
-    -- caption beside it: one low line of small text
+    -- The foot line (B832, B921): several answers to turn through, the count
+    -- between two arrows close by it (turnPlace), and the caller's caption
+    -- after them: one low line of small text
     local foot
     local turning = self.turn ~= nil and (tonumber(self.turn.count) or 0) > 1
     local caption = type(self.caption) == "string" and self.caption:find("%S") ~= nil and self.caption or nil
@@ -763,16 +784,28 @@ function MinimalPopup:init()
             end
             -- (the arrow back points to where the row starts)
             local back, on = arrow(mirrored and "right" or "left"), arrow(mirrored and "left" or "right")
-            -- an arrow's column: a finger wide (twice the sign where the
-            -- screen's density is not known)
-            foot.col_w = math.max(finger, 2 * back:getSize().w)
+            -- an arrow stands in the line's height, as wide as its sign, a
+            -- small gap off the count
+            foot.arrow_w, foot.space = back:getSize().w, math.floor(foot.row_h / 3)
             local function column(widget)
-                return CenterContainer:new{ dimen = Geom:new{ w = foot.col_w, h = foot.row_h }, widget }
+                return CenterContainer:new{ dimen = Geom:new{ w = foot.arrow_w, h = foot.row_h }, widget }
             end
+            -- where a touch is an arrow's: a finger wide from the count's
+            -- middle (the half of the row where the screen's density is not
+            -- known), which says how far in the row starts (turnLead)
+            foot.zone = math.max(finger, foot.arrow_w + foot.space + math.ceil(foot.count_w / 2))
+            foot.lead = MinimalPopup.turnLead({ border = g.border, inset = inset, zone = foot.zone,
+                count_w = foot.count_w, arrow_w = foot.arrow_w, gap = foot.space })
             -- the row's own order; it runs the other way in a mirrored layout
             -- (required here: a popup with one answer needs none of this)
-            foot.turn = require("ui/widget/horizontalgroup"):new{ column(back), count, column(on) }
-            foot.turn_w = 2 * foot.col_w + foot.count_w
+            local HorizontalSpan = require("ui/widget/horizontalspan")
+            foot.turn = require("ui/widget/horizontalgroup"):new{
+                HorizontalSpan:new{ width = foot.lead },
+                column(back), HorizontalSpan:new{ width = foot.space },
+                count,
+                HorizontalSpan:new{ width = foot.space }, column(on),
+            }
+            foot.turn_w = foot.lead + 2 * foot.arrow_w + 2 * foot.space + foot.count_w
         else
             -- as tall as its small text (a face's line is as tall whatever it says)
             local probe = TextWidget:new{ text = caption, face = face, padding = 0 }
@@ -842,7 +875,9 @@ function MinimalPopup:init()
             -- in grey, in what the line has left short of the corner sign
             -- (the sign stands on the frame's inner edge, over the padding
             -- and the end of the line)
-            local between = math.floor(foot.row_h / 3)
+            -- (set off from the arrows by twice what stands between them and
+            -- the count)
+            local between = 2 * math.floor(foot.row_h / 3)
             local beside_sign = self.hugs_text and self.hug_side or inset
             local room = MinimalPopup.captionRoom({
                 content_w = self.scroll_w.getSize and self.scroll_w:getSize().w or self.scroll_w.width,
@@ -891,7 +926,7 @@ function MinimalPopup:init()
         local size = self.frame:getSize()
         self.turn_place = MinimalPopup.turnPlace(size.w, size.h, {
             border = g.border, inset = inset, foot = foot.pad, row_h = foot.row_h,
-            zone = foot.col_w, count_w = foot.count_w,
+            zone = foot.zone, count_w = foot.count_w, arrow_w = foot.arrow_w, gap = foot.space,
         }, foot.mirrored)
     end
     local whole = Geom:new{ x = 0, y = 0, w = screen_w, h = screen_h }
@@ -932,20 +967,14 @@ function MinimalPopup:init()
         }
     else
         -- A hold is this popup's to hand out (onPopupHold): the text's where
-        -- it lands on text, else the box's. With several answers a swipe is
-        -- the popup's too (onSwipe: sideways it turns, any other way it moves
-        -- the box). A popup that is `still` gives KOReader's container no
-        -- swipe and no drag at all: only a hold and a drag moves it, as the
-        -- text of KOReader's dictionary window (B921)
-        local ignore = { "hold", "hold_pan", "hold_release" }
-        if self.still then
-            for _idx, name in ipairs({ "swipe", "touch", "pan", "pan_release" }) do ignore[#ignore + 1] = name end
-        elseif self.turn_place then
-            ignore[#ignore + 1] = "swipe"
-        end
+        -- it lands on text, else the box's. KOReader's container is given no
+        -- swipe and no drag at all: a swipe is the text's (it scrolls) or
+        -- turns to the next answer (onSwipe), and only a hold and a drag
+        -- moves the box, as the text of KOReader's dictionary window moves
+        -- nothing (B921: the dictionary's popup first, then every popup)
         self.movable = MovableContainer:new{
             anchor = self:buildAnchor(),
-            ignore_events = ignore,
+            ignore_events = { "hold", "hold_pan", "hold_release", "swipe", "touch", "pan", "pan_release" },
             framed,
         }
         self[1] = WidgetContainer:new{
@@ -1217,19 +1246,15 @@ function MinimalPopup:onTap(_arg, ges)
     return true
 end
 
-function MinimalPopup:onSwipe(arg, ges)
+function MinimalPopup:onSwipe(_arg, ges)
     local direction = BD.flipDirectionIfMirroredUILayout(ges.direction)
     -- several answers: a swipe left on the popup is the next one, right the
     -- one before, as in KOReader's dictionary window (the content scrolls up
-    -- and down); any other swipe on the box moves it, unless the popup is
-    -- `still` (that window's text moves nothing)
+    -- and down; no swipe moves the box)
     if self.turn_place then
         local on_frame = self.frame.dimen ~= nil and ges.pos ~= nil and ges.pos:intersectWith(self.frame.dimen)
         if on_frame and (direction == "west" or direction == "east") then
             return self:turnBy(direction == "west" and 1 or -1)
-        end
-        if on_frame and self.movable and self.style ~= "panel" and not self.still then
-            return self.movable:onMovableSwipe(arg, ges)
         end
     end
     if self.style == "panel" and (direction == "south" or direction == "east") then
@@ -1537,11 +1562,10 @@ end
 --        menu is handed the popup too), turn = several answers to turn
 --        through, caption = a short grey line beside their count (the
 --        dictionary's name), stay = where the popup this one takes the place
---        of stood (its placed(): the next of several answers), still = no
---        swipe and no drag moves the box, word_boxes = the looked-up word's
---        rectangles on the
---        screen, marked = KOReader marks the selection itself while it holds
---        it (the popup's own mark only once it does not), content =
+--        of stood (its placed(): the next of several answers), word_boxes =
+--        the looked-up word's rectangles on the screen, marked = KOReader
+--        marks the selection itself while it holds it (the popup's own mark
+--        only once it does not), content =
 --        function(w, h, dialog, font_size) the caller's own drawing of the
 --        answer (B895: the entry as KOReader's window draws it; the viewer
 --        still takes held words and the mark's rows), unshown = the popup is
@@ -1570,7 +1594,6 @@ function MinimalPopup.showForResponse(opts)
         word_boxes = opts.word_boxes,
         turn = opts.turn,
         caption = opts.caption,
-        still = opts.still,
         stay = opts.stay,
         ui = opts.ui,
         on_expand = opts.on_expand,

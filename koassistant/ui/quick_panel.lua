@@ -26,7 +26,8 @@ How a row looks, one setting to a row:
 - a held row shows the Settings row's own help.
 Then the caller's own rows (`group = n`: that group's last rows; without one:
 under a double line of their own, as a list of actions), and the foot: All
-Settings…, Close.
+Settings…, Close. A caller whose own window stands under the panel is told
+before the whole Settings screen opens (`on_settings`).
 
 @module koassistant.ui.quick_panel
 ]]
@@ -168,6 +169,7 @@ end
 -- @param screen_id the Settings screen's id in the schema ("translate_settings")
 -- @param opts table|nil
 --   on_close()   the panel was closed (Close, a tap outside)
+--   on_settings()  All Settings… was tapped: the Settings screen opens next
 --   rows(redraw, close)  the caller's own rows: a list of button rows, each
 --                { [group = n,] { text, callback, hold_callback, enabled }, ... }
 --                (a row closes nothing by itself). With `group` the row ends
@@ -289,6 +291,7 @@ function QuickPanel.show(plugin, screen_id, opts)
             text = _("All Settings…"),
             callback = function()
                 close()
+                if opts.on_settings then opts.on_settings() end
                 plugin:onKOAssistantSettings(screen_id)
             end,
         },

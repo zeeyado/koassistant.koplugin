@@ -268,7 +268,7 @@ end
 
 -- A reader with a word held on the page, and the plugin
 local function reader(features)
-    local log = { closed = 0, cleared = 0, windows = {}, kept = {}, ran = {}, dismissed = 0 }
+    local log = { closed = 0, cleared = 0, windows = {}, kept = {}, ran = {}, dismissed = 0, panels = {} }
     local highlight = {
         selected_text = { text = "sowed", pos0 = "p0", pos1 = "p1", sboxes = BOXES },
         clear = function() log.cleared = log.cleared + 1 end,
@@ -288,6 +288,10 @@ local function reader(features)
         end,
         executeDictAction = function(_self, action, word, window, non_reader, book)
             log.ran[#log.ran + 1] = { action = action.id, word = word, window = window, non_reader = non_reader, book = book }
+        end,
+        -- (a feature's quick panel, as a hold on its Quick Settings tile shows it)
+        showFeaturePanel = function(_self, screen_id, opts)
+            log.panels[#log.panels + 1] = { id = screen_id, opts = opts }
         end,
     }
     local function window(d, word, res, boxes, link, close_callback)
@@ -370,8 +374,7 @@ TestRunner:test("turning: the next dictionary in a popup at the same place, kept
     TestRunner:assertEqual(asked[1].stay, nil, "the first look is placed by the word")
     TestRunner:assertEqual(asked[2].stay, asked[1]._popup.place, "the second where the first stood")
     TestRunner:assertEqual(asked[3].stay, asked[2]._popup.place, "and after a size change where the second stood")
-    -- no swipe and no drag moves it, as the text of KOReader's window; the dictionary's name beside the count
-    for i = 1, 3 do TestRunner:assertEqual(asked[i].still, true) end
+    -- the dictionary's name beside the count
     TestRunner:assertEqual(asked[1].caption, "First Dictionary")
     TestRunner:assertEqual(asked[2].caption, "Second Dictionary", "the name of the entry shown")
 end)
@@ -382,7 +385,6 @@ TestRunner:test("one entry: no name unless the reader asked for it always, and a
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
     TestRunner:assertEqual(asked[1].caption, nil, "nothing to tell apart: no line at the foot")
     TestRunner:assertEqual(asked[1].turn, nil)
-    TestRunner:assertEqual(asked[1].still, true)
     asked[1]._popup:reopen()
     TestRunner:assertEqual(asked[2].stay, nil, "a box as narrow as its text stands under its word's middle, at any size")
     useStandIns()
@@ -606,9 +608,10 @@ TestRunner:test("a lookup made while KOReader's window is open stays in KOReader
     TestRunner:assertFalse(taken)
 end)
 
-TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder, the Bypass Action, the font size", function()
+TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder, the Bypass Action, the font size, the dictionary's settings", function()
     useStandIns()
-    local plugin, dict, window, close, log = reader(ON)
+    local features = { dictionary_in_popup = true }
+    local plugin, dict, window, close, log = reader(features)
     dict._koassistant_non_reader_lookup = true
     dict._koassistant_lookup_book = "/books/b.epub"
     DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
@@ -625,8 +628,8 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
         local texts = {}
         for _i, row in ipairs(dialog.buttons) do texts[#texts + 1] = row[1] and row[1].text or "" end
         TestRunner:assertEqual(table.concat(texts, " | "),
-            "Open KOReader's dictionary | Add to vocabulary builder | Quick Define |  | Popup font size",
-            "one-offs above the double line, the setting under it")
+            "Open KOReader's dictionary | Add to vocabulary builder | Quick Define |  | Popup font size | Dictionary Settings…",
+            "one-offs above the double line, the settings under it")
         -- the Bypass Action runs on the word, then the popup goes
         dialog.buttons[3][1].callback()
         TestRunner:assertEqual(log.ran[1].action, "quick_define")
@@ -635,6 +638,62 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
         TestRunner:assertEqual(log.ran[1].book, "/books/b.epub", "the lookup's book")
         TestRunner:assertEqual(o._popup.closed, 1, "the popup closes after the run started")
         TestRunner:assertEqual(log.closed, 1)
+    end)
+    UIManager.show, UIManager.close = real_show, real_close
+    if not ok then error(err, 0) end
+
+    -- the dictionary's settings: the panel a hold on the Dictionary tile shows, the popup left under it
+    useStandIns()
+    plugin, dict, window, close, log = reader(features)
+    DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
+    o = asked[1]
+    shown = {}
+    local closed = {}
+    UIManager.show = function(_self, w) shown[#shown + 1] = w end
+    UIManager.close = function(_self, w) closed[#closed + 1] = w end
+    ok, err = pcall(function()
+        o.keep.menu(function() end, function() end, nil, o._popup)
+        local rows = shown[1].buttons
+        TestRunner:assertEqual(rows[#rows][1].text, "Dictionary Settings…")
+        rows[#rows][1].callback()
+        TestRunner:assertEqual(#log.panels, 1)
+        TestRunner:assertEqual(log.panels[1].id, "dictionary_settings", "the Dictionary screen's panel")
+        TestRunner:assertEqual(o._popup.closed, 0, "the popup stays under the panel")
+        TestRunner:assertEqual(#asked, 1)
+        -- the panel closed: the entry again, as the settings are by then, in the place it stood
+        log.panels[1].opts.on_close()
+        TestRunner:assertEqual(o._popup.reopened, 1, "shown again")
+        TestRunner:assertEqual(#asked, 2, "by the lookup's own way of showing an entry")
+        TestRunner:assertEqual(asked[2].stay, o._popup.place, "where the one before stood")
+        TestRunner:assertEqual(#log.windows, 0)
+        -- the popup switched off in the panel: this lookup in KOReader's own window
+        local second = asked[2]._popup
+        second.opts.keep.menu(function() end, function() end, nil, second)
+        rows = shown[#shown].buttons
+        rows[#rows][1].callback()
+        features.dictionary_in_popup = false
+        log.panels[2].opts.on_close()
+        TestRunner:assertEqual(second.reopened, 0, "no popup again")
+        TestRunner:assertEqual(closed[#closed], second, "the popup goes")
+        TestRunner:assertEqual(#log.windows, 1, "KOReader's window for the same lookup")
+        TestRunner:assertEqual(log.windows[1].word, "sowed")
+        -- on to the whole Settings screen: the popup goes first, as closed by the reader
+        features.dictionary_in_popup = true
+        useStandIns()
+        plugin, dict, window, close, log = reader(features)
+        DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
+        o = asked[1]
+        o.keep.menu(function() end, function() end, nil, o._popup)
+        rows = shown[#shown].buttons
+        rows[#rows][1].callback()
+        log.panels[1].opts.on_settings()
+        TestRunner:assertEqual(o._popup.closed, 1)
+        TestRunner:assertEqual(log.closed, 1, "the lookup ends as at any close")
+        -- a plugin without the panel (an older one's stand-in): no row, the font size alone under the line
+        plugin.showFeaturePanel = nil
+        o.keep.menu(function() end, function() end, nil, o._popup)
+        rows = shown[#shown].buttons
+        TestRunner:assertEqual(rows[#rows][1].text, "Popup font size")
     end)
     UIManager.show, UIManager.close = real_show, real_close
     if not ok then error(err, 0) end

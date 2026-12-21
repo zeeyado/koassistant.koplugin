@@ -6604,6 +6604,30 @@ function AskGPT:_toggleActionList(key, action_id)
   self:updateConfigFromSettings()
 end
 
+-- A feature's quick panel as a hold on its Quick Settings tile shows it
+-- (B807: Translate, Dictionary), for every door to it (the tile, the
+-- dictionary popup's own menu). With a book open the panel's language group
+-- ends with the book's own languages and translator.
+-- @param opts table|nil { on_close = the panel was closed, on_settings = All Settings… was tapped }
+function AskGPT:showFeaturePanel(screen_id, opts)
+  opts = opts or {}
+  local self_ref = self
+  local has_document = self.ui and self.ui.document
+  return require("koassistant.ui.quick_panel").show(self, screen_id, {
+    on_close = opts.on_close,
+    on_settings = opts.on_settings,
+    rows = has_document and function(redraw, close)
+      return { { group = 1, { text = _("This Book's Languages…"), callback = function()
+        close()
+        require("koassistant.books.book_settings").showLanguageConfig({
+          plugin = self_ref, ui = self_ref.ui,
+          on_close = redraw,
+        })
+      end } } }
+    end or nil,
+  })
+end
+
 -- Minimal Popup quick settings (QS tile hold, maintainer design 2026-08-17):
 -- the view as one row of choices, the shape as a second, the popup's font
 -- size and the saved answers' switch, then, under a double line, the actions
@@ -19529,27 +19553,15 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
   end or nil
   local BookSettingsQS = require("koassistant.books.book_settings")
   -- A hold on the Translate and the Dictionary tile (B807): that feature's
-  -- settings as a quick panel, the Settings screen's own rows. With a book
-  -- open its last row leads to the book's own languages and translator,
-  -- which is where a hold on these tiles used to go.
+  -- settings as a quick panel, the Settings screen's own rows
+  -- (showFeaturePanel: with a book open its language group ends with the
+  -- book's own languages and translator, which is where a hold on these
+  -- tiles used to go).
   local function holdPanel(screen_id)
     return function()
       opening_subdialog = true
       UIManager:close(dialog)
-      require("koassistant.ui.quick_panel").show(self_ref, screen_id, {
-        on_close = reopenQuickSettings,
-        -- with a book open: the book's own languages and translator, the
-        -- last row of the panel's language group
-        rows = has_document and function(redraw, close)
-          return { { group = 1, { text = _("This Book's Languages…"), callback = function()
-            close()
-            BookSettingsQS.showLanguageConfig({
-              plugin = self_ref, ui = self_ref.ui,
-              on_close = redraw,
-            })
-          end } } }
-        end or nil,
-      })
+      self_ref:showFeaturePanel(screen_id, { on_close = reopenQuickSettings })
     end
   end
 

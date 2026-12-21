@@ -245,6 +245,18 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
     foot[2].callback()
     TestRunner:assertEqual(closed_cb, 1, "Close tells the caller")
     TestRunner:assertTrue(dialog.tap_close_callback ~= nil, "and so does a tap outside")
+    -- a caller whose own window stands under the panel is told before the whole Settings screen opens
+    reset()
+    p = plugin()
+    local order = {}
+    function p:onKOAssistantSettings(open_id) order[#order + 1] = "settings:" .. tostring(open_id) end
+    dialog = QuickPanel.show(p, "dictionary_settings", {
+        on_settings = function() order[#order + 1] = "caller" end,
+        on_close = function() order[#order + 1] = "closed" end,
+    })
+    dialog.buttons[#dialog.buttons][1].callback()
+    TestRunner:assertEqual(table.concat(order, " "), "caller settings:dictionary_settings",
+        "the caller first, then the screen; no close told (the panel went on, it was not closed)")
     -- the Dictionary panel: three groups, a row each
     reset()
     texts = rowTexts(QuickPanel.show(plugin(), "dictionary_settings"))
@@ -377,6 +389,19 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
         "a hold on the Translate tile opens Translate Settings' panel")
     TestRunner:assertTrue(main:find('hold_callback = holdPanel("dictionary_settings")', 1, true) ~= nil,
         "a hold on the Dictionary tile opens Dictionary Settings' panel")
+    -- one opener for a feature's panel, whatever the door (the tile, the dictionary popup's menu)
+    local opener = main:match("function AskGPT:showFeaturePanel%(screen_id, opts%)(.-)\nend\n")
+    TestRunner:assertTrue(opener ~= nil, "the opener is there")
+    TestRunner:assertTrue(opener:find('require("koassistant.ui.quick_panel").show(self, screen_id, {', 1, true) ~= nil)
+    TestRunner:assertTrue(opener:find("This Book's Languages…", 1, true) ~= nil, "with the book's own languages while a book is open")
+    TestRunner:assertTrue(opener:find("on_settings = opts.on_settings", 1, true) ~= nil)
+    local hold = main:match("local function holdPanel%(screen_id%)(.-)\n  end\n")
+    TestRunner:assertTrue(hold ~= nil and hold:find("self_ref:showFeaturePanel(screen_id, { on_close = reopenQuickSettings })", 1, true) ~= nil,
+        "the tiles' hold goes through it")
+    local _n, panels = main:gsub("This Book's Languages…", "")
+    TestRunner:assertEqual(panels, 1, "the book's row is written once")
+    TestRunner:assertTrue(read("koassistant/ui/dict_popup.lua"):find('state.plugin:showFeaturePanel("dictionary_settings", {', 1, true) ~= nil,
+        "and so does the dictionary popup's own row")
     -- the Minimal Popup's long-press screen is the same engine, its actions the caller's rows
     local popup = main:match("function AskGPT:showMinimalPopupQuickSettings%(on_close%)(.-)\nend\n")
     TestRunner:assertTrue(popup ~= nil, "the Minimal Popup's screen is there")

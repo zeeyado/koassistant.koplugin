@@ -442,8 +442,29 @@ function DictPopup.expand(state)
     end
 end
 
+-- The dictionary's settings from the popup's own menu: the panel a hold on
+-- the Dictionary tile of Quick Settings shows, over the popup. Closed, the
+-- entry is shown again as the settings are by then (its name, its headword),
+-- or in KOReader's own window where the popup was switched off there; on to
+-- the whole Settings screen, the popup goes first.
+local function openSettings(state, popup)
+    state.plugin:showFeaturePanel("dictionary_settings", {
+        on_close = function()
+            local features = state.plugin.settings:readSetting("features") or {}
+            if features.dictionary_in_popup == true then
+                popup:reopen()
+            else
+                UIManager:close(popup)
+                DictPopup.expand(state)
+            end
+        end,
+        on_settings = function() popup:onClose() end,
+    })
+end
+
 -- The rows that hang from the keep mark (a hold): one-offs above the double
--- line, the popup's font size under it. A row closes the menu, then runs.
+-- line, settings under it (the popup's font size, the door to the
+-- dictionary's own settings). A row closes the menu, then runs.
 local function menuRows(state, popup)
     local rows = {}
     rows[#rows + 1] = {
@@ -472,10 +493,18 @@ local function menuRows(state, popup)
             end,
         }
     end
+    local settings = {}
     local font = popup:fontRow()
-    if font then
+    if font then settings[#settings + 1] = font end
+    if state.plugin.showFeaturePanel then
+        settings[#settings + 1] = {
+            text = _("Dictionary Settings…"),
+            callback = function() openSettings(state, popup) end,
+        }
+    end
+    if #settings > 0 then
         rows[#rows + 1] = { separator = true }
-        rows[#rows + 1] = font
+        for _idx, row in ipairs(settings) do rows[#rows + 1] = row end
     end
     return rows
 end
@@ -624,9 +653,6 @@ function DictPopup.show(state)
         -- the dictionary's name beside the count, by the reader's choice
         caption = DictPopup.footName(DictPopup.nameMode(features), from and from.dictionary, count),
         stay = stay,
-        -- (as the text of KOReader's window: a swipe turns or scrolls and
-        -- moves nothing)
-        still = true,
         -- (the first look: built where KOReader builds its window, and shown
         -- by KOReader in its place)
         unshown = state.unshown,
