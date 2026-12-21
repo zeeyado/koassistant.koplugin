@@ -166,6 +166,14 @@ class PlaceholderValidator:
 
         return errors
 
+    @staticmethod
+    def has_term(text: str, term: str) -> bool:
+        """True when text holds term as a word: no letter before it, and after
+        it no letter but a plural s."""
+        letter = r'[^\W\d_]'
+        pattern = r'(?<!' + letter + r')' + re.escape(term) + r's?(?!' + letter + r')'
+        return re.search(pattern, text, re.IGNORECASE) is not None
+
     @classmethod
     def validate_warnings(cls, source: str, translation: str) -> List[str]:
         """Return list of validation warnings (non-critical)."""
@@ -176,9 +184,13 @@ class PlaceholderValidator:
             if provider in source and provider not in translation:
                 warnings.append(f"Provider '{provider}' should be preserved")
 
-        # Check technical terms
+        # Check technical terms. The source must hold the term as a word of
+        # its own ("API key", "APIs", "api.z.ai"): its letters inside another
+        # word are no term ("capitals" holds "api", and six such strings
+        # warned in 25 languages in one fill). The translation keeps the loose
+        # test, since a language may glue its own letters to the term.
         for term in TECH_TERMS:
-            if term.upper() in source.upper() and term.upper() not in translation.upper():
+            if cls.has_term(source, term) and term.upper() not in translation.upper():
                 warnings.append(f"Technical term '{term}' should be preserved")
 
         return warnings
