@@ -3337,8 +3337,43 @@ end
 --- @param main_entry table opts.file's X-Ray entry
 --- @param tgt_group table The project group
 --- @param back function|nil "Back" and the tap outside (nil = just close)
+--- The paragraph of an AI merge's confirm that says whether the merge can be
+--- undone (B771). A merge is undone by restoring the version archived before
+--- it, and with X-Ray Versions to Keep at 0 nothing is archived
+--- (WriteBack.commitXray): the confirm says so instead of promising an undo,
+--- as the rebuild's confirm does.
+--- @param kind string "pair" (one book into another), "chain" (a series,
+---   each book into the next) or "project" (several books into one)
+--- @param features table|nil the settings (xray_versions_kept)
+--- @param steps number|nil a project merge's steps
+--- @return string
+function XrayMerge.confirmUndoText(kind, features, steps)
+    local kept = require("koassistant.artifacts.action_cache").checkpointLimitFromFeatures(features)
+    if kind == "pair" then
+        if kept == 0 then
+            return _("One request: the two X-Rays are sent, not the books. Recurring characters, places, and concepts gain that book's background. This brings in everything its X-Ray covers, including its later events. Version archiving is off, so this cannot be undone.")
+        end
+        return _("One request: the two X-Rays are sent, not the books. Recurring characters, places, and concepts gain that book's background. This brings in everything its X-Ray covers, including its later events. The receiving X-Ray is archived first, so this can be undone from All versions.")
+    elseif kind == "chain" then
+        if kept == 0 then
+            return _("Every book ends up carrying what the books before it know, as labeled background. Version archiving is off, so no step can be undone.")
+        end
+        return _("Every book ends up carrying what the books before it know, as labeled background. Each receiving X-Ray is archived first, so every step can be undone from that book's version list.")
+    end
+    if kept == 0 then
+        return _("Version archiving is off, so this run cannot be undone.")
+    end
+    -- Undo is per-STEP here, and every step archives the SAME book: a long
+    -- run can push the version from before it out of the kept versions, so
+    -- promising "undo from All versions" the way the series chain does would
+    -- be a lie (there each step archives a different book).
+    if (steps or 0) >= kept then
+        return T(_("Note: each step archives this X-Ray, and only %1 versions are kept. After this run the version from before it may no longer be in the list."), kept)
+    end
+    return _("Each step archives this X-Ray first, so the run can be undone from All versions.")
+end
+
 local function confirmFanIn(opts, mates, main_entry, tgt_group, back)
-    local ActionCache = require("koassistant.artifacts.action_cache")
     local ButtonDialog = require("ui/widget/buttondialog")
     local features = (opts.configuration and opts.configuration.features) or {}
     local provider = (opts.configuration
@@ -3355,18 +3390,7 @@ local function confirmFanIn(opts, mates, main_entry, tgt_group, back)
     local confirm_title = T(_("AI merge %1 other book(s) of \"%2\" into this book's X-Ray?"),
             #mates, groupName(tgt_group))
         .. "\n" .. _("One request per book; the X-Rays are sent, not the books. Knowledge flows INTO this book only: the other books are not changed.")
-    -- Undo is per-STEP here, and every step archives the SAME book: a long
-    -- fan-in can push the pre-run version out of the ring entirely, so
-    -- promising "undo from All versions" the way the series chain does would
-    -- be a lie (there each hop archives a different book).
-    local ring = ActionCache.checkpointLimitFromFeatures(features)
-    if ring > 0 and #mates >= ring then
-        confirm_title = confirm_title .. "\n"
-            .. T(_("Note: each step archives this X-Ray, and only %1 versions are kept. After this run the version from before it may no longer be in the list."), ring)
-    else
-        confirm_title = confirm_title .. "\n"
-            .. _("Each step archives this X-Ray first, so the run can be undone from All versions.")
-    end
+    confirm_title = confirm_title .. "\n" .. XrayMerge.confirmUndoText("project", features, #mates)
     if missing_n > 0 then
         confirm_title = confirm_title .. "\n"
             .. T(_("Skipped: %1 group member(s) have no X-Ray yet."), missing_n)
@@ -3520,7 +3544,7 @@ local function confirmSeriesChain(opts, predecessors, main_entry, group, back)
     end
     local confirm_title = T(_("Bring %1 up to date with %2 AI merge(s), oldest first: each book's X-Ray is merged into the next book's (1 into 2, 2 into 3, and so on). One request per merge. The X-Rays are sent, not the books."),
             groupName(group), n_merges)
-        .. "\n" .. _("Every book ends up carrying what the books before it know, as labeled background. Each receiving X-Ray is archived first, so every step can be undone from that book's version list.")
+        .. "\n" .. XrayMerge.confirmUndoText("chain", features)
     if missing_n > 0 then
         confirm_title = confirm_title .. "\n"
             .. T(_("Skipped: %1 earlier book(s) have no X-Ray yet."), missing_n)
@@ -3791,7 +3815,7 @@ function XrayMerge.startCrossBookFlow(opts)
                 -- Item 46: earlier feeds later — merging a LATER group-mate is
                 -- legal (re-readers) but the spoiler warning names the direction
                 local confirm_text = T(_("AI merge the X-Ray of \"%1\" into \"%2\"?"), captured.title, opts.title or "?")
-                    .. "\n" .. _("One request: the two X-Rays are sent, not the books. Recurring characters, places, and concepts gain that book's background. This brings in everything its X-Ray covers, including its later events. The receiving X-Ray is archived first, so this can be undone from All versions.")
+                    .. "\n" .. XrayMerge.confirmUndoText("pair", features)
                 -- B394 slice 1: this door never said that merging the same
                 -- book again sends everything again
                 local fold_status = XrayMerge.foldStatus(main_entry, { title = captured.title,

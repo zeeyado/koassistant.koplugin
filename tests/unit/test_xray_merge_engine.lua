@@ -1794,5 +1794,66 @@ TestRunner:test("ledgerByCategory: a nonfiction X-Ray files people under Key Fig
     TestRunner:assertEqual(next(e_by), nil); TestRunner:assertEqual(#e_other, 0); TestRunner:assertEqual(e_total, 0)
 end)
 
+print("")
+print("  [what a confirm says about undoing an AI merge]")
+
+-- B771: a merge is undone by restoring the version archived before it. With
+-- X-Ray Versions to Keep at 0 nothing is archived (WriteBack.commitXray), and
+-- the three confirms promised the undo all the same.
+TestRunner:test("confirmUndoText: with versions kept, each confirm says where the undo is", function()
+    for _idx, features in ipairs({ {}, { xray_versions_kept = 5 }, { xray_versions_kept = 1 } }) do
+        TestRunner:assertTrue(XrayMerge.confirmUndoText("pair", features)
+            :find("so this can be undone from All versions.", 1, true) ~= nil, "one book into another")
+        TestRunner:assertTrue(XrayMerge.confirmUndoText("chain", features)
+            :find("so every step can be undone from that book's version list.", 1, true) ~= nil, "a series")
+    end
+    TestRunner:assertEqual(XrayMerge.confirmUndoText("project", { xray_versions_kept = 5 }, 2),
+        "Each step archives this X-Ray first, so the run can be undone from All versions.")
+end)
+
+TestRunner:test("confirmUndoText: with archiving off no confirm promises an undo", function()
+    local off = { xray_versions_kept = 0 }
+    for _idx, kind in ipairs({ "pair", "chain", "project" }) do
+        local text = XrayMerge.confirmUndoText(kind, off, 3)
+        TestRunner:assertTrue(text:find("Version archiving is off", 1, true) ~= nil, kind .. ": says archiving is off")
+        TestRunner:assertTrue(text:find("archived first", 1, true) == nil, kind .. ": names no archive")
+        TestRunner:assertTrue(text:find("archives this", 1, true) == nil, kind .. ": names no archive at a step")
+        TestRunner:assertTrue(text:find("can be undone from", 1, true) == nil, kind .. ": promises no undo")
+    end
+    -- what the confirm says besides the undo stays
+    TestRunner:assertTrue(XrayMerge.confirmUndoText("pair", off)
+        :find("One request: the two X-Rays are sent, not the books.", 1, true) == 1)
+    TestRunner:assertTrue(XrayMerge.confirmUndoText("chain", off)
+        :find("Every book ends up carrying what the books before it know", 1, true) == 1)
+end)
+
+TestRunner:test("confirmUndoText: a merge of several books into one warns when its steps fill the kept versions", function()
+    local note = XrayMerge.confirmUndoText("project", { xray_versions_kept = 3 }, 3)
+    TestRunner:assertTrue(note:find("only 3 versions are kept", 1, true) ~= nil, "as many steps as versions: " .. note)
+    TestRunner:assertTrue(XrayMerge.confirmUndoText("project", { xray_versions_kept = 3 }, 4)
+        :find("only 3 versions are kept", 1, true) ~= nil, "more steps than versions")
+    TestRunner:assertTrue(XrayMerge.confirmUndoText("project", { xray_versions_kept = 3 }, 2)
+        :find("so the run can be undone from All versions.", 1, true) ~= nil, "fewer steps than versions")
+end)
+
+TestRunner:test("the three confirms take their undo paragraph from confirmUndoText", function()
+    local f = assert(io.open("koassistant/xray/xray_merge.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    for _idx, kind in ipairs({ "pair", "chain", "project" }) do
+        local _s, calls = src:gsub('XrayMerge%.confirmUndoText%("' .. kind .. '", features', "")
+        TestRunner:assertEqual(calls, 1, kind .. ": one confirm asks")
+    end
+    -- each promise is written once, inside that function
+    for _idx, promise in ipairs({
+        "so this can be undone from All versions.",
+        "so every step can be undone from that book's version list.",
+        "so the run can be undone from All versions.",
+    }) do
+        local _s, n = src:gsub(promise:gsub("%p", "%%%0"), "")
+        TestRunner:assertEqual(n, 1, "written once: " .. promise)
+    end
+end)
+
 local ok = TestRunner:summary()
 return ok
