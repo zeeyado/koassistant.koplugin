@@ -27,7 +27,7 @@ S.note("book privacy:", table.concat(S.texts(), " | "))
 S.wiki("book-privacy-overrides.png")
 S.closeAll()
 
--- Quick Actions with the emoji data access indicators on
+-- Quick Actions with Emoji Action Indicators on
 W.features({ enable_emoji_icons = true, enable_emoji_panel_icons = true, enable_data_access_indicators = true })
 S.plugin:onKOAssistantQuickActions()
 S.settle()

@@ -2280,7 +2280,7 @@ function ActionService.bypassActionName(plugin, context, action_id)
 end
 
 -- ============================================================
--- Display Text with Data Access Indicators
+-- Display Text with Action Indicators (the setting: Emoji Action Indicators)
 -- ============================================================
 
 -- Get action display text with data access emoji indicators (static method)

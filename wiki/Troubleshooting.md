@@ -26,7 +26,7 @@ Actions that use document text still work without it: they do not fail, the AI i
 
 **Quick fix:** in **Settings → Privacy & Data → Preset**, **Allow everything** sends every kind without a question, book text included; **Default (Ask)** brings the questions back. A preset leaves each book's own values alone, so a book set to Never stays that way.
 
-**See what an action needs:** **Settings → Display Settings → Emoji → Emoji Data Access Indicators** adds a suffix to each action's name showing what it accesses (📄 🔖 📝 📓 📚 📊 🌐; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)). It needs an emoji font, below.
+**See what an action needs:** **Settings → Display Settings → Emoji → Emoji Action Indicators** adds marks to each action's name showing what it uses (📄 🔖 📝 📓 📚 📊 🌐 🔍 ⚡; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)). It needs an emoji font, below.
 
 ## Text extraction not working
 
@@ -51,7 +51,7 @@ Why it asks: extraction sends the book's content to the provider, raises token u
 
 ## Emoji font setup
 
-Emoji icons in the plugin's menus and buttons (Emoji Menu Icons, Emoji Data Access Indicators) need an emoji font installed in KOReader, which ships none. The icons work in menus, the action manager, the X-Ray browser and chat-window buttons. The Markdown chat view needs no install: it draws emoji with the plugin's bundled copy of the same font. Plain Text windows, and the Minimal Popup when your View Mode is Plain Text, use KOReader's interface fonts, so they show emoji only once the font is installed.
+Emoji icons in the plugin's menus and buttons (Emoji Menu Icons, Emoji Action Indicators) need an emoji font installed in KOReader, which ships none. The icons work in menus, the action manager, the X-Ray browser and chat-window buttons. The Markdown chat view needs no install: it draws emoji with the plugin's bundled copy of the same font. Plain Text windows, and the Minimal Popup when your View Mode is Plain Text, use KOReader's interface fonts, so they show emoji only once the font is installed.
 
 **The short route:** **Settings → Display Settings → Emoji → Emoji Font** installs the bundled Noto Emoji font into KOReader's fonts folder, enables it as a UI fallback font and asks for a restart; after the restart the same row shows a display test whose **Yes, enable** turns the icons on (with the icons already on, its buttons read **Yes, looks good** and **No, reinstall the font**, which copies the font again). The row's label says where you are (Not Installed, Restart KOReader, Installed). The Setup Wizard's Icons step (**Settings → Setup Wizard**) runs the same install and test. If the icons are on and no emoji font is there, the plugin offers the install once when it starts. The steps below are the same thing by hand.
 
@@ -68,7 +68,7 @@ On Android, KOReader's **Enable system fonts** does not help here: the only emoj
 
 **Step 2, enable it as a UI fallback font.** Installing the file is not enough: from any screen, open KOReader's gear menu → **Device** → **Additional UI fallback fonts**, check **Noto Emoji**, and restart when asked.
 
-**Step 3, enable the icons in KOAssistant:** **Settings → Display Settings → Emoji → Emoji Menu Icons** and, if you want them, **Emoji Data Access Indicators**.
+**Step 3, enable the icons in KOAssistant:** **Settings → Display Settings → Emoji → Emoji Menu Icons** and, if you want them, **Emoji Action Indicators**.
 
 Platform notes: Android, Kobo and PocketBook: copy the file, enable it as a fallback. Kindle has limited emoji support; some glyphs may stay question marks even with the font installed, and if results are poor, turn the emoji options off.
 

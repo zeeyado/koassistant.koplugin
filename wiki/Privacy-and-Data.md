@@ -133,7 +133,7 @@ Attaching your notebook with the Attach chip in a chat follows the notebook's va
 
 ### Seeing What an Action Uses
 
-If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Data Access Indicators** (independent of Emoji Menu Icons) to see at a glance what data each action accesses. The marks follow action names in the action manager, Quick Actions, the highlight and dictionary menus, the file browser buttons and the buttons of an input dialog:
+If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Action Indicators** (independent of Emoji Menu Icons) to see at a glance what each action uses. The marks follow action names in the action manager, Quick Actions, the highlight and dictionary menus, the file browser buttons and the buttons of an input dialog:
 
 - 📄 document text (directly or through a saved summary, analysis or X-Ray)
 - 🔖 highlights only (no personal notes)
@@ -260,7 +260,7 @@ Which flags each data type needs (relevant when you create custom actions from s
 
 \* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is the Surrounding Context mode (**Settings → Highlight Settings → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups and actions with their own source selection don't use it. Per action it is a tri-state value in the action's Lua definition (not an editor checkbox): leave `use_surrounding_context` unset to follow that setting, or set it to `true` or `false` in a custom action to pin it always on or never. **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
 
-> **Tip:** turn on **Emoji Data Access Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) to see each action's flags on its name, with no need to open its settings.
+> **Tip:** turn on **Emoji Action Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) to see each action's flags on its name, with no need to open its settings.
 
 ### When an Action Is Blocked
 
