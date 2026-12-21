@@ -119,6 +119,44 @@ local function rowTexts(dialog)
     return out
 end
 
+TestRunner:test("the X-Ray's panel: the caller's top rows stand first; one Settings row as a row of another menu", function()
+    reset()
+    local p = plugin()
+    local dialog = QuickPanel.show(p, "xray_settings_menu", { rows = function()
+        return {
+            { top = true, { text = "Automatic X-Ray: Off", callback = function() end } },
+            { top = true, { text = "Spoiler protection: On", callback = function() end } },
+            { { text = "Marking & lookup…", callback = function() end } },
+        }
+    end })
+    TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
+        "Automatic X-Ray: Off / Spoiler protection: On / == / Entry Lists: Roomy ▾ / Chapter Appearances Rows: Compact ▾"
+            .. " / == / Marking & lookup… / == / All Settings… + Close")
+    -- a panel with no top row starts with its first group, as before
+    TestRunner:assertEqual(rowTexts(QuickPanel.show(plugin(), "xray_settings_menu"))[1], "Entry Lists: Roomy ▾")
+    -- a page's own setting in that page's menu: the Settings row's words and its list
+    local row = QuickPanel.row(p, "xray_entry_lists")
+    TestRunner:assertEqual(row.text, "Entry Lists: Roomy ▾")
+    local done = 0
+    row.pick(function() done = done + 1 end)
+    local list = p.lists[#p.lists]
+    TestRunner:assertEqual(list.title, "Entry Lists")
+    TestRunner:assertEqual(list.close_on_select, true, "a pick closes the list")
+    TestRunner:assertEqual(#list.items, 4, "the four looks")
+    list.on_close()
+    TestRunner:assertEqual(done, 1, "every exit of the list tells the page")
+    TestRunner:assertEqual(QuickPanel.row(p, "no_such_row"), nil)
+    TestRunner:assertEqual(QuickPanel.row(p, "xray_auto_update"), nil, "a switch is no list")
+    -- the X-Ray button's popup has the panel as its one settings row, with an X-Ray and without
+    local main = read("main.lua")
+    local _a, doors = main:gsub('self_ref:showFeaturePanel%("xray_settings_menu", { file = sx_file', "")
+    TestRunner:assertEqual(doors, 2, "both forms of the popup open the panel")
+    local _b, marks = main:gsub('_%("Marking & lookup…"%)', "")
+    TestRunner:assertEqual(marks, 1, "the marks' row is the panel's alone")
+    local _c, autos = main:gsub('T%(_%("Automatic X%-Ray: %%1"%)', "")
+    TestRunner:assertEqual(autos, 1, "and so is this book's Automatic X-Ray")
+end)
+
 TestRunner:test("each panel holds the rows the schema marks, in their groups, and stays short", function()
     local want = {
         translate_settings = "translate_engine translation_language"
@@ -129,6 +167,8 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
         -- (the saved answers' switch is on the Settings screen alone: set once, and
         -- the popup's long-press screen is nearly a screen tall with its actions)
         minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size",
+        -- (the X-Ray's panel: how the browser's lists look; the book's own rows are the caller's)
+        xray_settings_menu = "xray_entry_lists xray_appearances_rows",
     }
     for screen_id, ids in pairs(want) do
         local p = plugin()

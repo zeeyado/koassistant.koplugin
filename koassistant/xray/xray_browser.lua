@@ -4474,18 +4474,9 @@ function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, n
     UIManager:show(dialog)
 end
 
---- The rectangle of a list's row on screen (the menu a long press opens
---- hangs from it), or nil before the list was painted.
-local function rowDimen(menu, row)
-    for _idx, widget in ipairs(menu and menu.item_group or {}) do
-        if widget.entry == row and widget.dimen then return widget.dimen end
-    end
-    return nil
-end
-
 --- The entry's menu for a row held in a list: what the entry's page offers,
---- without opening the page. It hangs from the held row, and whatever a row
---- of it opens comes back to the list.
+--- without opening the page. It stands in the middle of the screen under the
+--- entry's name, and whatever a row of it opens comes back to the list.
 --- @param row table the held row (its `entry_ref`: entryRow)
 function XrayBrowser:_showEntryMenu(row)
     local ref = row and row.entry_ref
@@ -4522,7 +4513,6 @@ function XrayBrowser:_showEntryMenu(row)
     for _idx, button_row in ipairs(buttons) do
         for _idx2, button in ipairs(button_row) do button.align = "left" end
     end
-    local at = rowDimen(self.menu, row)
     dialog = ButtonDialog:new{
         -- (a dialog's title wraps and this one is as narrow as its rows: an
         -- event's name can be a sentence)
@@ -4530,7 +4520,6 @@ function XrayBrowser:_showEntryMenu(row)
         title_align = "center",
         buttons = buttons,
         shrink_unneeded_width = true,
-        anchor = at and function() return at, true end or nil,
     }
     UIManager:show(dialog)
     return dialog
@@ -8818,6 +8807,9 @@ end
 function XrayBrowser:showOptions()
     local self_ref = self
     local buttons = {}
+    -- the settings of the page on screen: they stand under the menu's double
+    -- line (_openOptionsDialog)
+    local page_rows = {}
 
     local function closeOptions()
         if self_ref.options_dialog then
@@ -9170,7 +9162,7 @@ function XrayBrowser:showOptions()
         -- group's value when the group sets one.
         if #self:_dormantRows() > 0 then
             local BookSettings = require("koassistant.books.book_settings")
-            table.insert(buttons, {{
+            table.insert(page_rows, {{
                 text = T(_("Carried entries: %1…"), BookSettings.xrayCarriedLabel(
                     self:_carriedInCategories() and "categories" or "list")),
                 align = "left",
@@ -9297,13 +9289,87 @@ function XrayBrowser:showOptions()
         }})
     end
 
-    return self:_openOptionsDialog(buttons, closeOptions)
+    return self:_openOptionsDialog(buttons, closeOptions, page_rows)
+end
+
+--- Whether the page on screen is a category's own list (Cast, World, ...):
+--- the one page a change of the lists' look is drawn on at once.
+function XrayBrowser:_onCategoryPage()
+    local loc = self.location
+    return #self.nav_stack == 1 and type(loc) == "table"
+        and loc.category_key ~= nil and loc.item_name == nil
+end
+
+--- How the lists show their entries, as the settings hold it now.
+function XrayBrowser:_listsSetting()
+    local plugin = self.metadata and self.metadata.plugin
+    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
+    return features.xray_entry_lists or "roomy"
+end
+
+--- After a setting was changed from this browser's menu (the page's own row,
+--- the X-Ray's settings panel). A changed look of the lists shows at once on
+--- a category's page: it is opened again from the first page, since every
+--- stacked page holds rows built for the look before. Any other page shows
+--- the look from the next list opened, as a pick in Settings does.
+--- @param look_before string _listsSetting() when the menu was opened
+function XrayBrowser:_afterSettings(look_before)
+    if not self.menu or self:_listsSetting() == look_before then return end
+    local plugin = self.metadata.plugin
+    if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
+    if not self:_onCategoryPage() then return end
+    local key = self.location.category_key
+    self:_unwindToRoot()
+    for _idx, cat in ipairs(XrayParser.getCategories(self.xray_data) or {}) do
+        if cat.key == key then
+            self:showCategoryItems(cat)
+            break
+        end
+    end
+end
+
+--- The menu's rows that every page has under its double line, after the
+--- caller's own: on a category's page how the lists show their entries (the
+--- Settings row itself, QuickPanel.row), then the way to the X-Ray's
+--- settings, the same panel from every door (AskGPT:showFeaturePanel).
+function XrayBrowser:_settingsRows(closeOptions)
+    local self_ref = self
+    local plugin = self.metadata.plugin
+    local rows = {}
+    if not (plugin and plugin.settings) then return rows end
+    local look_before = self:_listsSetting()
+    if self:_onCategoryPage() then
+        local dial = require("koassistant.ui.quick_panel").row(plugin, "xray_entry_lists")
+        if dial then
+            rows[#rows + 1] = {{
+                text = dial.text, align = "left",
+                callback = function()
+                    closeOptions()
+                    dial.pick(function() self_ref:_afterSettings(look_before) end)
+                end,
+            }}
+        end
+    end
+    if plugin.showFeaturePanel then
+        rows[#rows + 1] = {{
+            text = _("X-Ray Settings…"), align = "left",
+            callback = function()
+                closeOptions()
+                plugin:showFeaturePanel("xray_settings_menu", {
+                    file = self_ref.metadata.book_file,
+                    on_close = function() self_ref:_afterSettings(look_before) end,
+                })
+            end,
+        }}
+    end
+    return rows
 end
 
 --- The menu's last rows and its dialog, under the title bar's icon: Open Book
---- for a view of a book that is not open, the way to the settings, then the
---- rows shown. One copy for an X-Ray's rows and a story guide's.
-function XrayBrowser:_openOptionsDialog(buttons, closeOptions)
+--- for a view of a book that is not open, then under the double line the
+--- settings of the page on screen (`page_rows`, the caller's; _settingsRows)
+--- and Quick Settings. One copy for an X-Ray's rows and a story guide's.
+function XrayBrowser:_openOptionsDialog(buttons, closeOptions, page_rows)
     local self_ref = self
     -- Open Book (when viewing from file browser without the book open)
     if (not self.ui or not self.ui.document) and self.metadata.book_file then
@@ -9319,8 +9385,16 @@ function XrayBrowser:_openOptionsDialog(buttons, closeOptions)
     if self.options_dialog then
         UIManager:close(self.options_dialog)
     end
-    -- every full page's menu ends with the way to the settings (IconMenu)
+    -- every full page's menu ends with the way to the settings (IconMenu);
+    -- the page's own settings stand over it, under the same double line (in
+    -- a menu with no such row, at its end)
+    local own = {}
+    for _idx, row in ipairs(page_rows or {}) do own[#own + 1] = row end
+    for _idx, row in ipairs(self:_settingsRows(closeOptions)) do own[#own + 1] = row end
+    local before = #buttons
     require("koassistant.ui.icon_menu").withSettings(buttons, self.metadata.plugin, closeOptions)
+    local at = #buttons > before and #buttons or #buttons + 1
+    for idx, row in ipairs(own) do table.insert(buttons, at + idx - 1, row) end
     self.options_dialog = ButtonDialog:new{
         buttons = buttons,
         shrink_unneeded_width = true,

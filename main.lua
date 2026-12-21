@@ -6610,14 +6610,20 @@ end
 -- panel's engine, then the feature's own. The Minimal Popup's are the actions
 -- that answer in the popup; with a book open the others' language group ends
 -- with the book's own languages and translator.
+-- The X-Ray's panel ("xray_settings_menu") is the one door to the X-Ray's
+-- settings, from the X-Ray browser's menu and the X-Ray button's popup alike:
+-- its own rows are _xrayPanelRows.
 -- @param opts table|nil { on_close = the panel was closed (Close, a tap outside),
---   on_settings = All Settings… was tapped }
+--   on_settings = All Settings… was tapped,
+--   file = the book the X-Ray's panel was opened for (default: the open book) }
 function AskGPT:showFeaturePanel(screen_id, opts)
   opts = opts or {}
   local self_ref = self
   local rows
   if screen_id == "minimal_popup_settings" then
     rows = function(redraw) return self_ref:_minimalPopupActionRows(redraw) end
+  elseif screen_id == "xray_settings_menu" then
+    rows = function(redraw, close) return self_ref:_xrayPanelRows(opts.file, redraw, close) end
   elseif self.ui and self.ui.document then
     rows = function(redraw, close)
       return { { group = 1, { text = _("This Book's Languages…"), callback = function()
@@ -6634,6 +6640,89 @@ function AskGPT:showFeaturePanel(screen_id, opts)
     on_settings = opts.on_settings,
     rows = rows,
   })
+end
+
+-- The X-Ray panel's own rows, around the Settings screen's (how the lists
+-- look). First the two switches of the book the panel was opened for:
+-- Automatic X-Ray (for the open, flowing book alone, as at its other doors)
+-- and spoiler protection, each with its value and its own picker. Last the
+-- doors to what has a screen of its own: the marks and lookups, and the
+-- book's X-Ray screen (updates, checkpoints, what a new X-Ray contains).
+-- @param file string|nil the book (default: the open one)
+function AskGPT:_xrayPanelRows(file, redraw, close)
+  local self_ref = self
+  local BookSettings = require("koassistant.books.book_settings")
+  local SafeDocSettings = require("koassistant.storage.doc_settings")
+  local doc = self.ui and self.ui.document
+  file = file or (doc and doc.file)
+  local rows = {}
+  local ds = file and SafeDocSettings.resolve(file, self.ui)
+  if not ds then return rows end
+  local features = self.settings:readSetting("features") or {}
+  local open_here = doc and doc.file and SafeDocSettings.samePath(doc.file, file)
+  if open_here and not (doc.info and doc.info.has_pages) then
+    rows[#rows + 1] = { top = true, {
+      text = T(_("Automatic X-Ray: %1"), BookSettings.xrayAutoLabel(ds, features)),
+      callback = function()
+        close()
+        BookSettings.showXrayAutoPicker({
+          plugin = self_ref, ui = self_ref.ui, document_path = file,
+          on_change = function()
+            self_ref:_refreshXrayAutoState()
+            redraw()
+          end,
+          on_cancel = redraw,
+        })
+      end,
+    } }
+  end
+  -- (the row keeps showing the book's stored value when research mode or a
+  -- finished book switches protection off, as Book Settings' row does)
+  local stored = ds:readSetting(BookSettings.KEY_SPOILER_FREE)
+  local value
+  if stored == true then
+    value = _("On")
+  elseif stored == false then
+    value = _("Off")
+  else
+    value = T(_("Follow global (%1)"), features.spoiler_free_chat ~= false and _("On") or _("Off"))
+  end
+  local reason = BookSettings.resolveSpoilerPosture(ds, features).reason
+  local spoiler_text
+  if reason == "research" then
+    spoiler_text = T(_("Spoiler protection: %1 (off: research mode)"), value)
+  elseif reason == "finished" then
+    spoiler_text = T(_("Spoiler protection: %1 (off: book finished)"), value)
+  else
+    spoiler_text = T(_("Spoiler protection: %1"), value)
+  end
+  rows[#rows + 1] = { top = true, {
+    text = spoiler_text,
+    callback = function()
+      close()
+      BookSettings.showSpoilerFree({
+        plugin = self_ref, ui = self_ref.ui, document_path = file,
+        target_override = "book", on_close = redraw,
+      })
+    end,
+  } }
+  rows[#rows + 1] = { {
+    text = _("Marking & lookup…"),
+    callback = function()
+      close()
+      self_ref:_showXrayMarkingQuickSettings({ file = file, back = redraw })
+    end,
+  } }
+  rows[#rows + 1] = { {
+    text = _("This Book's X-Ray…"),
+    callback = function()
+      close()
+      BookSettings.showXrayConfig({
+        plugin = self_ref, ui = self_ref.ui, document_path = file, on_close = redraw,
+      })
+    end,
+  } }
+  return rows
 end
 
 -- The Minimal Popup's panel, under its Settings rows (the view as one row of
@@ -11048,25 +11137,10 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       nc_sx_count > 0 and T(_("Section X-Rays (%1)…"), nc_sx_count) or _("Section X-Rays…"),
       _("Section X-Rays"))
     addGroupRow(nc_ver_rows, _("Versions…"), _("Versions"))
-    -- Per-book Automatic X-Ray (§7 P1): tri-state, universal — On bundles
-    -- auto-create + auto-update for this book, no global master needed
-    local nc_af = self.settings:readSetting("features") or {}
+    -- (this book's Automatic X-Ray is a row of the X-Ray Settings panel, the
+    -- row below; the posture line stays here: it is the X-Ray's state)
     if self.ui and self.ui.doc_settings and self.ui.document
         and not (self.ui.document.info and self.ui.document.info.has_pages) then
-      table.insert(buttons, {{
-        text = T(_("Automatic X-Ray: %1"),
-          require("koassistant.books.book_settings").xrayAutoLabel(self.ui.doc_settings, nc_af)),
-        callback = function()
-          UIManager:close(dialog)
-          require("koassistant.books.book_settings").showXrayAutoPicker({
-            plugin = self_ref, ui = self_ref.ui,
-            on_change = function()
-              self_ref:_refreshXrayAutoState()
-              self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
-            end,
-          })
-        end,
-      }})
       -- §5 (51c): one-line posture hint, tap-through to the spoiler picker —
       -- names why checkpoints will follow the position (post-flip the default)
       if self:_xrayPosture() == "track" then
@@ -11104,14 +11178,15 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         }})
       end
     end
-    -- Marking settings are per book, and the marks also read section X-Rays
-    -- and the group's X-Rays: offer them here whenever either exists
-    if sx_file and (nc_sx_count > 0 or #ActionCache.groupXrays(sx_file) > 0) then
+    -- The X-Ray's settings, one panel from every door (the browser's menu
+    -- has the same row): this book's switches, the lists, the marks and
+    -- lookups, and the way to the rest
+    if sx_file then
       table.insert(buttons, {{
-        text = _("Marking & lookup…"),
+        text = _("X-Ray Settings…"),
         callback = function()
           UIManager:close(dialog)
-          self_ref:_showXrayMarkingQuickSettings({ file = sx_file, back = function()
+          self_ref:showFeaturePanel("xray_settings_menu", { file = sx_file, on_close = function()
             self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
           end })
         end,
@@ -11500,25 +11575,10 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       local XrayRows = require("koassistant.xray.xray_rows")
       addGroupRow(mf_rows, XrayRows.linkMergeLabel(), XrayRows.linkMergeTitle())
     end
-    -- Per-book Automatic X-Ray (§7 P1): tri-state, universal — mirrored in
-    -- Book Settings. Flowing docs only.
-    local af = self.settings:readSetting("features") or {}
+    -- (this book's Automatic X-Ray is a row of the X-Ray Settings panel, the
+    -- row below; the posture line stays here: it is the X-Ray's state)
     if self.ui and self.ui.doc_settings and doc
         and not (doc.info and doc.info.has_pages) then
-      table.insert(buttons, {{
-        text = T(_("Automatic X-Ray: %1"),
-          require("koassistant.books.book_settings").xrayAutoLabel(self.ui.doc_settings, af)),
-        callback = function()
-          UIManager:close(dialog)
-          require("koassistant.books.book_settings").showXrayAutoPicker({
-            plugin = self_ref, ui = self_ref.ui,
-            on_change = function()
-              self_ref:_refreshXrayAutoState()
-              self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
-            end,
-          })
-        end,
-      }})
       -- §5 (51c): one-line posture hint, tap-through to the spoiler picker —
       -- names why updates follow the position (post-flip the default)
       if xr_posture == "track" then
@@ -11556,17 +11616,14 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         }})
       end
     end
-    -- Slice 2 quick settings (plan ruling 5: the X-Ray popup doubles as
-    -- X-Ray quick settings). Round 2: a SELF-REBUILDING dialog — toggling
-    -- inside the old addGroupRow sub-dialog dumped the reader back at the
-    -- main popup (maintainer: "same as clicking the back button").
+    -- The X-Ray's settings, one panel from every door (the browser's menu
+    -- has the same row): this book's switches, the lists, the marks and
+    -- lookups, and the way to the rest
     table.insert(buttons, {{
-      text = _("Marking & lookup…"),
+      text = _("X-Ray Settings…"),
       callback = function()
         UIManager:close(dialog)
-        -- file threaded (2026-08-15): the marking rows write THIS book's
-        -- sidecar override, so the dialog must know which book it serves
-        self_ref:_showXrayMarkingQuickSettings({ file = sx_file, back = function()
+        self_ref:showFeaturePanel("xray_settings_menu", { file = sx_file, on_close = function()
           self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
         end })
       end,
@@ -18531,12 +18588,22 @@ function AskGPT:onKOAssistantSettings(open_id)
   local TouchMenu = require("ui/widget/touchmenu")
   local CenterContainer = require("ui/widget/container/centercontainer")
   -- (generateMenuFromSchema's own loop, with the screen to open kept)
-  local items, open_item = {}, nil
+  local items, open_item, open_child = {}, nil, nil
   for _idx, item in ipairs(SettingsSchema.items) do
     local menu_item = SettingsManager:createMenuItem(self, item, SettingsSchema)
     if menu_item then
       table.insert(items, menu_item)
-      if type(open_id) == "string" and item.id == open_id then open_item = menu_item end
+      if type(open_id) == "string" and item.id == open_id then
+        open_item = menu_item
+      elseif type(open_id) == "string" and not open_item and type(item.items) == "table" then
+        -- a screen inside this one (the X-Ray's, under Reading & Library)
+        for _idx2, child in ipairs(item.items) do
+          if child.id == open_id then
+            open_item = menu_item
+            open_child = SettingsManager:createMenuItem(self, child, SettingsSchema)
+          end
+        end
+      end
     end
   end
   items.icon = "appbar.settings"  -- TouchMenu builds its icon bar from each tab's .icon
@@ -18558,6 +18625,8 @@ function AskGPT:onKOAssistantSettings(open_id)
   -- on the asked screen: the row tapped as a reader taps it
   if open_item and main_menu.onMenuSelect then
     main_menu:onMenuSelect(open_item)
+    -- and the screen inside it, as a tap on its row there opens it
+    if open_child then main_menu:onMenuSelect(open_child) end
   end
   return true
 end

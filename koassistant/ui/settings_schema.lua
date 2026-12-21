@@ -1368,6 +1368,7 @@ local SettingsSchema = {
                         {
                             id = "xray_entry_lists",
                             type = "radio",
+                            quick = 1,
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 local picked = f.xray_entry_lists
@@ -1390,6 +1391,7 @@ local SettingsSchema = {
                         {
                             id = "xray_appearances_rows",
                             type = "radio",
+                            quick = 1,
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 local mode = f.xray_appearances_rows or "compact"

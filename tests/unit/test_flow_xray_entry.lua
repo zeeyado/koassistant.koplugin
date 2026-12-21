@@ -1056,24 +1056,18 @@ end
 local PAGE_BUTTONS = { ["Chapter Appearances"] = true, ["AI Wiki"] = true, ["View AI Wiki"] = true,
     ["Chat about this"] = true }
 
-TestRunner:test("a held row: the entry's menu, named after it, hanging from the row", function()
+TestRunner:test("a held row: the entry's menu, named after it, in the middle of the screen", function()
     local data, file = KoaMock.xray("Mock Series 3")
     local b = browser(data, file)
-    local held, rows = listWith(b, "Gil Rook")
+    local held = listWith(b, "Gil Rook")
     TestRunner:assertTrue(held.entry_ref.item == entry(data, "characters", "Gil Rook"), "the row names its entry")
     TestRunner:assertEqual(held.entry_ref.nav_context.category_label, "Cast", "and the list the page would walk")
-    -- the list has drawn its rows: the menu hangs from the held one
-    local at = { x = 0, y = 240, w = 800, h = 60 }
-    b.menu.item_group = { { entry = rows[1], dimen = { x = 0, y = 60, w = 800, h = 60 } },
-        { entry = held, dimen = at } }
-    if rows[1] == held then b.menu.item_group = { { entry = held, dimen = at } } end
     ui.stack = {}
     local ok, err = pcall(withKeys, function()
         local menu = b:_showEntryMenu(held)
         TestRunner:assertTrue(menu ~= nil and ui:top() == menu, "a menu is shown")
         TestRunner:assertEqual(menu.title, "Gil Rook")
-        local got, below = menu.anchor()
-        TestRunner:assertTrue(got == at and below == true, "under the held row")
+        TestRunner:assertTrue(menu.anchor == nil, "in the middle of the screen: it hangs from no row")
         local texts = table.concat(ui:texts(menu), " | ")
         for _idx, want in ipairs({ "Chapter Appearances", "AI Wiki", "Chat about this", "Illustrate…",
                 "Edit this entry:", "Names and matching…", "Merge with another entry…" }) do
@@ -1400,6 +1394,82 @@ TestRunner:test("the list hands a held row to the entry's menu, and takes no hol
     -- every list of this book's entries builds its rows through entryRow
     local _n, built = src:gsub("entryRow%(self_ref, ", "")
     TestRunner:assertEqual(built, 6, "the builder itself and the five lists (a new list of entries: one more)")
+end)
+
+print("")
+print("  [The menu's settings rows (B942)]")
+
+TestRunner:test("the menu ends with the page's settings, X-Ray Settings… and Quick Settings under one double line", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local b = browser(data, file)
+    local panels, lists, calls = {}, {}, {}
+    local saved_popup = plugin.showQuickSettingsPopup
+    plugin.onKOAssistantAISettings = function() end
+    plugin.showFeaturePanel = function(_self, id, opts) panels[#panels + 1] = { id = id, opts = opts } end
+    plugin.showQuickSettingsPopup = function(_self, title, items, _close_on_select, on_close)
+        lists[#lists + 1] = { title = title, items = items, on_close = on_close }
+    end
+    b._unwindToRoot = function() calls[#calls + 1] = "root" end
+    b.showCategoryItems = function(_self, cat) calls[#calls + 1] = "open " .. tostring(cat.key) end
+    local function menuOf()
+        ui.stack = {}
+        b:_openOptionsDialog({ {{ text = "Info" }} }, function() end, { {{ text = "Carried entries: X…" }} })
+        local menu, out = ui:top(), {}
+        for _idx, row in ipairs(menu.buttons) do out[#out + 1] = row[1] and row[1].text or "==" end
+        return table.concat(out, " | "), menu
+    end
+    local function tap(menu, text)
+        for _idx, row in ipairs(menu.buttons) do
+            if row[1] and row[1].text == text then return row[1].callback() end
+        end
+        error("no row " .. text)
+    end
+    local ok, err = pcall(function()
+        -- the first page: no list of entries on it
+        local texts, menu = menuOf()
+        TestRunner:assertEqual(texts, "Info | Open Book | == | Carried entries: X… | X-Ray Settings… | Quick Settings")
+        tap(menu, "X-Ray Settings…")
+        TestRunner:assertEqual(panels[1].id, "xray_settings_menu")
+        TestRunner:assertEqual(panels[1].opts.file, file, "the panel is this book's")
+        panels[1].opts.on_close()
+        TestRunner:assertEqual(#calls, 0, "nothing changed: the page stays")
+        -- a category's page: how its list shows the entries, the Settings row itself
+        b.nav_stack = { {} }
+        b.location = { category_key = "characters", category_label = "Cast" }
+        texts, menu = menuOf()
+        TestRunner:assertEqual(texts,
+            "Info | Open Book | == | Carried entries: X… | Entry Lists: Roomy ▾ | X-Ray Settings… | Quick Settings")
+        tap(menu, "Entry Lists: Roomy ▾")
+        TestRunner:assertEqual(lists[1].title, "Entry Lists")
+        lists[1].on_close()
+        TestRunner:assertEqual(#calls, 0, "the list closed with no pick: the page stays")
+        features.xray_entry_lists = "compact"
+        lists[1].on_close()
+        TestRunner:assertEqual(table.concat(calls, ", "), "root, open characters",
+            "a new look: the category is opened again from the first page")
+        -- the same after the panel, where the look is a row too
+        calls = {}
+        texts, menu = menuOf()
+        TestRunner:assertTrue(texts:find("Entry Lists: Compact ▾", 1, true) ~= nil, texts)
+        tap(menu, "X-Ray Settings…")
+        features.xray_entry_lists = "names"
+        panels[#panels].opts.on_close()
+        TestRunner:assertEqual(table.concat(calls, ", "), "root, open characters")
+        -- a deeper page (a list of connections): the row is not offered, and a
+        -- look picked in the panel shows from the next list
+        calls = {}
+        b.nav_stack = { {}, {} }
+        texts, menu = menuOf()
+        TestRunner:assertTrue(texts:find("Entry Lists", 1, true) == nil, texts)
+        tap(menu, "X-Ray Settings…")
+        features.xray_entry_lists = "roomy"
+        panels[#panels].opts.on_close()
+        TestRunner:assertEqual(#calls, 0)
+    end)
+    features.xray_entry_lists = nil
+    plugin.onKOAssistantAISettings, plugin.showFeaturePanel = nil, nil
+    plugin.showQuickSettingsPopup = saved_popup
+    if not ok then error(err, 0) end
 end)
 
 -- ------------------------------------------------------------------ cleanup

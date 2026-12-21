@@ -513,8 +513,8 @@ do
     S.check(S.find("Nothing to show yet (tap to see why)") ~= nil, "and its first page says there is nothing to show yet")
     XrayBrowser:showOptions()
     S.settle()
-    S.check(rows() == "Spoiler protection: On ▾ | About this story guide | Remove story guide… | Quick Settings",
-        "its menu has the protection row, About and Remove, and none of an X-Ray's own rows (" .. rows() .. ")")
+    S.check(rows() == "Spoiler protection: On ▾ | About this story guide | Remove story guide… | X-Ray Settings… | Quick Settings",
+        "its menu has the protection row, About and Remove, none of an X-Ray's own rows, and the settings last (" .. rows() .. ")")
     S.closeAll()
 
     -- read two chapters; the X-Ray button now opens the guide's own short menu

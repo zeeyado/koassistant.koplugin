@@ -47,13 +47,23 @@ Tapping X-Ray always opens its popup, whatever the coverage. Without an X-Ray it
 | **Section X-Rays…** | View, generate and merge [section X-Rays](#section-x-rays) |
 | **Versions (N)…** | The free switches between checkpoints, and **All versions (N)…** |
 | **Link and merge…** | When the book is in a group or has section X-Rays: the carried list, the AI merges, and **Find duplicate entities…** |
-| **Automatic X-Ray: …** | This book's [Automatic X-Ray](#automatic-x-ray): Follow global, On or Off (EPUB and other flowing books only) |
 | A line about spoiler protection | While protection is on: says that checkpoints follow your position (or that the installed X-Ray covers the whole book, or reaches past your position); tap it for this book's spoiler setting |
-| **Marking & lookup…** | This book's [marking and lookup settings](#marking-and-lookup-settings) |
+| **X-Ray Settings…** | The [X-Ray Settings panel](#the-x-ray-settings-panel): this book's Automatic X-Ray and spoiler protection, how the browser's lists look, marking and lookup, and the way to every other X-Ray setting |
 
 Rows with nothing to offer are left out, and a group holding a single row shows that row directly. While a build or a background update runs, its progress row (tap to cancel) takes the update row's place, and a checkpoint build has **Show build progress…** under it, which brings the build's window back. The title adds your position and what is waiting ("You're at 34%. The next checkpoint (40%) is already built and installs when you reach it."), and "Last auto-update failed" with the reason after a background update failed. The popup redraws itself while it is open.
 
-Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…** (for the open book, once turned on in Settings → Advanced: [Story guides from BookOrbit](#story-guides-from-bookorbit)), the Section X-Rays group, a Versions group when archived versions or checkpoints exist, the Automatic X-Ray row, and **Marking & lookup…** when the book has section X-Rays or belongs to a group whose other books have X-Rays.
+Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…** (for the open book, once turned on in Settings → Advanced: [Story guides from BookOrbit](#story-guides-from-bookorbit)), the Section X-Rays group, a Versions group when archived versions or checkpoints exist, and **X-Ray Settings…**.
+
+### The X-Ray Settings panel
+
+**X-Ray Settings…** is a row of the X-Ray popup and of the X-Ray browser's ☰ menu on every page. Both open the same short panel:
+
+- **Automatic X-Ray: …** for this book ([Automatic X-Ray](#automatic-x-ray): Follow global, On or Off; shown for an open EPUB or other flowing book).
+- **Spoiler protection: …** for this book.
+- **Entry Lists: …** and **Chapter Appearances Rows: …**: how the browser's lists look, for all books.
+- **Marking & lookup…**: this book's [marking and lookup settings](#marking-and-lookup-settings).
+- **This Book's X-Ray…**: Book Settings → X-Ray (when updates install, checkpoint spacing, what a new X-Ray contains).
+- **All Settings…** opens Settings → Reading & Library → X-Ray, with every X-Ray setting for all books.
 
 ### The creation form
 
@@ -173,7 +183,7 @@ If your device has emoji fonts, Settings → Display Settings → Emoji → Emoj
 
 Tap a category for its entries. Each row has the entry's name in bold, a person's or a work's role beside it, and the start of its description on a second line. A Story Arc or Argument Development row ends with its chapter, and an entry carried from another book ends with that book (**Book 2** in a series, its title otherwise). When a description opens with the entry's own name, the line starts after the name and is marked **…**, because the name stands right above it. Settings → Reading & Library → X-Ray → Entry Lists picks how these lists look: **Roomy** (the default: the name written larger, one line of description and space around each entry), **Two lines** (more of each description, fewer entries on a page), **Compact** (the name at the list's size and the most described entries on a page) or **Names only** (one line per entry, with the role at the end of the row). Search results, the lists **Look up in X-Ray** opens and the list you pick from when you link a carried name use the same rows and follow the same setting.
 
-**Long-press an entry's row** for its menu without opening its page: **Chapter Appearances**, **AI Wiki** and **Chat about this**, then everything the page's **More…** holds ([Entry pages](#entry-pages)). The menu opens at the row, and what you open from it returns to the list you were on, not to the entry's page: **Names and matching…** stays over the list while you add a name or change how one is matched. Only a change to the entry itself (a new main name, a merge, a link) shows the changed entry's page afterwards, as it does from that page. Every list of this book's own entries has it: a category, Mentions, search results and an entry's list of connections. Carried entries and entries of other books do not.
+**Long-press an entry's row** for its menu without opening its page: **Chapter Appearances**, **AI Wiki** and **Chat about this**, then everything the page's **More…** holds ([Entry pages](#entry-pages)). The menu opens in the middle of the screen, titled with the entry's name, and what you open from it returns to the list you were on, not to the entry's page: **Names and matching…** stays over the list while you add a name or change how one is matched. Only a change to the entry itself (a new main name, a merge, a link) shows the changed entry's page afterwards, as it does from that page. Every list of this book's own entries has it: a category, Mentions, search results and an entry's list of connections. Carried entries and entries of other books do not.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browser.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browser.png" width="300" alt="An X-Ray's first page: the categories with their counts, then Current State, Mentions, Search X-Ray and Full View"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry-list.png" width="300" alt="A category's entries: each name in bold, its role beside it, the start of its description below"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -256,10 +266,9 @@ The X-Ray browser's ☰ menu holds:
 - **All versions (N)…**.
 - **Link and merge…**: the same group as in the X-Ray popup, here whether or not the book is in a group.
 - **→ Group**, in a book group: the group's books; tap one to switch to its X-Ray, at the same entry when it has one.
-- **Carried entries: …**, when the book has carried entries: whether they also show inside the categories.
 - **Info**: model, progress, date, type, what it was built with (the preset, or Custom with its categories, depth and Current State), source, whether reasoning or web search was used, merges and the books background came from, how many checkpoints exist and which one is installed.
 - **Open Book**, when the X-Ray was opened from the file browser.
-- **Quick Settings**, last: the [panel](Setup-Gestures-and-Panels#quick-settings), over the browser.
+- Under a double line, the settings. **Carried entries: …**, when the book has carried entries: whether they also show inside the categories. **Entry Lists: …**, on a category's page (Cast, World, Ideas and the others): how the lists show their entries; the page is drawn again at once in the look you pick. **X-Ray Settings…**: the [X-Ray Settings panel](#the-x-ray-settings-panel). **Quick Settings**, last: the [panel](Setup-Gestures-and-Panels#quick-settings), over the browser.
 
 A version you are viewing gets **Install or delete this version…** (**Install or delete this checkpoint…** for a checkpoint) and **Other versions…** instead. A section X-Ray's menu has **Delete Section X-Ray** and **Info**.
 
@@ -317,7 +326,7 @@ Select text while reading and tap **Look up in X-Ray** (in the highlight menu an
 
 ### Marking and lookup settings
 
-Everything in this section is set for all books under Settings → Reading & Library → X-Ray: **X-Ray Entry for Matching Selections** (on by default), **Passive Marking** (on), **Tap Marked Words to Open** (on), **Upcoming Entities** (on), **Upcoming Entity Cards** (name only), **Card Shows** (first sentence only), **Entity Card First** (on), **Card Style** (footnote panel), **Marking Density** (after 10 unseen pages) and **Mark** (all entities). Each can be set per book, from the X-Ray popup's **Marking & lookup…** or Book Settings → X-Ray. **Marking & lookup…** names what the marks and lookups read (this book's X-Ray, its section X-Rays, the other books in its group), and **Use global marking settings for this book** drops the book's own choices.
+Everything in this section is set for all books under Settings → Reading & Library → X-Ray: **X-Ray Entry for Matching Selections** (on by default), **Passive Marking** (on), **Tap Marked Words to Open** (on), **Upcoming Entities** (on), **Upcoming Entity Cards** (name only), **Card Shows** (first sentence only), **Entity Card First** (on), **Card Style** (footnote panel), **Marking Density** (after 10 unseen pages) and **Mark** (all entities). Each can be set per book, from **Marking & lookup…** in the [X-Ray Settings panel](#the-x-ray-settings-panel) or Book Settings → X-Ray. **Marking & lookup…** names what the marks and lookups read (this book's X-Ray, its section X-Rays, the other books in its group), and **Use global marking settings for this book** drops the book's own choices.
 
 ## Keeping the X-Ray current
 
@@ -381,7 +390,7 @@ Automatic X-Ray keeps a book's X-Ray up to your reading position in the backgrou
 
 **Two ways to turn it on:**
 
-- **For one book**: set **Automatic X-Ray** to **On** (the X-Ray popup's **Automatic X-Ray:** row, or Book Settings → X-Ray). A per-book On is self-contained: it covers the first build too, whatever the global setting. A per-book Off always wins.
+- **For one book**: set **Automatic X-Ray** to **On** (the **Automatic X-Ray:** row of the [X-Ray Settings panel](#the-x-ray-settings-panel), or Book Settings → X-Ray). A per-book On is self-contained: it covers the first build too, whatever the global setting. A per-book Off always wins.
 - **For all books**: Settings → Reading & Library → X-Ray → Automatic X-Ray (all books). This only continues X-Rays you have already started; a book with no X-Ray is left alone until you start one.
 
 **Nothing starts a book's first X-Ray on its own.** The two ways to start one are the creation form's **In checkpoints, as I read (automatic)** and the per-book **On**. Neither spends anything unannounced: when there is work to do, a confirmation says how many background requests it needs right now and waits for **Start**, and Cancel leaves automatic building off. If a book is left switched On while it has no X-Ray, the same confirmation appears the moment the first build would start, with **Cancel (turn Automatic X-Ray off)** as the way out. Deleting a book's X-Ray also turns its Automatic X-Ray off, so nothing restarts behind you.

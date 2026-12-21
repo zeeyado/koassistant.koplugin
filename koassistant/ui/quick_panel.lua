@@ -128,6 +128,36 @@ function QuickPanel.choices(item, menu_item)
     return out
 end
 
+-- A row's list of choices, titled with the row's name without its value; a
+-- list of boxes to tick stays open until it is closed
+local function openList(plugin, item, menu_item, on_done)
+    local items = menu_item.sub_item_table or menu_item.sub_item_table_func()
+    local ticks = false
+    for _idx, it in ipairs(items or {}) do
+        if it.checked_func and not it.radio then ticks = true end
+    end
+    local label = labelOf(menu_item)
+    plugin:showQuickSettingsPopup(item.text or label:match("^(.-): ") or label,
+        QuickPanel.popupItems(items), not ticks, on_done)
+end
+
+--- One Settings row that opens a list, as a row of a menu elsewhere (a
+--- page's own setting in that page's menu): the words a panel shows for it,
+--- and its list.
+-- @param item_id the row's id in the schema
+-- @return table|nil { text, pick(on_done) }: on_done runs at every exit of the list
+function QuickPanel.row(plugin, item_id)
+    local SettingsSchema = require("koassistant.ui.settings_schema")
+    local SettingsManager = require("koassistant.ui.settings_manager")
+    local item = SettingsSchema:getItemById(item_id)
+    local menu_item = item and SettingsManager:createMenuItem(plugin, item, SettingsSchema)
+    if not (menu_item and (menu_item.sub_item_table or menu_item.sub_item_table_func)) then return nil end
+    return {
+        text = QuickPanel.dialText(item, menu_item),
+        pick = function(on_done) openList(plugin, item, menu_item, on_done) end,
+    }
+end
+
 --- A screen's panel rows in their groups, without widgets: the rows the
 --- schema marks `quick = <n>`, the groups by their number, a group's rows in
 --- the screen's order.
@@ -173,8 +203,10 @@ end
 --   rows(redraw, close)  the caller's own rows: a list of button rows, each
 --                { [group = n,] { text, callback, hold_callback, enabled }, ... }
 --                (a row closes nothing by itself). With `group` the row ends
---                that group; without, the rows stand together under a double
---                line of their own, above the foot.
+--                that group; with `top = true` it stands first, above the
+--                screen's own rows (the values of the one thing the panel was
+--                opened for); without either, the rows stand together under a
+--                double line of their own, above the foot.
 -- @return table|nil the dialog, shown
 function QuickPanel.show(plugin, screen_id, opts)
     opts = opts or {}
@@ -230,16 +262,7 @@ function QuickPanel.show(plugin, screen_id, opts)
                     menu_item.callback(nil)
                     redraw()
                 elseif menu_item.sub_item_table or menu_item.sub_item_table_func then
-                    local items = menu_item.sub_item_table or menu_item.sub_item_table_func()
-                    -- a list of boxes to tick stays open until it is closed
-                    local ticks = false
-                    for _idx, it in ipairs(items or {}) do
-                        if it.checked_func and not it.radio then ticks = true end
-                    end
-                    -- the list is titled with the row's name, without its value
-                    local label = labelOf(menu_item)
-                    plugin:showQuickSettingsPopup(item.text or label:match("^(.-): ") or label,
-                        QuickPanel.popupItems(items), not ticks, redraw)
+                    openList(plugin, item, menu_item, redraw)
                 elseif menu_item.callback then
                     -- a number's spinner, a row that runs something: the row's
                     -- own code, which redraws "its menu" when it is done
@@ -251,14 +274,16 @@ function QuickPanel.show(plugin, screen_id, opts)
         }
     end
     -- the caller's rows, as button rows
-    local grouped, loose = {}, {}
+    local grouped, loose, top = {}, {}, {}
     for _idx, row in ipairs(opts.rows and opts.rows(redraw, close) or {}) do
         local buttons = {}
         for _j, b in ipairs(row) do
             buttons[#buttons + 1] = { text = b.text, callback = b.callback, hold_callback = b.hold_callback, enabled = b.enabled }
         end
         if #buttons > 0 then
-            if row.group ~= nil then
+            if row.top then
+                top[#top + 1] = buttons
+            elseif row.group ~= nil then
                 grouped[row.group] = grouped[row.group] or {}
                 table.insert(grouped[row.group], buttons)
             else
@@ -268,8 +293,9 @@ function QuickPanel.show(plugin, screen_id, opts)
     end
 
     local buttons = {}
-    for g, group in ipairs(groups) do
-        if g > 1 then buttons[#buttons + 1] = {} end
+    for _idx, row in ipairs(top) do buttons[#buttons + 1] = row end
+    for _g, group in ipairs(groups) do
+        if #buttons > 0 then buttons[#buttons + 1] = {} end
         for _idx, entry in ipairs(group) do
             local choices = QuickPanel.choices(entry.item, entry.menu_item)
             buttons[#buttons + 1] = choices and choiceRow(entry, choices) or { dial(entry) }
