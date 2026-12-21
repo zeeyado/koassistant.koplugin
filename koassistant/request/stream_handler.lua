@@ -488,8 +488,24 @@ end
 -- measured on the first window of a session, exact from then on
 local dialog_chrome = {}
 
+--- A window's button rows for ONE build of it. KOReader's InputDialog adds
+--- its scroll buttons to the first row it is handed, which is the caller's
+--- own table, and buildInChatFrame may build a window twice: rows handed to
+--- both builds got the arrows twice (the first window after a start showed
+--- four, two of them the freed window's). Every build takes a copy.
+local function ownRows(rows)
+    local out = {}
+    for i, row in ipairs(rows) do
+        local copy = {}
+        for j, button in ipairs(row) do copy[j] = button end
+        out[i] = copy
+    end
+    return out
+end
+
 --- A stream window in the chat window's frame (B696): `build(text_height)`
---- makes the InputDialog, `height` is the chat window's height (the inside of
+--- makes the InputDialog (with `buttons = ownRows(...)`: it may run twice),
+--- `height` is the chat window's height (the inside of
 --- its frame; UIConstants), `kind` names the input widget ("markdown" |
 --- "plain"). The height of the text was the window's minus a guess at
 --- everything around it (120 scaled pixels), so the stream's frame stood a
@@ -592,7 +608,7 @@ function StreamHandler.showToolStatusDialog(opts)
             condensed = true,
             auto_para_direction = true,
             scroll_by_pan = true,
-            buttons = { button_row },
+            buttons = ownRows({ button_row }),
         }
     end, window_height, "plain", stop)
     if large_dialog then clampDialogToChatRegion(dialog) end
@@ -1618,7 +1634,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             condensed = true,
             auto_para_direction = true,
             scroll_by_pan = true,
-            buttons = dialog_buttons,
+            buttons = ownRows(dialog_buttons),
             -- The Markdown view's render options (koassistant/request/stream_markdown.lua)
             koa_stream = markdown_stream and {
                 features = settings and settings.features,

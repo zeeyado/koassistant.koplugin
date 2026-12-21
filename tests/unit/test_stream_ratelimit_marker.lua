@@ -683,7 +683,59 @@ TestRunner:test("both stream windows are built through it, at their sources", fu
     local _b, framed = src:gsub("buildInChatFrame%(function%(text_height%)%s*return InputDialog:new{", "")
     TestRunner:assertEqual(dialogs, 2, "the lookup status window and the stream window")
     TestRunner:assertEqual(framed, dialogs, "each inside the frame builder")
+    local _c, own = src:gsub("\n%s+buttons = ownRows%(", "")
+    TestRunner:assertEqual(own, dialogs, "each build with button rows of its own (the builder may build twice)")
+    local _d, handed = src:gsub("\n%s+buttons = ", "")
+    TestRunner:assertEqual(handed, own, "and no window hands the builder its rows themselves")
     TestRunner:assertTrue(not src:find("title_bar:init()", 1, true), "no title bar is laid out again without the clear")
+end)
+
+TestRunner:test("a window built twice shows its scroll arrows once: each build has rows of its own", function()
+    -- KOReader's InputDialog appends its scroll buttons to the first row it is
+    -- handed (InputDialog:_addScrollButtons: `row = self.buttons[1]`), the
+    -- caller's own table. The first status or stream window after a start is
+    -- built twice (the measure), and showed four arrows, two of them dead.
+    local real_new = InputDialogStub.new
+    local built = {}
+    InputDialogStub.new = function(class, o)
+        local d = real_new(class, o)
+        if d.add_scroll_buttons then
+            local row = d.buttons[1]
+            row[#row + 1] = { text = "△", id = "up" }
+            row[#row + 1] = { text = "▽", id = "down" }
+        end
+        -- a chrome that is not the builder's guess: the window is built once more
+        d.dialog_frame = { getSize = function() return { w = 100, h = d.text_height + 231 } end }
+        d.free = function() end
+        built[#built + 1] = d
+        return d
+    end
+    -- a fresh copy of the module: its measure of a window's chrome is empty,
+    -- as after a start, and this test's measure stays out of the other tests
+    local loaded = package.loaded["koassistant.request.stream_handler"]
+    package.loaded["koassistant.request.stream_handler"] = nil
+    local ok, err = pcall(function()
+        local Fresh = require("koassistant.request.stream_handler")
+        local handle = Fresh.showToolStatusDialog({ settings = {}, initial_text = "Looking up", on_stop = function() end,
+            on_skip = function() end })
+        TestRunner:assertEqual(#built, 2, "built twice: on the guess, then at the measure")
+        local ids = {}
+        for _i, b in ipairs(built[2].buttons[1]) do ids[#ids + 1] = b.id end
+        TestRunner:assertEqual(table.concat(ids, ","), "close,skip_lookups,up,down", "the shown window: one pair of arrows")
+        TestRunner:assertTrue(built[1].buttons[1] ~= built[2].buttons[1], "the two builds do not share a row")
+        handle.close()
+        -- the next window is built once, and has its pair too
+        built = {}
+        local again = Fresh.showToolStatusDialog({ settings = {}, initial_text = "Looking up", on_stop = function() end })
+        TestRunner:assertEqual(#built, 1, "the measure serves the next window")
+        ids = {}
+        for _i, b in ipairs(built[1].buttons[1]) do ids[#ids + 1] = b.id end
+        TestRunner:assertEqual(table.concat(ids, ","), "close,up,down")
+        again.close()
+    end)
+    InputDialogStub.new = real_new
+    package.loaded["koassistant.request.stream_handler"] = loaded
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:suite("a stream that pauses after its first words shows the waiting dots (B709, #126)")
