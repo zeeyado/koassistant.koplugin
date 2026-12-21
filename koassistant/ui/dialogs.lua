@@ -307,13 +307,17 @@ end
 -- so indicator won't show. This is intentional - we only indicate when
 -- reasoning was actually USED, not just when it was requested.
 
--- Per-book web-search override (true/false, or nil = follow global). Resolved from the
--- book's sidecar via book_metadata — the same route as the response-language override in
--- buildUnifiedRequestConfig; general/library chats carry no book_metadata and fall through.
-local function bookWebSearchOverride(features)
-    local file = features and features.book_metadata and features.book_metadata.file
+-- Per-book web-search override (true/false, or nil = follow global), read from
+-- the request's own book (BookSettings.requestBook: the book the response
+-- language, the effort dials and the Background are read from). It used to be
+-- found through book_metadata alone, which a selection entry does not carry: an
+-- action tapped directly on a selection then followed the global switch,
+-- whatever the book said, on or off (B913). General chats name no book and
+-- fall through.
+local function bookWebSearchOverride(features, ui)
+    local file = features and BookSettings.requestBook(features, ui)
     if not file then return nil end
-    return BookSettings.webSearchOverride(SafeDocSettings.resolve(file))
+    return BookSettings.webSearchOverride(SafeDocSettings.resolve(file, ui))
 end
 
 -- @param config: Configuration to modify (modified in-place)
@@ -449,7 +453,9 @@ end
 -- model precedence; `model` = the config's own before the bake), never to a
 -- model that has no search: told to "search the web to verify" with no tool
 -- declared, one answered with its own tool-call markup.
-local function webSearchPreview(action, features, provider, model)
+-- `ui` = the bake's (plugin.ui): the book's own value is read from the
+-- request's book, which for a selection is the open one (B913).
+local function webSearchPreview(action, features, provider, model, ui)
     features = features or {}
     local ws = action and action.enable_web_search
     local run_variant = features._run_variant
@@ -465,7 +471,7 @@ local function webSearchPreview(action, features, provider, model)
     end
     if ws == nil and run_web ~= nil then ws = run_web == true end
     if ws == nil then ws = features._web_search_active end
-    if ws == nil then ws = bookWebSearchOverride(features) end
+    if ws == nil then ws = bookWebSearchOverride(features, ui) end
     if run_web == nil and quickPresetForces("web", quick, features, action) then ws = false end
     local on
     if ws ~= nil then
@@ -734,22 +740,12 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     -- request while Background had its own fallback (injection_gating_audit).
     -- General/library: no single book → globals (library keeps its first-book
     -- metadata behavior for the language override, as before).
-    local lang_file = features.book_metadata and features.book_metadata.file
-    if not features.is_general_context and not features.is_library_context then
-        local doc_file = plugin and plugin.ui and plugin.ui.document
-            and plugin.ui.document.file
-        if features.is_book_context then
-            lang_file = lang_file or doc_file   -- explicit target (file browser) wins
-        elseif features._xray_entry_book ~= nil then
-            -- a highlight-shaped request that names its own book (an X-Ray
-            -- entry's, the book of the window its text was selected in), or
-            -- says it has none: that book's Background, response language,
-            -- effort dials and spoiler posture, never the open book's (B829)
-            lang_file = require("koassistant.books.book_settings").highlightRunBook(features, plugin and plugin.ui)
-        else
-            lang_file = doc_file or lang_file   -- highlight: the open book wins
-        end
-    end
+    -- A highlight-shaped request that names its own book (an X-Ray entry's,
+    -- the book of the window its text was selected in), or says it has none:
+    -- that book's Background, response language, effort dials and spoiler
+    -- posture, never the open book's (B829). The rule itself is
+    -- BookSettings.requestBook, which the web search value reads too (B913).
+    local lang_file = BookSettings.requestBook(features, plugin and plugin.ui)
     if lang_file then
         -- The book's language only for a request about one book: a library action
         -- keeps its first book's explicit override, as before, but is not answered
@@ -778,7 +774,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     elseif features._web_search_active ~= nil then
         config.enable_web_search = features._web_search_active
     else
-        config.enable_web_search = bookWebSearchOverride(features)
+        config.enable_web_search = bookWebSearchOverride(features, plugin and plugin.ui)
     end
     features._web_search_active = nil
 
@@ -5798,7 +5794,8 @@ if prune_book_text then
     -- With the request's own model (the copy's, an action's pin included):
     -- the wording goes only where that provider and model can search (B798).
     message_data.web_search_active = webSearchPreview(prompt, temp_config.features,
-        temp_config.provider or config.provider or config.default_provider, temp_config.model)
+        temp_config.provider or config.provider or config.default_provider, temp_config.model,
+        plugin and plugin.ui)
 
     -- Spoiler protection, message side (spoiler_posture_plan.md §3, B3/B4): resolve
     -- the request-layer posture for this action so prompts carrying
@@ -9185,7 +9182,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- text not Never, a tool-capable provider, the open book), whatever the
         -- Tools chip says (the chip governs the popup's default pick only).
         local indicator_opts = {
-            effective_web_search = session_web_search == true,
+            -- (and only where this provider can search: where the Web chip
+            -- reads "N/A" no button says it follows it)
+            effective_web_search = session_web_search == true
+                and ConfigHelper:supportsWebSearch(configuration) == true,
             -- A9 (b) verify round: hide an ACCEPTING action's follows-default
             -- (🌐) when the ⚡ preset would strip web from its send — the chip
             -- label describes the freeform posture, the button badge the action
@@ -14435,7 +14435,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         run_web = nil
     end
     if action.enable_web_search == nil and not web_off then
-        local ws = bookWebSearchOverride(configuration and configuration.features)
+        local ws = bookWebSearchOverride(configuration and configuration.features, ui)
         if run_web ~= nil then
             retry_web_was_on = run_web == true
         elseif ws ~= nil then

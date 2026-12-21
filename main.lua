@@ -818,11 +818,13 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
   local fb_actions = self.action_service and self.action_service:getFileBrowserActions() or {}
   if #fb_actions > 0 then
     local self_ref = self
+    -- the marks say what a tap runs with for THIS book (read once for the menu)
+    local fb_marks = ActionService.tapIndicatorOpts(self, features, file)
     for _idx, fb_action in ipairs(fb_actions) do
       local full_action = self.action_service and self.action_service:getAction("book", fb_action.id)
       local action_for_hold = full_action or fb_action
       table.insert(buttons, {
-        text = Constants.koaLabel(ActionService.getActionDisplayText(action_for_hold, features), "file_browser", features, action_for_hold),
+        text = Constants.koaLabel(ActionService.getActionDisplayText(action_for_hold, features, fb_marks), "file_browser", features, action_for_hold),
         allow_hold_when_disabled = true,
         callback = function()
           local UIManager = require("ui/uimanager")
@@ -7115,9 +7117,11 @@ function AskGPT:syncDictButtons()
   local popup_actions = self.action_service:getDictionaryPopupActionObjects(has_open_book, document_path)
 
   local self_ref = self
+  -- the marks say what a tap runs with for the open book (read once per sync)
+  local marks = ActionService.tapIndicatorOpts(self, features)
   for i, action in ipairs(popup_actions) do
     local act = action  -- capture per-iteration for closures
-    local spec = DictButtons.scaffold(act, i, ActionService.getActionDisplayText(act, features), features)
+    local spec = DictButtons.scaffold(act, i, ActionService.getActionDisplayText(act, features, marks), features)
     spec.show_func = function(popup)
       local has_doc = (self_ref.ui and self_ref.ui.document) ~= nil
       local visible = DictButtons.shouldShow(popup, act, has_doc, function()
@@ -7429,6 +7433,9 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
     return  -- No actions configured
   end
 
+  -- the marks say what a tap runs with for the open book (read once per window)
+  local marks = ActionService.tapIndicatorOpts(self, features)
+
   -- Helper function to create a button for an action
   local function createActionButton(action)
     if action.local_handler == "model_switch" then
@@ -7447,13 +7454,14 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
     if action.local_handler == "lookup_chat" then
       -- The chat button (B842), as on the new API
       return {
+        -- static-marks: it opens a chat window about the lookup, no request of its own
         text = Constants.koaLabel(ActionService.getActionDisplayText(action, features), "dictionary", features, action),
         font_bold = true,
         callback = function() self_ref:chatAboutLookup(dict_popup) end,
       }
     end
     return {
-      text = Constants.koaLabel(ActionService.getActionDisplayText(action, features), "dictionary", features, action),
+      text = Constants.koaLabel(ActionService.getActionDisplayText(action, features, marks), "dictionary", features, action),
       font_bold = true,
       callback = function()
         self_ref:executeDictAction(action, word, dict_popup, non_reader_lookup, lookup_book)
@@ -19883,12 +19891,14 @@ function AskGPT:onKOAssistantQuickActions()
 
   -- 1. Book actions from unified quick actions list (built-in defaults + user-added)
   local features = self.settings:readSetting("features") or {}
+  -- the marks say what a tap runs with for the open book (read once per panel)
+  local qa_marks = ActionService.tapIndicatorOpts(self, features)
   local quick_action_ids = self.action_service:getQuickActions()
   for _idx, action_id in ipairs(quick_action_ids) do
     local action = self.action_service:getAction("book", action_id)
     if action and action.enabled ~= false then
       addButton({
-        text = ActionService.getActionDisplayText(action, features),
+        text = ActionService.getActionDisplayText(action, features, qa_marks),
         allow_hold_when_disabled = true,
         callback = function()
           UIManager:close(dialog)
@@ -20986,7 +20996,10 @@ function AskGPT:registerHighlightMenuActions()
           local document_path = has_open_book and self.ui.document.file
           list = self.action_service:getHighlightMenuActionObjects(has_open_book, document_path)
         end
-        menu_memo = { list = list, features = cur_features }
+        -- (and what the marks on the buttons say: what a tap runs with for
+        -- the open book, read once per menu)
+        menu_memo = { list = list, features = cur_features,
+          marks = ActionService.tapIndicatorOpts(self, cur_features) }
       end
       local cur_features = menu_memo.features
       local action = menu_memo.list[slot_index]
@@ -21021,7 +21034,7 @@ function AskGPT:registerHighlightMenuActions()
         self:runOnSelection(action, reader_highlight_instance, variant, cur_features)
       end
       return {
-        text = Constants.koaLabel(ActionService.getActionDisplayText(action, cur_features), "highlight", cur_features, action),
+        text = Constants.koaLabel(ActionService.getActionDisplayText(action, cur_features, menu_memo.marks), "highlight", cur_features, action),
         enabled = Device:hasClipboard(),
         allow_hold_when_disabled = true,
         hold_callback = function()
@@ -22508,6 +22521,7 @@ function AskGPT:buildHighlightBypassActionMenu()
   for _i, item in ipairs(all_actions) do
     local action = item.action
     local action_id = action.id
+    -- static-marks: a list to pick which action a hold runs; it names actions, no tap runs one
     local action_text = ActionService.getActionDisplayText(action, features)
     table.insert(menu_items, {
       text = action_text,
@@ -22566,6 +22580,7 @@ function AskGPT:buildDictionaryBypassActionMenu()
   for _i, item in ipairs(all_actions) do
     local action = item.action
     local action_id = action.id
+    -- static-marks: a list to pick which action a hold runs; it names actions, no tap runs one
     local action_text = ActionService.getActionDisplayText(action, features)
     table.insert(menu_items, {
       text = action_text,
@@ -25492,6 +25507,7 @@ function AskGPT:lookupChatButton(popup)
       local self_ref = self
       return {
         id = "koassistant_lookup_chat",
+        -- static-marks: it opens a chat window about the lookup, no request of its own
         text = DictButtons.label(ActionService.getActionDisplayText(action, features), features, action),
         callback = function() self_ref:chatAboutLookup(popup) end,
         hold_callback = function()

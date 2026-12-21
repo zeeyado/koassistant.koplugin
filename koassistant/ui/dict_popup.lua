@@ -460,7 +460,8 @@ local function menuRows(state, popup)
     if action and state.plugin.executeDictAction then
         local ActionService = require("koassistant.prompts.action_service")
         rows[#rows + 1] = {
-            text = ActionService.getActionDisplayText(action, features),
+            text = ActionService.getActionDisplayText(action, features,
+                ActionService.tapIndicatorOpts(state.plugin, features)),
             callback = function()
                 -- the run reads the word's sentence off KOReader's selection
                 -- now; the popup goes after (its answer has its own place)

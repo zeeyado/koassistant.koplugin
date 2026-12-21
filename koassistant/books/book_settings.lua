@@ -897,6 +897,26 @@ function BookSettings.highlightRunBook(features, ui)
     return ui and ui.document and ui.document.file or nil
 end
 
+--- THE book a request's per-book values are read from (its response language,
+--- the two effort dials, the Background, the web search value): the book a
+--- book request names (the open book when it names none); for a highlight
+--- request the open book, unless the request names its own book or none
+--- (highlightRunBook); for a general or a library request whatever
+--- book_metadata names (a library action keeps its first book's value, as
+--- before). One rule, so that every such value is read from the SAME book: a
+--- selection entry carries no book_metadata, and a value looked up through it
+--- alone was missed there (a book's own web search value, B913).
+--- @return string|nil the book's file
+function BookSettings.requestBook(features, ui)
+    features = features or {}
+    local named = features.book_metadata and features.book_metadata.file or nil
+    if features.is_general_context or features.is_library_context then return named end
+    local open = ui and ui.document and ui.document.file or nil
+    if features.is_book_context then return named or open end   -- an explicit target (the file browser) wins
+    if features._xray_entry_book ~= nil then return BookSettings.highlightRunBook(features, ui) end
+    return open or named   -- a highlight: the open book wins
+end
+
 function BookSettings.resolveTranslateEngine(doc_settings, features)
     local run = features and features._run_variant
     if type(run) == "table" then

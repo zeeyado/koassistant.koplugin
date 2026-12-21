@@ -133,7 +133,7 @@ Attaching your notebook with the Attach chip in a chat follows the notebook's va
 
 ### Seeing What an Action Uses
 
-If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Data Access Indicators** (independent of Emoji Menu Icons) to see at a glance what data each action accesses. The marks follow action names in the action manager, Quick Actions, the highlight and dictionary menus and the file browser buttons:
+If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Data Access Indicators** (independent of Emoji Menu Icons) to see at a glance what data each action accesses. The marks follow action names in the action manager, Quick Actions, the highlight and dictionary menus, the file browser buttons and the buttons of an input dialog:
 
 - 📄 document text (directly or through a saved summary, analysis or X-Ray)
 - 🔖 highlights only (no personal notes)
@@ -141,9 +141,11 @@ If your device supports emoji fonts, turn on **Settings → Display Settings →
 - 📓 notebook
 - 📚 library catalog
 - 📊 reading habits (reading engagement groups)
-- 🌐 web search, always on for this action; (🌐) web search through your default, which is on (in an input dialog, through its Web chip)
-- (🔍), in an input dialog: the action may search the book with AI Book Tools (smart retrieval is available and the book's text is not set to Never; on Ask the run asks first; the Tools chip only decides whether the source popup preselects it)
-- ⚡, in an input dialog with Quick on: the action takes the Quick preset; the buttons without it run as they always do
+- 🌐 web search, always on for this action; (🌐) the action follows your web search setting and a tap here would search: the book's own value, else the default for all books (in an input dialog, its Web chip), with a provider and model that can search
+- (🔍) the action may search the book with AI Book Tools (smart retrieval). On a button you tap directly it shows while the book's text is set to Allow, since such a tap searches without asking; in an input dialog also on Ask (the run asks first; the Tools chip only decides whether the source popup preselects it)
+- ⚡ the action takes the Quick preset and a tap here runs with it: in an input dialog while its ⚡ chip is on, everywhere else while Quick Answer On by Default is on (for this book or for all books); the buttons without it run as they always do
+
+The last three marks say what a tap will run with, so they are the same wherever you tap an action. The action manager's lists run nothing: there (🌐) follows the default for all books and the other two do not show.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png" width="360" alt="Quick Actions with the data marks after each action"></a><br>
 <sub>KOAssistant 0.26.0</sub>

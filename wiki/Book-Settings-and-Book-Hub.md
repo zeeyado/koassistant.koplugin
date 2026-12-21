@@ -40,7 +40,7 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | **AI Book Tools** | Follow global / On / Off | whether the Tools chip starts on for this book ([Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools)) |
 | **Lookup effort** | Follow global / Quick / Standard / Thorough | how much the book tools may look up per question on this book |
 | **Read short texts whole** | Follow global / Off / Small / Medium / Large | how long this book's readable text may be and still go to the AI in one piece instead of being searched (16,000 / 64,000 / 128,000 characters) |
-| **Web search** | Follow global / On / Off | the per-book web search default, under the chat's Web chip |
+| **Web search** | Follow global / On / Off | the per-book web search default, under the chat's Web chip; an action tapped straight from a menu follows it too |
 | **Search depth** | Follow global / Light / Standard / Thorough | the web search effort for this book |
 | **Quick answer default** | Follow global / On / Off | whether the Quick chip starts on for a new chat on this book, and whether actions that take the Quick preset (such as Explain) run quick when started directly; the chip wins once tapped |
 | **Highlight context** | Follow global / None / Sentence / Paragraph(s) / Characters | how much surrounding text goes with highlight chats and actions on this book |

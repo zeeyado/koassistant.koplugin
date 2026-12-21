@@ -2291,7 +2291,9 @@ end
 --   📚 = library (use_library)
 --   📊 = advanced stats / engagement groups (use_advanced_stats)
 --   🌐 = web search active (per-action force-on; parenthesized when following the
---        effective default — the input dialog passes its session Web chip state via opts)
+--        effective default — the input dialog passes its session Web chip state via
+--        opts, every other place an action is tapped the book's own value over the
+--        default, ActionService.tapIndicatorOpts)
 --   (🔍) = smart retrieval available (action.smart_retrieval + opts.tools_allowed —
 --        the AI may search the book for targeted passages; hidden for an action that
 --        takes Quick while the preset turns book tools off, opts.quick_tools_strip)
@@ -2302,7 +2304,11 @@ end
 -- @param features: Features settings table (needs enable_data_access_indicators, enable_web_search)
 -- @param opts: optional { effective_web_search = bool (overrides the global for the
 --        follows-default 🌐 case), tools_allowed = bool (gates the (🔍) indicator),
---        quick_web_strip = bool, quick_tools_strip = bool, quick_on = bool }
+--        quick_web_strip = bool, quick_tools_strip = bool, quick_on = bool }.
+--        A place where a tap RUNS the action hands them in (the input window its
+--        chips, any other place tapIndicatorOpts); a list that only names actions
+--        (the managers, a picker of which action a hold runs) hands none and says
+--        so: `-- static-marks: <reason>` (tests/unit/test_action_display_text.lua)
 -- @return string: Display text with optional emoji suffix
 function ActionService.getActionDisplayText(action, features, opts)
     local text = action.text or action.id
@@ -2371,6 +2377,69 @@ function ActionService.getActionDisplayText(action, features, opts)
         text = text .. " " .. table.concat(indicators)
     end
     return text
+end
+
+--- The marks' state for an action's button OUTSIDE the chat input window (the
+--- highlight menu, KOReader's lookup windows, the dictionary popup, Quick
+--- Actions, the file browser's buttons): what a tap there runs with. Such a
+--- tap has no chips, so it is the book's own values over the defaults, as a
+--- direct entry resolves them:
+---   web search   the book's own value, then the setting for all books, then
+---                Perplexity's own search; and only where the reader's provider
+---                can search (where the Web chip reads "N/A", no mark)
+---   Quick        Quick Answer On by Default for this book, with what the
+---                preset then turns off for an action that takes it
+---   book search  whether a direct tap would gather silently: the book open,
+---                a model with tools, the book's text on Allow (on Ask a tap
+---                does not gather, so the mark stays off; the input window
+---                offers the row there and counts Ask)
+--- Until B920's first step only the input window handed its state in: every
+--- other place showed the global web switch alone and never the Quick mark.
+--- nil while the marks are off: nothing is read. Build it ONCE for a menu,
+--- never per button (for a book that is not open it reads that book's
+--- settings from disk).
+--- @param plugin table the AskGPT instance (ui, configuration)
+--- @param features table the settings' own features (no run state on it)
+--- @param document_path string|nil the book the buttons are about (nil = the open book)
+--- @return table|nil opts for getActionDisplayText
+function ActionService.tapIndicatorOpts(plugin, features, document_path)
+    if type(features) ~= "table" or features.enable_data_access_indicators ~= true then
+        return nil
+    end
+    local ui = plugin and plugin.ui
+    local BookSettings = require("koassistant.books.book_settings")
+    local ConfigHelper = require("koassistant.core.config_helper")
+    local SafeDocSettings = require("koassistant.storage.doc_settings")
+    local Dialogs = require("koassistant.ui.dialogs")
+    -- the run's configuration with the settings' own features, and the
+    -- provider and model read from them as every entry reads them
+    -- (updateConfigFromSettings): the shared table may be a provider switch
+    -- behind, made in KOReader's other instance since the last run
+    local probe = {}
+    for k, v in pairs(plugin and plugin.configuration or {}) do probe[k] = v end
+    probe.features = features
+    probe.provider = ConfigHelper.mainProvider(features)
+    probe.model = features.model or probe.model
+    local ds = SafeDocSettings.resolve(document_path, ui)
+    local web = BookSettings.resolveWebSearch(ds, features, ConfigHelper:getProvider(probe))
+    if web then web = ConfigHelper:supportsWebSearch(probe) == true end
+    local quick_on = BookSettings.resolveQuickAnswerDefault(ds, features) == true
+    -- (a direct entry drops a window's touch marks before the preset is read:
+    -- the rule is asked with the preset's two switches alone)
+    local preset = { quick_preset_web_off = features.quick_preset_web_off,
+        quick_preset_tools_off = features.quick_preset_tools_off }
+    -- the tools search the open book: buttons about another book get no mark
+    local open_file = ui and ui.document and ui.document.file
+    local about_open = open_file ~= nil
+        and (document_path == nil or SafeDocSettings.samePath(open_file, document_path))
+    return {
+        effective_web_search = web == true,
+        quick_on = quick_on,
+        quick_web_strip = Dialogs.quickPresetForces("web", quick_on, preset),
+        quick_tools_strip = Dialogs.quickPresetForces("tools", quick_on, preset),
+        tools_allowed = about_open
+            and require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(probe, ui) == true,
+    }
 end
 
 -- ============================================================

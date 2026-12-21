@@ -344,12 +344,14 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
 
     -- who translates and the Quick default ask the same book
     local _n, reads = dialogs:gsub("%.highlightRunBook%(", "")
-    TestRunner:assertEqual(reads, 7, "the per-book settings, the request config's own block (Background, answer language, effort dials), who translates (twice: the dispatch and the direct run), the Quick default, the book a window's text is judged for (twice: the note, and the dictionary's context cut from a window's text, B846)")
-    -- the request config's block: a request that names its book, or none, never takes the open one
-    local e = assert(dialogs:find("    local lang_file = features.book_metadata and features.book_metadata.file\n", 1, true))
-    local f = assert(dialogs:find("\n    if lang_file then\n", e, true))
-    local langFile = assert(loadChunk("return function(features, plugin)\n" .. dialogs:sub(e, f)
-        .. "\nreturn lang_file\nend", "lang_file"))()
+    TestRunner:assertEqual(reads, 6, "the per-book settings, who translates (twice: the dispatch and the direct run), the Quick default, the book a window's text is judged for (twice: the note, and the dictionary's context cut from a window's text, B846)")
+    -- the request config's block (Background, answer language, effort dials, the
+    -- book's own web search value): a request that names its book, or none, never
+    -- takes the open one. It asks the one function (B913; its cases in full:
+    -- tests/unit/test_request_book.lua)
+    TestRunner:assertTrue(dialogs:find("    local lang_file = BookSettings.requestBook(features, plugin and plugin.ui)\n    if lang_file then\n",
+        1, true) ~= nil, "the request config's block names its book through BookSettings.requestBook")
+    local langFile = function(features, plugin) return BookSettings.requestBook(features, plugin and plugin.ui) end
     local plugin = { ui = ui }
     TestRunner:assertEqual(langFile({ _xray_entry_book = OTHER_BOOK }, plugin), OTHER_BOOK,
         "the window's book's Background and answer language (an X-Ray entry's chat had the open book's)")
