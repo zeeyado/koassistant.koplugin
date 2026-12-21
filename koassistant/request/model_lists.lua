@@ -1405,7 +1405,7 @@ ModelLists._image_models = {
         "openai/gpt-image-2.5-flare",         -- default: about $0.005 at Draft (priced per token); kept over 2.6 for its price
         "openai/gpt-image-2.6-flare",         -- the 2.6 generation (OpenAI's own default): $0.023 at Draft, 5.7 s (2026-12-08)
         "google/gemini-nano-banana-3",        -- $0.040 at Draft, 9.3 s (2026-12-08; OpenRouter names it 2.1's successor)
-        "black-forest-labs/flux-3-1-image",   -- $0.0075 at Draft until 2026-12-17, then $0.015; ranked above FLUX 3 Image at a third of its price
+        "black-forest-labs/flux-3-1-image",   -- $0.01125 at Draft (low, 1K; the catalog on 2026-12-21, after the opening price of $0.0075 ended 2026-12-17); ranked above FLUX 3 Image at a quarter of its price
         "black-forest-labs/flux-3-image-klein", -- FLUX 3's small open-weights model: $0.009 at 1K, 6 s (2026-10-16)
         "bytedance-seed/seedream-5-0-flash",  -- $0.018
         "recraft/recraft-v4.1-flash-v2",      -- $0.007, 2.4 s, leans to illustration (Recraft's replacement of v4.1 Flash)

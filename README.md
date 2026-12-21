@@ -17,9 +17,29 @@
   <a href="screenshots/settingsui.png"><img src="screenshots/settingsui.png" width="180" alt="Settings and menu"></a>
 </p>
 
+<details>
+<summary><b>More screenshots</b> (the highlight menu, a button's long-press menu, the chat input, the two panels, the X-Ray)</summary>
+
+<table>
+  <tr>
+    <td align="center"><a href="screenshots/wiki/first-action-highlight-menu.png"><img src="screenshots/wiki/first-action-highlight-menu.png" width="190" alt="KOAssistant's buttons in the highlight menu"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat">The highlight menu</a></sub></td>
+    <td align="center"><a href="screenshots/wiki/action_hold_menu.png"><img src="screenshots/wiki/action_hold_menu.png" width="190" alt="An action button held: ways to run it once, then where it appears"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus">Hold a button to run it another way</a></sub></td>
+    <td align="center"><a href="screenshots/wiki/input_dialog_chips.png"><img src="screenshots/wiki/input_dialog_chips.png" width="190" alt="The input window of a book chat with its chips and action buttons"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat">The chat input and its chips</a></sub></td>
+    <td align="center"><a href="screenshots/wiki/quick-actions-panel.png"><img src="screenshots/wiki/quick-actions-panel.png" width="190" alt="The Quick Actions panel over a page"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels">Quick Actions</a></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="screenshots/wiki/xray-browser.png"><img src="screenshots/wiki/xray-browser.png" width="190" alt="The X-Ray browser's categories"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray: the categories</a></sub></td>
+    <td align="center"><a href="screenshots/wiki/xray-entry-list.png"><img src="screenshots/wiki/xray-entry-list.png" width="190" alt="A list of X-Ray entries, each with a role and a line of description"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray: a list of entries</a></sub></td>
+    <td align="center"><a href="screenshots/wiki/xray-card.png"><img src="screenshots/wiki/xray-card.png" width="190" alt="A card at the foot of the page for a name tapped in the text"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray: a tapped name's card</a></sub></td>
+    <td align="center"><a href="screenshots/wiki/quick-settings-panel.png"><img src="screenshots/wiki/quick-settings-panel.png" width="190" alt="The Quick Settings panel"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels">Quick Settings</a></sub></td>
+  </tr>
+</table>
+
+</details>
+
 ## What it does
 
-- **Highlight text** → translate, explain, define words, analyze passages, connect ideas, and save the answer into KOReader's notes; short answers land in a small popup at your selection. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)
+- **Highlight text** → translate, explain, define words, analyze passages, connect ideas, and save the answer into KOReader's notes with one tap; short answers land in a small popup beside your selection, and the same menu works on words you select inside an answer, a footnote or a dictionary entry. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat), [Chat Windows](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows)
 - **X-Ray** → a browsable guide to the book up to where you are (people, places, ideas, terms), kept current by checkpoints as you read, with known names underlined in the text. [Using X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray)
 - **Book Groups** → a series or a project with its own hub and settings; what the other books' X-Rays know is carried in for free. [Book Groups and Series](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series)
 - **Book Hub** → one page per book gathering its artifacts, chats, notebook, group and settings. [Book Settings and Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub)
@@ -27,12 +47,12 @@
 - **Research Mode** → papers with a DOI get an academic X-Ray, research-aware prompts and, with web search on, web-enriched analysis, with no setup. [Research Mode](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode)
 - **Spoiler protection** → on by default: the AI stays behind your reading position, per book or for one chat. [Spoiler Protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection)
 - **Session controls** → a chip row in the input dialog (Domain, Web, Tools, Quick, Scope, Attach, Spoiler); most chips are a tap for this chat and a hold for their default. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)
-- **Dictionary and translation** → actions in KOReader's dictionary popup, a compact AI dictionary, bypass modes that skip the menus, and translate views. [Dictionary and Translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation)
-- **Notebooks** → a markdown notebook per book, an optional one-tap Add to notebook button in the highlight menu, Obsidian vault integration. [Conversations, Notebooks and Export](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export)
+- **Dictionary and translation** → actions in KOReader's dictionary popup, a compact AI dictionary, KOReader's own dictionaries in the small popup, bypass modes that skip the menus, translate views, and Google Translate in place of an AI model when you want a plain translation with no key. [Dictionary and Translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation)
+- **Notes and notebooks** → an answer kept as the note on its passage and shown again when you tap the passage, a book's saved answers as a file Anki imports, a markdown notebook per book with an optional one-tap Add to notebook button in the highlight menu, Obsidian vault integration. [Conversations, Notebooks and Export](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export)
 - **Library** → what to read next, reading patterns, comparisons across books, collection analysis. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)
 - **General chat** → the AI without book context. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)
 - **Web search, book tools, reasoning** → current information from the web, the AI searching the open book for its answers, thinking set per model. [Reasoning, Web Search and Book Tools](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools)
-- **Multilingual** → chat in any language the AI understands; the plugin's UI has 26 languages. [Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)
+- **Multilingual** → chat in any language the AI understands, with a book in one of your languages answered in that language if you like; the plugin's UI has 26 languages. [Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)
 - **Generate images** → a highlight or an X-Ray entry drawn by OpenAI, xAI, Gemini, OpenRouter or Replicate, or by another provider of yours that makes images (Z.AI, a server of your own), kept in a gallery on the device. [Image Generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)
 - **Customizable** → custom actions, behaviors, domains, per-action models, template variables, and control over every menu the plugin appears in. [Actions and Menus](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus), [Prompts, Behaviors and Domains](https://github.com/zeeyado/koassistant.koplugin/wiki/Prompts-Behaviors-and-Domains)
 - **Private by default** → your highlights, notes, notebook, the book's text, library and reading habits are asked for before anything goes. [Privacy and Data](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data)
@@ -70,7 +90,7 @@ The folder must be named exactly `koassistant.koplugin` (remove a "-main" suffix
 
 ### 2. Restart KOReader
 
-KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's Tools menu. The Setup Wizard runs the first time you open it: a provider, privacy, language, emoji icons, the (KOA) button mark, gestures; after an update it checks only what changed.
+KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's Tools menu; this page and the wiki call it **Settings**. The Setup Wizard runs the first time you open it: a provider, privacy, language, emoji icons, the (KOA) button mark, the selection menu in KOReader's own windows, gestures; after an update it checks only what changed.
 
 ### 3. Add an API key
 
@@ -109,11 +129,14 @@ The full model, the double-gating of book text, what each action accesses, and t
 
 KOAssistant has **33 built-in providers**: a **curated set** the maintainer tests with real keys and automated probes, and a **community set** (marked `*` in the plugin, *Docs-based* below) implemented from provider documentation; plus any number of custom OpenAI-compatible providers you add yourself. OpenAI is listed twice: once for API keys, once for the ChatGPT-subscription login.
 
+<details>
+<summary><b>All 33 providers, with where to get a key</b> (Anthropic, OpenAI with a key or a ChatGPT plan, Gemini, DeepSeek, Ollama, Groq, OpenRouter and 26 more)</summary>
+
 | Provider | Description | Status | Get API key |
 |----------|-------------|--------|-------------|
 | **Anthropic** | Claude models (primary focus). Claude Max and Team plans include monthly API credits | Tested | [console.anthropic.com](https://console.anthropic.com/) |
 | **OpenAI** | GPT models | Tested | [platform.openai.com](https://platform.openai.com/) |
-| **OpenAI Subscription** | GPT models through your ChatGPT plan's Codex access (device login; no API key, no API credits; unofficial) | Tested | [Quick setup, Option C](#3-add-an-api-key) |
+| **OpenAI Subscription** | GPT models through your ChatGPT plan's Codex access (device login; no API key, no API credits; unofficial) | Tested | [Quick setup, step 3](#3-add-an-api-key) |
 | **DeepSeek** | Cost-effective reasoning models | Tested | [platform.deepseek.com](https://platform.deepseek.com/) |
 | **Gemini** | Google's Gemini models | Tested | [aistudio.google.com](https://aistudio.google.com/) |
 | **Ollama** | Local models (no API key needed) | Tested | [ollama.ai](https://ollama.ai/) |
@@ -148,7 +171,9 @@ KOAssistant has **33 built-in providers**: a **curated set** the maintainer test
 
 \* *Tested* providers are covered by the maintainer's own keys and probe tooling. *Docs-based* providers are implemented from their documentation and user reports; they should work the same way, but regressions can go unnoticed until someone reports them. You can promote one: test it and open an issue with what worked and what did not, or donate a limited-spend, revocable key to the contact email on the maintainer's GitHub profile.
 
-**Free:** Groq, Gemini, Ollama, OpenRouter's `:free` models, Z.AI, NVIDIA, a free ChatGPT account through OpenAI Subscription, and the API credits of Claude Max and Team plans. **Web search** on Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI, Qwen and DeepSeek (deepseek-flash); **AI Book Tools** on Gemini, Anthropic, Amazon Bedrock (the probed models), OpenAI (API or Subscription), OpenRouter, DeepSeek, Mistral, Groq, xAI, Fireworks, Together, Qwen, Kimi, OpenCode Zen, OpenCode Go, A2Agent and Ollama; images on OpenAI, xAI, Gemini, OpenRouter, Replicate and a custom OpenAI-compatible server you pick.
+</details>
+
+**Free:** Groq, Gemini, Ollama, OpenRouter's `:free` models, Z.AI, NVIDIA, a free ChatGPT account through OpenAI Subscription, and the API credits of Claude Max and Team plans. **Web search** on Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI, Qwen and DeepSeek (deepseek-flash); **AI Book Tools** on Gemini, Anthropic, Amazon Bedrock (the probed models), OpenAI (API or Subscription), OpenRouter, DeepSeek, Mistral, Groq, xAI, Fireworks, Together, Qwen, Kimi, OpenCode Zen, OpenCode Go, A2Agent and Ollama; images on OpenAI, xAI, Gemini, OpenRouter and Replicate, or on another provider of yours that makes images (Z.AI, a custom OpenAI-compatible server) once you pick it.
 
 Custom providers and local presets (LM Studio, llama.cpp, Jan, vLLM, KoboldCpp, LocalAI), custom models, favorites, default models and tiers, quirks: [Providers and Models](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models).
 

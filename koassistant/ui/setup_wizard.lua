@@ -774,7 +774,7 @@ function SetupWizard.stepWelcome(plugin, ctx, next_step)
     local InfoMessage = require("ui/widget/infomessage")
     UIManager:show(InfoMessage:new{
         text = _("Welcome to KOAssistant!") .. "\n\n" ..
-            _("Let's set up five things: how you connect to an AI provider, what the plugin may read, your language and icons, the (KOA) mark on its buttons, and how you open it fast.") .. "\n\n" ..
+            _("Let's set up six things: how you connect to an AI provider, what the plugin may read, your language and icons, the (KOA) mark on its buttons, its menu for text you select in KOReader's own windows, and how you open it fast.") .. "\n\n" ..
             _("Every step can be skipped and changed later in Settings. Tap to continue."),
         dismiss_callback = next_step,
     })

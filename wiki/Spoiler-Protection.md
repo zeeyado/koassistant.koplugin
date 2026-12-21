@@ -49,7 +49,7 @@ This holds for every action that takes highlights or notes, Recap and Analyze No
 
 - **Some left out:** the request says how many, so the AI knows the list is not whole, and a short notice tells you ("Spoiler protection left out later highlights: 2"). When the request asks first (Highlights on Ask), the question counts only what goes: "your highlights up to this page (3)".
 - **All of them on later pages:** an action that needs highlights asks before it sends (**Send without them** or **Cancel**), and the line above the answer reads "highlights (all on later pages)".
-- **To send them all:** run **Analyze Notes (complete)**, turn the chat's Spoiler chip off, or turn protection off for the book. A section or range you confirmed to reach past your page is not cut either, nor is a book in research mode or marked Finished. A Full document run keeps the cut, as it keeps the reminder.
+- **To send them all:** run Analyze Notes on everything (**Redo Analyze Notes (complete)**, or **Generate Analyze Notes (complete)** the first time), turn the chat's Spoiler chip off, or turn protection off for the book. A section or range you confirmed to reach past your page is not cut either, nor is a book in research mode or marked Finished. A Full document run keeps the cut, as it keeps the reminder.
 
 Chats and actions about several books of your library are not cut: they have no single page to stop at.
 

@@ -38,7 +38,7 @@ The Reasoning tile in Quick Settings shows the effective state for the current m
 | OpenAI GPT-5.4 family | off by default (gated) | Off / effort low to xhigh |
 | OpenAI GPT-5.5 | reasons by default | effort low / medium / high; cannot be fully disabled |
 | DeepSeek V4 and Flash, Z.AI GLM-4.7 to 5.2 | thinks by default | On / Off |
-| Z.AI GLM-5.3 family | always thinks | no control |
+| Z.AI GLM-5.4 and the GLM-5.3 family | always thinks | no control |
 | Qwen4-Max, Qwen 3.8 / 3.7 / 3.5 (the Qwen provider) | reasons by default | Off / On |
 | xAI Grok 4.7, 4.6, 4.5 | reasons by default | effort minimal to xhigh; cannot be fully disabled |
 | xAI Grok 4.3 | reasons by default | Off / effort low / medium / high |
