@@ -1294,10 +1294,28 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
         amounts.book_text = pct and T(_("text from this book, up to your position (%1)"), pct)
             or _("text from this book, up to your reading position")
     end
+    -- A run that keeps to the reader's place sends the highlights up to it
+    -- and no later one (B917, BookSettings.notesStopAtPlace): the amounts,
+    -- and whether there is anything to ask about, count those alone
+    local notes_up_to
+    if live then
+        local ok_stop, stop = pcall(function()
+            return require("koassistant.books.book_settings").notesStopAtPlace(
+                require("koassistant.storage.doc_settings").resolve(path, ui), cf,
+                { session = cf._spoiler_free_active })
+        end)
+        if ok_stop and stop then
+            notes_up_to = require("koassistant.request.context_extractor").lastPageOnScreen(ui)
+        end
+    end
+    local function sendable(a)
+        local CE = require("koassistant.request.context_extractor")
+        return CE.isHighlight(a) and not CE.isAfterPlace(a, notes_up_to, ui.document)
+    end
     if live and ui.annotation and type(ui.annotation.annotations) == "table" then
         local n, notes = 0, 0
         for _idx, a in ipairs(ui.annotation.annotations) do
-            if require("koassistant.request.context_extractor").isHighlight(a) then
+            if sendable(a) then
                 n = n + 1
                 if type(a.note) == "string" and a.note ~= "" then notes = notes + 1 end
             end
@@ -1341,7 +1359,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     if live and ui.annotation and type(ui.annotation.annotations) == "table" then
         local n, notes = 0, 0
         for _idx, a in ipairs(ui.annotation.annotations) do
-            if require("koassistant.request.context_extractor").isHighlight(a) then
+            if sendable(a) then
                 n = n + 1
                 if type(a.note) == "string" and a.note ~= "" then notes = notes + 1 end
             end

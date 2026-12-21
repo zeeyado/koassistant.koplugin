@@ -4,7 +4,7 @@ What to check when something does not work, in the order people usually need it:
 
 ## Features not working or empty data
 
-If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your reading data: **highlights, notes, the notebook and the book's text are each asked for the first time an action wants them, and a kind set to Never is left out.** Check what you answered (Book Settings → Privacy & Data for the book) and **Settings → Privacy & Data** for all books (**What trusted providers may use** there, for a trusted provider); a refusal names which of the three it comes from. After an update from an earlier version every sharing switch starts on Ask, the ones that were on included ([Privacy and Data](Privacy-and-Data#upgrading-from-an-earlier-version)).
+If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your reading data: **highlights, notes, the notebook and the book's text are each asked for the first time an action wants them, and a kind set to Never is left out.** Check what you answered (Book Settings → Privacy & Data for the book) and **Settings → Privacy & Data** for all books (**What trusted providers may use** there, for a trusted provider); a refusal names which of the three it comes from. A highlight or note from a page after the one you are on is also left out while spoiler protection is on, and a notice says so ([Spoiler Protection](Spoiler-Protection#your-highlights-and-notes)). After an update from an earlier version every sharing switch starts on Ask, the ones that were on included ([Privacy and Data](Privacy-and-Data#upgrading-from-an-earlier-version)).
 
 | Feature not working | What to check |
 |---|---|

@@ -859,10 +859,14 @@ end
 --- Find user highlights that mention an X-Ray item (by name, term, event, or aliases)
 --- @param item table X-Ray item entry
 --- @param ui table KOReader UI instance
---- @return table matches Array of highlight text strings
-local function findItemHighlights(item, ui)
+--- @param up_to_page number|nil the reader's place while the browser keeps to
+---   it (spoiler protection): a highlight on a later page is the reader's to
+---   see on the page, and stays out of what a chat sends (B917)
+--- @return table matches Array of highlight text strings (every one, to show)
+--- @return table sendable the ones a chat about the entry may carry
+local function findItemHighlights(item, ui, up_to_page)
     if not ui or not ui.annotation or not ui.annotation.annotations then
-        return {}
+        return {}, {}
     end
 
     -- Build list of names to search for
@@ -878,23 +882,26 @@ local function findItemHighlights(item, ui)
             end
         end
     end
-    if #names == 0 then return {} end
+    if #names == 0 then return {}, {} end
 
-    local matches = {}
-    local isHighlight = require("koassistant.request.context_extractor").isHighlight
+    local matches, sendable = {}, {}
+    local ContextExtractor = require("koassistant.request.context_extractor")
     for _idx, annotation in ipairs(ui.annotation.annotations) do
         local ann_text = annotation.text
-        if isHighlight(annotation) then
+        if ContextExtractor.isHighlight(annotation) then
             local text_lower = ann_text:lower()
             for _idx2, name in ipairs(names) do
                 if text_lower:find(name, 1, true) then
                     table.insert(matches, ann_text)
+                    if not ContextExtractor.isAfterPlace(annotation, up_to_page, ui.document) then
+                        table.insert(sendable, ann_text)
+                    end
                     break
                 end
             end
         end
     end
-    return matches
+    return matches, sendable
 end
 
 --- Text selection handler matching ChatGPTViewer behavior:
@@ -3332,14 +3339,24 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         local hl_override = book_values and book_values.highlights
         local highlights_usable = Gates.usable("highlights", { features = config_features,
             provider = config_features.provider, book = book_values })
-        item_highlights = findItemHighlights(item, self.ui) or {}
-        if #item_highlights > 0 and highlights_usable then
+        -- Under spoiler protection the chat carries the highlights up to
+        -- what the browser takes as read (its gate: the page on screen or the
+        -- X-Ray's reach, whichever is further) and none from later pages; the
+        -- page's own button still lists every one (B917)
+        local chat_up_to = self:_spoilerGate()
+        if chat_up_to then
+            chat_up_to = math.max(chat_up_to,
+                require("koassistant.request.context_extractor").lastPageOnScreen(self.ui) or 0)
+        end
+        local chat_highlights
+        item_highlights, chat_highlights = findItemHighlights(item, self.ui, chat_up_to)
+        if #chat_highlights > 0 and highlights_usable then
             -- The chat context keeps them inline (that is the whole point of
             -- gating them on the sharing settings); the PAGE moves them behind
             -- a button. A well-highlighted character buried its own X-Ray
             -- description under a wall of quotes (device 2026-08-18).
             local block = { "\n\n", _("Your highlights:"), "\n" }
-            for _idx, hl in ipairs(item_highlights) do
+            for _idx, hl in ipairs(chat_highlights) do
                 local display_hl = hl
                 if #display_hl > 200 then
                     display_hl = display_hl:sub(1, 200) .. "..."

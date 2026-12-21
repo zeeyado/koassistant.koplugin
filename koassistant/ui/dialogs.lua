@@ -5158,6 +5158,10 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                 -- Ladder rung 1 (create from nothing): bound {book_text} extraction at
                 -- the rung boundary instead of the reader's position (§6 slice 1)
                 _ladder_target_ratio = message_data._ladder_target,
+                -- Highlights and notes stop at the reader's place while the
+                -- request keeps to it (B917; the one decision)
+                _notes_stop_at_place = BookSettings.notesStopAtPlace(per_book_ds, config.features,
+                    { session = temp_config.features and temp_config.features._spoiler_free_active, context = context }),
             }))
             logger.dbg("KOAssistant: Extractor settings - enable_book_text_extraction=",
                        config.features and config.features.enable_book_text_extraction and "true" or "false/nil")
@@ -5229,6 +5233,10 @@ if prune_book_text then
                 -- the folders the run reads (the folder rule, as above)
                 _session_scan_folders = require("koassistant.ui.data_access").scanFolders(plugin,
                     (temp_config.features and temp_config.features.is_library_context) == true, temp_config.features),
+                -- (the place rule, as above: a closed book's place is the one
+                -- KOReader stored at its close)
+                _notes_stop_at_place = BookSettings.notesStopAtPlace(per_book_ds, config.features,
+                    { session = temp_config.features and temp_config.features._spoiler_free_active, context = context }),
             }))
             logger.dbg("KOAssistant: Sidecar extraction for file browser:", fb_document_path)
             local extracted = extractor:extractForAction(prompt or {})
@@ -6808,6 +6816,15 @@ if prune_book_text then
         -- that off on its copy of the action)
         local section_saved = config.features and (config.features._section_scope or config.features._section_xray)
         markOneShot(temp_config, cache_enabled or (type(section_saved) == "table" and section_saved.cache_key ~= nil))
+        -- Highlights the place rule left out (B917): said once, as the
+        -- request goes, never by a run nobody watches
+        if (message_data._notes_left_out or 0) > 0 and not message_data._background_request then
+            UIManager:show(require("ui/widget/notification"):new{
+                text = T(_("Spoiler protection left out later highlights: %1"), message_data._notes_left_out),
+                timeout = 3,
+            })
+            message_data._notes_left_out = nil
+        end
         local result = BookToolRunner.queryWith(queryChatGPT, history:getMessages(), temp_config, handleResponse, plugin, ui)
 
         -- If streaming is in progress, return nil (result comes via callback)
@@ -7132,6 +7149,43 @@ if prune_book_text then
     -- Steps 1-3 bundled (the fold ask below must be able to defer them): the
     -- attended warning chain exactly as it always ran.
     local function runPreSendWarnings()
+
+    -- Step 0.4 (B917): an action that needs the reader's highlights, and every
+    -- one of them lies past the reader's place: the place rule left nothing
+    -- to send. Said before the request is paid for, with the way to include them.
+    if not message_data._background_request and (message_data._notes_left_out or 0) > 0
+            and (message_data._notes_kept or 0) == 0 and prompt and type(prompt.requires) == "table" then
+        local needs_marks = false
+        for _idx, req in ipairs(prompt.requires) do
+            if req == "highlights" then needs_marks = true end
+        end
+        if needs_marks then
+            local notes_count = message_data._notes_left_out
+            -- (asked once: the answer below comes back through this chain)
+            message_data._notes_left_out = nil
+            local notes_dialog
+            notes_dialog = ButtonDialog:new{
+                title = T(_("All highlights in this book (%1) are on pages after the one you are on. Spoiler protection leaves them out, so this would be sent without any.\n\nTo include them, run the action as complete where it offers that, or turn spoiler protection off for this book."), notes_count),
+                buttons = {
+                    {{
+                        text = _("Cancel"),
+                        callback = function()
+                            UIManager:close(notes_dialog)
+                        end,
+                    }},
+                    {{
+                        text = _("Send without them"),
+                        callback = function()
+                            UIManager:close(notes_dialog)
+                            runPreSendWarnings()
+                        end,
+                    }},
+                },
+            }
+            UIManager:show(notes_dialog)
+            return nil  -- Early return; continuation via callback
+        end
+    end
 
     -- Step 0.5 (A8): extraction attempted but produced ZERO text — a scanned
     -- or image-only file is the real case. Without this the request sends

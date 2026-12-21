@@ -1288,22 +1288,110 @@ function ContextExtractor.isHighlight(a)
     return type(a) == "table" and a.drawer ~= nil and type(a.text) == "string" and a.text ~= ""
 end
 
+--- The page a highlight starts on, as a raw page of the layout it is compared
+--- in. With the open document it is read from the highlight's own place:
+--- KOReader brings the number it stores up to date only when it saves, so
+--- after a font change that number is the old layout's. Without a document:
+--- the number KOReader stored at the book's last close. nil = not known.
+function ContextExtractor.annotationPage(annotation, document)
+    local at = annotation.page
+    if type(at) == "number" then return at end
+    if type(at) == "string" and document and document.getPageFromXPointer then
+        local ok, page = pcall(document.getPageFromXPointer, document, at)
+        if ok and type(page) == "number" and page > 0 then return page end
+    end
+    return tonumber(annotation.pageno)
+end
+
+--- The last page the reader has in front of them, a raw page of the open
+--- document: the page on screen, the second one when two are shown side by
+--- side, and in the continuous view the next one, which the lower part of
+--- the screen can show. A highlight up to it is one the reader is looking at
+--- or has passed. nil with no document.
+function ContextExtractor.lastPageOnScreen(ui)
+    local doc = ui and ui.document
+    if not doc then return nil end
+    local page
+    if doc.info and doc.info.has_pages then
+        page = ui.view and ui.view.state and ui.view.state.page
+        if page and ui.view.page_scroll then page = page + 1 end
+    else
+        local ok, xp = pcall(doc.getXPointer, doc)
+        if ok and xp then
+            local okp, found = pcall(doc.getPageFromXPointer, doc, xp)
+            if okp then page = found end
+        end
+        if page then
+            if ui.view and ui.view.view_mode == "scroll" then
+                page = page + 1
+            else
+                local okv, visible = pcall(doc.getVisiblePageCount, doc)
+                page = page + math.max(1, okv and tonumber(visible) or 1) - 1
+            end
+        end
+    end
+    return tonumber(page)
+end
+
+--- The same for a book that is not open, from what KOReader stored at its
+--- last close: the page of a PDF, or the share read of a reflowable book
+--- times the page count of that layout (the numbers its highlights carry are
+--- of the same layout). nil = not known, and then nothing is left out.
+function ContextExtractor.readSidecarPlacePage(document_path)
+    if not document_path then return nil end
+    local DocSettings = require("docsettings")
+    local ok, doc_settings = pcall(DocSettings.open, DocSettings, document_path)
+    if not ok or not doc_settings then return nil end
+    local last_page = tonumber(doc_settings:readSetting("last_page"))
+    if last_page and last_page > 0 then return last_page end
+    local percent = tonumber(doc_settings:readSetting("percent_finished"))
+    local pages = tonumber(doc_settings:readSetting("doc_pages"))
+    if not (percent and pages) or percent <= 0 or pages <= 0 then return nil end
+    return math.max(1, math.ceil(percent * pages - 1e-6))
+end
+
+--- Whether a highlight lies past the reader's place: it starts on a page
+--- after `up_to_page`. A request that keeps to the reader's place leaves such
+--- a highlight and its note out (the maintainer, 2026-12-21: a request that
+--- sends no later book text sends no notes on it either). One whose page is
+--- not known stays.
+function ContextExtractor.isAfterPlace(annotation, up_to_page, document)
+    if not up_to_page then return false end
+    local page = ContextExtractor.annotationPage(annotation, document)
+    return page ~= nil and page > up_to_page
+end
+
+--- The line a request carries in place of the highlights it leaves out, so
+--- the answer does not take the list for the whole of the reader's marks.
+function ContextExtractor.leftOutLine(count, with_notes)
+    if not count or count <= 0 then return nil end
+    local what = count == 1 and "1 highlight" or (count .. " highlights")
+    if with_notes then what = what .. (count == 1 and " (with its note)" or " (with their notes)") end
+    return "(Not included: " .. what .. " from pages after the reader's current place.)"
+end
+
 --- Format a raw annotations array into highlights (text only, no notes).
 -- @param annotations table Array of annotation tables from ui.annotation or sidecar
--- @param options table { max_count = 100, include_chapter = true }
--- @return table { formatted = "...", count = number, items = array }
+-- @param options table { max_count = 100, include_chapter = true,
+--   up_to_page = the reader's place (a highlight after it is left out and counted),
+--   document = the open document, for a highlight's page in this layout }
+-- @return table { formatted = "...", count = number, items = array, left_out = number }
 function ContextExtractor.formatHighlights(annotations, options)
     options = options or {}
     local max_count = options.max_count or 100
     local include_chapter = options.include_chapter ~= false
 
-    local result = { formatted = "", count = 0, items = {} }
+    local result = { formatted = "", count = 0, items = {}, left_out = 0 }
     local lines = {}
     local count = 0
 
     for _idx, annotation in ipairs(annotations) do
-        if count >= max_count then break end
-        if ContextExtractor.isHighlight(annotation) then
+        if ContextExtractor.isHighlight(annotation)
+                and ContextExtractor.isAfterPlace(annotation, options.up_to_page, options.document) then
+            result.left_out = result.left_out + 1
+        elseif count >= max_count then
+            if not options.up_to_page then break end
+        elseif ContextExtractor.isHighlight(annotation) then
             count = count + 1
             table.insert(result.items, {
                 text = annotation.text,
@@ -1320,6 +1408,10 @@ function ContextExtractor.formatHighlights(annotations, options)
         end
     end
 
+    -- (with nothing kept the block stays empty: its section leaves the prompt)
+    if count > 0 and result.left_out > 0 then
+        table.insert(lines, ContextExtractor.leftOutLine(result.left_out))
+    end
     result.formatted = table.concat(lines, "\n")
     result.count = count
     return result
@@ -1347,7 +1439,7 @@ function ContextExtractor:getHighlights(options)
     end
 
     logger.dbg("ContextExtractor:getHighlights - not available (no document or path)")
-    return { formatted = "", count = 0, items = {} }
+    return { formatted = "", count = 0, items = {}, left_out = 0 }
 end
 
 --- The book's record of the notes the plugin wrote on the reader's tap
@@ -1418,20 +1510,25 @@ end
 --- Format a raw annotations array into annotations (highlights with user notes).
 -- @param annotations table Array of annotation tables from ui.annotation or sidecar
 -- @param options table { max_count = 100, include_chapter = true,
---   record = the book's record of the notes the plugin wrote (noteRecord): every caller passes it }
--- @return table { formatted = "...", count = number, items = array }
+--   record = the book's record of the notes the plugin wrote (noteRecord): every caller passes it,
+--   up_to_page, document = as formatHighlights takes them }
+-- @return table { formatted = "...", count = number, items = array, left_out = number }
 function ContextExtractor.formatAnnotations(annotations, options)
     options = options or {}
     local max_count = options.max_count or 100
     local include_chapter = options.include_chapter ~= false
 
-    local result = { formatted = "", count = 0, items = {} }
+    local result = { formatted = "", count = 0, items = {}, left_out = 0 }
     local lines = {}
     local count = 0
 
     for _idx, annotation in ipairs(annotations) do
-        if count >= max_count then break end
-        if ContextExtractor.isHighlight(annotation) then
+        if ContextExtractor.isHighlight(annotation)
+                and ContextExtractor.isAfterPlace(annotation, options.up_to_page, options.document) then
+            result.left_out = result.left_out + 1
+        elseif count >= max_count then
+            if not options.up_to_page then break end
+        elseif ContextExtractor.isHighlight(annotation) then
             count = count + 1
             table.insert(result.items, {
                 text = annotation.text,
@@ -1452,6 +1549,9 @@ function ContextExtractor.formatAnnotations(annotations, options)
         end
     end
 
+    if count > 0 and result.left_out > 0 then
+        table.insert(lines, ContextExtractor.leftOutLine(result.left_out, true))
+    end
     result.formatted = table.concat(lines, "\n")
     result.count = count
     return result
@@ -1478,7 +1578,7 @@ function ContextExtractor:getAnnotations(options)
         return ContextExtractor.formatAnnotations(annotations, with_record)
     end
 
-    return { formatted = "", count = 0, items = {} }
+    return { formatted = "", count = 0, items = {}, left_out = 0 }
 end
 
 --- Elapsed time worded for {time_since_last_read}: "Just now", "5 minutes ago",
@@ -1740,8 +1840,30 @@ function ContextExtractor:extractForAction(action)
     -- Double-gate: user must enable sharing globally AND action must request it
     -- Annotations implies highlights: enable_annotations_sharing grants highlight access too
     local highlights_allowed = Gates.allows("highlights", gate)
+    -- A request that keeps to the reader's place (spoiler protection; the
+    -- dispatch decides, BookSettings.notesStopAtPlace) leaves out what was
+    -- marked on later pages: the place is the last page on screen, or for a
+    -- book that is not open what KOReader stored at its close
+    local to_place
+    if self.settings._notes_stop_at_place then
+        local page
+        if self:isAvailable() then
+            page = ContextExtractor.lastPageOnScreen(self.ui)
+        else
+            page = ContextExtractor.readSidecarPlacePage(self:getDocumentPath())
+        end
+        if page then
+            to_place = { up_to_page = page, document = self:isAvailable() and self.ui.document or nil }
+        end
+    end
+    local kept, left_out = 0, 0
+    local function took(result)
+        kept = math.max(kept, result.count or 0)
+        left_out = math.max(left_out, result.left_out or 0)
+        return result.formatted or ""
+    end
     if highlights_allowed and action.use_highlights then
-        data.highlights = self:getHighlights().formatted
+        data.highlights = took(self:getHighlights(to_place))
     else
         data.highlights = ""
     end
@@ -1754,14 +1876,20 @@ function ContextExtractor:extractForAction(action)
     local annotations_allowed = Gates.allows("annotations", gate)
     if action.use_annotations and annotations_allowed then
         -- Both gates pass: full annotations (highlighted text + user notes)
-        data.annotations = self:getAnnotations().formatted or ""
+        data.annotations = took(self:getAnnotations(to_place))
         data._annotations_degraded = false
     elseif highlights_allowed and (action.use_highlights or action.use_annotations) then
         -- Annotations blocked at either gate, but highlights available: degrade
-        data.annotations = self:getHighlights().formatted or ""
+        data.annotations = took(self:getHighlights(to_place))
         data._annotations_degraded = true
     else
         data.annotations = ""
+    end
+    -- What the place rule did, for the dispatch (its notice, its question
+    -- when nothing is left to send): only when something was left out
+    if left_out > 0 then
+        data._notes_left_out = left_out
+        data._notes_kept = kept
     end
 
     -- Reading stats (chapter info) - check basic stats privacy setting (default: enabled)
@@ -2066,12 +2194,14 @@ function ContextExtractor:extractForAction(action)
         end
     end
 
-    -- Highlights: check if requested but not available
+    -- Highlights: check if requested but not available (the place rule's
+    -- case says so: the reader has highlights, all of them on later pages)
+    local all_later = left_out > 0 and kept == 0
     if action.use_highlights then
         if not highlights_allowed then
             table.insert(unavailable, withheld("highlights", _("highlights")))
         elseif not data.highlights or data.highlights == "" then
-            table.insert(unavailable, _("highlights (none found)"))
+            table.insert(unavailable, all_later and _("highlights (all on later pages)") or _("highlights (none found)"))
         end
     end
 
@@ -2082,14 +2212,14 @@ function ContextExtractor:extractForAction(action)
             if data.annotations and data.annotations ~= "" then
                 table.insert(unavailable, _("annotations (using highlights only)"))
             else
-                table.insert(unavailable, _("highlights (none found)"))
+                table.insert(unavailable, all_later and _("highlights (all on later pages)") or _("highlights (none found)"))
             end
         elseif action.use_annotations then
             -- Full annotations were requested
             if not highlights_allowed and not annotations_allowed then
                 table.insert(unavailable, withheld("annotations", _("annotations")))
             elseif not data.annotations or data.annotations == "" then
-                table.insert(unavailable, _("annotations (none found)"))
+                table.insert(unavailable, all_later and _("annotations (all on later pages)") or _("annotations (none found)"))
             end
         end
     end

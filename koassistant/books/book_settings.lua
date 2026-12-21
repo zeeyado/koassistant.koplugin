@@ -139,6 +139,40 @@ function BookSettings.resolveSpoilerFree(doc_settings, features)
     return BookSettings.resolveSpoilerPosture(doc_settings, features).protected
 end
 
+--- Whether a request's highlights and notes stop at the reader's place: a
+-- request that keeps to that place sends nothing marked on later pages (the
+-- maintainer, 2026-12-21: "if it doesnt send book text, why should it send
+-- notes pertaining to later, un sent book text"). THE one decision: the
+-- dispatch's extraction, the question before it and a chat about an X-Ray
+-- entry all ask here. True while spoiler protection holds for the run's book
+-- (the request layer: the chat's chip, research mode, a finished book, the
+-- book's row, the global setting). An action's `skip_spoiler` is NOT read:
+-- that flag says who words the reminder (Recap and Analyze Notes state the
+-- place in their own prompts), and what such a run sends follows the place
+-- all the same. False for a run that reaches past the place on the reader's
+-- own word: a complete run (Analyze Notes (complete), an update to the end, a
+-- whole-book X-Ray), a section or a range confirmed past the place. False
+-- for a general or a library run and for a highlight-shaped run of no book.
+-- @param doc_settings table|nil the run's book
+-- @param features table|nil the request's features (its transient flags)
+-- @param opts table|nil { session = the chat's Spoiler chip (nil = none),
+--   context = the run's context when the caller knows it }
+-- @return boolean
+function BookSettings.notesStopAtPlace(doc_settings, features, opts)
+    features = features or {}
+    opts = opts or {}
+    if opts.context == "general" or opts.context == "library"
+            or features.is_general_context or features.is_library_context then
+        return false
+    end
+    if features._xray_entry_book == false then return false end
+    if features._complete_analysis or features._update_to_full_progress
+            or features._full_document_xray or features._spoiler_scope_consent then
+        return false
+    end
+    return BookSettings.resolveSpoilerPosture(doc_settings, features, { session = opts.session }).protected == true
+end
+
 --- The X-Ray version machinery's view of the posture (xray_ecosystem_plan.md
 -- 50(f)+(g)) — the MECHANICAL layer of resolveSpoilerPosture: session/per-chat
 -- toggles are never consulted (posture is a persisted-settings decision that

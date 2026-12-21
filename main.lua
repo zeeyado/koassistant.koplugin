@@ -9440,8 +9440,9 @@ function AskGPT:showCacheActionPopup(action, action_id, on_update, opts)
 end
 
 --- Show Analyze Notes scope popup: choose between "to %" (spoiler guardrails) or "complete" (no restrictions).
---- Analyze Notes is highlights-based (pseudo-update): all highlights are sent regardless of position,
---- but the prompt instructs "do not spoil beyond X%." Complete mode sets progress to 100%.
+--- Analyze Notes is highlights-based (pseudo-update): "to %" tells the model not to spoil beyond X%, and
+--- under spoiler protection it carries only the highlights and notes up to the reader's page
+--- (BookSettings.notesStopAtPlace); complete mode sets progress to 100% and carries them all.
 --- @param action table: The action definition
 --- @param action_id string: The action ID
 --- @param on_update function: Callback to execute normal (to reading position) action

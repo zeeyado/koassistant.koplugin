@@ -1,6 +1,6 @@
 # Spoiler Protection
 
-Spoiler protection keeps the AI from revealing what lies beyond your current reading position when you chat about a book. It is on by default, and one posture drives both the chat layer and the X-Ray layer: what the AI is told, what AI Book Tools may read, which X-Ray checkpoint is installed, and how far a text scope may reach.
+Spoiler protection keeps the AI from revealing what lies beyond your current reading position when you chat about a book. It is on by default, and one posture drives both the chat layer and the X-Ray layer: what the AI is told, what AI Book Tools may read, which of your highlights and notes go along, which X-Ray checkpoint is installed, and how far a text scope may reach.
 
 ## How it works
 
@@ -20,7 +20,7 @@ Covered:
 
 Left alone on purpose:
 
-- actions that opt out: the artifact-generating family (X-Ray, Recap, Document Summary and the rest, which have their own position handling; About is the exception and carries the reminder in its own prompt), Translate and the dictionary family, and the plugin's internal merge and duplicate runs. A custom action opts out with `skip_spoiler = true` ([Actions and Menus](Actions-and-Menus));
+- actions that opt out: the artifact-generating family (X-Ray, Recap, Document Summary and the rest, which have their own position handling; About is the exception and carries the reminder in its own prompt), Translate and the dictionary family, and the plugin's internal merge and duplicate runs. A custom action opts out with `skip_spoiler = true` ([Actions and Menus](Actions-and-Menus)). Opting out is about the reminder alone: the highlights and notes such an action takes still stop at your page ([Your highlights and notes](#your-highlights-and-notes));
 - artifact chats (discussing a result that already exists);
 - library and general chats (no book to spoil).
 
@@ -40,6 +40,18 @@ For a chat, the first of these that applies decides: the chip, then Research Mod
 ## With AI Book Tools
 
 With [AI Book Tools](Reasoning-Web-Search-and-Book-Tools) on, protection also bounds the tools in code, not only in words: on, the tools can read only up to your current page, so the AI cannot read ahead; off, they can read the whole document. The same bound decides how much text **Settings → Advanced → AI Book Tools: Read Short Texts Whole** may send.
+
+## Your highlights and notes
+
+While protection is on for a book, a request about it carries only the highlights and notes from the pages up to the one you are on. A highlight on a later page (you looked ahead, or you went back in a book you had read further) stays on the device with its note, as the later text does. A highlight on the page in front of you counts as read; with two pages side by side, both do. For a book that is not open, your page is the one you closed it on.
+
+This holds for every action that takes highlights or notes, Recap and Analyze Notes included (they word their own reminder, but follow the same page), and for **Chat about this** on an X-Ray entry, which carries the highlights that mention the entry.
+
+- **Some left out:** the request says how many, so the AI knows the list is not whole, and a short notice tells you ("Spoiler protection left out later highlights: 2").
+- **All of them on later pages:** an action that needs highlights asks before it sends (**Send without them** or **Cancel**), and the line above the answer reads "highlights (all on later pages)".
+- **To send them all:** run **Analyze Notes (complete)**, turn the chat's Spoiler chip off, or turn protection off for the book. A section or range you confirmed to reach past your page is not cut either, nor is a book in research mode or marked Finished. A Full document run keeps the cut, as it keeps the reminder.
+
+Chats and actions about several books of your library are not cut: they have no single page to stop at.
 
 ## With X-Ray
 

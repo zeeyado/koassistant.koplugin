@@ -59,11 +59,15 @@ end)
 
 TestRunner:test("the funnel's counts and the X-Ray browser's matches ask the rule", function()
     local da = read("koassistant/ui/data_access.lua")
-    local n = select(2, da:gsub('require%("koassistant%.request%.context_extractor"%)%.isHighlight%(a%)', ""))
+    -- (both counts go through one local test of a highlight, which asks the
+    -- rule and the place rule: B917, tests/unit/test_notes_at_place.lua)
+    TestRunner:assertTrue(da:find("return CE.isHighlight(a) and not CE.isAfterPlace(a, notes_up_to, ui.document)", 1, true) ~= nil,
+        "the funnel's one test of a highlight")
+    local n = select(2, da:gsub("if sendable%(a%) then", ""))
     TestRunner:assertEqual(n, 2, "the amounts and the exists counts")
     TestRunner:assertTrue(da:find('type(a) == "table" and type(a.text) == "string" and a.text ~= ""', 1, true) == nil, "no own rule left")
     local xb = read("koassistant/xray/xray_browser.lua")
-    TestRunner:assertTrue(xb:find("if isHighlight(annotation) then", 1, true) ~= nil, "findItemHighlights")
+    TestRunner:assertTrue(xb:find("if ContextExtractor.isHighlight(annotation) then", 1, true) ~= nil, "findItemHighlights")
     local ce = read("koassistant/request/context_extractor.lua")
     TestRunner:assertEqual(select(2, ce:gsub("if ContextExtractor%.isHighlight%(annotation%) then", "")), 2, "both formatters")
 end)
