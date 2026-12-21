@@ -3771,7 +3771,7 @@ local SettingsSchema = {
                             text = _("Generated images…"),
                             callback = "showImageBrowser",
                             keep_menu_open = true,
-                            help_text = _("The images generated so far, as thumbnails, by book: tap one to view it; hold it to read its prompt, draw that prompt again (as it stands or edited, in the Style now in effect, beside the old picture or in its place), change the image settings on the spot, or delete it."),
+                            help_text = _("The images generated so far, as thumbnails, by book: tap one to view it; hold it to read its prompt, draw that prompt again (as the picture was made or with the settings now, as it stands or edited, beside the old picture or in its place), change the image settings on the spot, or delete it."),
                         },
                     },
                 },

@@ -10,11 +10,14 @@ come from more than one place (All images, each book with the newest
 picture first, Without a book), else on the pictures themselves: a grid of
 thumbnails (koassistant/images/image_grid.lua; a device without a
 touchscreen keeps the list of names). Tap = the picture with its prompt as
-the caption; hold = the prompt with Regenerate (beside the old picture, or
-in its place), Edit prompt…, Image settings… (koassistant/images/
-image_options.lua: the settings rows, then Regenerate; S9) and Delete
-image…; ☰ = delete all of the set shown. Thumbnails the grid lacks are made
-when their page is first shown.
+the caption; hold = who drew it and its prompt, with a dial that says how
+Regenerate draws (B880: as the picture was made, as it was made but by
+another image provider, or with the settings now;
+ImageGenerator.regenerateWays), Regenerate (beside the old picture, or in
+its place), Edit prompt…, Image settings… (koassistant/images/
+image_options.lua: the settings rows, then Regenerate with those settings;
+S9) and Delete image…; ☰ = delete all of the set shown. Thumbnails the grid
+lacks are made when their page is first shown.
 
 show(opts): opts.book_file (+ opts.book_title for the title) = that book's
 pictures (the per-book entry points).
@@ -131,8 +134,21 @@ local function filesOf(key, files, index)
     return out
 end
 
+-- A recorded Shape or Detail in the words of its Settings row (the schema's
+-- own options: one copy of the names)
+local function optionLabel(id, value)
+    if type(value) ~= "string" then return nil end
+    local item = require("koassistant.ui.settings_schema"):getItemById(id)
+    for _idx, o in ipairs(item and item.options or {}) do
+        if o.value == value then return o.text end
+    end
+    return nil
+end
+
 --- What the hold view shows for an index entry: who drew the picture when
---- the index knows, the provenance line, then the prompt sent. Pure.
+--- the index knows, the Shape and Detail it was drawn in where the picture
+--- keeps them (B880: what "as it was made" draws again), the provenance
+--- line, then the prompt sent. Pure.
 function ImageBrowser.holdText(entry)
     local shown = ImageGenerator.promptShown(entry.prompt,
         type(entry.provenance) == "string" and entry.provenance or nil)
@@ -141,7 +157,14 @@ function ImageBrowser.holdText(entry)
     local who = (type(entry.provider_name) == "string" and entry.provider_name ~= "") and entry.provider_name
         or ImageGenerator.providerName(entry.provider)
     if type(entry.model) == "string" and entry.model ~= "" then who = who .. " / " .. entry.model end
-    return T(_("Drawn by %1."), who) .. "\n" .. shown
+    local lines = { T(_("Drawn by %1."), who) }
+    local look = {}
+    local shape = optionLabel("image_gen_shape", entry.shape)
+    if shape then look[#look + 1] = T(_("Shape: %1"), shape) end
+    local detail = optionLabel("image_gen_detail", entry.detail)
+    if detail then look[#look + 1] = T(_("Detail: %1"), detail) end
+    if #look > 0 then lines[#lines + 1] = table.concat(look, " · ") end
+    return table.concat(lines, "\n") .. "\n" .. shown
 end
 
 local function viewImage(path, prompt)
@@ -184,13 +207,16 @@ local function readerFor(book_file)
     return nil
 end
 
---- The prompt in an editor; on_ok(text) draws it.
-local function editPrompt(prompt, on_ok)
+--- The prompt in an editor; on_ok(text) draws it. way_text = how it will be
+--- drawn, in the words of the hold view's dial (the editor covers the dial).
+local function editPrompt(prompt, way_text, on_ok)
     local InputDialog = require("ui/widget/inputdialog")
+    local description = _("The picture is drawn from this text as it stands. Your edit is saved with the new picture; this one stays.")
+    if way_text then description = description .. "\n\n" .. T(_("%1: %2"), _("Draw"), way_text) end
     local dialog
     dialog = InputDialog:new{
         title = _("Edit prompt"),
-        description = _("The picture is drawn from this text as it stands, by the image provider and model now in effect. Your edit is saved with the new picture; this one stays."),
+        description = description,
         input = prompt or "",
         allow_newline = true,
         -- only text_height sizes an InputDialog
@@ -263,17 +289,22 @@ local function showSet(set, on_close)
         })
     end
 
-    local function regenerate(item, prompt, edited, replace)
+    -- way = one of ImageGenerator.regenerateWays' (B880): as the picture was
+    -- made, as it was made but by another image provider, or (its "now", and
+    -- no way at all) with the settings now
+    local function regenerate(item, prompt, edited, replace, way)
         local plugin = pluginInstance()
         if not plugin then
             UIManager:show(InfoMessage:new{ text = _("Image generation is not available here.") })
             return
         end
         local book_file = item.entry and item.entry.book_file
+        local kept = way ~= nil and way.id ~= "now"
         require("ui/network/manager"):runWhenConnected(function()
             if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
             ImageGenerator.regenerate({
                 name = item.name, entry = item.entry, prompt = prompt, edited = edited, replace = replace,
+                as_made = kept or nil, provider = kept and way.id == "other" and way.provider or nil,
                 plugin = plugin, ui = readerFor(book_file),
                 -- the new picture leads the set once its viewer closes
                 on_viewer_close = function() reload(1) end,
@@ -289,10 +320,11 @@ local function showSet(set, on_close)
     end
 
     -- Hold = the prompt, scrollable (InfoMessage truncated — device
-    -- 2026-08-13), with Regenerate (beside the old picture, or in its place),
-    -- Edit prompt…, Image settings… (S9: the panel, then the same two) and
-    -- Delete; a picture with no recorded prompt (made before the index) gets
-    -- the delete confirm
+    -- 2026-08-13), with the dial that says how Regenerate draws (B880),
+    -- Regenerate (beside the old picture, or in its place), Edit prompt…,
+    -- Image settings… (S9: the panel, then the same two, drawn with the
+    -- settings it shows) and Delete; a picture with no recorded prompt (made
+    -- before the index) gets the delete confirm
     local function onHold(item)
         local entry = item.entry
         if not (entry and type(entry.prompt) == "string" and entry.prompt ~= "") then
@@ -301,53 +333,123 @@ local function showSet(set, on_close)
         end
         local TextViewer = require("ui/widget/textviewer")
         local tv
-        local function again(replace)
-            UIManager:close(tv)
-            regenerate(item, entry.prompt, false, replace)
+        -- How the picture is drawn again (B880): its ways as the keys and the
+        -- settings make them now, and the one in effect: the reader's pick on
+        -- the dial while it is still among them, else a plain Regenerate's own
+        local picked
+        local function waysNow()
+            local plugin = pluginInstance()
+            if not (plugin and plugin.settings) then return {} end
+            local features = plugin.settings:readSetting("features") or {}
+            local ways, default = ImageGenerator.regenerateWays(entry, features,
+                require("koassistant.core.config_helper").mainProvider(features), plugin.settings, plugin)
+            local way = ways[default]
+            for _idx, w in ipairs(ways) do
+                if picked and w.id == picked.id and (w.id ~= "other" or w.provider == picked.provider) then way = w end
+            end
+            return ways, way
         end
+        -- now = with the settings as they are, whatever the dial says (the
+        -- settings panel's own buttons)
+        local function again(replace, now)
+            local _ways, way = waysNow()
+            UIManager:close(tv)
+            regenerate(item, entry.prompt, false, replace, not now and way or nil)
+        end
+        -- The dial, "Draw: As it was made, by OpenAI ▾": its list is the
+        -- quick list every image dial opens; its words follow a pick, and the
+        -- settings panel's close (the provider in effect may have changed)
+        local dial
+        local function dialText()
+            local _ways, way = waysNow()
+            return way and (T(_("%1: %2"), _("Draw"), way.text) .. " ▾") or nil
+        end
+        local function relabel()
+            local text = dial and dialText()
+            if not text then return end
+            dial.text = text
+            local button = tv and tv.button_table and tv.button_table:getButtonById(dial.id)
+            if button and button.text ~= text then
+                -- Built again, as the chat window's Markdown button is: for
+                -- a text of the same width KOReader keeps the label it has
+                -- and cuts a longer one, where a new button fits it
+                button.did_truncation_tweaks = true
+                button:setText(text, button.width)
+                UIManager:setDirty(tv, "ui")
+            end
+        end
+        local dial_text = dialText()
+        if dial_text then
+            dial = {
+                id = "draw_way",
+                text = dial_text,
+                callback = function()
+                    local plugin = pluginInstance()
+                    local ways, way = waysNow()
+                    if not (plugin and way) then return end
+                    local rows = {}
+                    for _idx, w in ipairs(ways) do
+                        rows[#rows + 1] = {
+                            text = w.text,
+                            checked_func = function() return w == way end,
+                            callback = function()
+                                picked = { id = w.id, provider = w.provider }
+                                relabel()
+                            end,
+                        }
+                    end
+                    plugin:showQuickSettingsPopup(_("Draw"), rows, true)
+                end,
+            }
+        end
+        local buttons = {
+            {
+                { text = _("Regenerate"), callback = function() again(false) end },
+                { text = _("Regenerate and replace"), callback = function() again(true) end },
+            },
+            {
+                { text = _("Edit prompt…"), callback = function()
+                    local _ways, way = waysNow()
+                    editPrompt(entry.prompt, way and way.text, function(text)
+                        UIManager:close(tv)
+                        regenerate(item, text, true, nil, way)
+                    end)
+                end },
+                { text = _("Image settings…"), callback = function()
+                    local plugin = pluginInstance()
+                    if not (plugin and plugin.settings) then
+                        UIManager:show(InfoMessage:new{ text = _("Image generation is not available here.") })
+                        return
+                    end
+                    -- over the hold view: closing it comes back here; the
+                    -- provider question first when the chat provider
+                    -- cannot draw
+                    require("koassistant.images.image_generator").providerFirst(plugin, function()
+                        require("koassistant.images.image_options").show(plugin, {
+                            -- a book's picture is drawn again in the book's own style
+                            book = type(entry.book_file) == "string" and entry.book_file or nil,
+                            ui = readerFor(entry.book_file),
+                            -- the panel's own buttons draw with the settings it shows
+                            actions = {
+                                { text = _("Regenerate"), callback = function() again(false, true) end },
+                                { text = _("Regenerate and replace"), callback = function() again(true, true) end },
+                            },
+                            on_close = relabel,
+                        })
+                    end)
+                end },
+            },
+            {
+                { text = _("Delete image…"), callback = function() confirmDelete(item, tv) end },
+            },
+        }
+        if dial then table.insert(buttons, 1, { dial }) end
         tv = TextViewer:new{
             title = item.display,
             title_multilines = true,
             text = ImageBrowser.holdText(entry),
             add_default_buttons = true,
-            buttons_table = {
-                {
-                    { text = _("Regenerate"), callback = function() again(false) end },
-                    { text = _("Regenerate and replace"), callback = function() again(true) end },
-                },
-                {
-                    { text = _("Edit prompt…"), callback = function()
-                        editPrompt(entry.prompt, function(text)
-                            UIManager:close(tv)
-                            regenerate(item, text, true)
-                        end)
-                    end },
-                    { text = _("Image settings…"), callback = function()
-                        local plugin = pluginInstance()
-                        if not (plugin and plugin.settings) then
-                            UIManager:show(InfoMessage:new{ text = _("Image generation is not available here.") })
-                            return
-                        end
-                        -- over the hold view: closing it comes back here; the
-                        -- provider question first when the chat provider
-                        -- cannot draw
-                        require("koassistant.images.image_generator").providerFirst(plugin, function()
-                            require("koassistant.images.image_options").show(plugin, {
-                                -- a book's picture is drawn again in the book's own style
-                                book = type(entry.book_file) == "string" and entry.book_file or nil,
-                                ui = readerFor(entry.book_file),
-                                actions = {
-                                    { text = _("Regenerate"), callback = function() again(false) end },
-                                    { text = _("Regenerate and replace"), callback = function() again(true) end },
-                                },
-                            })
-                        end)
-                    end },
-                },
-                {
-                    { text = _("Delete image…"), callback = function() confirmDelete(item, tv) end },
-                },
-            },
+            buttons_table = buttons,
         }
         UIManager:show(tv)
     end

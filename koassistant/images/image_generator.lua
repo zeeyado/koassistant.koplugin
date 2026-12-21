@@ -57,7 +57,10 @@ Public API:
       the audit's image probe build and read with them).
   ImageGenerator.regenerate(spec, configuration, settings) — a recorded
       prompt (or the reader's edit of it) drawn again (S7), the kinds it
-      carries judged for the provider it goes to (promptKinds).
+      carries judged for the provider it goes to (promptKinds): with the
+      settings now, as the picture was made, or as it was made but by
+      another image provider (B880; regenerateWays lists a picture's ways,
+      madeBy says who drew it and can be asked again).
   ImageGenerator.getImagesDir()
   Index API: readIndex, recordImage, removeIndexEntries, booksWithImages,
   updateIndexForMove, getIndexFilename, promptKinds, subjectFromName.
@@ -827,12 +830,13 @@ end
 
 --- What a refused or failed request (status other than 200) shows (B459): the
 --- provider's own message where the body carries one, and OpenAI's moderation
---- refusal named as such, with the stage it refused at. Second value: whether
---- the safety check refused the picture (safetyRefusal's "picture": a plainer
---- description can be tried). Runs in the fetch child.
+--- refusal named as such, with the stage it refused at. Second value: what
+--- the safety check refused (safetyRefusal's answer: "picture", for which a
+--- plainer description can be tried; "prompt", which another provider may
+--- still draw), nil for every other failure. Runs in the fetch child.
 function ImageGenerator.errorMessage(code, body)
     local msg = type(body) == "string" and body or ""
-    local refused = ImageGenerator.safetyRefusal(code, msg) == "picture"
+    local refused = ImageGenerator.safetyRefusal(code, msg)
     local okj, parsed = pcall(json.decode, msg)
     local err = okj and type(parsed) == "table" and parsed.error or nil
     if type(err) == "table" then
@@ -865,8 +869,9 @@ end
 -- ---------------------------------------------------------------------------
 -- The images index
 -- Maps image filename → { book_file, book_title, prompt, provenance,
--- description, provider, model, kinds, created } so the gallery can offer
--- per-book views and draw a prompt again. Lives INSIDE the images dir
+-- description, provider, model, shape, detail, screen, caps, kinds, created } so
+-- the gallery can offer per-book views and draw a prompt again, as the
+-- picture was made where the record says how. Lives INSIDE the images dir
 -- (already registry-tracked, so reset/backup flows cover it with no new
 -- registry work), like the thumbnails folder. Images absent from the index
 -- stay valid; a picture made outside a book has no book_file.
@@ -902,12 +907,18 @@ end
 --- without it), and meta = { description (the picture's subject), provider,
 --- model (who drew it), kinds (the kinds of the reader's data its prompt
 --- carries, S7), style (the style as the prompt says it) and written (the
---- prompt writer wrote it), S9 }.
+--- prompt writer wrote it), S9; shape, detail (the Shape and Detail it was
+--- asked for; no detail for a model that takes none), screen ({ w, h }:
+--- what Fit my screen fitted) and caps (catalogCaps: what an OpenRouter model
+--- picked from the catalog takes), so that Regenerate can draw it as it was
+--- made (B880) }.
 function ImageGenerator.recordImage(filename, book_info, prompt, provenance, meta)
     meta = meta or {}
     local index = ImageGenerator.readIndex()
     local description = type(meta.description) == "string"
         and require("koassistant.request.scope_resolver").utf8Head(meta.description, 300) or nil
+    local screen = type(meta.screen) == "table" and meta.screen or {}
+    local screen_w, screen_h = tonumber(screen.w), tonumber(screen.h)
     index[filename] = {
         book_file = book_info and book_info.file or nil,
         book_title = book_info and book_info.file and book_info.title or nil,
@@ -919,6 +930,10 @@ function ImageGenerator.recordImage(filename, book_info, prompt, provenance, met
         -- says nothing, and the provider may be removed later
         provider_name = type(meta.provider_name) == "string" and meta.provider_name ~= "" and meta.provider_name or nil,
         model = meta.model,
+        shape = type(meta.shape) == "string" and meta.shape or nil,
+        detail = type(meta.detail) == "string" and meta.detail or nil,
+        screen = screen_w and screen_h and screen_w > 0 and screen_h > 0 and { w = screen_w, h = screen_h } or nil,
+        caps = type(meta.caps) == "table" and meta.caps or nil,
         kinds = meta.kinds,
         style = type(meta.style) == "string" and meta.style or nil,
         written = type(meta.written) == "boolean" and meta.written or nil,
@@ -1445,7 +1460,8 @@ end
 --- Build a background function for ffiutil.runInSubProcess that runs `fetch`
 --- (returning status_code, body) and writes "OK:<body>" / "ERR:<message>" to
 --- the pipe; with mark_refusals (the image request), a refusal by the
---- provider's safety check is "REFUSED:<message>" (B844). Transport lives in
+--- provider's safety check is "REFUSED:<message>" (the picture it made, B844)
+--- or "REFUSED_PROMPT:<message>" (the prompt itself, B880). Transport lives in
 --- BaseHandler.fetchInSubprocess (macOS raw-SSL + standard paths); writes go
 --- through the looped BaseHandler.writeAllToFD.
 local function makePipeFetchFn(fetch, err_prefix, mark_refusals)
@@ -1457,8 +1473,11 @@ local function makePipeFetchFn(fetch, err_prefix, mark_refusals)
                 -- a refusal arrives as JSON with error.message (an OpenAI
                 -- moderation refusal is a 400): show the message, not the body (B459)
                 local message, refused = ImageGenerator.errorMessage(code, body)
-                BaseHandler.writeAllToFD(child_write_fd,
-                    ((mark_refusals and refused) and "REFUSED:" or "ERR:") .. message)
+                local mark = "ERR:"
+                if mark_refusals and refused then
+                    mark = refused == "prompt" and "REFUSED_PROMPT:" or "REFUSED:"
+                end
+                BaseHandler.writeAllToFD(child_write_fd, mark .. message)
             else
                 BaseHandler.writeAllToFD(child_write_fd, "OK:" .. (body or ""))
             end
@@ -1471,8 +1490,8 @@ local function makePipeFetchFn(fetch, err_prefix, mark_refusals)
     end
 end
 
---- POST the image-generation request; pipe carries "OK:<json>", "ERR:<msg>"
---- or "REFUSED:<msg>".
+--- POST the image-generation request; pipe carries "OK:<json>", "ERR:<msg>",
+--- "REFUSED:<msg>" or "REFUSED_PROMPT:<msg>".
 --- @param api_key string|nil: nil for a server that takes none
 --- @param endpoint table: the provider's endpoint (key_header; open for a
 ---   server asked at the reader's word, whose key follows no redirect)
@@ -1971,6 +1990,16 @@ end
 local SHAPES = { fit = true, portrait = true, landscape = true, square = true, auto = true }
 local DETAILS = { draft = true, standard = true, best = true }
 
+--- The Shape and the Detail a run asks with: image_gen_shape (Fit my screen
+--- unless set) and image_gen_detail (Draft unless set). The request is built
+--- from them and the picture's record keeps them (B880). Pure.
+--- @return string shape, string detail
+function ImageGenerator.shapeAndDetail(features)
+    features = features or {}
+    return SHAPES[features.image_gen_shape] and features.image_gen_shape or "fit",
+        DETAILS[features.image_gen_detail] and features.image_gen_detail or "draft"
+end
+
 local function ratioValue(spec)
     local w, h = spec:match("^([%d%.]+):([%d%.]+)$")
     return tonumber(w) / tonumber(h)
@@ -2130,6 +2159,29 @@ function ImageGenerator.pictureFacts(provider, model, features)
     return { detail = false }
 end
 
+--- What an OpenRouter model picked from the live catalog takes, to keep with
+--- a picture it drew (B880): the pick's stored lists, when they are that
+--- model's and the model is none of the listed ones (whose lists are here).
+--- They are kept for the picked model alone, so without them a picture could
+--- not be drawn as it was made once the reader picks another model. nil for
+--- every other model. Pure.
+function ImageGenerator.catalogCaps(provider, model, features)
+    if provider ~= "openrouter" or type(model) ~= "string" or OPENROUTER_FACTS[model] then return nil end
+    local caps = features and features.image_gen_openrouter_caps
+    if not (type(caps) == "table" and caps.model == model) then return nil end
+    local out = { model = model }
+    for _idx, key in ipairs({ "ratios", "resolutions", "qualities", "formats" }) do
+        if type(caps[key]) == "table" then
+            local list = {}
+            for _i, v in ipairs(caps[key]) do
+                if type(v) == "string" then list[#list + 1] = v end
+            end
+            out[key] = list
+        end
+    end
+    return out
+end
+
 --- The proportions a Shape asks for, width over height; nil = the model
 --- chooses. Fit my screen is the screen as the reader holds it, 3:4 (an
 --- e-reader held upright) when no screen is known.
@@ -2170,8 +2222,7 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     features = features or {}
     local endpoint = imageEndpoint(provider, features)
     if not endpoint then return nil end
-    local shape = SHAPES[features.image_gen_shape] and features.image_gen_shape or "fit"
-    local detail = DETAILS[features.image_gen_detail] and features.image_gen_detail or "draft"
+    local shape, detail = ImageGenerator.shapeAndDetail(features)
     local ratio = ImageGenerator.shapeRatio(shape, screen)
     local facts = ImageGenerator.pictureFacts(provider, model, features)
     if provider == "openrouter" then
@@ -2288,16 +2339,23 @@ end
 -- A Gemini answer without a picture, worded with its reason (B459): the
 -- prompt's blockReason, else the candidate's finishReason, then whatever the
 -- model said in text.
--- Second value: whether the safety check refused what the model made (B844;
--- a prompt it blocked outright, blockReason, is not that: the passage's own
--- words, which a plainer description of the people does not change).
+-- Second value: what the safety check refused, as safetyRefusal names it:
+-- "picture" = what the model made (B844); "prompt" = a prompt it blocked
+-- outright, blockReason (the passage's own words, which a plainer description
+-- of the people does not change, while another provider may draw them: B880);
+-- nil = no refusal.
 local GEMINI_REFUSALS = { SAFETY = true, IMAGE_SAFETY = true, PROHIBITED_CONTENT = true,
     IMAGE_PROHIBITED_CONTENT = true, BLOCKLIST = true, SPII = true, RECITATION = true, IMAGE_RECITATION = true }
 local function geminiNoImageMessage(resp, candidate, texts)
     local feedback = type(resp.promptFeedback) == "table" and resp.promptFeedback or {}
     local block = str(feedback.blockReason)
     local finish = str(candidate.finishReason)
-    local refused = block == nil and finish ~= nil and GEMINI_REFUSALS[finish] == true
+    local refused
+    if block then
+        refused = "prompt"
+    elseif finish ~= nil and GEMINI_REFUSALS[finish] == true then
+        refused = "picture"
+    end
     local head
     if block then
         head = T(_("Gemini refused the prompt (%1)."), block)
@@ -2349,7 +2407,7 @@ local function replicateAnswer(resp, body)
             head = head .. "\n\n" .. said
         end
         if id then head = head .. "\n\n" .. T(_("Prediction: %1"), id) end
-        return nil, head, (ImageGenerator.safetyRefusal(200, body) == "picture") or nil
+        return nil, head, ImageGenerator.safetyRefusal(200, body)
     end
     if status == "canceled" then
         return nil, _("Replicate canceled the prediction before the picture was ready.")
@@ -2364,9 +2422,12 @@ end
 --- Read an image provider's answer (B064): { bytes = <binary> }, or
 --- { url = <string> } when an OpenAI-style answer links the image, or nil and
 --- the message to show. A Gemini answer without a picture names its reason.
---- Third value with no picture: true when the provider's safety check
---- refused the picture (B844: Gemini's reasons for what it made, or an error
---- body that says so), so that a plainer description can be tried.
+--- Third value with no picture: what the provider's safety check refused, as
+--- safetyRefusal names it. "picture" (B844: Gemini's reasons for what it
+--- made, or an error body that says so): a plainer description can be tried.
+--- "prompt" (B880: a prompt Gemini blocked outright, or an error body that
+--- names the input stage): another provider may still draw it. nil = no
+--- refusal.
 function ImageGenerator.parseResponse(provider, body)
     local ok_parse, resp = pcall(json.decode, body or "")
     if not ok_parse or type(resp) ~= "table" then
@@ -2381,8 +2442,7 @@ function ImageGenerator.parseResponse(provider, body)
         local err_msg = str(resp.error)
             or (type(resp.error) == "table" and str(resp.error.message))
             or _("Unknown API error")
-        return nil, T(_("Image generation API error:\n\n%1"), err_msg),
-            (ImageGenerator.safetyRefusal(200, body) == "picture") or nil
+        return nil, T(_("Image generation API error:\n\n%1"), err_msg), ImageGenerator.safetyRefusal(200, body)
     end
     local endpoint = IMAGE_ENDPOINTS[provider]
     if endpoint and endpoint.is_gemini then
@@ -2407,8 +2467,7 @@ function ImageGenerator.parseResponse(provider, body)
                 table.insert(texts, part.text)
             end
         end
-        local message, refused = geminiNoImageMessage(resp, first, texts)
-        return nil, message, refused or nil
+        return nil, geminiNoImageMessage(resp, first, texts)
     end
     -- OpenAI-style answer: data[1].b64_json (preferred) or data[1].url
     local data_list = type(resp.data) == "table" and resp.data or nil
@@ -2569,19 +2628,86 @@ function ImageGenerator.promptAmounts()
     }
 end
 
---- Draw a recorded prompt again (S7), or the reader's edit of it: the image
---- provider and model now in effect, Shape and Detail now in effect, no
---- prompt writer (the prompt is final). The Style now in effect too (S9): a
---- picture drawn in another style (recordedStyle) is restyled first, a
---- framed prompt by swapping its style line, a written one by the prompt
---- writer (one request; with the writer off, the style as a line); an edit
---- is drawn as the reader wrote it. The new picture is saved beside the
---- source, or in its place with spec.replace (the old one deleted once the
---- new one is saved). The prompt is stored material: the kinds it carries
---- (promptKinds) are judged for every provider it goes to, required (a
---- written prompt cannot go without what is in it), so Ask asks and Never
---- refuses. spec = { name (the source's file name), entry (its index entry),
---- prompt (the text to draw), edited, replace, plugin, ui, on_viewer_close }.
+--- Who drew a recorded picture, when that provider can be asked again as the
+--- picture was made (B880): one of the image providers while it has a key; a
+--- server asked at the reader's word (a custom provider, one picked under
+--- Another provider…) only while it is still the reader's Provider pick (the
+--- one rule: such a server never draws unpicked, and an id on record says
+--- nothing about the server behind it today). nil with the reason otherwise:
+--- "no_key", or "no_endpoint" for a provider that is not on record, is gone
+--- or is no longer picked.
+--- @return string|nil provider, nil|"no_endpoint"|"no_key" reason
+function ImageGenerator.madeBy(entry, features, settings)
+    local provider = type(entry) == "table" and entry.provider
+    if type(provider) ~= "string" or provider == "" then return nil, "no_endpoint" end
+    local endpoint = IMAGE_ENDPOINTS[provider]
+    if not endpoint then
+        if not (features and features.image_gen_provider == provider) then return nil, "no_endpoint" end
+        endpoint = ImageGenerator.openEndpoint(provider, features)
+        if not endpoint then return nil, "no_endpoint" end
+    end
+    if endpoint.key_required ~= false and not resolveApiKey(provider, settings) then return nil, "no_key" end
+    return provider
+end
+
+--- The ways a gallery picture can be drawn again (B880), in the order the
+--- hold view's list shows them, and the one a plain Regenerate takes:
+---   "made"  = as it was made: the provider, the model, the Shape, the Detail
+---             and the style on its record (madeBy says when that provider
+---             can be asked again);
+---   "other" = as it was made but by another image provider, one way for each
+---             with a key (otherImageProviders: never a server asked at the
+---             reader's word), for that picture alone, with that provider's
+---             own model;
+---   "now"   = with the settings now: the provider in effect when there is
+---             one (Regenerate asks who draws otherwise), its model, the
+---             Shape, the Detail and the Style now in effect.
+--- As it was made is the default wherever it can be offered (the maintainer,
+--- 2026-12-08: "same (as original, not current)"), the settings now elsewhere.
+--- A way's `text` is its row in the list and the value the dial shows.
+--- @return table { { id, provider, text }, ... }, number the default's place
+function ImageGenerator.regenerateWays(entry, features, main_provider, settings, plugin)
+    entry = type(entry) == "table" and entry or {}
+    local function name(p) return ImageGenerator.providerName(p, plugin, features) end
+    local ways = {}
+    local made = ImageGenerator.madeBy(entry, features, settings)
+    if made then
+        ways[#ways + 1] = { id = "made", provider = made, text = T(_("As it was made, by %1"), name(made)) }
+    end
+    for _idx, p in ipairs(ImageGenerator.otherImageProviders({ [tostring(entry.provider)] = true }, settings)) do
+        ways[#ways + 1] = { id = "other", provider = p, text = T(_("As it was made, but by %1"), name(p)) }
+    end
+    local now = ImageGenerator.effectiveProvider(features, main_provider, settings)
+    ways[#ways + 1] = { id = "now", provider = now,
+        text = now and T(_("With the settings now, by %1"), name(now)) or _("With the settings now") }
+    return ways, made and 1 or #ways
+end
+
+--- Draw a recorded prompt again (S7), or the reader's edit of it, with no
+--- prompt writer (the prompt is final), in one of three ways (B880;
+--- regenerateWays lists them for a picture):
+---   * with the settings now (neither spec.as_made nor spec.provider): the
+---     image provider and model now in effect, Shape and Detail now in
+---     effect, and the Style now in effect too (S9): a picture drawn in
+---     another style (recordedStyle) is restyled first, a framed prompt by
+---     swapping its style line, a written one by the prompt writer (one
+---     request; with the writer off, the style as a line);
+---   * as it was made (spec.as_made): by the provider on its record with the
+---     model on its record, in the Shape and Detail on its record (a picture
+---     from before they were kept: the ones now in effect; Fit my screen fits
+---     the screen it fitted then), its prompt as it stands, never restyled.
+---     Only where madeBy allows it; nothing is saved as a setting;
+---   * as it was made but by another image provider (spec.provider, one of
+---     the image providers with a key): the same, with that provider's own
+---     model, for this picture alone.
+--- An edit is drawn as the reader wrote it in every way. The new picture is
+--- saved beside the source, or in its place with spec.replace (the old one
+--- deleted once the new one is saved). The prompt is stored material: the
+--- kinds it carries (promptKinds) are judged for every provider it goes to,
+--- required (a written prompt cannot go without what is in it), so Ask asks
+--- and Never refuses. spec = { name (the source's file name), entry (its
+--- index entry), prompt (the text to draw), edited, replace, as_made,
+--- provider, plugin, ui, on_viewer_close }.
 function ImageGenerator.regenerate(spec, config_table, settings)
     local ok, err = pcall(ImageGenerator._regenerateImpl, spec, config_table, settings)
     if not ok then
@@ -2601,12 +2727,12 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
         local old = spec.name
         opts.on_saved = function() ImageGenerator.deleteImages({ old }) end
     end
-    withImageProvider(config_table, settings, opts, function()
-        ImageGenerator.regenerate(spec, config_table, settings)
-    end, function(provider)
+    local features = (config_table and config_table.features) or {}
+    local entry = type(spec.entry) == "table" and spec.entry or {}
+    -- kept = as the picture was made (B880): its own style, Shape and Detail,
+    -- drawn by `provider`
+    local function run(provider, kept)
         local PromptWriter = require("koassistant.images.prompt_writer")
-        local features = (config_table and config_table.features) or {}
-        local entry = type(spec.entry) == "table" and spec.entry or {}
         local path = type(entry.book_file) == "string" and entry.book_file or nil
         -- the reader's UI reads the open book's values; a picture without a
         -- book must not borrow them
@@ -2614,13 +2740,40 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
         local kinds = ImageGenerator.promptKinds(entry)
         local description = type(entry.description) == "string" and entry.description:match("%S") and entry.description
             or ImageGenerator.subjectFromName(spec.name)
+        local run_features = ImageGenerator.withBookStyle(features, path, opts.ui)
+        local fitted
+        if kept then
+            -- The picture's own Shape and Detail in the settings' place, on
+            -- the run's copy alone (a picture from before they were kept: the
+            -- settings now), Fit my screen with the screen it fitted, and for
+            -- the provider that drew it the model on its record (a server's
+            -- own default was recorded as none: `false` names no model) with
+            -- what that model takes, where the record keeps it (an OpenRouter
+            -- model picked from the catalog: the settings know the picked
+            -- model's lists alone)
+            if SHAPES[entry.shape] then
+                run_features.image_gen_shape = entry.shape
+                fitted = entry.shape == "fit" and type(entry.screen) == "table" and entry.screen or nil
+            end
+            if DETAILS[entry.detail] then run_features.image_gen_detail = entry.detail end
+            if not spec.provider then
+                if type(entry.model) == "string" and entry.model ~= "" then
+                    run_features["image_gen_model_" .. provider] = entry.model
+                elseif not IMAGE_ENDPOINTS[provider] then
+                    run_features["image_gen_model_" .. provider] = false
+                end
+                if type(entry.caps) == "table" and entry.caps.model == entry.model then
+                    run_features.image_gen_openrouter_caps = entry.caps
+                end
+            end
+        end
         -- The Style now in effect (S9), the book's own where it has one: a
         -- picture drawn in another one is restyled first; an edit is drawn
-        -- as the reader wrote it
-        local run_features = ImageGenerator.withBookStyle(features, path, opts.ui)
+        -- as the reader wrote it, and a picture drawn as it was made keeps
+        -- its prompt as it stands
         local style_text, style_default = PromptWriter.styleText(run_features)
         local written = ImageGenerator.promptWritten(entry)
-        local restyle = not spec.edited and style_text ~= ImageGenerator.recordedStyle(entry)
+        local restyle = not kept and not spec.edited and style_text ~= ImageGenerator.recordedStyle(entry)
         local writer_provider, writer_model
         if restyle and written and features.image_gen_writer ~= false then
             writer_provider, writer_model = PromptWriter.target(features,
@@ -2651,6 +2804,7 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
                 style = style_text, default = style_default } or nil,
             kinds = kinds,
             about = type(entry.entries) == "table" and entry.entries or nil,
+            screen = fitted,
         }
         if #kinds == 0 then
             ImageGenerator._run(st)
@@ -2674,7 +2828,34 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
                 showNotice(T(_("Image generation error:\n\n%1"), tostring(err)))
             end
         end)
-    end)
+    end
+    if spec.as_made or spec.provider then
+        -- As the picture was made, by who drew it or by another image
+        -- provider (B880): for this picture alone, so no question about who
+        -- draws and nothing saved as Provider. Another provider is one of the
+        -- image providers with a key, never a server asked at the reader's word
+        local provider, unavailable
+        if not spec.provider then
+            provider, unavailable = ImageGenerator.madeBy(entry, features, settings)
+        elseif not IMAGE_ENDPOINTS[spec.provider] then
+            unavailable = "no_endpoint"
+        elseif not resolveApiKey(spec.provider, settings) then
+            unavailable = "no_key"
+        else
+            provider = spec.provider
+        end
+        if not provider then
+            showNotice(unavailable == "no_key"
+                and _("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings.")
+                or _("The image provider is no longer set up.\n\nPick one under Settings → Advanced → Image Generation → Provider."))
+            return
+        end
+        run(provider, true)
+        return
+    end
+    withImageProvider(config_table, settings, opts, function()
+        ImageGenerator.regenerate(spec, config_table, settings)
+    end, function(provider) run(provider, false) end)
 end
 
 --- The X-Ray a passage picture's entries come from (B537): the book's own
@@ -2857,7 +3038,9 @@ function ImageGenerator._run(st)
     local resolved_model = resolveImageModel(provider, features)
     local provider_name = ImageGenerator.providerName(provider, opts.plugin, features)
     local Screen = require("device").screen
-    local screen = { w = Screen:getWidth(), h = Screen:getHeight() }
+    -- the screen Fit my screen fits: as it is held now, or the one a picture
+    -- drawn as it was made fitted (B880)
+    local screen = st.screen or { w = Screen:getWidth(), h = Screen:getHeight() }
 
     -- What may go: every kind allowed for every provider it reaches (the
     -- question's answer is on the run's features, or the book's own values,
@@ -3016,7 +3199,9 @@ function ImageGenerator._run(st)
     -- prompt OpenAI refused for a likeness (2026-12-08). The reader decides (a
     -- button, never by itself): each is one more picture. The plainer
     -- description once per run, each provider once per run; nothing is saved
-    -- as Provider.
+    -- as Provider. A refusal of the PROMPT itself (what = "prompt": OpenAI's
+    -- input stage, a prompt Gemini blocked) offers the other providers alone:
+    -- a plainer description of the people does not change what a passage says.
     local askWriter, draw
     local plainer_tried = false
     local tried = { [provider] = true }
@@ -3024,7 +3209,7 @@ function ImageGenerator._run(st)
     -- (B880): what the prompt carries asked for that provider as Regenerate
     -- asks it (required, and no Allow once of this run's question carried
     -- over: that question named other providers), then the run goes on with it
-    local function tryWith(p, final_prompt, provenance, kinds, written, style)
+    local function tryWith(p, final_prompt, provenance, kinds, written, style, what)
         -- the notice may have stood for minutes: the network first
         require("ui/network/manager"):runWhenConnected(guarded(function()
             if tried[p] then return end
@@ -3037,7 +3222,8 @@ function ImageGenerator._run(st)
                 -- a new status window and clock; the refused try's process is over
                 status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
                 draw(final_prompt, (provenance and (provenance .. "\n") or "")
-                    .. T(_("Sent to %1 after %2 refused the picture."), provider_name, refused_by),
+                    .. T(what == "prompt" and _("Sent to %1 after %2 refused the prompt.")
+                        or _("Sent to %1 after %2 refused the picture."), provider_name, refused_by),
                     nil, kinds, written, style)
             end
             if #(kinds or {}) == 0 then
@@ -3053,8 +3239,8 @@ function ImageGenerator._run(st)
             }, guarded(go))
         end))
     end
-    local function refusedPicture(message, final_prompt, provenance, kinds, written, style)
-        local plainer = not plainer_tried and written == true and not st.fixed_prompt
+    local function refusedPicture(message, final_prompt, provenance, kinds, written, style, what)
+        local plainer = what ~= "prompt" and not plainer_tried and written == true and not st.fixed_prompt
             and st.writer_on == true and st.writer_provider ~= nil
         local others = ImageGenerator.otherImageProviders(tried, settings)
         if not plainer and #others == 0 then
@@ -3066,7 +3252,9 @@ function ImageGenerator._run(st)
         local ButtonDialog = require("ui/widget/buttondialog")
         local dialog
         local why
-        if plainer and #others > 0 then
+        if what == "prompt" then
+            why = _("Another provider may draw the same prompt.")
+        elseif plainer and #others > 0 then
             why = _("A picture is often refused because it looks like a well-known character from a film or a game. Its prompt can be written again more plainly, or sent as it is to another provider.")
         elseif plainer then
             why = _("A picture is often refused because it looks like a well-known character from a film or a game. The prompt can be written again with the people in it described more plainly.")
@@ -3081,7 +3269,7 @@ function ImageGenerator._run(st)
                 text = T(_("Try with %1"), ImageGenerator.providerName(p, opts.plugin, features)),
                 callback = guarded(function()
                     UIManager:close(dialog)
-                    tryWith(p, final_prompt, provenance, kinds, written, style)
+                    tryWith(p, final_prompt, provenance, kinds, written, style, what)
                 end),
             }
             if row and #row == 1 then
@@ -3139,8 +3327,16 @@ function ImageGenerator._run(st)
     -- writer's failure); kinds = what the prompt carries, written = the
     -- writer wrote it, style = its style in the prompt's words, for the index
     draw = function(final_prompt, provenance, note, kinds, written, style)
+        -- With who drew it, what Regenerate needs to draw it as it was made
+        -- (B880): the Shape, the Detail where the model takes one, the
+        -- screen where the Shape fitted it, and what a model picked from
+        -- OpenRouter's catalog takes
+        local shape, detail = ImageGenerator.shapeAndDetail(features)
         local meta = { provider = provider, model = resolved_model, kinds = kinds, written = written, style = style,
-            entries = st.about, provider_name = endpoint.open and provider_name or nil }
+            entries = st.about, provider_name = endpoint.open and provider_name or nil,
+            shape = shape, screen = shape == "fit" and screen or nil,
+            detail = ImageGenerator.pictureFacts(provider, resolved_model, features).detail and detail or nil,
+            caps = ImageGenerator.catalogCaps(provider, resolved_model, features) }
         -- The answer in hand: the picture is decoded, saved and shown on the UI
         -- thread, a few seconds on a slow reader while the clock cannot tick,
         -- so the window says so first
@@ -3199,6 +3395,12 @@ function ImageGenerator._run(st)
                     kinds, written, style)
                 return
             end
+            -- The prompt itself refused: another provider may still draw it (B880)
+            if raw:sub(1, 15) == "REFUSED_PROMPT:" then
+                refusedPicture(T(_("Image generation failed:\n\n%1"), raw:sub(16)), final_prompt, provenance,
+                    kinds, written, style, "prompt")
+                return
+            end
             -- Check for error prefix
             if raw:sub(1, 4) == "ERR:" then
                 local hint = endpoint.is_replicate
@@ -3216,7 +3418,7 @@ function ImageGenerator._run(st)
             local result, parse_err, was_refused = ImageGenerator.parseResponse(provider, raw:sub(4))
             if not result then
                 if was_refused then
-                    refusedPicture(parse_err, final_prompt, provenance, kinds, written, style)
+                    refusedPicture(parse_err, final_prompt, provenance, kinds, written, style, was_refused)
                 else
                     fail(parse_err)
                 end

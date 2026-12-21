@@ -844,9 +844,12 @@ end
 --- writer (the Prompt button), note (the note), xray (the X-Ray whose entries
 --- can be picked), book and ui (the picture's book, for its own style),
 --- state = { note, picked }, actions = { { text, callback },
---- ... } (each closes the popup first) }. plugin = the KOAssistant instance
---- (its settings, the quick-settings popup and the Style and OpenRouter
---- pickers). Returns the shown window.
+--- ... } (each closes the popup first), on_close (runs when the popup closes
+--- for good: a tap outside, Back, its close mark or one of its actions,
+--- never the rebuild after a pick; the gallery's hold view re-reads the
+--- settings then) }. plugin = the KOAssistant instance (its settings, the
+--- quick-settings popup and the Style and OpenRouter pickers). Returns the
+--- shown window.
 function ImageOptions.show(plugin, spec)
     local UIManager = require("ui/uimanager")
     local Blitbuffer = require("ffi/blitbuffer")
@@ -868,6 +871,7 @@ function ImageOptions.show(plugin, spec)
 
     local Device = require("device")
     local current, first_frame_h, scrolled
+    local rebuilding = false
     local function build()
         local screen_w, screen_h = Screen:getWidth(), Screen:getHeight()
         local dialog_w = math.floor(math.min(screen_w, screen_h) * 0.8)
@@ -880,7 +884,9 @@ function ImageOptions.show(plugin, spec)
             -- fetch) never reopens a popup the reader closed or drew from
             if not (current and UIManager:isWidgetShown(current)) then return end
             scrolled = current._scroll and current._scroll:getScrolledOffset() or nil
+            rebuilding = true
             UIManager:close(current)
+            rebuilding = false
             build()
         end
         local rows = ImageOptions.rows(plugin, spec, rebuild)
@@ -1016,6 +1022,7 @@ function ImageOptions.show(plugin, spec)
         end
         function window:onCloseWidget()
             UIManager:setDirty(nil, function() return "ui", frame.dimen end)
+            if spec.on_close and not rebuilding then spec.on_close() end
         end
         function window:onShow()
             UIManager:setDirty(self, function() return "ui", frame.dimen end)
