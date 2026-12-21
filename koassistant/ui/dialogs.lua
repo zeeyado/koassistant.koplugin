@@ -1093,6 +1093,76 @@ local function dropDispatchTransients(features)
     for _idx, k in ipairs(DISPATCH_TRANSIENTS.later) do features[k] = nil end
 end
 
+--- The pages of the open book from `start_page` (the first page when nil) up
+--- to the last page the reader has in front of them: what a passage's run
+--- reads of the book while it keeps to the reader's place. The end is the
+--- page the highlights stop at too (ContextExtractor.lastPageOnScreen: with
+--- two pages side by side, or in the continuous view, the passage itself can
+--- stand on the second one). `to_place` marks the range that starts at the
+--- book's start: the extractor labels its text as the book up to the
+--- reader's page. nil when the page is not known.
+local function rangeToPlace(ui, start_page)
+    local page = tonumber(require("koassistant.request.context_extractor").lastPageOnScreen(ui)
+        or (ui and ui.view and ui.view.state and ui.view.state.page))
+    if not page then return nil end
+    start_page = tonumber(start_page) or 1
+    return {
+        start_page = start_page,
+        end_page = math.max(page, start_page),
+        to_place = start_page == 1 or nil,
+    }
+end
+
+--- The book content a passage's run sends when nobody picked a source for it
+--- (B935): a direct tap (the highlight menu, a gesture, a window's selection
+--- menu), a copy of a built-in (a copy has no source popup) and a custom
+--- action that uses the placeholder. Such a run reads the book's text for
+--- {document_context_section}, and that section fills in by the source
+--- alone: with none it stayed empty, so the text was read, none of it was
+--- sent, and nothing told the model so. The answer is the source popup's own
+--- default: the book's text, up to the reader's place while the run keeps to
+--- it (BookSettings.notesStopAtPlace, the decision the highlights follow),
+--- the whole of it otherwise.
+--- nil = no default: the action reads no text for that section, the run is
+--- not a passage's (a book-level run names its source in the popup), its
+--- book is not the open one (the text is read from the open document), the
+--- book's text is on Never or was declined for this run (nothing of the
+--- book goes, and the prompt's own fallback sentence says so), or the run
+--- keeps to a place that is not known.
+--- The funnel's question (DataAccess.askForDispatch) and the dispatch both
+--- ask here, so what the question names is what goes.
+--- @param action table the action as dispatched
+--- @param features table the run's features
+--- @param ui table|nil
+--- @param opts table|nil { provider = the provider the run goes to,
+---   session = the chat's Spoiler chip for this run (nil = none) }
+--- @return table|nil { source = "full_text", scope = { start_page, end_page,
+---   to_place = true } | nil (the whole text) }
+local function defaultSource(action, features, ui, opts)
+    opts = opts or {}
+    if type(action) ~= "table" or type(features) ~= "table" then return nil end
+    if not action.use_book_text or type(action.prompt) ~= "string"
+            or not action.prompt:find("{document_context_section}", 1, true) then
+        return nil
+    end
+    if features.is_book_context or features.is_library_context or features.is_general_context then
+        return nil
+    end
+    local open_file = ui and ui.document and ui.document.file
+    if not open_file or BookSettings.highlightRunBook(features, ui) ~= open_file then return nil end
+    local Gates = require("koassistant.request.privacy_gates")
+    if not Gates.usable("book_text", Gates.context(features, opts.provider, { path = open_file, ui = ui })) then
+        return nil
+    end
+    local scope
+    if BookSettings.notesStopAtPlace(SafeDocSettings.resolve(open_file, ui), features,
+            { session = opts.session, context = "highlight" }) then
+        scope = rangeToPlace(ui)
+        if not scope then return nil end
+    end
+    return { source = "full_text", scope = scope }
+end
+
 local function createTempConfig(prompt, base_config)
     -- Use the passed base_config if available, otherwise fall back to CONFIGURATION
     local source_config = base_config or CONFIGURATION or {}
@@ -4956,6 +5026,23 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         config.features._forced_document_context = nil
         config.features._smart_retrieval_lookups = nil
     end
+    -- A passage's run that names no source (a direct tap, a copy of a
+    -- built-in, a custom action with the placeholder) takes the source popup's
+    -- default: the book's text, up to the reader's place while the run keeps
+    -- to it (B935, defaultSource; the funnel's question read the same answer).
+    -- Until then the text was read and the section it is for stayed empty.
+    if source_mode == nil and context == "highlight" then
+        local tf = temp_config.features or {}
+        local unpicked = require("koassistant.ui.dialogs").defaultSource(prompt, tf, ui, {
+            provider = effectiveDispatchProvider(tf, prompt,
+                temp_config.provider or (config.features and config.features.provider)),
+            session = tf._spoiler_free_active,
+        })
+        if unpicked then
+            source_mode = unpicked.source
+            highlight_section = highlight_section or unpicked.scope
+        end
+    end
     -- Smart retrieval (D3): thread the standalone gather's lookup info to handleResponse
     -- via this invocation's message_data (folded into the response provenance there)
     if smart_retrieval_lookups then
@@ -8307,19 +8394,18 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             elseif is_hl and (popup_state.scope == "read_so_far"
                     or popup_state.scope == "from_section") then
                 -- Consolidation P5: bounded so-far scopes for highlight actions —
-                -- page 1 (or the picked section's start) up to the current page,
+                -- page 1 (or the picked section's start) up to the reader's place,
                 -- riding the same extraction bound as the section scope above.
-                local cur_page = ui_instance and ui_instance.view and ui_instance.view.state
-                    and ui_instance.view.state.page or nil
-                if cur_page then
-                    configuration.features._highlight_section_scope = {
-                        start_page = popup_state.scope == "from_section"
-                            and popup_state.section_entry
-                            and popup_state.section_entry.start_page or 1,
-                        end_page = cur_page,
-                    }
+                -- (the range a run with no source pick reads too: rangeToPlace, B935)
+                local to_place = require("koassistant.ui.dialogs").rangeToPlace(ui_instance,
+                    popup_state.scope == "from_section" and popup_state.section_entry
+                        and popup_state.section_entry.start_page or nil)
+                if to_place then
+                    configuration.features._highlight_section_scope = to_place
                 end
             end
+            -- (kept for the run whose model cannot search, below)
+            local picked_scope = configuration.features._highlight_section_scope
             if popup_state.source == "smart_retrieval" then
                 -- Round 4 (maintainer): the SCOPE pick governs the tool session —
                 -- "full" = the whole document (the Run consent covered unread
@@ -8341,10 +8427,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     gather_config.provider = run_variant.provider
                     gather_config.model = run_variant.model
                     if not BookToolRunner.smartRetrievalAllowed(gather_config, ui_instance) then
-                        -- No gather: the action's own extraction instead (judged for
-                        -- the run's provider), as the direct entries fall back
+                        -- No gather: the book's text instead (judged for the
+                        -- run's provider), the part the popup's scope names. (Until
+                        -- B935 the source was cleared here, and the text was read
+                        -- and none of it sent.)
                         configuration.features._tool_reading_scope = nil
-                        configuration.features._source_mode = nil
+                        configuration.features._source_mode = "full_text"
+                        configuration.features._highlight_section_scope = picked_scope
                         UIManager:show(InfoMessage:new{
                             text = _("The chosen model can't search this book here, so the action runs without the book search."),
                             timeout = 3,
@@ -15092,6 +15181,11 @@ return {
     _markOneShot = markOneShot,  -- test seam: the request that has no later turn (B728)
     DISPATCH_TRANSIENTS = DISPATCH_TRANSIENTS,  -- the keys a dispatch consumes from its source config
     dropDispatchTransients = dropDispatchTransients,  -- the funnel's Cancel clears them as a dispatch would
+    -- A passage's run with no source pick (B935): what it sends of the book,
+    -- read by the dispatch and by the funnel's question; and the pages up to
+    -- the reader's place, for the source popup's so-far scopes too
+    defaultSource = defaultSource,
+    rangeToPlace = rangeToPlace,
     -- Test seam (tests/unit/test_front_matter_flow.lua): what a headless run hands back
     _headlessResult = headlessResult,
 }

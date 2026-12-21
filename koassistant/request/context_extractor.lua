@@ -1802,11 +1802,17 @@ end
 --- The label a section-scoped request's text carries in the prompt, where a whole
 -- document reads "Full document:" (B391): the section's name and pages when the scope
 -- has them (section X-Rays, section runs of an action, chapter quizzes), plain words for
--- a page range without a name (a highlight action's section or read-so-far scope).
+-- a page range without a name (a highlight action's section scope), and the book up to
+-- the reader's page for the range that starts at the book's start and ends at the
+-- reader's place (scope.to_place: a highlight action's read-so-far scope, and the
+-- default of a passage's run that names no source, B935).
 -- MessageBuilder reads it as data.full_document_label.
 function ContextExtractor.sectionTextLabel(scope)
     local label = type(scope) == "table" and scope.label
     if type(label) ~= "string" or label == "" then
+        if type(scope) == "table" and scope.to_place then
+            return "Text of the book up to the reader's current page:"
+        end
         return "Text of the selected pages:"
     end
     if type(scope.page_summary) == "string" and scope.page_summary ~= "" then

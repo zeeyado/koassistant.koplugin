@@ -1268,21 +1268,20 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
         local mode = require("koassistant.books.book_settings").resolveDictionaryContext(ok_ds and ds or nil, cf)
         nearby = mode ~= nil and mode ~= "none"
     end
+    -- A passage's run that names no source takes the default one at the
+    -- dispatch (B935, Dialogs.defaultSource): the book's text up to the
+    -- reader's place (the last line below), or the whole of it when the run
+    -- does not keep to the place
+    local unpicked
+    if sm == nil and prompt_text:find("{document_context", 1, true) then
+        unpicked = require("koassistant.ui.dialogs").defaultSource(action, cf, ui,
+            { provider = provider, session = cf._spoiler_free_active })
+    end
     -- The amounts, where known
     local amounts = {}
-    if cf._section_scope and cf._section_scope.label then
-        amounts.book_text = T(_("the text of \"%1\" from this book"), cf._section_scope.label)
-    elseif cf._highlight_section_scope then
-        amounts.book_text = _("text from this book, the part you chose")
-    elseif sm == "smart_retrieval" then
-        amounts.book_text = _("the passages it looks up in this book")
-    elseif sm == "summary" then
-        amounts.book_text = _("a summary built from this book's text")
-    elseif cf._full_document_xray or cf._update_to_full_progress
-            or prompt_text:find("{full_document", 1, true)
-            or (sm ~= nil and sm ~= "ai_knowledge" and prompt_text:find("{document_context", 1, true)) then
-        amounts.book_text = _("the whole text of this book")
-    else
+    -- (the text up to the reader's place: the default of a run that names no
+    -- source, the source popup's "up to your position", a run on {book_text})
+    local function upToPlace()
         local pct
         if live then
             local ok, CE = pcall(require, "koassistant.request.context_extractor")
@@ -1291,8 +1290,26 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
                 if okp and type(p) == "table" and p.formatted then pct = p.formatted end
             end
         end
-        amounts.book_text = pct and T(_("text from this book, up to your position (%1)"), pct)
+        return pct and T(_("text from this book, up to your position (%1)"), pct)
             or _("text from this book, up to your reading position")
+    end
+    if cf._section_scope and cf._section_scope.label then
+        amounts.book_text = T(_("the text of \"%1\" from this book"), cf._section_scope.label)
+    elseif cf._highlight_section_scope and cf._highlight_section_scope.to_place then
+        amounts.book_text = upToPlace()
+    elseif cf._highlight_section_scope then
+        amounts.book_text = _("text from this book, the part you chose")
+    elseif sm == "smart_retrieval" then
+        amounts.book_text = _("the passages it looks up in this book")
+    elseif sm == "summary" then
+        amounts.book_text = _("a summary built from this book's text")
+    elseif cf._full_document_xray or cf._update_to_full_progress
+            or prompt_text:find("{full_document", 1, true)
+            or (sm ~= nil and sm ~= "ai_knowledge" and prompt_text:find("{document_context", 1, true))
+            or (unpicked and not unpicked.scope) then
+        amounts.book_text = _("the whole text of this book")
+    else
+        amounts.book_text = upToPlace()
     end
     -- A run that keeps to the reader's place sends the highlights up to it
     -- and no later one (B917, BookSettings.notesStopAtPlace): the amounts,

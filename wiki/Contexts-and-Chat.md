@@ -103,6 +103,8 @@ Several actions let you choose what the AI works from before they run. One popup
 - Document Summary and Document Analysis require text extraction: the other sources are grayed out.
 - Recap can't be pointed at an arbitrary section or range (a catch-up always runs up to where you are), but From section… is offered.
 
+**Tapped without the popup.** The popup belongs to the input dialog. A tap on one of the three highlight actions anywhere else (the highlight menu, the dictionary popup, the selection menu of a window about the open book) opens none. Explain in Context and Analyze in Context then search the book when that tap can ([Smart retrieval](Reasoning-Web-Search-and-Book-Tools#ai-book-tools)); when it cannot, and for Thematic Connection always, the action sends the book's text up to your reading position, or the whole text when [spoiler protection](Spoiler-Protection) is off. With book text on Ask the question comes first and says how much will go: **Continue without** sends none of it, and the AI answers from what it knows of the work. With book text on Never nothing of the book is sent. A copy of one of these actions (Duplicate) has no popup anywhere and gets the book's text the same way.
+
 **Spoiler protection in the popup.** While [spoiler protection](Spoiler-Protection) is on for the book, or switched on with the dialog's Spoiler chip for this chat, the popup preselects **Up to current position** instead of Full document whenever that row exists, and running a scope that covers text you haven't read yet asks once ("This covers parts you haven't read yet.") before it sends. The chip switched off lifts both for that run.
 
 **When to use each source:**

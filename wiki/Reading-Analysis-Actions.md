@@ -39,7 +39,7 @@ With **AI knowledge only** as the source, an action that normally runs without w
 
 > **Book text:** Settings → Privacy & Data → Text Extraction → Book text, Ask by default (the question names the amount, to avoid unexpected token costs), Allow to skip the question, Never to refuse.
 
-Highlight actions use text extraction too: **Explain in Context** and **Analyze in Context** send the document text through their source popup (`{document_context_section}`: the full text, a section, the summary or the passages smart retrieval finds, as you pick) to understand your passage within the work. See [Contexts and Chat](Contexts-and-Chat#source-selection).
+Highlight actions use text extraction too: **Explain in Context** and **Analyze in Context** send the document text through their source popup (`{document_context_section}`: the full text, a section, the summary or the passages smart retrieval finds, as you pick) to understand your passage within the work. Tapped in the highlight menu, where there is no popup, they send the book's text up to your reading position unless they search the book; Thematic Connection does the same. See [Contexts and Chat](Contexts-and-Chat#source-selection).
 
 ## Where to find them
 
