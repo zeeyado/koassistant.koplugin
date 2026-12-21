@@ -1313,15 +1313,23 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
         return CE.isHighlight(a) and not CE.isAfterPlace(a, notes_up_to, ui.document)
     end
     if live and ui.annotation and type(ui.annotation.annotations) == "table" then
-        local n, notes = 0, 0
+        local n, notes, later = 0, 0, 0
         for _idx, a in ipairs(ui.annotation.annotations) do
             if sendable(a) then
                 n = n + 1
                 if type(a.note) == "string" and a.note ~= "" then notes = notes + 1 end
+            elseif require("koassistant.request.context_extractor").isHighlight(a) then
+                later = later + 1
             end
         end
-        amounts.highlights = T(_("your highlights (%1)"), n)
-        amounts.annotations = T(_("your notes on highlights (%1)"), notes)
+        if later > 0 then
+            -- (the count is smaller than the book's: the line says why)
+            amounts.highlights = T(_("your highlights up to this page (%1)"), n)
+            amounts.annotations = T(_("your notes on highlights up to this page (%1)"), notes)
+        else
+            amounts.highlights = T(_("your highlights (%1)"), n)
+            amounts.annotations = T(_("your notes on highlights (%1)"), notes)
+        end
     end
     -- A kind asked only for the saved result's sake says so: the run sends
     -- the result, not today's highlights

@@ -368,6 +368,11 @@ TestRunner:test("the question's amounts and a chat about an X-Ray entry ask the 
     TestRunner:assertTrue(da:find("notesStopAtPlace", 1, true) ~= nil, "the question asks the one decision")
     TestRunner:assertTrue(da:find("CE.isHighlight(a) and not CE.isAfterPlace(a, notes_up_to, ui.document)", 1, true) ~= nil)
     TestRunner:assertEqual(select(2, da:gsub("if sendable%(a%) then", "")), 2, "the amounts and what there is to ask about")
+    -- a count smaller than the book's says why
+    TestRunner:assertTrue(da:find("if later > 0 then", 1, true) ~= nil
+        and da:find('_("your highlights up to this page (%1)")', 1, true) ~= nil
+        and da:find('_("your notes on highlights up to this page (%1)")', 1, true) ~= nil,
+        "the amounts say they stop at this page when later highlights are left out")
     local xb = read("koassistant/xray/xray_browser.lua")
     TestRunner:assertTrue(xb:find("item_highlights, chat_highlights = findItemHighlights(item, self.ui, chat_up_to)", 1, true) ~= nil)
     TestRunner:assertTrue(xb:find("for _idx, hl in ipairs(chat_highlights) do", 1, true) ~= nil, "the chat's block is built from the sendable ones")
