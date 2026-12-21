@@ -1421,6 +1421,36 @@ local SettingsSchema = {
                             separator = true,
                         },
                         {
+                            -- The page's buttons as one list (B943): ticked
+                            -- and ordered by the reader (Constants.xrayEntryButtons)
+                            id = "xray_entry_buttons",
+                            type = "action",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Entry Page Buttons: %1"),
+                                    #require("koassistant.core.constants").xrayEntryButtons(f))
+                            end,
+                            callback = "showXrayEntryButtons",
+                            keep_menu_open = true,
+                            help_text = _("The buttons on an X-Ray entry's page: tick the ones you want on the page and move them into your order. As shipped: Connections, Appearances, History and Chat about this. What is not ticked stays under More… on the page. A button with nothing for an entry is greyed out there. One setup for all books. Also under More… on an entry's page (Buttons on this page…)."),
+                        },
+                        {
+                            id = "xray_entry_connections",
+                            type = "radio",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Entry Page Connections: %1"),
+                                    f.xray_entry_connections == "names" and _("Name Buttons") or _("One Button"))
+                            end,
+                            path = "features.xray_entry_connections",
+                            default = "button",
+                            options = {
+                                { value = "button", text = _("One button that opens their list") },
+                                { value = "names", text = _("Also a button for each, by name") },
+                            },
+                            help_text = _("How an X-Ray entry's page offers the entries it is connected to. One button: Connections opens their list in a popup, each with what ties the two. Name buttons: the page also draws a button for each connected entry, as many as Connection Buttons per Entry allows. Also under More… on an entry's page."),
+                        },
+                        {
                             id = "xray_connection_buttons",
                             type = "spinner",
                             text = _("Connection Buttons per Entry"),
@@ -1430,7 +1460,7 @@ local SettingsSchema = {
                             max = 30,
                             step = 1,
                             precision = "%d",
-                            help_text = _("An entity page turns each of its connections into a tappable button. A richly connected character can carry dozens, which crowd the description off the screen. This caps how many BOXES the connection block may use: past it the last box becomes an overflow row opening the full list. At or under it every connection is drawn and the list lives in the entry's More menu. Repeated links to the same entity are always collapsed, whatever this is set to. 0 draws no buttons and lists every connection instead."),
+                            help_text = _("With Entry Page Connections set to name buttons, an entry's page turns each of its connections into a tappable button. A richly connected character can carry dozens, which crowd the description off the screen. This caps how many BOXES the block of buttons may use: past it the last box opens the full list. Repeated links to the same entry are always collapsed, whatever this is set to. 0 draws that one box alone."),
                             separator = true,
                         },
                         {

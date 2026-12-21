@@ -183,7 +183,7 @@ If your device has emoji fonts, Settings → Display Settings → Emoji → Emoj
 
 Tap a category for its entries. Each row has the entry's name in bold, a person's or a work's role beside it, and the start of its description on a second line. A Story Arc or Argument Development row ends with its chapter, and an entry carried from another book ends with that book (**Book 2** in a series, its title otherwise). When a description opens with the entry's own name, the line starts after the name and is marked **…**, because the name stands right above it. Settings → Reading & Library → X-Ray → Entry Lists picks how these lists look: **Roomy** (the default: the name written larger, one line of description and space around each entry), **Two lines** (more of each description, fewer entries on a page), **Compact** (the name at the list's size and the most described entries on a page) or **Names only** (one line per entry, with the role at the end of the row). Search results, the lists **Look up in X-Ray** opens and the list you pick from when you link a carried name use the same rows and follow the same setting.
 
-**Long-press an entry's row** for its menu without opening its page: **Chapter Appearances**, **AI Wiki** and **Chat about this**, then everything the page's **More…** holds ([Entry pages](#entry-pages)). The menu opens in the middle of the screen, titled with the entry's name, and what you open from it returns to the list you were on, not to the entry's page: **Names and matching…** stays over the list while you add a name or change how one is matched. Only a change to the entry itself (a new main name, a merge, a link) shows the changed entry's page afterwards, as it does from that page. Every list of this book's own entries has it: a category, Mentions, search results and an entry's list of connections. Carried entries and entries of other books do not.
+**Long-press an entry's row** for its menu without opening its page: everything the entry's page offers as buttons or under its **More…**, by its full name (**Chapter Appearances**, **AI Wiki**, **Chat about this**, **List connections (N)…** and the rest; [Entry pages](#entry-pages)). The menu opens in the middle of the screen, titled with the entry's name, and what you open from it returns to the list you were on, not to the entry's page: **Names and matching…** stays over the list while you add a name or change how one is matched. Only a change to the entry itself (a new main name, a merge, a link) shows the changed entry's page afterwards, as it does from that page. Every list of this book's own entries has it: a category, Mentions and search results. Carried entries and entries of other books do not.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browser.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browser.png" width="300" alt="An X-Ray's first page: the categories with their counts, then Current State, Mentions, Search X-Ray and Full View"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry-list.png" width="300" alt="A category's entries: each name in bold, its role beside it, the start of its description below"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -192,32 +192,36 @@ The browsable menu was first inspired by the [X-Ray Plugin for KOReader by 0zd3m
 
 ### Entry pages
 
-Tap an entry for its page: its description, the aliases the AI found (a nickname, a formal name, a title; shown for every category), and its connections as buttons.
+Tap an entry for its page: its description, the aliases the AI found (a nickname, a formal name, a title; shown for every category), and its buttons along the bottom.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png" width="360" alt="An entry's page: its other names and its description, then Chapter Appearances, AI Wiki, More… and its connections as buttons"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png" width="360" alt="An entry's page: its other names and its description, then its buttons (Connections, Appearances, History, Chat about this) over the way back, the arrows and More…"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
 Under the description, **First appears** and **Last seen** name the chapter and page where the book first writes the entry's name and where it last does, as far as you have read (with spoiler protection off, or in a finished book, the second line reads **Last appears** and counts the whole book). The two lines come from the book's name index, not from the AI, so they cost nothing and are exact; they show in EPUBs once the index holds the entry's names (the underlines keep it up to date, and Chapter Appearances builds it when asked). They are on the page only: **Chat about this** does not send them.
 
-Along the bottom:
+Along the bottom are two rows of buttons:
 
-- **Chapter Appearances** and **AI Wiki** (**View AI Wiki** once one is written), described below.
-- **More…**: the rest of the entry (below).
-- **→ Group**, when the book is in a group: the same entry in the group's other books.
-- The arrows step through the category; **Chat about this** starts a chat about the entry.
+- **Your buttons.** As shipped: **Connections (N)**, **Appearances** ([Chapter Appearances](#chapter-appearances)), **History** (in a book with checkpoints) and **Chat about this**. You choose which buttons stand here, and in which order (below). A button with nothing for this entry (no connections, no highlights, no pictures) keeps its place, greyed out.
+- **The fixed row.** **←** with the name of where it leads (the category, or the entry you came from), the two arrows that step through the list you came from, and **More…**: everything that is not a button on the page, then the page's own settings.
 
-Entries of Story Arc, Argument Development, Arguments, Findings and Figures & Data, and the status entry, have no Chapter Appearances or AI Wiki button, and More… only when the entry was added from the carried list, can be illustrated or has pictures.
+Entries of Story Arc, Argument Development, Arguments, Findings and Figures & Data, and the status entry, have no Appearances or AI Wiki.
 
-**Connections.** Character connections and cross-category references (places to characters, themes to characters, and so on) are buttons that open the referenced entry. References are matched across all categories by name, alias and partial name, and repeated links to the same entry are always collapsed. Settings → Reading & Library → X-Ray → Connection Buttons per Entry caps how many boxes they may take (default 9, range 0-30): past the cap the last box becomes **All connections (N)…**; at or under it, the full list with the relationship text is in More… (**List connections (N)…**). 0 draws no buttons and lists every connection instead. A row of that list opens the entry it names; that page's **←** returns to the list, and Back from the list to the entry you started from. A long-press on a row opens the menu of the entry it names, starting with **Read the whole line** (a row shows three lines of a long connection).
+**Connections (N)** opens the entries this one is tied to as a list over the page: each name with what ties the two under it (the entry's own first line when the AI gave no reason). Tap a row for that entry's page; its **←** button is named after the entry you came from and returns to it. Long-press a row to read the whole line as the AI wrote it. A tap beside the list closes it. Character connections and cross-category references (places to characters, themes to characters, and so on) are both listed. References are matched across all categories by name, alias and partial name, and repeated links to the same entry are always collapsed.
 
-**More…** holds:
+**Choosing the buttons.** **More… → Buttons on this page…** lists every button the page can have: Connections, Appearances, History, Chat about this, AI Wiki, Illustrate, Pictures, Your highlights and → Group. Tap one to put it on the page or to take it off; long-press one that is on the page to move it. More than four make two rows, and what is not ticked stays under More…. The setup is one for all books, and the list is also in Settings → Reading & Library → X-Ray → Entry Page Buttons.
 
+**A button for each connection.** **More… → Entry Page Connections** set to **Also a button for each, by name** draws the connected entries as buttons under yours, each opening its entry. Settings → Reading & Library → X-Ray → Connection Buttons per Entry caps how many boxes they may take (default 9, range 0-30): past the cap the last box becomes **All connections (N)…**, which opens the list.
+
+**More…** holds whichever of these are not buttons on the page:
+
+- **AI Wiki** (**View AI Wiki** once one is written), described below.
 - **History through checkpoints…**: how this one entry changed across the versions you have built (when the book has checkpoints). Versions past your reading position stay hidden until you confirm **Show later versions**.
-- **List connections (N)…**.
 - **Your highlights (N)…**: the passages you highlighted that mention this entry, while the book is open. Matched on your device whatever your highlights value, and not sent anywhere.
 - **Illustrate…**: a picture of this entry, drawn from its description: a popup with a note for this picture and the image settings, then **Illustrate**. On the book's own installed X-Ray, while an image provider is available; see [Image Generation](Image-Generation#illustrate-from-x-ray).
 - **Pictures (N)…**: beside Illustrate…, when pictures show this entry (drawn from it, or from a passage that names it): the gallery opened on them; see [Image Generation](Image-Generation#the-gallery).
+- **→ Group**, when the book is in a group: the same entry in the group's other books.
 - Under the **Edit this entry** divider: **Names and matching…**, **Merge with another entry…**, and **Link with a group member's entry…** in a book group. See [Managing entries](#managing-entries). An entry you added from the carried list (**Add as a new entry**) also has **Move back to carried list** (see [Book Groups and Series](Book-Groups-and-Series)).
+- Under a double line, the page's own settings: **Buttons on this page…**, **Entry Page Connections: …** and **X-Ray Settings…** ([the X-Ray Settings panel](#the-x-ray-settings-panel)).
 
 In a book group, an entry page also lists what the group's other X-Rays say about it, under "In other books of the group:" (one line per book, display only; a later volume appears only once every book before it is read or has spoiler protection off).
 

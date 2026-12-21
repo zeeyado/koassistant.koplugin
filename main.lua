@@ -6444,6 +6444,16 @@ function AskGPT:showAnkiColumns(touchmenu_instance)
   end)
 end
 
+-- The buttons on an X-Ray entry's page (B943; features.xray_entry_buttons,
+-- read through Constants.xrayEntryButtons): which ones, in which order. One
+-- list for all books, on the list managers' screen.
+function AskGPT:showXrayEntryButtons(touchmenu_instance)
+  local prompts_manager = PromptsManager:new(self)
+  prompts_manager:showEntryButtonsManager(function()
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+  end)
+end
+
 -- Translate Settings' door to the same list: Translate's own place on it
 function AskGPT:toggleAutoNoteTranslate(touchmenu_instance)
   self:_toggleAutoNoteAction("translate")

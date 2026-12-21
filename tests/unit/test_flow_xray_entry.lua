@@ -13,9 +13,13 @@
 --     Back and a tap outside land on it); a merge, by hand or by the AI,
 --     lands on the kept entry
 --   * B918: a long press on an entry's row in a list opens the entry's menu
---     (the page's More… rows plus what the page has as buttons), hanging
---     from the row, and what a row of it opens comes back to the list (the
---     names screen stays over the list: no entry page is opened under it)
+--     (the page's More… rows plus what the page has as buttons), in the
+--     middle of the screen, and what a row of it opens comes back to the list
+--     (the names screen stays over the list: no entry page is opened under it)
+--   * B943: the entry page's buttons (the reader's row over the fixed row,
+--     back saying where it goes, a button with nothing for the entry greyed
+--     out), its connections as a popup over the page, More… with the page's
+--     settings under a double line, name buttons for a reader who asked
 --
 -- Run: lua tests/unit/test_flow_xray_entry.lua  (or lua tests/run_tests.lua --unit)
 
@@ -53,11 +57,15 @@ local function class()
     return C
 end
 for _idx, name in ipairs({ "ui/event", "ui/widget/menu" }) do
-    if not package.loaded[name] then stub(name, class()) end
+    -- (an earlier file of the suite may have left a list that cannot be built:
+    -- the popup of connections builds one)
+    if not (package.loaded[name] and package.loaded[name].new) then stub(name, class()) end
 end
 stub("ui/widget/textwidget", {
     new = function(_self, o)
-        return { getSize = function() return { w = #(o.text or "") * 8 } end, free = function() end }
+        -- (eight dots a letter at a button's own size, fewer at a smaller one)
+        local per_letter = o.face and o.face.size and o.face.size * 0.4 or 8
+        return { getSize = function() return { w = #(o.text or "") * per_letter } end, free = function() end }
     end,
 })
 stub("device", {
@@ -66,13 +74,14 @@ stub("device", {
         getHeight = function() return 600 end,
         scaleBySize = function(_self, n) return n end,
         isColorEnabled = function() return false end,
+        getSize = function() return { w = 800, h = 600 } end,
     },
     isTouchDevice = function() return false end,
     hasKeys = function() return false end,
 })
-stub("ui/font", { getFace = function() return {} end })
-stub("ui/size", { padding = { default = 0, large = 0, fullscreen = 0 }, margin = { default = 0 },
-    line = { thick = 1 }, border = { default = 1 } })
+stub("ui/font", { getFace = function(_self, _name, size) return { size = size } end })
+stub("ui/size", { padding = { default = 0, large = 0, fullscreen = 0, button = 0 }, margin = { default = 0 },
+    line = { thick = 1, medium = 1 }, border = { default = 1 } })
 stub("ui/network/manager", { runWhenConnected = function(_self, fn) fn() end })
 -- luasocket's mime is not in the shared mock; the image generator calls it
 -- only at response time
@@ -931,24 +940,30 @@ TestRunner:test("a PDF hit counts when the term is the matched words as a whole 
 end)
 
 print("")
-print("  [Back from an entry's connections (B026)]")
+print("  [The entry page's buttons and its connections (B026, B943)]")
 
 -- The entry page with the browser's real code under it. The page is a
 -- TextViewer, which closes as KOReader's does: the close, then its
--- close_callback. The list underneath keeps its title and rows.
-local function connectionsHarness()
+-- close_callback. The list underneath keeps its title and rows. The popup of
+-- connections is KOReader's list in a holder; the row engine, which lays a
+-- real list out, is stood in for.
+local function connectionsHarness(page_features)
     local TextViewer = require("ui/widget/textviewer")
-    local h = { saved_close = rawget(TextViewer, "onClose") }
+    local HOLDER = "ui/widget/container/centercontainer"
+    local h = { saved_close = rawget(TextViewer, "onClose"), saved_rows = package.loaded["koassistant.ui.list_rows"],
+        saved_holder = package.loaded[HOLDER] }
+    package.loaded[HOLDER] = { new = function(_cls, o) return o or {} end }
     TextViewer.onClose = function(w)
         UIManager:close(w)
         if w.close_callback then w.close_callback() end
     end
+    package.loaded["koassistant.ui.list_rows"] = { fit = function(menu, look) menu.fitted_look = look end }
+    -- (the reader's settings are the plugin's: what a test sets goes back)
+    for k, v in pairs(page_features or {}) do features[k] = v end
     local data, file = KoaMock.xray("Mock Series 3")
     local tamsin = entry(data, "characters", "Tamsin Vael")
     tamsin.connections = { "Gil Rook (taught her the knots)", "Oswin Tarr (rival)", "Jory (brother)" }
     local b = browser(data, file)
-    -- one box for connections: the entry page draws "All connections (3)…"
-    b.metadata.configuration = { features = { provider = "anthropic", xray_connection_buttons = 1 } }
     b.menu = { item_table = {}, paths = {}, title = "X-Ray" }
     function b.menu:switchItemTable(title, items) self.title = title; self.item_table = items end
     ui.stack = {}
@@ -957,88 +972,259 @@ local function connectionsHarness()
     for i, it in ipairs(data.characters) do
         if it == tamsin then index = i end
     end
-    b:showItemDetail(tamsin, "characters", "Tamsin Vael", nil,
-        { items = data.characters, index = index, category_key = "characters", category_label = "Cast" })
+    h.nav = { items = data.characters, index = index, category_key = "characters", category_label = "Cast" }
+    b:showItemDetail(tamsin, "characters", "Tamsin Vael", nil, h.nav)
     h.b, h.page, h.tamsin = b, ui:top(), tamsin
-    function h.restore() TextViewer.onClose = h.saved_close end
+    function h.restore()
+        TextViewer.onClose = h.saved_close
+        package.loaded["koassistant.ui.list_rows"] = h.saved_rows
+        package.loaded[HOLDER] = h.saved_holder
+        features.xray_entry_buttons, features.xray_entry_connections, features.xray_connection_buttons = nil, nil, nil
+    end
     return h
 end
+-- a page's rows of buttons, as texts
+local function pageRows(page)
+    local out = {}
+    for _idx, row in ipairs(page.buttons_table) do
+        local texts = {}
+        for _idx2, button in ipairs(row) do texts[#texts + 1] = button.text end
+        out[#out + 1] = table.concat(texts, " | ")
+    end
+    return out
+end
+local function run(h, fn)
+    local ok, err = pcall(fn)
+    h.restore()
+    if not ok then error(err, 0) end
+end
 
-TestRunner:test("All connections: the list is a page of its own, and going back from it reopens the entry", function()
+TestRunner:test("the page: the reader's buttons over the fixed row, and back says where it goes", function()
     local h = connectionsHarness()
-    local ok, err = pcall(function()
+    run(h, function()
         local b = h.b
         TestRunner:assertEqual(h.page._widget, "ui/widget/textviewer", "the entry page")
         TestRunner:assertEqual(h.page.title, "(1/7) Tamsin Vael")
-        ui:tap("All connections (3)…", h.page)
-        TestRunner:assertTrue(not UIManager:isWidgetShown(h.page), "the entry page closed")
-        TestRunner:assertEqual(b.menu.title, "Tamsin Vael: connections (3)")
-        TestRunner:assertEqual(#b.menu.item_table, 3)
-        TestRunner:assertEqual(#b.nav_stack, 2, "the list over the category page")
-        -- a row opens its target over the list; that page's back button returns to the list
-        b.menu.item_table[2].callback()
-        local target = ui:top()
-        TestRunner:assertEqual(target.title, "(2/3) Oswin Tarr", "the connections are the carousel")
-        local last = target.buttons_table[#target.buttons_table]
-        TestRunner:assertEqual(last[1].text, "←", "back names no entry: the list is underneath")
-        last[1].callback()
-        TestRunner:assertTrue(not UIManager:isWidgetShown(target), "the target closed")
-        TestRunner:assertEqual(ui:top(), nil, "nothing over the list")
-        TestRunner:assertEqual(b.menu.title, "Tamsin Vael: connections (3)", "the list is still the page")
-        -- back from the list: the category page, and the entry over it as it was reached
-        b:navigateBack()
-        TestRunner:assertEqual(b.menu.title, "Cast (7)")
-        TestRunner:assertEqual(#b.nav_stack, 1)
-        local again = ui:top()
-        TestRunner:assertTrue(again ~= nil and again ~= h.page, "the entry's page is opened again")
-        TestRunner:assertEqual(again.title, "(1/7) Tamsin Vael", "with its place in the category")
-        -- and the entry's own back button then shows the category page
-        local row = again.buttons_table[#again.buttons_table]
-        row[1].callback()
-        TestRunner:assertEqual(ui:top(), nil)
-        TestRunner:assertEqual(b.menu.title, "Cast (7)")
+        local rows = pageRows(h.page)
+        TestRunner:assertEqual(#rows, 2, table.concat(rows, " / "))
+        TestRunner:assertEqual(rows[1], "Connections (3) | Appearances | Chat about this",
+            "as shipped, less History: this book has no checkpoints")
+        TestRunner:assertEqual(rows[2], "← Cast | ◀ | ▶ | More…", "back, the arrows, More…")
+        -- a book with checkpoints: History takes its place
+        b:_dismissDetail(h.page)
+        ActionCache.getXrayLadderCount = function() return 2 end
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        ActionCache.getXrayLadderCount = function() return 0 end
+        TestRunner:assertEqual(pageRows(ui:top())[1], "Connections (3) | Appearances | History | Chat about this")
+        b:_dismissDetail(ui:top())
+        -- an entry with no connections: the button keeps its place, greyed out
+        local gil = entry(b.xray_data, "characters", "Gil Rook")
+        gil.connections = nil
+        b:showItemDetail(gil, "characters", "Gil Rook", nil, h.nav)
+        local first = ui:top().buttons_table[1][1]
+        TestRunner:assertEqual(first.text, "Connections")
+        TestRunner:assertEqual(first.enabled, false)
+        TestRunner:assertEqual(pageRows(ui:top())[1], "Connections | Appearances | Chat about this")
+        b:_dismissDetail(ui:top())
+        -- reached with no category under it: back names nothing
+        b:showItemDetail(gil, "characters", "Gil Rook", nil, nil)
+        local fixed = ui:top().buttons_table[#ui:top().buttons_table]
+        TestRunner:assertEqual(fixed[1].text, "←")
+        TestRunner:assertEqual(fixed[2].text, "⇱", "no list to walk: top and bottom")
+        -- a long name is cut at a letter
+        b:_dismissDetail(ui:top())
+        b:showItemDetail(gil, "characters", "Gil Rook", nil,
+            { items = b.xray_data.characters, index = 1, category_key = "characters", category_label = "Técnicas e Método" })
+        fixed = ui:top().buttons_table[#ui:top().buttons_table]
+        TestRunner:assertEqual(fixed[1].text, "← Técnicas…", "ten bytes, no half letter, no space before the mark")
     end)
-    h.restore()
-    if not ok then error(err, 0) end
 end)
 
-TestRunner:test("More…, List connections: the same way back", function()
+TestRunner:test("Connections: a popup over the page; a row opens its target with the page as its way back", function()
     local h = connectionsHarness()
-    local ok, err = pcall(function()
+    run(h, function()
         local b = h.b
-        ui:tap("More…", h.page)
-        local popup = ui:top()
-        ui:tap("List connections (3)…", popup)
-        TestRunner:assertEqual(b.menu.title, "Tamsin Vael: connections (3)")
-        TestRunner:assertTrue(not UIManager:isWidgetShown(h.page), "the entry page closed")
-        b:navigateBack()
+        ui:tap("Connections (3)", h.page)
+        local holder = ui:top()
+        local popup = holder[1]
+        TestRunner:assertTrue(UIManager:isWidgetShown(h.page), "the entry's page stays under it")
+        TestRunner:assertEqual(#b.nav_stack, 1, "and the browser's pages are as they were")
+        TestRunner:assertEqual(popup.title, "Tamsin Vael: connections (3)")
+        TestRunner:assertEqual(#popup.item_table, 3)
+        TestRunner:assertEqual(popup.item_table[1].text, "Gil Rook", "the name")
+        TestRunner:assertEqual(popup.item_table[1].list_row.detail, "taught her the knots", "and what ties the two")
+        TestRunner:assertEqual(popup.fitted_look, "roomy", "in the look of the reader's lists")
+        TestRunner:assertEqual(popup.is_popout, true)
+        -- a long press: the line whole
+        TestRunner:assertEqual(popup.onMenuHold(popup, popup.item_table[1]), true)
+        TestRunner:assertEqual(ui:top().text, "Gil Rook (taught her the knots)")
+        UIManager:close(ui:top())
+        -- a row: the popup goes, the target's page takes the owner's place
+        popup.item_table[2].callback()
+        TestRunner:assertTrue(not UIManager:isWidgetShown(holder), "the popup closed")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(h.page), "and the owner's page")
+        local target = ui:top()
+        TestRunner:assertEqual(target.title, "(2/3) Oswin Tarr", "the connections are the carousel")
+        local fixed = target.buttons_table[#target.buttons_table]
+        TestRunner:assertEqual(fixed[1].text, "← Tamsin Vael", "back names the entry it came from")
+        fixed[1].callback()
+        local again = ui:top()
+        TestRunner:assertTrue(again ~= nil and again ~= h.page, "the owner's page is opened again")
+        TestRunner:assertEqual(again.title, "(1/7) Tamsin Vael", "with its place in the category")
         TestRunner:assertEqual(b.menu.title, "Cast (7)")
-        TestRunner:assertEqual(ui:top().title, "(1/7) Tamsin Vael", "the entry again")
+        -- and the entry's own back button then shows the category page
+        again.buttons_table[#again.buttons_table][1].callback()
+        TestRunner:assertEqual(ui:top(), nil)
+        TestRunner:assertEqual(b.menu.title, "Cast (7)")
+        TestRunner:assertEqual(#b.nav_stack, 1)
     end)
-    h.restore()
-    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("an entry reached from another entry keeps its own way back", function()
     local h = connectionsHarness()
-    local ok, err = pcall(function()
+    run(h, function()
         local b = h.b
-        -- Tamsin's page was opened from Gil Rook's connection button
+        -- Tamsin's page was opened from Gil Rook's
         b:_dismissDetail(h.page)
         local gil = entry(b.xray_data, "characters", "Gil Rook")
         local from = { item = gil, category_key = "characters", title = "Gil Rook" }
         b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", from, nil)
         local page = ui:top()
-        local last = page.buttons_table[#page.buttons_table]
-        TestRunner:assertEqual(last[1].text, "← Gil Rook")
-        ui:tap("All connections (3)…", page)
-        b:navigateBack()
+        TestRunner:assertEqual(page.buttons_table[#page.buttons_table][1].text, "← Gil Rook")
+        ui:tap("Connections (3)", page)
+        ui:top()[1].item_table[2].callback()
+        local target = ui:top()
+        TestRunner:assertEqual(target.title, "(2/3) Oswin Tarr")
+        target.buttons_table[#target.buttons_table][1].callback()
         local again = ui:top()
-        last = again.buttons_table[#again.buttons_table]
-        TestRunner:assertEqual(last[1].text, "← Gil Rook", "back from the list: the entry with its way back to Gil Rook")
+        TestRunner:assertEqual(again.title, "Tamsin Vael")
+        TestRunner:assertEqual(again.buttons_table[#again.buttons_table][1].text, "← Gil Rook",
+            "back from the connection: the entry with its way back to Gil Rook")
     end)
+end)
+
+TestRunner:test("More…: what the page does not show, then the page's settings; a change draws the page again", function()
+    local h = connectionsHarness()
+    local saved_pm = package.loaded["koassistant.ui.prompts_manager"]
+    local closed_list
+    package.loaded["koassistant.ui.prompts_manager"] = { new = function(_cls, p)
+        TestRunner:assertTrue(p == plugin, "the list is the plugin's")
+        return { showEntryButtonsManager = function(_self, on_close) closed_list = on_close end }
+    end }
+    local panels = {}
+    plugin.showFeaturePanel = function(_self, id, opts) panels[#panels + 1] = { id = id, opts = opts } end
+    local ok, err = pcall(function()
+        local b = h.b
+        ui:tap("More…", h.page)
+        local more = ui:top()
+        TestRunner:assertEqual(more.title, "Tamsin Vael")
+        TestRunner:assertEqual(table.concat(ui:texts(more), " | "),
+            "AI Wiki | Edit this entry: | Names and matching… | Merge with another entry…"
+            .. " | Buttons on this page… | Entry Page Connections: One Button ▾ | X-Ray Settings…",
+            "no row for what the page shows as a button, and no Cancel: a tap outside closes it")
+        local line
+        for i, row in ipairs(more.buttons) do
+            if #row == 0 then line = i end
+        end
+        TestRunner:assertTrue(line ~= nil and more.buttons[line + 1][1].text == "Buttons on this page…",
+            "the settings stand under a double line")
+        -- the list of buttons, closed with nothing changed: the page stays
+        ui:tap("Buttons on this page…", more)
+        TestRunner:assertTrue(not UIManager:isWidgetShown(more), "the menu closed first")
+        TestRunner:assertTrue(type(closed_list) == "function", "the list is opened")
+        closed_list()
+        TestRunner:assertTrue(ui:top() == h.page, "nothing changed: the same page")
+        -- a button unticked there: the page is drawn again without it, and More… has its row
+        features.xray_entry_buttons = { "connections", "chat" }
+        closed_list()
+        local page = ui:top()
+        TestRunner:assertTrue(page ~= h.page and not UIManager:isWidgetShown(h.page), "the page is drawn again")
+        TestRunner:assertEqual(page.title, "(1/7) Tamsin Vael", "as it was reached")
+        TestRunner:assertEqual(pageRows(page)[1], "Connections (3) | Chat about this")
+        ui:tap("More…", page)
+        TestRunner:assertEqual(ui:texts()[1], "Chapter Appearances", "what left the page is a row of More…")
+        -- the X-Ray's panel from here, for this book
+        ui:tap("X-Ray Settings…")
+        TestRunner:assertEqual(panels[1].id, "xray_settings_menu")
+        TestRunner:assertEqual(panels[1].opts.file, b.metadata.book_file)
+        panels[1].opts.on_close()
+        TestRunner:assertTrue(ui:top() == page, "a panel that changed nothing of the page leaves it")
+        -- no buttons at all: the fixed row alone, everything under More…
+        features.xray_entry_buttons = {}
+        b:_dismissDetail(page)
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        TestRunner:assertEqual(table.concat(pageRows(ui:top()), " / "), "← Cast | ◀ | ▶ | More…")
+        ui:tap("More…")
+        local all = table.concat(ui:texts(), " | ")
+        for _idx, want in ipairs({ "Chapter Appearances", "AI Wiki", "Chat about this", "List connections (3)…" }) do
+            TestRunner:assertTrue(all:find(want, 1, true) ~= nil, want .. " in: " .. all)
+        end
+    end)
+    package.loaded["koassistant.ui.prompts_manager"] = saved_pm
+    plugin.showFeaturePanel = nil
     h.restore()
     if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a row whose longest label does not fit: every button of the page's own rows in one smaller size", function()
+    local h = connectionsHarness()
+    run(h, function()
+        local b = h.b
+        -- as it is (800 dots wide): every label fits, nothing is set
+        for _idx, button in ipairs(h.page.buttons_table[1]) do
+            TestRunner:assertEqual(button.font_size, nil, button.text)
+        end
+        -- half as wide, four buttons: 99 dots a button, "Connections (3)" is 120 at a button's own size
+        b:_dismissDetail(h.page)
+        local screen = require("device").screen
+        local saved_width = screen.getWidth
+        screen.getWidth = function() return 400 end
+        ActionCache.getXrayLadderCount = function() return 2 end
+        local ok, err = pcall(function() b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav) end)
+        ActionCache.getXrayLadderCount = function() return 0 end
+        screen.getWidth = saved_width
+        if not ok then error(err, 0) end
+        local rows = ui:top().buttons_table
+        TestRunner:assertEqual(pageRows(ui:top())[1], "Connections (3) | Appearances | History | Chat about this")
+        for _idx, button in ipairs(rows[1]) do
+            TestRunner:assertEqual(button.font_size, 16, button.text .. ": the size at which the longest label fits (15 letters, 96 dots)")
+        end
+        for _idx, button in ipairs(rows[#rows]) do
+            TestRunner:assertEqual(button.font_size, nil, "the fixed row keeps a button's own size: " .. tostring(button.text))
+        end
+    end)
+end)
+
+TestRunner:test("more than four buttons make even rows; name buttons for a reader who asked for them", function()
+    local h = connectionsHarness({ xray_entry_buttons = { "connections", "appearances", "chat", "wiki", "highlights" } })
+    run(h, function()
+        local b = h.b
+        local rows = pageRows(h.page)
+        TestRunner:assertEqual(rows[1], "Connections (3) | Appearances | Chat about this")
+        TestRunner:assertEqual(rows[2], "AI Wiki | Highlights", "five: three and two")
+        TestRunner:assertEqual(h.page.buttons_table[2][2].enabled, false, "no highlight names this entry: greyed out")
+        TestRunner:assertEqual(#rows, 3)
+        -- name buttons: as many boxes as the reader's number, the last one the list
+        b:_dismissDetail(h.page)
+        features.xray_entry_buttons = nil
+        features.xray_entry_connections, features.xray_connection_buttons = "names", 2
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        local page = ui:top()
+        rows = pageRows(page)
+        TestRunner:assertEqual(rows[2], "Gil Rook | All connections (3)…", table.concat(rows, " / "))
+        TestRunner:assertEqual(rows[3], "← Cast | ◀ | ▶ | More…")
+        ui:tap("All connections (3)…", page)
+        TestRunner:assertEqual(ui:top()[1].title, "Tamsin Vael: connections (3)", "the same popup")
+        UIManager:close(ui:top())
+        ui:tap("Gil Rook", page)
+        TestRunner:assertEqual(ui:top().title, "(1/3) Gil Rook")
+        TestRunner:assertEqual(ui:top().buttons_table[#ui:top().buttons_table][1].text, "← Tamsin Vael")
+        -- with room for every name there is no box for the list
+        b:_dismissDetail(ui:top())
+        features.xray_connection_buttons = nil
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        TestRunner:assertEqual(pageRows(ui:top())[2], "Gil Rook | Oswin Tarr | Jory")
+    end)
 end)
 
 print("")
@@ -1052,10 +1238,6 @@ local function listWith(b, name)
     end
     error("no row for " .. name)
 end
--- The page's rows that the menu on a list adds (the page has them as buttons)
-local PAGE_BUTTONS = { ["Chapter Appearances"] = true, ["AI Wiki"] = true, ["View AI Wiki"] = true,
-    ["Chat about this"] = true }
-
 TestRunner:test("a held row: the entry's menu, named after it, in the middle of the screen", function()
     local data, file = KoaMock.xray("Mock Series 3")
     local b = browser(data, file)
@@ -1092,31 +1274,29 @@ TestRunner:test("the page's More… and the held row's menu are one list", funct
         local held = listWith(b, "Tamsin Vael")
         ui.stack = {}
         local on_list = ui:texts(b:_showEntryMenu(held))
+        TestRunner:assertTrue(table.concat(on_list, " | "):find("List connections (2)…", 1, true) ~= nil,
+            table.concat(on_list, " | "))
+        -- a page that shows two of them as buttons: its More… has the others, in the same order
         ui.stack = {}
         b:_showEntityManagePopup(tamsin, "characters", "Tamsin Vael", nil, held.entry_ref.nav_context, nil, true,
-            { connections = b:_connectionEntries(tamsin, "characters") })
+            { connections = b:_connectionEntries(tamsin, "characters"),
+              shown = { appearances = true, connections = true } })
         local on_page = ui:texts(ui:top())
-        TestRunner:assertEqual(table.remove(on_page), "Cancel", "the page's popup ends with Cancel")
-        local shared = {}
+        TestRunner:assertTrue(not ui:has("Cancel", ui:top()), "a tap outside closes it: no Cancel row")
+        local rest = {}
         for _idx, text in ipairs(on_list) do
-            if PAGE_BUTTONS[text] then
-                TestRunner:assertTrue(not ui:has(text, ui:top()), text .. " is a button of the page, not of its More…")
-            else
-                shared[#shared + 1] = text
-            end
+            if text ~= "Chapter Appearances" and text ~= "List connections (2)…" then rest[#rest + 1] = text end
         end
-        TestRunner:assertEqual(table.concat(shared, " | "), table.concat(on_page, " | "),
+        TestRunner:assertEqual(table.concat(on_page, " | "), table.concat(rest, " | "),
             "the same rows in the same order")
-        TestRunner:assertTrue(#shared < #on_list, "and the list's menu adds the page's buttons")
-        TestRunner:assertTrue(table.concat(on_page, " | "):find("List connections (2)…", 1, true) ~= nil,
-            table.concat(on_page, " | "))
+        TestRunner:assertEqual(#rest, #on_list - 2, "less the two the page shows")
     end)
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("List connections from a held row: the list, and Back shows the list it was held in", function()
+TestRunner:test("List connections from a held row: the popup over the list, and a row's page closes onto the list", function()
     local h = connectionsHarness()
-    local ok, err = pcall(function()
+    run(h, function()
         local b = h.b
         -- the reader is on the category's list: no entry page over it
         b:_dismissDetail(h.page)
@@ -1124,33 +1304,31 @@ TestRunner:test("List connections from a held row: the list, and Back shows the 
         TestRunner:assertEqual(b.menu.title, "Cast (7)")
         local held = listWith(b, "Tamsin Vael")
         local menu = b:_showEntryMenu(held)
+        TestRunner:assertTrue(ui:texts(menu)[1] ~= "Read the whole line", "a category's row is the name")
         ui:tap("List connections (3)…", menu)
         TestRunner:assertTrue(not UIManager:isWidgetShown(menu), "the menu closed first")
-        TestRunner:assertEqual(b.menu.title, "Tamsin Vael: connections (3)")
-        TestRunner:assertEqual(#b.nav_stack, 2, "the list of connections over the category's list")
-        -- its rows are entries too: the whole line first, then that entry's menu
-        local row = b.menu.item_table[1]
-        TestRunner:assertEqual(row.text, "Gil Rook (taught her the knots)")
-        TestRunner:assertEqual(row.entry_ref.title, "Gil Rook")
-        local target_menu = b:_showEntryMenu(row)
-        TestRunner:assertEqual(target_menu.title, "Gil Rook")
-        TestRunner:assertEqual(ui:texts(target_menu)[1], "Read the whole line")
-        ui:tap("Read the whole line", target_menu)
-        TestRunner:assertEqual(ui:top()._widget, "ui/widget/textviewer")
-        TestRunner:assertEqual(ui:top().text, "Gil Rook (taught her the knots)")
-        UIManager:close(ui:top())
-        -- back: the category's list, and NO entry page opened over it
-        b:navigateBack()
+        local holder = ui:top()
+        TestRunner:assertEqual(holder[1].title, "Tamsin Vael: connections (3)")
+        TestRunner:assertEqual(#b.nav_stack, 1, "the list under it is the category's still")
         TestRunner:assertEqual(b.menu.title, "Cast (7)")
+        -- a row: that entry's page over the list, the connections its carousel
+        holder[1].item_table[1].callback()
+        TestRunner:assertTrue(not UIManager:isWidgetShown(holder), "the popup closed")
+        local target = ui:top()
+        TestRunner:assertEqual(target.title, "(1/3) Gil Rook")
+        local fixed = target.buttons_table[#target.buttons_table]
+        TestRunner:assertEqual(fixed[1].text, "←", "back names no entry: the list is underneath")
+        fixed[1].callback()
+        TestRunner:assertEqual(ui:top(), nil, "nothing over the list: the owner's page was never opened")
+        TestRunner:assertEqual(b.menu.title, "Cast (7)")
+        -- the popup's own close (its X, a tap outside): the popup alone goes
+        menu = b:_showEntryMenu(held)
+        ui:tap("List connections (3)…", menu)
+        holder = ui:top()
+        holder[1].close_callback()
+        TestRunner:assertEqual(ui:top(), nil)
         TestRunner:assertEqual(#b.nav_stack, 1)
-        TestRunner:assertEqual(ui:top(), nil, "nothing over the list: the entry was never opened")
-        -- a row whose text is the name alone has no line to read
-        ui.stack = {}
-        TestRunner:assertTrue(ui:texts(b:_showEntryMenu(held))[1] ~= "Read the whole line",
-            "a category's row is the name")
     end)
-    h.restore()
-    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("Chapter Appearances, AI Wiki and Chat about this from a held row come back to the list", function()
@@ -1393,7 +1571,7 @@ TestRunner:test("the list hands a held row to the entry's menu, and takes no hol
     TestRunner:assertEqual(#shown, 1, "a category's row, a heading, nothing: no menu")
     -- every list of this book's entries builds its rows through entryRow
     local _n, built = src:gsub("entryRow%(self_ref, ", "")
-    TestRunner:assertEqual(built, 6, "the builder itself and the five lists (a new list of entries: one more)")
+    TestRunner:assertEqual(built, 5, "the builder itself and the four lists (a new list of entries: one more)")
 end)
 
 print("")

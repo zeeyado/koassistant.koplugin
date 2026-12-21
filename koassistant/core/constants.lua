@@ -710,4 +710,38 @@ function Constants.formatArtifactMeta(data)
     return nil
 end
 
+-- The buttons a reader may have on an X-Ray entry's page (B943), in the order
+-- the list that picks them shows the ones not on the page. The page shows the
+-- ids of features.xray_entry_buttons in the reader's order; every one of them
+-- is a row of the entry's menu too, so what is not on the page is under the
+-- page's More….
+Constants.XRAY_ENTRY_BUTTON_IDS = { "connections", "appearances", "history", "chat", "wiki",
+    "illustrate", "pictures", "highlights", "group" }
+Constants.DEFAULT_XRAY_ENTRY_BUTTONS = { "connections", "appearances", "history", "chat" }
+
+--- The ids of the buttons on an X-Ray entry's page, in the reader's order.
+--- @param features table|nil The reader's settings
+--- @return table ids A list of its own: the shipped ones while the reader set none
+function Constants.xrayEntryButtons(features)
+    local stored = type(features) == "table" and features.xray_entry_buttons
+    if type(stored) ~= "table" then stored = Constants.DEFAULT_XRAY_ENTRY_BUTTONS end
+    local known, ids, seen = {}, {}, {}
+    for _idx, id in ipairs(Constants.XRAY_ENTRY_BUTTON_IDS) do known[id] = true end
+    for _idx, id in ipairs(stored) do
+        if known[id] and not seen[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
+        end
+    end
+    return ids
+end
+
+--- Whether an X-Ray entry's page also draws its connections as buttons, one
+--- per name (Settings: X-Ray, Entry Page Connections). As shipped they are
+--- one button that opens their list.
+--- @param features table|nil The reader's settings
+function Constants.xrayConnectionNames(features)
+    return type(features) == "table" and features.xray_entry_connections == "names"
+end
+
 return Constants

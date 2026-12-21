@@ -6903,6 +6903,169 @@ function PromptsManager:showAnkiColumnsManager(on_close_callback)
 end
 
 -- ============================================================
+-- Entry Page Buttons Manager (B943)
+-- ============================================================
+
+-- The buttons on an X-Ray entry's page (Constants.xrayEntryButtons): which
+-- ones are on the page and in which order, one setup for all books. A list
+-- like the Anki columns': a tap ticks, a hold moves. What is not ticked is a
+-- row of the page's More…. Not one of the action menus, so its ☰ has no
+-- carousel.
+
+-- A button's name in the list, and what it is for
+local function entryButtonWords(id)
+    if id == "connections" then return _("Connections"), _("who and what it is tied to") end
+    if id == "appearances" then return _("Appearances"), _("chapter by chapter") end
+    if id == "history" then return _("History"), _("the entry at each checkpoint") end
+    if id == "chat" then return _("Chat about this"), _("ask about the entry") end
+    if id == "wiki" then return _("AI Wiki"), _("a longer article") end
+    if id == "illustrate" then return _("Illustrate"), _("a picture of the entry") end
+    if id == "pictures" then return _("Pictures"), _("the pictures that show it") end
+    if id == "highlights" then return _("Your highlights"), _("where you marked the name") end
+    if id == "group" then return "→ " .. _("Group"), _("in the group's other books") end
+    return tostring(id), ""
+end
+
+-- The page's ids after a tap on one button's row: a button on the page
+-- leaves it, any other becomes the page's last
+local function entryButtonsToggled(ids, id)
+    local out, was_on = {}, false
+    for _idx, v in ipairs(ids) do
+        if v == id then was_on = true else out[#out + 1] = v end
+    end
+    if not was_on then out[#out + 1] = id end
+    return out
+end
+
+-- Those ids with one moved a place up or down
+local function entryButtonsMoved(ids, id, direction)
+    local out = {}
+    for i, v in ipairs(ids) do out[i] = v end
+    for i, v in ipairs(out) do
+        if v == id then
+            local j = direction == "up" and i - 1 or i + 1
+            if out[j] then out[i], out[j] = out[j], out[i] end
+            break
+        end
+    end
+    return out
+end
+
+function PromptsManager:_entryButtonIds()
+    local features = self.plugin.settings:readSetting("features") or {}
+    return require("koassistant.core.constants").xrayEntryButtons(features)
+end
+
+function PromptsManager:_saveEntryButtons(ids)
+    local f = self.plugin.settings:readSetting("features") or {}
+    f.xray_entry_buttons = ids
+    self.plugin.settings:saveSetting("features", f)
+    self.plugin.settings:flush()
+    if self.plugin.updateConfigFromSettings then self.plugin:updateConfigFromSettings() end
+end
+
+function PromptsManager:_buildEntryButtonItems(bold_id)
+    local ids = self:_entryButtonIds()
+    local place = {}
+    for pos, id in ipairs(ids) do place[id] = pos end
+    local menu_items = { {
+        text = _("✓ = on the page | Tap = toggle | Hold = move"),
+        dim = true,
+        callback = function() end,
+    } }
+    local function line(id)
+        local name, holds = entryButtonWords(id)
+        table.insert(menu_items, {
+            text = (place[id] and string.format("✓ [%d] ", place[id]) or "  ") .. name,
+            mandatory = holds,
+            mandatory_dim = true,
+            button_id = id,
+            bold = (id == bold_id),
+            callback = function()
+                self:_saveEntryButtons(entryButtonsToggled(self:_entryButtonIds(), id))
+                -- Defer: switchItemTable from within a MenuItem tap handler
+                -- destroys the MenuItem while it's still processing the event.
+                UIManager:nextTick(function() self:_refreshEntryButtonsMenu() end)
+            end,
+        })
+    end
+    -- the page's buttons in their order, then the others
+    for _idx, id in ipairs(ids) do line(id) end
+    for _idx, id in ipairs(require("koassistant.core.constants").XRAY_ENTRY_BUTTON_IDS) do
+        if not place[id] then line(id) end
+    end
+    table.insert(menu_items, {
+        text = _("What is not ticked is under More… on the page"),
+        dim = true,
+        callback = function() end,
+    })
+    return menu_items, #ids
+end
+
+function PromptsManager:_refreshEntryButtonsMenu(bold_id)
+    if not self.entry_buttons_menu then return end
+    local menu_items, on_page = self:_buildEntryButtonItems(bold_id)
+    self.entry_buttons_menu:switchItemTable(T(_("Entry Page Buttons (%1 on the page)"), on_page), menu_items, -1)
+end
+
+function PromptsManager:showEntryButtonsManager(on_close_callback)
+    local menu_items, on_page = self:_buildEntryButtonItems()
+    local self_ref = self
+    self.entry_buttons_menu = Menu:new{
+        title = T(_("Entry Page Buttons (%1 on the page)"), on_page),
+        title_bar_left_icon = "appbar.menu",
+        onLeftButtonTap = function()
+            self_ref:_showAnchoredMenu(self_ref.entry_buttons_menu, {
+                {{ text = _("Reset to defaults"), align = "left", callback = function()
+                    self_ref:_confirmAndReset(
+                        _("Reset the entry page's buttons to defaults?\n\nThis restores which buttons are on the page and their order."),
+                        function()
+                            self_ref:_saveEntryButtons(require("koassistant.core.constants").xrayEntryButtons({}))
+                        end,
+                        "entry_buttons_menu", function() self_ref:showEntryButtonsManager(on_close_callback) end)
+                end }},
+            })
+        end,
+        item_table = menu_items,
+        width = self.width,
+        height = self.height,
+        covers_fullscreen = true,
+        is_borderless = true,
+        is_popout = false,
+        onMenuHold = function(_menu_widget, menu_item)
+            if not (menu_item and menu_item.button_id) then return end
+            local function options(id)
+                local ids = self_ref:_entryButtonIds()
+                for i, v in ipairs(ids) do
+                    if v == id then
+                        self_ref:showOrderItemOptions(id, i, #ids, function(moved, direction)
+                            self_ref:_saveEntryButtons(entryButtonsMoved(self_ref:_entryButtonIds(), moved, direction))
+                        end, function(moved_id)
+                            self_ref:_refreshEntryButtonsMenu(moved_id)
+                            options(moved_id)
+                        end, function() self_ref:_refreshEntryButtonsMenu() end)
+                        break
+                    end
+                end
+            end
+            -- (a button that is not on the page has no place to move from,
+            -- and one alone has nowhere to move)
+            local ids = self_ref:_entryButtonIds()
+            local on_the_page = false
+            for _idx, v in ipairs(ids) do
+                if v == menu_item.button_id then on_the_page = true end
+            end
+            if not on_the_page or #ids < 2 then return end
+            self_ref:_refreshEntryButtonsMenu(menu_item.button_id)
+            options(menu_item.button_id)
+        end,
+        close_callback = on_close_callback,
+    }
+    self.entry_buttons_menu.onMenuSelect = _sortingMenuOnSelect
+    UIManager:show(self.entry_buttons_menu)
+end
+
+-- ============================================================
 -- File Browser Actions Manager
 -- ============================================================
 

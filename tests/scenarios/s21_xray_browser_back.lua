@@ -1,16 +1,16 @@
 --[[
 The X-Ray browser's ways back and its waits, on KOReader's real list and
-windows (B026, B907).
+windows (B026, B907, B943).
 
 A. A book whose Cast is longer than a page (its X-Ray written for this run and
    put back at the end), the last entry connected to ten others:
-  1. On the list's second page the entry is opened and its connections
-     listed (All connections…): a page of the browser between the entry and
-     the entries it leads to.
-  2. A row opens its target over the list; that page's own back button
-     returns to the list.
-  3. Back from the list shows the entry again (it was the Cast's first page,
-     with no entry), and under it the Cast on the page the reader left.
+  1. On the list's second page the entry is opened and its Connections
+     button tapped: a list over the entry's page, of the entries it leads
+     to, each with what ties the two. The page and the Cast stay under it.
+  2. A row opens its target in the page's place; that page's back button
+     names the entry the reader came from and returns to it.
+  3. Back from the entry: the Cast on the page the reader left (it was the
+     Cast's first page once).
 
 B. The third book of the series, an entry whose name stands once in the text
    (the book's stored name index is taken away first: nothing was searched):
@@ -108,23 +108,36 @@ if S.check(menu.page_num >= 2 and #menu.item_table == #NAMES,
     S.check(S.top() == XrayBrowser._detail_viewer and title():find("Wren Sallow", 1, true) ~= nil,
         "an entry of that page opens (" .. title() .. ")")
     S.shot("entry")
-    -- 1. its connections as a list
-    S.tap({ "^" .. tr("All connections (%1)…"):gsub("%%1.*$", ""):gsub("%p", "%%%0") })
-    S.check(S.top() == menu and #menu.item_table == 10 and rowTexts(menu):find("Anselm Grey", 1, true) ~= nil,
-        "All connections lists the ten entries it leads to (" .. #menu.item_table .. ")")
-    S.check(rowTexts(menu):find("her master at the glassworks", 1, true) ~= nil, "each with what connects them")
+    -- 1. its connections: a list over the page
+    local page = S.top()
+    local page_buttons = {}
+    for _idx, b in ipairs(S.buttons(page)) do page_buttons[#page_buttons + 1] = tostring(b.text) end
+    S.note("the entry's buttons: " .. table.concat(page_buttons, " | "))
+    S.tap({ "^" .. tr("Connections (%1)"):gsub("%%1.*$", ""):gsub("%p", "%%%0") })
+    local popup = S.top()
+    local list = type(popup) == "table" and popup[1] or nil
+    local rows = type(list) == "table" and list.item_table or {}
+    S.check(popup ~= page and popup ~= menu and #rows == 10 and tostring(rows[1] and rows[1].text):find("Anselm Grey", 1, true) ~= nil,
+        "Connections lists the ten entries it leads to, over the page (" .. #rows .. ")")
+    S.check(rows[1] and type(rows[1].list_row) == "table" and rows[1].list_row.detail == "her master at the glassworks",
+        "each with what connects them")
+    S.check(XrayBrowser._detail_viewer == page and #menu.item_table == #NAMES and menu.page == 2,
+        "the entry's page and the Cast stay as they were under it")
     S.shot("connections")
-    -- 2. a row opens its target; that page's back button returns to the list
-    S.tap({ "^Ivo Marsh" })
-    S.check(S.top() == XrayBrowser._detail_viewer and title():find("Ivo Marsh", 1, true) ~= nil,
+    -- 2. a row opens its target; that page's back button returns to the entry
+    S.tap({ "^Ivo Marsh" }, list)
+    S.check(S.top() == XrayBrowser._detail_viewer and S.top() ~= page and title():find("Ivo Marsh", 1, true) ~= nil,
         "a row opens the entry it names (" .. title() .. ")")
+    local back_says = ""
+    for _idx, b in ipairs(S.buttons(S.top())) do
+        if tostring(b.text):find("^←") then back_says = tostring(b.text) break end
+    end
+    S.check(back_says:find("Wren Sallow", 1, true) ~= nil, "its back button names the entry the reader came from (" .. back_says .. ")")
+    S.shot("target")
     S.tap({ "^←" })
-    S.check(S.top() == menu and #menu.item_table == 10, "that page's back button returns to the list of connections")
-    if S.top() ~= menu then S.tap({ "^←" }) end
-    -- 3. back from the list: the entry again, the Cast under it on its second page
-    listBack(menu)
+    -- 3. the entry again, the Cast under it on its second page
     S.check(S.top() == XrayBrowser._detail_viewer and title():find("Wren Sallow", 1, true) ~= nil,
-        "Back from the list shows the entry they belong to again (" .. title() .. ")")
+        "that button shows the entry again (" .. title() .. ")")
     S.check(#menu.item_table == #NAMES and menu.page == 2,
         "and under it the Cast, on the page the reader left (page " .. tostring(menu.page) .. ")")
     S.shot("entry_again")
@@ -179,7 +192,7 @@ local entry_page = S.top()
 S.check(entry_page == XrayBrowser._detail_viewer, "an entry's page is open")
 
 -- 4. no child process: the wait ends and says so
-S.check(press(tr("Chapter Appearances")), "Chapter Appearances is tapped")
+S.check(press(tr("Appearances")), "Appearances is tapped")
 local told = false
 for _round = 1, 6 do
     S.settle(1)
@@ -201,7 +214,7 @@ S.check(onScreen(WAIT) == nil and onScreen(NOT_STARTED) == nil and S.top() == en
 
 -- 5. with child processes: the chapters, and a count of one
 S.allowForks()
-S.check(press(tr("Chapter Appearances")), "Chapter Appearances again, child processes allowed")
+S.check(press(tr("Appearances")), "Appearances again, child processes allowed")
 local landed = S.waitFor(function() return S.top() == menu and rowTexts(menu):find("The Grafter", 1, true) ~= nil end, 40)
 UIManager:forceRePaint()
 if S.check(landed, "the chapters are listed with their counts") then

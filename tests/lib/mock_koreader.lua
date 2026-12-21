@@ -201,9 +201,9 @@ package.loaded["ui/font"] = {
     getFace = function() return {} end,
 }
 package.loaded["ui/size"] = {
-    padding = { default = 0, large = 0 },
+    padding = { default = 0, large = 0, button = 0 },
     margin = { default = 0 },
-    line = { thick = 1 },
+    line = { thick = 1, medium = 1 },
     border = { default = 1, window = 1 },
 }
 package.loaded["device"] = {

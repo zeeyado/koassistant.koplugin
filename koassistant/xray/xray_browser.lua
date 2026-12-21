@@ -47,12 +47,58 @@ local dismissSearchReturnButton
 local MANDATORY_MAX_SHARE = 0.45   -- right column never claims more than this
 local ELLIPSIS = "…"
 
--- How many connection buttons an entity page draws before the rest move behind
--- an overflow row (schema key features.xray_connection_buttons overrides).
+-- How many connection NAME buttons an entity page draws before the rest move
+-- behind an overflow box (schema key features.xray_connection_buttons
+-- overrides), for a reader who asked for name buttons
+-- (Constants.xrayConnectionNames: as shipped the connections are one button
+-- that opens their list).
 -- ButtonTable takes whatever height it needs and TextViewer gives the text
 -- whatever is left, with no floor — so an entity with dozens of connections
 -- squeezed its own description down to a couple of lines (issue #90).
 local CONNECTION_BUTTONS_DEFAULT = 9
+-- A row of an entry page's own buttons holds this many at most
+local ENTRY_BUTTONS_PER_ROW = 4
+
+--- One text size for rows of buttons. KOReader makes each button's text
+--- smaller alone until it fits its button, so a row whose longest label does
+--- not fit shows mixed sizes (four buttons on a six-inch screen do); here
+--- every button of the rows takes the size at which the longest label fits.
+--- The sums are ButtonTable's and Button's own, and KOReader's fit stays the
+--- net under them.
+-- @param rows list of rows of button specs; `font_size` is set on each when the texts need it
+-- @param table_width the width of the table the rows go into
+local function evenButtonTexts(rows, table_width)
+    local Font = require("ui/font")
+    local Size = require("ui/size")
+    local TextWidget = require("ui/widget/textwidget")
+    -- (Button's own size; below the smallest KOReader's two lines read better)
+    local BUTTON_SIZE, SMALLEST = 20, 14
+    for size = BUTTON_SIZE, SMALLEST, -1 do
+        local face = Font:getFace("cfont", size)
+        local fits = true
+        for _idx, row in ipairs(rows) do
+            local room = math.floor((table_width - Size.line.medium * (#row - 1)) / #row) - 2 * Size.padding.button
+            for _idx2, button in ipairs(row) do
+                local probe = TextWidget:new{ text = button.text, face = face, bold = true }
+                local width = probe:getSize().w
+                probe:free()
+                if width > room then
+                    fits = false
+                    break
+                end
+            end
+            if not fits then break end
+        end
+        if fits or size == SMALLEST then
+            if size < BUTTON_SIZE then
+                for _idx, row in ipairs(rows) do
+                    for _idx2, button in ipairs(row) do button.font_size = size end
+                end
+            end
+            return
+        end
+    end
+end
 
 --- Truncate `secondary` (UTF-8 safe) so it fits beside `name` in a menu row.
 --- @param name string The row's subject (measured, never truncated here —
@@ -2971,12 +3017,10 @@ end
 --- @param self_ref table the browser
 --- @param row table the row so far (its text, its second line), written to
 --- @param nav_context table the list the page's arrows walk
---- @param line string|nil the row's whole text when it says more than the
----   name (a connection's line): the menu's first row shows it
 --- @return table the row
-local function entryRow(self_ref, row, item, category_key, name, nav_context, line)
+local function entryRow(self_ref, row, item, category_key, name, nav_context)
     row.entry_ref = { item = item, category_key = category_key, title = name,
-        nav_context = nav_context, line = line }
+        nav_context = nav_context }
     row.callback = function()
         self_ref:showItemDetail(item, category_key, name, nil, nav_context)
     end
@@ -3136,49 +3180,84 @@ function XrayBrowser:showCategoryItems(category)
     end
 end
 
---- Every connection of one entity as a paged list (the overflow behind the
---- entity page's button cap). A page of the browser's own nav stack between
---- the entry and its connections: a row opens its target over the list with
---- the full carousel in place, that page's back button returns to the list,
---- and going back from the list reopens the entry it belongs to (as it was
---- reached: its own way back and its carousel).
+--- An entry's connections as a list in a popup: over the entry's page, or
+--- over the list its row was held in. What is under it stays as it is, and so
+--- does the browser's own stack of pages. A row is the entry it leads to in
+--- bold and, under it, what ties the two (how that entry reads, when the
+--- X-Ray says no more than its name); a long press shows that line whole.
+--- A tap opens the entry, the arrows of its page walking the connections:
+--- from a page, with that page as its way back; from a list, back to the list.
 --- @param conn_entries table Resolved, target-deduped connection entries
---- @param owner table|nil The entry these belong to: { item, category_key,
----   title, source, nav_context } as its page was opened
+--- @param owner table|nil The page they belong to: { item, category_key,
+---   title, source, nav_context, breadcrumb, viewer }; nil from a list
 --- @param owner_title string Name of the entity these belong to
-function XrayBrowser:_showConnectionList(conn_entries, owner, owner_title)
-    if not self.menu then return end
+--- @param owner_category string|nil Its category (a row of another one says which)
+--- @return table the popup's window
+function XrayBrowser:_showConnections(conn_entries, owner, owner_title, owner_category)
+    local CenterContainer = require("ui/widget/container/centercontainer")
     local self_ref = self
-    local items = {}
-    for idx, entry in ipairs(conn_entries) do
-        local captured_idx = idx
-        -- Show what the model actually wrote, wrapped, rather than the name
-        -- with the relationship truncated into a grey column: the relationship
-        -- IS the content here, and there was nowhere else to read it (device
-        -- 2026-08-18 — "the kid — watches him with apparent intere…").
-        local row_text = entry.raw or entry.button_text
-        -- Some relationships run to several hundred characters, past what
-        -- three wrapped lines hold: the menu a long press opens starts with
-        -- a row that shows the whole line (_showEntryMenu)
-        table.insert(items, entryRow(self_ref, { text = row_text }, entry.item, entry.category_key,
-            entry.name, { entries = conn_entries, index = captured_idx }, row_text))
-    end
-    self:navigateForward(T(_("%1: connections (%2)"), owner_title or _("Details"),
-        #conn_entries), items, nil, {
-        single_line = false,
-        multilines_forced = true,
-        items_max_lines = 3,
-    })
-    local top = self.nav_stack[#self.nav_stack]
-    if top and owner and owner.item then
-        top.reopen_detail = {
-            item = owner.item,
-            category_key = owner.category_key,
-            title = owner.title,
-            source = owner.source,
-            nav_context = owner.nav_context,
+    local features = (self.metadata.configuration or {}).features
+    local holder = CenterContainer:new{ dimen = Screen:getSize() }
+    local function closePopup() UIManager:close(holder) end
+    -- The page the targets go back to, as the name buttons hand it on
+    local way_back
+    if owner then
+        way_back = {
+            item = owner.item, category_key = owner.category_key, title = owner.title,
+            breadcrumb = owner.breadcrumb, source = owner.source, nav_context = owner.nav_context,
         }
     end
+    local labels = {}
+    for _idx, cat in ipairs(XrayParser.getCategories(self.xray_data) or {}) do
+        labels[cat.key] = cat.label
+    end
+    local items = {}
+    for idx, entry in ipairs(conn_entries) do
+        local label
+        if owner_category and entry.category_key ~= owner_category then label = labels[entry.category_key] end
+        -- (a line under every name, whatever the lists' look: what ties the
+        -- two is this list's content)
+        local row = XrayBrowser.resultRow({ name = entry.name, item = entry.item,
+            category_key = entry.category_key, label = label }, true)
+        if type(entry.relationship) == "string" and entry.relationship ~= "" then
+            row.list_row.detail = entry.relationship
+        end
+        if type(entry.raw) == "string" and entry.raw ~= entry.name then row.whole_line = entry.raw end
+        row.callback = function()
+            closePopup()
+            if owner and owner.viewer then self_ref:_dismissDetail(owner.viewer) end
+            self_ref:showItemDetail(entry.item, entry.category_key, entry.name, way_back,
+                { entries = conn_entries, index = idx, source = way_back })
+        end
+        items[#items + 1] = row
+    end
+    local popup = Menu:new{
+        title = T(_("%1: connections (%2)"), owner_title or _("Details"), #conn_entries),
+        item_table = items,
+        is_borderless = false,
+        is_popout = true,
+        width = math.floor(Screen:getWidth() * 0.88),
+        height = math.floor(Screen:getHeight() * 0.72),
+        single_line = true,
+        items_font_size = 18,
+        show_parent = holder,
+        close_callback = closePopup,
+        onMenuHold = function(_menu, held)
+            if type(held) == "table" and type(held.whole_line) == "string" then
+                UIManager:show(TextViewer:new{
+                    title = held.text,
+                    text = held.whole_line,
+                    width = Screen:getWidth() * 0.9,
+                    height = Screen:getHeight() * 0.6,
+                })
+            end
+            return true
+        end,
+    }
+    holder[1] = popup
+    require("koassistant.ui.list_rows").fit(popup, XrayBrowser.listLook(features) or "roomy")
+    UIManager:show(holder)
+    return holder
 end
 
 --- Show detail view for a single item (overlays as TextViewer)
@@ -3433,13 +3512,20 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         (nav_context.items and #nav_context.items > 1) or
         (nav_context.entries and #nav_context.entries > 1))
 
-    -- Back button: show source name when navigating from connections
+    -- Back says where it goes: the entry this one was reached from, or the
+    -- list underneath when that is a category's
     local back_text = "←"
-    if source then
-        local back_name = source.breadcrumb or source.title or ""
+    do
+        local back_name = ""
+        if source then
+            back_name = source.breadcrumb or source.title or ""
+        elseif nav_context and type(nav_context.category_label) == "string" then
+            back_name = nav_context.category_label
+        end
         if back_name ~= "" then
             if #back_name > 12 then
-                back_name = back_name:sub(1, 10) .. "…"
+                back_name = require("koassistant.request.scope_resolver").utf8Head(back_name, 10)
+                    :gsub("%s+$", "") .. "…"
             end
             back_text = "← " .. back_name
         end
@@ -3526,215 +3612,149 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         })
     end
 
-    if self.metadata.plugin and self.metadata.configuration then
-        table.insert(row, {
-            text = _("Chat about this"),
-            callback = function()
-                self_ref:chatAboutItem(chat_text, {
-                    name = XrayParser.getItemName(item, category_key),
-                    category = (nav_context and nav_context.category_label) or category_key,
-                    highlights = hl_record,
-                })
-            end,
-        })
-    end
-
+    -- The page's buttons, row by row: the reader's own (rows of the entry's
+    -- menu they picked: Settings, X-Ray, Entry Page Buttons), the name
+    -- buttons of its connections when the reader asked for those, then the
+    -- fixed row: back, the arrows, More….
     local buttons_rows = {}
+    local features = (self.metadata.configuration or {}).features or {}
+    -- (the name this entry goes by on the way back from one of its connections)
+    local breadcrumb_name
+    if nav_context and nav_context.entries and nav_context.entries[nav_context.index] then
+        breadcrumb_name = nav_context.entries[nav_context.index].button_text
+    end
+    local picked_ids = Constants.xrayEntryButtons(features)
+    local menu_ctx = {
+        item = item, category_key = category_key, title = title,
+        source = source, nav_context = nav_context,
+        can_edit_terms = self.metadata.book_file ~= nil and not DISTRIBUTION_EXCLUDED[category_key],
+        connections = conn_entries, highlights = item_highlights,
+        chat_text = chat_text, hl_record = hl_record, breadcrumb = breadcrumb_name,
+        on_page = true,
+        only = {},
+        close = function() end,
+    }
+    for _idx, id in ipairs(picked_ids) do menu_ctx.only[id] = true end
+    -- The ids the page shows as buttons: its More… leaves their rows out
+    local shown = {}
+    do
+        local by_id = {}
+        for _idx, menu_row in ipairs(self:_entryMenuRows(menu_ctx)) do
+            for _idx2, button in ipairs(menu_row) do
+                if button.entry_button then by_id[button.entry_button] = button end
+            end
+        end
+        -- A button with nothing for this entry keeps its place, greyed out:
+        -- the arrows walk entries, and the row under the finger stays as it is
+        local empty = { connections = _("Connections"), highlights = _("Highlights"), pictures = _("Pictures") }
+        local picked = {}
+        for _idx, id in ipairs(picked_ids) do
+            local button = by_id[id]
+            if button then
+                picked[#picked + 1] = { text = button.short or button.text, callback = button.callback }
+                shown[id] = true
+            elseif empty[id] then
+                picked[#picked + 1] = { text = empty[id], enabled = false }
+            end
+        end
+        -- Even rows of at most ENTRY_BUTTONS_PER_ROW, their texts in one size
+        local lines = math.ceil(#picked / ENTRY_BUTTONS_PER_ROW)
+        local per_line = lines > 0 and math.ceil(#picked / lines) or 0
+        local own_rows, line = {}, {}
+        for _idx, button in ipairs(picked) do
+            line[#line + 1] = button
+            if #line == per_line then
+                own_rows[#own_rows + 1] = line
+                line = {}
+            end
+        end
+        if #line > 0 then own_rows[#own_rows + 1] = line end
+        -- (the table's width is TextViewer's: the window's, less its padding)
+        evenButtonTexts(own_rows, Screen:getWidth() - 2 * require("ui/size").padding.default)
+        for _idx, own_row in ipairs(own_rows) do table.insert(buttons_rows, own_row) end
+    end
 
-    -- "→ Group" (round 26 device report): the row that carries this jump lives
-    -- on the category Menu's hamburger, which this full-screen detail covers —
-    -- and an entity page is exactly where "show me this character in the other
-    -- volume" is worth having. Round 27 placement (maintainer: "maybe
-    -- additional slot far right top row?"): it JOINS the top row rather than
-    -- taking a line of its own between the top row and the connections.
-    local group_button
-    if not self.scope and not self.metadata.checkpoint
-        and self.metadata.plugin and self.metadata.book_file
-        and self.metadata.plugin._inBookGroup
-        and self.metadata.plugin:_inBookGroup(self.metadata.book_file) then
-        local plugin_ref = self.metadata.plugin
-        local group_file = self.metadata.book_file
-        group_button = {
-            text = "→ " .. _("Group"),
-            callback = function()
-                local jump_location = self_ref.location
-                plugin_ref:_showGroupMembersPopup(group_file, "xray", {
-                    location = jump_location,
-                    -- G2 round 2: rows open the member's entry as the
-                    -- read-only entry view over this page; the switch lives
-                    -- inside it (before_open + return_to serve that switch)
-                    entry_view = true,
-                    -- Q16: the other X-Ray's up-arrow at root returns here
-                    return_to = { book_file = group_file, title = self_ref.metadata.title,
-                        location = jump_location },
-                    before_open = function()
-                        self_ref:_dismissDetail(viewer)
-                        if self_ref.menu then UIManager:close(self_ref.menu) end
-                    end,
-                })
-            end,
+    -- The connections as name buttons too, for a reader who asked for them
+    -- (Entry Page Connections): cross-category navigation, the page a button
+    -- opens walking every connection with its arrows
+    if self.xray_data and #conn_entries > 0 and Constants.xrayConnectionNames(features) then
+        local current_source = {
+            item = item,
+            category_key = category_key,
+            title = title,
+            breadcrumb = breadcrumb_name,
+            source = source,  -- Preserve chain for deep back-navigation
+            nav_context = nav_context,  -- Preserve prev/next navigation for back-button
         }
+        -- Only the first `cap` are DRAWN; the nav_context keeps every
+        -- distinct connection, so the arrows still reach them all.
+        local cap = tonumber(features.xray_connection_buttons) or CONNECTION_BUTTONS_DEFAULT
+        -- `cap` is the number of BOXES the row block may hold. Past it the
+        -- last box becomes the overflow row, so a long list still costs
+        -- exactly cap boxes; at or under it every connection is drawn.
+        local overflowing = #conn_entries > cap
+        local drawn = overflowing and math.max(cap - 1, 0) or #conn_entries
+        local conn_row = {}
+        for conn_idx = 1, drawn do
+            local entry = conn_entries[conn_idx]
+            local captured_idx = conn_idx
+            table.insert(conn_row, {
+                text = entry.button_text,
+                callback = function()
+                    self_ref:_dismissDetail(viewer)
+                    self_ref:showItemDetail(entry.item,
+                        entry.category_key,
+                        entry.name, current_source, {
+                        entries = conn_entries, index = captured_idx,
+                        source = current_source,
+                    })
+                end,
+            })
+            -- Start a new row every 3 buttons
+            if #conn_row == 3 then
+                table.insert(buttons_rows, conn_row)
+                conn_row = {}
+            end
+        end
+        if overflowing then
+            local list_button = {
+                text = T(_("All connections (%1)…"), #conn_entries),
+                callback = function()
+                    self_ref:_showConnections(conn_entries, {
+                        item = item, category_key = category_key, title = title,
+                        source = source, nav_context = nav_context,
+                        breadcrumb = breadcrumb_name, viewer = viewer,
+                    }, title, category_key)
+                end,
+            }
+            if #conn_row < 3 then
+                table.insert(conn_row, list_button)
+                table.insert(buttons_rows, conn_row)
+            else
+                table.insert(buttons_rows, conn_row)
+                table.insert(buttons_rows, { list_button })
+            end
+        elseif #conn_row > 0 then
+            table.insert(buttons_rows, conn_row)
+        end
     end
 
-    -- "Chapter Appearances" + "Add Search Term" row (searchable categories)
-    if not DISTRIBUTION_EXCLUDED[category_key] then
-        local search_row = {}
-        local dist_item_name = XrayParser.getItemName(item, category_key)
-        table.insert(search_row, {
-            text = _("Chapter Appearances"),
-            callback = function()
-                if self_ref.ui and self_ref.ui.document then
-                    -- Don't close viewer here; it stays visible as a loading screen
-                    -- while distribution computes, then closes in _buildDistributionView
-                    self_ref:showItemDistribution(item, category_key, dist_item_name, {
-                        source = source,
-                        nav_context = nav_context,
-                        dismiss_viewer = viewer,
-                    })
-                else
-                    self_ref:_showReaderRequired({
-                        category_key = category_key,
-                        item_name = dist_item_name,
-                    })
-                end
-            end,
-        })
-        -- AI Wiki button (generates/views per-item encyclopedia entry)
-        if self.metadata.plugin and self.metadata.configuration and self.metadata.book_file then
-            local ActionCache = require("koassistant.artifacts.action_cache")
-            local item_name = item.name or item.term or ""
-            local wiki_cached = ActionCache.getWikiEntry(self.metadata.book_file, category_key, item_name)
-            table.insert(search_row, {
-                text = wiki_cached and _("View AI Wiki") or _("AI Wiki"),
-                callback = function()
-                    if wiki_cached then
-                        self_ref:showWikiViewer(item, category_key, wiki_cached, title, source, nav_context)
-                    else
-                        self_ref:runWikiForItem(item, category_key, title, source, nav_context)
-                    end
-                end,
-            })
-        end
-        if self.metadata.book_file then
-            -- "Edit…" (2026-08-09 maintainer): ONE entry-management popup
-            -- instead of per-op buttons — search terms + "move back to carried"
-            -- now; rename and manual merge are queued to join it (unified
-            -- entry-management direction)
-            table.insert(search_row, {
-                text = _("More…"),
-                callback = function()
-                    self_ref:_showEntityManagePopup(item, category_key, title,
-                        source, nav_context, viewer, true,
-                        { connections = conn_entries, highlights = item_highlights })
-                end,
-            })
-        end
-        if group_button then
-            table.insert(search_row, group_button)
-            group_button = nil
-        end
-        if #search_row > 0 then
-            table.insert(buttons_rows, search_row)
-        end
-    end
-    -- Categories with no top row (distribution-excluded): management keeps a
-    -- fallback row rather than disappearing — Edit… appears here only when it
-    -- has something to offer (the carried-list op; search terms belong to
-    -- searchable categories). arguments/findings ARE carried cross-book
-    -- (round 27 full inclusion), so the op must stay reachable on them.
-    local fallback_row = {}
-    if DISTRIBUTION_EXCLUDED[category_key] and self.metadata.book_file
-        and not self.scope and not self.metadata.checkpoint
-        and type(item) == "table" and (self:_offersMoveBack(item, category_key)
-        or self:_canIllustrate(item, category_key)
-        or ((self:_entryPictures(item, category_key) or {}).count or 0) > 0) then
-        table.insert(fallback_row, {
+    -- More…: the rows of the entry's menu the page does not show as buttons,
+    -- then the page's own settings
+    if self.metadata.plugin or self.metadata.book_file then
+        table.insert(row, {
             text = _("More…"),
             callback = function()
-                self_ref:_showEntityManagePopup(item, category_key, title,
-                    source, nav_context, viewer, false,
-                    { connections = conn_entries, highlights = item_highlights })
+                self_ref:_showEntityManagePopup(item, category_key, title, source, nav_context, viewer,
+                    menu_ctx.can_edit_terms, {
+                        connections = conn_entries, highlights = item_highlights,
+                        chat_text = chat_text, hl_record = hl_record,
+                        breadcrumb = breadcrumb_name, shown = shown,
+                    })
             end,
         })
     end
-    if group_button then
-        table.insert(fallback_row, group_button)
-    end
-    if #fallback_row > 0 then
-        table.insert(buttons_rows, fallback_row)
-    end
-
-    -- The connections as tappable cross-category navigation buttons
-    if self.xray_data then
-        if #conn_entries > 0 then
-            -- breadcrumb: short name for trail display (from connection nav_context if available)
-            local breadcrumb_name
-            if nav_context and nav_context.entries and nav_context.entries[nav_context.index] then
-                breadcrumb_name = nav_context.entries[nav_context.index].button_text
-            end
-            local current_source = {
-                item = item,
-                category_key = category_key,
-                title = title,
-                breadcrumb = breadcrumb_name,
-                source = source,  -- Preserve chain for deep back-navigation
-                nav_context = nav_context,  -- Preserve prev/next navigation for back-button
-            }
-            -- Build connection buttons with nav_context for prev/next arrows.
-            -- Only the first `cap` are DRAWN; the nav_context keeps every
-            -- distinct connection, so the arrows still reach them all.
-            local cap = tonumber(((self.metadata.configuration or {}).features or {})
-                .xray_connection_buttons) or CONNECTION_BUTTONS_DEFAULT
-            -- `cap` is the number of BOXES the row block may hold. Past it the
-            -- last box becomes the overflow row, so a long list still costs
-            -- exactly cap boxes; at or under it every connection is drawn and
-            -- no extra button appears (the list lives in More… instead).
-            local overflowing = #conn_entries > cap
-            local drawn = overflowing and math.max(cap - 1, 0) or #conn_entries
-            local conn_row = {}
-            for conn_idx = 1, drawn do
-                local entry = conn_entries[conn_idx]
-                local captured_idx = conn_idx
-                table.insert(conn_row, {
-                    text = entry.button_text,
-                    callback = function()
-                        self_ref:_dismissDetail(viewer)
-                        self_ref:showItemDetail(entry.item,
-                            entry.category_key,
-                            entry.name, current_source, {
-                            entries = conn_entries, index = captured_idx,
-                            source = current_source,
-                        })
-                    end,
-                })
-                -- Start a new row every 3 buttons
-                if #conn_row == 3 then
-                    table.insert(buttons_rows, conn_row)
-                    conn_row = {}
-                end
-            end
-            if overflowing then
-                local list_button = {
-                    text = T(_("All connections (%1)…"), #conn_entries),
-                    callback = function()
-                        self_ref:_dismissDetail(viewer)
-                        self_ref:_showConnectionList(conn_entries, current_source, title)
-                    end,
-                }
-                if #conn_row < 3 then
-                    table.insert(conn_row, list_button)
-                    table.insert(buttons_rows, conn_row)
-                else
-                    table.insert(buttons_rows, conn_row)
-                    table.insert(buttons_rows, { list_button })
-                end
-            elseif #conn_row > 0 then
-                table.insert(buttons_rows, conn_row)
-            end
-        end
-    end
-
-    -- Navigation bar (last row — arrows + chat)
+    -- The fixed row, last
     table.insert(buttons_rows, row)
 
     -- Title: prepend position indicator when navigating within a category/list
@@ -3800,6 +3820,8 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             })
         end,
     }
+    -- (the page's own buttons read it when tapped)
+    menu_ctx.viewer = viewer
     -- The page is the X-Ray's own book's: a KOReader window opened from it (a
     -- Wikipedia article, a dictionary window, a word held in one of those)
     -- belongs with it, whatever book is open (ChatGPTViewer.ownerUnder, B829)
@@ -4174,14 +4196,20 @@ end
 ---   highlights = the reader's matching annotations } — the READ rows. The
 ---   popup is built before the connection block fills its list, so these are
 ---   closures over locals that are populated by the time a callback runs.
---- The rows of an entry's menu, built ONCE for the two places that show it:
---- More… on the entry's page (`ctx.on_page`: the page has Chapter Appearances,
---- AI Wiki and Chat about this as buttons of its own, so the menu leaves them
---- out) and a long press on the entry's row in a list (`_showEntryMenu`: all
---- of them, and what a row starts comes back to the list).
+--- The rows of an entry's menu, built ONCE for the places that show it. The
+--- entry's page: its own buttons are rows of this menu (a reading row says
+--- which with `entry_button`, an id of Constants.XRAY_ENTRY_BUTTON_IDS, and
+--- carries the page's shorter words as `short`), and More… on the page is the
+--- menu without the rows the page shows (`ctx.shown`). A long press on the
+--- entry's row in a list (`_showEntryMenu`): all of them, and what a row
+--- starts comes back to the list.
 --- @param ctx table { item, category_key, title, source, nav_context, viewer
----   (the entry's page when one is open), can_edit_terms, connections,
----   highlights, on_page, close = function that closes the menu }
+---   (the entry's page when one is open: a reading row reads it when tapped,
+---   so the page may set it after its buttons are built), can_edit_terms,
+---   connections, highlights, chat_text and hl_record (the page's own text
+---   for a chat, built with the page), breadcrumb, on_page, shown = the ids
+---   the page shows as buttons, only = the ids to build and nothing else
+---   (the page asking for its buttons), close = function that closes the menu }
 --- @return table rows for a ButtonDialog
 function XrayBrowser:_entryMenuRows(ctx)
     local self_ref = self
@@ -4189,6 +4217,10 @@ function XrayBrowser:_entryMenuRows(ctx)
     local source, nav_context, viewer = ctx.source, ctx.nav_context, ctx.viewer
     local close = ctx.close
     local from_list = not ctx.on_page
+    local left_out, only = ctx.shown or {}, ctx.only
+    local function wanted(id)
+        return not left_out[id] and (only == nil or only[id] == true)
+    end
     local buttons = {}
     -- Shared gates (hoisted 2026-08-17 for the History row): live main views
     -- only for WRITE ops; History is a read view, offered from checkpoint
@@ -4198,19 +4230,25 @@ function XrayBrowser:_entryMenuRows(ctx)
     local entry_name = XrayParser.getItemName(item, category_key)
     local named = type(entry_name) == "string" and entry_name ~= ""
     local searchable = not DISTRIBUTION_EXCLUDED[category_key]
-    -- Reading rows. From a list, first what the page has as buttons of its
-    -- own (Chapter Appearances, AI Wiki, Chat about this), then the rows of
-    -- the page's More… in their order
-    if from_list and searchable then
+    -- Reading rows, in one order everywhere. From the page a row keeps the
+    -- page's way back and its arrows; from a list it comes back to the list.
+    if searchable and wanted("appearances") then
         table.insert(buttons, {{
             text = _("Chapter Appearances"),
+            entry_button = "appearances",
+            short = _("Appearances"),
             callback = function()
                 close()
                 if self_ref.ui and self_ref.ui.document then
-                    self_ref:showItemDistribution(item, category_key, entry_name, {
-                        nav_context = nav_context,
-                        from_list = true,
-                    })
+                    local opts
+                    if from_list then
+                        opts = { nav_context = nav_context, from_list = true }
+                    else
+                        -- (the page stays visible as a loading screen while the
+                        -- distribution computes, then closes in _buildDistributionView)
+                        opts = { source = source, nav_context = nav_context, dismiss_viewer = ctx.viewer }
+                    end
+                    self_ref:showItemDistribution(item, category_key, entry_name, opts)
                 else
                     self_ref:_showReaderRequired({
                         category_key = category_key,
@@ -4220,32 +4258,40 @@ function XrayBrowser:_entryMenuRows(ctx)
             end,
         }})
     end
-    if from_list and searchable
+    if searchable and wanted("wiki")
             and self.metadata.plugin and self.metadata.configuration and self.metadata.book_file then
         local ActionCache = require("koassistant.artifacts.action_cache")
         local wiki_cached = ActionCache.getWikiEntry(self.metadata.book_file, category_key,
             item.name or item.term or "")
         table.insert(buttons, {{
             text = wiki_cached and _("View AI Wiki") or _("AI Wiki"),
+            entry_button = "wiki",
             callback = function()
                 close()
+                local from, back
+                if from_list then back = { from_list = true } else from = source end
                 if wiki_cached then
-                    self_ref:showWikiViewer(item, category_key, wiki_cached, title, nil, nav_context,
-                        { from_list = true })
+                    self_ref:showWikiViewer(item, category_key, wiki_cached, title, from, nav_context, back)
                 else
-                    self_ref:runWikiForItem(item, category_key, title, nil, nav_context,
-                        { from_list = true })
+                    self_ref:runWikiForItem(item, category_key, title, from, nav_context, back)
                 end
             end,
         }})
     end
-    if from_list and self.metadata.plugin and self.metadata.configuration then
+    if wanted("chat") and self.metadata.plugin and self.metadata.configuration then
         table.insert(buttons, {{
             text = _("Chat about this"),
+            entry_button = "chat",
             callback = function()
                 close()
-                local _all, hl_record = self_ref:_entryHighlights(item, category_key)
-                self_ref:chatAboutItem(self_ref:_entryChatText(item, category_key, hl_record), {
+                -- (a page worked its text out when it was built)
+                local chat_text, hl_record = ctx.chat_text, ctx.hl_record
+                if not chat_text then
+                    local _all
+                    _all, hl_record = self_ref:_entryHighlights(item, category_key)
+                    chat_text = self_ref:_entryChatText(item, category_key, hl_record)
+                end
+                self_ref:chatAboutItem(chat_text, {
                     name = entry_name,
                     category = (nav_context and nav_context.category_label) or category_key,
                     highlights = hl_record,
@@ -4257,12 +4303,14 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- per-entity walk across the current lineage (ladder rungs + installed);
     -- only offered when rungs exist (O(1) header count): ring archives are
     -- out of the walk, so a ring-only book has no history to show
-    if not self.scope and named and self.metadata.book_file then
+    if wanted("history") and not self.scope and named and self.metadata.book_file then
         local ActionCache = require("koassistant.artifacts.action_cache")
         local vcount = ActionCache.getXrayLadderCount(self.metadata.book_file) or 0
         if vcount > 0 then
             table.insert(buttons, {{
                 text = _("History through checkpoints…"),
+                entry_button = "history",
+                short = _("History"),
                 callback = function()
                     close()
                     self_ref:showEntityHistory(item, category_key)
@@ -4270,33 +4318,33 @@ function XrayBrowser:_entryMenuRows(ctx)
             }})
         end
     end
-    -- The entity page draws up to CONNECTION_BUTTONS_DEFAULT connection
-    -- buttons and only grows an "All connections" box once it overflows, so
-    -- at or under the cap this is where the full list (with the relationship
-    -- text) lives. Highlights are here for the same reason: they are worth
-    -- reading, not worth spending the page on.
-    if type(ctx.connections) == "table" and #ctx.connections > 0 then
+    -- The entry's connections, each with what ties the two, in a popup: over
+    -- the page, or over the list the row was held in. Highlights are a row
+    -- for the same reason: worth reading, not worth spending the page on.
+    if wanted("connections") and type(ctx.connections) == "table" and #ctx.connections > 0 then
         table.insert(buttons, {{
             text = T(_("List connections (%1)…"), #ctx.connections),
+            entry_button = "connections",
+            short = T(_("Connections (%1)"), #ctx.connections),
             callback = function()
                 close()
-                if from_list then
-                    -- (no owner: going back from the list of connections
-                    -- shows the list the row was held in)
-                    self_ref:_showConnectionList(ctx.connections, nil, title)
-                    return
+                local owner
+                if not from_list then
+                    owner = {
+                        item = item, category_key = category_key, title = title,
+                        source = source, nav_context = nav_context,
+                        breadcrumb = ctx.breadcrumb, viewer = ctx.viewer,
+                    }
                 end
-                self_ref:_dismissDetail(viewer)
-                self_ref:_showConnectionList(ctx.connections, {
-                    item = item, category_key = category_key, title = title,
-                    source = source, nav_context = nav_context,
-                }, title)
+                self_ref:_showConnections(ctx.connections, owner, title, category_key)
             end,
         }})
     end
-    if type(ctx.highlights) == "table" and #ctx.highlights > 0 then
+    if wanted("highlights") and type(ctx.highlights) == "table" and #ctx.highlights > 0 then
         table.insert(buttons, {{
             text = T(_("Your highlights (%1)…"), #ctx.highlights),
+            entry_button = "highlights",
+            short = T(_("Highlights (%1)"), #ctx.highlights),
             callback = function()
                 close()
                 local body = {}
@@ -4317,19 +4365,22 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- the pictures that show this entry (B486: drawn from it, or from a
     -- passage that names it), in the gallery's grid
     local picture_row = {}
-    local pictures = named and self.metadata.book_file and self:_entryPictures(item, category_key)
+    local pictures = wanted("pictures") and named and self.metadata.book_file
+        and self:_entryPictures(item, category_key)
     if pictures and pictures.count > 0 then
         picture_row[#picture_row + 1] = {
             text = T(_("Pictures (%1)…"), pictures.count),
+            entry_button = "pictures",
             callback = function()
                 close()
                 require("koassistant.images.image_browser").show({ entry = pictures.entry })
             end,
         }
     end
-    if self:_canIllustrate(item, category_key) then
+    if wanted("illustrate") and self:_canIllustrate(item, category_key) then
         picture_row[#picture_row + 1] = {
             text = _("Illustrate…"),
+            entry_button = "illustrate",
             callback = function()
                 close()
                 self_ref:_illustrate(item, category_key)
@@ -4337,6 +4388,41 @@ function XrayBrowser:_entryMenuRows(ctx)
         }
     end
     if #picture_row > 0 then table.insert(buttons, picture_row) end
+    -- "→ Group": this entry in the group's other books. On the page only: the
+    -- jump carries the page's own location, the entry's identity, so the
+    -- next book resolves it even under another name.
+    if ctx.on_page and wanted("group")
+        and not self.scope and not self.metadata.checkpoint
+        and self.metadata.plugin and self.metadata.book_file
+        and self.metadata.plugin._inBookGroup
+        and self.metadata.plugin:_inBookGroup(self.metadata.book_file) then
+        local plugin_ref = self.metadata.plugin
+        local group_file = self.metadata.book_file
+        table.insert(buttons, {{
+            text = "→ " .. _("Group"),
+            entry_button = "group",
+            callback = function()
+                close()
+                local jump_location = self_ref.location
+                plugin_ref:_showGroupMembersPopup(group_file, "xray", {
+                    location = jump_location,
+                    -- G2 round 2: rows open the member's entry as the
+                    -- read-only entry view over this page; the switch lives
+                    -- inside it (before_open + return_to serve that switch)
+                    entry_view = true,
+                    -- Q16: the other X-Ray's up-arrow at root returns here
+                    return_to = { book_file = group_file, title = self_ref.metadata.title,
+                        location = jump_location },
+                    before_open = function()
+                        self_ref:_dismissDetail(ctx.viewer)
+                        if self_ref.menu then UIManager:close(self_ref.menu) end
+                    end,
+                })
+            end,
+        }})
+    end
+    -- (the page asking for its own buttons: no more than those)
+    if only then return buttons end
     -- Split the reading rows above from the ops below (maintainer 2026-08-18).
     -- ButtonTable already rules between every row, so a disabled row reads as
     -- the double line asked for, and labelling it says WHY the split is there.
@@ -4450,23 +4536,73 @@ function XrayBrowser:_entryMenuRows(ctx)
     return buttons
 end
 
---- More… on an entry's page: the entry's menu in the middle of the screen.
+--- More… on an entry's page, in the middle of the screen: the rows of the
+--- entry's menu the page does not show as buttons (`view_payload.shown`) and,
+--- under a double line, the page's own settings: which buttons it shows, how
+--- it offers its connections, the X-Ray's panel. The page is drawn again when
+--- one of them changed what it shows. A tap outside closes it.
 function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, nav_context, viewer, can_edit_terms, view_payload)
     local ButtonDialog = require("ui/widget/buttondialog")
+    local self_ref = self
     local dialog
     local payload = view_payload or {}
+    local function close() UIManager:close(dialog) end
     local buttons = self:_entryMenuRows({
         item = item, category_key = category_key, title = title,
         source = source, nav_context = nav_context, viewer = viewer,
         can_edit_terms = can_edit_terms,
         connections = payload.connections, highlights = payload.highlights,
+        chat_text = payload.chat_text, hl_record = payload.hl_record,
+        breadcrumb = payload.breadcrumb, shown = payload.shown,
         on_page = true,
-        close = function() UIManager:close(dialog) end,
+        close = close,
     })
-    table.insert(buttons, {{
-        text = _("Cancel"),
-        callback = function() UIManager:close(dialog) end,
-    }})
+    local plugin = self.metadata.plugin
+    if plugin and plugin.settings and viewer then
+        -- What of the settings the page shows
+        local function state()
+            local f = plugin.settings:readSetting("features") or {}
+            return table.concat(Constants.xrayEntryButtons(f), ",") .. "|"
+                .. tostring(Constants.xrayConnectionNames(f)) .. "|" .. tostring(f.xray_connection_buttons)
+        end
+        local before = state()
+        local function redraw()
+            if state() == before or not UIManager:isWidgetShown(viewer) then return end
+            if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
+            self_ref:_dismissDetail(viewer)
+            self_ref:showItemDetail(item, category_key, title, source, nav_context)
+        end
+        if #buttons > 0 then table.insert(buttons, {}) end
+        table.insert(buttons, {{
+            text = _("Buttons on this page…"),
+            callback = function()
+                close()
+                require("koassistant.ui.prompts_manager"):new(plugin):showEntryButtonsManager(redraw)
+            end,
+        }})
+        local dial = require("koassistant.ui.quick_panel").row(plugin, "xray_entry_connections")
+        if dial then
+            table.insert(buttons, {{
+                text = dial.text,
+                callback = function()
+                    close()
+                    dial.pick(redraw)
+                end,
+            }})
+        end
+        if plugin.showFeaturePanel then
+            table.insert(buttons, {{
+                text = _("X-Ray Settings…"),
+                callback = function()
+                    close()
+                    plugin:showFeaturePanel("xray_settings_menu", {
+                        file = self_ref.metadata.book_file, on_close = redraw,
+                    })
+                end,
+            }})
+        end
+    end
+    if #buttons == 0 then return end
     dialog = ButtonDialog:new{
         title = XrayParser.getItemName(item, category_key) or title,
         buttons = buttons,
@@ -4493,22 +4629,6 @@ function XrayBrowser:_showEntryMenu(row)
         highlights = (self:_entryHighlights(ref.item, ref.category_key)),
         close = close,
     })
-    -- A row that says more than the name (a connection's line can run past
-    -- the three lines its row shows): the whole of it, first
-    if type(ref.line) == "string" and ref.line ~= "" and ref.line ~= name then
-        table.insert(buttons, 1, {{
-            text = _("Read the whole line"),
-            callback = function()
-                close()
-                UIManager:show(TextViewer:new{
-                    title = name,
-                    text = ref.line,
-                    width = Screen:getWidth() * 0.9,
-                    height = Screen:getHeight() * 0.6,
-                })
-            end,
-        }})
-    end
     if #buttons == 0 then return end
     for _idx, button_row in ipairs(buttons) do
         for _idx2, button in ipairs(button_row) do button.align = "left" end
