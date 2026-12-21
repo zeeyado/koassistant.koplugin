@@ -14,7 +14,8 @@
 --     lands on the kept entry
 --   * B918: a long press on an entry's row in a list opens the entry's menu
 --     (the page's More… rows plus what the page has as buttons), hanging
---     from the row, and what a row of it opens comes back to the list
+--     from the row, and what a row of it opens comes back to the list (the
+--     names screen stays over the list: no entry page is opened under it)
 --
 -- Run: lua tests/unit/test_flow_xray_entry.lua  (or lua tests/run_tests.lua --unit)
 
@@ -1277,6 +1278,104 @@ TestRunner:test("an AI Wiki opened from a list leaves the list showing: no entry
     package.loaded["koassistant.ui.dialogs"] = had_dialogs
     ActionCache.clearWikiEntry, ActionCache.setWikiEntry, ActionCache.getWikiEntry = saved_clear, saved_set, saved_get
     DataAccess.withAccess = saved_access
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Names and matching from a held row keeps the list: no entry page opens under the names screen", function()
+    local h = namesHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        -- the entry's page as the browser opens it: a window, and the field
+        -- that outlives it
+        local opened, dismissed, rebuilt = 0, {}, {}
+        b.showItemDetail = function(self, item, cat)
+            opened = opened + 1
+            local page = { _widget = "page", name = XrayParser.getItemName(item, cat) }
+            self._detail_viewer = page
+            UIManager:show(page)
+        end
+        b._dismissDetail = function(_self, viewer) dismissed[#dismissed + 1] = viewer or false end
+        b._rebuildToDetail = function(_self, _cat, name) rebuilt[#rebuilt + 1] = name end
+        local function page()
+            for _idx, w in ipairs(ui.stack) do
+                if w._widget == "page" then return w end
+            end
+            return nil
+        end
+        local function fromList(name)
+            ui.stack = {}
+            ui:tap("Names and matching…", b:_showEntryMenu(listWith(b, name)))
+            return ui:top()
+        end
+
+        -- from a list: the names screen over the list, and it stays so
+        local names = fromList("Gil Rook")
+        TestRunner:assertEqual(names.title, "Names of \"Gil Rook\"")
+        TestRunner:assertEqual(#ui.stack, 1, "the names screen alone over the list")
+        ui:tap("Add a name…")
+        ui:type("the pruner")
+        ui:tap("Add")
+        TestRunner:assertEqual(h.store()["Gil Rook"].add[1], "the pruner", "the name is written")
+        TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rook\"", "the names screen again")
+        TestRunner:assertTrue(ui:has("the pruner · added by you · matched"), rowsOf())
+        TestRunner:assertTrue(opened == 0 and page() == nil, "a name added: no entry page under it")
+        ui:tap("the grafter · from the AI · matched")
+        ui:tap("○ " .. NOT_MATCHED)
+        TestRunner:assertTrue(ui:has("● " .. NOT_MATCHED), "the choice stays open, the mark moved: " .. rowsOf())
+        TestRunner:assertTrue(opened == 0 and page() == nil, "a name's matching changed: no entry page")
+        ui:tap("Back")
+        ui:tap("the pruner · added by you · matched")
+        ui:tap("Delete")
+        TestRunner:assertTrue(not ui:has("the pruner · added by you · matched"), rowsOf())
+        TestRunner:assertTrue(opened == 0 and page() == nil, "an added name deleted: no entry page")
+        ui:tap("Reset to the AI's names")
+        ui:tap("Reset")
+        TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rook\"", "after Reset the names screen again")
+        TestRunner:assertTrue(h.store()["Gil Rook"] == nil, "the record cleared")
+        TestRunner:assertTrue(opened == 0 and page() == nil, "Reset: no entry page")
+        ui:tap("Close")
+        -- (the recorder keeps the notices and the answered question)
+        for _idx, w in ipairs(ui.stack) do
+            TestRunner:assertTrue(w._widget == "ui/widget/notification" or w._widget == "ui/widget/confirmbox",
+                "closed: no names screen and no entry page are left over the list (" .. tostring(w._widget) .. ")")
+        end
+
+        -- from the entry's page: the page is drawn again under the names screen
+        ui.stack = {}
+        local gil = entry(b.xray_data, "characters", "Gil Rook")
+        b:showItemDetail(gil, "characters")
+        local first = page()
+        b:editSearchTerms(gil, "characters", "Gil Rook")
+        ui:tap("Add a name…")
+        ui:type("the pruner")
+        ui:tap("Add")
+        TestRunner:assertEqual(opened, 2, "from the page: the page is opened again")
+        TestRunner:assertTrue(page() ~= nil and page() ~= first and not UIManager:isWidgetShown(first),
+            "the new page in place of the old one")
+        TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rook\"", "with the names screen over it")
+
+        -- the page closed by the reader: the field still names it, and a
+        -- change from a list opens no page and closes nothing
+        ui:tap("Close")
+        UIManager:close(page())
+        TestRunner:assertTrue(b._detail_viewer ~= nil and page() == nil, "the page is gone, the field is not")
+        fromList("Gil Rook")
+        ui:tap("the grafter · from the AI · matched")
+        ui:tap("○ " .. NOT_MATCHED)
+        TestRunner:assertTrue(opened == 2 and page() == nil, "a page closed earlier is not opened again")
+        ui:tap("Back")
+
+        -- a rename from a list is handed no page to close, and ends as it
+        -- does from the page: the browser rebuilt onto the renamed entry
+        ui:tap("Gil Rook · main name · any case (automatic)")
+        ui:tap("Rename…")
+        ui:type("Gil Rookwood")
+        ui:tap("Rename")
+        TestRunner:assertTrue(#dismissed == 1 and dismissed[1] == false, "no page of an earlier visit is closed")
+        TestRunner:assertEqual(rebuilt[1], "Gil Rookwood", "the browser shows the renamed entry")
+        TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rookwood\"")
+    end)
+    h.restore()
     if not ok then error(err, 0) end
 end)
 

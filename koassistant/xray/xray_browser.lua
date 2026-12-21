@@ -5305,11 +5305,11 @@ function XrayBrowser:_showNameOptions(item, category_key, item_title, source, na
     end
     if row.kind == "main" then
         if live_main then
-            add(_("Rename…"), function() self_ref:_renameEntity(item, category_key, self_ref._detail_viewer) end)
+            add(_("Rename…"), function() self_ref:_renameEntity(item, category_key, self_ref:_shownDetail()) end)
         end
     elseif live_main then
         add(_("Make it the main name"), function()
-            self_ref:_commitRename(category_key, item_name, row.name, self_ref._detail_viewer)
+            self_ref:_commitRename(category_key, item_name, row.name, self_ref:_shownDetail())
         end)
     end
     if row.kind == "added" and matchable then
@@ -5381,8 +5381,28 @@ function XrayBrowser:_deleteTypedName(item, category_key, item_title, source, na
     self:_refreshNames(item, category_key, item_title, source, nav_context)
 end
 
+--- The entry's page, when one is on screen. `_detail_viewer` outlives its
+--- window, and the names screen also opens from a list's row with no page
+--- under it (_showEntryMenu): the names flow asks here, never the field.
+function XrayBrowser:_shownDetail()
+    local shown = self._detail_viewer
+    if shown and UIManager:isWidgetShown(shown) then return shown end
+    return nil
+end
+
+--- The entry's page drawn again under the names screen after a change to the
+--- entry's names. With no page on screen (the names screen was opened from a
+--- list's row) none is opened: the reader stays on the list.
+function XrayBrowser:_redrawDetail(item, category_key, item_title, source, nav_context)
+    local shown = self:_shownDetail()
+    if not shown then return end
+    UIManager:close(shown)
+    self._detail_viewer = nil
+    self:showItemDetail(item, category_key, item_title, source, nav_context)
+end
+
 --- After an edit that rewrote the X-Ray: the view read again, the entry page
---- and the names screen shown for the entry as it is now.
+--- (when it is on screen) and the names screen shown for the entry as it is now.
 function XrayBrowser:_refreshNames(item, category_key, item_title, source, nav_context)
     local item_name = XrayParser.getItemName(item, category_key)
     self:reloadLiveMain(self.metadata.book_file)
@@ -5394,11 +5414,7 @@ function XrayBrowser:_refreshNames(item, category_key, item_title, source, nav_c
         end
     end
     if self._dist_cache then self._dist_cache[tostring(item)] = nil end
-    if self._detail_viewer then
-        UIManager:close(self._detail_viewer)
-        self._detail_viewer = nil
-    end
-    self:showItemDetail(fresh, category_key, item_title, source, nav_context)
+    self:_redrawDetail(fresh, category_key, item_title, source, nav_context)
     self:editSearchTerms(fresh, category_key, item_title, source, nav_context)
 end
 
@@ -5447,7 +5463,7 @@ function XrayBrowser:_resetNames(item, category_key, item_title, source, nav_con
     ActionCache.setUserAliases(book_file, all)
     self:reloadLiveMain(book_file)
     if ai_name ~= name then
-        self:_dismissDetail(self._detail_viewer)
+        self:_dismissDetail(self:_shownDetail())
         self:_rebuildToDetail(category_key, ai_name)
         return
     end
@@ -5485,11 +5501,7 @@ function XrayBrowser:_editSearchTermAction(item, category_key, item_title, sourc
     end
 
     -- Refresh item detail underneath to reflect updated search terms
-    if self._detail_viewer then
-        UIManager:close(self._detail_viewer)
-        self._detail_viewer = nil
-    end
-    self:showItemDetail(item, category_key, item_title, source, nav_context)
+    self:_redrawDetail(item, category_key, item_title, source, nav_context)
 
     if after then
         after()
@@ -5585,11 +5597,7 @@ function XrayBrowser:_addSearchTermInput(item, category_key, item_title, source,
                         end
 
                         -- Refresh item detail underneath to reflect new search term
-                        if self_ref._detail_viewer then
-                            UIManager:close(self_ref._detail_viewer)
-                            self_ref._detail_viewer = nil
-                        end
-                        self_ref:showItemDetail(item, category_key, item_title, source, nav_context)
+                        self_ref:_redrawDetail(item, category_key, item_title, source, nav_context)
 
                         UIManager:show(Notification:new{
                             text = T(_("Added \"%1\""), new_alias),
