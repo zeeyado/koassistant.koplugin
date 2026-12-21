@@ -240,6 +240,13 @@ local function popupStandIn(opts)
     function p:onClose() self.closed = self.closed + 1; if opts.on_close then opts.on_close() end; return true end
     function p:reopen() self.reopened = self.reopened + 1; return opts.again and opts.again(self) end
     function p:fontRow() return { text = "Popup font size", callback = function() end } end
+    -- (the popup's own door to a feature's settings: the real row and what its
+    -- panel's close does are test_minimal_popup.lua's; here, what it was asked for)
+    function p:settingsRow(text, screen_id)
+        local plugin = opts.viewer and opts.viewer._plugin
+        if not (plugin and plugin.showFeaturePanel) then return nil end
+        return { text = text, callback = function() self.settings_asked = screen_id end }
+    end
     return p
 end
 local MinimalPopupStandIn = {
@@ -642,53 +649,33 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
     UIManager.show, UIManager.close = real_show, real_close
     if not ok then error(err, 0) end
 
-    -- the dictionary's settings: the panel a hold on the Dictionary tile shows, the popup left under it
+    -- the dictionary's settings: the popup's own door, on the Dictionary screen's panel (what the
+    -- panel's close does is the popup's: test_minimal_popup.lua; the whole flow: the real app's scenario)
     useStandIns()
     plugin, dict, window, close, log = reader(features)
     DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
     o = asked[1]
     shown = {}
-    local closed = {}
     UIManager.show = function(_self, w) shown[#shown + 1] = w end
-    UIManager.close = function(_self, w) closed[#closed + 1] = w end
+    UIManager.close = function() end
     ok, err = pcall(function()
         o.keep.menu(function() end, function() end, nil, o._popup)
         local rows = shown[1].buttons
         TestRunner:assertEqual(rows[#rows][1].text, "Dictionary Settings…")
         rows[#rows][1].callback()
-        TestRunner:assertEqual(#log.panels, 1)
-        TestRunner:assertEqual(log.panels[1].id, "dictionary_settings", "the Dictionary screen's panel")
+        TestRunner:assertEqual(o._popup.settings_asked, "dictionary_settings", "the Dictionary screen's panel")
         TestRunner:assertEqual(o._popup.closed, 0, "the popup stays under the panel")
-        TestRunner:assertEqual(#asked, 1)
-        -- the panel closed: the entry again, as the settings are by then, in the place it stood
-        log.panels[1].opts.on_close()
-        TestRunner:assertEqual(o._popup.reopened, 1, "shown again")
-        TestRunner:assertEqual(#asked, 2, "by the lookup's own way of showing an entry")
-        TestRunner:assertEqual(asked[2].stay, o._popup.place, "where the one before stood")
-        TestRunner:assertEqual(#log.windows, 0)
-        -- the popup switched off in the panel: this lookup in KOReader's own window
-        local second = asked[2]._popup
-        second.opts.keep.menu(function() end, function() end, nil, second)
-        rows = shown[#shown].buttons
-        rows[#rows][1].callback()
+        TestRunner:assertEqual(o.viewer._plugin, plugin, "the window behind the popup knows the plugin: the opener is asked of it")
+        -- what the popup asks when the panel closes: still the popup's while the switch is on
+        TestRunner:assertEqual(o.off(), false)
+        TestRunner:assertTrue(type(o.again) == "function", "and shown again by the lookup's own way")
+        -- switched off in the panel: this lookup in KOReader's own window (the popup's way out for a tap inside)
         features.dictionary_in_popup = false
-        log.panels[2].opts.on_close()
-        TestRunner:assertEqual(second.reopened, 0, "no popup again")
-        TestRunner:assertEqual(closed[#closed], second, "the popup goes")
+        TestRunner:assertEqual(o.off(), true)
+        o.on_expand()
         TestRunner:assertEqual(#log.windows, 1, "KOReader's window for the same lookup")
         TestRunner:assertEqual(log.windows[1].word, "sowed")
-        -- on to the whole Settings screen: the popup goes first, as closed by the reader
         features.dictionary_in_popup = true
-        useStandIns()
-        plugin, dict, window, close, log = reader(features)
-        DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
-        o = asked[1]
-        o.keep.menu(function() end, function() end, nil, o._popup)
-        rows = shown[#shown].buttons
-        rows[#rows][1].callback()
-        log.panels[1].opts.on_settings()
-        TestRunner:assertEqual(o._popup.closed, 1)
-        TestRunner:assertEqual(log.closed, 1, "the lookup ends as at any close")
         -- a plugin without the panel (an older one's stand-in): no row, the font size alone under the line
         plugin.showFeaturePanel = nil
         o.keep.menu(function() end, function() end, nil, o._popup)

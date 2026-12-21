@@ -444,8 +444,28 @@ TestRunner:test("the response dialog hands the popup its chat window and the rea
     TestRunner:assertTrue(row:find("quick = 1,", 1, true) ~= nil and row:find("quick_choices = true,", 1, true) ~= nil,
         "and so does the tile's hold menu, from the same row")
     local main = read("main.lua")
-    TestRunner:assertTrue(main:find('require("koassistant.ui.quick_panel").show(self, "minimal_popup_settings", {', 1, true) ~= nil,
+    TestRunner:assertTrue(main:find('return self:showFeaturePanel("minimal_popup_settings", { on_close = on_close })', 1, true) ~= nil,
         "which is the screen's panel")
+    -- asked when the popup's own settings panel closes: the rule the dispatch sent the answer here by
+    TestRunner:assertTrue(call:find("off = function()", 1, true) ~= nil
+        and call:find("return not Constants.answersInPopup(gf, note_action)", 1, true) ~= nil,
+        "the popup can ask whether the settings still put this action's answers in it")
+    local gate = src:match("local popup_run = false\n(.-)local dict_open = false")
+    TestRunner:assertTrue(gate ~= nil and gate:find('require("koassistant.core.constants").answersInPopup(f, prompt.id)', 1, true) ~= nil,
+        "the dispatch asks the same function")
+end)
+
+TestRunner:test("whether an action's answers arrive in the popup: the view on and the action on its list", function()
+    local Constants = require("koassistant.core.constants")
+    TestRunner:assertEqual(Constants.answersInPopup(nil, "translate"), true, "as shipped: Translate")
+    TestRunner:assertEqual(Constants.answersInPopup({}, "quick_define"), true)
+    TestRunner:assertEqual(Constants.answersInPopup({}, "explain"), false, "an action not on the list")
+    TestRunner:assertEqual(Constants.answersInPopup({ minimal_popup_mode = "off" }, "translate"), false, "the view off")
+    TestRunner:assertEqual(Constants.answersInPopup({ minimal_popup_mode = "short" }, "translate"), true)
+    TestRunner:assertEqual(Constants.answersInPopup({ minimal_popup_actions = { "explain" } }, "explain"), true, "the reader's list")
+    TestRunner:assertEqual(Constants.answersInPopup({ minimal_popup_actions = { "explain" } }, "translate"), false)
+    TestRunner:assertEqual(Constants.answersInPopup({ minimal_popup_actions = {} }, "translate"), false, "an emptied list")
+    TestRunner:assertEqual(Constants.answersInPopup({}, nil), false, "no action")
 end)
 
 TestRunner:test("the popup builds no HTML of its own; the chat window has one builder per view", function()
@@ -1696,6 +1716,159 @@ TestRunner:test("a size change keeps the answer kept or not as it is, and never 
         TestRunner:assertTrue(shown:hasOverflow(), "and scrolls")
         TestRunner:assertEqual(saves, 1, "nothing was saved a second time")
     end)
+end)
+
+-- ── The door to the popup's settings (B921) ─────────────────────────────────
+-- (the maintainer, 2026-12-21, of the dictionary popup's menu: "should the
+-- plus/check/hamburger menu also include a quick link to dict settings (liek
+-- when you long press the dict chup in QS panel?)"; the same door in an
+-- answer's and a kept note's menu on their yes to that lean the same day)
+
+-- A chat window that knows a plugin with a panel opener: what was asked of it
+local function panelViewer(features, panels, more)
+    local viewer = {
+        markdown_font_size = 20,
+        _plugin = {
+            settings = { readSetting = function() return features end },
+            showFeaturePanel = function(_self, screen_id, opts)
+                panels[#panels + 1] = { id = screen_id, opts = opts }
+                return {}
+            end,
+        },
+        answerWidget = function(_self, _text, w, h) return htmlWidget(100)(w, h) end,
+        persistFeatureSetting = function(_self, key, value) features[key] = value end,
+    }
+    for k, v in pairs(more or {}) do viewer[k] = v end
+    return viewer
+end
+
+TestRunner:test("an answer's choices end with the popup's settings: its panel over the popup, then the answer as the settings are by then", function()
+    withWidgets(function()
+        local features, panels, calls = {}, {}, {}
+        local expanded, ended, off = 0, 0, false
+        local viewer = panelViewer(features, panels, {
+            canKeepNote = function() return true end,
+            saveToNote = function(_self, pick, opts) calls[#calls + 1] = { what = pick and "pick" or "save", opts = opts } end,
+        })
+        local function show()
+            MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer,
+                off = function() return off end,
+                on_expand = function() expanded = expanded + 1 end,
+                on_close = function() ended = ended + 1 end })
+            painted(shown)
+            return shown
+        end
+        local first = show()
+        TestRunner:assertEqual(first.style, "box")
+        first:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+        local extra = calls[1].opts.extra
+        TestRunner:assertEqual(#extra, 3)
+        TestRunner:assertEqual(extra[1].separator, true, "settings: under the double line")
+        TestRunner:assertEqual(extra[2].text, "Popup font size: as the chat window")
+        TestRunner:assertEqual(extra[3].text, "Minimal Popup Settings…", "the door, after the font size")
+        local closes = {}
+        local real_close = UIManager.close
+        UIManager.close = function(_um, w) closes[#closes + 1] = w end
+        local ok, err = pcall(function()
+            extra[3].callback()
+            TestRunner:assertEqual(#panels, 1)
+            TestRunner:assertEqual(panels[1].id, "minimal_popup_settings", "the panel a hold on the Minimal Popup tile shows")
+            TestRunner:assertEqual(#closes, 0, "the popup stays under the panel")
+            -- closed, another shape picked there: the same answer again, in that shape
+            features.minimal_popup_style = "panel"
+            panels[1].opts.on_close()
+            TestRunner:assertEqual(closes[1], first, "the popup as it was goes")
+            TestRunner:assertTrue(shown ~= first, "and the answer is shown again")
+            TestRunner:assertEqual(shown.style, "panel", "in the shape picked in the panel")
+            TestRunner:assertTrue(shown.off ~= nil and shown.again ~= nil, "which asks and shows again as the first did")
+            TestRunner:assertEqual(expanded, 0)
+            TestRunner:assertEqual(ended, 0, "nothing ended")
+            -- a change of the font size alone keeps that shape
+            local second = shown
+            second:reopen()
+            TestRunner:assertEqual(shown.style, "panel")
+            -- turned off there for this answer: the window a tap inside opens, and no popup again
+            local third = shown
+            closes = {}
+            TestRunner:assertEqual(third:openSettings(), true)
+            off = true
+            panels[2].opts.on_close()
+            TestRunner:assertEqual(closes[1], third)
+            TestRunner:assertEqual(shown, third, "no new popup")
+            TestRunner:assertEqual(expanded, 1, "the answer in its window")
+            TestRunner:assertEqual(ended, 0)
+            -- on to the whole Settings screen: the popup closes first, as closed by the reader
+            off = false
+            local fourth = show()
+            closes = {}
+            fourth:openSettings()
+            panels[3].opts.on_settings()
+            TestRunner:assertEqual(closes[1], fourth)
+            TestRunner:assertEqual(ended, 1)
+            TestRunner:assertEqual(expanded, 1)
+        end)
+        UIManager.close = real_close
+        if not ok then error(err, 0) end
+    end)
+    -- a window that knows no plugin with a panel, or a popup that cannot be shown again: no row
+    local opener = { showFeaturePanel = function() end }
+    TestRunner:assertEqual(MinimalPopup.settingsRow({}), nil)
+    TestRunner:assertEqual(MinimalPopup.settingsRow({ viewer = { _plugin = {} }, again = function() end }), nil)
+    TestRunner:assertEqual(MinimalPopup.settingsRow({ viewer = { _plugin = opener } }), nil)
+    TestRunner:assertEqual(MinimalPopup.openSettings({ viewer = {} }), false)
+    -- a caller's own words and panel (the dictionary popup's row)
+    local asked
+    local row = MinimalPopup.settingsRow({ viewer = { _plugin = opener }, again = function() end,
+        openSettings = function(_self, screen_id) asked = screen_id end }, "Dictionary Settings…", "dictionary_settings")
+    TestRunner:assertEqual(row.text, "Dictionary Settings…")
+    row.callback()
+    TestRunner:assertEqual(asked, "dictionary_settings")
+end)
+
+TestRunner:test("a kept note's menu ends with the popup's settings too, and the note is shown again when the panel closes", function()
+    local features, panels = {}, {}
+    local plugin = panelViewer(features, panels)._plugin
+    withNoteWindow(100, function(made)
+        local ran = {}
+        MinimalPopup.showForNote({ parts = { { kind = "translate", text = "Une ligne." } }, features = features,
+            plugin = plugin,
+            rows = {
+                { text = "Edit note", callback = function() ran[#ran + 1] = "edit" end },
+                { separator = true },
+                { text = "Delete note", callback = function() ran[#ran + 1] = "delete" end },
+            } })
+        local p = shown
+        painted(p)
+        local closes = {}
+        local real_close = UIManager.close
+        UIManager.close = function(_um, w) closes[#closes + 1] = w end
+        local ok, err = pcall(function()
+            p:onTap(nil, { pos = at(300, 150) })
+            local menu = shown
+            local texts = {}
+            for _i, row in ipairs(menu.buttons) do texts[#texts + 1] = row[1] and row[1].text or "==" end
+            TestRunner:assertEqual(table.concat(texts, " | "),
+                "Edit note | == | Delete note | == | Popup font size: as the chat window | Minimal Popup Settings…",
+                "the note's rows, then the settings under a double line of their own")
+            menu.buttons[#menu.buttons][1].callback()
+            TestRunner:assertEqual(#closes, 1, "the menu closes")
+            TestRunner:assertEqual(closes[1], menu, "the popup stays under the panel")
+            TestRunner:assertEqual(panels[1].id, "minimal_popup_settings")
+            TestRunner:assertEqual(#ran, 0)
+            -- the panel closed: the note again (a note is shown whatever the view says)
+            features.minimal_popup_mode = "off"
+            features.minimal_popup_style = "panel"
+            closes = {}
+            panels[1].opts.on_close()
+            TestRunner:assertEqual(closes[1], p)
+            TestRunner:assertTrue(shown ~= p and shown ~= menu and shown.more ~= nil, "the note's popup again, with its menu")
+            TestRunner:assertEqual(shown.style, "panel", "in the shape picked in the panel")
+            TestRunner:assertEqual(#made, 1, "drawn by the window it had")
+            TestRunner:assertEqual(made[1].freed, 0, "which lives on")
+        end)
+        UIManager.close = real_close
+        if not ok then error(err, 0) end
+    end, { persistFeatureSetting = function(_self, key, value) features[key] = value end })
 end)
 
 -- ── An answer about text selected in a window (B819) ────────────────────────

@@ -584,12 +584,14 @@ TestRunner:test("the view's default is written once: the schema, the one read, a
                 fh:close()
                 TestRunner:assertTrue(not src:find('minimal_popup_mode or "', 1, true),
                     path .. " reads the view with a default of its own: ask Constants.minimalPopupMode")
+                -- (a read of the view, or of the rule built on it: is the popup on for this action)
                 local _s, n = src:gsub("minimalPopupMode%(", "")
-                if path ~= "koassistant/core/constants.lua" then readers = readers + n end
+                local _t, m = src:gsub("answersInPopup%(", "")
+                if path ~= "koassistant/core/constants.lua" then readers = readers + n + m end
             end
         end
     end
-    TestRunner:assertTrue(readers >= 5, "the dispatch, the response window, the tile and the editors ask the one function (" .. readers .. ")")
+    TestRunner:assertTrue(readers >= 6, "the dispatch, the response window (twice), the tile (twice) and the editors ask the one function (" .. readers .. ")")
     -- the fresh-install seed carries the stamp, or a new install's configuration.lua value would be cleared
     local fh = assert(io.open("main.lua", "r"))
     local main = fh:read("*a")

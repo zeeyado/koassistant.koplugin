@@ -2339,9 +2339,7 @@ function PromptsManager:_minimalPopupRegistered(state)
         or (type(state.prompt) == "table" and state.prompt or nil)
     local id = ref and ref.id
     if not id then return false end
-    local f = self.plugin.settings:readSetting("features") or {}
-    return Constants.minimalPopupMode(f) ~= "off"
-        and Constants.resolveMinimalPopupActions(f.minimal_popup_actions)[id] == true
+    return Constants.answersInPopup(self.plugin.settings:readSetting("features") or {}, id)
 end
 
 -- Get display text for current view mode

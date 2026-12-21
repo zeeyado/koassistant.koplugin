@@ -3638,6 +3638,12 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             only_if_fits = require("koassistant.core.constants").minimalPopupMode(mp_f) == "short",
             kept = kept_note,
             auto = auto_switch,
+            -- (asked when the popup's own settings panel closes: turned off
+            -- there for this action's answers, the answer goes to its window)
+            off = function()
+                local gf = plugin and plugin.settings and plugin.settings:readSetting("features") or mp_f
+                return not Constants.answersInPopup(gf, note_action)
+            end,
             on_expand = function()
                 _G.ActiveChatViewer = chatgpt_viewer
                 UIManager:show(chatgpt_viewer)
@@ -4217,11 +4223,10 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         temp_config.features = temp_config.features or {}
         temp_config.features._window_selection = nil
         local popup_run = false
-        if require("koassistant.core.constants").minimalPopupMode(f) ~= "off"
-                and prompt.id and prompt.context == "highlight"
-                and not (temp_config.features and temp_config.features.is_full_page_translate) then
-            local registered = require("koassistant.core.constants")
-                .resolveMinimalPopupActions(f.minimal_popup_actions)
+        -- (the view on and the action on the popup's list: Constants' one rule)
+        if prompt.id and prompt.context == "highlight"
+                and not (temp_config.features and temp_config.features.is_full_page_translate)
+                and require("koassistant.core.constants").answersInPopup(f, prompt.id) then
             -- Dict-window guard, dispatch side: launched FROM an open dictionary
             -- window (KOA buttons on DictQuickLookup — it stays up during the
             -- request), the show-time guard would skip the popup anyway, so don't
@@ -4238,7 +4243,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             -- (the dictionary window's guard is for an answer about the word
             -- that window covers; text selected inside a window is on screen,
             -- in the dictionary window too)
-            if registered[prompt.id] and (not dict_open or window_selection ~= nil) then
+            if not dict_open or window_selection ~= nil then
                 popup_run = true
                 temp_config.features = temp_config.features or {}
                 temp_config.features.enable_streaming = false

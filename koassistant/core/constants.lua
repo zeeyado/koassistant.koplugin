@@ -274,6 +274,19 @@ function Constants.resolveMinimalPopupActions(saved)
     return set
 end
 
+--- THE rule whether an action's answers arrive in the Minimal Popup: the view
+--- is on and the action is on the popup's list. PURE. (What else a run needs
+--- to end there is the dispatch's own: a highlight action, no page
+--- translation, no dictionary window over the word.)
+--- @param features table|nil
+--- @param action_id string|nil
+--- @return boolean
+function Constants.answersInPopup(features, action_id)
+    if action_id == nil or Constants.minimalPopupMode(features) == "off" then return false end
+    local saved = type(features) == "table" and features.minimal_popup_actions or nil
+    return Constants.resolveMinimalPopupActions(saved)[action_id] == true
+end
+
 --- The actions whose saved answers go into a book's file for Anki (Highlight
 --- Settings: Answers Exported for Anki; koassistant/chat/anki_export.lua): the
 --- short answers a card is made of. A long explanation or a whole chat kept as

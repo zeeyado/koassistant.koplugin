@@ -85,6 +85,15 @@ as a menu that hangs from that corner, the popup left standing under it, and
 a row closes both before it runs. Such a popup may be taller (NOTE_CAP): it
 is read for itself, a new answer against its page.
 
+The menus that hang from that corner (the keep mark's choices, a kept note's
+menu) end with their settings, under a double line: the popup's own font size
+(fontRow) and the door to a feature's panel (settingsRow, openSettings: the
+panel a hold on a Quick Settings tile shows, over the popup). The panel
+closed, what the popup shows is shown again as the settings are by then, in
+the popup or, where the caller's `off` says they no longer put it there, in
+the window a tap inside opens; on to the whole Settings screen, the popup
+closes first.
+
 Consumers: actions registered in the Minimal Popup settings
 (features.minimal_popup_actions, Translate and Quick Define by default;
 showResponseDialog decides; this module never reads settings), the X-Ray
@@ -145,6 +154,7 @@ local MinimalPopup = InputContainer:extend{
     beside = nil,           -- true: never over the selection while there is room beside it (capBeside)
     viewer = nil,           -- the chat window the answer is drawn by (its settings: the popup's own font size)
     again = nil,            -- function(): the same answer in a new popup (after a change of the font size)
+    off = nil,              -- function() -> boolean: the settings no longer show this in the popup (asked after its settings panel)
 }
 
 -- How tall the text may be, of the screen's height, before it scrolls: a new
@@ -1177,16 +1187,20 @@ function MinimalPopup:openMore()
             }}
         end
     end
-    -- a setting, last and under a double line: the popup's own font size
-    local font = self:fontRow()
-    if font then
-        buttons[#buttons + 1] = {}
+    -- settings, last and under a double line: the popup's own font size and
+    -- the door to its panel
+    local settings = {}
+    local font, door = self:fontRow(), self:settingsRow()
+    if font then settings[#settings + 1] = font end
+    if door then settings[#settings + 1] = door end
+    if #settings > 0 then buttons[#buttons + 1] = {} end
+    for _idx, row in ipairs(settings) do
         buttons[#buttons + 1] = {{
-            text = font.text,
+            text = row.text,
             align = "left",
             callback = function()
                 UIManager:close(dialog)
-                font.callback()
+                row.callback()
             end,
         }}
     end
@@ -1237,12 +1251,18 @@ function MinimalPopup:onTap(_arg, ges)
         return true
     end
     if self.frame.dimen and ges.pos:intersectWith(self.frame.dimen) then
-        UIManager:close(self)
-        if self.on_expand then self.on_expand() end
+        self:expand()
     else
         UIManager:close(self)
         if self.on_close then self.on_close() end
     end
+    return true
+end
+
+--- The way a tap inside leaves the popup: it closes and its caller's window opens
+function MinimalPopup:expand()
+    UIManager:close(self)
+    if self.on_expand then self.on_expand() end
     return true
 end
 
@@ -1525,6 +1545,47 @@ function MinimalPopup:askFontSize()
     })
 end
 
+--- The row that opens a feature's settings from the menus that hang from the
+--- popup's corner: a setting's door, so its place is under their double line,
+--- after the font size. nil for a popup that cannot be shown again or whose
+--- window knows no plugin.
+-- @param text string|nil the row's words (the Minimal Popup's own when nil)
+-- @param screen_id string|nil the Settings screen whose panel opens ("minimal_popup_settings" when nil)
+-- @return table|nil { text, callback }
+function MinimalPopup:settingsRow(text, screen_id)
+    local plugin = self.viewer and self.viewer._plugin
+    if not (plugin and plugin.showFeaturePanel and self.again) then return nil end
+    local popup = self
+    return {
+        text = text or _("Minimal Popup Settings…"),
+        callback = function() popup:openSettings(screen_id) end,
+    }
+end
+
+--- A feature's settings from the popup's own menu: the panel a hold on that
+--- feature's Quick Settings tile shows, over the popup. Closed, what the
+--- popup shows is shown again as the settings are by then (its size, its
+--- shape), or, where they no longer put it in the popup (`off`), in the
+--- window a tap inside opens. On to the whole Settings screen, the popup
+--- closes first.
+-- @param screen_id string|nil ("minimal_popup_settings" when nil)
+-- @return boolean the panel is shown
+function MinimalPopup:openSettings(screen_id)
+    local plugin = self.viewer and self.viewer._plugin
+    if not (plugin and plugin.showFeaturePanel) then return false end
+    local popup = self
+    return plugin:showFeaturePanel(screen_id or "minimal_popup_settings", {
+        on_close = function()
+            if popup.off and popup.off() then return popup:expand() end
+            -- (the shape as it is by then: the next popup takes this one's)
+            local style = MinimalPopup.liveFeatures(popup.viewer).minimal_popup_style
+            popup.style = MinimalPopup.STYLES[style] and style or "box"
+            popup:reopen()
+        end,
+        on_settings = function() popup:onClose() end,
+    }) ~= nil
+end
+
 --- Convenience for the response flow: pull the latest assistant message out of
 -- a MessageHistory and show it.
 -- @param opts { history, viewer, style, selection_data, ui, only_if_fits,
@@ -1548,6 +1609,9 @@ end
 --        save returned (the answer arrives kept). auto: the caller's switch
 --        for saving this action's answers automatically, a row under the
 --        hold's choices: { text = function() label, flip = function() -> on }.
+--        off: function() -> boolean, asked when the popup's settings panel
+--        closes (openSettings): true = the settings no longer put this in the
+--        popup, and it goes to the window a tap inside opens.
 --        style: "box" (default) or "panel".
 --        only_if_fits: "When it fits" mode: build the popup, and if the whole
 --        answer does not fit under the cap, discard it and return false so
@@ -1600,6 +1664,7 @@ function MinimalPopup.showForResponse(opts)
         on_close = opts.on_close,
         on_gone = opts.on_gone,
         more = opts.more,
+        off = opts.off,
         cap_share = opts.cap_share,
         -- A popup that scrolls stands beside its selection (B809). Under
         -- When it fits the whole answer is shown or the full window opens,
@@ -1631,6 +1696,8 @@ function MinimalPopup.showForResponse(opts)
             if popup and popup.keep and popup.keep.current then again.kept = popup.keep.current() end
             again.only_if_fits = false
             again.beside = popup and popup.beside
+            -- (in the shape of the one it follows: its settings panel may have changed it)
+            if popup and popup.style then again.style = popup.style end
             return MinimalPopup.showForResponse(again)
         end
         -- (a caller that shows its own answer again: the dictionary's popup
@@ -1688,10 +1755,11 @@ function MinimalPopup.showForResponse(opts)
                     local again = viewer.translateAgainRow and viewer:translateAgainRow(close)
                     if again then extra[#extra + 1] = again end
                     -- settings, under the double line: this action's answers
-                    -- saved automatically from now on (this one too), and the
-                    -- popup's own font size
+                    -- saved automatically from now on (this one too), the
+                    -- popup's own font size and the door to its panel
                     local font = spec.popup and spec.popup:fontRow()
-                    if opts.auto or font then extra[#extra + 1] = { separator = true } end
+                    local settings = spec.popup and spec.popup:settingsRow()
+                    if opts.auto or font or settings then extra[#extra + 1] = { separator = true } end
                     if opts.auto then
                         extra[#extra + 1] = {
                             text = opts.auto.text(),
@@ -1701,6 +1769,7 @@ function MinimalPopup.showForResponse(opts)
                         }
                     end
                     if font then extra[#extra + 1] = font end
+                    if settings then extra[#extra + 1] = settings end
                     save(set, true, #extra > 0 and extra or nil, close, anchor)
                 end,
             }

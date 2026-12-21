@@ -400,15 +400,28 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
         "the tiles' hold goes through it")
     local _n, panels = main:gsub("This Book's Languages…", "")
     TestRunner:assertEqual(panels, 1, "the book's row is written once")
-    TestRunner:assertTrue(read("koassistant/ui/dict_popup.lua"):find('state.plugin:showFeaturePanel("dictionary_settings", {', 1, true) ~= nil,
-        "and so does the dictionary popup's own row")
-    -- the Minimal Popup's long-press screen is the same engine, its actions the caller's rows
+    -- a popup's own menu: the popup's one opener, handed the screen (the dictionary popup names its own)
+    local popup_src = read("koassistant/ui/minimal_popup.lua")
+    TestRunner:assertTrue(popup_src:find('return plugin:showFeaturePanel(screen_id or "minimal_popup_settings", {', 1, true) ~= nil,
+        "and so does a popup's own settings row")
+    local _p, popup_doors = popup_src:gsub("showFeaturePanel%(", "")
+    TestRunner:assertEqual(popup_doors, 1, "one call in the popup")
+    local dict_src = read("koassistant/ui/dict_popup.lua")
+    TestRunner:assertTrue(dict_src:find('popup:settingsRow(_("Dictionary Settings…"), "dictionary_settings")', 1, true) ~= nil,
+        "the dictionary popup's row is the popup's own, on the Dictionary screen")
+    TestRunner:assertTrue(dict_src:find("showFeaturePanel", 1, true) == nil, "with no opener of its own")
+    -- the Minimal Popup's long-press screen is the same opener, its actions the panel's own rows
     local popup = main:match("function AskGPT:showMinimalPopupQuickSettings%(on_close%)(.-)\nend\n")
     TestRunner:assertTrue(popup ~= nil, "the Minimal Popup's screen is there")
-    TestRunner:assertTrue(popup:find('require("koassistant.ui.quick_panel").show(self, "minimal_popup_settings", {', 1, true) ~= nil,
-        "it is that screen's panel")
-    TestRunner:assertTrue(popup:find("ButtonDialog", 1, true) == nil, "and builds no dialog of its own")
-    TestRunner:assertTrue(popup:find("_toggleMinimalPopupAction", 1, true) ~= nil, "its actions are the caller's rows")
+    TestRunner:assertTrue(popup:find('return self:showFeaturePanel("minimal_popup_settings", { on_close = on_close })', 1, true) ~= nil,
+        "it is that screen's panel, through the one opener")
+    TestRunner:assertTrue(opener:find('if screen_id == "minimal_popup_settings" then', 1, true) ~= nil
+        and opener:find("self_ref:_minimalPopupActionRows(redraw)", 1, true) ~= nil, "whose own rows are the popup's actions")
+    local tiles = main:match("function AskGPT:_minimalPopupActionRows%(redraw%)(.-)\nend\n")
+    TestRunner:assertTrue(tiles ~= nil and tiles:find("ButtonDialog", 1, true) == nil, "which build no dialog of their own")
+    TestRunner:assertTrue(tiles:find("_toggleMinimalPopupAction", 1, true) ~= nil, "a tile flips its action")
+    local _q, shows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.show%(', "")
+    TestRunner:assertEqual(shows, 1, "a panel is shown from one place in main.lua")
     local _s, help_rows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.helpRow%(', "")
     TestRunner:assertEqual(help_rows, 2, "the Quick Settings gear and the Quick Actions gear")
     TestRunner:assertTrue(main:find("function AskGPT:onKOAssistantSettings(open_id)", 1, true) ~= nil

@@ -6605,18 +6605,21 @@ function AskGPT:_toggleActionList(key, action_id)
 end
 
 -- A feature's quick panel as a hold on its Quick Settings tile shows it
--- (B807: Translate, Dictionary), for every door to it (the tile, the
--- dictionary popup's own menu). With a book open the panel's language group
--- ends with the book's own languages and translator.
--- @param opts table|nil { on_close = the panel was closed, on_settings = All Settings… was tapped }
+-- (B807: Translate, Dictionary, Minimal Popup), for every door to it (the
+-- tile, a popup's own menu): the Settings screen's own rows on the quick
+-- panel's engine, then the feature's own. The Minimal Popup's are the actions
+-- that answer in the popup; with a book open the others' language group ends
+-- with the book's own languages and translator.
+-- @param opts table|nil { on_close = the panel was closed (Close, a tap outside),
+--   on_settings = All Settings… was tapped }
 function AskGPT:showFeaturePanel(screen_id, opts)
   opts = opts or {}
   local self_ref = self
-  local has_document = self.ui and self.ui.document
-  return require("koassistant.ui.quick_panel").show(self, screen_id, {
-    on_close = opts.on_close,
-    on_settings = opts.on_settings,
-    rows = has_document and function(redraw, close)
+  local rows
+  if screen_id == "minimal_popup_settings" then
+    rows = function(redraw) return self_ref:_minimalPopupActionRows(redraw) end
+  elseif self.ui and self.ui.document then
+    rows = function(redraw, close)
       return { { group = 1, { text = _("This Book's Languages…"), callback = function()
         close()
         require("koassistant.books.book_settings").showLanguageConfig({
@@ -6624,50 +6627,53 @@ function AskGPT:showFeaturePanel(screen_id, opts)
           on_close = redraw,
         })
       end } } }
-    end or nil,
+    end
+  end
+  return require("koassistant.ui.quick_panel").show(self, screen_id, {
+    on_close = opts.on_close,
+    on_settings = opts.on_settings,
+    rows = rows,
   })
 end
 
--- Minimal Popup quick settings (QS tile hold, maintainer design 2026-08-17):
--- the view as one row of choices, the shape as a second, the popup's font
--- size and the saved answers' switch, then, under a double line, the actions
--- that answer in the popup as tap-to-toggle tiles, two to a row. The first
--- part is the Settings screen's own rows on the quick panel's engine (B807:
--- the long-press screens of the Translate and Dictionary tiles are the same
--- engine); Close and a tap outside both return to the caller via on_close.
-function AskGPT:showMinimalPopupQuickSettings(on_close)
+-- The Minimal Popup's panel, under its Settings rows (the view as one row of
+-- choices, the shape as a second, the popup's font size) and a double line:
+-- the actions that answer in the popup as tap-to-toggle tiles, two to a row
+-- (maintainer design 2026-08-17). Registered actions, the same eligibility as
+-- the Settings screen's picker.
+function AskGPT:_minimalPopupActionRows(redraw)
   local self_ref = self
   local function dot(active) return active and "\u{25CF} " or "\u{25CB} " end
-  return require("koassistant.ui.quick_panel").show(self, "minimal_popup_settings", {
-    on_close = on_close,
-    rows = function(redraw)
-      -- Registered actions, same eligibility as the Settings screen's picker
-      local f = self_ref.settings:readSetting("features") or {}
-      local set = Constants.resolveMinimalPopupActions(f.minimal_popup_actions)
-      local actions = self_ref.action_service
-        and self_ref.action_service:getAllActions("highlight", true, true) or {}
-      local rows, row = {}, {}
-      for _idx, action in ipairs(actions) do
-        if (action.original_context or action.context) == "highlight" and action.id
-            and not action.local_handler then
-          local action_id = action.id
-          table.insert(row, {
-            text = dot(set[action_id] == true) .. (action.text or action_id),
-            callback = function()
-              self_ref:_toggleMinimalPopupAction(action_id)
-              redraw()
-            end,
-          })
-          if #row == 2 then
-            table.insert(rows, row)
-            row = {}
-          end
-        end
+  local f = self.settings:readSetting("features") or {}
+  local set = Constants.resolveMinimalPopupActions(f.minimal_popup_actions)
+  local actions = self.action_service
+    and self.action_service:getAllActions("highlight", true, true) or {}
+  local rows, row = {}, {}
+  for _idx, action in ipairs(actions) do
+    if (action.original_context or action.context) == "highlight" and action.id
+        and not action.local_handler then
+      local action_id = action.id
+      table.insert(row, {
+        text = dot(set[action_id] == true) .. (action.text or action_id),
+        callback = function()
+          self_ref:_toggleMinimalPopupAction(action_id)
+          redraw()
+        end,
+      })
+      if #row == 2 then
+        table.insert(rows, row)
+        row = {}
       end
-      if #row > 0 then table.insert(rows, row) end
-      return rows
-    end,
-  })
+    end
+  end
+  if #row > 0 then table.insert(rows, row) end
+  return rows
+end
+
+-- A hold on the Minimal Popup tile of Quick Settings: its panel. Close and a
+-- tap outside both return to the caller via on_close.
+function AskGPT:showMinimalPopupQuickSettings(on_close)
+  return self:showFeaturePanel("minimal_popup_settings", { on_close = on_close })
 end
 
 -- (buildDictionaryLanguageMenu lives further down, next to the gesture handler

@@ -791,7 +791,7 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
     for _i, k in ipairs(Dialogs.DISPATCH_TRANSIENTS.later) do listed = listed or k == "_window_selection" end
     TestRunner:assertTrue(listed, "a question that is cancelled leaves none on the config")
     TestRunner:assertTrue(dialogs:find("local window_selection = f._window_selection\n        if config.features then config.features._window_selection = nil end", 1, true) ~= nil)
-    TestRunner:assertTrue(dialogs:find("if registered[prompt.id] and (not dict_open or window_selection ~= nil) then", 1, true) ~= nil,
+    TestRunner:assertTrue(dialogs:find("            if not dict_open or window_selection ~= nil then\n                popup_run = true", 1, true) ~= nil,
         "text selected in a window is on screen, in KOReader's dictionary window too")
     TestRunner:assertTrue(dialogs:find('if window_selection and not popup_run and type(window_selection.clear) == "function" then\n            window_selection.clear()', 1, true) ~= nil,
         "a run that is no popup run takes the mark off at once")
