@@ -203,7 +203,7 @@ Translations are not auto-saved by default: like dictionary lookups, they are me
 - **AI model** (the default): your AI provider, as you set Translate up.
 - **Google Translate (no AI):** the free service KOReader's own Translate button uses. It needs no AI provider and no key.
 
-Google Translate is fast and gives the same result every time. An AI model reads context, tone and idiom better.
+Google Translate is fast and gives the same result every time. An AI model reads context, tone and idiom better. What you get is Google's classic translation, the one KOReader's own Translate button gets: this free service has no switch for the newer translations that Google's app and website make with its Gemini models. For one of those, keep **AI model** and pick a Gemini model.
 
 - **What is sent:** only the text you translate and the two languages (Google works out the language of the text itself). No prompt, no book title, no text around your selection, no key. It goes to the server KOReader's own translator is set to, and like any web request it carries the app's name and version.
 - **Where the answer shows:** in the same [Minimal Popup](Chat-Windows#minimal-popup) or translate window as a model's, with the same **+** to keep it, **Save to Note**, automatic saving and export for Anki. A saved translation's menu, and the Anki file's Model column, say **Google Translate**.
