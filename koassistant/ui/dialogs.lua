@@ -7330,8 +7330,11 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
         settings = plugin and plugin.settings,
         on_complete = function(bundle, info)
             if bundle == nil then
-                config.features._source_mode = nil
-                config.features._highlight_section_scope = nil
+                -- The run will not happen: what was put on the config for its
+                -- dispatch goes, as when the funnel's question is cancelled.
+                -- The scope popup's Allow once is among it, and left here it
+                -- was the next run's on any copy that does not clear it (B651)
+                dropDispatchTransients(config.features)
                 if not (info and info.cancelled) then
                     UIManager:show(InfoMessage:new{
                         text = _("Book search failed: ")

@@ -647,5 +647,103 @@ TestRunner:test("windows without a Reply button get no model row: Quick Settings
     TestRunner:assertEqual(#window({ _no = true }):chatGearRows(function() end), 2, "a chat window: both rows")
 end)
 
+-- ── A book search that is stopped or fails, then the next run on that book ──
+-- B651 (a). The scope popup's question answered Allow once puts the allowance
+-- on the input window's configuration, which is the shared table, for the
+-- search and the run after it. A search the reader stops, or one that fails,
+-- ends the run before any dispatch consumes the allowance: it stayed there,
+-- and the next run about the same book on a copy that does not clear it took
+-- it as its own (the dispatch copies the key before it clears the source).
+-- The cell runs runSmartRetrieval and dropDispatchTransients as cut from
+-- dialogs.lua, with a stand-in for the search, then asks the real gate.
+local function smartRetrievalFrom(gather, shown)
+    local dialogs = read("koassistant/ui/dialogs.lua")
+    local a = assert(dialogs:find("\nlocal DISPATCH_TRANSIENTS = {", 1, true), "the transients list")
+    local drop = assert(dialogs:find("\nlocal function dropDispatchTransients(", a, true), "its drop")
+    local drop_end = assert(dialogs:find("\nend\n", drop, true))
+    local run = assert(dialogs:find("\nlocal function runSmartRetrieval(", 1, true), "runSmartRetrieval")
+    local run_end = assert(dialogs:find("\nend\n", run, true))
+    local src = dialogs:sub(a + 1, drop_end + 4) .. dialogs:sub(run + 1, run_end + 4)
+        .. "\nreturn runSmartRetrieval"
+    local widget = { new = function(_self, o) return o end }
+    local env = setmetatable({
+        BookToolRunner = { gatherForAction = gather },
+        queryChatGPT = function() end,
+        UIManager = { show = function(_self, w) shown[#shown + 1] = w.text end },
+        InfoMessage = widget,
+        _ = function(s) return s end,
+        T = function(s, v) return (s:gsub("%%1", tostring(v))) end,
+        require = function(name)
+            if name == "ui/widget/notification" then return widget end
+            return require(name)
+        end,
+    }, { __index = _G })
+    return chunkIn(src, "runSmartRetrieval", env)()
+end
+
+-- What the scope popup's Run leaves on the shared table before the search
+local function beforeSearch(marks)
+    local features = {
+        _highlight_section_scope = { start_page = 1, end_page = 9 },
+        _selection_context_window = { text = "a sentence around the selection" },
+        _window_selection = { clear = function() marks.cleared = (marks.cleared or 0) + 1 end },
+    }
+    require("koassistant.request.privacy_gates").grantOnce(features, OPEN_BOOK, { "book_text" })
+    return features
+end
+
+-- The next run about that book: may its text go out without a question?
+local function nextRunMaySendText(features)
+    local Gates = require("koassistant.request.privacy_gates")
+    return Gates.allows("book_text", Gates.context(features, "anthropic", { path = OPEN_BOOK, book = {} }))
+end
+
+TestRunner:test("a book search stopped by the reader leaves no allowance for the next run on that book (B651)", function()
+    local marks, shown, proceeded = {}, {}, 0
+    local features = beforeSearch(marks)
+    TestRunner:assertTrue(nextRunMaySendText(features), "the allowance stands while its own run is on its way")
+    local run = smartRetrievalFrom(function(params) params.on_complete(nil, { cancelled = true }) end, shown)
+    run({ text = "Explain" }, "explain", "a passage", {}, { features = features }, nil,
+        function() proceeded = proceeded + 1 end)
+    TestRunner:assertEqual(proceeded, 0, "the action does not run")
+    TestRunner:assertEqual(#shown, 0, "a stop shows no message")
+    TestRunner:assertEqual(features._data_once, nil, "the allowance is gone")
+    TestRunner:assertTrue(not nextRunMaySendText(features), "the next run on that book is asked again")
+    TestRunner:assertEqual(features._source_mode, nil, "the source pick too")
+    TestRunner:assertEqual(features._highlight_section_scope, nil, "and the scope")
+    TestRunner:assertEqual(features._selection_context_window, nil, "and the selection's sentence")
+    TestRunner:assertEqual(marks.cleared, 1, "a window's mark comes off, as when a question is cancelled")
+    TestRunner:assertEqual(features._window_selection, nil)
+end)
+
+TestRunner:test("a book search that fails says so and leaves no allowance either", function()
+    local marks, shown, proceeded = {}, {}, 0
+    local features = beforeSearch(marks)
+    local run = smartRetrievalFrom(function(params) params.on_complete(nil, { error = "no route to host" }) end, shown)
+    run({ text = "Explain" }, "explain", "a passage", {}, { features = features }, nil,
+        function() proceeded = proceeded + 1 end)
+    TestRunner:assertEqual(proceeded, 0, "the action does not run")
+    TestRunner:assertEqual(shown[1], "Book search failed: no route to host")
+    TestRunner:assertEqual(features._data_once, nil, "the allowance is gone")
+    TestRunner:assertTrue(not nextRunMaySendText(features), "the next run on that book is asked again")
+end)
+
+TestRunner:test("a book search that ends well keeps the allowance for the run it was given to", function()
+    local marks, shown, proceeded = {}, {}, 0
+    local features = beforeSearch(marks)
+    local run = smartRetrievalFrom(function(params) params.on_complete("the passages", { tool_calls = 2 }) end, shown)
+    local at_dispatch
+    run({ text = "Explain" }, "explain", "a passage", {}, { features = features }, nil, function()
+        proceeded = proceeded + 1
+        at_dispatch = nextRunMaySendText(features)
+    end)
+    TestRunner:assertEqual(proceeded, 1, "the action runs")
+    TestRunner:assertTrue(at_dispatch, "with its allowance, which the dispatch consumes")
+    TestRunner:assertEqual(features._forced_document_context, "the passages")
+    TestRunner:assertEqual(features._source_mode, "smart_retrieval")
+    TestRunner:assertEqual(marks.cleared, nil, "the window's mark stays for the run to take over")
+    TestRunner:assertEqual(shown[1], "Searched the book: 2 lookups")
+end)
+
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0
