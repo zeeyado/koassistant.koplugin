@@ -306,6 +306,43 @@ TestRunner:test("NO tip for gemini-2.5-flash", function()
     TestRunner:assertEqual(out, "HTTP 429: quota exceeded", "2.5 model should not get the Gemini-3 tip")
 end)
 
+-- Gemini 4 Hydrogen is the shipped default and answers on a free key, where its
+-- search is refused as on 3.x and a tool call is not (measured 2026-12-09).
+TestRunner:test("appends tip: gemini-4-hydrogen + web search + 429, and names the search alone", function()
+    local out = ModelConstraints.maybeAppendGemini3GroundingHint(
+        "HTTP 429: RESOURCE_EXHAUSTED", "gemini", "gemini-4-hydrogen", ws_on())
+    TestRunner:assertContains(out, TIP_NEEDLE, "the default model gets the tip too")
+    TestRunner:assertContains(out, "turn off web search for this chat", "the way out is named")
+    TestRunner:assertTrue(out:find("book tools", 1, true) == nil, "book tools answer on Hydrogen's free tier: not blamed")
+    TestRunner:assertTrue(out:find("Gemini 3", 1, true) == nil, "another model family is not named")
+end)
+
+TestRunner:test("NO tip for gemini-4-hydrogen with book tools alone", function()
+    local out = ModelConstraints.maybeAppendGemini3GroundingHint(
+        "HTTP 429: quota exceeded", "gemini", "gemini-4-hydrogen", tools_on())
+    TestRunner:assertEqual(out, "HTTP 429: quota exceeded", "a tool call answers there: this 429 is a real limit")
+end)
+
+TestRunner:test("NO tip for the paid-only Gemini 4 models", function()
+    for _idx, model in ipairs({ "gemini-4-carbon", "gemini-4-neon" }) do
+        local out = ModelConstraints.maybeAppendGemini3GroundingHint(
+            "HTTP 429: quota exceeded", "gemini", model, ws_on())
+        TestRunner:assertEqual(out, "HTTP 429: quota exceeded", model .. " has no free tier: a 429 there is a real limit")
+    end
+end)
+
+TestRunner:test("the tip no longer sends the reader to a 2.5 model", function()
+    -- Google is retiring 2.5 Flash and Pro, and a saved pick of either goes out as a 3.x model
+    local ModelLists = require("koassistant.request.model_lists")
+    TestRunner:assertTrue(ModelLists.retiredReplacement("gemini", "gemini-2.5-flash") ~= nil,
+        "the premise: a 2.5 Flash pick is sent as another model")
+    for _idx, model in ipairs({ "gemini-3.5-flash", "gemini-4-hydrogen" }) do
+        local out = ModelConstraints.maybeAppendGemini3GroundingHint(
+            "HTTP 429: quota exceeded", "gemini", model, ws_on())
+        TestRunner:assertTrue(out:find("2.5", 1, true) == nil, model .. ": no advice that cannot work")
+    end
+end)
+
 TestRunner:test("NO tip for non-gemini provider", function()
     local out = ModelConstraints.maybeAppendGemini3GroundingHint(
         "HTTP 429: quota", "openai", "gpt-5.5", ws_on())

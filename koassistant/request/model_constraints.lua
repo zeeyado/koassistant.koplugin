@@ -2558,16 +2558,21 @@ end
 -- detect it and stay quiet — one error should never carry two tips saying the same thing.
 local GROUNDING_TIP_HEAD = "Tip: This is a Google quota limit"
 
---- Append an actionable tip when a Gemini-3 request carrying web search (grounding)
---- or book tools (function calling) fails with a 429/quota error. Probed live
---- 2026-08-14 on a free-tier key (provider_landscape doc 7b): Gemini 3.x rejects
---- requests that include EITHER extra — googleSearch and functionDeclarations both
---- 429 while the same model answers plain requests, and both work on 2.5 models with
---- the same key. The gating quota is separate from the per-model daily request quota.
---- Paid tier VERIFIED to lift the gate 2026-08-15 (doc 7d): grounding + tools both
---- work on 3.6/3.7 with prepaid credits. Caveat folded into the tip: the 2.5 family
---- is locked for Google accounts created after ~mid-2026 ("no longer available to
---- new users", even paid), so the "use a 2.5 model" option only helps older keys.
+--- Append an actionable tip when a Gemini request carrying web search (grounding)
+--- or book tools (function calling) fails with a 429/quota error on a model whose
+--- free tier refuses that extra while it answers plain requests. The gating quota
+--- is separate from the per-model daily request quota.
+---   Gemini 3.x: both extras are refused (probed live 2026-08-14 on a free-tier
+---     key, provider_landscape doc 7b: googleSearch and functionDeclarations both
+---     429).
+---   Gemini 4 Hydrogen, the shipped default and the one Gemini 4 model a free key
+---     reaches: the search alone is refused, a forced tool call answers (measured
+---     2026-12-09, model_refresh_2026-12). Carbon and Neon are paid only: a 429
+---     there is a real limit and keeps the general tip.
+--- Paid credits lift the gate (VERIFIED 2026-08-15, doc 7d: grounding + tools both
+--- work on 3.6/3.7 with prepaid credits). The tip no longer names a 2.5 model as a
+--- way out: Google is retiring 2.5 Flash and Pro, and a pick of either is sent as
+--- a 3.x model (ModelLists._retired).
 --- Plain text (emoji don't render in MuPDF). Returns err_msg unchanged unless every
 --- condition holds.
 --- @param err_msg string: user-facing error message already built
@@ -2579,7 +2584,9 @@ function ModelConstraints.maybeAppendGemini3GroundingHint(err_msg, provider, mod
     if type(err_msg) ~= "string" or err_msg == "" then return err_msg end
     if err_msg:find(GROUNDING_TIP_HEAD, 1, true) then return err_msg end  -- already said (re-decoration)
     if provider ~= "gemini" then return err_msg end
-    if not (model and model:match("^gemini%-3")) then return err_msg end
+    local gen3 = type(model) == "string" and model:match("^gemini%-3") ~= nil
+    local hydrogen = type(model) == "string" and model:match("^gemini%-4%-hydrogen") ~= nil
+    if not (gen3 or hydrogen) then return err_msg end
     -- web search enabled? per-action override > global (mirrors gemini.lua)
     local ws = false
     if config then
@@ -2592,6 +2599,8 @@ function ModelConstraints.maybeAppendGemini3GroundingHint(err_msg, provider, mod
     -- book tools on this request? (the gather/tool-turn config carries the specs)
     local tools = config and type(config.tools) == "table"
         and type(config.tools.specs) == "table" and #config.tools.specs > 0
+    -- Hydrogen answers a tool call on a free key: only its search is refused
+    if hydrogen then tools = false end
     if not (ws or tools) then return err_msg end
     local lowered = err_msg:lower()
     if not (lowered:find("429", 1, true)
@@ -2599,13 +2608,19 @@ function ModelConstraints.maybeAppendGemini3GroundingHint(err_msg, provider, mod
             or lowered:find("quota", 1, true)) then
         return err_msg
     end
+    if hydrogen then
+        return err_msg .. "\n\n" ..
+            GROUNDING_TIP_HEAD .. ", not a plugin error. On free-tier keys, Google rejects " ..
+            "requests that include web search, even though plain requests work. Options: " ..
+            "turn off web search for this chat, switch to another provider, or add paid " ..
+            "credits to your Gemini key in Google AI Studio (confirmed to lift this limit)."
+    end
     return err_msg .. "\n\n" ..
         GROUNDING_TIP_HEAD .. ", not a plugin error. On free-tier keys, Gemini 3 models " ..
         "reject requests that include web search or book tools, even though plain requests " ..
-        "work. Options: turn off web search and book tools for this chat, use a Gemini 2.5 " ..
-        "model (add one with Fetch models; it works on free keys, but only for Google " ..
-        "accounts old enough to still have the 2.5 models), switch to another provider, or add paid credits to your Gemini " ..
-        "key in Google AI Studio (confirmed to lift this limit)."
+        "work. Options: turn off web search and book tools for this chat, switch to another " ..
+        "provider, or add paid credits to your Gemini key in Google AI Studio (confirmed to " ..
+        "lift this limit)."
 end
 
 --- THE rule for which model id a request is keyed under: the per-minute plan
