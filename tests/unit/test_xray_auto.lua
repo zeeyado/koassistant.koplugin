@@ -541,6 +541,88 @@ TestRunner:test("restore: pre-metadata checkpoint inherits the outgoing entry's 
     TestRunner:assertEqual(live.model, "model-C", "fallback model")
 end)
 
+-- B1005: the question before an install says "Your current version stays in the
+-- version list", and the setting's help that versions already archived stay.
+-- "X-Ray Versions to Keep" says how many an update or a redo leaves behind; an
+-- install the reader makes by hand never costs a version.
+do
+    -- A book whose list holds versions of these reaches (newest first), whose
+    -- X-Ray reaches `live` and is no checkpoint; `rungs` = its checkpoints
+    local function versions(ring, live, rungs)
+        ActionCache.clearXrayLadder(DOC_PATH)
+        ActionCache.clearXrayCheckpoints(DOC_PATH)
+        for i = #ring, 1, -1 do
+            ActionCache.pushXrayCheckpoint(DOC_PATH, { result = '{"v": "' .. ring[i] .. '"}',
+                progress_decimal = ring[i], timestamp = 1700000000 + i }, 20)
+        end
+        for i, at in ipairs(rungs or {}) do
+            ActionCache.pushXrayLadderRung(DOC_PATH, { result = '{"rung": "' .. at .. '"}',
+                progress_decimal = at, timestamp = 1700001000 + i, model = "m" })
+        end
+        ActionCache.clearXrayCache(DOC_PATH)
+        ActionCache.clear(DOC_PATH, "xray")
+        if live then
+            ActionCache.setXrayCache(DOC_PATH, '{"live": "' .. live .. '"}', live, { model = "m" })
+            ActionCache.set(DOC_PATH, "xray", '{"live": "' .. live .. '"}', live, { model = "m" })
+        end
+    end
+    local function list()
+        local out = {}
+        for _idx, cp in ipairs(ActionCache.getXrayCheckpoints(DOC_PATH)) do
+            out[#out + 1] = cp.result:match('^{"(%a+)') .. " " .. cp.progress_decimal
+        end
+        return table.concat(out, ", ")
+    end
+    local function installed() return ActionCache.getXrayCache(DOC_PATH).result end
+
+    TestRunner:test("installing an earlier version never costs one, whatever the number to keep (B1005)", function()
+        -- (the number was this function's third argument; it is not asked now)
+        for _idx, kept in ipairs({ 0, 1, 2, 5 }) do
+            versions({ 0.6, 0.3, 0.9 }, 0.5)
+            TestRunner:assertEqual(ActionCache.restoreXrayCheckpoint(DOC_PATH, 2, kept), true, "the install")
+            TestRunner:assertEqual(installed(), '{"v": "0.3"}', "the one asked for is installed")
+            TestRunner:assertEqual(list(), "live 0.5, v 0.6, v 0.9", "Versions to Keep " .. kept
+                .. ": the current one takes its place and the others stay")
+        end
+        -- the current one covers the least of a full list
+        versions({ 0.6, 0.7, 0.8, 0.9, 1 }, 0.1)
+        ActionCache.restoreXrayCheckpoint(DOC_PATH, 5, 5)
+        TestRunner:assertEqual(list(), "live 0.1, v 0.6, v 0.7, v 0.8, v 0.9", "a full list")
+        -- the archived versions of an X-Ray that was deleted
+        versions({ 0.6, 0.3 })
+        ActionCache.restoreXrayCheckpoint(DOC_PATH, 1, 0)
+        TestRunner:assertEqual(list(), "v 0.3", "with no X-Ray installed the others stay")
+    end)
+
+    TestRunner:test("installing a checkpoint by hand keeps the version it replaces, whatever the number to keep (B1005)", function()
+        for _idx, kept in ipairs({ 0, 1, 5 }) do
+            versions({ 0.6, 0.7, 0.8, 0.9, 1 }, 0.1, { 0.2, 0.4 })
+            ActionCache.promoteXrayLadderRung(DOC_PATH, ActionCache.getXrayLadder(DOC_PATH)[2], kept, { manual = true })
+            TestRunner:assertEqual(installed(), '{"rung": "0.4"}', "the checkpoint is installed")
+            TestRunner:assertEqual(list(), "live 0.1, v 0.6, v 0.7, v 0.8, v 0.9, v 1", "Versions to Keep " .. kept)
+            -- the one that goes out now is a checkpoint, and has its own list
+            ActionCache.promoteXrayLadderRung(DOC_PATH, ActionCache.getXrayLadder(DOC_PATH)[1], kept, { manual = true })
+            TestRunner:assertEqual(list(), "live 0.1, v 0.6, v 0.7, v 0.8, v 0.9, v 1", "a checkpoint is not doubled")
+        end
+    end)
+
+    TestRunner:test("a checkpoint that installs by itself follows the number to keep", function()
+        versions({ 0.6, 0.3 }, 0.1, { 0.2 })
+        ActionCache.promoteXrayLadderRung(DOC_PATH, ActionCache.getXrayLadder(DOC_PATH)[1], 0)
+        TestRunner:assertEqual(list(), "v 0.6, v 0.3", "0: nothing new is archived, what is there stays")
+        versions({ 0.6, 0.3 }, 0.1, { 0.2 })
+        ActionCache.promoteXrayLadderRung(DOC_PATH, ActionCache.getXrayLadder(DOC_PATH)[1], 2)
+        TestRunner:assertEqual(list(), "v 0.6, v 0.3", "2: the two that cover the most")
+        versions({ 0.6, 0.3 }, 0.1, { 0.2 })
+        ActionCache.promoteXrayLadderRung(DOC_PATH, ActionCache.getXrayLadder(DOC_PATH)[1], 5)
+        TestRunner:assertEqual(list(), "live 0.1, v 0.6, v 0.3", "5: room for all three")
+        ActionCache.clearXrayLadder(DOC_PATH)
+        ActionCache.clearXrayCheckpoints(DOC_PATH)
+        ActionCache.clearXrayCache(DOC_PATH)
+        ActionCache.clear(DOC_PATH, "xray")
+    end)
+end
+
 print("")
 print("  [version ladder]")
 

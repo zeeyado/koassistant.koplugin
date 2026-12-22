@@ -2711,12 +2711,14 @@ local function followHarness()
     local newer = KoaMock.xray("Mock Series 3")
     table.insert(newer.characters, { name = "Nell Farrow", role = "Supporting", description = "Keeps the gate at the weir." })
     entry(newer, "characters", "Gil Rook").description = "Now the head grafter."
-    local h = { file = file, data = data, reads = 0, shown = {}, queue = {} }
+    local h = { file = file, data = data, reads = 0, shown = {}, queue = {}, archived = {} }
     h.live = { result = XrayParser.serialize(data), progress_decimal = 0.28, timestamp = 1700000000,
         model = "first-model", used_book_text = true }
     h.newer = { result = XrayParser.serialize(newer), progress_decimal = 0.67, timestamp = 1700000600,
         model = "second-model", used_book_text = true, used_highlights = true, previous_progress_decimal = 0.28 }
     local saved_cache, saved_overlay_fn, saved_set = ActionCache.getXrayCache, ActionCache.matchOverlay, ActionCache.set
+    local saved_push = ActionCache.pushXrayCheckpoint
+    ActionCache.pushXrayCheckpoint = function(_file, version) h.archived[#h.archived + 1] = version; return true end
     local saved_hook, saved_tick, saved_facts = ActionCache.on_xray_edited, UIManager.nextTick, plugin._xrayBrowserFacts
     ActionCache.getXrayCache = function(f)
         if f ~= file then return nil end
@@ -2756,6 +2758,7 @@ local function followHarness()
     end
     function h.restore()
         ActionCache.getXrayCache, ActionCache.matchOverlay, ActionCache.set = saved_cache, saved_overlay_fn, saved_set
+        ActionCache.pushXrayCheckpoint = saved_push
         ActionCache.on_xray_edited, UIManager.nextTick, plugin._xrayBrowserFacts = saved_hook, saved_tick, saved_facts
         Chats.getChatsUnified = saved_chats
     end
@@ -2809,6 +2812,7 @@ TestRunner:test("a checkpoint installed under the open first page shows there: t
         TestRunner:assertTrue(b:buildMainTitle():find("X-Ray (28%)", 1, true) == 1, b:buildMainTitle())
         -- the real install, through the cache's own write and its hook
         TestRunner:assertTrue(ActionCache.promoteXrayLadderRung(h.file, h.newer, 0, { manual = true }), "the install")
+        TestRunner:assertTrue(#h.archived == 1 and h.archived[1].progress_decimal == 0.28, "the one it replaced is kept")
         TestRunner:assertEqual(#h.shown, 0, "nothing is drawn inside the write")
         TestRunner:assertEqual(#h.queue, 1, "one read waits for the next tick")
         h.tick()

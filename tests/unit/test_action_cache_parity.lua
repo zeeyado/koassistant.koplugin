@@ -225,7 +225,7 @@ TestRunner:test("the saved page's position rides a checkpoint, a promotion, the 
     TestRunner:assertEqual(ActionCache.getXrayCheckpoints(DOC_PATH)[1].progress_xpointer, XP,
         "an archived version keeps it")
     assert(ActionCache.setXrayCache(DOC_PATH, '{"later": 1}', 0.6, { progress_page = 120 }))
-    assert(ActionCache.restoreXrayCheckpoint(DOC_PATH, 1, 5))
+    assert(ActionCache.restoreXrayCheckpoint(DOC_PATH, 1))
     TestRunner:assertEqual(ActionCache.getXrayCache(DOC_PATH).progress_xpointer, XP, "a restore brings it back")
 end)
 

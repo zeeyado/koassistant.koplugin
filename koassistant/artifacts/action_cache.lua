@@ -1951,6 +1951,8 @@ ActionCache.XRAY_CHECKPOINT_LIMIT = 5
 --- Resolve the ring depth from settings. Fallback MUST equal the
 --- koassistant/ui/settings_schema.lua default for xray_versions_kept (5).
 --- 0 = stop archiving new versions (existing archives stay until deleted).
+--- The number is for what an update or a redo leaves behind: a version the
+--- reader installs by hand never costs one, whatever it says (B1005).
 --- @param features table|nil The features settings table
 --- @return number limit 0..20
 function ActionCache.checkpointLimitFromFeatures(features)
@@ -2260,15 +2262,15 @@ end
 
 --- Restore an archived version as the live X-Ray (move semantics: the outgoing
 --- live entry takes a ring slot, the restored entry leaves the ring — a
---- restore round-trip never grows the ring). Writes BOTH cache keys: the
+--- restore round-trip never grows the ring, so nothing is trimmed here: the
+--- number of versions to keep is not asked, B1005). Writes BOTH cache keys: the
 --- popup reads the per-action "xray" entry, the extractor and the background
 --- pre-filter read the document-level key.
 --- @param document_path string The document file path
 --- @param index number 1-based index into the ring (newest first)
---- @param limit number|nil Ring depth override (checkpointLimitFromFeatures)
 --- @return boolean success
 --- @return table|nil entry The restored checkpoint entry (for notifications)
-function ActionCache.restoreXrayCheckpoint(document_path, index, limit)
+function ActionCache.restoreXrayCheckpoint(document_path, index)
     local path = ActionCache.getXrayCheckpointsPath(document_path)
     if not path then return false end
     local ring = ActionCache.getXrayCheckpoints(document_path)
@@ -2281,11 +2283,9 @@ function ActionCache.restoreXrayCheckpoint(document_path, index, limit)
     -- write-back primitive, and the response path all had it): a live entry
     -- that IS a ladder rung is already preserved there — archiving it here
     -- duplicated it ("17% today" AND "17% today · checkpoint" on device).
-    if live and live.result and limit ~= 0
-        and not ActionCache.isXrayLadderRung(document_path, live) then
+    if live and live.result and not ActionCache.isXrayLadderRung(document_path, live) then
         table.insert(ring, 1, buildCheckpointEntry(live))
     end
-    ActionCache.trimCheckpoints(ring, limit)
     if #ring == 0 then
         os.remove(path)
     elseif not writeCheckpointRing(path, ring) then
@@ -2554,7 +2554,9 @@ end
 --- @param document_path string The document file path
 --- @param rung table A rung entry from getXrayLadder
 --- @param limit number|nil Ring depth (checkpointLimitFromFeatures; 0 = no archiving)
---- @param opts table|nil { manual = true } → not marked "auto" in the popup trace;
+--- @param opts table|nil { manual = true } → the reader's own install: not marked
+---   "auto" in the popup trace, and the version it replaces is kept whatever the
+---   limit, none dropped for it (the questions before it promise that, B1005);
 ---   { posture_ahead = true } → 50(f) FULL-posture ahead install (stamps
 ---   posture_promoted for the spoiler-reenable revert)
 --- @return boolean success
@@ -2562,6 +2564,7 @@ function ActionCache.promoteXrayLadderRung(document_path, rung, limit, opts)
     if not document_path or not rung or not rung.result then return false end
 
     local live = ActionCache.getXrayCache(document_path)
+    if opts and opts.manual then limit = math.huge end
     if live and live.result and live.result ~= rung.result and limit ~= 0
         and not ActionCache.isXrayLadderRung(document_path, live) then
         ActionCache.pushXrayCheckpoint(document_path, live, limit)

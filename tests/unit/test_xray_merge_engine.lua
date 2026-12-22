@@ -1836,6 +1836,15 @@ TestRunner:test("confirmUndoText: a merge of several books into one warns when i
         :find("so the run can be undone from All versions.", 1, true) ~= nil, "fewer steps than versions")
 end)
 
+TestRunner:test("mainRowText: a replaced main X-Ray is said to be archived only when it is (B1005)", function()
+    local raw, off = { result = "no JSON" }, { xray_versions_kept = 0 }
+    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, {}), "Replace main X-Ray (old version is archived)")
+    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, nil), "Replace main X-Ray (old version is archived)")
+    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, off), "Replace main X-Ray (version archiving is off)")
+    TestRunner:assertEqual(XrayMerge.mainRowText(true, { result = "{}" }, off), "Merge into main X-Ray")
+    TestRunner:assertEqual(XrayMerge.mainRowText(false, nil, off), "Create main X-Ray from sections")
+end)
+
 TestRunner:test("the three confirms take their undo paragraph from confirmUndoText", function()
     local f = assert(io.open("koassistant/xray/xray_merge.lua", "r"))
     local src = f:read("*a")

@@ -2284,6 +2284,21 @@ local function confirmSectionOverwriteThenRun(opts, warnings)
     UIManager:show(dialog)
 end
 
+--- What a merge of sections does to the main X-Ray, as its row says it.
+--- @param delta_mode boolean the main X-Ray can be read, so the sections join it
+--- @param main_entry table|nil the main X-Ray
+--- @param features table|nil the settings (xray_versions_kept)
+--- @return string text
+function XrayMerge.mainRowText(delta_mode, main_entry, features)
+    if delta_mode then return _("Merge into main X-Ray") end
+    if not (main_entry and main_entry.result) then return _("Create main X-Ray from sections") end
+    -- Legacy/non-JSON main: its content can't be merged — this is a replace
+    if require("koassistant.artifacts.action_cache").checkpointLimitFromFeatures(features) == 0 then
+        return _("Replace main X-Ray (version archiving is off)")
+    end
+    return _("Replace main X-Ray (old version is archived)")
+end
+
 local function pickTargetThenRun(opts)
     local ButtonDialog = require("ui/widget/buttondialog")
     local WriteBack = require("koassistant.xray.artifact_writeback")
@@ -2360,15 +2375,8 @@ local function pickTargetThenRun(opts)
         return warnings
     end
 
-    local main_row_text
-    if delta_mode then
-        main_row_text = _("Merge into main X-Ray")
-    elseif opts.main_entry and opts.main_entry.result then
-        -- Legacy/non-JSON main: its content can't be merged — this is a replace
-        main_row_text = _("Replace main X-Ray (old version is archived)")
-    else
-        main_row_text = _("Create main X-Ray from sections")
-    end
+    local main_row_text = XrayMerge.mainRowText(delta_mode, opts.main_entry,
+        opts.configuration and opts.configuration.features)
     local scope_preview = XrayMerge.combinedScope(sections)
 
     -- Into-main coverage requirements:

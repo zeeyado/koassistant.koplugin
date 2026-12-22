@@ -15077,9 +15077,7 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
               callback = function()
                 UIManager:close(confirm_dialog)
                 local idx = self_ref:_findXrayCheckpointIndex(file, cp)
-                local features = self_ref.settings:readSetting("features") or {}
-                local ok = idx and ActionCache.restoreXrayCheckpoint(file, idx,
-                    ActionCache.checkpointLimitFromFeatures(features))
+                local ok = idx and ActionCache.restoreXrayCheckpoint(file, idx)
                 if ok then
                   -- The restore replaced the data an open browser renders
                   if opts and opts.close_browser then opts.close_browser() end

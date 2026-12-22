@@ -510,7 +510,7 @@ TestRunner:test("restore does not ring-archive a live that IS a rung (item 40 du
     -- Reinstall the 35% from the ring: the outgoing 17% live IS a ladder rung
     -- and must NOT be ring-archived (the device round saw "17% today" AND
     -- "17% today · checkpoint" from exactly this move)
-    local ok_restore = ActionCache.restoreXrayCheckpoint(DOC_PATH, 1, 5)
+    local ok_restore = ActionCache.restoreXrayCheckpoint(DOC_PATH, 1)
     TestRunner:assertEqual(ok_restore, true, "restore succeeds")
     TestRunner:assertEqual(#ActionCache.getXrayCheckpoints(DOC_PATH), 0,
         "ring emptied: the rung-live was not duplicated into it")
