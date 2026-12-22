@@ -1299,6 +1299,26 @@ local function runGatingTests()
         TestRunner:assert(found, "should contain 'annotations (using highlights only)'")
     end)
 
+    TestRunner:test("_unavailable_data: an action that asks for highlights alone (Recap) goes without no notes", function()
+        for _i, allowed in ipairs({ true, false }) do
+            local data = createMockExtractor({
+                enable_highlights_sharing = true,
+                enable_annotations_sharing = allowed,
+            }):extractForAction({ use_highlights = true, prompt = "{highlights_section}" })
+            TestRunner:assert(data.highlights ~= "", "the highlights are there")
+            TestRunner:assert(data._unavailable_data == nil, "nothing is missing: "
+                .. table.concat(data._unavailable_data or {}, ", "))
+        end
+    end)
+
+    TestRunner:test("_unavailable_data: highlights alone, not allowed: the highlights are named, no notes", function()
+        local data = createMockExtractor({
+            enable_highlights_sharing = false,
+            enable_annotations_sharing = false,
+        }):extractForAction({ use_highlights = true, prompt = "{highlights_section}" })
+        TestRunner:assertEquals(table.concat(data._unavailable_data or {}, ", "), "highlights (not allowed for this request)")
+    end)
+
     print("\n--- ContextExtractor: Analysis Cache Gating ---")
 
     -- X-Ray cache with used_highlights=true (default mock) requires highlight permission

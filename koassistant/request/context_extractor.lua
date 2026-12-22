@@ -2274,8 +2274,10 @@ function ContextExtractor:extractForAction(action)
         end
     end
 
-    -- Annotations: check if requested but degraded or unavailable
-    if action.use_annotations or action.use_highlights then
+    -- Annotations: check if requested but degraded or unavailable. An action
+    -- that asks for highlights alone (Recap) goes without no notes: every
+    -- recap said it did (B984).
+    if action.use_annotations or prompt:find("{annotations", 1, true) then
         if data._annotations_degraded then
             -- Using highlights instead of full annotations (either gate blocked)
             if data.annotations and data.annotations ~= "" then
