@@ -2062,8 +2062,11 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
                         local ok, event = pcall(json.decode, json_str)
                         if ok and event then
-                            -- Debug: Log SSE event structure (first few events only)
-                            if settings and settings.debug and not first_content_received then
+                            -- Debug: Log SSE event structure (first few events only; the count of
+                            -- a model's thinking comes about once a second for as long as it
+                            -- thinks, and its first event says it all)
+                            if settings and settings.debug and not first_content_received
+                                    and not (pause.thought and self.thinkingTokens(event)) then
                                 local preview = json_str:sub(1, 200)
                                 if #json_str > 200 then preview = preview .. "..." end
                                 print("SSE event:", preview)

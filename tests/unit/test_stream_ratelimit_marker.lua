@@ -941,6 +941,24 @@ TestRunner:test("it stands before the waiting dots and grows; neither the answer
     TestRunner:assertTrue(not shown[#shown]:find("Thinking:", 1, true), "gone with the first words: " .. shown[#shown])
 end)
 
+TestRunner:test("with Console Debug on, its first event alone is written to the log", function()
+    local events, counts = 0, 0
+    local saved_print = print
+    print = function(...)  -- luacheck: ignore
+        local head, line = ...
+        if head ~= "SSE event:" then return saved_print(...) end
+        events = events + 1
+        if tostring(line):find("estimated_tokens", 1, true) then counts = counts + 1 end
+    end
+    local ran, ok = pcall(runStream, { { text = OPENED, delay = 0 }, { text = counted(50), delay = 1 },
+        { text = counted(900), delay = 1 }, { text = counted(300), delay = 1 }, { text = counted(200), delay = 1 },
+        { text = counted(nil, "Checking the clock.") .. said("The clock is slow.") .. CLOSED, delay = 1 } }, { debug = true })
+    print = saved_print  -- luacheck: ignore
+    TestRunner:assertTrue(ran and ok, "stream completed: " .. tostring(ok))
+    TestRunner:assertEqual(counts, 1, "one line, however long the model thinks")
+    TestRunner:assertEqual(events, 4, "and the other events before the first words: the opening two, the summary")
+end)
+
 TestRunner:test("a model that thinks again after its first words: the count in the pause, dots alone where it does not", function()
     local shown, ok, content = shownDuring({
         { text = OPENED .. counted(100) .. said("First words."), delay = 0 },
