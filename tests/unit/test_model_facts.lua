@@ -497,7 +497,7 @@ TestRunner:test("a model the plugin lists keeps its own rows, whatever was recor
     withStated({
         anthropic = { ["claude-opus-5-6"] = { reasoning = true, can_disable = true, efforts = { "low" },
             max_output = 1000, context = 1000 } },
-        openrouter = { ["anthropic/claude-sonnet-5"] = { reasoning = true, can_disable = false,
+        openrouter = { ["google/gemini-3.6-flash"] = { reasoning = true, can_disable = false,
             efforts = { "max" }, tools = false, max_output = 1000 } },
     }, function()
         TestRunner:assertEqual(ModelConstraints.statedFacts("anthropic", "claude-opus-5-6"), nil, "no statement applies")
@@ -509,10 +509,10 @@ TestRunner:test("a model the plugin lists keeps its own rows, whatever was recor
         TestRunner:assertEqual(ModelConstraints.checkContextWindow("anthropic", "claude-opus-5-6", 40000), false,
             "its own window")
         -- a picker id that a family row covers (no row names it): probed all the same
-        TestRunner:assertTrue(ModelConstraints.isListed("openrouter", "anthropic/claude-sonnet-5"), "the picker's id")
-        local sonnet = ModelConstraints.getReasoningProfile("openrouter", "anthropic/claude-sonnet-5")
-        TestRunner:assertEqual(sonnet.stated, nil, "the row that covers it")
-        TestRunner:assertEqual(ModelConstraints.supportsCapability("openrouter", "anthropic/claude-sonnet-5", "tools"),
+        TestRunner:assertTrue(ModelConstraints.isListed("openrouter", "google/gemini-3.6-flash"), "the picker's id")
+        local flash = ModelConstraints.getReasoningProfile("openrouter", "google/gemini-3.6-flash")
+        TestRunner:assertEqual(flash.stated, nil, "the row that covers it")
+        TestRunner:assertEqual(ModelConstraints.supportsCapability("openrouter", "google/gemini-3.6-flash", "tools"),
             true, "its tools")
     end)
 end)

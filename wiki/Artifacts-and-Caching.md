@@ -110,7 +110,7 @@ Roughly 100 pages make 100,000 to 170,000 characters (25,000 to 40,000 tokens), 
 | Provider | Context window | Maximum English text (about 4 characters per token) |
 |---|---|---|
 | Gemini 3.8 Flash and the other Gemini 3 and Gemini 4 models | 1M tokens | about 4M characters, any book |
-| Claude (Sonnet 5.5, Opus 5.5, Haiku 5.5, Fable 5.2) | 1M tokens | about 3M characters, any book (Claude counts about 3 characters per token, see below) |
+| Claude (Sonnet 5.6, Opus 5.6, Haiku 5.5, Fable 5.2) | 1M tokens | about 3M characters, any book (Claude counts about 3 characters per token, see below) |
 | OpenAI GPT-6 and GPT-5.6 models | about 920K tokens of input | about 3.7M characters |
 | DeepSeek V4 | 1M tokens | about 4M characters, any book |
 | others (Mistral, Qwen, Grok, GLM and the rest) | 128K to 1M tokens, by model (a local model: what its server allows) | about 500K to 4M characters |
@@ -127,8 +127,8 @@ Cost per request, input only, English (list prices in November 2026; DeepSeek's 
 | GPT-6.1 Terra | $0.06 | $0.13 | $0.25 |
 | Gemini 4 Hydrogen | $0.09 | $0.19 | $0.38 |
 | GPT-6.2 Sol | $0.13 | $0.25 | $0.50 |
-| Claude Sonnet 5.5 | $0.17 | $0.35 | $0.70 |
-| Claude Opus 5.5 | $0.35 | $0.70 | $1.40 |
+| Claude Sonnet 5.6, 5.5 | $0.17 | $0.35 | $0.70 |
+| Claude Opus 5.6, 5.5 | $0.35 | $0.70 | $1.40 |
 
 The token counts in the header are the usual estimate of four characters per token. Claude's current models count English prose at about three (measured in November 2026: a novel of 681,000 characters, 119,000 words, is 238,000 tokens), so the three Claude rows are computed at about 87K, 175K and 350K tokens. Measured on that novel: an X-Ray of the whole book in one request cost $0.54 on Claude Sonnet 5.5 (by the same count about $0.14 on Haiku 5.5 and $1.10 on Opus 5.5), and built in checkpoints as you read about three times as much. Gemini 3.8 Flash doubles in price on January 1, 2027.
 

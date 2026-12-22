@@ -90,7 +90,7 @@ A standing note about one book, written in Book Settings or from the **Backgroun
 ## Better results
 
 - **Good document metadata** improves answers: correct titles, authors and identifiers (a DOI for a paper, which triggers [Research Mode](Research-Mode)). Calibre or a similar tool fixes them; KOReader's own Book information editor works too.
-- **Choose models by task:** a fast model (Haiku 5.5, Gemini 3.5 Flash-Lite) for quick queries, a powerful one (Sonnet 5.5, Opus 5.5) for deep analysis. An action can have its own model ([Actions and Menus](Actions-and-Menus)).
+- **Choose models by task:** a fast model (Haiku 5.5, Gemini 3.5 Flash-Lite) for quick queries, a powerful one (Sonnet 5.6, Opus 5.6) for deep analysis. An action can have its own model ([Actions and Menus](Actions-and-Menus)).
 - **Try the behavior styles**, and combine a behavior with a domain: Perplexity Style with a research domain for source-focused academic analysis.
 
 ## Related

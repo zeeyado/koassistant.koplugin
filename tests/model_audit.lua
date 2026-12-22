@@ -185,6 +185,8 @@ ModelAudit.DELIBERATE_SKIPS = {
         ["claude-opus-4-8"] = "left the picker 2026-10-11: one previous version per line (opus-5)",
         ["claude-sonnet-4-6"] = "left the picker 2026-10-11: one previous version per line (sonnet-5)",
         ["claude-fable-5"] = "left the picker 2026-11-18: one previous version per line (fable-5-1)",
+        ["claude-opus-5"] = "left the picker 2026-12-22: one previous version per line (opus-5-5)",
+        ["claude-sonnet-5"] = "left the picker 2026-12-22: one previous version per line (sonnet-5-5)",
     },
     gemini = {
         ["gemini-3-flash-preview"] = "3.0 preview, superseded by 3.1+ stable",

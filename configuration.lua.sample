@@ -24,7 +24,7 @@ local CONFIGURATION = {
     --   chutes, featherless, vercel, opencode, opencode_go, a2agent, bedrock
     --
     -- provider = "anthropic",
-    -- model = "claude-sonnet-5-5",
+    -- model = "claude-sonnet-5-6",
 
     -- ============================================================
     -- CUSTOM API ENDPOINTS (the main reason to use this file)
@@ -89,7 +89,7 @@ local CONFIGURATION = {
         --     stance = "default",             -- "minimal" | "default" | "maximum" (applies to all models)
         --     -- Per-model overrides, keyed "provider/model":
         --     -- models = {
-        --     --     ["anthropic/claude-opus-5-5"] = { state = "on", effort = "high" },
+        --     --     ["anthropic/claude-opus-5-6"] = { state = "on", effort = "high" },
         --     --     ["deepseek/deepseek-v4-pro"]  = { state = "off" },
         --     -- },
         -- },

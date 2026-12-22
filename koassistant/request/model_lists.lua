@@ -16,21 +16,19 @@ local ModelLists = {
     anthropic = {
         -- Order (maintainer 2026-10-11): the default first, then the other tier
         -- picks (flagship, frontier, fast), then one previous version per line.
-        "claude-sonnet-5-5",            -- default + standard (2026-09-28, $2/$10, balanced); adaptive thinking on, off = "between_tools", no forced tool calls
-        "claude-opus-5-5",              -- flagship: deep reasoning (2026-09-22, $4/$20); thinking on, NO disable, no forced tool calls
+        "claude-sonnet-5-6",            -- default + standard (2026-12-21, $2/$10, balanced; battery 2026-12-22); adaptive thinking on, NO disable (off = effort low), no forced tool calls
+        "claude-opus-5-6",              -- flagship: deep reasoning (2026-12-21, $4/$20; battery 2026-12-22); thinking on, NO disable, no forced tool calls
         "claude-fable-5-2",             -- frontier: most capable (2026-11-09, $8/$40; battery 2026-11-18); thinks by default, NO disable, effort low..max, no forced tool calls
         "claude-haiku-5-5",             -- fast + ultrafast (2026-10-07, $0.10/$0.50 up to 100K prompt tokens, 5x above); adaptive thinking on, disable ok
                                         -- (replaces claude-haiku-4-5-20251001, still served: saved picks keep working)
-        -- New 2026-12-21 (batteries 2026-12-22): listed, and not a tier pick until the
-        -- maintainer rules whether they take the 5.5 pair's places (same prices).
-        "claude-sonnet-5-6",            -- Sonnet 5.6 ($2/$10): adaptive thinking on, NO disable (off = effort low), no forced tool calls
-        "claude-opus-5-6",              -- Opus 5.6 ($4/$20): thinking on, NO disable, no forced tool calls
         -- Previous generation, one per line. Still served, so an explicit pick of an id
         -- that left the picker is kept (resolveModelRefresh); a default baked long ago
         -- moves to today's default. Left 2026-10-11: claude-sonnet-4-6, claude-opus-4-8.
         -- Left 2026-11-18: claude-fable-5 (Fable 5.1 is the one previous frontier now).
-        "claude-sonnet-5",              -- previous default; adaptive thinking on, disable ok, rejects sampling params
-        "claude-opus-5",                -- previous flagship (2026-07-24, $5/$25); adaptive thinking on, disable ok, rejects sampling
+        -- Left 2026-12-22, when the 5.6 pair took the 5.5 pair's places (same prices):
+        -- claude-sonnet-5, claude-opus-5.
+        "claude-sonnet-5-5",            -- previous default (2026-09-28, $2/$10); adaptive thinking on, off = "between_tools", no forced tool calls
+        "claude-opus-5-5",              -- previous flagship (2026-09-22, $4/$20); thinking on, NO disable, no forced tool calls
         "claude-fable-5-1",             -- previous frontier (2026-09-01, $10/$50); thinks only when asked, no forced tool calls
     },
 
@@ -247,17 +245,16 @@ local ModelLists = {
         -- applied here 2026-10-14): the current models first, then one previous version
         -- per line. Left the picker 2026-10-14, still served (a saved pick is kept):
         -- claude-sonnet-4.6, claude-opus-4.8, gpt-5.6-sol, gpt-5.5, gpt-5.4, gpt-5.4-mini.
-        -- Left 2026-11-18 the same way: claude-fable-5, gpt-6-sol.
+        -- Left 2026-11-18 the same way: claude-fable-5, gpt-6-sol. Left 2026-12-22:
+        -- claude-sonnet-5, claude-opus-5.
 
         -- Anthropic
-        "anthropic/claude-sonnet-5.5",  -- default (2026-09-28; battery 2026-09-29); reasoning cannot be turned off here, Minimal = low
-        "anthropic/claude-opus-5.5",    -- deep reasoning flagship (2026-09-22; battery 2026-09-28)
+        "anthropic/claude-sonnet-5.6",  -- default (2026-12-21; battery 2026-12-22: reasoning mandatory, forced tool calls refused); Minimal = low
+        "anthropic/claude-opus-5.6",    -- deep reasoning flagship (the same)
         "anthropic/claude-fable-5.2",   -- most capable / frontier (2026-11-09; battery 2026-11-18: reasoning mandatory, forced tool calls refused)
         "anthropic/claude-haiku-5.5",   -- fast (2026-10-07; battery 2026-10-08: reasons by default, turns off here)
-        "anthropic/claude-sonnet-5.6",  -- new 2026-12-21 (battery 2026-12-22: reasoning mandatory, forced tool calls refused);
-        "anthropic/claude-opus-5.6",    -- the same; neither is a default or a tier pick yet (the maintainer's ruling owed)
-        "anthropic/claude-sonnet-5",    -- previous default
-        "anthropic/claude-opus-5",      -- previous flagship (a -fast variant exists at 2x price; not listed)
+        "anthropic/claude-sonnet-5.5",  -- previous default (2026-09-28; battery 2026-09-29); reasoning cannot be turned off here, Minimal = low
+        "anthropic/claude-opus-5.5",    -- previous flagship (2026-09-22; battery 2026-09-28)
         "anthropic/claude-fable-5.1",   -- previous frontier (2026-09-01; battery 2026-09-28)
 
         -- OpenAI (gpt-6: astra > sol > luna, reason by default; battery 2026-09-28;
@@ -372,17 +369,15 @@ local ModelLists = {
 
         -- Anthropic (the 5.x successors verified in the catalog 2026-09-29; it spells
         -- Fable 5.1 with a dot, unlike Sonnet/Opus 5.5)
-        "anthropic/claude-sonnet-5-5",
-        "anthropic/claude-opus-5-5",    -- deep-reasoning flagship
-        "anthropic/claude-sonnet-5-6",  -- new 2026-12-21 (in the catalog 2026-12-22, hyphenated; mirrors the OpenRouter rows)
-        "anthropic/claude-opus-5-6",    -- the same
+        -- One previous version per line, as on Anthropic and OpenRouter: Sonnet 5, Opus 5,
+        -- Fable 5 and Sonnet 4.6 left 2026-12-22 (still in the catalog; a pick is kept).
+        "anthropic/claude-sonnet-5-6",  -- 2026-12-21 (in the catalog 2026-12-22, hyphenated; mirrors the OpenRouter rows)
+        "anthropic/claude-opus-5-6",    -- deep-reasoning flagship (the same)
         "anthropic/claude-fable-5.2",   -- frontier (in the catalog 2026-11-18, dotted like 5.1)
-        "anthropic/claude-fable-5.1",   -- previous frontier
-        "anthropic/claude-sonnet-5",
-        "anthropic/claude-opus-5",      -- previous flagship (no dotted version, so the hyphenation rule is moot)
-        "anthropic/claude-fable-5",     -- previous frontier (verified in catalog 2026-07-28)
-        "anthropic/claude-sonnet-4-6",
         "anthropic/claude-haiku-5-5",   -- in the catalog 2026-10-08 (hyphenated, like Sonnet/Opus 5.5)
+        "anthropic/claude-sonnet-5-5",  -- previous Sonnet
+        "anthropic/claude-opus-5-5",    -- previous flagship
+        "anthropic/claude-fable-5.1",   -- previous frontier
 
         -- Google
         "google/gemini-2.5-flash",
@@ -542,8 +537,8 @@ local ModelLists = {
         "openai/gpt-6.1-sol",           -- previous sol; searched and cited 2026-09-30; takes no temperature
                                         -- (openai/gpt-6-sol left the picker 2026-11-18: one previous sol)
         "openai/gpt-6.1-terra",         -- searched and cited 2026-11-06; takes temperature and effort none..high
-        "anthropic/claude-sonnet-5-5",  -- replaces claude-sonnet-5 (same price; searched and cited 2026-09-29)
-        "anthropic/claude-sonnet-5-6",  -- new 2026-12-21 (same price; searched and cited 2026-12-22, web on and off, effort none..high accepted)
+        "anthropic/claude-sonnet-5-6",  -- 2026-12-21 (searched and cited 2026-12-22, web on and off, effort none..high accepted)
+        "anthropic/claude-sonnet-5-5",  -- previous Sonnet (same price; searched and cited 2026-09-29)
         "anthropic/claude-haiku-5-5",   -- searched and cited 2026-11-06
         "google/gemini-3.8-flash",
         "google/gemini-4-neon",         -- searched and cited 2026-12-08 (web on and off, effort none..high accepted);
@@ -830,7 +825,7 @@ local ModelLists = {
     -- Explicit picks are recorded in features.model_explicit from 2026-07-25 onward, so this
     -- heuristic only has to cover users who predate that.
     _shipped_defaults = {
-        anthropic  = { "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5-20250929" },
+        anthropic  = { "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5-20250929" },
         openai     = { "gpt-6.1-terra", "gpt-5.6-terra", "gpt-5.5", "gpt-5.4", "gpt-5.2" },
         openai_codex = { "gpt-6-luna", "gpt-5.6-terra", "gpt-5.5", "gpt-5.4" },
         bedrock    = { "deepseek.v3.2" },
@@ -840,7 +835,7 @@ local ModelLists = {
         groq       = { "openai/gpt-oss-120b", "llama-3.3-70b-versatile" },
         mistral    = { "mistral-large-4", "mistral-large-latest" },
         xai        = { "grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3", "grok-4.20-beta-0309-non-reasoning", "grok-4-1-fast-non-reasoning" },
-        openrouter = { "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5", "anthropic/claude-sonnet-4.6", "anthropic/claude-sonnet-4.5" },
+        openrouter = { "anthropic/claude-sonnet-5.6", "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5", "anthropic/claude-sonnet-4.6", "anthropic/claude-sonnet-4.5" },
         requesty   = { "openai/gpt-6-luna", "openai/gpt-4o-mini" },
         qwen       = { "qwen4-max", "qwen3.8-max", "qwen3-max" },
         kimi       = { "kimi-k3", "kimi-k2.6", "kimi-k2.5", "kimi-k2-0905-preview" },
@@ -1101,7 +1096,7 @@ local ModelLists = {
 
         -- Provider's most capable general-purpose model
         flagship = {
-            anthropic = "claude-opus-5-5",           -- deep-reasoning flagship; sonnet-5-5 is the standard tier
+            anthropic = "claude-opus-5-6",           -- deep-reasoning flagship; sonnet-5-6 is the standard tier
             openai = "gpt-6.2-sol",                  -- same price as 6.1-sol ($2/$10); reasons by default and cannot turn it off
             openai_codex = "gpt-6.1-sol",   -- needs a paid plan: refused on free accounts with the plan tip (maintainer 2026-10-11, amending the 2026-08-15 ruling for flagship alone)
             deepseek = "deepseek-v4-pro",
@@ -1123,7 +1118,7 @@ local ModelLists = {
 
         -- Balanced performance and cost
         standard = {
-            anthropic = "claude-sonnet-5-5",
+            anthropic = "claude-sonnet-5-6",
             openai = "gpt-6.1-terra",  -- standard/default since 2026-11-06 ($1/$5)
             openai_codex = "gpt-6-luna",   -- since 2026-12-08: 5.6 Terra leaves Codex 2026-12-23 and its successor 6.1 Terra needs a paid plan
             deepseek = "deepseek-flash",
