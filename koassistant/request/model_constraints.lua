@@ -2212,8 +2212,7 @@ ModelConstraints.unlisted = {
     -- since Opus 4.7 all refuse temperature. So: thinking stays on and "off"
     -- becomes the lowest effort, no forced tool call, no sampling parameters, no
     -- budget mode. The two newest send their reasoning's summary only when it is
-    -- over, so a streamed answer shows titles while the model thinks, which every
-    -- Claude 4 model and later can send.
+    -- over, so a streamed answer asks for a running count of it as well.
     anthropic = {
         family = "claude",
         -- The family's ids from before adaptive thinking (Claude 4.5 and earlier;
@@ -2661,19 +2660,22 @@ function ModelConstraints.readsPictures(provider, model)
     return tablePictures(name)
 end
 
--- The name Anthropic gave the beta that `display = "titles"` needs. Anthropic
+-- The name Anthropic gave the beta that counts a model's thinking on the stream
+-- (`estimated_tokens` on its thinking events, about one a second). Anthropic
 -- refuses a request that names a beta it does not know (any more), so whatever
 -- sends it needs a way back: a refusal is answered once without it and kept for
--- the model (parseSettingRefusal's "titles").
-ModelConstraints.THINKING_TITLES_BETA = "thinking-display-titles-2026-12-01"
+-- the model (parseSettingRefusal's "thinking_count").
+ModelConstraints.THINKING_COUNT_BETA = "thinking-token-count-2026-05-13"
 
 --- What a request to a Claude model on Anthropic's API asks to see of the
 --- reasoning (`thinking.display`), and the beta its header names for that.
----   "summarized"  a summary; on most models it flows in while the model reasons
----   "titles"      short lines while the model reasons, for a streamed answer of a
----                 model whose summary comes only when the reasoning is over
----                 (late_thinking_summary): the wait had nothing to show. One or
----                 the other: a request cannot have both
+---   "summarized"  a summary; on most models it flows in while the model reasons.
+---                 A model whose summary comes only when the reasoning is over
+---                 (late_thinking_summary) has nothing to show until then: its
+---                 streamed answer asks for a running count too (the beta).
+---                 Anthropic's other way to fill that wait, display "titles"
+---                 (short lines), takes the summary's place, and a long thought
+---                 may give one line in minutes
 ---   "omitted"     nothing, for such a model where off was asked for: it reasons at
 ---                 its lowest level all the same, and the answer would wait for a
 ---                 summary of it (Sonnet 5.6 on a short task, seven runs each,
@@ -2689,8 +2691,8 @@ function ModelConstraints.thinkingDisplay(model, streamed, wants_off)
     end
     if wants_off then return "omitted" end
     local learned = ModelOverrides.learned("anthropic", model)
-    if streamed and not (learned and learned.titles == false) then
-        return "titles", ModelConstraints.THINKING_TITLES_BETA
+    if streamed and not (learned and learned.thinking_count == false) then
+        return "summarized", ModelConstraints.THINKING_COUNT_BETA
     end
     return "summarized"
 end
@@ -2995,8 +2997,8 @@ end
 -- (koassistant/request/gpt_query.lua): the lesson is kept for this exact model
 -- (ModelOverrides.learned) and the request goes out again as the lesson says.
 -- Only five settings, all the plugin's own choice: reasoning off, a reasoning
--- level, a forced tool call, a temperature, and how the reasoning is shown
--- (titles). Never the messages, the model, the key or the tools an action needs.
+-- level, a forced tool call, a temperature, and the running count of the
+-- thinking. Never the messages, the model, the key or the tools an action needs.
 
 local function listedIn(options, name)
     for _idx, option in ipairs(options) do
@@ -3143,11 +3145,11 @@ end
 --- @param carried table  what the request carried of the plugin's own choice:
 ---        { reasoning = "off"|"on"|nil, effort = string|nil, forced_tool = boolean,
 ---          temperature = false where none was sent,
----          titles = true where it asked for its reasoning as titles,
+---          thinking_count = true where it asked for a running count of the thinking,
 ---          provider, model = the ids it went out under (a name like
 ---          "x-reasoning" must not read as a word of the sentence) }
---- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature"|"titles",
----        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature"|"titles",
+--- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature"|"thinking_count",
+---        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature"|"thinking_count",
 ---        level = the refused level, supported = the levels named as taken }
 function ModelConstraints.parseSettingRefusal(err_text, carried)
     if type(err_text) ~= "string" or err_text == "" then return nil end
@@ -3159,12 +3161,11 @@ function ModelConstraints.parseSettingRefusal(err_text, carried)
     -- A size refusal is the other repair's
     if ModelConstraints.parseMaxTokensError(err_text) then return nil end
     local l = refusalSentence(err_text, carried.provider, carried.model)
-    -- The titles (thinkingDisplay): the beta header that asks for them, or the
-    -- display word itself. Before everything below, whose words the sentence
-    -- shares ("thinking.adaptive.display: Input should be 'summarized', 'omitted'")
-    if carried.titles and (l:find("anthropic-beta", 1, true) or l:find("thinking-display", 1, true)
-            or (l:find("thinking", 1, true) and l:find("display", 1, true))) then
-        return { kind = "titles", setting = "titles" }
+    -- The running count (thinkingDisplay): the beta header that asks for it.
+    -- Before everything below, whose words the sentence shares
+    if carried.thinking_count
+            and (l:find("anthropic-beta", 1, true) or l:find("thinking-token-count", 1, true)) then
+        return { kind = "thinking_count", setting = "thinking_count" }
     end
     if not findAny(l, REFUSAL_WORDS) then return nil end
 
@@ -3242,8 +3243,8 @@ function ModelConstraints.learnFromRefusal(provider, model, refusal)
         lesson = { forced_tool = false }
     elseif refusal.setting == "temperature" then
         lesson = { temperature = false }
-    elseif refusal.setting == "titles" then
-        lesson = { titles = false }
+    elseif refusal.setting == "thinking_count" then
+        lesson = { thinking_count = false }
     end
     if not lesson or not ModelOverrides.recordLearned(provider, model, lesson) then return nil end
     return lesson
@@ -3332,6 +3333,28 @@ function ModelConstraints.resolveMaxTokens(provider, model, fallback)
         return math.min(ModelConstraints.MAX_TOKENS_TARGET, ceiling)
     end
     return fallback
+end
+
+--- The room a streamed answer gets at Claude's two highest reasoning levels: the
+--- model's own longest answer. The thinking counts in the answer's budget, and at
+--- these levels a hard question thinks through tens of thousands of tokens: Opus
+--- 5.6 at max used 31,862 of the usual 32,768 on one (2026-12-22), and the answer
+--- was cut after its first lines. Anthropic advises at least 64,000 there. A budget
+--- is no target: a model that needs less uses less.
+--- An answer that is not streamed keeps the usual budget (nothing holds its
+--- connection open for that long), and so does one with a budget of its own (an
+--- action's or the reader's pin: the callers ask only without one).
+--- @param provider string|nil
+--- @param model string|nil
+--- @param effort string|nil  the level the request goes out with
+--- @param streamed boolean
+--- @return number|nil
+function ModelConstraints.deepAnswerBudget(provider, model, effort, streamed)
+    if provider ~= "anthropic" or not streamed or (effort ~= "xhigh" and effort ~= "max") then return nil end
+    for _idx, option in ipairs(ModelConstraints.getReasoningProfile(provider, model).options or {}) do
+        if option == effort then return lookupMaxOutput(provider, model) end
+    end
+    return nil
 end
 
 -- Leading text of the Gemini-3 grounding tip. Shared so the generic rate-limit tip can
@@ -3459,8 +3482,8 @@ end
 --- (api_params, or a top-level additional_parameters pin), else the resolver over
 --- the provider's own fallback (provider_settings[provider].additional_parameters
 --- from defaults.lua / the custom-provider defaults, else the handlers' literal
---- 16384), clamped to the model ceiling. Pure; nil only for an unknown provider
---- with no fallback at all.
+--- 16384), clamped to the model ceiling, or the room Claude's highest levels get
+--- (deepAnswerBudget). Pure; nil only for an unknown provider with no fallback at all.
 --- @param provider string|nil
 --- @param model string|nil
 --- @param config table|nil merged request config
@@ -3469,6 +3492,10 @@ function ModelConstraints.effectiveMaxTokens(provider, model, config)
     local pin = config and ((config.api_params and tonumber(config.api_params.max_tokens))
         or (config.additional_parameters and tonumber(config.additional_parameters.max_tokens)))
     if pin then return ModelConstraints.clampMaxTokens(provider, model, pin) end
+    local output_config = config and config.api_params and config.api_params.output_config
+    local room = type(output_config) == "table" and ModelConstraints.deepAnswerBudget(provider, model,
+        output_config.effort, config.features and config.features.enable_streaming ~= false)
+    if room then return room end
     local ps = config and config.provider_settings and provider and config.provider_settings[provider]
     local fallback = (ps and ps.additional_parameters and tonumber(ps.additional_parameters.max_tokens)) or 16384
     local v = ModelConstraints.resolveMaxTokens(provider, model, fallback)

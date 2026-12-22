@@ -1570,8 +1570,12 @@ local function finishHtml(viewer, html_body, opts)
   local lands = viewer.scroll_to_last_question
   if viewer._reply_page then lands = true end
   local reply_break
-  html_body, reply_break = applyExchangePageBreaks(html_body, viewer.configuration,
-    opts.carry_anchor, opts.carry_occurrence, lands)
+  -- (a streamed answer is no transcript, and it is drawn again at every step of
+  -- the waiting dots: each drawing wrote a debug line that it has no label)
+  if not viewer.no_transcript then
+    html_body, reply_break = applyExchangePageBreaks(html_body, viewer.configuration,
+      opts.carry_anchor, opts.carry_occurrence, lands)
+  end
   return ScriptFonts.markRuns(html_body), reply_break
 end
 
@@ -8234,6 +8238,7 @@ local function standInViewer(opts)
     render_math = features.render_math ~= false,
     text_align = opts.text_align or features.text_align or "auto",
     configuration = { features = features },
+    no_transcript = true,
   }
 end
 function ChatGPTViewer.markdownHtml(text, opts)

@@ -960,6 +960,85 @@ TestRunner:test("a hidden stream's title stands still: its own line moves", func
 end)
 
 -- ------------------------------------------------------------------
+-- A Claude model whose summary comes only when its thinking is over (5.6): until
+-- then its stream carries a running count, and that count is all there is to show.
+-- The events are its live API's (2026-12-22), the words made up.
+-- ------------------------------------------------------------------
+TestRunner:suite("the running count of a model's thinking")
+
+local function counted(tokens, summary)
+    return 'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"'
+        .. (summary or "") .. '"' .. (tokens and ',"estimated_tokens":' .. tokens or "") .. '}  }\n\n'
+end
+local function said(text)
+    return 'data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"' .. text .. '"} }\n\n'
+end
+local OPENED = 'data: {"type":"message_start","message":{"usage":{"input_tokens":4,"output_tokens":1}}}\n\n'
+    .. 'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}\n\n'
+local CLOSED = 'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":400}}\n\n'
+    .. 'data: {"type":"message_stop"}\n\n'
+
+--- Whether a text shown was `before` and then the waiting line with this count
+local function showedCount(shown, before, digits)
+    for _idx, t in ipairs(shown) do
+        for _f, frame in ipairs(require("koassistant.ui.waiting").FRAMES) do
+            if t == before .. "Thinking: about " .. digits .. " tokens so far " .. frame then return true end
+        end
+    end
+    return false
+end
+
+TestRunner:test("it stands before the waiting dots and grows; neither the answer nor its reasoning has it", function()
+    local shown = {}
+    local saved_set = InputTextStub.setText
+    InputTextStub.setText = function(_self, text) shown[#shown + 1] = text end
+    local ok, content, _err, _polls, _done, reasoning = runStream({
+        { text = OPENED, delay = 0 }, { text = counted(50), delay = 4 }, { text = counted(900), delay = 6 },
+        { text = counted(300), delay = 6 },
+        { text = counted(nil, "Checking the clock.") .. counted(50) .. said("The clock is slow."), delay = 6 },
+        { text = CLOSED, delay = 1 } })
+    InputTextStub.setText = saved_set
+    TestRunner:assertTrue(ok, "stream completed")
+    TestRunner:assertEqual(shown[1], ".", "the dots alone before the first count")
+    for _idx, digits in ipairs({ "50", "950", "1,250" }) do
+        TestRunner:assertTrue(showedCount(shown, "", digits), digits .. ": " .. table.concat(shown, " | "))
+    end
+    TestRunner:assertEqual(content, "The clock is slow.", "the answer as sent")
+    TestRunner:assertEqual(reasoning, "Checking the clock.", "the summary as sent, for Show Reasoning")
+    TestRunner:assertTrue(not shown[#shown]:find("Thinking:", 1, true), "gone with the first words: " .. shown[#shown])
+end)
+
+TestRunner:test("with Console Debug on, its first event alone is written to the log", function()
+    local events, counts = 0, 0
+    local saved_print = print
+    print = function(...)  -- luacheck: ignore
+        local head, line = ...
+        if head ~= "SSE event:" then return saved_print(...) end
+        events = events + 1
+        if tostring(line):find("estimated_tokens", 1, true) then counts = counts + 1 end
+    end
+    local ran, ok = pcall(runStream, { { text = OPENED, delay = 0 }, { text = counted(50), delay = 1 },
+        { text = counted(900), delay = 1 }, { text = counted(300), delay = 1 }, { text = counted(200), delay = 1 },
+        { text = counted(nil, "Checking the clock.") .. said("The clock is slow.") .. CLOSED, delay = 1 } }, { debug = true })
+    print = saved_print  -- luacheck: ignore
+    TestRunner:assertTrue(ran and ok, "stream completed: " .. tostring(ok))
+    TestRunner:assertEqual(counts, 1, "one line, however long the model thinks")
+    TestRunner:assertEqual(events, 4, "and the other events before the first words: the opening two, the summary")
+end)
+
+TestRunner:test("a model that thinks again after its first words: the count in the pause, dots alone where it does not", function()
+    local shown, ok, content = shownDuring({
+        { text = OPENED .. counted(100) .. said("First words."), delay = 0 },
+        { text = counted(1100), delay = 12 }, { text = said(" More words."), delay = 12 },
+        { text = CLOSED, delay = 12 } })
+    TestRunner:assertTrue(ok, "stream completed")
+    TestRunner:assertEqual(content, "First words. More words.", "the answer as sent")
+    TestRunner:assertTrue(withDots("First words.", shown), "a pause with no thinking: " .. table.concat(shown, " | "))
+    TestRunner:assertTrue(showedCount(shown, "First words.\n\n", "1,200"), "one with: " .. table.concat(shown, " | "))
+    TestRunner:assertTrue(withDots("First words. More words.", shown), "and words after it bring the dots back alone")
+end)
+
+-- ------------------------------------------------------------------
 -- A web search in a stream (B797, PR #128). Proof that a search ran (citations,
 -- grounding data) gives the same marker as a search that starts. Arriving after
 -- the answer's text it closed that text as "words before a search", and text

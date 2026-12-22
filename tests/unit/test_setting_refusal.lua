@@ -280,39 +280,36 @@ TestRunner:test("only a setting this request carried is read as refused", functi
     TestRunner:assertEqual(levels(r.supported), "low,medium,high", "its levels")
 end)
 
--- Anthropic's refusals of titles (its live API, 2026-12-22): sent without the
--- header, and with a name it does not know
-local TITLES_WORD = "thinking.adaptive.display: Input should be 'summarized', 'omitted'"
-local TITLES_HEADER = "Unexpected value(s) `thinking-display-titles-2026-12-01` for the `anthropic-beta` header. "
+-- Anthropic's refusal of a beta's name it does not know (its live API, 2026-12-22)
+local COUNT_HEADER = "Unexpected value(s) `thinking-token-count-2026-05-13` for the `anthropic-beta` header. "
     .. "Please consult our documentation at platform.claude.com/docs or try again without the header."
 
-TestRunner:test("titles refused: the word or the header, only where the request asked for them", function()
+TestRunner:test("the running count refused: read as its own, only where the request asked for it", function()
     for name, text in pairs({
-        ["the word"] = TITLES_WORD,
-        ["the header"] = TITLES_HEADER,
-        ["the header, wrapped"] = "HTTP 400: " .. TITLES_HEADER .. "\n\nTip: something else",
-        ["an account that may not use it"] = "The beta feature thinking-display-titles-2026-12-01 is not available "
+        ["the header"] = COUNT_HEADER,
+        ["the header, wrapped"] = "HTTP 400: " .. COUNT_HEADER .. "\n\nTip: something else",
+        ["an account that may not use it"] = "The beta feature thinking-token-count-2026-05-13 is not available "
             .. "for this organization.",
     }) do
         for reasoning, carried in pairs({
-            ["nothing said about reasoning"] = { titles = true },
-            ["a level"] = { titles = true, reasoning = "on", effort = "high" },
-            ["the lowest level"] = { titles = true, reasoning = "on", effort = "low" },
+            ["nothing said about reasoning"] = { thinking_count = true },
+            ["a level"] = { thinking_count = true, reasoning = "on", effort = "high" },
+            ["the lowest level"] = { thinking_count = true, reasoning = "on", effort = "low" },
         }) do
             local refusal = read(text, carried)
-            TestRunner:assertEqual(refusal and refusal.setting, "titles", name .. ", " .. reasoning)
-            TestRunner:assertEqual(refusal and refusal.kind, "titles", name .. ", " .. reasoning .. ": a kind of its own")
+            TestRunner:assertEqual(refusal and refusal.setting, "thinking_count", name .. ", " .. reasoning)
+            TestRunner:assertEqual(refusal and refusal.kind, "thinking_count", name .. ", " .. reasoning .. ": a kind of its own")
         end
         local other = read(text, { reasoning = "on", effort = "high" })
-        TestRunner:assertTrue(other == nil or other.setting ~= "titles", name .. ": never of a request without them")
+        TestRunner:assertTrue(other == nil or other.setting ~= "thinking_count", name .. ": never of a request without it")
     end
     -- what else such a request can be refused for is still read as what it is
-    TestRunner:assertEqual(read(ANTHROPIC_TEMPERATURE, { titles = true }).setting, "temperature", "a temperature")
-    TestRunner:assertEqual(read(ANTHROPIC_LEVEL, { titles = true, reasoning = "on", effort = "xhigh" }).setting,
+    TestRunner:assertEqual(read(ANTHROPIC_TEMPERATURE, { thinking_count = true }).setting, "temperature", "a temperature")
+    TestRunner:assertEqual(read(ANTHROPIC_LEVEL, { thinking_count = true, reasoning = "on", effort = "xhigh" }).setting,
         "effort", "a level")
-    for _idx, text in ipairs({ "HTTP 429: " .. TITLES_HEADER, "HTTP 401: " .. TITLES_WORD, "Overloaded",
+    for _idx, text in ipairs({ "HTTP 429: " .. COUNT_HEADER, "HTTP 401: " .. COUNT_HEADER, "Overloaded",
             "messages.3.content.0: `thinking` blocks in the latest assistant message cannot be modified." }) do
-        TestRunner:assertEqual(read(text, { titles = true }), nil, text)
+        TestRunner:assertEqual(read(text, { thinking_count = true }), nil, text)
     end
 end)
 
@@ -380,7 +377,7 @@ TestRunner:test("each refusal is kept as its lesson, in the file, per exact id",
             on("minimal")).no_efforts), "minimal", "a level refused with no list")
         TestRunner:assertEqual(learn("x does not support parameter reasoningEffort", OFF).reasoning_param, false,
             "the parameter refused")
-        TestRunner:assertEqual(learn(TITLES_WORD, { titles = true }).titles, false, "titles refused")
+        TestRunner:assertEqual(learn(COUNT_HEADER, { thinking_count = true }).thinking_count, false, "the count refused")
         TestRunner:assertEqual(ModelConstraints.learnFromRefusal("openrouter", "newlab/m1", nil), nil, "no refusal")
         TestRunner:assertEqual(ModelConstraints.learnFromRefusal("openrouter", nil,
             { setting = "temperature" }), nil, "no model")
@@ -392,7 +389,7 @@ TestRunner:test("each refusal is kept as its lesson, in the file, per exact id",
         TestRunner:assertEqual(back.forced_tool, false, "forced_tool")
         TestRunner:assertEqual(back.temperature, false, "temperature")
         TestRunner:assertEqual(back.reasoning_param, false, "reasoning_param")
-        TestRunner:assertEqual(back.titles, false, "titles")
+        TestRunner:assertEqual(back.thinking_count, false, "thinking_count")
         TestRunner:assertEqual(levels(back.efforts), "low,medium,high,max", "efforts")
         TestRunner:assertEqual(levels(back.no_efforts), "minimal", "no_efforts")
         TestRunner:assertTrue(type(back.at) == "number" and back.at > 0, "when it was learned")
@@ -1086,7 +1083,7 @@ TestRunner:test("a run nobody watches says nothing, and the size repair's budget
     end)
 end)
 
-TestRunner:test("titles refused: sent again with the summary, kept, and nothing is said", function()
+TestRunner:test("the running count refused: sent again without it, kept, and nothing is said", function()
     withStore(function()
         withNotices(function(shown)
             local function body(cfg)
@@ -1097,11 +1094,11 @@ TestRunner:test("titles refused: sent again with the summary, kept, and nothing 
             local query = newQuery("anthropic", "claude-sonnet-5-6", cfg)
             query.dispatch(cfg)
             local thinking, beta = body(query.sent[1])
-            TestRunner:assertEqual(thinking.display, "titles", "the premise: it asks for titles")
-            TestRunner:assertTrue(beta ~= nil, "with their header")
+            TestRunner:assertEqual(beta, ModelConstraints.THINKING_COUNT_BETA, "the premise: it asks for the count")
+            TestRunner:assertEqual(thinking.display, "summarized", "beside the summary")
             -- the router notes it where the handler answers (its own line, below)
-            query.heal.titles = true
-            TestRunner:assertEqual(query.refused("HTTP 400: " .. TITLES_HEADER), true, "the refusal is answered")
+            query.heal.thinking_count = true
+            TestRunner:assertEqual(query.refused("HTTP 400: " .. COUNT_HEADER), true, "the refusal is answered")
             TestRunner:assertEqual(#query.sent, 2, "one more request")
             thinking, beta = body(query.sent[2])
             TestRunner:assertEqual(thinking.type, "adaptive", "it still reasons")
@@ -1109,19 +1106,18 @@ TestRunner:test("titles refused: sent again with the summary, kept, and nothing 
             TestRunner:assertEqual(beta, nil, "with no beta header")
             TestRunner:assertEqual(#shown, 0, "nothing for the reader to know")
             TestRunner:assertEqual(query.warnings, 1, "the log has its line")
-            TestRunner:assertEqual(ModelOverrides.learned("anthropic", "claude-sonnet-5-6").titles, false, "kept")
+            TestRunner:assertEqual(ModelOverrides.learned("anthropic", "claude-sonnet-5-6").thinking_count, false, "kept")
             TestRunner:assertEqual(ModelOverrides.learned("anthropic", "claude-opus-5-6"), nil, "for this model alone")
-            TestRunner:assertEqual(query.refused("HTTP 400: " .. TITLES_HEADER), false, "once per query")
-            TestRunner:assertEqual(body(cfg).display, "summarized", "the next request is right the first time")
+            TestRunner:assertEqual(query.refused("HTTP 400: " .. COUNT_HEADER), false, "once per query")
+            TestRunner:assertEqual(select(2, body(cfg)), nil, "the next request is right the first time")
             -- an action's off asks for nothing, lesson or not
             local off_cfg = baked("anthropic", "claude-sonnet-5-6", Actions.highlight.eli5)
             TestRunner:assertEqual(body(off_cfg).display, "omitted", "off stays without a summary")
         end)
     end)
-    -- where the router learns that a request asked for them, and hands it on
-    TestRunner:assertTrue(router_src:find('heal.titles = type(result) == "table" and result._titles == true', 1, true) ~= nil,
+    -- where the router learns that a request asked for it
+    TestRunner:assertTrue(router_src:find('heal.thinking_count = type(result) == "table" and result._thinking_count == true', 1, true) ~= nil,
         "the handler's word, taken at every dispatch")
-    TestRunner:assertTrue(router_src:find("reasoning_titles = heal.titles", 1, true) ~= nil, "and given to the stream")
 end)
 
 TestRunner:test("each notice is one short line in plain words", function()

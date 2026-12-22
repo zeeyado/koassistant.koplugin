@@ -702,16 +702,16 @@ TestRunner:test("Forget refused settings: what was learned, in words, and a ques
     end)
 end)
 
--- What this lesson does (the reasoning's short lines while a Claude 5.6 model
--- thinks, asked for no more) is test_setting_refusal's; here, that the reader
--- can see it and take it back like the others.
-TestRunner:test("Forget refused settings: a model that no longer sends its reasoning's lines while it thinks", function()
+-- What this lesson does (the running count of a Claude 5.6 model's thinking, asked
+-- for no more) is test_setting_refusal's; here, that the reader can see it and take
+-- it back like the others.
+TestRunner:test("Forget refused settings: a model that no longer sends a running count of its thinking", function()
     reset()
     withStore(function()
-        ModelOverrides.recordLearned("anthropic", "claude-sonnet-5-6", { titles = false })
+        ModelOverrides.recordLearned("anthropic", "claude-sonnet-5-6", { thinking_count = false })
         plugin(OPENROUTER):showRefusedSettings("anthropic")
         TestRunner:assertTrue(ui:top().text:find(
-            "claude-sonnet-5-6\n• Shows its reasoning only once it is done\n\nForget this?", 1, true) ~= nil, ui:top().text)
+            "claude-sonnet-5-6\n• Sends no running count of its thinking\n\nForget this?", 1, true) ~= nil, ui:top().text)
         ui:tap("Forget")
         TestRunner:assertEqual(ModelOverrides.learned("anthropic", "claude-sonnet-5-6"), nil, "forgotten")
     end)

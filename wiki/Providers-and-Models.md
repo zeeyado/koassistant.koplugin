@@ -283,7 +283,7 @@ KOAssistant sends each model the settings it knows the model takes. What it know
 - **No reasoning setting at all:** none is sent.
 - **The required lookup of Text Search** (each round of a search normally requires the model to call a tool): the model is asked without the requirement and decides for itself whether to search.
 - **A temperature:** it is left out.
-- **The short lines the newest Claude models show while they reason** ([Viewing the reasoning](Reasoning-Web-Search-and-Text-Search#what-each-model-can-do)): the summary of their reasoning is asked for instead, which comes when they are done.
+- **The running count of the newest Claude models' thinking** ([Viewing the reasoning](Reasoning-Web-Search-and-Text-Search#what-each-model-can-do)): it is left out, and the window keeps its waiting dots until the answer starts.
 
 A short line at the top of the screen says what changed, once ("This model always reasons: Off now sends its lowest level."); the last one changes no answer and goes without a line. Every later request to that model is right the first time, after a restart too. A request is sent again at most once for each of these settings; a second refusal of the same kind, and a refusal that names none of them, is shown as the provider wrote it.
 

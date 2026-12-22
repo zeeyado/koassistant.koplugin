@@ -142,7 +142,7 @@ TestRunner:test("its capabilities are the family's, and tools still come from th
         TestRunner:assertEqual(has("no_sampling_params"), true, id .. " no sampling parameters")
         TestRunner:assertEqual(has("no_forced_tool_choice"), true, id .. " no forced tool call")
         TestRunner:assertEqual(has("extended_thinking"), false, id .. " no budget mode")
-        TestRunner:assertEqual(has("late_thinking_summary"), true, id .. " titles while it reasons")
+        TestRunner:assertEqual(has("late_thinking_summary"), true, id .. " sends its summary only when it has reasoned")
         TestRunner:assertEqual(has("tools"), true, id .. " tools (the family entry of the list)")
         TestRunner:assertEqual(has("no_such_capability"), false, id .. " an unknown capability")
         TestRunner:assertEqual(ModelConstraints.supportsWebSearch("anthropic", id), true, id .. " web search")

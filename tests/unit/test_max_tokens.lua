@@ -214,6 +214,37 @@ do
         "effectiveMaxTokens: top-level additional_parameters pin (anthropic reads it as a pin)")
 end
 
+-- deepAnswerBudget: Claude's two highest levels, streamed, get the model's own longest
+-- answer (at max one answer used 31,862 of 32,768 tokens to think and was cut).
+do
+    local B, E = ModelConstraints.deepAnswerBudget, ModelConstraints.effectiveMaxTokens
+    for _idx, model in ipairs({ "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5",
+            "claude-fable-5-2" }) do
+        for _j, level in ipairs({ "xhigh", "max" }) do
+            TestRunner.assert(B("anthropic", model, level, true) == 128000, model .. " at " .. level .. ": its own longest answer")
+            TestRunner.assert(B("anthropic", model, level, false) == nil, model .. " at " .. level .. ", not streamed: the usual")
+        end
+        for _j, level in ipairs({ "low", "medium", "high" }) do
+            TestRunner.assert(B("anthropic", model, level, true) == nil, model .. " at " .. level .. ": the usual")
+        end
+        TestRunner.assert(B("anthropic", model, nil, true) == nil, model .. " with no level: the usual")
+    end
+    TestRunner.assert(B("anthropic", "claude-sonnet-4-6", "xhigh", true) == nil, "a level the model does not have: the usual")
+    TestRunner.assert(B("openrouter", "anthropic/claude-opus-5.6", "max", true) == nil, "Anthropic's own service alone")
+    TestRunner.assert(B(nil, nil, "max", true) == nil, "nothing known: the usual")
+    -- the number the per-minute limits and the size checks read is the same
+    local function sized(level, extra)
+        local config = { api_params = { output_config = { effort = level } }, features = {} }
+        for key, value in pairs(extra or {}) do config[key] = value end
+        return E("anthropic", "claude-opus-5-6", config)
+    end
+    TestRunner.assert(sized("max") == 128000 and sized("xhigh") == 128000, "effectiveMaxTokens: the two highest levels")
+    TestRunner.assert(sized("high") == TARGET, "effectiveMaxTokens: high keeps the usual")
+    TestRunner.assert(sized("max", { features = { enable_streaming = false } }) == TARGET, "effectiveMaxTokens: streaming off")
+    TestRunner.assert(E("anthropic", "claude-opus-5-6", { api_params = { max_tokens = 4096, output_config = { effort = "max" } } }) == 4096,
+        "effectiveMaxTokens: a pin is a pin")
+end
+
 -- parseMaxTokensError: the self-heal's decision function. Only provider-STATED
 -- numbers may be acted on — a misparse here caches a wrong ceiling silently.
 do

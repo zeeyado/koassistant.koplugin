@@ -550,14 +550,21 @@ TestRunner:test("following never shows a page that holds only the waiting dots",
     TestRunner:assertEqual(SM._followPage(boxOf({ text, { { { word = "…" } } } })), 2, "only the waiting dots count, not the answer's own marks")
     TestRunner:assertEqual(SM._followPage(boxOf({ { { { word = "..." } } } })), 1, "a single page is the page")
     TestRunner:assertEqual(SM._followPage({ page_count = 3 }), 3, "no document to read: the last page, as before")
+    -- a model that thinks again after its first words: its count stands before the dots
+    local line = "Thinking: about 1,250 tokens so far .."
+    local counted = { { { word = "Thinking:" }, { word = "about" }, { word = "1,250" }, { word = "tokens" } },
+        { { word = "so" }, { word = "far" }, { word = ".." } } }
+    TestRunner:assertEqual(SM._followPage(boxOf({ text, counted }), line), 1, "the count alone on a new page: the text's page")
+    TestRunner:assertEqual(SM._followPage(boxOf({ text, counted }), nil), 2, "the same words of an answer are its text")
+    TestRunner:assertEqual(SM._followPage(boxOf({ text, { text[1], counted[1], counted[2] } }), line), 2, "under a line of text: that page")
     -- the render and the jump to the end both ask it
     local f = assert(io.open(PLUGIN_DIR .. "/koassistant/request/stream_markdown.lua", "r"))
     local src = f:read("*a")
     f:close()
-    TestRunner:assertTrue(src:find("local page = self.follow and followPage(box) or math.min(keep_page, box.page_count)", 1, true) ~= nil,
+    TestRunner:assertTrue(src:find("local page = self.follow and followPage(box, self.waiting) or math.min(keep_page, box.page_count)", 1, true) ~= nil,
         "the render")
     local jump = src:match("function StreamMarkdown:jumpToEnd%(%)(.-)\nend\n")
-    TestRunner:assertTrue(jump ~= nil and jump:find("followPage(box) < box.page_count", 1, true) ~= nil, "the jump to the end")
+    TestRunner:assertTrue(jump ~= nil and jump:find("followPage(box, self.waiting) < box.page_count", 1, true) ~= nil, "the jump to the end")
 end)
 
 TestRunner:test("the hand-off: the captured words land through the viewer's own split and ordinal", function()
@@ -583,13 +590,28 @@ TestRunner:test("the hand-off: the captured words land through the viewer's own 
     TestRunner:assertTrue(out:find(div .. "<p>" .. anchor, 1, true) + #div + 3 == out:find(anchor, 1, true), "the first occurrence with ordinal 1")
 end)
 
+TestRunner:test("a streamed page writes no line of its own into the log each time it is drawn", function()
+    -- drawn again at every step of the waiting dots: a line each time that it has no label (583 in one wait)
+    local logger = require("koassistant.core.logger")
+    local saved_dbg, lines = logger.dbg, {}
+    logger.dbg = function(...) lines[#lines + 1] = table.concat({ ... }, " ") end
+    local html, features = "<p>Words of an answer.</p>", { chat_exchange_page_breaks = true }
+    local ok, out = pcall(RealViewer.markdownFinish, html, { features = features })
+    local streamed = #lines
+    RealViewer._applyExchangePageBreaks(html, { features = features })
+    logger.dbg = saved_dbg
+    TestRunner:assertTrue(ok and out:find("Words of an answer.", 1, true) ~= nil, "drawn: " .. tostring(out))
+    TestRunner:assertEqual(streamed, 0, "no line: " .. table.concat(lines, " | "))
+    TestRunner:assertEqual(#lines, 1, "a chat window with no label still has its one")
+end)
+
 TestRunner:test("the stream handler: the Markdown view where the plain widget's lines were read", function()
     local f = assert(io.open(PLUGIN_DIR .. "/koassistant/request/stream_handler.lua", "r"))
     local src = f:read("*a")
     f:close()
     TestRunner:assertTrue(src:find("inputtext_class = markdown_stream and StreamMarkdown or StreamText", 1, true) ~= nil, "the class by setting")
     TestRunner:assertTrue(src:find("if iw and iw.markdown_stream then return iw:capturePosition() end", 1, true) ~= nil, "the capture")
-    TestRunner:assertTrue(src:find("iw.follow = auto_scroll_active\n                    iw:setText(display)", 1, true) ~= nil, "the tick")
+    TestRunner:assertTrue(src:find("iw.follow = auto_scroll_active\n                    iw.waiting = pause.frame\n                    iw:setText(display)", 1, true) ~= nil, "the tick")
     TestRunner:assertTrue(src:find("if stw and stw.htmlbox_widget then return stw.htmlbox_widget.page_number end", 1, true) ~= nil, "the hooks' position")
     TestRunner:assertTrue(src:find("not hidden_streaming or false", 1, true) ~= nil, "never for a hidden stream")
     local g = assert(io.open(PLUGIN_DIR .. "/koassistant/request/gpt_query.lua", "r"))

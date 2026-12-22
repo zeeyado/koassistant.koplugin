@@ -5262,8 +5262,8 @@ function AskGPT:showRefusedSettings(provider, on_change)
     if learned.pictures ~= nil then
       lines[#lines + 1] = "• " .. (learned.pictures and _("Is sent pictures, as you chose") or _("Reads no pictures"))
     end
-    if learned.titles == false then
-      lines[#lines + 1] = "• " .. _("Shows its reasoning only once it is done")
+    if learned.thinking_count == false then
+      lines[#lines + 1] = "• " .. _("Sends no running count of its thinking")
     end
   end
   if #models > SHOWN then
