@@ -27,6 +27,20 @@ return function(S)
     profile:saveSetting("setup_wizard_completed", true)
     profile:flush()
 
+    -- The clock stands still and the battery stays as it is, so a picture made
+    -- again differs only where the plugin's screen does: the menu's clock and
+    -- battery, a result's age ("1d ago"), and the input window's hint, which is
+    -- picked by the time. The day after the staged X-Ray was built, at the
+    -- minute, the battery and the hints the first pictures were shot with.
+    local real_time, real_date = os.time, os.date
+    local NOW = real_time({ year = 2026, month = 12, day = 13, hour = 10, min = 11, sec = 7 })
+    os.time = function(t) if t then return real_time(t) end return NOW end --luacheck: ignore
+    os.date = function(format, t) return real_date(format, t or NOW) end --luacheck: ignore
+    local powerd = require("device"):getPowerDevice()
+    powerd.getCapacity = function() return 99 end
+    powerd.isCharging = function() return false end
+    powerd.isCharged = function() return false end
+
     -- Fake keys, shaped like real ones, never sent anywhere
     W.FAKE = {
         anthropic = "sk-ant-api03-wikishot0000000000000000000000000000000000000000000000",
