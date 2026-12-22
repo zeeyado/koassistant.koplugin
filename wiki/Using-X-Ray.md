@@ -56,7 +56,7 @@ Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…
 
 ### The X-Ray Settings panel
 
-**X-Ray Settings…** is a row of the X-Ray popup and of the X-Ray browser's ☰ menu on every page. Both open the same short panel:
+**X-Ray Settings…** is a row of the X-Ray popup, of the X-Ray browser's ☰ menu on every page, and of the gear menu on an entry's page. Each opens the same short panel:
 
 - **Automatic X-Ray: …** for this book ([Automatic X-Ray](#automatic-x-ray): Follow global, On or Off; shown for an open EPUB or other flowing book).
 - **Spoiler protection: …** for this book.
@@ -196,10 +196,12 @@ The browsable menu was first inspired by the [X-Ray Plugin for KOReader by 0zd3m
 
 ### Entry pages
 
-Tap an entry for its page: its description, the aliases the AI found (a nickname, a formal name, a title; shown for every category), and its buttons along the bottom.
+Tap an entry for its page. It fills the screen: the entry's name as the heading; under it, in small letters, what it is (a person's role, an event's chapter) and the other names the AI found (a nickname, a formal name, a title; shown for every category); then its description, and its buttons along the bottom. The title bar says where you are in the list you came from (**Cast · 3 of 14**). A page key, or a tap on the right half of the text, turns the page of a long entry, and at its end goes on to the next entry; a page key back, or a tap on the left half, does the same the other way.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png" width="360" alt="An entry's page: its other names and its description, then its buttons (Connections, Appearances, History, Chat about this) over the way back, the arrows and More…"></a><br>
-<sub>KOAssistant 0.26.0</sub>
+The page is drawn as your [chat windows](Chat-Windows#markdown-and-plain-text) are: the same view (Markdown or Plain Text), the same fonts, text size and alignment. Its gear icon has **Font Size** and **Alignment**, which count for the chat windows too, and above them **X-Ray Settings…** ([the panel](#the-x-ray-settings-panel)) and **Quick Settings**. A carried entry's page, Current State and the History below are drawn the same way.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png" width="360" alt="An entry's page: the name as its heading, the role and the other names in small letters, the description, then its buttons (Connections, Appearances, History, Chat about this) over the way back, the arrows and More…"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 Under the description, **First appears** and **Last seen** name the chapter and page where the book first writes the entry's name and where it last does, as far as you have read (with spoiler protection off, or in a finished book, the second line reads **Last appears** and counts the whole book). The two lines come from the book's name index, not from the AI, so they cost nothing and are exact; they show in EPUBs once the index holds the entry's names (the underlines keep it up to date, and Chapter Appearances builds it when asked). They are on the page only: **Chat about this** does not send them.
 
@@ -208,11 +210,11 @@ Along the bottom are two rows of buttons:
 - **Your buttons.** As shipped: **Connections (N)**, **Appearances** ([Chapter Appearances](#chapter-appearances)), **History** (in a book with checkpoints; below) and **Chat about this**. You choose which buttons stand here, and in which order (below). A button with nothing for this entry (no connections, no highlights, no pictures) keeps its place, greyed out.
 - **The fixed row.** **←** with the name of where it leads (the category, or the entry you came from), the two arrows that step through the list you came from, and **More…**: everything that is not a button on the page, then the page's own settings.
 
-Entries of Story Arc, Argument Development, Arguments, Findings and Figures & Data, and the status entry, have no Appearances or AI Wiki. The status entry (Current State, Current Position or the Conclusion) is no entry among entries: its page has **History** and **Chat about this**, and keeps no greyed-out place for buttons it can never use.
+Entries of Story Arc, Argument Development, Arguments, Findings and Figures & Data, and the status entry, have no Appearances or AI Wiki. The status entry (Current State, Current Position or the Conclusion) is no entry among entries: its page has **History** and **Chat about this**, and keeps no greyed-out place for buttons it can never use. Its conflicts and open questions stand there as lists, each under its own heading.
 
 **Connections (N)** opens the entries this one is tied to as a list over the page: each name with what ties the two under it (the entry's own first line when the AI gave no reason). First come the entries this one names. Under **Entries that name this one** follow the ones that name it without being named back (the AI often writes a tie in one of the two entries only), each with the link in that entry's own words, such as "Name (her uncle)". The number on the button counts both groups; an event of the story arc that names somebody is not counted. Tap a row for that entry's page; its **←** button is named after the entry you came from and returns to it. Long-press a row to read the whole line as the AI wrote it. A tap beside the list closes it. Character connections and cross-category references (places to characters, themes to characters, and so on) are both listed. References are matched across all categories by name, alias and partial name, and repeated links to the same entry are always collapsed.
 
-**History** shows how the entry read at each checkpoint, one step at a time. Nothing is sent to the AI: it reads the versions already on your device. It opens on the entry as your X-Ray shows it now, under a line that says how far into the book that version reaches: **Up to 40%** (with the chapter it ends with, when the checkpoint sits at a chapter's end), **Introduction** for the first, spoiler-free version, **The whole book** for the last. **◀ Earlier** and **Later ▶** step to the version before and the one after, and each button says where it leads; a button with nothing that way stays in its place, greyed out. Checkpoints through which the entry did not change are one step, marked **Unchanged since 20%**, and every part of the entry counts, not its description alone: its role, its other names, a place's significance, a term's definition. What earlier books of a group say about the entry is left out: the History is this book's own. Under spoiler protection the first step past your reading position asks before it shows, once for the window, and every such step is marked ⚠. The button under the two closes the window; from an entry's page it carries the entry's name. **Current State** has a History too: where things stood at each checkpoint, ending with the Conclusion once a version covers the whole book.
+**History** shows how the entry read at each checkpoint, one step at a time. Nothing is sent to the AI: it reads the versions already on your device. It opens on the entry as your X-Ray shows it now, under a heading that says how far into the book that version reaches: **Up to 40%** (with the chapter it ends with, when the checkpoint sits at a chapter's end), **Introduction** for the first, spoiler-free version, **The whole book** for the last. **◀ Earlier** and **Later ▶** step to the version before and the one after, and each button says where it leads; a button with nothing that way stays in its place, greyed out. Checkpoints through which the entry did not change are one step, marked **Unchanged since 20%**, and every part of the entry counts, not its description alone: its role, its other names, a place's significance, a term's definition. What earlier books of a group say about the entry is left out: the History is this book's own. Under spoiler protection the first step past your reading position asks before it shows, once for the window, and every such step is marked ⚠. The button under the two closes the window; from an entry's page it carries the entry's name. **Current State** has a History too: where things stood at each checkpoint, ending with the Conclusion once a version covers the whole book.
 
 **Choosing the buttons.** **More… → Buttons on this page…** lists every button the page can have: Connections, Appearances, History, Chat about this, AI Wiki, Illustrate, Pictures, Your highlights and → Group. Tap one to put it on the page or to take it off; long-press one that is on the page to move it. More than four make two rows, and what is not ticked stays under More…. The setup is one for all books, and the list is also in Settings → Reading & Library → X-Ray → Entry Page Buttons.
 
@@ -227,9 +229,9 @@ Entries of Story Arc, Argument Development, Arguments, Findings and Figures & Da
 - **Pictures (N)…**: beside Illustrate…, when pictures show this entry (drawn from it, or from a passage that names it): the gallery opened on them; see [Image Generation](Image-Generation#the-gallery).
 - **→ Group**, when the book is in a group: the same entry in the group's other books.
 - Under the **Edit this entry** divider: **Names and matching…**, **Look in pictures…** for a person (while Illustrate… is offered), **Merge with another entry…**, and **Link with a group member's entry…** in a book group. See [Managing entries](#managing-entries). An entry you added from the carried list (**Add as a new entry**) also has **Move back to carried list** (see [Book Groups and Series](Book-Groups-and-Series)).
-- Under a double line, the page's own settings: **Buttons on this page…**, **Entry Page Connections: …** and **X-Ray Settings…** ([the X-Ray Settings panel](#the-x-ray-settings-panel)).
+- Under a double line, what the page shows: **Buttons on this page…** and **Entry Page Connections: …**. The other settings are in the page's gear menu.
 
-In a book group, an entry page also lists what the group's other X-Rays say about it, under "In other books of the group:" (the start of each book's entry, display only; a later volume appears only once every book before it is read or has spoiler protection off).
+In a book group, the page ends with what the group's other books have on the entry, one block for each book under **In other books of the group**: the line that came along from that book or, where there is none, the start of that book's own entry. It is for reading only, and a later volume appears only once every book before it is read or has spoiler protection off.
 
 ### Chapter Appearances
 
@@ -264,7 +266,7 @@ Each result is a row like a category page's: the name, a role beside it, and a l
 
 ### Selecting text in the browser
 
-Hold to select text on an entry page. One word on a short hold opens the dictionary, or the entry of that name when the word is another entry's name; anything else (a long press on one word included) opens a popup with Copy, Dictionary, Wikipedia, Translate, Look up in X-Ray and Add to Notebook.
+Hold to select text on an entry page, as in every KOAssistant window ([Selecting text in a window](Chat-Windows#selecting-text-in-a-window)). One word on a short hold opens the dictionary, or the entry of that name when the word is another entry's name; anything else (a long press on one word included) opens the selection popup, with Copy, Dictionary, Wikipedia, Translate, Look up in X-Ray, your quick actions, Chat/Action and Add to Notebook.
 
 ### The browser menu
 

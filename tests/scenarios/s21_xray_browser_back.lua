@@ -105,8 +105,9 @@ if S.check(menu.page_num >= 2 and #menu.item_table == #NAMES,
     UIManager:forceRePaint()
     S.check(menu.page == 2, "the reader turns to its second page")
     S.tap({ "^Wren Sallow" })
-    S.check(S.top() == XrayBrowser._detail_viewer and title():find("Wren Sallow", 1, true) ~= nil,
-        "an entry of that page opens (" .. title() .. ")")
+    S.check(S.top() == XrayBrowser._detail_viewer and S.pageName():find("Wren Sallow", 1, true) ~= nil,
+        "an entry of that page opens (" .. S.pageName() .. ")")
+    S.check(title() == tr("Cast") .. " · 15 of 15", "its title says where the reader stands in the list (" .. title() .. ")")
     S.shot("entry")
     -- 1. its connections: a list over the page
     local page = S.top()
@@ -126,8 +127,8 @@ if S.check(menu.page_num >= 2 and #menu.item_table == #NAMES,
     S.shot("connections")
     -- 2. a row opens its target; that page's back button returns to the entry
     S.tap({ "^Ivo Marsh" }, list)
-    S.check(S.top() == XrayBrowser._detail_viewer and S.top() ~= page and title():find("Ivo Marsh", 1, true) ~= nil,
-        "a row opens the entry it names (" .. title() .. ")")
+    S.check(S.top() == XrayBrowser._detail_viewer and S.top() ~= page and S.pageName():find("Ivo Marsh", 1, true) ~= nil,
+        "a row opens the entry it names (" .. S.pageName() .. ")")
     local back_says = ""
     for _idx, b in ipairs(S.buttons(S.top())) do
         if tostring(b.text):find("^←") then back_says = tostring(b.text) break end
@@ -136,8 +137,8 @@ if S.check(menu.page_num >= 2 and #menu.item_table == #NAMES,
     S.shot("target")
     S.tap({ "^←" })
     -- 3. the entry again, the Cast under it on its second page
-    S.check(S.top() == XrayBrowser._detail_viewer and title():find("Wren Sallow", 1, true) ~= nil,
-        "that button shows the entry again (" .. title() .. ")")
+    S.check(S.top() == XrayBrowser._detail_viewer and S.pageName():find("Wren Sallow", 1, true) ~= nil,
+        "that button shows the entry again (" .. S.pageName() .. ")")
     S.check(#menu.item_table == #NAMES and menu.page == 2,
         "and under it the Cast, on the page the reader left (page " .. tostring(menu.page) .. ")")
     S.shot("entry_again")

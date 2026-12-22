@@ -238,8 +238,8 @@ S.shot("cast")
 first:onTapSelect(nil, { pos = Geom:new{ x = first.dimen.x + 20, y = first.dimen.y + 20 } })
 S.settle()
 local entry_page = S.top()
-S.check(entry_page ~= menu and tostring(entry_page.title):find("Tamsin Vael", 1, true) ~= nil,
-    "a tap on a described row opens that entry (" .. tostring(entry_page.title) .. ")")
+S.check(entry_page ~= menu and S.pageName(entry_page):find("Tamsin Vael", 1, true) ~= nil,
+    "a tap on a described row opens that entry (" .. S.pageName(entry_page) .. ")")
 UIManager:close(entry_page)
 S.settle()
 S.check(S.top() == menu, "and closing it shows the list again")

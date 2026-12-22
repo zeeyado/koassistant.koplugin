@@ -8,6 +8,7 @@ Every answer opens in a window where you read it, reply, copy or save it, and ch
 - **Dictionary windows** (the compact popup and the full-size window), with button rows of their own, and the **translate window**, with one row and the rest under **More…**: both are described on [Dictionary and Translation](Dictionary-and-Translation). Their **→ Chat** button opens the answer in a full chat window.
 - **Artifact windows**: summaries, analyses, a book's About, AI Wiki entries, pinned answers, X-Ray versions and the like. They have one row of buttons too, with the rest under **More…**: what each does is on [Artifacts and Caching](Artifacts-and-Caching#the-artifact-window).
 - **Minimal Popup**: a small popup for short answers, with no button row ([below](#minimal-popup)).
+- **An X-Ray's pages** (an entry, Current State, an entry's History): they fill the screen and have buttons of their own, and their text is drawn as in a chat window, with the same gear: [Entry pages](Using-X-Ray#entry-pages).
 
 The chat, dictionary, translate and artifact windows share the gear menu, the switch between Markdown and Plain Text (**MD ON / TXT ON**; in the chat, translate and artifact windows it is **More… → View** unless you put the button on the row), the long-press on **Close** and text selection. All of them but the compact dictionary popup follow the window size setting.
 
@@ -66,7 +67,7 @@ Saving, tags, pinning and starring are explained on [Conversations, Notebooks an
 
 **Other ways to close a window:** **×** in the title bar, a tap outside the window, the Back key, or any multiswipe.
 
-**Moving around:** swipe left or right on the text to turn its pages. A swipe up or down on the text refreshes the whole screen (handy against e-ink ghosting).
+**Moving around:** swipe left or right on the text to turn its pages; on a computer the mouse wheel does it too. A swipe up or down on the text refreshes the whole screen (handy against e-ink ghosting).
 
 **Links:** in Markdown view, tapping a link (plain web addresses become links too) opens KOReader's external link dialog: Copy, Show QR code, Open in browser, and any registered plugin actions (e.g., Add to Wallabag). When no book is open, a basic version of the dialog is shown: Copy and Show QR code, plus Add to Wallabag when that plugin is installed and Open in browser when the device can open links.
 
@@ -81,7 +82,7 @@ Tap the gear icon in the title bar:
   See [Replying](#replying) for what happens when the pick is another provider's model.
 - **AI response language**, under the model, when Your Languages holds two or more (not in Translate and dictionary chats, which name their own language): the language the chat is answered in. Tap it for **Follow** and each of Your Languages; a pick is this chat's language for its next replies and the later ones, a chat you resume keeps it, and the row then reads "(this chat)". See [Languages](Languages#a-chats-own-language).
 - **Quick Settings**: the [Quick Settings panel](Setup-Gestures-and-Panels#quick-settings) over the window. A model you change there while it was opened from a chat becomes that chat's model too. Windows with no Reply button (dictionary, translate and artifact windows) have this row without the model and language rows.
-- **Font Size**: 12 to 32 (default 20). It sizes the Markdown view (Plain Text uses a fixed size) and the text of the streaming window.
+- **Font Size**: 12 to 32 (default 20). It sizes the Markdown view (Plain Text uses a fixed size), the text of the streaming window, and an X-Ray's pages in both views.
 - **Alignment** (Markdown view; Plain Text starts every paragraph at its own side): cycles **Auto → Left → Justify → Right**. Auto, the default, follows each paragraph's own direction (left for LTR, right for RTL) instead of forcing one side, so RTL answers align right; Left and Right put every paragraph on that side, right-to-left ones included.
 - **Reset to Defaults**: font size 20 and Auto alignment.
 - **Window Size**: Standard or Expanded, the same setting as Display Settings ([Window size and rotation](#window-size-and-rotation)). Not offered on compact dictionary popups.

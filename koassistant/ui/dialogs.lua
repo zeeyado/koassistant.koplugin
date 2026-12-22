@@ -12641,10 +12641,11 @@ local function showPredecessorEntity(opts)
             end,
         }
     end
-    local rows = {}
-    if #action_row > 0 then rows[#rows + 1] = action_row end
-    rows[#rows + 1] = { { text = _("Close"), callback = function() UIManager:close(viewer) end } }
-    viewer = XrayCard.showFullDetail(hit, { buttons_table = rows })
+    XrayCard.showFullDetail(hit, {
+        ui = opts.ui, plugin = opts.plugin, configuration = opts.config, document_path = opts.document_path,
+        buttons = #action_row > 0 and { action_row } or nil,
+        on_open = function(window) viewer = window end,
+    })
 end
 
 -- Grouped results Menu for earlier-book hits (S2/S3): a "From <title>"

@@ -15,6 +15,11 @@ runs the whole suite).
     ui:type("at night")      -- what an InputDialog's getInputText returns
     ui:tapOutside()          -- a tap outside the top dialog (or the Back key)
     ui:restore()
+
+A test whose pages are windows of the plugin's own (an X-Ray entry's page is a
+chat window) names their modules, loaded: Recorder.install({ "koassistant.ui.
+chatgptviewer" }). Their `new` is recorded too, less the widget it would lay
+out; every other method is the real class's (onClose runs its close_callback).
 ]]
 
 local Recorder = {}
@@ -28,7 +33,7 @@ local WIDGETS = {
 local R = {}
 R.__index = R
 
-function Recorder.install()
+function Recorder.install(also)
     local self = setmetatable({ stack = {}, shown = {}, saved = { modules = {} } }, R)
     local UIManager = require("ui/uimanager")
     self.UIManager = UIManager
@@ -53,7 +58,10 @@ function Recorder.install()
         end
         return false
     end
-    for _idx, name in ipairs(WIDGETS) do
+    local names = {}
+    for _idx, name in ipairs(WIDGETS) do names[#names + 1] = name end
+    for _idx, name in ipairs(also or {}) do names[#names + 1] = name end
+    for _idx, name in ipairs(names) do
         local mod = package.loaded[name]
         local fresh = mod == nil
         if fresh then

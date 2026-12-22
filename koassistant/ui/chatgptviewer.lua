@@ -1423,6 +1423,15 @@ local ChatGPTViewer = InputContainer:extend {
   -- Shows only: MD/Text, Copy, Scroll, Close (plus Regenerate/Delete if callbacks provided)
   simple_view = false,
 
+  -- A page of the plugin's own in this window's drawing, over the whole screen
+  -- (an X-Ray's entry: koassistant/xray/xray_page.lua): no frame, never moved,
+  -- its buttons the caller's (`buttons_table`), `text` the page as plain text.
+  -- { html = the page for the Markdown view, whose words are never read as
+  --     Markdown, css = rules added to the window's stylesheet,
+  --   gear_rows = function(close): rows the gear's menu starts with,
+  --   prev, next = functions: where a page key or a tap goes at the text's ends }
+  full_page = nil,
+
   -- Callbacks for simple_view regenerate/delete functionality
   -- on_regenerate: function() called when user clicks Regenerate (should close viewer and regenerate)
   -- on_delete: function() called when user clicks Delete (should close viewer and clear cache)
@@ -1568,6 +1577,9 @@ end
 -- This window's HTML for its text: the pipeline above on its own settings
 -- and carry anchor; the reply break it finds is kept for the landing
 function ChatGPTViewer:_markdownHtml(text)
+  if self.full_page then
+    return ChatGPTViewer._flushTop((finishHtml(self, self.full_page.html, {})))
+  end
   local html_body, reply_break = markdownHtml(self, typedLineParagraphs(text), {
     ipa_fix = self:_needsRtlFix(),
     main = self:_answerDirection(text),
@@ -1576,6 +1588,30 @@ function ChatGPTViewer:_markdownHtml(text)
   })
   self._reply_break = reply_break
   return html_body
+end
+
+-- The text as the Plain Text view shows it: its Markdown marks taken out
+-- unless the reader keeps them, the IPA of a right-to-left dictionary in its
+-- place; a page of the plugin's own as it is written
+function ChatGPTViewer:_plainText(text)
+  if self.full_page then return text end
+  local shown = self.strip_markdown_in_text_mode and stripMarkdown(text, self.para_direction_rtl) or text
+  if self:_needsRtlFix() then shown = fixIPABidi(shown) end
+  return shown
+end
+
+-- A page of the plugin's own goes on at its text's ends: a page key, or a tap
+-- on that half of the text, that has nothing left to scroll leads to the page
+-- before or after it (KOReader's two widgets answer nothing there)
+local function goOnAtTheEnds(widget, page)
+  local ways = { onScrollUp = page.prev, onScrollDown = page.next }
+  for name, go in pairs(ways) do
+    local scroll = widget[name]
+    widget[name] = function(w)
+      if not scroll(w) then go() end
+      return true
+    end
+  end
 end
 
 -- The content widget of the HTML view, one copy: the CSS with the script
@@ -1602,6 +1638,8 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, 
     html_link_tapped_callback = handleLinkTap,
   }
   local widget
+  local page = not dialog and self.full_page or nil
+  if page then spec.css = spec.css .. page.css end
   if own then
     spec.css = (own.css or "") .. (font_css or "")
     spec.html_resource_directory = own.folder or font_dir
@@ -1618,6 +1656,7 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, 
   -- a finger on a word of a line that mixes Arabic and English finds that
   -- word (B821: KOReader's own hit test gives another one there)
   require("koassistant.ui.html_selection").install(widget.htmlbox_widget)
+  if page then goOnAtTheEnds(widget, page) end
   return widget
 end
 
@@ -1626,7 +1665,10 @@ end
 function ChatGPTViewer:_plainWidget(display_text, width, height, dialog, font_size)
   local scroll_callback
   if not dialog then scroll_callback = self._buttons_scroll_callback end
-  return ScrollTextWidget:new {
+  -- (a page of the plugin's own follows Font Size in this view too)
+  local page = not dialog and self.full_page or nil
+  if page then font_size = self.markdown_font_size end
+  local widget = ScrollTextWidget:new {
     text = display_text,
     -- `font_size`: another window's own size for this text (the minimal
     -- popup's); the view's face at that size
@@ -1645,6 +1687,8 @@ function ChatGPTViewer:_plainWidget(display_text, width, height, dialog, font_si
     scroll_callback = scroll_callback,
     highlight_text_selection = true,
   }
+  if page then goOnAtTheEnds(widget, page) end
+  return widget
 end
 
 -- The first block of a document without its top margin. MuPDF gives a block
@@ -1688,10 +1732,8 @@ function ChatGPTViewer:answerWidget(text, width, height, dialog, opts)
     end
     return self:_htmlWidget(html_body, width, height, dialog, font_size)
   end
-  local display_text = self.strip_markdown_in_text_mode and stripMarkdown(text, self.para_direction_rtl) or text
-  if self:_needsRtlFix() then display_text = fixIPABidi(display_text) end
   -- a trailing line break would be a blank last line, and count against the fit
-  return self:_plainWidget((display_text:gsub("%s+$", "")), width, height, dialog, font_size)
+  return self:_plainWidget((self:_plainText(text):gsub("%s+$", "")), width, height, dialog, font_size)
 end
 
 --- An entry of KOReader's dictionary as KOReader's window draws it, for the
@@ -1845,12 +1887,17 @@ function ChatGPTViewer:init()
   -- The view flags arrive in the constructor, or (a rotation's recreate) only in
   -- configuration.features, which the block further down reads after the
   -- geometry: read them here too, or a recreated compact popup opens full size.
-  local view_features = self.configuration and self.configuration.features
+  local view_features = not self.full_page and self.configuration and self.configuration.features
   if view_features and view_features.compact_view then self.compact_view = true end
   if view_features and view_features.dictionary_view then self.dictionary_view = true end
   -- compact_view is deliberately excluded from the expanded setting, region
   -- included: its dismiss gesture is the tap outside, which needs a real outside.
   self.region = Geom:new(UIConstants.CHAT_REGION({ compact = self.compact_view }))
+  if self.full_page then
+    self.region = Geom:new { x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
+    self.width, self.height = self.region.w, self.region.h
+    self.covers_fullscreen = true  -- (KOReader then draws nothing under it)
+  end
   self.width = self.width or UIConstants.CHAT_WIDTH({ compact = self.compact_view })
 
   -- Height calculation depends on view mode:
@@ -1885,6 +1932,7 @@ function ChatGPTViewer:init()
 
   if Device:hasKeys() then
     self.key_events.Close = { { Device.input.group.Back } }
+    if self.full_page then self:_fullPageKeys() end
   end
 
   if Device:isTouchDevice() then
@@ -2129,35 +2177,14 @@ function ChatGPTViewer:init()
       {
         text = "⇱",
         id = "top",
-        callback = function()
-          if self.render_markdown then
-            local htmlbox = self.scroll_text_w.htmlbox_widget
-            if htmlbox then
-              -- Already at top - do nothing to avoid unnecessary refresh
-              if htmlbox.page_number == 1 then
-                return
-              end
-              -- Use scrollToRatio for smooth scroll without full re-render
-              self.scroll_text_w:scrollToRatio(0)
-            end
-          else
-            self.scroll_text_w:scrollToTop()
-          end
-        end,
+        callback = function() self:scrollToEdge(false) end,
         hold_callback = self.default_hold_callback,
         allow_hold_when_disabled = true,
       },
       {
         text = "⇲",
         id = "bottom",
-        callback = function()
-          if self.render_markdown then
-            -- If rendering in a ScrollHtmlWidget, use scrollToRatio
-            self.scroll_text_w:scrollToRatio(1)
-          else
-            self.scroll_text_w:scrollToBottom()
-          end
-        end,
+        callback = function() self:scrollToEdge(true) end,
         hold_callback = self.default_hold_callback,
         allow_hold_when_disabled = true,
       },
@@ -2222,7 +2249,7 @@ function ChatGPTViewer:init()
     local pending = ok_sh and SH.pending_read_position or nil
     if pending then
       SH.pending_read_position = nil
-      if type(pending.snippet) == "string" and os.time() - (pending.ts or 0) <= 15 then
+      if type(pending.snippet) == "string" and os.time() - (pending.ts or 0) <= 15 and not self.full_page then
         self._stream_carry_anchor = extractCarryAnchor(pending.snippet)
         self._stream_carry_occurrence = pending.occurrence
         logger.dbg("KOAssistant: stream carry anchor:",
@@ -2238,7 +2265,8 @@ function ChatGPTViewer:init()
   -- This determines initial button state (Show Quote vs Hide Quote)
   -- Must happen BEFORE button table creation so text_func sees correct value
   -- Simple view has its own info header that should always be visible (no quote toggle)
-  if self.configuration.features then
+  -- (a page of the plugin's own is none of these kinds of window)
+  if self.configuration.features and not self.full_page then
     if not self.simple_view then
       local highlight_text = self.original_highlighted_text or ""
       local threshold = self.configuration.features.long_highlight_threshold or 280
@@ -2869,31 +2897,13 @@ function ChatGPTViewer:init()
   table.insert(simple_view_row1, {
     text = "⇱",
     id = "top",
-    callback = function()
-      if self.render_markdown then
-        local htmlbox = self.scroll_text_w.htmlbox_widget
-        if htmlbox then
-          if htmlbox.page_number == 1 then
-            return
-          end
-          self.scroll_text_w:scrollToRatio(0)
-        end
-      else
-        self.scroll_text_w:scrollToTop()
-      end
-    end,
+    callback = function() self:scrollToEdge(false) end,
     hold_callback = self.default_hold_callback,
   })
   table.insert(simple_view_row1, {
     text = "⇲",
     id = "bottom",
-    callback = function()
-      if self.render_markdown then
-        self.scroll_text_w:scrollToRatio(1)
-      else
-        self.scroll_text_w:scrollToBottom()
-      end
-    end,
+    callback = function() self:scrollToEdge(true) end,
     hold_callback = self.default_hold_callback,
   })
 
@@ -3219,20 +3229,13 @@ function ChatGPTViewer:init()
   local text_chrome = titlebar:getHeight() + self.button_table:getSize().h
     + 2 * self.text_padding + 2 * self.text_margin
 
-  local needs_rtl_fix = self:_needsRtlFix()
-
   -- The text as the content widget shows it: HTML when rendering Markdown,
   -- plain text otherwise
   local html_body, display_text
   if self.render_markdown then
     html_body = self:_markdownHtml(self.text)
   else
-    -- If not rendering Markdown, optionally strip markdown syntax for cleaner display
-    display_text = self.strip_markdown_in_text_mode and stripMarkdown(self.text, self.para_direction_rtl) or self.text
-    -- Fix IPA BiDi issues when RTL dictionary language
-    if needs_rtl_fix then
-      display_text = fixIPABidi(display_text)
-    end
+    display_text = self:_plainText(self.text)
   end
   -- The content widget for a text area h pixels tall: built once for a fixed
   -- window, again at the height the text needs for a fitted one
@@ -3260,9 +3263,15 @@ function ChatGPTViewer:init()
     bordersize = 0,
     self.scroll_text_w
   }
+  -- (KOReader's plain text widget comes out a few dots taller than asked: a
+  -- full page still ends where the screen does)
+  local text_area_h = self.full_page and self.height - titlebar:getHeight() - self.button_table:getSize().h
+    or self.textw:getSize().h
 
   self.frame = FrameContainer:new {
-    radius = Size.radius.window,
+    -- (a full page has no edge of its own)
+    bordersize = self.full_page and 0 or nil,
+    radius = self.full_page and 0 or Size.radius.window,
     padding = 0,
     margin = 0,
     background = Blitbuffer.COLOR_WHITE,
@@ -3271,7 +3280,7 @@ function ChatGPTViewer:init()
       CenterContainer:new {
         dimen = Geom:new {
           w = self.width,
-          h = self.textw:getSize().h,
+          h = text_area_h,
         },
         self.textw,
       },
@@ -3296,13 +3305,55 @@ function ChatGPTViewer:init()
       -- a few things before forwarding them
       "touch", "pan", "pan_release",
     },
+    is_movable_with_keys = not self.full_page,
     self.frame,
   }
+  -- A full page stays where it is: every move, and the long press that makes
+  -- a window see-through, go through this one function
+  if self.full_page then self.movable._moveBy = function() end end
   self[1] = WidgetContainer:new {
     align = self.align,
     dimen = self.region,
     self.movable,
   }
+end
+
+-- The keys of a full page, as KOReader's own text window has them: Menu opens
+-- the gear's menu, and a page key with Shift (ScreenKB on a Kindle) leads to
+-- the page before or after this one wherever the text stands (without it, at
+-- the text's ends: goOnAtTheEnds)
+function ChatGPTViewer:_fullPageKeys()
+  self.key_events.FullPageMenu = { { "Menu" } }
+  local screen_kb = Device.hasScreenKB and Device:hasScreenKB()
+  if screen_kb or Device:hasKeyboard() then
+    local modifier, group = screen_kb and "ScreenKB" or "Shift", Device.input.group
+    self.key_events.FullPagePrev = { { modifier, group.PgBack }, event = "FullPageTurn", args = "prev" }
+    self.key_events.FullPageNext = { { modifier, group.PgFwd }, event = "FullPageTurn", args = "next" }
+  end
+end
+
+function ChatGPTViewer:onFullPageMenu()
+  self:showViewerSettings()
+  return true
+end
+
+function ChatGPTViewer:onFullPageTurn(way)
+  local go = self.full_page[way]
+  if go then go() end
+  return true
+end
+
+--- The first or the last page of the window's text (⇱ and ⇲), in either view
+function ChatGPTViewer:scrollToEdge(bottom)
+  local w = self.scroll_text_w
+  if w.htmlbox_widget then
+    -- (at the top already: nothing, or the screen would refresh for nothing)
+    if bottom or w.htmlbox_widget.page_number ~= 1 then w:scrollToRatio(bottom and 1 or 0) end
+  elseif bottom then
+    w:scrollToBottom()
+  else
+    w:scrollToTop()
+  end
 end
 
 --- The Save button's words and whether a tap can save: "Autosaved" while
@@ -4644,6 +4695,13 @@ function ChatGPTViewer:onForwardingPan(arg, ges)
 end
 
 function ChatGPTViewer:onForwardingPanRelease(arg, ges)
+  -- The mouse wheel scrolls (a computer), as in KOReader's own text window
+  if ges.from_mousewheel and ges.relative and ges.relative.y then
+    if ges.relative.y ~= 0 then
+      self.scroll_text_w:scrollText(ges.relative.y < 0 and 1 or -1)
+    end
+    return true
+  end
   -- We can forward onMovablePanRelease() does enough checks
   return self.movable:onMovablePanRelease(arg, ges)
 end
@@ -5247,8 +5305,8 @@ end
 --- opened from there in turn (the maintainer, 2026-12-03: "once a book's
 --- owned window is opened, the rest belongs to it"). A window names its owner
 --- with an `ownerPath()` of its own (every chat window), with
---- `_koassistant_owner` (a KOReader window the plugin opened for a book: an
---- X-Ray entry's page) or with the book a lookup carried
+--- `_koassistant_owner` (a KOReader window the plugin opened for a book: the
+--- X-Ray browser's list) or with the book a lookup carried
 --- (`_koassistant_lookup_book`, KOReader's dictionary window).
 --- @param widget table|nil the window asked about; nil = from the window on top
 --- @return string|nil the owner as a window hands it to its menu (a book's
@@ -5717,7 +5775,10 @@ end
 function ChatGPTViewer:appendSelectionToNotebook(text)
   local document_path = self.configuration and self.configuration.document_path
   local features = self.configuration and self.configuration.features or {}
-  local book_title = features.book_metadata and features.book_metadata.title
+  -- (a saved result or an X-Ray's page is about its own book, whatever book
+  -- the shared settings name)
+  local book_title = self._artifact_book_title
+    or features.book_metadata and features.book_metadata.title
   ChatGPTViewer.appendSnippetToNotebook(document_path, text, { book_title = book_title })
 end
 
@@ -5872,21 +5933,13 @@ function ChatGPTViewer:rebuildScrollWidget()
   -- one shows
   local place = self:capturePlace()
   local textw_height = self.textw:getSize().h
-  
-  local needs_rtl_fix = self:_needsRtlFix()
 
   if self.render_markdown then
     self.scroll_text_w = self:_htmlWidget(self:_markdownHtml(self.text),
       self.width - 2 * self.text_padding - 2 * self.text_margin,
       textw_height - 2 * self.text_padding - 2 * self.text_margin)
   else
-    -- Convert to plain text with optional markdown stripping
-    local display_text = self.strip_markdown_in_text_mode and stripMarkdown(self.text, self.para_direction_rtl) or self.text
-    -- Fix IPA BiDi issues when RTL dictionary language
-    if needs_rtl_fix then
-      display_text = fixIPABidi(display_text)
-    end
-    self.scroll_text_w = self:_plainWidget(display_text,
+    self.scroll_text_w = self:_plainWidget(self:_plainText(self.text),
       self.width - 2 * self.text_padding - 2 * self.text_margin,
       textw_height - 2 * self.text_padding - 2 * self.text_margin)
   end
@@ -7573,8 +7626,12 @@ function ChatGPTViewer:showViewerSettings()
   local dialog  -- declared first so the button closures below capture this local
 
   -- What the next message goes to, and the way to the settings, first and
-  -- above a double line: the rows under it are how this window looks
-  local buttons = self:chatGearRows(function() UIManager:close(dialog) end)
+  -- above a double line: the rows under it are how this window looks. A page
+  -- of the plugin's own puts its own settings above them
+  local function close() UIManager:close(dialog) end
+  local page = self.full_page
+  local buttons = page and page.gear_rows and page.gear_rows(close) or {}
+  for _idx, row in ipairs(self:chatGearRows(close)) do table.insert(buttons, row) end
   if #buttons > 0 then table.insert(buttons, {}) end
   local display_rows = {
     {
@@ -7614,11 +7671,12 @@ function ChatGPTViewer:showViewerSettings()
   -- Reset to Defaults deliberately: Reset covers the rendering controls above
   -- it, not this. The empty row renders as ButtonTable's double rule, the same
   -- group break the action-manager carousel uses.
-  -- Skipped on compact_view, which the setting does not govern.
+  -- Skipped on compact_view, which the setting does not govern, and on a full
+  -- page, which has the whole screen.
   -- Show Excerpt (dictionary windows) is the Dictionary Settings toggle,
   -- surfaced here for the same reason, in the same group.
   local shortcut_rows = false
-  if not self.compact_view then
+  if not self.compact_view and not page then
     table.insert(buttons, {
       {
         text = _("Window Size") .. ": " .. getWindowSizeDisplayName(),
@@ -7703,17 +7761,19 @@ function ChatGPTViewer:showViewerSettings()
       },
     })
   end
-  table.insert(buttons, {
-    {
-      text_func = function()
-        return self.show_debug_in_chat and _("Hide Debug") or _("Show Debug")
-      end,
-      callback = function()
-        UIManager:close(dialog)
-        self:toggleDebugMode()
-      end,
-    },
-  })
+  if not page then
+    table.insert(buttons, {
+      {
+        text_func = function()
+          return self.show_debug_in_chat and _("Hide Debug") or _("Show Debug")
+        end,
+        callback = function()
+          UIManager:close(dialog)
+          self:toggleDebugMode()
+        end,
+      },
+    })
+  end
 
   dialog = ButtonDialog:new{
     shrink_unneeded_width = true,
@@ -8095,7 +8155,8 @@ end
 
 -- Refresh the markdown display after settings change
 function ChatGPTViewer:refreshMarkdownDisplay()
-  if not self.render_markdown then
+  -- (Plain Text has one fixed size, but for a page of the plugin's own)
+  if not self.render_markdown and not self.full_page then
     return
   end
   -- The one Markdown pipeline (the math pass, the IPA fix, the direction pass

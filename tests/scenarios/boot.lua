@@ -209,6 +209,20 @@ function S.features(values)
     s:saveSetting("features", f)
     s:flush()
 end
+
+--- The reader's settings as shipped, before the plugin loads, for a scenario
+--- that tests what they decide: the scenarios of a run share one home, and an
+--- earlier one may have left its own there (the settings walk taps every row).
+--- The plugin's own marks (a leading underscore) stay.
+function S.shippedSettings()
+    local s = require("luasettings"):open(DataStorage:getSettingsDir() .. "/koassistant_settings.lua")
+    local kept = { auto_check_updates = false }
+    for k, v in pairs(s:readSetting("features") or {}) do
+        if k:sub(1, 1) == "_" then kept[k] = v end
+    end
+    s:saveSetting("features", kept)
+    s:flush()
+end
 -- The Setup Wizard's update notice ("KOAssistant was updated to ...") is for a
 -- reader who updates: this home has seen this version's, read from the plugin's
 -- own version so a release that adds update steps does not bring it back (B887:
@@ -504,6 +518,13 @@ local function press(b)
     else
         b:onTapSelectButton()
     end
+end
+
+--- The heading of an X-Ray's page (an entry's name): the page's first line,
+--- as its Plain Text view shows it. "" for any other window.
+function S.pageName(w)
+    w = w or S.top()
+    return type(w) == "table" and w.full_page and w.text:match("^[^\n]*") or ""
 end
 
 --- The texts of S.buttons, or of a menu's rows

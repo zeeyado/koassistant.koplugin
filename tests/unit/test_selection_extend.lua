@@ -701,21 +701,20 @@ TestRunner:test("the wiring: every window's menu gets the widget, and the two ro
     local _a, in_main = main:gsub("\n%s+text_widget = [%w_]+%([%w_]*%),\n", "")
     TestRunner:assertEqual(in_main, 3, "KOReader's text viewer, lookup window and footnote popup")
     TestRunner:assertTrue(viewer:find("text_widget = (elsewhere and elsewhere.widget) or (not elsewhere and self:_selectionWidget() or nil),", 1, true) ~= nil)
-    TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find("        text_widget = text_widget(),\n", 1, true) ~= nil)
     TestRunner:assertTrue(read("koassistant/quiz/quiz_viewer.lua"):find("text_widget = self._html_widget and self._html_widget.htmlbox_widget or nil,", 1, true) ~= nil)
     local popup = read("koassistant/ui/minimal_popup.lua")
     TestRunner:assertTrue(popup:find("Viewer.selectionBoxes(inner), inner)", 1, true) ~= nil, "the popup hands its widget over with a selection")
     TestRunner:assertTrue(popup:find("{ clear_highlight = clear_highlight, boxes = boxes, widget = widget })", 1, true) ~= nil)
     -- every caller of the menu hands one (the count of the callers, with test_window_selection.lua)
     local callers = 0
-    for _i, path in ipairs({ "main.lua", "koassistant/ui/chatgptviewer.lua", "koassistant/xray/xray_browser.lua", "koassistant/quiz/quiz_viewer.lua" }) do
+    for _i, path in ipairs({ "main.lua", "koassistant/ui/chatgptviewer.lua", "koassistant/quiz/quiz_viewer.lua" }) do
         local src = read(path)
         local _b, n = src:gsub("ChatGPTViewer%.buildTextSelectionPopup%(text, {", "")
         local _c, with = src:gsub("\n%s+text_widget = ", "")
         callers = callers + n
         TestRunner:assertEqual(with, n, path .. ": each call hands the text widget")
     end
-    TestRunner:assertEqual(callers, 6)
+    TestRunner:assertEqual(callers, 5)
 end)
 
 return TestRunner:summary()

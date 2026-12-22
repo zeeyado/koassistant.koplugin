@@ -633,15 +633,22 @@ TestRunner:test("a carried entry's page ends on the back button, then the arrows
     dial, group_kind = "list", "series"
     local b = browser()
     b.metadata.plugin = nil -- no "Open in <book>'s X-Ray" row: nothing to read here
-    local TextViewer = require("ui/widget/textviewer")
-    local saved_new, shown, closed = TextViewer.new, nil, 0
-    TextViewer.new = function(_self, o)
+    local shown, closed = nil, 0
+    stub("koassistant.ui.chatgptviewer", { new = function(_self, o)
         shown = o
         o.onClose = function() closed = closed + 1 end
         return o
-    end
+    end })
     b:showDormantList({ flat = true })
     rowByText(b.menu.item_table, "Tove").callback()
+    TestRunner:assertEqual(shown.title, "Carried entries · 3 of 6")
+    TestRunner:assertEqual(shown.text:match("^Tove[^\n]*"), "Tove (Netmender)", "the name and role head the page")
+    TestRunner:assertTrue(shown.text:find("Not seen in this book yet. It is linked on its own when an update names it.", 1, true) ~= nil,
+        "and its place in this book closes it: " .. shown.text)
+    TestRunner:assertTrue(shown.full_page.prev ~= nil and shown.full_page.next ~= nil, "a page key at the text's ends walks the list")
+    local about = shown.describe_window()
+    TestRunner:assertTrue(about.kind == "xray" and about.entry.name == "Tove" and about.entry.elsewhere == true and about.text == nil,
+        "a chat about words selected here takes no text of it: another book's data")
     local last = shown.buttons_table[#shown.buttons_table]
     TestRunner:assertEqual(last[1].text .. last[2].text .. last[3].text, "←◀▶")
     last[1].callback()
@@ -657,7 +664,8 @@ TestRunner:test("a carried entry's page ends on the back button, then the arrows
     last = shown.buttons_table[#shown.buttons_table]
     TestRunner:assertEqual(#last, 1)
     TestRunner:assertEqual(last[1].text, "←")
-    TextViewer.new = saved_new
+    TestRunner:assertEqual(shown.title, "Carried entries")
+    TestRunner:assertTrue(shown.full_page.prev == nil and shown.full_page.next == nil)
 end)
 
 TestRunner:test("a single kind opens flat, as before", function()
@@ -1152,17 +1160,24 @@ TestRunner:test("the line reads the STORED name index up to the reader's reach, 
     for k, v in pairs(saved_fn) do XrayIndex[k] = v end
 end)
 
-TestRunner:test("the entry page shows it and Chat about this does not send it", function()
-    local f = assert(io.open("koassistant/xray/xray_browser.lua", "r"))
-    local src = f:read("*a")
-    f:close()
-    local from = src:find("function XrayBrowser:showItemDetail(", 1, true)
-    local body = src:sub(from, from + 6000)
-    TestRunner:assertTrue(body:find('local ok_fl, first_last = pcall(self._firstLastLine, self, item, category_key, title)\n'
-        .. '        if ok_fl and first_last then detail_text = detail_text:gsub("%s+$", "") .. "\\n\\n" .. first_last end', 1, true) ~= nil,
-        "the line is appended to the text the page shows")
-    TestRunner:assertTrue(not body:find("chat_text = chat_text .. first_last", 1, true)
-        and not body:find('chat_text .. "\\n\\n" .. first_last', 1, true), "never to the text a chat sends")
+TestRunner:test("the entry page shows it, over what other books say, and Chat about this does not send it", function()
+    local b = browser()
+    b._firstLastLine = function() return "First appears: The Inn (p. 3).\nLast seen: The Weir (p. 41)." end
+    b._alsoSays = function() return { { file = "/b/vol1.epub", title = "Volume One", text = "Kept the light." } } end
+    local item = { name = "Mira Fenn", role = "Ferryman", description = "Rows by night." }
+    local blocks = b:_entryBlocks(item, "characters", "Mira Fenn")
+    TestRunner:assertEqual(require("koassistant.xray.xray_page").text(blocks), "Mira Fenn (Ferryman)\n\nRows by night.\n\n"
+        .. "First appears: The Inn (p. 3).\nLast seen: The Weir (p. 41).\n\n"
+        .. "In other books of the group:\nVolume One: Kept the light.")
+    local kinds = {}
+    for i, block in ipairs(blocks) do kinds[i] = block.kind end
+    TestRunner:assertEqual(table.concat(kinds, " "), "name text quiet quiet heading book")
+    TestRunner:assertEqual(b:_entryChatText(item, "characters", nil), XrayParser.formatItemDetail(item, "characters"),
+        "the entry alone")
+    -- a page that cannot say it (a book with no index, a line that fails) is the page without it
+    b._firstLastLine = function() error("no index") end
+    b._alsoSays = function() return nil end
+    TestRunner:assertEqual(#b:_entryBlocks(item, "characters", "Mira Fenn"), 2)
 end)
 
 print("")

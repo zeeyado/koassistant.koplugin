@@ -34,6 +34,8 @@ local UIManager = require("ui/uimanager")
 local logger = require("koassistant.core.logger")
 local T = require("ffi/util").template
 local _ = require("koassistant.core.gettext")
+local XrayPage = require("koassistant.xray.xray_page")
+local esc = XrayPage.escape
 
 local XrayCard = {}
 
@@ -691,11 +693,6 @@ local function windowFor(hit, c)
 end
 XrayCard._windowFor = windowFor  -- test seam
 
--- An entry's words in a page of HTML: data, shown as written
-local function esc(s)
-    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
-end
-
 -- The popup's small grey lines (where an entry comes from, an upcoming
 -- entry's warning, a staged card's hint), as the footnote panel's are. On a
 -- span inside a plain paragraph: the chat window's direction pass gives a
@@ -730,9 +727,7 @@ local function popupPage(c)
     local out = { "<p>" .. (c.warn and "\u{26A0} " or "") .. "<strong>" .. esc(c.name) .. "</strong>"
         .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</p>" }
     if c.line then out[#out + 1] = "<p>" .. MUTED .. esc(c.line) .. "</span></p>" end
-    for line in (c.body .. "\n"):gmatch("(.-)\n") do
-        if line:find("%S") then out[#out + 1] = "<p>" .. esc(line) .. "</p>" end
-    end
+    out[#out + 1] = XrayPage.paragraphs(c.body)
     if c.next_stage then out[#out + 1] = "<p>" .. MUTED .. esc(c.hint) .. "</span></p>" end
     return table.concat(out)
 end
@@ -941,55 +936,51 @@ function XrayCard.show(hit, opts)
     return showFootnoteCard(hit, opts)
 end
 
---- Full detail of an AHEAD-only entity: the browser's own body text
---- (XrayParser.formatItemDetail — name/role, aliases, description,
---- connections/significance per category) plus the cross-book background
---- lines, headed by checkpoint provenance. Still a TextViewer host — the
---- browser stack renders the LIVE artifact and cannot hold this entity yet
---- (browser-hosted ahead view = recorded follow-up). fd_opts.buttons_table
---- = rows before the viewer's own (Find, top, bottom, Close) when
---- fd_opts.add_default_buttons is set (the router's Matching… row, #120).
-function XrayCard.showFullDetail(hit, fd_opts)
-    local TextViewer = require("ui/widget/textviewer")
-    local XrayParser = require("koassistant.xray.xray_parser")
-    local parts = {}
-    -- Same warning line as the cards (round 7: one wording everywhere)
-    local ahead = aheadLine(hit)
-    if ahead then parts[#parts + 1] = ahead end
-    -- Provenance line for earlier-book entries (S2): same wording as the card
-    local from = carriedLine(hit)
-    if from then parts[#parts + 1] = from end
-    local ok_fmt, body = pcall(XrayParser.formatItemDetail, hit.item, hit.category_key)
-    if ok_fmt and type(body) == "string" and body:match("%S") then
-        parts[#parts + 1] = (body:gsub("%s+$", ""))
-    else
+--- The full entry the browser cannot hold: an upcoming one (it is in the next
+--- checkpoint, past the reader's place), or one of another book's X-Ray. The
+--- same page as an entry's own (XrayPage), with where it comes from under its
+--- name.
+--- @param hit table
+--- @param opts table { ui, plugin, configuration, document_path = the book the
+---   reader looked from, buttons = its rows, or nil; on_open = function(window) }
+--- @return table the window
+function XrayCard.showFullDetail(hit, opts)
+    local ok, _text, pieces = pcall(require("koassistant.xray.xray_parser").itemDetail, hit.item, hit.category_key)
+    if not ok or #pieces == 0 then
         local text = itemText(hit.item)
-        if text ~= "" then parts[#parts + 1] = text end
+        pieces = { { kind = "name", text = hit.name or "" },
+            { kind = "text", text = text ~= "" and text or _("(no description)") } }
     end
-    local item = hit.item or {}
-    if type(item.background) == "table" and #item.background > 0 then
-        local lines = {}
-        for _idx, b in ipairs(item.background) do
-            if type(b) == "table" and type(b.text) == "string" and b.text ~= "" then
-                local src = (type(b.source) == "string" and b.source ~= "")
-                    and (b.source .. ": ") or ""
-                lines[#lines + 1] = "• " .. src .. b.text
-            end
-        end
-        if #lines > 0 then
-            parts[#parts + 1] = _("From earlier books:") .. "\n" .. table.concat(lines, "\n")
-        end
+    local blocks, books = XrayPage.splitBooks(pieces, nil, _("In other books:"))
+    -- (an upcoming entry's warning, or the book it comes from: the cards'
+    -- own lines)
+    local ahead = aheadLine(hit)
+    local where = ahead or carriedLine(hit)
+    if where then
+        table.insert(blocks, blocks[1].kind == "name" and 2 or 1, { kind = "quiet", text = where })
     end
-    if #parts == 0 then parts[1] = _("(no description)") end
-    local viewer = TextViewer:new{
-        title = ahead and ("\u{26A0} " .. (hit.name or "")) or hit.name or "",
-        text = table.concat(parts, "\n\n"),
-        justified = false,
-        buttons_table = fd_opts and fd_opts.buttons_table or nil,
-        add_default_buttons = fd_opts and fd_opts.add_default_buttons or nil,
+    for _idx, block in ipairs(books) do blocks[#blocks + 1] = block end
+    local window
+    local buttons = {}
+    for _idx, row in ipairs(opts.buttons or {}) do buttons[#buttons + 1] = row end
+    buttons[#buttons + 1] = {
+        { text = "⇱", id = "top", callback = function() window:scrollToEdge(false) end },
+        { text = "⇲", id = "bottom", callback = function() window:scrollToEdge(true) end },
+        { text = _("Close"), id = "close", callback = function() window:onClose() end },
     }
-    UIManager:show(viewer)
-    return viewer
+    return XrayPage.show{
+        title = (ahead and "\u{26A0} " or "") .. (hit.category_label or hit.name or ""),
+        blocks = blocks,
+        buttons = buttons,
+        file = opts.document_path, ui = opts.ui, plugin = opts.plugin, configuration = opts.configuration,
+        -- (no text of it goes with a chat about words selected here, as from
+        -- its card)
+        describe = function() return windowFor(hit, { name = hit.name }) end,
+        on_open = function(shown)
+            window = shown
+            if opts.on_open then opts.on_open(shown) end
+        end,
+    }
 end
 
 return XrayCard

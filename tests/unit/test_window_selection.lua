@@ -730,8 +730,7 @@ end)
 TestRunner:test("the wiring: every window says where its selection stands, and the run carries it to the popup", function()
     -- every caller of the selection menu hands the place over
     local callers, with_place = 0, 0
-    for _i, path in ipairs({ "koassistant/ui/chatgptviewer.lua", "main.lua", "koassistant/xray/xray_browser.lua",
-            "koassistant/quiz/quiz_viewer.lua" }) do
+    for _i, path in ipairs({ "koassistant/ui/chatgptviewer.lua", "main.lua", "koassistant/quiz/quiz_viewer.lua" }) do
         local src = read(path)
         local from = 1
         while true do
@@ -747,14 +746,13 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
             from = b
         end
     end
-    TestRunner:assertEqual(callers, 6,
-        "the chat window, KOReader's text viewer, dictionary window and footnote popup, the X-Ray browser, the quiz")
+    TestRunner:assertEqual(callers, 5,
+        "the chat window (an X-Ray's pages are chat windows), KOReader's text viewer, dictionary window and footnote popup, the quiz")
     TestRunner:assertEqual(with_place, callers, "each hands its selection's place over")
     -- and every word lookup made from a window goes through the one hand-over
     local main = read("main.lua")
     local _a, lookups = main:gsub("ChatGPTViewer%.lookupFromWindow%(", "")
     TestRunner:assertEqual(lookups, 3, "KOReader's text viewer, its dictionary window and its footnote popup")
-    TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find("ChatGPTViewer.lookupFromWindow(", 1, true) ~= nil)
     TestRunner:assertTrue(read("koassistant/quiz/quiz_viewer.lua"):find("ChatGPTViewer.lookupFromWindow(", 1, true) ~= nil)
     -- KOReader's dictionary window: a lookup that stays its own keeps its own way with the mark
     local a = assert(main:find("function AskGPT:patchTextSelectionHandlers()", 1, true))
@@ -768,8 +766,6 @@ TestRunner:test("the wiring: every window says where its selection stands, and t
     -- stands around the word (B857: the word's sentence for a run that takes the lookup over)
     local _b, described = patch:gsub("ChatGPTViewer%.windowAt%(", "")
     TestRunner:assertEqual(described, 3, "the text viewer, the dictionary window, the footnote popup")
-    TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):find("ChatGPTViewer.windowAt(opts.window, text_widget(), text)", 1, true) ~= nil,
-        "an X-Ray page too")
 
     -- KOReader's footnote popup (B825): the same rule, its own lookup for a word, the menu for more
     local fa = assert(patch:find("function FootnoteWidget:init(...)", 1, true), "the footnote popup's start is wrapped")
@@ -1024,10 +1020,12 @@ TestRunner:test("a window that names no owner belongs to the nearest window unde
         "a dictionary window that carried its lookup's book")
     -- the nearest one wins
     TestRunner:assertEqual(under({ reader, b_chat, chat("/books/c.epub"), dict }, dict), "/books/c.epub")
-    -- and the X-Ray browser tags its page and its entry's window
+    -- and the X-Ray browser tags its list; an entry's page is a chat window
+    -- that names the X-Ray's book (ownBookConfiguration, by its _artifact_file)
     local xb = read("koassistant/xray/xray_browser.lua")
     TestRunner:assertTrue(xb:find("self.menu._koassistant_owner = self.metadata.book_file", 1, true) ~= nil)
-    TestRunner:assertTrue(xb:find("viewer._koassistant_owner = self_ref.metadata.book_file", 1, true) ~= nil)
+    local page = Viewer.ownBookConfiguration({ document_path = "/books/open.epub", features = {} }, true, "/books/x.epub")
+    TestRunner:assertEqual(under({ reader, { ownerPath = Viewer.ownerPath, configuration = page }, dict }, dict), "/books/x.epub")
 end)
 
 TestRunner:test("hasLetter: a number, a mark or a font's own glyph is no word to look up", function()

@@ -205,7 +205,16 @@ TestRunner:test("every text page over the whole screen answers it too", function
         end
     end
     TestRunner:assertEqual(table.concat(bad, "; "), "")
-    TestRunner:assertTrue(pages >= 5, "the pages were found: " .. pages)
+    TestRunner:assertTrue(pages >= 2, "the pages were found: " .. pages)
+end)
+
+TestRunner:test("an X-Ray's page is a chat window, built again at the reader's place on a turned screen", function()
+    -- (what the window does with it: tests/unit/test_xray_page.lua)
+    local handle = assert(io.open(PLUGIN_DIR .. "/koassistant/xray/xray_page.lua", "r"))
+    local src = handle:read("*all")
+    handle:close()
+    TestRunner:assertTrue(src:find("_recreate_func = open,", 1, true) ~= nil)
+    TestRunner:assertTrue(src:find("_initial_place = state and state.place,", 1, true) ~= nil)
 end)
 
 print("")

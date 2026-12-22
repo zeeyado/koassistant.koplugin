@@ -63,8 +63,8 @@ for _idx, a in ipairs(rec and rec.add or {}) do
     if a == "Tamsin" then added = true end
 end
 S.check(added, "\"Tamsin\" is recorded as a name of Tamsin Vael")
-S.note("on top:", topTitle())
-S.check(S.top() == XrayBrowser._detail_viewer and topTitle():find("Tamsin Vael", 1, true) ~= nil,
+S.note("on top:", topTitle(), "/", S.pageName())
+S.check(S.top() == XrayBrowser._detail_viewer and S.pageName():find("Tamsin Vael", 1, true) ~= nil,
     "her entry opens")
 S.shot("entry")
 S.closeAll()

@@ -511,6 +511,7 @@ TestRunner:test("the chat window draws a caller's own paragraphs in its Markdown
         render_markdown = true, text_align = "auto", strip_markdown_in_text_mode = true,
         configuration = { features = {} },
         _needsRtlFix = function() return false end,
+        _plainText = Viewer._plainText,
         _htmlWidget = function(_self, html_body, _w, _h, _dialog, font_size)
             got = { html = html_body, font_size = font_size }
             return "html"

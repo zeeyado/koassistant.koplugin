@@ -1497,109 +1497,106 @@ function XrayParser.getItemSecondary(item, category_key)
     return ""
 end
 
---- Format a single item's detail text for display
+--- What an entry says, in order: as text, and as the pieces that text is made
+--- of, so that a page can give a name, a quiet line, running text and a list
+--- each its own look (koassistant/xray/xray_page.lua). One walk writes both,
+--- so the two never say different things. A piece:
+---   { kind = "name", text, note = the role, or the chapter of an event,
+---     line = name and note as the text prints them }
+---   { kind = "quiet", text }              a line about the entry (other names)
+---   { kind = "text", text }               running text, its paragraphs as written
+---   { kind = "labelled", label, text }    "Details: ..."
+---   { kind = "list", label, items }       "Active conflicts:" and its lines
+---   { kind = "book", title, text, file }  what an earlier book of the group says
 --- @param item table The item entry
 --- @param category_key string The category key
---- @return string detail Formatted detail text
 --- @param opts table|nil { omit_connections = true } — the browser's entity
 ---   page renders connections as tappable buttons plus a list, so repeating
 ---   them as a comma-joined wall of prose (one real entity ran past 1500
 ---   characters) pushed the description off the screen. Model-facing callers
 ---   (AI Wiki context) and the card's full-detail view, which have no buttons,
 ---   pass nothing and keep them.
-function XrayParser.formatItemDetail(item, category_key, opts)
-    local parts = {}
+--- @return string detail Formatted detail text
+--- @return table pieces
+function XrayParser.itemDetail(item, category_key, opts)
+    local lines, pieces = {}, {}
     local omit_connections = opts and opts.omit_connections
+    -- (a blank line follows a statement unless `last` says it stands alone)
+    local function add(piece, line, last)
+        pieces[#pieces + 1] = piece
+        lines[#lines + 1] = line
+        if not last then lines[#lines + 1] = "" end
+    end
+    local function addText(text)
+        if text and text ~= "" then add({ kind = "text", text = text }, text) end
+    end
+    local function addLabelled(label, text, last)
+        if text and text ~= "" then
+            add({ kind = "labelled", label = label, text = text }, label .. " " .. text, last)
+        end
+    end
+    -- (names in one line under their label: connections, references)
+    local function addNames(label, names)
+        addLabelled(label, table.concat(names, ", "), true)
+    end
+    local function addList(label, value, last)
+        local list = ensure_array(value)
+        if not list or #list == 0 then return end
+        local out = { label }
+        for _idx, line in ipairs(list) do out[#out + 1] = "- " .. line end
+        add({ kind = "list", label = label, items = list }, table.concat(out, "\n"), last)
+    end
 
     if category_key == "characters" or category_key == "key_figures" or category_key == "referenced_works" then
         local name = item.name or _("Unknown")
         local role = item.role or ""
-        if role ~= "" then
-            table.insert(parts, name .. " (" .. role .. ")")
-        else
-            table.insert(parts, name)
-        end
-        table.insert(parts, "")
+        local head = role ~= "" and (name .. " (" .. role .. ")") or name
+        add({ kind = "name", text = name, note = role ~= "" and role or nil, line = head }, head)
 
         local aliases = ensure_array(item.aliases)
         if aliases and #aliases > 0 then
-            table.insert(parts, _("Also known as:") .. " " .. table.concat(aliases, ", "))
-            table.insert(parts, "")
+            local line = _("Also known as:") .. " " .. table.concat(aliases, ", ")
+            add({ kind = "quiet", text = line }, line)
         end
 
-        if item.description and item.description ~= "" then
-            table.insert(parts, item.description)
-            table.insert(parts, "")
-        end
+        addText(item.description)
 
         local connections = not omit_connections and ensure_array(item.connections)
-        if connections and #connections > 0 then
-            table.insert(parts, _("Connections:") .. " " .. table.concat(connections, ", "))
-        end
+        if connections and #connections > 0 then addNames(_("Connections:"), connections) end
 
     elseif category_key == "locations" or category_key == "core_concepts"
         or category_key == "key_concepts" or category_key == "foundations"
         or category_key == "methodology" or category_key == "figures_data" then
-        table.insert(parts, item.name or _("Unknown"))
-        table.insert(parts, "")
-        if item.description and item.description ~= "" then
-            table.insert(parts, item.description)
-            table.insert(parts, "")
-        end
-        if item.details and item.details ~= "" then
-            table.insert(parts, _("Details:") .. " " .. item.details)
-            table.insert(parts, "")
-        end
-        local sig = item.significance or item.importance
-        if sig and sig ~= "" then
-            table.insert(parts, _("Significance:") .. " " .. sig)
-            table.insert(parts, "")
-        end
+        local name = item.name or _("Unknown")
+        add({ kind = "name", text = name, line = name }, name)
+        addText(item.description)
+        addLabelled(_("Details:"), item.details)
+        addLabelled(_("Significance:"), item.significance or item.importance)
         local refs = not omit_connections and ensure_array(item.references)
-        if refs and #refs > 0 then
-            table.insert(parts, _("References:") .. " " .. table.concat(refs, ", "))
-        end
+        if refs and #refs > 0 then addNames(_("References:"), refs) end
 
     elseif category_key == "themes" or category_key == "arguments" or category_key == "findings" then
-        table.insert(parts, item.name or _("Unknown"))
-        table.insert(parts, "")
-        if item.description and item.description ~= "" then
-            table.insert(parts, item.description)
-            table.insert(parts, "")
-        end
-        if item.evidence and item.evidence ~= "" then
-            table.insert(parts, _("Evidence:") .. " " .. item.evidence)
-            table.insert(parts, "")
-        end
-        if item.significance and item.significance ~= "" then
-            table.insert(parts, _("Significance:") .. " " .. item.significance)
-            table.insert(parts, "")
-        end
+        local name = item.name or _("Unknown")
+        add({ kind = "name", text = name, line = name }, name)
+        addText(item.description)
+        addLabelled(_("Evidence:"), item.evidence)
+        addLabelled(_("Significance:"), item.significance)
         local refs = not omit_connections and ensure_array(item.references)
-        if refs and #refs > 0 then
-            table.insert(parts, _("References:") .. " " .. table.concat(refs, ", "))
-        end
+        if refs and #refs > 0 then addNames(_("References:"), refs) end
 
     elseif category_key == "lexicon" or category_key == "terminology" or category_key == "technical_terms" then
-        table.insert(parts, item.term or _("Unknown"))
-        table.insert(parts, "")
+        local name = item.term or _("Unknown")
+        add({ kind = "name", text = name, line = name }, name)
         if item.definition and item.definition ~= "" then
-            table.insert(parts, item.definition)
+            add({ kind = "text", text = item.definition }, item.definition, true)
         end
 
     elseif category_key == "timeline" or category_key == "argument_development" then
         local event = item.event or _("Unknown")
         local chapter = item.chapter or ""
-        if chapter ~= "" then
-            table.insert(parts, chapter .. ": " .. event)
-        else
-            table.insert(parts, event)
-        end
-        table.insert(parts, "")
-        if item.significance and item.significance ~= "" then
-            table.insert(parts, item.significance)
-            table.insert(parts, "")
-        end
+        local head = chapter ~= "" and (chapter .. ": " .. event) or event
+        add({ kind = "name", text = event, note = chapter ~= "" and chapter or nil, line = head }, head)
+        addText(item.significance)
         -- Who or what the event involves: people in a story's timeline
         -- ("characters"), key figures and concepts in a nonfiction work's
         -- argument development ("references"), each under its own word. On
@@ -1608,89 +1605,39 @@ function XrayParser.formatItemDetail(item, category_key, opts)
         local refs = not omit_connections and not (characters and #characters > 0)
             and ensure_array(item.references)
         if characters and #characters > 0 then
-            table.insert(parts, _("Characters:") .. " " .. table.concat(characters, ", "))
+            addNames(_("Characters:"), characters)
         elseif refs and #refs > 0 then
-            table.insert(parts, _("References:") .. " " .. table.concat(refs, ", "))
+            addNames(_("References:"), refs)
         end
 
     elseif category_key == "current_state" or category_key == "current_position" then
-        if item.summary and item.summary ~= "" then
-            table.insert(parts, item.summary)
-            table.insert(parts, "")
-        end
-        local conflicts = ensure_array(item.conflicts)
-        if conflicts and #conflicts > 0 then
-            table.insert(parts, _("Active conflicts:"))
-            for _idx, c in ipairs(conflicts) do
-                table.insert(parts, "- " .. c)
-            end
-            table.insert(parts, "")
-        end
-        local questions = ensure_array(item.questions) or ensure_array(item.questions_addressed)
-        if questions and #questions > 0 then
-            local label = category_key == "current_position"
-                and _("Questions addressed:") or _("Unanswered questions:")
-            table.insert(parts, label)
-            for _idx, q in ipairs(questions) do
-                table.insert(parts, "- " .. q)
-            end
-            table.insert(parts, "")
-        end
-        local building = ensure_array(item.building_toward)
-        if building and #building > 0 then
-            table.insert(parts, _("Building toward:"))
-            for _idx, b in ipairs(building) do
-                table.insert(parts, "- " .. b)
-            end
-        end
+        addText(item.summary)
+        addList(_("Active conflicts:"), item.conflicts)
+        addList(category_key == "current_position" and _("Questions addressed:") or _("Unanswered questions:"),
+            ensure_array(item.questions) or item.questions_addressed)
+        addList(_("Building toward:"), item.building_toward, true)
 
     elseif category_key == "conclusion" then
-        if item.summary and item.summary ~= "" then
-            table.insert(parts, item.summary)
-            table.insert(parts, "")
-        end
+        addText(item.summary)
         -- Fiction fields
-        local resolutions = ensure_array(item.resolutions)
-        if resolutions and #resolutions > 0 then
-            table.insert(parts, _("Resolutions:"))
-            for _idx, r in ipairs(resolutions) do
-                table.insert(parts, "- " .. r)
-            end
-            table.insert(parts, "")
-        end
-        local themes_resolved = ensure_array(item.themes_resolved)
-        if themes_resolved and #themes_resolved > 0 then
-            table.insert(parts, _("Themes resolved:"))
-            for _idx, t in ipairs(themes_resolved) do
-                table.insert(parts, "- " .. t)
-            end
-            table.insert(parts, "")
-        end
+        addList(_("Resolutions:"), item.resolutions)
+        addList(_("Themes resolved:"), item.themes_resolved)
         -- Non-fiction fields
-        local key_findings = ensure_array(item.key_findings)
-        if key_findings and #key_findings > 0 then
-            table.insert(parts, _("Key findings:"))
-            for _idx, f in ipairs(key_findings) do
-                table.insert(parts, "- " .. f)
-            end
-            table.insert(parts, "")
-        end
-        local implications = ensure_array(item.implications)
-        if implications and #implications > 0 then
-            table.insert(parts, _("Implications:"))
-            for _idx, i in ipairs(implications) do
-                table.insert(parts, "- " .. i)
-            end
-            table.insert(parts, "")
-        end
+        addList(_("Key findings:"), item.key_findings)
+        addList(_("Implications:"), item.implications)
     end
 
-    -- Show aliases for any category that has them (characters/key_figures handle it above)
-    if category_key ~= "characters" and category_key ~= "key_figures" then
+    -- Other names for any category that has them (people, key figures and
+    -- works have them above). The text ends with them; the pieces have them
+    -- under the name, where a page shows them for every category
+    if category_key ~= "characters" and category_key ~= "key_figures" and category_key ~= "referenced_works" then
         local aliases = ensure_array(item.aliases)
         if aliases and #aliases > 0 then
-            table.insert(parts, "")
-            table.insert(parts, _("Also known as:") .. " " .. table.concat(aliases, ", "))
+            local line = _("Also known as:") .. " " .. table.concat(aliases, ", ")
+            lines[#lines + 1] = ""
+            lines[#lines + 1] = line
+            local first = pieces[1]
+            table.insert(pieces, first and first.kind == "name" and 2 or #pieces + 1, { kind = "quiet", text = line })
         end
     end
 
@@ -1699,13 +1646,20 @@ function XrayParser.formatItemDetail(item, category_key, opts)
     if type(item.background) == "table" then
         for _idx, b in ipairs(item.background) do
             if type(b) == "table" and type(b.text) == "string" and b.text ~= "" then
-                if #parts > 0 and parts[#parts] ~= "" then table.insert(parts, "") end
-                table.insert(parts, T(_("Background (%1): %2"), b.source or "?", b.text))
+                if #lines > 0 and lines[#lines] ~= "" then lines[#lines + 1] = "" end
+                add({ kind = "book", title = b.source or "?", text = b.text, file = b.file },
+                    T(_("Background (%1): %2"), b.source or "?", b.text), true)
             end
         end
     end
 
-    return table.concat(parts, "\n")
+    return table.concat(lines, "\n"), pieces
+end
+
+--- An entry's text alone (itemDetail).
+--- @return string detail
+function XrayParser.formatItemDetail(item, category_key, opts)
+    return (XrayParser.itemDetail(item, category_key, opts))
 end
 
 --- Append machine-facing background lines (cross-book merge, item 44) for one

@@ -121,7 +121,7 @@ Carried entries belong to the book's main X-Ray: a section X-Ray or an archived 
 
 ### A carried entry's page
 
-Tap a carried entry for its page: its name and role, its other names, the book it comes from and its description there, the lines other books left on it ("From earlier books:"), and a closing note that it has not been seen in this book yet and is linked on its own when an update names it. Its buttons:
+Tap a carried entry for its page: its name and role, its other names, the book it comes from and its description there, the lines earlier books left on it (one block for each book, under **From earlier books**), and a closing note that it has not been seen in this book yet and is linked on its own when an update names it. Its buttons:
 
 - **Open in *Title*'s X-Ray**: the entry in the book it comes from, when that book's X-Ray still has it.
 - **Link to an entry of this book…**: for a name that changed between books (a short name here, the full name carried). Pick the entry (from the same category; a long category has a name filter): each is listed with its role, a line of its description and its first other name at the end of the row, which tells two similar entries apart. The entry you pick takes the carried entry's names and its history, and the row leaves the carried list. Free: nothing is sent.
@@ -205,7 +205,7 @@ Looking a name up in a later book answers from the whole group, not only the ope
 
 - Cards and result rows name their source: **Carried from *Title***, **From *Title*'s X-Ray**. A card for an entry that other books of the group also know adds **Also in *Title*'s X-Ray**.
 - The browser's search lists the other books' hits in the same results, under a **From *Title*** header per book. A hit from another book opens read-only, with **Open in *Title*'s X-Ray** and **Add to this book's carried list**.
-- An entry page lists what the other books' X-Rays say about it under **In other books of the group:**, the start of each book's entry. It is for reading only: **Chat about this** still sends this book's entry.
+- An entry's page ends with what the other books of the group have on it, one block for each book under **In other books of the group**: the line that came along from that book or, where there is none, the start of that book's own entry. It is for reading only: **Chat about this** still sends this book's entry.
 - A lookup that finds nothing says that the earlier books have nothing either.
 - Marks in the text also cover the names on this book's carried list and in the group's other X-Rays, drawn the same dotted way as this book's own (in a series, that content is already behind you). A character known under two names across the series is marked under both. A book needs no X-Ray of its own for this: the next volume of a series is marked from the earlier volumes' X-Rays.
 - **Marking & lookup…** (under **X-Ray Settings…** in the X-Ray popup and the X-Ray browser's menu) says what the marks and lookups read (this book's X-Ray, its section X-Rays, the other books in its group), also for a book whose only X-Rays are those of other books in its group.

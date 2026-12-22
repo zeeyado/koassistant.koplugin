@@ -124,9 +124,14 @@ package.loaded["docsettings"] = package.loaded["docsettings"] or {
     getSidecarDir = function(_self, _doc_path, _force) return "/tmp" end,
     isHashLocationEnabled = function() return false end,
 }
--- The dialogs are recorded from here on; the browser is loaded fresh so it
--- picks up this file's stubs
-local ui = Recorder.install()
+-- The dialogs are recorded from here on, and the X-Ray's pages (chat windows:
+-- the real class but for what it would lay out); the browser and the chat
+-- window are loaded fresh so they pick up this file's stubs
+local CHAT_WINDOW = "koassistant.ui.chatgptviewer"
+local had_window = package.loaded[CHAT_WINDOW]
+package.loaded[CHAT_WINDOW] = nil
+require(CHAT_WINDOW)
+local ui = Recorder.install({ CHAT_WINDOW })
 local ActionCache = require("koassistant.artifacts.action_cache")
 local promoted = {}
 local saved_promoted, saved_ladder = ActionCache.getPromotedStubs, ActionCache.getXrayLadderCount
@@ -681,7 +686,7 @@ TestRunner:test("the box's wiring in main.lua: the box's Matching… passes the 
         "one opener, the tapped flag decides")
     TestRunner:assertTrue(block:find('other_buttons = {{{ text = _("Matching…"), callback = function() matching(true) end }}}', 1, true) ~= nil,
         "the box passes the tapped name")
-    TestRunner:assertTrue(block:find('buttons_table = {{{ text = _("Matching…"), callback = function() matching(false) end }}}', 1, true) ~= nil,
+    TestRunner:assertTrue(block:find('buttons = {{{ text = _("Matching…"), callback = function() matching(false) end }}}', 1, true) ~= nil,
         "the full entry lists every name")
 end)
 
@@ -815,7 +820,7 @@ local function mergeHarness()
         return true
     end
     b._rebuildToDetail = function(_self, cat, name) h.rebuilt = cat .. "/" .. name end
-    -- the entry page: closes like the TextViewer it is
+    -- the entry page: closes like the window it is
     h.page = { onClose = function(w) UIManager:close(w) end }
     h.b = b
     function h.open()
@@ -949,21 +954,15 @@ end)
 print("")
 print("  [The entry page's buttons and its connections (B026, B943)]")
 
--- The entry page with the browser's real code under it. The page is a
--- TextViewer, which closes as KOReader's does: the close, then its
--- close_callback. The list underneath keeps its title and rows. The popup of
--- connections is KOReader's list in a holder; the row engine, which lays a
--- real list out, is stood in for.
+-- The entry page with the browser's real code under it: a chat window (B718),
+-- which closes as the class does: the close, then its close_callback. The
+-- list underneath keeps its title and rows. The popup of connections is
+-- KOReader's list in a holder; the row engine, which lays a real list out, is
+-- stood in for.
 local function connectionsHarness(page_features)
-    local TextViewer = require("ui/widget/textviewer")
     local HOLDER = "ui/widget/container/centercontainer"
-    local h = { saved_close = rawget(TextViewer, "onClose"), saved_rows = package.loaded["koassistant.ui.list_rows"],
-        saved_holder = package.loaded[HOLDER] }
+    local h = { saved_rows = package.loaded["koassistant.ui.list_rows"], saved_holder = package.loaded[HOLDER] }
     package.loaded[HOLDER] = { new = function(_cls, o) return o or {} end }
-    TextViewer.onClose = function(w)
-        UIManager:close(w)
-        if w.close_callback then w.close_callback() end
-    end
     package.loaded["koassistant.ui.list_rows"] = { fit = function(menu, look) menu.fitted_look = look end }
     -- (the reader's settings are the plugin's: what a test sets goes back)
     for k, v in pairs(page_features or {}) do features[k] = v end
@@ -983,7 +982,6 @@ local function connectionsHarness(page_features)
     b:showItemDetail(tamsin, "characters", "Tamsin Vael", nil, h.nav)
     h.b, h.page, h.tamsin = b, ui:top(), tamsin
     function h.restore()
-        TextViewer.onClose = h.saved_close
         package.loaded["koassistant.ui.list_rows"] = h.saved_rows
         package.loaded[HOLDER] = h.saved_holder
         features.xray_entry_buttons, features.xray_entry_connections, features.xray_connection_buttons = nil, nil, nil
@@ -1010,8 +1008,10 @@ TestRunner:test("the page: the reader's buttons over the fixed row, and back say
     local h = connectionsHarness()
     run(h, function()
         local b = h.b
-        TestRunner:assertEqual(h.page._widget, "ui/widget/textviewer", "the entry page")
-        TestRunner:assertEqual(h.page.title, "(1/7) Tamsin Vael")
+        TestRunner:assertEqual(h.page._widget, CHAT_WINDOW, "the entry page")
+        TestRunner:assertEqual(h.page.title, "Cast · 1 of 7", "the list and the place in it: the name heads the page itself")
+        TestRunner:assertTrue(h.page.full_page ~= nil, "over the whole screen")
+        TestRunner:assertEqual(h.page.text:match("^[^\n]+"), "Tamsin Vael (Orchard warden)")
         local rows = pageRows(h.page)
         TestRunner:assertEqual(#rows, 2, table.concat(rows, " / "))
         TestRunner:assertEqual(rows[1], "Connections (3) | Appearances | Chat about this",
@@ -1080,13 +1080,14 @@ TestRunner:test("Connections: a popup over the page; a row opens its target with
         TestRunner:assertTrue(not UIManager:isWidgetShown(holder), "the popup closed")
         TestRunner:assertTrue(not UIManager:isWidgetShown(h.page), "and the owner's page")
         local target = ui:top()
-        TestRunner:assertEqual(target.title, "(2/3) Oswin Tarr", "the connections are the carousel")
+        TestRunner:assertEqual(target.title, "Connections · 2 of 3", "the connections are the carousel")
+        TestRunner:assertEqual(target.text:match("^Oswin Tarr"), "Oswin Tarr")
         local fixed = target.buttons_table[#target.buttons_table]
         TestRunner:assertEqual(fixed[1].text, "← Tamsin Vael", "back names the entry it came from")
         fixed[1].callback()
         local again = ui:top()
         TestRunner:assertTrue(again ~= nil and again ~= h.page, "the owner's page is opened again")
-        TestRunner:assertEqual(again.title, "(1/7) Tamsin Vael", "with its place in the category")
+        TestRunner:assertEqual(again.title, "Cast · 1 of 7", "with its place in the category")
         TestRunner:assertEqual(b.menu.title, "Cast (7)")
         -- and the entry's own back button then shows the category page
         again.buttons_table[#again.buttons_table][1].callback()
@@ -1110,10 +1111,11 @@ TestRunner:test("an entry reached from another entry keeps its own way back", fu
         ui:tap("Connections (3)", page)
         ui:top()[1].item_table[2].callback()
         local target = ui:top()
-        TestRunner:assertEqual(target.title, "(2/3) Oswin Tarr")
+        TestRunner:assertEqual(target.title, "Connections · 2 of 3")
         target.buttons_table[#target.buttons_table][1].callback()
         local again = ui:top()
-        TestRunner:assertEqual(again.title, "Tamsin Vael")
+        TestRunner:assertEqual(again.title, "Cast", "no list to walk: its category")
+        TestRunner:assertEqual(again.text:match("^Tamsin Vael"), "Tamsin Vael")
         TestRunner:assertEqual(again.buttons_table[#again.buttons_table][1].text, "← Gil Rook",
             "back from the connection: the entry with its way back to Gil Rook")
     end)
@@ -1150,7 +1152,7 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
         end
         TestRunner:assertEqual(table.concat(ui:texts(more), " | "),
             "AI Wiki | Edit this entry: | Names and matching… | Merge with another entry…"
-            .. " | Buttons on this page… | Entry Page Connections: One Button ▾ | X-Ray Settings…",
+            .. " | Buttons on this page… | Entry Page Connections: One Button ▾",
             "no row for what the page shows as a button, and no Cancel: a tap outside closes it")
         local line
         for i, row in ipairs(more.buttons) do
@@ -1169,16 +1171,27 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
         closed_list()
         local page = ui:top()
         TestRunner:assertTrue(page ~= h.page and not UIManager:isWidgetShown(h.page), "the page is drawn again")
-        TestRunner:assertEqual(page.title, "(1/7) Tamsin Vael", "as it was reached")
+        TestRunner:assertEqual(page.title, "Cast · 1 of 7", "as it was reached")
         TestRunner:assertEqual(pageRows(page)[1], "Connections (3) | Chat about this")
         ui:tap("More…", page)
         TestRunner:assertEqual(ui:texts()[1], "Chapter Appearances", "what left the page is a row of More…")
-        -- the X-Ray's panel from here, for this book
-        ui:tap("X-Ray Settings…")
+        ui:tapOutside()
+        -- the X-Ray's panel, for this book, is in the page's gear
+        local closed = 0
+        local gear = page.full_page.gear_rows(function() closed = closed + 1 end)
+        TestRunner:assertEqual(gear[1][1].text, "X-Ray Settings…")
+        gear[1][1].callback()
+        TestRunner:assertEqual(closed, 1, "the gear's menu closed first")
         TestRunner:assertEqual(panels[1].id, "xray_settings_menu")
         TestRunner:assertEqual(panels[1].opts.file, b.metadata.book_file)
         panels[1].opts.on_close()
         TestRunner:assertTrue(ui:top() == page, "a panel that changed nothing of the page leaves it")
+        -- one that did: the page is drawn again
+        features.xray_entry_buttons = { "chat" }
+        panels[1].opts.on_close()
+        TestRunner:assertTrue(ui:top() ~= page, "a panel that changed what the page shows")
+        page = ui:top()
+        TestRunner:assertEqual(pageRows(page)[1], "Chat about this")
         -- no buttons at all: the fixed row alone, everything under More…
         features.xray_entry_buttons = {}
         b:_dismissDetail(page)
@@ -1247,7 +1260,7 @@ TestRunner:test("more than four buttons make even rows; name buttons for a reade
         TestRunner:assertEqual(ui:top()[1].title, "Tamsin Vael: connections (3)", "the same popup")
         UIManager:close(ui:top())
         ui:tap("Gil Rook", page)
-        TestRunner:assertEqual(ui:top().title, "(1/3) Gil Rook")
+        TestRunner:assertEqual(ui:top().title, "Connections · 1 of 3")
         TestRunner:assertEqual(ui:top().buttons_table[#ui:top().buttons_table][1].text, "← Tamsin Vael")
         -- with room for every name there is no box for the list
         b:_dismissDetail(ui:top())
@@ -1345,7 +1358,7 @@ TestRunner:test("List connections from a held row: the popup over the list, and 
         holder[1].item_table[1].callback()
         TestRunner:assertTrue(not UIManager:isWidgetShown(holder), "the popup closed")
         local target = ui:top()
-        TestRunner:assertEqual(target.title, "(1/3) Gil Rook")
+        TestRunner:assertEqual(target.title, "Connections · 1 of 3")
         local fixed = target.buttons_table[#target.buttons_table]
         TestRunner:assertEqual(fixed[1].text, "←", "back names no entry: the list is underneath")
         fixed[1].callback()
@@ -1851,10 +1864,14 @@ TestRunner:test("the steps: the reader's X-Ray stands for the checkpoint it was 
     TestRunner:assertEqual(stepsWords(steps), "P:20:intro:now")
 end)
 
+-- What a step's page says, as text
+local function said(page) return require("koassistant.xray.xray_page").text(page.blocks) end
 TestRunner:test("a step's page: where it ends, what it is to the reader, since when, and the two ways on", function()
     local steps = XrayBrowser.historySteps(sevenRows(), 0.45)
     local page = XrayBrowser.historyPage(steps, 2, false)
-    TestRunner:assertEqual(page.text, "Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.\n\nA")
+    TestRunner:assertEqual(said(page), "Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.\n\nA")
+    TestRunner:assertEqual(page.blocks[1].kind .. " " .. page.blocks[2].kind .. " " .. page.blocks[4].kind, "title quiet text",
+        "how far into the book heads the page")
     TestRunner:assertEqual(page.earlier.text, "◀ Earlier (Introduction)")
     TestRunner:assertEqual(page.earlier.to, 1)
     TestRunner:assertEqual(page.later.text, "Later (asks first) ▶", "the next step is past the reader's place")
@@ -1865,31 +1882,31 @@ TestRunner:test("a step's page: where it ends, what it is to the reader, since w
     TestRunner:assertTrue(page.later.asks == nil)
     -- a step past the reader's place says so
     page = XrayBrowser.historyPage(steps, 3, true)
-    TestRunner:assertEqual(page.text,
+    TestRunner:assertEqual(said(page),
         "Up to 80%\n⚠ Beyond your reading position, may contain spoilers.\nUnchanged since 60%.\n\nB")
     TestRunner:assertEqual(page.earlier.text, "◀ Earlier (40%)")
     TestRunner:assertEqual(page.later.text, "Later (100%) ▶")
     -- the two ends: a button with nothing that way has an arrow and leads nowhere
     page = XrayBrowser.historyPage(steps, 4, true)
-    TestRunner:assertEqual(page.text, "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\nC")
+    TestRunner:assertEqual(said(page), "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\nC")
     TestRunner:assertTrue(page.later.text == "▶" and page.later.to == nil)
     page = XrayBrowser.historyPage(steps, 1, false)
-    TestRunner:assertEqual(page.text, "Introduction\n\nI")
+    TestRunner:assertEqual(said(page), "Introduction\n\nI")
     TestRunner:assertTrue(page.earlier.text == "◀" and page.earlier.to == nil)
     TestRunner:assertEqual(page.later.text, "Later (40%) ▶", "a step before the reader's place asks nothing")
 end)
 
 TestRunner:test("a step's page: the chapter a checkpoint ends with, the introduction, and nothing yet", function()
     local steps = XrayBrowser.historySteps({ hrow(0.4, "A", { chapter = "Chapter 5" }) }, nil)
-    TestRunner:assertEqual(XrayBrowser.historyPage(steps, 1, false).text, "Up to 40%, end of Chapter 5\n\nA")
+    TestRunner:assertEqual(said(XrayBrowser.historyPage(steps, 1, false)), "Up to 40%, end of Chapter 5\n\nA")
     steps = XrayBrowser.historySteps({ hrow(0, "P", { intro = true }), hrow(0.2, "P"),
         hrow(0.2, "P", { installed = true }) }, 0.2)
-    TestRunner:assertEqual(XrayBrowser.historyPage(steps, 1, false).text,
+    TestRunner:assertEqual(said(XrayBrowser.historyPage(steps, 1, false)),
         "Up to 20%\nYour X-Ray shows this now.\nUnchanged since the introduction.\n\nP")
     -- every step is past the reader's place: one sentence, and the way on asks
     steps = XrayBrowser.historySteps({ hrow(0.6, "B") }, 0.3)
     local page = XrayBrowser.historyPage(steps, 0, false)
-    TestRunner:assertEqual(page.text, "Every version carrying this entry is beyond your reading position.")
+    TestRunner:assertEqual(said(page), "Every version carrying this entry is beyond your reading position.")
     TestRunner:assertTrue(page.earlier.to == nil)
     TestRunner:assertTrue(page.later.asks == true and page.later.to == 1)
 end)
@@ -1978,8 +1995,11 @@ TestRunner:test("History on the page: the entry as the X-Ray shows it now, and a
         local windows = #ui.stack
         ui:tap("History", h.page)
         local win = ui:top()
-        TestRunner:assertEqual(win._widget, "ui/widget/textviewer")
+        TestRunner:assertEqual(win._widget, CHAT_WINDOW)
         TestRunner:assertEqual(win.title, "History: Tamsin Vael")
+        local head = win.full_page.html:match("^<h1>.-<p>")
+        TestRunner:assertEqual(head, "<h1>Up to 40%</h1><h6>Your X-Ray shows this now.</h6><h6>Unchanged since 20%.</h6>"
+            .. "<h3>Tamsin Vael</h3><h6>Orchard warden</h6><p>", "the entry's name is the smaller heading there")
         TestRunner:assertEqual(#ui.stack, windows + 1, "over the entry's page")
         TestRunner:assertEqual(win.text, "Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.\n\n"
             .. HER .. "Tamsin Vael has come inland.")
@@ -2233,12 +2253,6 @@ end)
 
 TestRunner:test("after a typed name is deleted, the same row opens and holds the entry as it is now (B940)", function()
     local h = namesHarness()
-    local TextViewer = require("ui/widget/textviewer")
-    local saved_close = rawget(TextViewer, "onClose")
-    TextViewer.onClose = function(w)
-        UIManager:close(w)
-        if w.close_callback then w.close_callback() end
-    end
     local ok, err = pcall(function()
         local b = h.b
         local function namesFrom(row)
@@ -2276,11 +2290,10 @@ TestRunner:test("after a typed name is deleted, the same row opens and holds the
         b.showItemDetail, b._dismissDetail = nil, nil
         row.callback()
         local page = ui:top()
-        TestRunner:assertEqual(page._widget, "ui/widget/textviewer", "the entry's page")
+        TestRunner:assertEqual(page._widget, CHAT_WINDOW, "the entry's page")
         TestRunner:assertTrue(page.text:find("Also known as: Gil Rook", 1, true) ~= nil, page.text)
         TestRunner:assertTrue(page.text:find("Gil Rookwood", 1, true) == nil, "the deleted name is on no page: " .. page.text)
     end)
-    TextViewer.onClose = saved_close
     h.restore()
     if not ok then error(err, 0) end
 end)
@@ -2341,7 +2354,8 @@ TestRunner:test("the connections of an entry: its own links, then the entries th
         drowned.callback()
         TestRunner:assertTrue(not UIManager:isWidgetShown(holder) and not UIManager:isWidgetShown(page))
         local target = ui:top()
-        TestRunner:assertEqual(target.title, "(4/5) The Drowned")
+        TestRunner:assertEqual(target.title, "Connections · 4 of 5")
+        TestRunner:assertEqual(target.text:match("^The Drowned"), "The Drowned")
         TestRunner:assertEqual(target.buttons_table[#target.buttons_table][1].text, "← Tamsin Vael")
         TestRunner:assertEqual(pageRows(target)[1], "Connections (1) | Appearances | Chat about this",
             "and from there she is a link of its own")
@@ -2974,6 +2988,7 @@ end)
 
 -- ------------------------------------------------------------------ cleanup
 ui:restore()
+package.loaded[CHAT_WINDOW] = had_window
 ActionCache.getPromotedStubs, ActionCache.getXrayLadderCount = saved_promoted, saved_ladder
 SDS.resolve, SDS.overlayCustomProps = saved_resolve, saved_overlay
 package.loaded["koassistant.xray.xray_browser"] = had_browser

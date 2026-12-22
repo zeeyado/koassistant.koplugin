@@ -22989,8 +22989,8 @@ function AskGPT:openXrayCard(query, opts)
     end
     local function reveal()
       XrayCard.showFullDetail(h, {
-        add_default_buttons = true,
-        buttons_table = {{{ text = _("Matching…"), callback = function() matching(false) end }}},
+        ui = self_ref.ui, plugin = self_ref, configuration = configuration, document_path = file,
+        buttons = {{{ text = _("Matching…"), callback = function() matching(false) end }}},
       })
     end
     local ConfirmBox = require("ui/widget/confirmbox")

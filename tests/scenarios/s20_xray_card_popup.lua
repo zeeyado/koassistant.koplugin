@@ -220,10 +220,8 @@ if S.check(p ~= nil, "a tap on the name opens the card as a popup") then
 
     -- ── 4. A tap inside, a tap outside ──
     tapInside(p)
-    local top = S.top()
-    local title = top and (top.title_bar and top.title_bar.title or top.title) or ""
-    S.check(top == XrayBrowser._detail_viewer and tostring(title):find("Tamsin Vael", 1, true) ~= nil,
-        "a tap inside opens the entry's page (" .. tostring(title) .. ")")
+    S.check(S.top() == XrayBrowser._detail_viewer and S.pageName():find("Tamsin Vael", 1, true) ~= nil,
+        "a tap inside opens the entry's page (" .. S.pageName() .. ")")
     S.shot("entry_page")
 end
 away()
