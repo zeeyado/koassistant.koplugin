@@ -1570,6 +1570,7 @@ function AskGPT:onDispatcherRegisterActions()
 
           -- Dynamically create handler using closure
           AskGPT["on" .. event_name] = function(self_ref)
+            self_ref:ensureInitialized()
             self_ref:executeConfigurableAction(context, action_id)
             return true
           end
@@ -8219,12 +8220,14 @@ end
 
 -- Event handlers for gesture-triggered actions
 function AskGPT:onKOAssistantChatHistory()
+  self:ensureInitialized()
   -- Use the same implementation as the settings menu
   self:showChatHistory()
   return true
 end
 
 function AskGPT:onKOAssistantContinueLast()
+  self:ensureInitialized()
   local ChatHistoryManager = require("koassistant.chat.chat_history_manager")
   local ChatHistoryDialog = require("koassistant.chat.chat_history_dialog")
 
@@ -8249,6 +8252,7 @@ function AskGPT:onKOAssistantContinueLast()
 end
 
 function AskGPT:onKOAssistantContinueLastOpened()
+  self:ensureInitialized()
   local ChatHistoryManager = require("koassistant.chat.chat_history_manager")
   local ChatHistoryDialog = require("koassistant.chat.chat_history_dialog")
 
@@ -8640,6 +8644,7 @@ end
 function AskGPT:onKOAssistantBookOverview()
   local file = self.ui and self.ui.document and self.ui.document.file
   if not file then return true end
+  self:ensureInitialized()
   local props = self.ui.doc_props
   require("koassistant.books.book_page").show({
     file = file,
@@ -20122,6 +20127,7 @@ end
 --- Two-column layout with commonly used settings
 --- @param on_close_callback function: Optional callback called when user closes the dialog
 function AskGPT:onKOAssistantAISettings(on_close_callback)
+  self:ensureInitialized()
   local SpinWidget = require("ui/widget/spinwidget")
   local DomainLoader = require("koassistant.prompts.domain_loader")
   local SystemPrompts = require("koassistant.prompts.system_prompts")
@@ -20895,6 +20901,7 @@ function AskGPT:onKOAssistantQuickActions()
     })
     return true
   end
+  self:ensureInitialized()
 
   local dialog
   local buttons = {}
@@ -21521,6 +21528,7 @@ end
 
 -- Translate current page gesture handler
 function AskGPT:onKOAssistantTranslatePage()
+  self:ensureInitialized()
   self:translateCurrentPage()
   return true
 end
@@ -26126,7 +26134,11 @@ end
 --]]
 
 -- Ensure plugin is initialized before first use
--- Call this from action entry points and settings menu
+-- Call this from the settings menu, action entry points and every gesture of
+-- ours that opens something (tests/unit/test_setup_wizard.lua reads them): what
+-- the wizard left for this start (the glyph test after the font's restart, a
+-- chain the restart cut), the update note and the one-time questions come with
+-- it, over whatever was opened (B980)
 function AskGPT:ensureInitialized()
   -- Only run once per session
   if self._initialized then

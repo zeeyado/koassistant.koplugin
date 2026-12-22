@@ -490,4 +490,35 @@ TestRunner:test("provider probe: a keyless main provider counts; the chain resum
     TestRunner:assertTrue(reg:find('"_wizard_resume"', 1, true) ~= nil, "the resume key is registered")
 end)
 
+TestRunner:test("whatever a gesture of ours opens first brings what the wizard left for this start (B980)", function()
+    -- The glyph test after the font's restart, a chain the restart cut and
+    -- the update note come with ensureInitialized, which every door calls
+    local m = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
+    local src = m:read("*a"); m:close()
+    local function body(name)
+        return src:match("\nfunction AskGPT:" .. name .. "%(.-%)\n(.-)\nend\n") or ""
+    end
+    -- the two switches open nothing: they flip and say so in one line
+    local SWITCHES = { KOAssistantToggleDictionaryBypass = true, KOAssistantToggleHighlightBypass = true }
+    -- a door whose next function holds the call
+    local THROUGH = { KOAssistantBookChat = "showKOAssistantDialogForFile", KOAssistantLibraryActions = "openLibraryDialog" }
+    local register = body("onDispatcherRegisterActions")
+    local doors, missing = 0, {}
+    for event in register:gmatch('event = "(%w+)"') do
+        if not SWITCHES[event] then
+            doors = doors + 1
+            local run = body("on" .. event)
+            local through = THROUGH[event]
+            if through then
+                TestRunner:assertTrue(run:find("self:" .. through .. "(", 1, true) ~= nil, event .. " runs " .. through)
+                run = body(through)
+            end
+            if not run:find("\n?%s*self:ensureInitialized%(%)") then missing[#missing + 1] = event end
+        end
+    end
+    TestRunner:assertTrue(doors >= 12, doors .. " gestures read")
+    TestRunner:assertEqual(table.concat(missing, ", "), "", "gestures that never bring it")
+    TestRunner:assertTrue(register:find("self_ref:ensureInitialized()", 1, true) ~= nil, "nor an action's own gesture")
+end)
+
 return TestRunner:summary()
