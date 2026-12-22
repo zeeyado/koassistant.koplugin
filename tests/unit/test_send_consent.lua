@@ -11,6 +11,7 @@
 --   (e) is the raw doc-settings gate in test_book_store.lua
 --   (f) the input window's Ctx chip counts the text around a selection only
 --       where the Send may send it (B915)
+--   (g) what was allowed once goes with the action it was allowed for (B999)
 --
 -- Run: lua tests/unit/test_send_consent.lua  (or lua tests/run_tests.lua --unit)
 
@@ -525,7 +526,7 @@ end)
 
 TestRunner:test("an action from the X-Ray chat judges the block for the action's provider", function()
     local p_eff = dialogs_src:find("local effective_provider = effectiveDispatchProvider(", 1, true)
-    local p_cut = dialogs_src:find("if xray_prefix then\n        message_data.highlighted_text = require(\"koassistant.request.attachments\").xrayChatTextFor(\n            message_data.highlighted_text, config.features, effective_provider)", 1, true)
+    local p_cut = dialogs_src:find("if xray_prefix then\n        message_data.highlighted_text = require(\"koassistant.request.attachments\").xrayChatTextFor(\n            message_data.highlighted_text, temp_config.features or {}, effective_provider)", 1, true)
     local p_build = dialogs_src:find("buildConsolidatedMessage(prompt, context, message_data", 1, true)
     TestRunner:assertTrue(p_eff and p_cut and p_build, "all three")
     TestRunner:assertTrue(p_eff < p_cut and p_cut < p_build, "after the dispatch provider, before the message")
@@ -728,6 +729,73 @@ TestRunner:test("the Scope chip's picker judges its rows for the provider the Se
         "the current-page row asks with the Send's provider")
     TestRunner:assertTrue(page:find("configuration.provider", 1, true) == nil, "never with the window's own")
 end)
+
+-- ------------------------------------------------------------------- (g)
+
+print("\n  [(g) what was allowed once goes with the action it was allowed for]")
+
+-- A dispatch takes "Allow once" off the configuration it was handed as it
+-- starts, and the run's own copy keeps it. Two checks that come later read the
+-- first (B999): a notebook attached in the input window with Allow once was
+-- left out of every action run there ("Your notebook was left out: it is not
+-- allowed for this provider."), and the highlights allowed once in a chat
+-- about an X-Ray entry were cut from the action without a word. The real
+-- dispatch here, up to the messages that would be sent.
+do
+    local dispatch = upvalue(Dialogs.executeDirectAction, "handlePredefinedPrompt")
+    local Gates = require("koassistant.request.privacy_gates")
+    local BOOK = "/books/b.epub"
+    local doc = { info = { number_of_pages = 30, has_pages = false }, file = BOOK }
+    function doc.getXPointer() return "xp_p5" end
+    function doc.getPageFromXPointer() return 5 end
+    function doc.getVisiblePageCount() return 1 end
+    local ui = { document = doc, doc_props = { title = "B" }, view = { view_mode = "page", state = { page = 5 } } }
+    local plugin = { ui = ui, settings = { readSetting = function() return {} end } }
+    local explain = { id = "explain", text = "Explain", context = "highlight",
+        prompt = "Explain this passage:\n\n{highlighted_text}" }
+
+    -- the messages of one run, and what the reader was shown
+    local function run(features, text, allowed)
+        shown, sent, sent_messages = {}, 0, nil
+        if allowed then Gates.grantOnce(features, BOOK, allowed) end
+        dispatch(explain, text, ui, { provider = "openai", model = "m", provider_settings = {}, features = features },
+            nil, plugin, nil, function() end)
+        local all = {}
+        for _idx, m in ipairs(sent_messages or {}) do all[#all + 1] = m.content end
+        return table.concat(all, "\n----\n"), shown[1] and (shown[1].text or shown[1].title), features
+    end
+
+    TestRunner:test("an attached notebook allowed once goes with the action", function()
+        override = nil
+        local staged = { { type = "notebook", path = BOOK, text = "MY NOTES", book_title = "B" } }
+        A.getList = function() return staged end
+        local text, notice, source = run({ _attachments_active = true }, "a passage", { "notebook" })
+        TestRunner:assertEqual(sent, 1, "sent")
+        TestRunner:assertTrue(text:find("MY NOTES", 1, true) ~= nil, "the notebook goes along")
+        TestRunner:assertEqual(notice, nil, "and nothing says it was left out")
+        TestRunner:assertEqual(source._data_once, nil, "the allowance is off the configuration the run was started with")
+        -- without the allowance it stays here, and the reader is told
+        text, notice = run({ _attachments_active = true }, "a passage")
+        TestRunner:assertEqual(text:find("MY NOTES", 1, true), nil, "never without it")
+        TestRunner:assertTrue(notice and notice:find("notebook was left out", 1, true) ~= nil, tostring(notice))
+        A.getList = saved.getList
+    end)
+
+    TestRunner:test("an X-Ray entry's highlights allowed once go with the action run from its chat", function()
+        local function chat()
+            return { _xray_context_prefix = "(Note: ...)", _xray_entry_book = BOOK,
+                book_metadata = { file = BOOK, title = "B" },
+                _xray_chat_kinds = { "book_text" }, _xray_chat_highlights = { block = BLOCK } }
+        end
+        local text = run(chat(), FULL, { "book_text", "highlights" })
+        TestRunner:assertEqual(sent, 1, "sent")
+        TestRunner:assertTrue(text:find("Anna smiled", 1, true) ~= nil, "the highlights go along")
+        text = run(chat(), FULL, { "book_text", highlights = false })
+        TestRunner:assertEqual(sent, 1, "sent")
+        TestRunner:assertTrue(text:find(ENTRY, 1, true) ~= nil, "the entry")
+        TestRunner:assertEqual(text:find("Anna smiled", 1, true), nil, "Continue without: not the highlights")
+    end)
+end
 
 UIManager.show = saved.show
 BTR.queryWith = saved.queryWith

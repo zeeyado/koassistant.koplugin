@@ -5536,10 +5536,12 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
 
     -- An action run from an X-Ray chat: the entry's "Your highlights" block was
     -- judged when its page was built; judge it again for this action's provider
-    -- (B396 d; a pin, a run option or ⚡ can send it elsewhere)
+    -- (B396 d; a pin, a run option or ⚡ can send it elsewhere), on the run's
+    -- own copy: it holds what was allowed once, which the source's lost at the
+    -- dispatch entry (B999)
     if xray_prefix then
         message_data.highlighted_text = require("koassistant.request.attachments").xrayChatTextFor(
-            message_data.highlighted_text, config.features, effective_provider)
+            message_data.highlighted_text, temp_config.features or {}, effective_provider)
     end
 
     -- Text selected in a window (B824): the note is written here, for the
@@ -6352,9 +6354,10 @@ if prune_book_text then
     -- FIRST user message as THE context message.
     if attachments_active then
         local Attachments = require("koassistant.request.attachments")
-        -- The notebook's consent, again, for the provider this request goes to
+        -- Their consent, again, for the provider this request goes to: on the
+        -- run's own copy, which holds what was allowed once (B999)
         local attach_msg = Attachments.buildMessage(Attachments.forProvider(
-            Attachments.getList(), config.features, effective_provider, ui))
+            Attachments.getList(), temp_config.features, effective_provider, ui))
         if attach_msg then
             history:addUserMessage(attach_msg, true)
         end
