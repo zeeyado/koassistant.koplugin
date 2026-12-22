@@ -304,6 +304,10 @@ function AskGPT:init()
           callback = function()
             -- Capture text and close highlight overlay to prevent darkening on saved highlights
             local selected_text = reader_highlight_instance.selected_text.text
+            if self:_saidNoText(selected_text) then
+              reader_highlight_instance:onClose()
+              return
+            end
 
             -- Capture full selection data for "Save to Note" feature (before onClose clears it)
             local selection_data = nil
@@ -362,7 +366,7 @@ function AskGPT:init()
           local selected_text = reader_highlight_instance.selected_text
             and reader_highlight_instance.selected_text.text
           reader_highlight_instance:onClose()
-          if not selected_text or selected_text == "" then return end
+          if self:_saidNoText(selected_text) then return end
           local doc_path = self.ui and self.ui.document and self.ui.document.file
           if not doc_path then return end
           local Notebook = require("koassistant.chat.notebook")
@@ -21230,6 +21234,24 @@ function AskGPT:_translateAction()
     or (Actions.special and Actions.special.translate)
 end
 
+--- What a reader is told where there is no text to work with (B990): the
+--- selection KOReader made on a scanned page or across a figure is boxes with
+--- no words in them, and an action run on it asked the model about nothing.
+--- Said by every door that takes KOReader's selection, and by Translate Page;
+--- it stays until a tap (a notice of two seconds went by unseen).
+-- @param text string|nil the selection's or the page's text
+-- @param what string|nil "page" for a page, else a selection
+-- @return boolean true = there is none and the reader was told: run nothing
+function AskGPT:_saidNoText(text, what)
+  if type(text) == "string" and text:find("%S") then return false end
+  UIManager:show(InfoMessage:new{
+    text = what == "page"
+      and _("There is no text on this page. A scanned page is a picture to KOReader, even where you can read words on it.")
+      or _("There is no text in this selection. A scanned page or a figure is a picture to KOReader, even where you can read words in it."),
+  })
+  return true
+end
+
 -- @param run_variant table|nil a run option for this one translation (a
 --   take-over of KOReader's own Translate current page: its engine)
 function AskGPT:translateCurrentPage(run_variant)
@@ -21246,13 +21268,7 @@ function AskGPT:translateCurrentPage(run_variant)
   local page_result = extractor:getVisiblePageText()
   local page_text = page_result.text
 
-  if not page_text or page_text == "" then
-    UIManager:show(InfoMessage:new{
-      text = _("Could not extract text from current page"),
-      timeout = 2,
-    })
-    return
-  end
+  if self:_saidNoText(page_text, "page") then return end
 
   -- The reader's own Translate (the page ran the shipped one whatever the
   -- reader had changed, B438)
@@ -21645,6 +21661,10 @@ function AskGPT:runOnSelection(action, hl, variant, features)
   features = features or self.settings:readSetting("features") or {}
   -- Capture text and extract context BEFORE closing highlight overlay
   local selected_text = hl.selected_text.text
+  if self:_saidNoText(selected_text) then
+    hl:onClose()
+    return
+  end
   local context = ""
   -- Check if highlight module has the getSelectedWordContext method
   -- Note: Method is on self.ui.highlight, not the instance handed over
@@ -23125,6 +23145,8 @@ function AskGPT:_scrubContextFeatures(features)
 end
 
 function AskGPT:executeHighlightBypassAction(action, selected_text, highlight_instance)
+  -- (the caller clears the selection)
+  if self:_saidNoText(selected_text) then return end
   -- Build configuration
   -- IMPORTANT: Create a proper shallow copy with a NEW features object
   local config_copy = {}

@@ -72,7 +72,9 @@ local configuration = { provider = "anthropic", features = {} }
 local AskGPT = assert(load(table.concat({
     "local UIManager, InfoMessage, _, logger, Dialogs, NetworkMgr, configuration = ...",
     "local AskGPT = {}",
+    cut("_saidNoText"),
     cut("runOnSelection"),
+    cut("executeHighlightBypassAction"),
     cut("_translateAction"),
     cut("translateCurrentPage"),
     cut("_withPageAccess"),
@@ -271,6 +273,69 @@ TestRunner:test("on: Translate current page is the plugin's Translate Page with 
     end)
     package.loaded[CE_NAME], package.loaded[DA_NAME] = saved_ce, saved_da
     if not ok then error(err, 0) end
+end)
+
+-- A selection on a scanned page or across a figure holds boxes and no text
+-- (B990): an action run on it asked the model about an empty passage.
+local function shownBy(fn)
+    local saved, shown = UIManager.show, {}
+    UIManager.show = function(_self, w) shown[#shown + 1] = w end
+    local ok, err = pcall(fn)
+    UIManager.show = saved
+    if not ok then error(err, 0) end
+    return shown
+end
+
+TestRunner:test("a selection with no text runs nothing and says so, from the menu and from the bypass", function()
+    local EXPLAIN = { id = "explain", text = "Explain" }
+    for _i, text in ipairs({ "", "  \n " }) do
+        fresh()
+        local r = reader({}, { menu = true, selection = { text = text, sboxes = { { x = 1, y = 2, w = 3, h = 4 } } } })
+        local shown = shownBy(function() r.plugin:runOnSelection(EXPLAIN, r.hl) end)
+        TestRunner:assertEqual(#runs, 0, "nothing is run")
+        TestRunner:assertEqual(connected.asked, 0, "nor is a connection asked for")
+        TestRunner:assertEqual(#shown, 1, "one message")
+        TestRunner:assertTrue(shown[1].text:find("no text in this selection", 1, true) ~= nil)
+        TestRunner:assertEqual(shown[1].timeout, nil, "it stays until a tap")
+        TestRunner:assertEqual(r.closed, 1, "the menu and the selection are closed")
+
+        r = reader({}, { selection = { text = text } })
+        shown = shownBy(function() r.plugin:executeHighlightBypassAction(EXPLAIN, text, r.hl) end)
+        TestRunner:assertEqual(#runs, 0)
+        TestRunner:assertEqual(#shown, 1)
+    end
+    fresh()
+    local r = reader({}, { menu = true })
+    local shown = shownBy(function() r.plugin:runOnSelection(EXPLAIN, r.hl) end)
+    TestRunner:assertEqual(#runs, 1, "a selection with text runs as before")
+    TestRunner:assertEqual(#shown, 0)
+end)
+
+TestRunner:test("Translate Page on a page with no text says so and asks nothing", function()
+    local CE_NAME = "koassistant.request.context_extractor"
+    local saved_ce = package.loaded[CE_NAME]
+    package.loaded[CE_NAME] = { new = function()
+        return { getVisiblePageText = function() return { text = "" } end }
+    end }
+    local ok, err = pcall(function()
+        fresh()
+        local r = reader({})
+        local shown = shownBy(function() r.plugin:translateCurrentPage() end)
+        TestRunner:assertEqual(#runs, 0)
+        TestRunner:assertEqual(#shown, 1)
+        TestRunner:assertTrue(shown[1].text:find("no text on this page", 1, true) ~= nil)
+        TestRunner:assertEqual(shown[1].timeout, nil)
+    end)
+    package.loaded[CE_NAME] = saved_ce
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the two buttons of the highlight menu that take the selection themselves ask first too", function()
+    for _i, id in ipairs({ "koassistant_dialog", "koassistant_add_notebook" }) do
+        local s = assert(main_src:find('addToHighlightDialog("' .. id .. '"', 1, true))
+        local e = assert(main_src:find("\n    end)\n", s, true))
+        TestRunner:assertTrue(main_src:sub(s, e):find("self:_saidNoText(selected_text)", 1, true) ~= nil, id)
+    end
 end)
 
 -- The wiring a cut cannot show
