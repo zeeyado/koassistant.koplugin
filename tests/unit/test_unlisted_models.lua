@@ -83,7 +83,7 @@ TestRunner:test("a row's id and its dated forms are listed", function()
         "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5", "claude-sonnet-5-5",
         "claude-haiku-5-5", "claude-fable-5", "claude-fable-5-1", "claude-opus-4-8",
         "claude-opus-5-20260724", "claude-opus-4-8-20260115", "claude-haiku-4-5-20251001",
-        "claude-opus-4-5-20251101", "claude-sonnet-4-6@20260217", "claude-sonnet-5-latest",
+        "claude-sonnet-4-6@20260217", "claude-sonnet-5-latest",
     }) do
         TestRunner:assertTrue(ModelConstraints.isListed("anthropic", id), id .. " is listed")
     end
@@ -367,7 +367,6 @@ local LISTED = {
     ["claude-opus-4-6"]   = { off = "-",                             forced = "any",  temperature = true },
     ["claude-sonnet-4-6"] = { off = "-",                             forced = "any",  temperature = true },
     ["claude-haiku-4-5"]  = { off = "-",                             forced = "any",  temperature = true },
-    ["claude-opus-4-5"]   = { off = "-",                             forced = "any",  temperature = true },
 }
 
 local function assertAsBefore(id, want)
@@ -398,17 +397,75 @@ TestRunner:test("and so does a dated snapshot of each", function()
     end
 end)
 
-TestRunner:test("the old Opus that is still served keeps its plain request", function()
-    -- Older than adaptive thinking, which it refuses: read as an unlisted
-    -- Claude it would be sent adaptive. Its row keeps it listed.
-    local id = "claude-opus-4-5-20251101"
-    local p = ModelConstraints.getReasoningProfile("anthropic", id)
-    TestRunner:assertEqual(p.match, "claude-opus-4-5", "its own row")
-    TestRunner:assertEqual(p.axis, "none", "no reasoning controls")
-    TestRunner:assertEqual(p.unknown, nil, "a model the plugin knows")
-    local body = sent(id, nil, minimal())
-    TestRunner:assertEqual(body.thinking, nil, "no thinking field")
-    TestRunner:assertEqual(body.output_config, nil, "no effort")
+-- ── Ids from before adaptive thinking ───────────────────────────────────────
+
+print("  [ids older than what the entry assumes]")
+
+-- Every Claude id from before adaptive thinking that has no row. Anthropic no
+-- longer serves them; a server of the reader's own (the provider's address
+-- overridden) may, and it refuses adaptive thinking for them.
+local OLDER = {
+    "claude-sonnet-4-5-20250929", "claude-sonnet-4-5", "claude-opus-4-1-20250805", "claude-opus-4-1",
+    "claude-sonnet-4-20250514", "claude-opus-4-20250514", "claude-sonnet-4-0", "claude-opus-4-0",
+    "claude-3-7-sonnet-20250219", "claude-3-7-sonnet-latest", "claude-3-5-sonnet-20241022",
+    "claude-3-5-haiku-20241022", "claude-3-opus-20240229", "claude-3-haiku-20240307",
+    "claude-2.1", "claude-instant-1.2",
+    -- the one of them Anthropic still serves (until 2027-01-22, by its list of
+    -- 2026-12-22); a pick of it goes out as its replacement (ModelLists._retired)
+    "claude-opus-4-5-20251101", "claude-opus-4-5",
+}
+
+TestRunner:test("an id from before adaptive thinking is not read as the newest kind of Claude", function()
+    for _idx, id in ipairs(OLDER) do
+        local p = ModelConstraints.getReasoningProfile("anthropic", id)
+        TestRunner:assertEqual(p.unlisted, nil, id .. ": not the unlisted profile")
+        TestRunner:assertEqual(p.axis, "none", id .. ": no reasoning controls")
+        TestRunner:assertEqual(p.unknown, true, id .. ": a model nothing is known about, as before")
+        for _i, cap in ipairs({ "adaptive_thinking", "no_sampling_params", "no_forced_tool_choice" }) do
+            TestRunner:assertEqual(ModelConstraints.supportsCapability("anthropic", id, cap), false, id .. ": " .. cap)
+        end
+        TestRunner:assertEqual(ModelConstraints.supportsCapability("anthropic", id, "tools"), true, id .. ": tools")
+    end
+end)
+
+TestRunner:test("its requests carry nothing about thinking and keep the reader's temperature", function()
+    -- (ids the router sends as themselves: the two on ModelLists._retired go
+    -- out as their replacement and are no case of this)
+    for _idx, id in ipairs({ "claude-opus-4-1-20250805", "claude-opus-4-1", "claude-sonnet-4-20250514",
+        "claude-sonnet-4-0", "claude-3-7-sonnet-20250219", "claude-3-haiku-20240307" }) do
+        TestRunner:assertEqual(ModelLists.retiredReplacement("anthropic", id), nil, id .. " goes out as itself")
+        local cases = {
+            ["a plain question"] = sent(id, nil, { default_temperature = 0.7 }),
+            ["an action's off"] = sent(id, Actions.highlight.eli5, { default_temperature = 0.7 }),
+            ["the Minimal stance"] = sent(id, nil, { default_temperature = 0.7, reasoning_prefs = { stance = "minimal" } }),
+            ["the Maximum stance"] = sent(id, nil, { default_temperature = 0.7, reasoning_prefs = { stance = "maximum" } }),
+        }
+        for what, body in pairs(cases) do
+            TestRunner:assertEqual(body.thinking, nil, id .. ", " .. what .. ": no thinking field")
+            TestRunner:assertEqual(body.output_config, nil, id .. ", " .. what .. ": no effort")
+            TestRunner:assertTrue(body.temperature ~= nil, id .. ", " .. what .. ": a temperature")
+        end
+    end
+end)
+
+TestRunner:test("an id that only starts like an old one is still unlisted", function()
+    -- a later release of an old line, and a number that begins with an old one's
+    for _idx, id in ipairs({ "claude-opus-4-9", "claude-sonnet-4-9", "claude-opus-4-10", "claude-sonnet-4-50",
+        "claude-opus-4-1-fast", "claude-30-new" }) do
+        TestRunner:assertEqual(ModelConstraints.getReasoningProfile("anthropic", id).unlisted, true, id)
+    end
+end)
+
+TestRunner:test("the entry's old names stay apart from the rows", function()
+    -- A name in both would be dead weight in one of them: a row's id is listed
+    -- and never reaches the entry's own lists
+    local entry = ModelConstraints.unlisted.anthropic
+    for _idx, name in ipairs(entry.older_ids) do
+        TestRunner:assertEqual(ModelConstraints.isListed("anthropic", name), false, name .. " has no row")
+    end
+    for _idx, name in ipairs(entry.older) do
+        TestRunner:assertEqual(ModelConstraints.isListed("anthropic", name), false, name .. " has no row")
+    end
 end)
 
 -- ── The picker ──────────────────────────────────────────────────────────────
