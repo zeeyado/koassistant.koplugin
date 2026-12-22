@@ -696,10 +696,13 @@ TestRunner:check("adaptive low accepted -> not flagged",
 TestRunner:check("not probed -> not flagged",
     ModelAudit.minimalRefused({ thinking = { type = "disabled" } }, {}) == nil)
 
--- A new id under claude-sonnet-5's profile (disable accepted there) that refuses
--- disabled and names between_tools: the sonnet-5-5 case, read right.
+-- A model read through a row that says disable is accepted, that refuses disabled
+-- and names between_tools: the sonnet-5-5 case of 2026-09-29 (it had read the row
+-- of claude-sonnet-5), read right. A new Claude id no longer reads an older row
+-- (B953, below), so the row's own id stands for whatever resolves through it:
+-- a dated snapshot, or a model whose provider changed what it takes.
 local lfacts = {
-    family = "anthropic", provider = "anthropic", model = "claude-sonnet-5-9",
+    family = "anthropic", provider = "anthropic", model = "claude-sonnet-5",
     reachable = true, default_reasoning = true, temp_ok = false,
     disable_ok = false, disable_err = SONNET55_DISABLE_ERR,
     lowest_type = "between_tools", lowest_ok = true,
@@ -709,7 +712,7 @@ local lfacts = {
     tools_ok = true, probes = {},
 }
 local ltext = table.concat(ModelAudit.draftStanzas(lfacts,
-    ModelAudit.currentResolution("anthropic", "claude-sonnet-5-9")), "\n")
+    ModelAudit.currentResolution("anthropic", "claude-sonnet-5")), "\n")
 TestRunner:check("inherited disable named in a NOTE",
     ltext:find('NOTE: Minimal sends thinking type "disabled"', 1, true) ~= nil)
 TestRunner:check("profile flagged although axis and default state match the sibling",
@@ -718,6 +721,48 @@ TestRunner:check("drafted off is the named lowest setting",
     ltext:find('off_option = "between_tools"', 1, true) ~= nil
     and ltext:find("can_disable = true", 1, true) ~= nil
     and ltext:find('minimal = { state = "off" }', 1, true) ~= nil)
+TestRunner:check("a listed model's covered capability reads as covered",
+    (ltext:match('[^\n]*adaptive_thinking%s+%+= "claude%-sonnet%-5"[^\n]*') or ""):find("already covered", 1, true) ~= nil
+    and ltext:find("does not list this model", 1, true) == nil)
+
+-- A Claude the plugin does not list (B953): today it runs on its family's
+-- unlisted entry, the safe set, so nothing is refused and every capability
+-- resolves as the probe found it. "Already covered" would read as "nothing to
+-- add", and a row added alone would take the model off the entry and leave the
+-- lists behind: the draft says so and marks every stanza.
+local ufacts = {
+    family = "anthropic", provider = "anthropic", model = "claude-sonnet-5-9",
+    reachable = true, default_reasoning = true, temp_ok = false,
+    disable_ok = false, disable_err = SONNET55_DISABLE_ERR,
+    lowest_type = "between_tools", lowest_ok = true,
+    adaptive_ok = true, budget_ok = false,
+    ladder = { "low", "medium", "high", "xhigh", "max" },
+    efforts = { low = true, medium = true, high = true, xhigh = true, max = true },
+    tools_ok = true, auto_tool_calls = true, tool_replay_ok = true, probes = {},
+}
+local ucurrent = ModelAudit.currentResolution("anthropic", "claude-sonnet-5-9")
+local utext = table.concat(ModelAudit.draftStanzas(ufacts, ucurrent), "\n")
+TestRunner:check("an unlisted model's resolution says so", ucurrent.unlisted == true
+    and ModelAudit.currentResolution("anthropic", "claude-sonnet-5").unlisted == false)
+TestRunner:check("the draft says the model is not listed and that the stanzas go in together",
+    utext:find("does not list this model", 1, true) ~= nil
+    and utext:find("apply every stanza below together", 1, true) ~= nil)
+TestRunner:check("Minimal is not refused today, so no refusal is named",
+    utext:find("NOTE: Minimal sends", 1, true) == nil)
+TestRunner:check("its profile stanza needs curation all the same",
+    (utext:match("[^\n]*reasoning_profiles%.anthropic[^\n]*") or ""):find("NEEDS CURATION", 1, true) ~= nil)
+local function ustanza(cap)
+    return utext:match("[^\n]*" .. cap .. '%s+%+= "claude%-sonnet%-5%-9"[^\n]*') or ""
+end
+TestRunner:check("and so does every capability the entry gives it",
+    ustanza("adaptive_thinking"):find("NEEDS CURATION", 1, true) ~= nil
+    and ustanza("no_sampling_params"):find("NEEDS CURATION", 1, true) ~= nil
+    and ustanza("no_forced_tool_choice"):find("NEEDS CURATION", 1, true) ~= nil)
+TestRunner:check("tools come from the list's family entry and stay covered",
+    ustanza("tools"):find("already covered", 1, true) ~= nil)
+TestRunner:check("the drafted row is the model's own, not the safe set",
+    utext:find('off_option = "between_tools"', 1, true) ~= nil
+    and utext:find("can_disable = true", 1, true) ~= nil)
 
 --------------------------------------------------------------------------------
 TestRunner:suite("OpenRouter output caps and the recheck's Minimal request (2026-09-29)")
