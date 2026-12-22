@@ -235,6 +235,28 @@ do
     end
 end
 
+-- The same for the keys file: no unit test reads the developer's real apikeys.lua.
+-- A key there changed what a test saw (with an image provider's key the X-Ray
+-- entry's menu gained a row, and one test failed wherever the file was: B962). A
+-- preload entry answers every require("apikeys") that finds no table in
+-- package.loaded with an empty one, so a test's own table there still wins, and a
+-- test that clears it afterwards gets this one back, never the file. For unit tests
+-- alone: the tools that send real requests (the integration tests, the model audit,
+-- inspect.lua) load these stand-ins too and need the real file. The runner calls
+-- hideRealKeys around its unit files; a unit file run on its own gets it here.
+-- (The Setup Wizard reads the file by its path: its flow test hides it through lfs.)
+local function hideRealKeys()
+    package.preload["apikeys"] = function() return {} end
+    package.loaded["apikeys"] = nil
+end
+local function showRealKeys()
+    package.preload["apikeys"] = nil
+    package.loaded["apikeys"] = nil
+end
+if type(arg) == "table" and tostring(arg[0] or ""):find("tests/unit/", 1, true) then
+    hideRealKeys()
+end
+
 -- ============================================================================
 -- Widget-zoo stubs (test-suite audit 2026-08-17): the 22 modules that block
 -- requiring koassistant/ui/dialogs.lua under these mocks. Load-time only — the
@@ -333,4 +355,6 @@ end
 
 return {
     VERBOSE_MOCKS = VERBOSE_MOCKS,
+    hideRealKeys = hideRealKeys,
+    showRealKeys = showRealKeys,
 }

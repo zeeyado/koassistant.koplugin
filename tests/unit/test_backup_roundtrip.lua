@@ -130,7 +130,9 @@ print("  Unit Tests: Backup/Restore Round-Trip (Track 33)")
 print(string.rep("=", 50))
 
 -- ── temp-FS helpers (real filesystem) ────────────────────────────────────────
-local TMP = "/tmp/koa_backup_roundtrip_test"
+-- A folder per run: several sessions run this suite at the same time, and with one
+-- fixed folder a run wiped the backups another run was restoring from (B938).
+local TMP = "/tmp/koa_backup_roundtrip_test_" .. tostring(os.time()) .. "_" .. tostring(math.random(100000))
 local function sh(cmd) return os.execute(cmd) end
 local function wipeTmp() sh(string.format('rm -rf "%s"', TMP)) end
 local function mkdirs(path) sh(string.format('mkdir -p "%s"', path)) end
@@ -904,5 +906,6 @@ do
     end)
 end
 
+wipeTmp()  -- the folder is this run's alone: nothing is left behind
 restoreMocks()
 return TestRunner:summary()

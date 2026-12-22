@@ -90,7 +90,11 @@ end
 -- mock can be swapped in around each test. Image files are real files under
 -- the mock datastorage dir (booksWithImages joins index against directory).
 
-local IMAGES_DIR = "/tmp/koreader/koassistant_images"
+-- A data folder per run: several sessions run this suite at the same time, and in
+-- the shared stand-in's one folder a run removed the pictures another run had just
+-- made (B938). The stand-in's data folder is this one only while withImageIndex runs.
+local DATA_DIR = "/tmp/koassistant_image_gen_test_" .. tostring(os.time()) .. "_" .. tostring(math.random(100000))
+local IMAGES_DIR = DATA_DIR .. "/koassistant_images"
 
 local index_store  -- in-memory backing for the mocked LuaSettings
 
@@ -116,13 +120,19 @@ end
 local function withImageIndex(fn)
     local prev = package.loaded["luasettings"]
     package.loaded["luasettings"] = MockLuaSettings
+    -- the function on the stand-in, never another table: a module loaded inside fn
+    -- keeps the table it required
+    local storage = require("datastorage")
+    local prev_data_dir = storage.getDataDir
+    storage.getDataDir = function() return DATA_DIR end
     index_store = {}
     os.execute('rm -rf "' .. IMAGES_DIR .. '" && mkdir -p "' .. IMAGES_DIR .. '"')
     -- updateIndexForMove stat-guards on the index file existing on disk
     touchFile(ImageGenerator.getIndexFilename())
     local ok, err = pcall(fn)
     package.loaded["luasettings"] = prev
-    os.execute('rm -rf "' .. IMAGES_DIR .. '"')
+    storage.getDataDir = prev_data_dir
+    os.execute('rm -rf "' .. DATA_DIR .. '"')
     if not ok then error(err, 0) end
 end
 
@@ -1158,7 +1168,7 @@ local function runAll()
         end)
     end)
     TestRunner:test("thumbnailPath and subjectFromName", function()
-        TestRunner:assertEquals(ImageGenerator.thumbnailPath("x.png"), IMAGES_DIR .. "/thumbnails/x.png.jpg")
+        TestRunner:assertEquals(ImageGenerator.thumbnailPath("x.png"), ImageGenerator.getImagesDir() .. "/thumbnails/x.png.jpg")
         TestRunner:assertEquals(ImageGenerator.subjectFromName("2026-10-15 00.10.50 lighthouse keeper.jpg"), "lighthouse keeper")
         TestRunner:assertEquals(ImageGenerator.subjectFromName("2026-10-15 00.10.50 lighthouse keeper (2).png"), "lighthouse keeper")
         TestRunner:assertEquals(ImageGenerator.subjectFromName("my own.webp"), "my own")

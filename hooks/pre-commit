@@ -38,6 +38,18 @@ luacheck $STAGED_FILES
 
 LUACHECK_EXIT=$?
 
+# Luacheck itself exits 0 (clean), 1 (warnings) or 2 (errors). Anything else means
+# nothing was checked: the shell could not start it (126, 127: not installed, or
+# its Lua is gone), or it could not read a file or its configuration (3, 4).
+# Passing here let unchecked commits through for three weeks (B963).
+if [ $LUACHECK_EXIT -gt 2 ]; then
+    echo ""
+    echo "Commit blocked: luacheck could not run (exit $LUACHECK_EXIT), so nothing was checked."
+    echo "Install or repair it (brew install luacheck, or brew reinstall luacheck)."
+    echo "Use --no-verify to skip checks."
+    exit 1
+fi
+
 if [ $LUACHECK_EXIT -ne 0 ]; then
     echo ""
     echo "Luacheck found issues. Review above."

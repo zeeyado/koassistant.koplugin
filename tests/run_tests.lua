@@ -161,6 +161,11 @@ local function runUnitTests()
 
     local all_passed = true
 
+    -- No unit test reads the real keys file (tests/lib/mock_koreader.lua says why);
+    -- what runs after the unit tests in this process (--all) reads it again
+    local Mocks = require("mock_koreader")
+    Mocks.hideRealKeys()
+
     for _, test_file in ipairs(tests) do
         -- Extract test name
         local test_name = test_file:match("([^/]+)%.lua$")
@@ -198,6 +203,7 @@ local function runUnitTests()
         end
     end
 
+    Mocks.showRealKeys()
     return all_passed
 end
 

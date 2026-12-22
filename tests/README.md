@@ -210,6 +210,8 @@ Located in `tests/unit/` — **104 files, ~3,180 checks** (run `lua tests/run_te
 
 **Running a single file:** there is no filter flag; run directly from the repo root: `lua tests/unit/test_xray_parser.lua`.
 
+**Two rules for a test that touches the machine** (several sessions run this suite on one machine at the same time): it never reads the developer's keys file (in every unit test the stand-ins answer `require("apikeys")` with an empty table, for the whole suite and for a file run on its own; a test that needs keys puts its own table in `package.loaded["apikeys"]` and puts back what was there), and it names its scratch folder per run (`"/tmp/koassistant_<what>_test_" .. os.time() .. "_" .. math.random(100000)`), never one fixed name: with a fixed one, a run removes the files of another.
+
 The 104 files, with what each one pins:
 
 - `test_action_cache_parity.lua` - ActionCache `set()` / `saveCache()` / `loadCache()` field parity through a real disk round-trip
@@ -265,6 +267,7 @@ The 104 files, with what each one pins:
 - `test_model_overrides.lua` - the capability resolution layer: user overrides, derived metadata, family-prefix fallbacks
 - `test_model_refresh.lua` - `ModelLists.resolveModelRefresh`: never clobber a deliberate model pick
 - `test_model_tiers.lua` - the 5-tier ladder, retired-tier read-through, descend-only fallback, array-membership invariant
+- `test_no_real_keys.lua` - no unit test reads the developer's `apikeys.lua`: the stand-in for it, through `require` and through the plugin's own key reader
 - `test_non200_errors.lua` - API error extraction and the tip gating in the error dialog
 - `test_notebook_snippet.lua` - notebook snippet formatting and append, with a real file round-trip
 - `test_ollama_endpoints.lua` - Ollama server address normalization and the wire routing at the active endpoint

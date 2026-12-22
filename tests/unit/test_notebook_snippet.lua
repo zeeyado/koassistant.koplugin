@@ -185,7 +185,7 @@ local function runSaveChatScopeTests()
     local orig_readerui = package.loaded["apps/reader/readerui"]
     package.loaded["apps/reader/readerui"] = { instance = nil }
 
-    local tmpdir = "/tmp/koassistant_savechat_test_" .. tostring(os.time())
+    local tmpdir = "/tmp/koassistant_savechat_test_" .. tostring(os.time()) .. "_" .. tostring(math.random(100000))
     os.execute("mkdir -p '" .. tmpdir .. "'")
     local doc_path = "/tmp/books/scope_book.epub"
     Notebook.init({ readSetting = function(_, key)
@@ -243,7 +243,7 @@ end
 local function runRoundTripTests()
     print("\n--- appendSnippet round-trip (custom vault mode, pre-existing notebook) ---")
 
-    local tmpdir = "/tmp/koassistant_snippet_test_" .. tostring(os.time())
+    local tmpdir = "/tmp/koassistant_snippet_test_" .. tostring(os.time()) .. "_" .. tostring(math.random(100000))
     os.execute("mkdir -p '" .. tmpdir .. "'")
     local doc_path = "/tmp/books/test_book.epub"
     local nb_file = tmpdir .. "/Test Book.md"
