@@ -415,8 +415,8 @@ TestRunner:test("a machine translation's window has no chat to go on with; With 
     package.loaded["koassistant.ui.dialogs"] = saved_dialogs
     -- the window's button: the chat's door only where a model answered
     local src = source("koassistant/ui/chatgptviewer.lua")
-    local from = src:find("-- Translate Row 2: Open full chat button", 1, true)
-    local to = src:find("-- Translate Row 2: Toggle Quote button", from, true)
+    local from = src:find("-- Translate: Open full chat button", 1, true)
+    local to = src:find("-- Translate: Toggle Quote button", from, true)
     local block = src:sub(from, to)
     local machine_at = block:find("if self:isMachineTranslation() then", 1, true)
     local else_at = block:find("\n  else\n", machine_at, true)

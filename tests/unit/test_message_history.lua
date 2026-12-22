@@ -854,9 +854,10 @@ local function runProvenanceTests()
         TestRunner:assertEqual(hints, 1)
     end)
 
-    -- Show Reasoning and Show Sources are buttons of the chat window (under
-    -- More… as shipped; B744) and rows of the gear in the windows that keep
-    -- their own rows: the hint names the place of the window it is shown in.
+    -- Show Reasoning and Show Sources are buttons of the chat window and of
+    -- the translate window (under More… as shipped; B744) and rows of the gear
+    -- in a window that keeps rows of its own: the hint names the place of the
+    -- window it is shown in.
     TestRunner:test("the hint names where the window keeps the details", function()
         local function textFor(features)
             local h = MessageHistory:new("system")
@@ -865,8 +866,10 @@ local function runProvenanceTests()
             return h:createResultText(nil, { features = features })
         end
         TestRunner:assertContains(textFor({}), "*[Web search was used. Tap More… to review details]*")
-        -- a dictionary window (its own rows: minimal_buttons) and the translate window
-        for _idx, features in ipairs({ { translate_view = true }, { minimal_buttons = true },
+        TestRunner:assertContains(textFor({ translate_view = true }),
+            "*[Web search was used. Tap More… to review details]*", "the translate window")
+        -- a dictionary window (its own rows: minimal_buttons)
+        for _idx, features in ipairs({ { minimal_buttons = true },
                 { compact_view = true, minimal_buttons = true }, { dictionary_view = true, minimal_buttons = true } }) do
             local text = textFor(features)
             TestRunner:assertContains(text, "*[Web search was used. Tap the gear icon to review details]*")
@@ -879,16 +882,20 @@ local function runProvenanceTests()
         end
     end)
 
-    -- the viewer picks its rows by the same two flags, in this order
-    TestRunner:test("the hint's two flags are the ones the window picks its rows by", function()
+    -- the viewer picks its rows by the same flag: every window but the
+    -- dictionary's has the reader's row, with More… for the rest
+    TestRunner:test("the hint's flag is the one the window picks its rows by", function()
         local handle = assert(io.open("koassistant/ui/chatgptviewer.lua", "r"))
         local viewer = handle:read("*a")
         handle:close()
         local a = viewer:find("if self.minimal_buttons then\n      table.insert(buttons, minimal_button_row1)", 1, true)
-        local b = viewer:find("elseif self.translate_view then\n      table.insert(buttons, translate_button_row1)", 1, true)
-        local c = viewer:find('require("koassistant.ui.window_buttons").rows(self, "chat", defs)', 1, true)
-        TestRunner:assertEqual((a and b and c and a < b and b < c) and true or false, true,
-            "the chain of rows changed: the hint's flags follow it")
+        local last = a
+        for _idx, name in ipairs({ "result", "translate", "chat" }) do
+            local at = viewer:find('require("koassistant.ui.window_buttons").rows(self, "' .. name .. '", defs)', 1, true)
+            TestRunner:assertEqual((at and last and at > last) and true or false, true,
+                "the chain of rows changed: the hint's flag follows it (" .. name .. ")")
+            last = at
+        end
     end)
 end
 

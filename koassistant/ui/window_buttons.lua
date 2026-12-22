@@ -67,6 +67,22 @@ WindowButtons.LISTS = {
             "artifacts", "toggle_markdown", "info_cache", "delete_cache", "more", "close",
         },
     },
+    -- The translate window. A translation no model wrote has With AI at the
+    -- place of → Chat (one id: the way on from this window)
+    translate = {
+        key = "translate_window_buttons",
+        ids = {
+            "expand_view", "copy_chat", "save_to_note", "toggle_quote", "change_language", "export_chat",
+            "", "show_reasoning", "show_sources",
+            "", "toggle_markdown", "top", "bottom",
+            "", "close", "more",
+        },
+        shipped = { "expand_view", "copy_chat", "save_to_note", "toggle_quote", "more", "close" },
+        shipped_two = {
+            "expand_view", "copy_chat", "save_to_note", "toggle_quote", "change_language", "toggle_markdown",
+            "more", "close",
+        },
+    },
 }
 
 --- A list's name, as its manager's title and its Settings row say it
@@ -75,6 +91,7 @@ WindowButtons.LISTS = {
 function WindowButtons.listName(name)
     if name == "chat" then return _("Chat Window Buttons") end
     if name == "result" then return _("Artifact Window Buttons") end
+    if name == "translate" then return _("Translate Window Buttons") end
     return tostring(name)
 end
 
@@ -201,6 +218,9 @@ function WindowButtons.words(id)
     if id == "top" then return "\u{21F1}", _("first page") end
     if id == "bottom" then return "\u{21F2}", _("last page") end
     if id == "launch_chat" then return _("→ Chat"), _("ask about this result") end
+    if id == "expand_view" then return _("→ Chat") .. " / " .. _("With AI"), _("With AI after Google Translate") end
+    if id == "toggle_quote" then return _("Show Original"), _("the words you translated") end
+    if id == "change_language" then return _("Language"), _("translate into another one") end
     if id == "regenerate_cache" then return _("Regenerate"), _("or Update: make it again") end
     if id == "edit_notebook" then return _("Edit"), _("a notebook") end
     if id == "open_reader" then return _("Open in Reader"), _("a notebook") end

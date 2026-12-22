@@ -6639,6 +6639,14 @@ function AskGPT:showArtifactWindowButtons(touchmenu_instance)
   end)
 end
 
+-- The buttons on the translate window's row (features.translate_window_buttons)
+function AskGPT:showTranslateWindowButtons(touchmenu_instance)
+  local prompts_manager = PromptsManager:new(self)
+  prompts_manager:showWindowButtonsManager("translate", function()
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+  end)
+end
+
 -- Translate Settings' door to the same list: Translate's own place on it
 function AskGPT:toggleAutoNoteTranslate(touchmenu_instance)
   self:_toggleAutoNoteAction("translate")

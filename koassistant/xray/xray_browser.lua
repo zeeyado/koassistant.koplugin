@@ -3852,6 +3852,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     if self.metadata.plugin or self.metadata.book_file then
         table.insert(row, {
             text = _("More…"),
+            id = "more",
             callback = function()
                 self_ref:_showEntityManagePopup(item, category_key, title, source, nav_context, viewer,
                     menu_ctx.can_edit_terms, {
@@ -4760,11 +4761,12 @@ function XrayBrowser:_entryMenuRows(ctx)
     return buttons
 end
 
---- More… on an entry's page, in the middle of the screen: the rows of the
+--- More… on an entry's page, hanging from its button: the rows of the
 --- entry's menu the page does not show as buttons (`view_payload.shown`) and,
 --- under a double line, the page's own settings: which buttons it shows, how
 --- it offers its connections, the X-Ray's panel. The page is drawn again when
---- one of them changed what it shows. A tap outside closes it.
+--- one of them changed what it shows. A tap outside closes it. (The menu of
+--- a long press on a list row stays in the middle: _showEntryMenu.)
 function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, nav_context, viewer, can_edit_terms, view_payload)
     local ButtonDialog = require("ui/widget/buttondialog")
     local self_ref = self
@@ -4827,9 +4829,17 @@ function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, n
         end
     end
     if #buttons == 0 then return end
+    for _idx, button_row in ipairs(buttons) do
+        for _idx2, button in ipairs(button_row) do button.align = "left" end
+    end
     dialog = ButtonDialog:new{
-        title = XrayParser.getItemName(item, category_key) or title,
         buttons = buttons,
+        shrink_unneeded_width = true,
+        -- (no title: the page it hangs in names the entry)
+        anchor = function()
+            local button = viewer and viewer.button_table and viewer.button_table:getButtonById("more")
+            if button then return button.dimen, true end
+        end,
     }
     UIManager:show(dialog)
 end

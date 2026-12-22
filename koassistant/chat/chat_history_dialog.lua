@@ -2121,16 +2121,15 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
             mode_override = state.render_markdown
         end
 
-        -- Default ON since 2026-08-12 (matches the automatic reply landing)
-        local scroll_setting_enabled = not (config and config.features and config.features.scroll_to_last_message == false)
-        -- Only scroll to last question if there are multiple responses (not for single-turn chats)
-        local has_multiple_turns = history and history.getAssistantTurnCount and history:getAssistantTurnCount() > 1
         local viewer = ChatGPTViewer:new{
             title = detailed_title,
             text = display_text,
-            -- Show last exchange on initial open if setting enabled AND there are multiple turns
-            scroll_to_last_question = state == nil and scroll_setting_enabled and has_multiple_turns,
-            scroll_to_bottom = state == nil and not (scroll_setting_enabled and has_multiple_turns),
+            -- On the newest reply, or at the top with that setting off, as the
+            -- chat's own window did (a chat with one answer opened at its
+            -- end); `content_text` = a reply that just came in. A rebuilt
+            -- window (`state`) keeps its place.
+            scroll_to_last_question = state == nil and ChatGPTViewer.startsOnReply(history,
+                config and config.features, content_text ~= nil),
             render_markdown_override = mode_override,
             configuration = config,
             original_history = history,

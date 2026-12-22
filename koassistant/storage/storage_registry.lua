@@ -123,6 +123,7 @@ Registry.SETTINGS_SUBKEYS = {
         "xray_entry_buttons",       -- the buttons on an X-Ray entry's page, in the reader's order (nil = as shipped; B943)
         "chat_window_buttons",      -- the chat window's row of buttons, in the reader's order (anything but a list = as shipped; B744)
         "result_window_buttons",    -- a saved result's row of buttons, in the reader's order (anything but a list = as shipped; B744)
+        "translate_window_buttons", -- the translate window's row of buttons, the same way
         "xray_carried_entries",     -- where carried entries are listed (categories/list; nil = categories; #116, B393)
         "xray_default_status",      -- global default for new X-Rays' status block (on/off; nil = on; B271)
         "run_recent_models",        -- the hold menu's recent "More models…" picks (B345; newest first)

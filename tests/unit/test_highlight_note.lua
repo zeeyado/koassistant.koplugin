@@ -1347,12 +1347,12 @@ TestRunner:test("one writer: no other file makes a highlight or opens KOReader's
     eq(table.concat(offenders, ", "), "", "these write a highlight or a note themselves")
 end)
 
-TestRunner:test("the three buttons share the hold: Save to Note twice, +Note once", function()
+TestRunner:test("the two buttons share the hold: Save to Note (one for the chat and the translate window), +Note", function()
     local src = slurp(PLUGIN_DIR .. "/koassistant/ui/chatgptviewer.lua")
     local holds = select(2, src:gsub("self:saveToNote%(true%)", ""))
     local taps = select(2, src:gsub("self:saveToNote%(%)", ""))
-    eq(holds, 3, "a hold on each button asks")
-    eq(taps, 3, "a tap on each button saves")
+    eq(holds, 2, "a hold on each button asks")
+    eq(taps, 2, "a tap on each button saves")
 end)
 
 -- ── put everything back ─────────────────────────────────────────────────────

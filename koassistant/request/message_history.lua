@@ -798,12 +798,11 @@ function MessageHistory:createResultText(highlightedText, config)
     -- so users learn where the full reasoning and the sources are. Tied to the
     -- indicator toggles above (all off -> no hint); display-only, like the indicators.
     -- The place it names is the window's: Show Reasoning and Show Sources are
-    -- buttons of a window with the chat window's row (under More… as shipped;
+    -- buttons of a window whose row is the reader's (under More… as shipped;
     -- B744) and rows of the gear in a window with rows of its own (a
-    -- dictionary window's, the translate window's: the viewer's own chain).
+    -- dictionary window's: the viewer's own chain).
     local gear_hint_added = false
-    local hint_at_gear = config and config.features and (config.features.minimal_buttons
-        or config.features.translate_view) and true or false
+    local hint_at_gear = config and config.features and config.features.minimal_buttons and true or false
 
     -- Show conversation (non-context messages)
     -- In compact mode (dictionary lookups), hide prefixes for cleaner display

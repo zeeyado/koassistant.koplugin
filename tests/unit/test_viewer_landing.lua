@@ -194,14 +194,29 @@ end)
 print("")
 print("  [the first answer lands, the stream's first step up stops the following]")
 
-TestRunner:test("dialogs.lua lands the first answer too", function()
-    local src = read("koassistant/ui/dialogs.lua")
-    TestRunner:assertTrue(src:find("scroll_to_last_question = not (temp_config and temp_config.features and temp_config.features.scroll_to_last_message == false)\n"
-        .. "            and history and history.getAssistantTurnCount and history:getAssistantTurnCount() >= 1,", 1, true) ~= nil,
-        "the first viewer lands from the first answer on")
-    TestRunner:assertTrue(src:find("local to_last_question = history and history.getAssistantTurnCount\n"
-        .. "                        and history:getAssistantTurnCount() >= 1", 1, true) ~= nil,
-        "the reply viewer lands on every reply")
+TestRunner:test("where a chat opens is ONE rule: a new chat, a saved one, a reply in either", function()
+    local function chat(answers)
+        return { getAssistantTurnCount = function() return answers end }
+    end
+    local starts = ChatGPTViewer.startsOnReply
+    TestRunner:assertEqual(starts(chat(1), {}), true, "the first answer, and a saved chat with one: on it")
+    TestRunner:assertEqual(starts(chat(3), {}), true)
+    TestRunner:assertEqual(starts(chat(3), nil), true, "no settings at hand: as shipped")
+    TestRunner:assertEqual(starts(chat(1), { scroll_to_last_message = false }), false, "that setting off: the top")
+    TestRunner:assertEqual(starts(chat(3), { scroll_to_last_message = false }), false)
+    TestRunner:assertEqual(starts(chat(2), { scroll_to_last_message = false }, true), true,
+        "a reply that just came in is landed on whatever the setting")
+    TestRunner:assertEqual(starts(chat(0), {}), false, "a chat with no answer has none to land on")
+    TestRunner:assertEqual(starts(nil, {}, true), false)
+    -- the three places that open a chat window ask it, and none has a rule of its own
+    local dialogs, saved = read("koassistant/ui/dialogs.lua"), read("koassistant/chat/chat_history_dialog.lua")
+    TestRunner:assertTrue(dialogs:find("scroll_to_last_question = ChatGPTViewer.startsOnReply(history, temp_config and temp_config.features),", 1, true) ~= nil,
+        "the first answer")
+    TestRunner:assertTrue(dialogs:find("local to_last_question = ChatGPTViewer.startsOnReply(history, nil, true)", 1, true) ~= nil,
+        "a reply in a new chat")
+    TestRunner:assertTrue(saved:find("scroll_to_last_question = state == nil and ChatGPTViewer.startsOnReply(history,\n"
+        .. "                config and config.features, content_text ~= nil),", 1, true) ~= nil, "a saved chat, and a reply in it")
+    TestRunner:assertEqual(saved:find("scroll_to_bottom", 1, true), nil, "a saved chat never opens at its end")
 end)
 
 TestRunner:test("the stream window's up hooks: the first step up only stops the following", function()

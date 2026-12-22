@@ -888,12 +888,19 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     TestRunner:assertEqual(rows.separator, true, "the group's last row")
     -- the group stands last on its screen, under its own heading
     local items = screen.items
-    -- (a list per kind of window: the chat window's, then a saved result's,
-    -- whose own cases are in test_result_window.lua)
+    -- (a list per kind of window: the chat window's, a saved result's, whose
+    -- own cases are in test_result_window.lua, then the translate window's)
     TestRunner:assertEqual(items[#items].id, "window_button_rows")
-    TestRunner:assertEqual(items[#items - 1].id, "result_window_buttons")
-    TestRunner:assertEqual(items[#items - 2].id, "chat_window_buttons")
-    TestRunner:assertEqual(items[#items - 3].type, "header")
+    TestRunner:assertEqual(items[#items - 1].id, "translate_window_buttons")
+    TestRunner:assertEqual(items[#items - 2].id, "result_window_buttons")
+    TestRunner:assertEqual(items[#items - 3].id, "chat_window_buttons")
+    TestRunner:assertEqual(items[#items - 4].type, "header")
+    local translate = find("translate_window_buttons")
+    TestRunner:assertEqual(translate.callback, "showTranslateWindowButtons")
+    TestRunner:assertEqual(translate.keep_menu_open, true)
+    TestRunner:assertEqual(label(translate, {}), "Translate Window Buttons: 6")
+    TestRunner:assertEqual(label(translate, { chat_window_buttons = { "copy_chat" } }), "Translate Window Buttons: 6",
+        "a list of its own")
     -- every list has its row: a new kind of window gets one with its list
     for name, list in pairs(WindowButtons.LISTS) do
         TestRunner:assertTrue(find(list.key, screen.items) ~= nil, "the list \"" .. name .. "\" has no row in Settings")
@@ -901,8 +908,165 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     local main = source("main.lua")
     TestRunner:assertTrue(main:find("function AskGPT:showChatWindowButtons(touchmenu_instance)", 1, true) ~= nil,
         "the row's method exists")
+    TestRunner:assertTrue(main:find("function AskGPT:showTranslateWindowButtons(touchmenu_instance)", 1, true) ~= nil)
+    TestRunner:assertTrue(main:find('showWindowButtonsManager("translate"', 1, true) ~= nil)
     local registry = source("koassistant/storage/storage_registry.lua")
-    TestRunner:assertTrue(registry:find('"chat_window_buttons",', 1, true) ~= nil, "the list's key is registered")
+    for name, list in pairs(WindowButtons.LISTS) do
+        TestRunner:assertTrue(registry:find('"' .. list.key .. '",', 1, true) ~= nil, "the key of the list \"" .. name .. "\" is registered")
+    end
+end)
+
+print("")
+print("  [The translate window]")
+
+TestRunner:test("its list: every button once with its words, what is shipped, one place for the way on", function()
+    local LIST = WindowButtons.LISTS.translate
+    local ids, seen = WindowButtons.listIds("translate"), {}
+    for _idx, id in ipairs(ids) do
+        TestRunner:assertTrue(not seen[id], "twice in the list: " .. id)
+        seen[id] = true
+        local name, what = WindowButtons.words(id)
+        TestRunner:assertTrue(type(name) == "string" and name ~= "" and name ~= id, "no name for " .. id)
+        TestRunner:assertEqual(type(what), "string", id)
+    end
+    TestRunner:assertEqual(#ids, 13)
+    for _idx, which in ipairs({ "shipped", "shipped_two" }) do
+        local had = {}
+        for _j, id in ipairs(LIST[which]) do
+            TestRunner:assertTrue(seen[id], which .. " names a button the list lacks: " .. id)
+            TestRunner:assertTrue(not had[id], which .. " names a button twice: " .. id)
+            had[id] = true
+        end
+        TestRunner:assertTrue(had.more and had.close, which .. " has More… and Close")
+    end
+    TestRunner:assertEqual(WindowButtons.listName("translate"), "Translate Window Buttons")
+    TestRunner:assertEqual(table.concat(WindowButtons.picked("translate", {}), " "),
+        "expand_view copy_chat save_to_note toggle_quote more close")
+    TestRunner:assertEqual(table.concat(WindowButtons.picked("translate", { translate_window_buttons = { "change_language" } }), " "),
+        "change_language more")
+    -- two rows, never arranged: what the two old rows held, four and four
+    local has = {}
+    for _idx, id in ipairs(ids) do has[id] = true end
+    local rows = WindowButtons.layout(WindowButtons.picked("translate", { window_button_rows = 2 }), has, 2,
+        function() return true end)
+    TestRunner:assertEqual(table.concat(rows[1], " "), "expand_view copy_chat save_to_note toggle_quote")
+    TestRunner:assertEqual(table.concat(rows[2], " "), "change_language toggle_markdown more close")
+end)
+
+TestRunner:test("its window: its own four buttons, the chat window's for the rest, every id of the list among them", function()
+    local viewer = source("koassistant/ui/chatgptviewer.lua")
+    TestRunner:assertTrue(viewer:find('require("koassistant.ui.window_buttons").rows(self, "translate", defs)', 1, true) ~= nil,
+        "the translate window's rows come from the engine")
+    local from = assert(viewer:find("\n  local translate_buttons = {}\n", 1, true), "its own buttons are where the test reads them")
+    local to = assert(viewer:find("\n  -- A saved result's window (simple_view): every button", from, true))
+    local own, count = {}, 0
+    for id in viewer:sub(from, to):gmatch('\n%s+id = "([%w_]+)",') do
+        if not own[id] then count = count + 1 end
+        own[id] = true
+    end
+    TestRunner:assertEqual(count, 4, "Copy, the way on, Show Original, Language")
+    -- the chat window's buttons it takes, and the three that were rows of the gear
+    local chain = viewer:match("    elseif self%.translate_view then(.-)\n    else\n")
+    TestRunner:assertTrue(chain ~= nil, "its branch of the chain is where the test reads it")
+    for id in chain:match("local shared = (%b{})"):gmatch("([%w_]+) = true") do own[id] = true end
+    TestRunner:assertTrue(chain:find("self:_chatExtraButtons()", 1, true) ~= nil)
+    for id in viewer:match("function ChatGPTViewer:_chatExtraButtons%(%)(.-)\nend\n"):gmatch('id = "([%w_]+)",') do own[id] = true end
+    for _idx, id in ipairs(WindowButtons.listIds("translate")) do
+        if id ~= WindowButtons.MORE then
+            TestRunner:assertTrue(own[id], "the window has no button with the id " .. id)
+            own[id] = nil
+        end
+    end
+    TestRunner:assertEqual(next(own), nil, "a button the list does not name would show nowhere")
+end)
+
+TestRunner:test("a button whose words change is built again, whatever window it is in; one under More… is left alone", function()
+    local viewer = source("koassistant/ui/chatgptviewer.lua")
+    local body = viewer:match("function ChatGPTViewer:_relabelButton%(button_id, text%)(.-)\nend\n")
+    TestRunner:assertTrue(body ~= nil, "the function is where the test reads it")
+    local relabel = assert((loadstring or load)("return function(self, button_id, text)" .. body .. "\nend"))()
+    local said, asked
+    local button = { width = 170, setText = function(b, text, width) said = { text, width, b.did_truncation_tweaks } end }
+    local window = { button_table = { getButtonById = function(_bt, id)
+        asked = id
+        return id == "toggle_quote" and button or nil
+    end } }
+    relabel(window, "toggle_quote", "Hide Original")
+    TestRunner:assertEqual(table.concat({ said[1], said[2], tostring(said[3]) }, " "), "Hide Original 170 true",
+        "KOReader fits the new words' size only when it builds the button again")
+    said = nil
+    relabel(window, "toggle_markdown", "TXT ON")
+    TestRunner:assertEqual(asked, "toggle_markdown")
+    TestRunner:assertEqual(said, nil)
+    relabel({}, "toggle_quote", "Hide Original")
+    -- its three users: the view switch and the two that hide the reader's words
+    local _first, uses = viewer:gsub("self:_relabelButton%(", "")
+    TestRunner:assertEqual(uses, 3)
+end)
+
+TestRunner:test("Language: one list for the translate and the dictionary window, hanging from its button; a pick runs the same action again", function()
+    -- cut from the source and run on a stand-in window
+    local viewer = source("koassistant/ui/chatgptviewer.lua")
+    local body = viewer:match("function ChatGPTViewer:chooseRunLanguage%(set%)(.-)\nend\n")
+    TestRunner:assertTrue(body ~= nil, "the function is where the test reads it")
+    local shown, closed, ran = {}, {}, nil
+    local env = setmetatable({
+        _ = function(s) return s end,
+        UIManager = { show = function(_ui, w) shown[#shown + 1] = w end, close = function(_ui, w) closed[#closed + 1] = w end },
+        Notification = { new = function(_class, o) o.notice = true return o end },
+        ButtonDialog = { new = function(_class, o) return o end },
+        Languages = { getDisplay = function(id) return ({ French = "Français", German = "Deutsch" })[id] or id end },
+        require = function(id)
+            TestRunner:assertEqual(id, "koassistant.ui.dialogs")
+            return { executeDirectAction = function(ui, action, text, config, plugin, opts)
+                ran = { ui = ui, action = action, text = text, config = config, plugin = plugin, opts = opts }
+            end }
+        end,
+    }, { __index = _G })
+    local text = "return function(self, set)" .. body .. "\nend"
+    local chunk
+    if setfenv then chunk = setfenv(assert(loadstring(text)), env) else chunk = assert(load(text, "=chooseRunLanguage", "t", env)) end
+    local choose = chunk()
+
+    local plugin = { getCombinedLanguages = function() return { "English", "French", "German" } end }
+    local window = {
+        original_highlighted_text = "a passage",
+        configuration = { model = "m", _rerun_action = "the action", _rerun_ui = "the ui", _rerun_plugin = plugin,
+            _rerun_run_variant = "quick", features = { translation_language = "French" } },
+        _anchorToButton = function(_self, id) return "at " .. id end,
+    }
+    choose(window, function(features, lang) features.translation_language = lang end)
+    local list = shown[1]
+    TestRunner:assertEqual(list.title, nil, "no title: the button it hangs from names it, and a narrow list breaks one inside its words")
+    TestRunner:assertEqual(list.anchor, "at change_language")
+    TestRunner:assertEqual(list.shrink_unneeded_width, true)
+    local words = {}
+    for _idx, row in ipairs(list.buttons) do
+        TestRunner:assertEqual(row[1].align, "left")
+        words[#words + 1] = row[1].text
+    end
+    TestRunner:assertEqual(table.concat(words, " "), "English Français Deutsch", "each in its own script; a tap outside closes")
+
+    list.buttons[3][1].callback()
+    TestRunner:assertTrue(closed[1] == list and closed[2] == window, "the list closes, then the window")
+    TestRunner:assertEqual(ran.config.features.translation_language, "German", "the English id")
+    TestRunner:assertEqual(window.configuration.features.translation_language, "French", "for that run alone")
+    TestRunner:assertEqual(ran.config.model, "m")
+    TestRunner:assertEqual(ran.config._rerun_action, nil, "what cannot be copied stays out")
+    TestRunner:assertEqual(ran.action .. ", " .. ran.ui .. ", " .. ran.text .. ", " .. ran.opts.run_variant,
+        "the action, the ui, a passage, quick")
+    TestRunner:assertTrue(ran.plugin == plugin)
+
+    -- no languages: said, nothing opened; nothing to run again: nothing at all
+    shown = {}
+    plugin.getCombinedLanguages = function() return {} end
+    choose(window, function() end)
+    TestRunner:assertTrue(#shown == 1 and shown[1].notice == true, "it says where to set them")
+    choose({ configuration = {} }, function() end)
+    TestRunner:assertEqual(#shown, 1)
+    -- its two users
+    local _first, uses = viewer:gsub("self:chooseRunLanguage%(", "")
+    TestRunner:assertEqual(uses, 2)
 end)
 
 TestRunner:test("the chat window hands its buttons to the engine: each with an id, every id of the list among them", function()

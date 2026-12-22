@@ -2890,8 +2890,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         -- (B561, 2026-11-06): a long question or highlight puts the answer on
         -- page 2, and the reader came for the answer (the question is one
         -- step back). The landing is a no-op when the reply is on page 1.
-        scroll_to_last_question = not (temp_config and temp_config.features and temp_config.features.scroll_to_last_message == false)
-            and history and history.getAssistantTurnCount and history:getAssistantTurnCount() >= 1,
+        scroll_to_last_question = ChatGPTViewer.startsOnReply(history, temp_config and temp_config.features),
         -- Set BOTH property names for compatibility:
         -- original_history: used by toggleDebugDisplay, toggleHighlightVisibility, etc.
         -- _message_history: used by expandToFullView for text regeneration
@@ -3020,8 +3019,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     -- growing text; the completion viewer then re-anchors on the
                     -- exchange. The scroll_to_last_message toggle keeps governing the
                     -- OPEN/resume paths only.
-                    local to_last_question = history and history.getAssistantTurnCount
-                        and history:getAssistantTurnCount() >= 1
+                    local to_last_question = ChatGPTViewer.startsOnReply(history, nil, true)
                     logger.dbg("KOAssistant: reply landing — to_last_question:",
                         to_last_question and true or false)
                     -- Create a new viewer with updated content

@@ -2047,7 +2047,7 @@ function ChatGPTViewer:init()
         end
 
         if content == "ask" then
-          showContentPicker(_("Copy Content"), false, doCopy)
+          showContentPicker(_("Copy Content"), false, doCopy, self:_anchorToButton("copy_chat"))
         else
           doCopy(content)
         end
@@ -2407,7 +2407,7 @@ function ChatGPTViewer:init()
       end
 
       if content == "ask" then
-        showContentPicker(_("Copy Content"), false, doCopy)
+        showContentPicker(_("Copy Content"), false, doCopy, self:_anchorToButton("copy_chat"))
       else
         doCopy(content)
       end
@@ -2539,59 +2539,7 @@ function ChatGPTViewer:init()
     id = "change_language",
     enabled = has_rerun and true or false,
     callback = function()
-      if not has_rerun then return end
-      local plugin = self.configuration._rerun_plugin
-      local languages = plugin and plugin.getCombinedLanguages and plugin:getCombinedLanguages() or {}
-      if #languages == 0 then
-        UIManager:show(Notification:new{
-          text = _("Configure languages in Settings first"),
-          timeout = 2,
-        })
-        return
-      end
-      -- Build language buttons with native display names
-      local lang_dialog
-      local lang_buttons = {}
-      for _i, lang in ipairs(languages) do
-        table.insert(lang_buttons, {{
-          text = Languages.getDisplay(lang),  -- Native script display
-          callback = function()
-            UIManager:close(lang_dialog)
-            -- Build new config copy with changed language
-            -- Exclude _rerun_* keys (complex objects that can't be deep-copied)
-            local new_config = {}
-            for k, v in pairs(self.configuration) do
-              if type(k) ~= "string" or not k:match("^_rerun_") then
-                new_config[k] = v
-              end
-            end
-            new_config.features = {}
-            for k, v in pairs(self.configuration.features) do
-              new_config.features[k] = v
-            end
-            new_config.features.dictionary_language = lang  -- Keep English ID for RTL detection
-            -- Close viewer and re-execute
-            UIManager:close(self)
-            local Dialogs = require("koassistant.ui.dialogs")
-            Dialogs.executeDirectAction(
-              self.configuration._rerun_ui, self.configuration._rerun_action,
-              self.original_highlighted_text, new_config, self.configuration._rerun_plugin,
-              -- Same action again: its run option (B345) stays with the window
-              self.configuration._rerun_run_variant
-                and { run_variant = self.configuration._rerun_run_variant } or nil
-            )
-          end,
-        }})
-      end
-      table.insert(lang_buttons, {{
-        text = _("Cancel"),
-        callback = function() UIManager:close(lang_dialog) end,
-      }})
-      lang_dialog = ButtonDialog:new{
-        title = _("Dictionary Language"),
-        buttons = lang_buttons,
-      }
-      UIManager:show(lang_dialog)
+      self:chooseRunLanguage(function(features, lang) features.dictionary_language = lang end)
     end,
     hold_callback = function()
       UIManager:show(Notification:new{
@@ -2783,30 +2731,15 @@ function ChatGPTViewer:init()
     hold_callback = self.default_hold_callback,
   })
 
-  -- Translate view buttons (2 rows)
-  -- Row 1: MD/Text, Copy, Note (if highlighting)
-  -- Row 2: → Chat, Show/Hide Original, Lang, Close
-  local translate_button_row1 = {}
-  local translate_button_row2 = {}
+  -- The translate window's own buttons: Copy (a translation has a copy setting
+  -- of its own), the way on, Show Original, Language. Every other button it
+  -- has is the chat window's (below, where the window picks its rows), and
+  -- which stand on the row is the reader's (window_buttons.lua, the list
+  -- "translate"; B744).
+  local translate_buttons = {}
 
-  -- Translate Row 1: MD/Text toggle
-  table.insert(translate_button_row1, {
-    text_func = function()
-      return self.render_markdown and "MD ON" or "TXT ON"
-    end,
-    id = "toggle_markdown",
-    callback = function()
-      self:toggleMarkdown()
-    end,
-    -- Same hold as every other MD/TXT button: quick display settings
-    -- (incl. the global view-mode default)
-    hold_callback = function()
-      self:showRenderingQuickSettings()
-    end,
-  })
-
-  -- Translate Row 1: Copy button
-  table.insert(translate_button_row1, {
+  -- Translate: Copy button
+  table.insert(translate_buttons, {
     text = _("Copy"),
     id = "copy_chat",
     callback = function()
@@ -2842,7 +2775,7 @@ function ChatGPTViewer:init()
       end
 
       if content == "ask" then
-        showContentPicker(_("Copy Content"), true, doCopy)
+        showContentPicker(_("Copy Content"), true, doCopy, self:_anchorToButton("copy_chat"))
       else
         doCopy(content)
       end
@@ -2853,28 +2786,15 @@ function ChatGPTViewer:init()
     end,
   })
 
-  -- Translate Row 1: Save to Note button (grayed out when no selection_data)
-  table.insert(translate_button_row1, {
-    text = _("Save to Note"),
-    id = "save_to_note",
-    enabled = self.selection_data ~= nil,
-    callback = function()
-      self:saveToNote()
-    end,
-    -- Long-press: pick the note content/format (parity with the main viewer).
-    hold_callback = function()
-      self:saveToNote(true)
-    end,
-  })
-
-  -- Translate Row 2: Open full chat button. After a machine translation
+  -- Translate: Open full chat button. After a machine translation
   -- (B785) no model has seen this text and there is no chat to go on with: a
   -- reply typed there would hand the text to the AI provider unasked. The
-  -- button is the door to the model instead, through Translate's own run.
+  -- button is the door to the model instead, through Translate's own run
+  -- (the same id: one place on the reader's list).
   if self:isMachineTranslation() then
-    table.insert(translate_button_row2, {
+    table.insert(translate_buttons, {
       text = _("With AI"),
-      id = "translate_with_ai",
+      id = "expand_view",
       enabled = self.configuration._rerun_action ~= nil,
       callback = function()
         self:translateAgainWithAI()
@@ -2887,7 +2807,7 @@ function ChatGPTViewer:init()
       end,
     })
   else
-    table.insert(translate_button_row2, {
+    table.insert(translate_buttons, {
       text = _("→ Chat"),
       id = "expand_view",
       callback = function()
@@ -2902,11 +2822,11 @@ function ChatGPTViewer:init()
     })
   end
 
-  -- Translate Row 2: Toggle Quote button
+  -- Translate: Toggle Quote button
   -- ~= nil first: `X and X ~= ""` yields NIL (not false) when X is nil, and
   -- Button treats enabled = nil as its default TRUE
   local has_original = self.original_highlighted_text ~= nil and self.original_highlighted_text ~= ""
-  table.insert(translate_button_row2, {
+  table.insert(translate_buttons, {
     text_func = function()
       return self.translate_hide_quote and _("Show Original") or _("Hide Original")
     end,
@@ -2923,69 +2843,18 @@ function ChatGPTViewer:init()
     end,
   })
 
-  -- Translate Row 2: Language button (re-run with different translation language)
-  local translate_rerun_features = self.configuration and self.configuration.features
+  -- Translate: Language button (re-run with different translation language)
   local translate_has_rerun = self.configuration and self.configuration._rerun_action
-  table.insert(translate_button_row2, {
+  table.insert(translate_buttons, {
     text = _("Language"),
     id = "change_language",
     enabled = translate_has_rerun and true or false,
     callback = function()
-      if not translate_has_rerun then return end
-      local plugin = self.configuration._rerun_plugin
-      local languages = plugin and plugin.getCombinedLanguages and plugin:getCombinedLanguages() or {}
-      if #languages == 0 then
-        UIManager:show(Notification:new{
-          text = _("Configure languages in Settings first"),
-          timeout = 2,
-        })
-        return
-      end
-      -- Build language buttons with native display names
-      local lang_dialog
-      local lang_buttons = {}
-      for _i, lang in ipairs(languages) do
-        table.insert(lang_buttons, {{
-          text = Languages.getDisplay(lang),  -- Native script display
-          callback = function()
-            UIManager:close(lang_dialog)
-            -- Build new config copy with changed language
-            -- Exclude _rerun_* keys (complex objects that can't be deep-copied)
-            local new_config = {}
-            for k, v in pairs(self.configuration) do
-              if type(k) ~= "string" or not k:match("^_rerun_") then
-                new_config[k] = v
-              end
-            end
-            new_config.features = {}
-            for k, v in pairs(self.configuration.features) do
-              new_config.features[k] = v
-            end
-            new_config.features.translation_language = lang  -- Keep English ID for RTL detection
-            -- Override the "use primary" toggle so the explicit selection takes effect (runtime only)
-            new_config.features.translation_use_primary = false
-            -- Close viewer and re-execute
-            UIManager:close(self)
-            local Dialogs = require("koassistant.ui.dialogs")
-            Dialogs.executeDirectAction(
-              self.configuration._rerun_ui, self.configuration._rerun_action,
-              self.original_highlighted_text, new_config, self.configuration._rerun_plugin,
-              -- Same action again: its run option (B345) stays with the window
-              self.configuration._rerun_run_variant
-                and { run_variant = self.configuration._rerun_run_variant } or nil
-            )
-          end,
-        }})
-      end
-      table.insert(lang_buttons, {{
-        text = _("Cancel"),
-        callback = function() UIManager:close(lang_dialog) end,
-      }})
-      lang_dialog = ButtonDialog:new{
-        title = _("Translate To"),
-        buttons = lang_buttons,
-      }
-      UIManager:show(lang_dialog)
+      self:chooseRunLanguage(function(features, lang)
+        features.translation_language = lang
+        -- (the "use primary" switch off, or the pick would not be read)
+        features.translation_use_primary = false
+      end)
     end,
     hold_callback = function()
       UIManager:show(Notification:new{
@@ -2993,15 +2862,6 @@ function ChatGPTViewer:init()
         timeout = 2,
       })
     end,
-  })
-
-  -- Translate Row 2: Close button
-  table.insert(translate_button_row2, {
-    text = _("Close"),
-    callback = function()
-      self:onClose()
-    end,
-    hold_callback = self.default_hold_callback,
   })
 
   -- A saved result's window (simple_view): every button this kind of result
@@ -3438,8 +3298,19 @@ function ChatGPTViewer:init()
         table.insert(buttons, row)
       end
     elseif self.translate_view then
-      table.insert(buttons, translate_button_row1)
-      table.insert(buttons, translate_button_row2)
+      -- The translate window, the same way (the list "translate"): its own
+      -- buttons and the chat window's that serve a translation
+      local defs = self:_chatExtraButtons()
+      local shared = { save_to_note = true, toggle_markdown = true, top = true, bottom = true, close = true }
+      for _idx, row in ipairs(default_buttons) do
+        for _j, def in ipairs(row) do
+          if shared[def.id] then table.insert(defs, def) end
+        end
+      end
+      for _j, def in ipairs(translate_buttons) do table.insert(defs, def) end
+      for _idx, row in ipairs(require("koassistant.ui.window_buttons").rows(self, "translate", defs)) do
+        table.insert(buttons, row)
+      end
     else
       -- The chat window: the reader's picks on the row, the rest under More…
       -- (window_buttons.lua; B744). Every button the window has is handed
@@ -4560,6 +4431,21 @@ function ChatGPTViewer:scrollToLastQuestion()
   elseif self.scroll_text_w.scrollToBottom and ratio >= 0.9 then
     self.scroll_text_w:scrollToBottom()
   end
+end
+
+--- Where a chat window that opens now starts: true = on its newest reply (the
+--- only one of a chat with one answer included), false = at the top. A reply
+--- that just came in is always landed on; a chat that is opened, new or from
+--- the history, while Open Chats at Latest Exchange is on. For the window's
+--- `scroll_to_last_question`.
+-- @param history the chat's messages (MessageHistory)
+-- @param features table|nil the settings the window is shown with
+-- @param is_reply boolean|nil whether the window shows a reply that just came in
+-- @return boolean
+function ChatGPTViewer.startsOnReply(history, features, is_reply)
+  local answers = history and history.getAssistantTurnCount and history:getAssistantTurnCount() or 0
+  if answers < 1 then return false end
+  return is_reply == true or not (type(features) == "table" and features.scroll_to_last_message == false)
 end
 
 function ChatGPTViewer:onShow()
@@ -6117,12 +6003,7 @@ function ChatGPTViewer:rebuildScrollWidget()
   self.textw:clear()
   self.textw[1] = self.scroll_text_w
 
-  -- Update button text (force re-init to handle truncation avoidance)
-  local button = self.button_table:getButtonById("toggle_markdown")
-  if button then
-    button.did_truncation_tweaks = true  -- Force full re-init with truncation check
-    button:setText(self.render_markdown and "MD ON" or "TXT ON", button.width)
-  end
+  self:_relabelButton("toggle_markdown", self.render_markdown and "MD ON" or "TXT ON")
 
   if place then self:restorePlace(place) end
 
@@ -6825,11 +6706,7 @@ function ChatGPTViewer:toggleTranslateQuoteVisibility()
   self.textw:clear()
   self.textw[1] = self.scroll_text_w
 
-  -- Update button text
-  local button = self.button_table:getButtonById("toggle_quote")
-  if button then
-    button:setText(self.translate_hide_quote and _("Show Original") or _("Hide Original"), button.width)
-  end
+  self:_relabelButton("toggle_quote", self.translate_hide_quote and _("Show Original") or _("Hide Original"))
 
   -- Refresh display
   UIManager:setDirty(self, function()
@@ -6993,11 +6870,7 @@ function ChatGPTViewer:toggleHighlightVisibility()
     self:update(new_text, false)  -- false = don't scroll to bottom
   end
 
-  -- Update button text
-  local button = self.button_table:getButtonById("toggle_highlight")
-  if button then
-    button:setText(self.hide_highlighted_text and _("Show Quote") or _("Hide Quote"), button.width)
-  end
+  self:_relabelButton("toggle_highlight", self.hide_highlighted_text and _("Show Quote") or _("Hide Quote"))
 
   -- Show notification
   UIManager:show(Notification:new{
@@ -7867,6 +7740,61 @@ function ChatGPTViewer:cycleWindowSize()
   })
 end
 
+--- The languages to run this window's action again in (the Language button of
+--- the translate window and of the compact dictionary window): a list that
+--- hangs from the button. A pick closes the window and starts the same action
+--- over in that language, for this run alone.
+--- @param set function(features, lang): writes the pick into the run's own
+--- features (lang is the English id, which the direction rule reads)
+function ChatGPTViewer:chooseRunLanguage(set)
+  local source = self.configuration
+  if not (source and source._rerun_action) then return end
+  local plugin = source._rerun_plugin
+  local languages = plugin and plugin.getCombinedLanguages and plugin:getCombinedLanguages() or {}
+  if #languages == 0 then
+    UIManager:show(Notification:new{
+      text = _("Configure languages in Settings first"),
+      timeout = 2,
+    })
+    return
+  end
+  local dialog
+  local rows = {}
+  for _idx, lang in ipairs(languages) do
+    table.insert(rows, {{
+      text = Languages.getDisplay(lang),  -- Native script display
+      align = "left",
+      callback = function()
+        UIManager:close(dialog)
+        -- A config copy of its own; the _rerun_* keys (complex objects) stay out
+        local new_config = {}
+        for k, v in pairs(source) do
+          if type(k) ~= "string" or not k:match("^_rerun_") then
+            new_config[k] = v
+          end
+        end
+        new_config.features = {}
+        for k, v in pairs(source.features) do
+          new_config.features[k] = v
+        end
+        set(new_config.features, lang)
+        UIManager:close(self)
+        require("koassistant.ui.dialogs").executeDirectAction(
+          source._rerun_ui, source._rerun_action,
+          self.original_highlighted_text, new_config, plugin,
+          -- Same action again: its run option (B345) stays with the window
+          source._rerun_run_variant and { run_variant = source._rerun_run_variant } or nil)
+      end,
+    }})
+  end
+  dialog = ButtonDialog:new{
+    buttons = rows,
+    shrink_unneeded_width = true,
+    anchor = self:_anchorToButton("change_language"),
+  }
+  UIManager:show(dialog)
+end
+
 -- Anchor helper (slice (e) note A): returns a ButtonDialog `anchor` function pointing
 -- at a button in the viewer's button row by id, so the popup opens next to its
 -- triggering button. Returns nil when the button row is absent (dialog then centers);
@@ -7879,6 +7807,18 @@ function ChatGPTViewer:_anchorToButton(button_id)
       or self.button_table:getButtonById("more")
     return btn and btn.dimen, true
   end
+end
+
+-- A button's words after what it does changed (MD ON / TXT ON, Hide / Show
+-- Quote). The button is built again: KOReader fits a label's size when it
+-- builds one, and a longer label put into a button whose old one had room is
+-- cut at its end. One that is under More… has nothing to change: its row is
+-- made when that menu opens.
+function ChatGPTViewer:_relabelButton(button_id, text)
+  local button = self.button_table and self.button_table:getButtonById(button_id)
+  if not button then return end
+  button.did_truncation_tweaks = true  -- (what makes setText build it again)
+  button:setText(text, button.width)
 end
 
 -- Quote-visibility quick settings (recon 2g, 2026-08-17): the Show/Hide Quote

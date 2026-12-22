@@ -171,18 +171,28 @@ Every translation action (Translate from the highlight menu, the highlight bypas
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-both.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-both.gif" width="360" alt="A German sentence is translated in the small popup, and a tap on the popup opens the translate window with the sentence and its translation"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-- **Row 1:** MD ON / TXT ON, Copy, Save to Note
-- **Row 2:** → Chat, Show Original / Hide Original, Language, Close
+One row of buttons sits under the translation: **→ Chat**, **Copy**, **Save to Note**, **Show Original**, **More…** and **Close**. **More…** opens a menu with every button that is not on the row. Which buttons stand on the row, and in which order, is yours to pick: see below the table.
 
 | Button | Does |
 |---|---|
-| **MD ON** / **TXT ON** | Switches between Markdown and Plain Text |
+| **→ Chat** | Opens the full chat window with every option (continue the conversation, save and the rest). After a Google translation this button reads **With AI** and translates the same text again with your AI model ([Translate with Google instead of AI](#translate-with-google-instead-of-ai)) |
 | **Copy** | Copies what **Copy Content** names (the translation only, by default). Long-press to choose this time |
 | **Save to Note** | Saves the translation at once as a note on your highlight and closes the translate window; a short notice says it is saved. A passage that is already highlighted keeps its one highlight and gets the note. Long-press to choose the note's content this time, or pick **Edit before saving…** for KOReader's note editor. Grayed out when the text did not come from a highlight (Translate Page) |
-| **→ Chat** | Opens the full chat window with every option (continue the conversation, save and the rest). After a Google translation this button reads **With AI** and translates the same text again with your AI model ([Translate with Google instead of AI](#translate-with-google-instead-of-ai)) |
 | **Show Original** / **Hide Original** | Shows or hides the text you translated |
-| **Language** | Runs the translation again into another of your languages; your setting stays as it is |
 | **Close** | Closes the window. Long-press to close everything down to the page |
+
+Under **More…** as shipped:
+
+| Row of More… | Does |
+|---|---|
+| **Language** | Runs the translation again into another of your languages, picked from a list; your setting stays as it is |
+| **Export** | Writes the translation to a file ([Copy and export](Chat-Windows#copy-and-export)) |
+| **Show Reasoning**, **Show Sources** | The model's thinking, and the web sources it used, once there are any ([Chat Windows](Chat-Windows#show-sources-and-show-reasoning)) |
+| **View: Markdown** / **View: Plain Text** | Switches between the two |
+| **First page**, **Last page** | Jump to the start or the end of a long translation |
+| **Buttons in this window…** | The list that picks the row |
+
+**The row is yours.** **More… → Buttons in this window…**, a long-press on **More…**, or **Settings → Menus & Buttons → Translate Window Buttons** opens the list: tap a button to put it on the row or to take it off, long-press one on the row to move it. If you translate the same passage into several languages, put **Language** on the row. It works as the chat window's list does ([Your own row](Chat-Windows#your-own-row)).
 
 In the Markdown view every line of the original and of the translation is its own paragraph, so the paragraphs of a page or of a longer selection stay apart (KOReader hands them over one line break apart, and a translation usually keeps those breaks). A PDF or DjVu page is the exception: its text comes as the page's printed lines, so Translate Page shows them joined. Lists, tables, headings and code in a translation are shown as in any chat window.
 
@@ -217,7 +227,7 @@ Google Translate is fast and gives the same result every time. An AI model reads
 - **What is sent:** only the text you translate and the two languages (Google works out the language of the text itself). No prompt, no book title, no text around your selection, no key. It goes to the server KOReader's own translator is set to, and like any web request it carries the app's name and version.
 - **Where the answer shows:** in the same [Minimal Popup](Chat-Windows#minimal-popup) or translate window as a model's, with the same **+** to keep it, **Save to Note**, automatic saving and export for Anki. A saved translation's menu, and the Anki file's Model column, say **Google Translate**.
 - **While it waits:** a small "Translating…" notice in the corner of the screen, for a selection and for a whole page, so the page stays readable. A tap, a key press or a swipe cancels.
-- **The same text with AI:** in the translate window, the first button of the second row reads **With AI** in place of → Chat. In the Minimal Popup, long-press the **+** and pick **Translate again with AI**. No AI model has seen the text, so there is no chat to continue; this is the way to one.
+- **The same text with AI:** in the translate window, the first button reads **With AI** in place of → Chat. In the Minimal Popup, long-press the **+** and pick **Translate again with AI**. No AI model has seen the text, so there is no chat to continue; this is the way to one.
 - **For one translation:** long-press **Translate (KOA)** in the highlight menu. It offers **With AI** or **With Google Translate**, whichever is not your setting ([Actions and Menus](Actions-and-Menus#the-action-hold-menu)).
 - **For one book:** Book Settings → Languages → **Translate with** ([Languages](Languages#per-book)).
 - **When it cannot translate:** if Google cannot be reached, refuses (too many translations in a short time), or has no translation for your language (Norwegian Nynorsk, Ancient Greek and Biblical Hebrew among the listed ones), a message says so and offers **Translate with AI**.

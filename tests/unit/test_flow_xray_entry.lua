@@ -1133,7 +1133,21 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
         local b = h.b
         ui:tap("More…", h.page)
         local more = ui:top()
-        TestRunner:assertEqual(more.title, "Tamsin Vael")
+        TestRunner:assertEqual(more.title, nil, "the page it hangs in names the entry")
+        -- it hangs from its button on the page, its rows to the left
+        local asked
+        h.page.button_table = { getButtonById = function(_bt, id)
+            asked = id
+            return { dimen = { x = 7 } }
+        end }
+        TestRunner:assertEqual(more.anchor().x, 7)
+        TestRunner:assertEqual(asked, "more")
+        local fixed = h.page.buttons_table[#h.page.buttons_table]
+        TestRunner:assertEqual(fixed[#fixed].id, "more", "the button it asks for is the page's More…")
+        TestRunner:assertEqual(more.shrink_unneeded_width, true)
+        for _idx, row in ipairs(more.buttons) do
+            for _j, button in ipairs(row) do TestRunner:assertEqual(button.align, "left", button.text) end
+        end
         TestRunner:assertEqual(table.concat(ui:texts(more), " | "),
             "AI Wiki | Edit this entry: | Names and matching… | Merge with another entry…"
             .. " | Buttons on this page… | Entry Page Connections: One Button ▾ | X-Ray Settings…",

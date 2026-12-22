@@ -3325,6 +3325,18 @@ local SettingsSchema = {
                     help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. As shipped: → Chat, Copy, Regenerate (or Update), More… and Close; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. One setup for every kind of saved result. Also under More… in such a window (Buttons in this window…), and a long press on More… opens it."),
                 },
                 {
+                    id = "translate_window_buttons",
+                    type = "action",
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        return T(_("Translate Window Buttons: %1"),
+                            #require("koassistant.ui.window_buttons").picked("translate", f))
+                    end,
+                    callback = "showTranslateWindowButtons",
+                    keep_menu_open = true,
+                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Also under More… there (Buttons in this window…), and a long press on More… opens it. The Minimal Popup has no buttons: a tap inside it opens this window."),
+                },
+                {
                     id = "window_button_rows",
                     type = "radio",
                     text_func = function(plugin)
@@ -3338,7 +3350,7 @@ local SettingsSchema = {
                         { value = 1, text = _("One row, the rest under More…") },
                         { value = 2, text = _("Two rows") },
                     },
-                    help_text = _("How many rows of buttons the chat window and a saved result's window have. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold most of what they held before, with More… for the rest. Also at the foot of Chat Window Buttons and Artifact Window Buttons."),
+                    help_text = _("How many rows of buttons the chat window, a saved result's window and the translate window have. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold most of what they held before, with More… for the rest. Also at the foot of the three lists above."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is
