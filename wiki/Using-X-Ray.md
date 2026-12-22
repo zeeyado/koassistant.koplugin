@@ -190,7 +190,7 @@ Tap a category for its entries. Each row has the entry's name in bold, a person'
 <sub>KOAssistant 0.26.0</sub>
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browse.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browse.gif" width="360" alt="The X-Ray opened from Quick Actions: its categories, its people, and one person's page"></a><br>
-<sub>KOAssistant 0.27.0</sub>
+<sub>KOAssistant 0.26.0</sub>
 
 The browsable menu was first inspired by the [X-Ray Plugin for KOReader by 0zd3m1r](https://github.com/0zd3m1r/koreader-xray-plugin). Chapter distribution, linkable connections and local lookup were informed by [Dynamic X-Ray by smartscripts-nl](https://github.com/smartscripts-nl/dynamic-xray), a comprehensive manual X-Ray system with curated character databases, live page markers and a custom histogram widget. KOAssistant differs by generating the X-Ray with AI instead of curating it by hand, and by using menus instead of custom widgets, but Dynamic X-Ray showed the value of per-entry chapter tracking and cross-reference linking.
 
@@ -201,7 +201,7 @@ Tap an entry for its page. It fills the screen: the entry's name as the heading;
 The page is drawn as your [chat windows](Chat-Windows#markdown-and-plain-text) are: the same view (Markdown or Plain Text), the same fonts, text size and alignment. Its gear icon has **Font Size** and **Alignment**, which count for the chat windows too, and above them **X-Ray Settings…** ([the panel](#the-x-ray-settings-panel)) and **Quick Settings**. A carried entry's page, Current State and the History below are drawn the same way.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry.png" width="360" alt="An entry's page: the name as its heading, the role and the other names in small letters, the description, then its buttons (Connections, Appearances, History, Chat about this) over the way back, the arrows and More…"></a><br>
-<sub>KOAssistant 0.27.0</sub>
+<sub>KOAssistant 0.26.0</sub>
 
 Under the description, **First appears** and **Last seen** name the chapter and page where the book first writes the entry's name and where it last does, as far as you have read (with spoiler protection off, or in a finished book, the second line reads **Last appears** and counts the whole book). The two lines come from the book's name index, not from the AI, so they cost nothing and are exact; they show in EPUBs once the index holds the entry's names (the underlines keep it up to date, and Chapter Appearances builds it when asked). They are on the page only: **Chat about this** does not send them.
 
@@ -322,7 +322,7 @@ An exact hit (tapping a marked word, or selecting text that matches an entry) op
 <sub>KOAssistant 0.26.0</sub>
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-name-to-people.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-name-to-people.gif" width="360" alt="An underlined name is tapped: its card, its page, and the people it is connected to"></a><br>
-<sub>KOAssistant 0.27.0</sub>
+<sub>KOAssistant 0.26.0</sub>
 
 For an entry in your installed X-Ray, the card shows its first sentence; **Card Shows** can make it show the whole entry: the description and what the entry's page has under it, such as its other names, its Significance and what other books add, without the connections (swipe to scroll it, in the footnote panel and in the floating popup alike). Both show Arabic, Persian, Urdu, Hebrew and Devanagari names and text in the same faces as the chat windows ([Chat Windows](Chat-Windows#markdown-and-plain-text)). The floating popup is drawn as an answer's popup is: it follows your chat windows' view (Markdown or Plain Text) and font, at the Minimal Popup's font size when you set one, and its text can be selected as in a chat window: hold a word to look it up, hold and drag for the selection menu with Copy, Translate, your quick actions and Chat/Action ([Selecting text in a window](Chat-Windows#selecting-text-in-a-window)). A card also says where an entry comes from: **From the section X-Ray: *section*** for a section X-Ray's entry, **Also in *Title*'s X-Ray** when other books of the group know the name too, and the carried list or the book's name for a name this book has not reached.
 
