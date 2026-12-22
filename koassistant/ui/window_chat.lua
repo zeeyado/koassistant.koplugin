@@ -1127,6 +1127,7 @@ function WindowChat.chip(cfg, o)
     end
     return {
         text = label,
+        opens_menu = true,
         callback = function() WindowChat.pickContext(cfg, o) end,
         hold_callback = function() WindowChat.pickDefault(cfg, o) end,
     }

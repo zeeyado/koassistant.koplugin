@@ -957,7 +957,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
                 reasoning_off = _("This model always reasons: Off now sends its lowest level."),
                 reasoning_param = _("This model takes no reasoning setting: none is sent now."),
                 effort = _("This model lacks that reasoning level: the nearest is sent."),
-                forced_tool = _("This model picks for itself whether to search the book."),
+                forced_tool = _("This model picks for itself whether to search the text."),
                 temperature = _("This model takes no temperature: it is left out now."),
             })[refusal.setting]
             if line then

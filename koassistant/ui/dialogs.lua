@@ -145,11 +145,11 @@ local function showRequestError(err_text, retry_fn, timeout, drop_offer)
         if is_rate_limit and drop_offer and (drop_offer.web or drop_offer.tools) then
             local label
             if drop_offer.web and drop_offer.tools then
-                label = _("Try again without web search or book tools")
+                label = _("Try again without web search or text search")
             elseif drop_offer.web then
                 label = _("Try again without web search")
             else
-                label = _("Try again without book tools")
+                label = _("Try again without text search")
             end
             table.insert(buttons, {
                 {
@@ -1933,7 +1933,7 @@ showQuickPresetEditor = function(opts)
             }},
             toggleRow(_("Reasoning off"), "quick_preset_reasoning_off"),
             toggleRow(_("Web search off"), "quick_preset_web_off"),
-            toggleRow(_("Book tools off"), "quick_preset_tools_off"),
+            toggleRow(_("Text search off"), "quick_preset_tools_off"),
             toggleRow(_("Skip domain lens"), "quick_preset_skip_domain", true),
             toggleRow(_("Skip book background"), "quick_preset_skip_background", true),
             {{
@@ -7499,8 +7499,8 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
                 dropDispatchTransients(config.features)
                 if not (info and info.cancelled) then
                     UIManager:show(InfoMessage:new{
-                        text = _("Book search failed: ")
-                            .. tostring(info and info.error or _("Unknown error")),
+                        text = T(_("Text search failed: %1"),
+                            tostring(info and info.error or _("Unknown error"))),
                         timeout = 3,
                     })
                 end
@@ -7521,15 +7521,15 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
             local note
             if info and info.whole_text then
                 -- The readable text fit the whole-text budget: sent in full, no lookups.
-                note = _("Read the book text in full")
+                note = _("Read the text in full")
             elseif n == 0 then
                 -- Model decided no lookups were needed (zero-gather): the action
                 -- proceeds on AI knowledge with the fallback nudge.
-                note = _("No book lookups needed")
+                note = _("No lookups needed")
             elseif n == 1 then
-                note = _("Searched the book: 1 lookup")
+                note = _("Searched the text: 1 lookup")
             else
-                note = T(_("Searched the book: %1 lookups"), n)
+                note = T(_("Searched the text: %1 lookups"), n)
             end
             UIManager:show(Notification:new{ text = note, timeout = 2 })
             proceed()
@@ -7621,7 +7621,7 @@ local function runWithSource(spec, pick)
         features._source_mode = "full_text"
         features._highlight_section_scope = picked_scope
         UIManager:show(InfoMessage:new{
-            text = _("The chosen model can't search this book here, so the action runs without the book search."),
+            text = _("The chosen model can't search the text, so the text is sent instead."),
             timeout = 3,
         })
         spec.run()
@@ -8254,8 +8254,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     -- plain value over the marker) and the global one, as the Web and Tools
     -- chips' holds open the engine. Its close re-reads what the chip shows.
     local function showDomainSelector()
-        -- Close the on-screen keyboard first to prevent z-order issues
-        input_dialog:onCloseKeyboard()
         BookSettings.showDomainResearch({
             plugin = plugin, ui = ui_instance, doc_settings = doc_settings,
             document_path = document_path, global_only = doc_settings == nil,
@@ -9618,6 +9616,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 end
                 return {
                     text = label,
+                    opens_menu = true,
                     callback = function()
                         showDomainSelector()
                     end,
@@ -9695,12 +9694,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- same-book tools here is a deferred controls-parity decision
                     -- (tools_ux_plan.md revisit note).
                     local function explainXray()
-                        UIManager:show(InfoMessage:new{
-                            text = _("Book tools aren't available in X-Ray chats."),
-                        })
+                        UIManager:show(InfoMessage:new{ text = BookToolRunner.unavailableText("xray") })
                     end
                     return {
-                        text = enable_emoji and ("\u{1F50D} " .. _("N/A")) or _("Tools N/A"),
+                        text = BookToolRunner.buttonLabel(nil, enable_emoji),
                         callback = explainXray,
                         hold_callback = explainXray,
                     }
@@ -9721,31 +9718,24 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 end
                 if not eligible then
                     return {
-                        text = enable_emoji and ("\u{1F50D} " .. _("N/A")) or _("Tools N/A"),
+                        text = BookToolRunner.buttonLabel(nil, enable_emoji),
                         callback = function()
-                            local msg
-                            if reason == "consent" then
-                                msg = _("Book tools read this book's text, which is set to Never for this book or for all books (Book Settings → Privacy & Data, Settings → Privacy & Data).")
-                            else
-                                msg = T(_("Book tools aren't available for %1.\n\nThey need a provider and model that support tool calls (Test provider shows whether yours does)."),
-                                    configuration.provider or _("this provider"))
-                            end
-                            UIManager:show(InfoMessage:new{ text = msg })
+                            UIManager:show(InfoMessage:new{
+                                text = BookToolRunner.unavailableText(reason, configuration.provider),
+                            })
                         end,
                         hold_callback = holdPicker,
                     }
                 end
                 if configuration.features._session_scope then
-                    -- A Scope-chip pick attaches text directly — tools are redundant for
+                    -- A Scope-chip pick attaches text directly: a search is redundant for
                     -- that send (chip wins, flexible_scope_plan.md §4; covers the
                     -- highlight facet's "Also send" pick too since 2026-08-17). Gray
                     -- with reason, like the other policy exclusions.
                     return {
-                        text = enable_emoji and ("\u{1F50D} " .. _("N/A")) or _("Tools N/A"),
+                        text = BookToolRunner.buttonLabel(nil, enable_emoji),
                         callback = function()
-                            UIManager:show(InfoMessage:new{
-                                text = _("The Scope chip attaches book text directly, so book tools are off for this send. Clear the Scope pick to use tools."),
-                            })
+                            UIManager:show(InfoMessage:new{ text = BookToolRunner.unavailableText("scope") })
                         end,
                         hold_callback = holdPicker,
                     }
@@ -9761,9 +9751,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end
                 end
                 return {
-                    text = enable_emoji
-                        and ("\u{1F50D} " .. (tools_eff and _("ON") or _("OFF")))
-                        or (tools_eff and _("Tools ON") or _("Tools OFF")),
+                    text = BookToolRunner.buttonLabel(tools_eff == true, enable_emoji),
                     callback = function()
                         -- Pin-beats-preset (b): flip the EFFECTIVE state, touch = pin
                         local qf = configuration.features
@@ -9779,7 +9767,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         if qf._session_quick_answer and qf.quick_preset_tools_off ~= false
                             and session_book_tools then
                             UIManager:show(require("ui/widget/notification"):new{
-                                text = _("Book tools on (overrides Quick preset)"),
+                                text = _("Text search on (overrides Quick preset)"),
                             })
                         end
                     end,
@@ -9836,11 +9824,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             local tools_flips = qf.quick_preset_tools_off ~= false
                                 and session_book_tools == true and tools_present
                             if web_flips and tools_flips then
-                                msg = _("Quick answer: web search and book tools off for this chat")
+                                msg = _("Quick answer: web search and text search off for this chat")
                             elseif web_flips then
                                 msg = _("Quick answer: web search off for this chat")
                             elseif tools_flips then
-                                msg = _("Quick answer: book tools off for this chat")
+                                msg = _("Quick answer: text search off for this chat")
                             end
                         else
                             -- Quick just turned OFF: was the preset holding the
@@ -9851,11 +9839,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             local tools_back = QPF("tools", true, qf)
                                 and session_book_tools == true and tools_present
                             if web_back and tools_back then
-                                msg = _("Quick answer off: web search and book tools back on")
+                                msg = _("Quick answer off: web search and text search back on")
                             elseif web_back then
                                 msg = _("Quick answer off: web search back on")
                             elseif tools_back then
-                                msg = _("Quick answer off: book tools back on")
+                                msg = _("Quick answer off: text search back on")
                             end
                         end
                         qf._session_quick_answer = turning_on or nil
@@ -10239,7 +10227,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     else
                         label = enable_emoji and "\u{1F3AF} 1" or _("Scope (1)")
                     end
-                    return { text = label, callback = pickScope, hold_callback = pickScope }
+                    return { text = label, opens_menu = true, callback = pickScope, hold_callback = pickScope }
                 elseif highlighted_text then
                     -- Highlight facet: session override of the ambient surrounding-context
                     -- mode (the deferred surrounding_context_plan.md step-3 control).
@@ -10435,6 +10423,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end
                     return {
                         text = label,
+                        opens_menu = true,
                         callback = pickMode,
                         -- Hold = persistent defaults (book/global), tap = session — the
                         -- established chip pattern.
@@ -10470,6 +10459,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 })
                 return {
                     text = D.attachChipLabel(enable_emoji),
+                    opens_menu = true,
                     callback = menu.open,
                     hold_callback = function()
                         if require("koassistant.request.attachments").count() > 0 then
@@ -10539,7 +10529,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             and not require("koassistant.ui.dialogs").quickPresetForces("tools",
                                 configuration.features._session_quick_answer, configuration.features) then
                         da_kinds[#da_kinds + 1] = "book_text"
-                        da_amounts.book_text = _("the passages the book tools look up in this book")
+                        da_amounts.book_text = _("the passages it looks up in this book")
                     end
                     if require("koassistant.request.attachments").hasType("notebook") then
                         da_kinds[#da_kinds + 1] = "notebook"
@@ -11654,9 +11644,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             if #caches > 0 then
                 artifact_button = {
                     text = Constants.getEmojiText("\u{1F4E6}", _("View Artifacts"), enable_emoji),
+                    opens_menu = true,
                     callback = function()
                         -- Don't close input dialog yet — only close when an artifact is selected
-                        input_dialog:onCloseKeyboard()
                         local ButtonDialog = require("ui/widget/buttondialog")
                         local btn_rows = {}
                         for _idx, cache in ipairs(caches) do
@@ -11803,6 +11793,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 end
                 table.insert(button_rows, {{
                     text = library_label,
+                    opens_menu = true,
                     callback = function()
                         if library_toggle_on then
                             showLibraryFolderPopup()
@@ -11829,6 +11820,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             end
             table.insert(button_rows, {{
                 text = items_label,
+                opens_menu = true,
                 callback = function()
                     showAddBooksMenu()
                 end,
@@ -11868,7 +11860,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             end
         end
 
-        return button_rows
+        -- (a menu or a picker any of them opens stands over the keyboard)
+        return require("koassistant.ui.window_buttons").overKeyboard(button_rows,
+            function() return input_dialog end)
     end
 
     -- Refresh dialog by close-and-reopen (reinit loses title bar X and causes visual glitches)

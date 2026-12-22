@@ -33,7 +33,7 @@ Under **More…** as shipped:
 | **# Tags** | Add or manage this chat's tags | A one-line hint |
 | **Save** / **Autosaved** | Saves the chat. Reads **Autosaved**, grayed out, when auto-save already keeps it | |
 | **Export** | Writes the chat to a file ([Copy and export](#copy-and-export)) | What to export this time, or always ([below](#this-time-or-always)) |
-| **Show Reasoning**, **Show Sources** | The model's reasoning, and the web sources and book lookups ([Show Sources and Show Reasoning](#show-sources-and-show-reasoning)). Each row is there only when the chat has something to show | |
+| **Show Reasoning**, **Show Sources** | The model's reasoning, and the web sources and lookups in the text ([Show Sources and Show Reasoning](#show-sources-and-show-reasoning)). Each row is there only when the chat has something to show | |
 | **View: Markdown** / **View: Plain Text** | Switches this chat between Markdown and Plain Text ([view modes](#markdown-and-plain-text)) | The **Display** menu: the default view mode and other display options |
 | **Hide Quote** / **Show Quote** | Hides or shows your highlighted text in this chat. Grayed out when there is none | The quote defaults for new chats ([Quotes](#quotes)) |
 | **⇱ First page**, **⇲ Last page** | Jumps to the top or the end | |
@@ -97,11 +97,11 @@ Font size and alignment **persist across opens**, artifact and X-Ray windows inc
 **Reply** opens a box over the window. Above its **Close** and **Send** buttons sits a row of chips for this chat:
 
 - **Web** (🌐 with emoji icons): web search for your next replies, on or off. It reads **Web N/A** when your provider or model cannot search; tap it to see which providers can.
-- **Tools** (🔍): AI Book Tools for your next replies. Only in book chats with the book open. It reads **Tools N/A** when your provider cannot use them, when text extraction is not allowed, and in X-Ray chats; tap it for the reason.
-- **Quick** (⚡): the speed parts of the Quick Answer preset for your next replies (the model, reasoning, web search and book tools; the shorter-answer instruction stays as the chat started). It reads **Quick ON** or **Quick** (⚡ ON or ⚡ OFF with emoji icons).
+- **Text** (🔍): [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) for your next replies: the AI looks things up in the text before it answers. Only in chats about the open book. It reads **Text ON** or **Text OFF**, and **Text N/A** when your provider or model cannot search, when the book's text may not be sent, and in X-Ray chats; tap it for the reason.
+- **Quick** (⚡): the speed parts of the Quick Answer preset for your next replies (the model, reasoning, web search and Text Search; the shorter-answer instruction stays as the chat started). It reads **Quick ON** or **Quick** (⚡ ON or ⚡ OFF with emoji icons).
 - **Attach** (📎): stages a notebook, artifact, chat, file or note to go with your next reply; the label shows the count.
 
-A tap changes this chat only, without touching your saved settings, and keeps your draft. A long press opens the same pickers as the input dialog's chips: the per-book and global defaults for Web and Tools, the Quick answer default and **Preset settings…** for ⚡, and the staged items for Attach. What each chip does is on [Contexts and Chat](Contexts-and-Chat).
+A tap changes this chat only, without touching your saved settings, and keeps your draft. A long press opens the same pickers as the input dialog's chips: the per-book and global defaults for Web and Text, the Quick answer default and **Preset settings…** for ⚡, and the staged items for Attach. What each chip does is on [Contexts and Chat](Contexts-and-Chat).
 
 **The order is yours.** The chips stand in the order of your toolbar, the row in the window where you start a chat, and **Send** is on the side it has there: at the right as shipped, at the left once you move it into the first half of that row. **Toolbar Buttons…** in the Reply box's gear opens the list ([Your own toolbar](Contexts-and-Chat#your-own-toolbar)); your draft is kept.
 
@@ -120,7 +120,7 @@ The Reply box keeps what you type for as long as the chat window stays open. You
 
 The draft is cleared when you send the message or start a new chat. Closing the chat window drops it.
 
-**When a reply fails, or you stop it,** what you typed is back in the Reply box: tap **Reply** to change it or send it again. The message that says why stays until you tap it, and a rate limit, an overloaded model or an account out of credits comes with **Try again**, which sends the same reply once more. If the reply used web search or book tools, a rate limit also offers to try again without them, for that reply only.
+**When a reply fails, or you stop it,** what you typed is back in the Reply box: tap **Reply** to change it or send it again. The message that says why stays until you tap it, and a rate limit, an overloaded model or an account out of credits comes with **Try again**, which sends the same reply once more. If the reply used web search or Text Search, a rate limit also offers to try again without them, for that reply only.
 
 ## Streaming
 
@@ -131,9 +131,9 @@ With streaming on (the default), responses appear in real time as the AI generat
 **Buttons:**
 
 - **Stop** cancels the request.
-- **Background**: the window closes, the answer goes on arriving behind the page, and you are told when it is ready ([Background tasks](#background-tasks)). A reply's window takes its chat's window with it. A dictionary window has no such button, and while the AI searches the book first ([book tools](Reasoning-Web-Search-and-Book-Tools)) it comes with the answer itself.
+- **Background**: the window closes, the answer goes on arriving behind the page, and you are told when it is ready ([Background tasks](#background-tasks)). A reply's window takes its chat's window with it. A dictionary window has no such button, and while the AI searches the text first ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)) it comes with the answer itself.
 - **Autoscroll OFF ↓** / **Autoscroll ON ↓**: the button says what the window does now. Tap it to make the window follow the arriving text for this response, or to stop it.
-- **⚡** (**Quick** without emoji icons): drops this answer and asks again with your Quick Answer preset's speed settings (by default reasoning, web search and book tools off), and the chat's replies stay quick. It is shown for questions you type and for actions that accept Quick Answer, not for X-Ray and other artifact actions, and is grayed out when the request already runs quick.
+- **⚡** (**Quick** without emoji icons): drops this answer and asks again with your Quick Answer preset's speed settings (by default reasoning, web search and Text Search off), and the chat's replies stay quick. It is shown for questions you type and for actions that accept Quick Answer, not for X-Ray and other artifact actions, and is grayed out when the request already runs quick.
 - **△** / **▽** scroll the text.
 
 **How the text moves:**
@@ -144,7 +144,7 @@ With streaming on (the default), responses appear in real time as the AI generat
 - **Keep your place** (default): when the answer is complete, the finished chat opens on the page you are on (in Markdown the page holding your line; in Plain Text your line starts the view). If you never left the first page, it opens on the reply's first page.
 - **Markdown while streaming** (default): the answer is shown rendered as it streams, bold, headings, lists and every script in its own face, instead of plain text swapped for the rendered view at the end. It is drawn at the plain view's pace (the Display Refresh Interval below) where the device keeps up, and less often on a slow device or as the answer grows, since each time the whole answer is laid out again. A phrase is bold from its first letter, a link shows its words while its address arrives, and a table grows one whole row at a time. With Auto-scroll on it shows the last page, and a pause keeps your page while the rest arrives. When the answer is complete, the chat window takes the stream window's place in the same frame and with the text at the same place, so the first page you are reading does not move. It applies to an answer that will be shown in Markdown: a chat you switched with MD ON, else your View Mode, and in a dictionary window your Text Mode for Dictionary. An X-Ray build streams as plain text, since its answer is data, and hidden streams such as quizzes are never rendered: tap **Show** and their text arrives as plain text. The rendered window pages like a chat window (a swipe, a tap on the page's left or right half, the arrow buttons or page keys); dragging does not scroll it. Turn it off under **Settings → Chat & Export Settings → Streaming → Markdown While Streaming**: the window then streams plain text and the rendered view appears when the answer is complete.
 
-**While the model reasons**, the window shows its reasoning where the provider sends it, then the answer in its place ([which models send what](Reasoning-Web-Search-and-Book-Tools#what-each-model-can-do)); **Show Reasoning** keeps it.
+**While the model reasons**, the window shows its reasoning where the provider sends it, then the answer in its place ([which models send what](Reasoning-Web-Search-and-Text-Search#what-each-model-can-do)); **Show Reasoning** keeps it.
 
 **While the AI searches the web**, the window shows "Searching the web..." and then each query, with a "Found:" line naming the sites that turn up (🔍 and 🔗 prefixes with Emoji Menu Icons). Any prose the AI writes before searching stays visible, followed by an inline *[Searched the web]* marker, so you can see where the search happened.
 
@@ -178,7 +178,7 @@ Some waits are long enough to go on reading. A waiting window that offers it has
 
 Dictionary lookups and the short answers of the [Minimal Popup](#minimal-popup) have no Background button: they are there in seconds.
 
-**Without a window at all:** the popup in which you pick an action's scope and source ([Source selection](Contexts-and-Chat#source-selection)) has **Run in background** beside **Run**. It asks what Run asks (whether the book's text may be sent, whether to go past what you have read, whether to replace an earlier result). Then the page is yours again, and the run is in the list below from its start. With **Generate summary** as the source, the summary is written first and you wait for it in its window; after that the action goes on in the background. The same holds for the AI's search of the book (**Smart retrieval**).
+**Without a window at all:** the popup in which you pick an action's scope and source ([Source selection](Contexts-and-Chat#source-selection)) has **Run in background** beside **Run**. It asks what Run asks (whether the book's text may be sent, whether to go past what you have read, whether to replace an earlier result). Then the page is yours again, and the run is in the list below from its start. With **Generate summary** as the source, the summary is written first and you wait for it in its window; after that the action goes on in the background. The same holds for **Search the text** as the source: the AI's search comes first.
 
 **A chat's answer:**
 
@@ -292,7 +292,7 @@ The languages themselves are set on [Languages](Languages).
 
 **Where a chat opens** (also under **Settings → Display Settings → Rendering**):
 
-- **Latest Reply on New Page** (on): opens the newest reply on a fresh page. Your question, the usage line (reasoning, web search, book lookups) and the KOAssistant label stay on the page before, and the page you land on starts with the reply's first line, the first answer of a chat included (step back one page for the question). A chat that opens at the top instead (Open Chats at Latest Exchange off, the Chat button of a dictionary or translate window) keeps the label with its reply: after a long question the two start a fresh page together, after a short one the reply stays under it. Markdown chats get a real page break (older exchanges stay compact; the break moves forward with each reply and never touches saves or exports); Plain Text chats align the view so the reply's first line starts the screen. Chat window only.
+- **Latest Reply on New Page** (on): opens the newest reply on a fresh page. Your question, the usage line (reasoning, web search, Text Search) and the KOAssistant label stay on the page before, and the page you land on starts with the reply's first line, the first answer of a chat included (step back one page for the question). A chat that opens at the top instead (Open Chats at Latest Exchange off, the Chat button of a dictionary or translate window) keeps the label with its reply: after a long question the two start a fresh page together, after a short one the reply stays under it. Markdown chats get a real page break (older exchanges stay compact; the break moves forward with each reply and never touches saves or exports); Plain Text chats align the view so the reply's first line starts the screen. Chat window only.
 - **Open Chats at Latest Exchange** (on): when you open a saved chat, it jumps to the newest reply instead of the top. Replies always land on the newest reply regardless. Independent of Latest Reply on New Page, which changes the page layout rather than the starting point.
 
 ## Quotes
@@ -400,18 +400,18 @@ An action run on words you selected in a window is given what it is given for a 
 
 ## Show Sources and Show Reasoning
 
-**The usage line.** Above an answer that used reasoning, web search or AI Book Tools (an action run with **Smart retrieval** too), one line in italics says so, for example *[Reasoning/Thinking and Web search were used. Tap More… to review details]*. Book lookups read "Book search (N lookups)", or "Book text read in full" when the AI was sent the whole text. Only the first such line in a chat carries the hint, which names **More…** in the chat window and the translate window, and the gear icon in a dictionary window. Dictionary windows leave reasoning out of the line (Show Reasoning still has it). Artifact windows show no such line: **More… → About this result…** says it ([the artifact window](Artifacts-and-Caching#the-artifact-window)). Each part has its own switch, all on by default: **Settings → Advanced → Reasoning → Show Indicator in Chat**, **Settings → Advanced → Web Search → Show Indicator in Chat** and **Settings → Advanced → AI Book Tools: Show Indicator in Chat**.
+**The usage line.** Above an answer that used reasoning, web search or Text Search (an action run with **Search the text** too), one line in italics says so, for example *[Reasoning/Thinking and Web search were used. Tap More… to review details]*. Lookups in the text read "Text search (3 lookups)", or "Full text" when a short text was sent whole. Only the first such line in a chat carries the hint, which names **More…** in the chat window and the translate window, and the gear icon in a dictionary window. Dictionary windows leave reasoning out of the line (Show Reasoning still has it). Artifact windows show no such line: **More… → About this result…** says it ([the artifact window](Artifacts-and-Caching#the-artifact-window)). Each part has its own switch, all on by default: **Settings → Advanced → Reasoning → Show Indicator in Chat**, **Settings → Advanced → Web Search → Show Indicator in Chat** and **Settings → Advanced → Text Search → Show Indicator in Chat**.
 
-**Show Sources** (under **More…** in the chat window and the translate window once the chat used web search or AI Book Tools; in a dictionary window a row of the gear menu, grayed out until then) opens **Sources & Lookups**, which lists for each response:
+**Show Sources** (under **More…** in the chat window and the translate window once the chat used web search or Text Search; in a dictionary window a row of the gear menu, grayed out until then) opens **Sources & Lookups**, which lists for each response:
 
 - the **web search queries** the AI ran and the **web sources** it consulted, page titles linked to their URLs (tap one for the link dialog). Gemini's Google redirect links show as titles only. When a provider reports no sources, the viewer says so ("Web search was used, but this provider/response did not report sources.").
-- the **book lookups** the AI performed ("Book lookups: N"), with the pages where each search hit.
+- the **lookups in the text** the AI made ("Lookups in the text: 3"), with the pages where each search hit.
 
 The sources persist with the chat. Pre-search prose is preserved behind an inline *[Searched the web]* marker rather than being discarded.
 
 **Show Reasoning** (under **More…** in the chat window and the translate window once the chat has reasoning; in a dictionary window a row of the gear menu, grayed out until then) opens **AI Reasoning**: the model's reasoning for each response, in Plain Text to keep its line breaks. OpenAI does not expose reasoning content, so its entries only say that reasoning was requested (and at what effort). Chats from older versions may say reasoning was used but its content was not captured.
 
-Both windows support text selection and have an artifact window's row: **Copy**, **More…** (**Export**, a `.txt` file in a folder you pick, and the switch between Markdown and Plain Text) and **Close**. How reasoning, web search and book lookups work is on [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
+Both windows support text selection and have an artifact window's row: **Copy**, **More…** (**Export**, a `.txt` file in a folder you pick, and the switch between Markdown and Plain Text) and **Close**. How reasoning, web search and Text Search work is on [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
 
 ## Copy and export
 
@@ -427,9 +427,9 @@ Formats, file names and folders are explained on [Conversations, Notebooks and E
 **Settings → Display Settings** holds the window options explained above: **Rendering** ([Markdown and plain text](#markdown-and-plain-text)), **Highlights** ([Quotes](#quotes)) and **Window Size** ([Window size and rotation](#window-size-and-rotation)). The rest:
 
 - **Emoji**: three switches, all off by default.
-  - **Emoji Menu Icons**: emoji icons in the plugin's menus and buttons. The settings menu (💬 Chat & Export Settings, 🤖 the model row, 📖 Reading & Library, 🔒 Privacy & Data and others); chat history (💬 general, 📚 library and 📖 book entries, 💬 on each chat, 🏷️ on tags); the notebook browser (📓) and the artifact browser (📖); the X-Ray browser's categories (👥 Characters, 🌍 Locations, 💭 Themes, 📖 Lexicon, 📅 Timeline, 📍 Current State or Current Position, 🏁 Conclusion and more), which is where the icons help most; the chat window (↩️ Reply, 🏷️ Tag, 📌 / ⭐ Pin / Star) and the Reply box chips (🌐 Web, 🔍 Tools, ⚡ Quick, 📎 Attach); and the streaming window (🔍 Searching the web, 🔗 Found).
+  - **Emoji Menu Icons**: emoji icons in the plugin's menus and buttons. The settings menu (💬 Chat & Export Settings, 🤖 the model row, 📖 Reading & Library, 🔒 Privacy & Data and others); chat history (💬 general, 📚 library and 📖 book entries, 💬 on each chat, 🏷️ on tags); the notebook browser (📓) and the artifact browser (📖); the X-Ray browser's categories (👥 Characters, 🌍 Locations, 💭 Themes, 📖 Lexicon, 📅 Timeline, 📍 Current State or Current Position, 🏁 Conclusion and more), which is where the icons help most; the chat window (↩️ Reply, 🏷️ Tag, 📌 / ⭐ Pin / Star) and the Reply box chips (🌐 Web, 🔍 Text, ⚡ Quick, 📎 Attach); and the streaming window (🔍 Searching the web, 🔗 Found).
   - **Emoji Panel Icons**: icons on the Quick Settings and Quick Actions panel buttons (🔗 Provider, 🎭 Behavior, 📜 Chat History and so on).
-  - **Emoji Action Indicators**: marks after action names showing what a tap on the action will use (📄 the book's text, 🔍 a search of the book, 🌐 web search and the rest), crossed out where you asked for something the action will not do; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses). Independent of Emoji Menu Icons: you can enable either or both.
+  - **Emoji Action Indicators**: marks after action names showing what a tap on the action will use (📄 the book's text, 🔍 a search of the text, 🌐 web search and the rest), crossed out where you asked for something the action will not do; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses). Independent of Emoji Menu Icons: you can enable either or both.
   - All three need an emoji font, which KOReader does not ship. If icons appear as question marks or blank squares, your device has no compatible emoji font; see [Troubleshooting](Troubleshooting).
 - **Panel Alignment**: **Align Quick Settings** (on) and **Align Quick Actions** (off) left-align the button text in those panels instead of centering it; each panel's gear menu has the same switch. See [Setup, Gestures and Panels](Setup-Gestures-and-Panels).
 - **Plugin UI Language**: the language of the plugin's menus and dialogs, not of AI responses: Match KOReader (default), English, or one of 26 translations. Requires a restart. See [Languages](Languages).
@@ -440,7 +440,7 @@ Every row with its default is listed on [Settings Reference](Settings-Reference)
 
 A Book Hub, a group's page and the artifact browser can open chats and artifacts of a book other than the one you have open. Such a window belongs to that book:
 
-- A chat started there uses that book's title, AI title, settings and saved reading position, and it is saved with that book. With **Settings → Privacy & Data → Book info** set to "Title, author & position", it includes that book's saved reading position. AI Book Tools stay off in such a chat, since they can only search the open book.
+- A chat started there uses that book's title, AI title, settings and saved reading position, and it is saved with that book. With **Settings → Privacy & Data → Book info** set to "Title, author & position", it includes that book's saved reading position. Text Search stays off in such a chat, since it can only search the open book.
 - An artifact made from such a chat (X-Ray (Simple), for example) is saved with that book, not among the open book's artifacts.
 - A window showing another book's artifact deletes, regenerates and chats about that book. Regenerating rebuilds that book's artifact and never overwrites the open book's copy.
 
@@ -452,6 +452,6 @@ How chats are framed is on [Contexts and Chat](Contexts-and-Chat); artifacts are
 - [Conversations, Notebooks and Export](Conversations-Notebooks-and-Export): saving, chat history, export formats, notebooks, tags, pins and stars.
 - [Dictionary and Translation](Dictionary-and-Translation): the dictionary and translate windows and their buttons.
 - [Artifacts and Caching](Artifacts-and-Caching): artifact windows and the View / Update / Redo popup.
-- [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools): what feeds Show Reasoning and Show Sources.
+- [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): what feeds Show Reasoning and Show Sources.
 - [Image Generation](Image-Generation): the pictures whose waiting window has the Background button.
 - [Settings Reference](Settings-Reference): every Display Settings and Streaming row with its default.

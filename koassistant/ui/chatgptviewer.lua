@@ -2980,7 +2980,7 @@ function ChatGPTViewer:init()
           text_height = Screen:scaleBySize(160),
           -- No explicit width: InputDialog default (80% of the short side), like
           -- the main chat input — full-screen width touched the screen edges.
-          buttons = {{
+          buttons = require("koassistant.ui.window_buttons").overKeyboard({{
             {
               text = _("Cancel"),
               id = "close",
@@ -3005,7 +3005,7 @@ function ChatGPTViewer:init()
                 })
               end,
             },
-          }},
+          }}, function() return chat_input end),
         }
         -- Non-bold title
         chat_input.title_bar.title_face = Font:getFace("smallinfofont")
@@ -3581,39 +3581,31 @@ function ChatGPTViewer:askAnotherQuestion()
   -- book) drop the button entirely; policy/capability blocks keep it as N/A
   -- with the specific reason. The override is viewer-session-sticky, like web.
   local tools_btn
-  local tools_na_label = enable_emoji and ("\u{1F50D} " .. _("N/A")) or _("Tools N/A")
   if not (cfg_features.is_general_context or cfg_features.is_library_context) then
+    local BookToolRunner = require("koassistant.tools.book_tool_runner")
     if cfg_features._xray_chat_active then
       local function explainXray()
-        UIManager:show(InfoMessage:new{
-          text = _("Book tools aren't available in X-Ray chats."),
-        })
+        UIManager:show(InfoMessage:new{ text = BookToolRunner.unavailableText("xray") })
       end
       tools_btn = {
-        text = tools_na_label,
+        text = BookToolRunner.buttonLabel(nil, enable_emoji),
         font_bold = false,
         callback = explainXray,
         hold_callback = explainXray,
       }
     else
-      local BookToolRunner = require("koassistant.tools.book_tool_runner")
       local eligible, reason = BookToolRunner.sessionEligible(send_cfg, self._ui)
       if not eligible then
         -- "no_book" is structural (nothing to search) — omit the button, like
         -- the input dialog does. Provider/consent blocks explain themselves.
         if reason ~= "no_book" then
           tools_btn = {
-            text = tools_na_label,
+            text = BookToolRunner.buttonLabel(nil, enable_emoji),
             font_bold = false,
             callback = function()
-              local msg
-              if reason == "consent" then
-                msg = _("Book tools need \"Allow Text Extraction\" (Settings → Privacy & Data).")
-              else
-                msg = T(_("Book tools aren't available for %1.\n\nThey need a provider and model that support tool calls (Test provider shows whether yours does)."),
-                  send_cfg.provider or _("this provider"))
-              end
-              UIManager:show(InfoMessage:new{ text = msg })
+              UIManager:show(InfoMessage:new{
+                text = BookToolRunner.unavailableText(reason, send_cfg.provider),
+              })
             end,
             hold_callback = tools_hold,
           }
@@ -3643,8 +3635,7 @@ function ChatGPTViewer:askAnotherQuestion()
           end
         end
         tools_btn = {
-          text = enable_emoji and ("\u{1F50D} " .. (tools_effective and _("ON") or _("OFF")))
-            or (tools_effective and _("Tools ON") or _("Tools OFF")),
+          text = BookToolRunner.buttonLabel(tools_effective == true, enable_emoji),
           font_bold = false,
           callback = function()
             current_instance.session_tools_override = not tools_effective
@@ -3737,6 +3728,7 @@ function ChatGPTViewer:askAnotherQuestion()
     attach_btn = {
       text = D.attachChipLabel(enable_emoji),
       font_bold = false,
+      opens_menu = true,
       callback = attach_menu.open,
       hold_callback = function()
         if require("koassistant.request.attachments").count() > 0 then
@@ -3824,7 +3816,8 @@ function ChatGPTViewer:askAnotherQuestion()
     -- No explicit width: InputDialog's default (80% of the screen's short side),
     -- same as the main chat input dialog. Full-screen width made the dialog
     -- edges touch the screen edges.
-    buttons = ChatGPTViewer.replyRows(chips,
+    -- (the box opens with its keyboard up: what a button opens stands over it)
+    buttons = require("koassistant.ui.window_buttons").overKeyboard(ChatGPTViewer.replyRows(chips,
         {
           text = _("Close"),
           id = "close",  -- Enable tap-outside-to-close
@@ -3888,6 +3881,7 @@ function ChatGPTViewer:askAnotherQuestion()
         },
         current_instance:_setting("session_chips"),
         current_instance:_setting("_dismissed_session_chips")),
+        function() return input_dialog end),
   }
   local function styleReplyBox()
     -- Non-bold title (Regular weight, same size as default Bold)
@@ -7206,7 +7200,7 @@ function ChatGPTViewer:showProvenanceViewer()
 
     if entry.book_tools_used then
       local n = tonumber(entry.lookups) or 0
-      table.insert(content_parts, "**" .. T(_("Book lookups: %1"), n) .. "**\n\n")
+      table.insert(content_parts, "**" .. T(_("Lookups in the text: %1"), n) .. "**\n\n")
       if entry.trace and #entry.trace > 0 then
         for _t, line in ipairs(entry.trace) do
           table.insert(content_parts, "- " .. line .. "\n")

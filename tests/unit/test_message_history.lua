@@ -804,7 +804,7 @@ local function runProvenanceTests()
             book_tools = { lookups = 4 },
         })
         local text = h:createResultText(nil, { features = {} })
-        TestRunner:assertContains(text, "Book search (4 lookups) was used")
+        TestRunner:assertContains(text, "Text search (4 lookups) was used")
     end)
 
     TestRunner:test("book-tools indicator respects show_book_tools_indicator=false", function()
@@ -814,7 +814,7 @@ local function runProvenanceTests()
             book_tools = { lookups = 4 },
         })
         local text = h:createResultText(nil, { features = { show_book_tools_indicator = false } })
-        TestRunner:assertEqual(text:find("Book search", 1, true), nil)
+        TestRunner:assertEqual(text:find("Text search", 1, true), nil)
     end)
 
     TestRunner:test("web indicator still shows for provenance tables", function()
@@ -837,7 +837,7 @@ local function runProvenanceTests()
         })
         local text = h:createResultText(nil, { features = {} })
         TestRunner:assertContains(text,
-            "*[Reasoning/Thinking, Web search and Book search (2 lookups) were used. Tap More… to review details]*")
+            "*[Reasoning/Thinking, Web search and Text search (2 lookups) were used. Tap More… to review details]*")
         -- One combined line, not stacked per-feature lines
         local _, brackets = text:gsub("%*%[", "")
         TestRunner:assertEqual(brackets, 1)

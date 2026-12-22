@@ -433,7 +433,7 @@ function Constants.getQsItemText(id, _)
         domain = _("Domain"),
         extended_thinking = _("Reasoning"),
         web_search = _("Web Search"),
-        book_tools = _("Book Tools"),
+        book_tools = _("Text Search"),
         quick_answer = _("Quick Answer"),
         spoiler = _("Spoiler Protection"),
         minimal_popup = _("Minimal Popup"),
@@ -698,12 +698,12 @@ function Constants.buildUsageIndicator(opts)
     if opts.book_lookups then
         local n = tonumber(opts.book_lookups) or 0
         if n == 1 then
-            table.insert(items, "Book search (1 lookup)")
+            table.insert(items, "Text search (1 lookup)")
         elseif n > 1 then
-            table.insert(items, string.format("Book search (%d lookups)", n))
+            table.insert(items, string.format("Text search (%d lookups)", n))
         else
             -- Zero lookups with book provenance = the readable text was sent in full.
-            table.insert(items, "Book text read in full")
+            table.insert(items, "Full text")
         end
     end
     if #items == 0 then return nil end

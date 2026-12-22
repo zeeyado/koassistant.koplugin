@@ -26,9 +26,6 @@ Gen.OWNERS = {
     check_updates = "Backups-and-Updates",
     temperature = "Providers-and-Models",
     use_action_tiers = "Providers-and-Models",
-    enable_book_tools = "Reasoning-Web-Search-and-Book-Tools",
-    tool_whole_text = "Reasoning-Web-Search-and-Book-Tools",
-    tool_workflow_diagnostics = "Reasoning-Web-Search-and-Book-Tools",
     book_info_in_chat = "Privacy-and-Data",
     spoiler_free_chat = "Spoiler-Protection",
     spoiler_free_chat_xray = "Spoiler-Protection",
@@ -75,9 +72,10 @@ Gen.OWNERS = {
     panels_header = "Setup-Gestures-and-Panels",
     backup_and_reset = "Backups-and-Updates",
     advanced = "Advanced-Configuration-and-Development",
-    reasoning_submenu = "Reasoning-Web-Search-and-Book-Tools",
+    reasoning_submenu = "Reasoning-Web-Search-and-Text-Search",
     global_tier_pins = "Providers-and-Models",
-    web_search_submenu = "Reasoning-Web-Search-and-Book-Tools",
+    web_search_submenu = "Reasoning-Web-Search-and-Text-Search",
+    text_search_submenu = "Reasoning-Web-Search-and-Text-Search",
     image_generation_submenu = "Image-Generation",
     provider_settings = "Providers-and-Models",
 }
@@ -100,7 +98,7 @@ Gen.PAGE_NAMES = {
     ["Actions-and-Menus"] = "Actions and Menus",
     ["Backups-and-Updates"] = "Backups and Updates",
     ["Advanced-Configuration-and-Development"] = "Advanced Configuration and Development",
-    ["Reasoning-Web-Search-and-Book-Tools"] = "Reasoning, Web Search and Book Tools",
+    ["Reasoning-Web-Search-and-Text-Search"] = "Reasoning, Web Search and Text Search",
     ["Image-Generation"] = "Image Generation",
     ["Settings-Reference"] = "Settings Reference",
 }
@@ -171,8 +169,9 @@ Gen.DYNAMIC_LABELS = {
     qwen_region = "Qwen Region: International / China / US",
     kimi_region = "Kimi Region: International / China",
     bedrock_region = "Amazon Bedrock Region: us-east-1 and 13 other AWS regions",
-    tool_mode = "Book Tools Mode: Gather then answer / Interactive",
-    tool_lookup_effort = "Book Tools Lookup Effort: Quick / Standard / Thorough",
+    tool_mode = "When It Searches: Before the answer / During the answer",
+    tool_lookup_effort = "Lookup Effort: Quick / Standard / Thorough",
+    tool_whole_text = "Read Short Texts Whole: Off / Small / Medium / Large",
     debug_display_level = "Debug Detail Level: Minimal / Names / Full",
 }
 

@@ -109,7 +109,7 @@ TestRunner:test("as shipped: every chip and Send ticked and numbered, what each 
     TestRunner:assertEqual(#menu.item_table, 8 + 2, "a line of help, the buttons, a closing line: one page of an e-reader")
     TestRunner:assertEqual(menu.item_table[1].text, "✓ = shown | Tap = toggle | Hold = move")
     TestRunner:assertEqual(menu.item_table[10].text, "The Reply box has the same order, Send on the same side")
-    TestRunner:assertEqual(listRows(pm), "✓ [1] Domain / ✓ [2] Web search / ✓ [3] Book tools / ✓ [4] Quick controls"
+    TestRunner:assertEqual(listRows(pm), "✓ [1] Domain / ✓ [2] Web search / ✓ [3] Text search / ✓ [4] Quick controls"
         .. " / ✓ [5] Scope & context / ✓ [6] Attach / ✓ [7] Spoiler protection / ✓ [8] Send")
     for _idx, id in ipairs(Constants.toolbarIds()) do
         local what = listRow(pm, id).mandatory
@@ -138,6 +138,11 @@ TestRunner:test("Emoji Menu Icons: each chip's name has the sign the button itse
         if next_one then text = text:sub(1, next_one) end
         -- (the Web button's words are made by a function above)
         if id == "web_search" then text = dialogs:match("local function getWebToggleText%(.-\n    end") or text end
+        -- (Text Search's by the function its two buttons share)
+        if id == "book_tools" then
+            TestRunner:assertTrue(text:find("BookToolRunner.buttonLabel(", 1, true) ~= nil, "the shared words")
+            text = assert(source("koassistant/tools/book_tool_runner.lua"):match("function BookToolRunner%.buttonLabel%(.-\nend"))
+        end
         local sign, escaped = Constants.SESSION_CHIP_SIGNS[id], ""
         for _p, code in utf8.codes(sign) do escaped = escaped .. string.format("\\u{%X}", code) end
         TestRunner:assertTrue(text:find(sign, 1, true) ~= nil or text:find(escaped, 1, true) ~= nil,
@@ -221,7 +226,7 @@ TestRunner:test("opened from a window, the chips that window has no use for say 
     pm:showToolbarButtonsManager(nil, { scope = true, spoiler = true, book_tools = false })
     TestRunner:assertEqual(listRow(pm, "scope").mandatory, "not in this window")
     TestRunner:assertEqual(listRow(pm, "spoiler").mandatory, "not in this window")
-    TestRunner:assertEqual(listRow(pm, "book_tools").mandatory, "look things up in the book")
+    TestRunner:assertEqual(listRow(pm, "book_tools").mandatory, "look things up in the text")
 end)
 
 print("")
@@ -241,12 +246,12 @@ local function reply(chips, saved, dismissed)
     return table.concat(lines, " | "), rows
 end
 
-TestRunner:test("as shipped: Web, Tools, Quick, Attach, then Close and Send", function()
+TestRunner:test("as shipped: Web, Text, Quick, Attach, then Close and Send", function()
     local line, rows = reply("web_search book_tools quick attach")
     TestRunner:assertEqual(line, "web_search book_tools quick attach | close send")
     TestRunner:assertEqual(rows[1][1].font_size, 16)
     line, rows = reply("web_search quick attach")
-    TestRunner:assertEqual(line, "web_search quick attach | close send", "a chat with nothing to search has no Tools")
+    TestRunner:assertEqual(line, "web_search quick attach | close send", "a chat with nothing to search has no Text")
     TestRunner:assertEqual(rows[1][1].font_size, 18, "three have more room")
     TestRunner:assertEqual(rows[2][1].font_size, nil)
 end)

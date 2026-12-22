@@ -62,7 +62,7 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Behavior and Domain:** change the communication style, the knowledge context and Research Mode (the Domain tile opens the Domain & Research picker).
 - **Reasoning:** set the reasoning stance (Minimal, Default or Maximum) or override the current model's reasoning. Reasoning is per model: the stance is a global preference each model honors as far as it can. Temperature is no longer a tile; it lives in **Settings → Advanced → Temperature**.
 - **Web Search:** turn AI web search on or off. This sets the global default; per-chat control is the input dialog's Web chip. Marked "N/A" when the active provider can't search. Hold to set it for this book, or the search depth.
-- **Book Tools:** turn AI Book Tools on or off (off by default), so the AI can look things up in the book to answer. A tap changes the global default; hold to set it for this book, the lookup effort, and how much of a short text is read whole. Marked "N/A" when your model can't use them.
+- **Text Search:** on, the AI searches what you are reading before it answers a question you type, and reads the passages it needs; off (the default), it answers without the text. A tap changes the global default; hold for what On and Off mean, to set it for this book, for the lookup effort and how much of a short text is read whole, and for **All Settings…**. Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
 - **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on; hold to set it for this book, or for its **Preset settings…**.
 - **Spoiler Protection:** turn it on or off globally; hold for the per-book and global picker.
 - **Minimal Popup:** turn the chrome-less anchored response popup on or off; hold for its view, its shape, its font size and its action list (**All Settings…** there opens Settings → Minimal Popup). The same panel opens from the popup itself: long-press its **+**, or tap a saved answer's menu sign, then **Minimal Popup Settings…**.
@@ -81,7 +81,7 @@ In the reader, one more tile appears (the others shift to make room): **Quick Ac
 
 While something runs in the background or waits to be opened, a **Background tasks (N)** tile is there too, in the reader and in the file browser: it opens the list of those tasks ([Background tasks](Chat-Windows#background-tasks)).
 
-With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Translate, Dictionary, Book Tools, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(research mode)" or "(book finished)"). A tap on an on/off tile still changes the global default.
+With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Translate, Dictionary, Text Search, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(research mode)" or "(book finished)"). A tap on an on/off tile still changes the global default.
 
 The panel's **gear icon** (top-left) opens **Sort Items** (reorder and show or hide the tiles), **Align Buttons** (left-aligned or centered; Quick Settings starts left-aligned) and **How to Use This Panel** (a few sentences on what a tap, a hold and the gear do). The same tile manager is **Settings → Menus & Buttons → Quick Settings Items**, and the alignment is also **Settings → Display Settings → Panel Alignment**.
 
@@ -271,13 +271,13 @@ A **shorter long-press interval** makes text selection easier. Go to KOReader's 
 
 After the basic setup, these pages show what else KOAssistant can do. For tips on getting better answers (models, behavior styles, domains), see [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains).
 
-- [Contexts and Chat](Contexts-and-Chat): the chips row under the input field (Domain, Web, Tools, Quick, Scope, Attach, Spoiler) sets up one chat, and a long press opens the per-book or global default behind a chip; the ⚡ Quick chip gets a fast, brief reply.
+- [Contexts and Chat](Contexts-and-Chat): the chips row under the input field (Domain, Web, Text, Quick, Scope, Attach, Spoiler) sets up one chat, and a long press opens the per-book or global default behind a chip; the ⚡ Quick chip gets a fast, brief reply.
 - [Chat Windows](Chat-Windows): the answers of Translate, Quick Define and Quick Explain land in a small Minimal Popup at your selection; tap it to expand.
 - [Using X-Ray](Using-X-Ray): a browsable guide to the book, with section X-Rays, AI Wiki, checkpoints and version history; names are underlined as you read, and a tap opens a short card.
 - [Spoiler Protection](Spoiler-Protection): on by default; replies and X-Ray checkpoint installs stay within your reading position.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recaps, summaries and a comprehension quiz, which can also be offered when you finish a chapter (off by default).
 - [Research Mode](Research-Mode): academic X-Ray categories, web search and research prompts, automatic when a DOI is detected.
-- [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools): per-model reasoning, web search with an effort dial, and AI Book Tools that search and read the open book on demand (off by default).
+- [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): per-model reasoning, web search with an effort dial, and Text Search: the AI looks things up in what you are reading (off by default).
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): one page for everything about a book, and per-book overrides for nearly everything.
 - [Book Groups and Series](Book-Groups-and-Series): a series or a project as a named list of books (a series in reading order) whose X-Rays share what they know.
 - [Actions and Menus](Actions-and-Menus): create your own actions and choose where they appear.

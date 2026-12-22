@@ -2405,13 +2405,30 @@ function BookSettings.showImageLayoutPicker(opts)
     }, opts)
 end
 
---- Quick AI-Book-Tools picker (For this book ↔ Global) — the Tools chip's hold
--- target and the QS tile hold. Book: Follow global / On / Off (KEY_TOOLS).
--- Global: On / Off (features.enable_book_tools; legacy tools_posture cleared).
+-- A picker's last row before Close: the feature's whole Settings screen. What
+-- the picker was opened from (the input window, the Reply box, the Quick
+-- Settings panel) shows its values as they are once the settings close.
+local function allSettingsRow(ctx, screen_id)
+    return {{
+        text = _("All Settings…"),
+        callback = function()
+            ctx.closeDialog()
+            ctx.plugin:onKOAssistantSettings(screen_id, ctx.on_close)
+        end,
+    }}
+end
+
+--- The Text Search picker (For this book ↔ Global): the long press of the
+-- toolbar's and the Reply box's button and of the Quick Settings tile, and a
+-- row of Book Settings. Book: Follow global / On / Off (KEY_TOOLS). Global:
+-- On / Off (features.enable_book_tools; legacy tools_posture cleared). Its
+-- title says what the search does; All Settings… leads to the Settings screen
+-- that says it at length (B950).
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showToolsPosture(opts)
     BookSettings.showLayeredPicker({
-        title = _("AI Book Tools"),
+        title = _("Text Search") .. "\n"
+            .. _("On: before it answers a question you type, the AI searches this text and reads the passages it needs. Off: it answers without the text."),
         key = BookSettings.KEY_TOOLS,
         -- Legacy per-book strings ("auto"/"manual"/"off") read as their binary
         -- equivalent; new writes store true/false/nil only
@@ -2467,6 +2484,7 @@ function BookSettings.showToolsPosture(opts)
                     text = T(_("Read short texts whole: %1"), whole_label),
                     callback = function() subPicker(BookSettings.showWholeTextPicker) end,
                 }},
+                allSettingsRow(ctx, "text_search_submenu"),
             }
         end,
     }, opts)
@@ -2496,22 +2514,25 @@ function BookSettings.showWebSearch(opts)
                 and (book_depth and BookSettings.webEffortLabel(book_depth)
                      or T(_("Follow global (%1)"), BookSettings.webEffortLabel(global_depth)))
                 or BookSettings.webEffortLabel(global_depth)
-            return {{{
-                text = T(_("Search depth: %1"), depth_label),
-                callback = function()
-                    ctx.closeDialog()
-                    BookSettings.showEffortPicker({
-                        plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
-                        on_close = ctx.on_close, kind = "web",
-                        target_override = ctx.is_book_target and "book" or "global",
-                    })
-                end,
-            }}}
+            return {
+                {{
+                    text = T(_("Search depth: %1"), depth_label),
+                    callback = function()
+                        ctx.closeDialog()
+                        BookSettings.showEffortPicker({
+                            plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
+                            on_close = ctx.on_close, kind = "web",
+                            target_override = ctx.is_book_target and "book" or "global",
+                        })
+                    end,
+                }},
+                allSettingsRow(ctx, "web_search_submenu"),
+            }
         end,
     }, opts)
 end
 
---- Per-book effort sub-picker (Tools lookup effort / Web search depth) reached
+--- Per-book effort sub-picker (Text Search lookup effort / Web search depth) reached
 -- from the effort rows above; one wrapper serves both via opts.kind. The
 -- engine's target re-shows keep kind through the shared spec.
 -- @param opts table: { plugin, ui, document_path, on_close, target_override, kind="tool"|"web" }
@@ -2533,7 +2554,7 @@ function BookSettings.showEffortPicker(opts)
         }
     else
         spec = {
-            title = _("Book Tools Lookup Effort"),
+            title = _("Text Search: Lookup Effort"),
             key = BookSettings.KEY_TOOL_EFFORT,
             field = "tool_lookup_effort",
             global = function(f) return f.tool_lookup_effort or "standard" end,
@@ -2567,7 +2588,7 @@ function BookSettings.showTranslateEnginePicker(opts)
 end
 
 --- "Read short texts whole" size picker (For this book ↔ Global), reached from the
--- AI Book Tools picker and Book Settings ▸ Chat behavior (B402). The options are the
+-- Text Search picker and Book Settings ▸ Chat behavior (B402). The options are the
 -- settings row's own (koassistant/ui/settings_schema.lua tool_whole_text).
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showWholeTextPicker(opts)
@@ -4063,7 +4084,7 @@ function BookSettings.showChatBehaviorConfig(opts)
         end
         return BookSettings.contextModeLabel(v)
     end
-    -- AI Book Tools: On/Off label (legacy posture strings read through)
+    -- Text search: On/Off label (legacy posture strings read through)
     local function toolsRowLabel(v)
         local on = toolsValueOn(v)
         if on == nil then
@@ -4086,7 +4107,7 @@ function BookSettings.showChatBehaviorConfig(opts)
     end
 
     local buttons = {
-        {{ text = T(_("AI Book Tools: %1"), toolsRowLabel(doc_settings:readSetting(BookSettings.KEY_TOOLS))),
+        {{ text = T(_("Text search: %1"), toolsRowLabel(doc_settings:readSetting(BookSettings.KEY_TOOLS))),
             callback = function() sharedPicker(BookSettings.showToolsPosture) end }},
         {{ text = T(_("Lookup effort: %1"),
                 tool_effort and BookSettings.toolEffortLabel(tool_effort)

@@ -39,7 +39,7 @@ With **AI knowledge only** as the source, an action that normally runs without w
 
 > **Book text:** Settings → Privacy & Data → Text Extraction → Book text, Ask by default (the question names the amount, to avoid unexpected token costs), Allow to skip the question, Never to refuse.
 
-Highlight actions use text extraction too: **Explain in Context** and **Analyze in Context** send the document text through their source popup (`{document_context_section}`: the full text, a section, the summary or the passages smart retrieval finds, as you pick) to understand your passage within the work. The popup opens wherever they are tapped, the highlight menu included, and so does Thematic Connection's; each can be set to run at once instead (**Skip the source popup** in its settings). See [Contexts and Chat](Contexts-and-Chat#source-selection).
+Highlight actions use text extraction too: **Explain in Context** and **Analyze in Context** send the document text through their source popup (`{document_context_section}`: the full text, a section, the summary or the passages the AI looks up, as you pick) to understand your passage within the work. The popup opens wherever they are tapped, the highlight menu included, and so does Thematic Connection's; each can be set to run at once instead (**Skip the source popup** in its settings). See [Contexts and Chat](Contexts-and-Chat#source-selection).
 
 ## Where to find them
 
@@ -80,7 +80,7 @@ A deep analysis suited to the document's type and purpose: the core thesis, argu
 
 - It requires the book's text (asked the first time; refused under Never) and reads the entire document or a section.
 - It is in neither Quick Actions nor the input dialog's list by default: run it from **Show More Actions…** in the book's input dialog, or add it where you want it.
-- It follows your reasoning setting (unlike X-Ray, it has no reasoning pin). On short, dense works more reasoning can noticeably improve it: see [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
+- It follows your reasoning setting (unlike X-Ray, it has no reasoning pin). On short, dense works more reasoning can noticeably improve it: see [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
 
 ## About
 

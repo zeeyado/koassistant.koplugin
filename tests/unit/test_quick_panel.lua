@@ -561,7 +561,7 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
     TestRunner:assertEqual(shows, 1, "a panel is shown from one place in main.lua")
     local _s, help_rows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.helpRow%(', "")
     TestRunner:assertEqual(help_rows, 2, "the Quick Settings gear and the Quick Actions gear")
-    TestRunner:assertTrue(main:find("function AskGPT:onKOAssistantSettings(open_id)", 1, true) ~= nil
+    TestRunner:assertTrue(main:find("function AskGPT:onKOAssistantSettings(open_id, on_close)", 1, true) ~= nil
         and main:find("main_menu:onMenuSelect(open_item)", 1, true) ~= nil, "the Settings window opens on a named screen")
     -- the three screens are top-level rows of the schema, which is what that opening needs
     for _i, screen_id in ipairs({ "translate_settings", "dictionary_settings", "minimal_popup_settings" }) do

@@ -26,7 +26,7 @@
 
 **Providers and models**
 - [Providers and Models](Providers-and-Models)
-- [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools)
+- [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search)
 
 **Reference and support**
 - [Settings Reference](Settings-Reference)

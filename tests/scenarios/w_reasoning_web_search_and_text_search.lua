@@ -1,4 +1,4 @@
--- Wiki shots for the Reasoning, Web Search and Book Tools page (docs/assets/wiki_shotlist.txt)
+-- Wiki shots for the Reasoning, Web Search and Text Search page (docs/assets/wiki_shotlist.txt)
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
 S.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic, gemini = W.FAKE.gemini } })
@@ -23,7 +23,15 @@ S.note("reasoning popup:", table.concat(S.texts(), " | "))
 S.wiki("reasoning_popup.png")
 S.closeAll()
 
--- Explain in Context with the Tools chip on: Smart retrieval preselected
+-- Quick Settings → a long press on the Text Search tile: what On and Off do
+S.plugin:onKOAssistantAISettings()
+S.settle()
+S.hold({ "Text Search" })
+S.note("text search picker:", table.concat(S.texts(), " | "))
+S.wiki("text_search_picker.png")
+S.closeAll()
+
+-- Explain in Context with the Text chip on: Search the text is picked
 W.select(0, 16)
 W.highlightMenu()
 S.tap({ "^Chat/Action" })

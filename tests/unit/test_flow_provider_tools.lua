@@ -662,7 +662,7 @@ TestRunner:test("Forget refused settings: what was learned, in words, and a ques
             "newlab/reasoner-1",
             "• Always reasons: Off sends its lowest level",
             "• Reasoning levels: low, high",
-            "• Picks for itself whether to search the book",
+            "• Picks for itself whether to search the text",
             "third/model",
             "• Takes no reasoning setting",
             "",

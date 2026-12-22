@@ -212,7 +212,7 @@ function WindowButtons.words(id)
     if id == "save_chat" then return _("Save") .. " / " .. _("Autosaved"), "" end
     if id == "export_chat" or id == "export_cache" then return _("Export"), "" end
     if id == "show_reasoning" then return _("Show Reasoning"), _("the model's thinking") end
-    if id == "show_sources" then return _("Show Sources"), _("web sources, book lookups") end
+    if id == "show_sources" then return _("Show Sources"), _("web sources, lookups in the text") end
     if id == "toggle_markdown" then return "MD ON / TXT ON", _("Markdown or plain text") end
     if id == "toggle_highlight" then return _("Hide Quote"), _("the selected words") end
     if id == "top" then return "\u{21F1}", _("first page") end
@@ -536,6 +536,31 @@ function WindowButtons.arrange(window)
             })
         end
     end)
+end
+
+--- The buttons of a window with a text box. KOReader keeps the on-screen
+--- keyboard over every plain window, so a menu or a picker opened while it is
+--- up would lie under it. Here the keyboard goes away first: at every long
+--- press, and at a tap on a button that opens a menu (`opens_menu` on its
+--- entry). A tap that opens nothing leaves the keyboard alone. Called once on
+--- the rows a window is about to be built with.
+-- @param rows table the rows of button entries (changed in place)
+-- @param window function returns the window (its buttons are made before it)
+-- @return table rows
+function WindowButtons.overKeyboard(rows, window)
+    local function keyboardFirst(open)
+        return function(...)
+            window():onCloseKeyboard()
+            return open(...)
+        end
+    end
+    for _idx, row in ipairs(rows) do
+        for _idx2, button in ipairs(row) do
+            if button.hold_callback then button.hold_callback = keyboardFirst(button.hold_callback) end
+            if button.opens_menu then button.callback = keyboardFirst(button.callback) end
+        end
+    end
+    return rows
 end
 
 return WindowButtons

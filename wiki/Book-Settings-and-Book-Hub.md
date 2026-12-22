@@ -13,7 +13,7 @@ A book must be in scope, so from the reader or the file browser:
 | **The input dialog** | the gear menu → **Book Settings** (book and highlight chats) |
 | **The Book Hub** | the **Book Settings** row, with its "N customized" count |
 
-Several per-book values are also reachable from the input dialog's chips: tap **Domain** for the Domain & Research picker, hold **Web** for web search (with its Search depth row), hold **Tools** for AI Book Tools (with lookup effort and the read-whole size), hold **Quick** for the Quick answer default (with the preset's settings), hold **Spoiler** for spoiler protection, hold the **Scope** chip of a highlight chat (it reads **Ctx** there) for highlight context; each picker offers a "For this book / Global" target. Book Settings is the full screen; the chip holds are the fast single-setting switches, and both write the same values ([Contexts and Chat](Contexts-and-Chat)).
+Several per-book values are also reachable from the input dialog's chips: tap **Domain** for the Domain & Research picker, hold **Web** for web search (with its Search depth row), hold **Text** for Text Search (with lookup effort and the read-whole size), hold **Quick** for the Quick answer default (with the preset's settings), hold **Spoiler** for spoiler protection, hold the **Scope** chip of a highlight chat (it reads **Ctx** there) for highlight context; each picker offers a "For this book / Global" target. Book Settings is the full screen; the chip holds are the fast single-setting switches, and both write the same values ([Contexts and Chat](Contexts-and-Chat)).
 
 ## What you can set per book
 
@@ -38,8 +38,8 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 
 | Setting | Choices | Notes |
 |---|---|---|
-| **AI Book Tools** | Follow global / On / Off | whether the Tools chip starts on for this book ([Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools)) |
-| **Lookup effort** | Follow global / Quick / Standard / Thorough | how much the book tools may look up per question on this book |
+| **Text search** | Follow global / On / Off | whether the AI looks things up in this book before it answers a question you type ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)); the Text chip starts out as this says |
+| **Lookup effort** | Follow global / Quick / Standard / Thorough | how much the AI may look up per question on this book |
 | **Read short texts whole** | Follow global / Off / Small / Medium / Large | how long this book's readable text may be and still go to the AI in one piece instead of being searched (16,000 / 64,000 / 128,000 characters) |
 | **Web search** | Follow global / On / Off | the per-book web search default, under the chat's Web chip; an action tapped straight from a menu follows it too |
 | **Search depth** | Follow global / Light / Standard / Thorough | the web search effort for this book |
@@ -93,7 +93,7 @@ The global rows and the quiz itself: [Reading Analysis Actions](Reading-Analysis
 
 ### Languages
 
-Five overrides, each Follow global by default: the **AI response language** for every action on this book, the **Translation language**, **Translate with** (the AI model or Google Translate, for this book), the **Dictionary language**, and the **Book text language** told to the AI in book-tool sessions. They are explained on [Languages](Languages).
+Five overrides, each Follow global by default: the **AI response language** for every action on this book, the **Translation language**, **Translate with** (the AI model or Google Translate, for this book), the **Dictionary language**, and the **Book text language** told to the AI when it searches the text. They are explained on [Languages](Languages).
 
 ## Resolution and reset
 

@@ -439,7 +439,7 @@ local SettingsSchema = {
                             text = _("Emoji Action Indicators"),
                             path = "features.enable_data_access_indicators",
                             default = false,
-                            help_text = _("Show marks after each action's name for what a tap on it will use, with your settings as they are: 📄 the book's text, 🔍 a search of the book (Smart retrieval), 🔖 your highlights, 📝 your notes, 📓 your notebook, 📚 your library list, 📊 your reading habits, 🌐 web search, ⚡ the Quick preset.\n\nA mark is crossed out where you turned something on, or the action needs it, and this tap will not use it: a chip of the Chat/Action window that the action does not take, web search or book tools that the Quick preset turns off, web search your provider cannot do, or data set to Never that the action cannot run without.\n\nNeeds the emoji font (the Emoji Font row above installs it)."),
+                            help_text = _("Show marks after each action's name for what a tap on it will use, with your settings as they are: 📄 the book's text, 🔍 a search of the text, 🔖 your highlights, 📝 your notes, 📓 your notebook, 📚 your library list, 📊 your reading habits, 🌐 web search, ⚡ the Quick preset.\n\nA mark is crossed out where you turned something on, or the action needs it, and this tap will not use it: a chip of the Chat/Action window that the action does not take, web search or Text Search that the Quick preset turns off, web search your provider cannot do, or data set to Never that the action cannot run without.\n\nNeeds the emoji font (the Emoji Font row above installs it)."),
                         },
                     },
                 },
@@ -791,7 +791,7 @@ local SettingsSchema = {
                         {
                             id = "quick_preset_tools_off",
                             type = "toggle",
-                            text = _("Turn Book Tools Off"),
+                            text = _("Turn Text Search Off"),
                             path = "features.quick_preset_tools_off",
                             default = true,
                         },
@@ -1688,7 +1688,7 @@ local SettingsSchema = {
                         { value = "off", label = _("Off") },
                         { value = "metadata", label = _("From the book's metadata") },
                     },
-                    help_text = _("Off by default: most readers read and chat in one language. When on, book-tool sessions tell the AI what language the book's text is in (from the book's metadata, when recorded) so its searches use that language even if you ask in another. Override per book or group in Book Settings ▸ Languages, where you can also pick or type a language."),
+                    help_text = _("Off by default: most readers read and chat in one language. When on, Text Search tells the AI what language the book's text is in (from the book's metadata, when recorded), so it searches in that language even if you ask in another. Override per book or group in Book Settings ▸ Languages, where you can also pick or type a language."),
                 },
             },
         },
@@ -2873,7 +2873,7 @@ local SettingsSchema = {
                             path = "features.enable_book_text_extraction",
                             default = false,
                             options = PRIVACY_VALUE_OPTIONS,
-                            help_text = _("The book's own text, up to your position or the whole of it: X-Ray, Recap, Summarize, book tools and actions with text placeholders. Ask (the default): the first action that wants it asks, and \"Allow for this book\" keeps your answer. Allow: sent without a question, and background features (Automatic X-Ray, checkpoint builds) run on it. Never: those actions are refused.\n\nText raises token costs. Tip: Use Hidden Flows to exclude front matter, appendices, etc. You can also focus actions on a specific section or section range to extract only a chapter or part; for X-Ray, checkpoints cover the book in bounded incremental steps."),
+                            help_text = _("The book's own text, up to your position or the whole of it: X-Ray, Recap, Summarize, Text Search and actions with text placeholders. Ask (the default): the first action that wants it asks, and \"Allow for this book\" keeps your answer. Allow: sent without a question, and background features (Automatic X-Ray, checkpoint builds) run on it. Never: those actions are refused.\n\nText raises token costs. Tip: Use Hidden Flows to exclude front matter, appendices, etc. You can also focus actions on a specific section or section range to extract only a chapter or part; for X-Ray, checkpoints cover the book in bounded incremental steps."),
                             on_change = function(new_value, plugin)
                                 if new_value == true then
                                     local InfoMessage = require("ui/widget/infomessage")
@@ -3102,7 +3102,7 @@ local SettingsSchema = {
                     end,
                     callback = "showToolbarButtons",
                     keep_menu_open = true,
-                    help_text = _("The row of buttons right under the box where you type a message: Domain, Web search, Book tools, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tick the ones you want and move them into your order. Send can move, to the left for one, but always stays. One setup for every input window; a window leaves out the ones it has no use for. The Reply box of a chat has its own four (Web, Tools, Quick, Attach) in the same order, hidden here or not, and Send on the same side. Also in the gear menu of the input window and of the Reply box (Toolbar Buttons…)."),
+                    help_text = _("The row of buttons right under the box where you type a message: Domain, Web search, Text search, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tick the ones you want and move them into your order. Send can move, to the left for one, but always stays. One setup for every input window; a window leaves out the ones it has no use for. The Reply box of a chat has its own four (Web, Text, Quick, Attach) in the same order, hidden here or not, and Send on the same side. Also in the gear menu of the input window and of the Reply box (Toolbar Buttons…)."),
                     separator = true,
                 },
                 -- File browser
@@ -3711,6 +3711,109 @@ local SettingsSchema = {
                         },
                     },
                 },
+                -- Text Search submenu (B950): the AI searches the open text itself
+                -- (the book tools of the code; the keys keep their first names)
+                {
+                    id = "text_search_submenu",
+                    type = "submenu",
+                    text = _("Text Search"),
+                    items = {
+                        {
+                            type = "info",
+                            text = _("The AI looks things up in the text you read"),
+                        },
+                        {
+                            -- Binary since the 2026-08-12 collapse (web-search model);
+                            -- the old 3-way tools_posture migrates via _tools_binary_migrated
+                            id = "enable_book_tools",
+                            type = "toggle",
+                            text = _("Enable Text Search"),
+                            help_text = _("The AI looks things up in the text you are reading. Before it answers a question you type in a book chat, it searches for words, reads the pages around them and checks the table of contents. Only those passages are sent: far less than the whole text, so it works on long books too. A short text is sent whole (Read Short Texts Whole).\n\nOff: the AI answers without the text, unless you pick some with the Scope chip.\n\nThis sets where new chats start. For one chat, tap its button in the toolbar (Text ON or Text OFF; a magnifier with icons on). For one book: Book Settings.\n\nIt needs a provider and a model that can use tools (Test provider shows whether yours can) and your permission to send book text; a book on Ask is asked about first. With spoiler protection on, it stops at your place in the book.\n\nActions choose for themselves: most are sent the text they need. Explain in Context and Analyze in Context let you pick: Send the text, or Search the text (picked for you while Text Search is on)."),
+                            path = "features.enable_book_tools",
+                            default = false,
+                        },
+                        {
+                            id = "tool_lookup_effort",
+                            type = "radio",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                local effort = f.tool_lookup_effort or "standard"
+                                local labels = {
+                                    quick = _("Quick"),
+                                    standard = _("Standard"),
+                                    thorough = _("Thorough"),
+                                }
+                                return T(_("Lookup Effort: %1"), labels[effort] or effort)
+                            end,
+                            help_text = _("How much the AI may look up for one question.\n\nQuick: up to 4 lookups in 2 rounds; fastest, for simple questions of fact.\nStandard: up to 8 lookups in 6 rounds, a good balance.\nThorough: up to 16 lookups in 10 rounds, with more text passed on; slower and costlier, for questions that need evidence from many places."),
+                            path = "features.tool_lookup_effort",
+                            default = "standard",
+                            options = {
+                                { value = "quick", text = _("Quick (up to 4 lookups)") },
+                                { value = "standard", text = _("Standard (up to 8 lookups)") },
+                                { value = "thorough", text = _("Thorough (up to 16 lookups)") },
+                            },
+                        },
+                        {
+                            id = "tool_whole_text",
+                            type = "radio",
+                            -- (the word alone: with its size the row is wider than a screen)
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Read Short Texts Whole: %1"),
+                                    require("koassistant.books.book_settings").wholeTextLabel(f.tool_whole_text))
+                            end,
+                            help_text = _("When the readable text (up to your position while spoiler protection is on) is no longer than this, the AI gets it in one piece instead of searching it. Small: about 16,000 characters (some 4,000 tokens). Medium: 64,000, the default. Large: 128,000. Non-Latin scripts count two to three bytes per character. The text goes with every message of a chat, placed so that providers which cache prompts charge the repeats at a fraction; when the model's known limits cannot take it, the text is searched instead. Off: always search, whatever the length."),
+                            path = "features.tool_whole_text",
+                            -- false and true are the old on/off switch's values, kept as Off and
+                            -- Medium so a stored choice reads right (B402; koassistant/tools/book_tool_runner.lua wholeTextLimit)
+                            default = true,
+                            options = {
+                                { value = false, text = _("Off") },
+                                { value = "small", text = _("Small (16,000 characters)") },
+                                { value = true, text = _("Medium (64,000 characters)") },
+                                { value = "large", text = _("Large (128,000 characters)") },
+                            },
+                        },
+                        {
+                            id = "tool_mode",
+                            type = "radio",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                local mode = f.tool_mode or "gather"
+                                local labels = {
+                                    gather = _("Before the answer"),
+                                    interactive = _("During the answer"),
+                                }
+                                return T(_("When It Searches: %1"), labels[mode] or mode)
+                            end,
+                            help_text = _("Before the answer: the AI first looks up what it needs, then answers as usual. The answer appears as it is written, and web search can be on too.\n\nDuring the answer: the AI searches as it goes and says what it is looking for. The answer arrives in one piece, and web search is off meanwhile."),
+                            path = "features.tool_mode",
+                            default = "gather",
+                            options = {
+                                { value = "gather", text = _("Before the answer (recommended)") },
+                                { value = "interactive", text = _("During the answer") },
+                            },
+                            separator = true,
+                        },
+                        {
+                            id = "show_book_tools_indicator",
+                            type = "toggle",
+                            text = _("Show Indicator in Chat"),
+                            help_text = _("Include text search in the combined usage indicator line (e.g. '*[Text search (3 lookups) was used]*') when the AI searched the text.\n\nShow Sources lists every lookup, whatever this says."),
+                            path = "features.show_book_tools_indicator",
+                            default = true,
+                        },
+                        {
+                            id = "tool_workflow_diagnostics",
+                            type = "toggle",
+                            text = _("Show Lookups (debug)"),
+                            path = "features.tool_workflow_diagnostics",
+                            default = false,
+                            help_text = _("Adds every lookup, what it returned and the token count to the end of an answer. For finding faults: leave it off for clean answers. What it adds can hold passages of the book."),
+                        },
+                    },
+                },
                 -- Image Generation submenu (PR #96 polish)
                 {
                     id = "image_generation_submenu",
@@ -4108,91 +4211,6 @@ local SettingsSchema = {
                             },
                         },
                     },
-                },
-                {
-                    -- Binary since the 2026-08-12 collapse (web-search model);
-                    -- the old 3-way tools_posture migrates via _tools_binary_migrated
-                    id = "enable_book_tools",
-                    type = "toggle",
-                    text = _("AI Book Tools"),
-                    help_text = _("EXPERIMENTAL: for providers and models that support tool calls (Test provider shows whether yours does). Book tools let the AI search the open book's text, read specific pages, and view the table of contents, so it can ground answers in the actual book instead of guessing. Requires the book's text to be allowed (a book on Ask is asked first).\n\nThis sets whether the Tools chip in book chats starts ON or OFF; you can always flip it per chat, and the AI still decides per question whether to actually search.\n\nPredefined actions are unaffected either way; they never use tools unless they explicitly offer smart retrieval. Override per book in Book Settings. Work in progress; behavior may change."),
-                    path = "features.enable_book_tools",
-                    default = false,
-                },
-                {
-                    id = "tool_mode",
-                    type = "radio",
-                    text_func = function(plugin)
-                        local f = plugin.settings:readSetting("features") or {}
-                        local mode = f.tool_mode or "gather"
-                        local labels = {
-                            gather = _("Gather then answer"),
-                            interactive = _("Interactive"),
-                        }
-                        return T(_("Book Tools Mode: %1"), labels[mode] or mode)
-                    end,
-                    help_text = _("How AI Book Tools answer.\n\nGather then answer: the AI quietly collects passages from the book first, then answers as a normal request: the answer streams and web search stays available.\n\nInteractive: the original agentic loop; the AI narrates its way through lookups; no streaming or web search while tools run."),
-                    path = "features.tool_mode",
-                    default = "gather",
-                    options = {
-                        { value = "gather", text = _("Gather then answer (streams; recommended)") },
-                        { value = "interactive", text = _("Interactive agentic loop") },
-                    },
-                },
-                {
-                    id = "tool_lookup_effort",
-                    type = "radio",
-                    text_func = function(plugin)
-                        local f = plugin.settings:readSetting("features") or {}
-                        local effort = f.tool_lookup_effort or "standard"
-                        local labels = {
-                            quick = _("Quick"),
-                            standard = _("Standard"),
-                            thorough = _("Thorough"),
-                        }
-                        return T(_("Book Tools Lookup Effort: %1"), labels[effort] or effort)
-                    end,
-                    help_text = _("How much searching AI Book Tools may do per question.\n\nQuick: up to 4 lookups in 2 rounds, fastest, for simple factual questions.\nStandard: up to 8 lookups in 6 rounds, a good balance.\nThorough: up to 16 lookups in 10 rounds, with a larger passage budget; slower and costlier, for questions that need evidence from many places in the book."),
-                    path = "features.tool_lookup_effort",
-                    default = "standard",
-                    options = {
-                        { value = "quick", text = _("Quick (up to 4 lookups)") },
-                        { value = "standard", text = _("Standard (up to 8 lookups)") },
-                        { value = "thorough", text = _("Thorough (up to 16 lookups)") },
-                    },
-                },
-                {
-                    id = "tool_whole_text",
-                    type = "dropdown",
-                    text = _("AI Book Tools: Read Short Texts Whole"),
-                    help_text = _("When the readable text (up to your position while spoiler protection is on) is no longer than this, the AI gets it in one piece instead of searching it. Small: about 16,000 characters (some 4,000 tokens). Medium: 64,000, the default. Large: 128,000. Non-Latin scripts count two to three bytes per character. The text goes with every message of a chat, placed so that providers which cache prompts charge the repeats at a fraction; when the model's known limits cannot take it, the book is searched instead. Off: always search, whatever the length."),
-                    path = "features.tool_whole_text",
-                    -- false and true are the old on/off switch's values, kept as Off and
-                    -- Medium so a stored choice reads right (B402; koassistant/tools/book_tool_runner.lua wholeTextLimit)
-                    default = true,
-                    options = {
-                        { value = false, label = _("Off") },
-                        { value = "small", label = _("Small (16,000 characters)") },
-                        { value = true, label = _("Medium (64,000 characters)") },
-                        { value = "large", label = _("Large (128,000 characters)") },
-                    },
-                },
-                {
-                    id = "show_book_tools_indicator",
-                    type = "toggle",
-                    text = _("AI Book Tools: Show Indicator in Chat"),
-                    help_text = _("Include book lookups in the combined usage indicator line (e.g. '*[Book search (3 lookups) was used]*') when AI Book Tools ran for a response.\n\nThe individual lookups are always viewable via the chat menu's 'Show Sources' entry."),
-                    path = "features.show_book_tools_indicator",
-                    default = true,
-                },
-                {
-                    id = "tool_workflow_diagnostics",
-                    type = "toggle",
-                    text = _("AI Book Tools: Show Lookups (debug)"),
-                    path = "features.tool_workflow_diagnostics",
-                    default = false,
-                    help_text = _("Append the tool lookups, raw tool results, and token usage to each answer when AI Book Tools run. For debugging the experimental tools: leave off for clean answers. Note: the raw tool results can include book-text snippets."),
-                    separator = true,
                 },
                 {
                     id = "debug",

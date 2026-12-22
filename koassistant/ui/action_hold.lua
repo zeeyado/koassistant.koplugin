@@ -289,7 +289,7 @@ local CHIPS = { "domain", "web", "tools", "quick", "ctx", "attach", "spoiler" }
 local function chipName(id)
     if id == "domain" then return _("your domain")
     elseif id == "web" then return _("Web")
-    elseif id == "tools" then return _("Tools")
+    elseif id == "tools" then return _("Text Search")
     elseif id == "quick" then return _("Quick")
     elseif id == "ctx" then return _("Ctx")
     elseif id == "attach" then return _("Attach")
@@ -308,10 +308,10 @@ end
 ---            names a domain of its own, which the line then says. The book's
 ---            Background has no chip and is not said here (Action Details says it)
 ---   web      the action's own flag beats the chip (always / never); none = the chip
----   tools    a typed message, and a highlight action that can search the book
+---   tools    a typed message, and a highlight action that can search the text
 ---            (smart retrieval): its source popup opens with the search picked
 ---            while the chip is on, and with the popup skipped it searches
----            then. Any other action's chat stays free of book tools
+---            then. Any other action's chat stays free of it
 ---   quick    only an action that takes the Quick preset, and never one that saves
 ---            a result (RunOptions.isModelOnly: the bake refuses it whatever the flag)
 ---   ctx      the text around the selection, by the rule of the request itself

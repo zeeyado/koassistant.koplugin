@@ -1006,12 +1006,38 @@ function BookToolRunner.consentState(config, ui)
         { ds = ui and ui.doc_settings, path = ui and ui.document and ui.document.file })))
 end
 
+--- The search's button as the input window's toolbar and the Reply box show it,
+--- one wording for both: the magnifier with icons on, else the first word of the
+--- feature's name (Text Search), as the Web button has it.
+--- @param on boolean|nil nil = this chat cannot search (N/A)
+function BookToolRunner.buttonLabel(on, emoji)
+    if emoji then
+        return "\u{1F50D} " .. (on == nil and _("N/A") or on and _("ON") or _("OFF"))
+    end
+    return on == nil and _("Text N/A") or on and _("Text ON") or _("Text OFF")
+end
+
+--- What a tap on that button says while it reads N/A.
+--- @param reason string sessionEligible's, or the window's own: "xray" (a chat
+---   about an X-Ray entry), "scope" (the Scope pick sends the text already)
+function BookToolRunner.unavailableText(reason, provider)
+    if reason == "xray" then
+        return _("Text Search isn't available in X-Ray chats.")
+    elseif reason == "scope" then
+        return _("The Scope chip sends the text you picked with this message, so there is nothing to search for. Clear the Scope pick to let the AI search instead.")
+    elseif reason == "consent" then
+        return _("Text Search reads this book's text, which is set to Never for this book or for all books (Book Settings → Privacy & Data, Settings → Privacy & Data).")
+    end
+    return T(_("Text Search isn't available for %1.\n\nIt needs a provider and a model that can use tools (Test provider shows whether yours can)."),
+        provider or _("this provider"))
+end
+
 -- D3 smart retrieval gate (tools_ux_plan.md §4): allowed when the session could
 -- run tools. The old posture-off master switch is gone (binary collapse
 -- 2026-08-12 — Off is a chip DEFAULT, not a hard kill), so this is now a thin
 -- alias of sessionEligible kept for its call sites and reason strings:
 -- "provider" | "consent" | "no_book". opts.offer: see sessionEligible.
--- Neither the AI Book Tools switch nor a book's Tools setting is checked, by
+-- Neither the Text Search switch nor a book's own value of it is checked, by
 -- design (B479): smart retrieval is book text, which the text answer governs.
 function BookToolRunner.smartRetrievalAllowed(config, ui, opts)
     return BookToolRunner.sessionEligible(config, ui, opts)
@@ -1275,7 +1301,7 @@ local function runToolCalls(tools, calls, opts)
                 local ok, InfoMessage = pcall(require, "ui/widget/infomessage")
                 if ok and InfoMessage then
                     local ok2, box = pcall(InfoMessage.new, InfoMessage, {
-                        text = _("Searching the book…\nTap to stop."),
+                        text = _("Searching the text…\nTap to stop."),
                         dismiss_callback = function()
                             wait_box = nil
                             if opts.cancel_slot and opts.cancel_slot.cancel then
@@ -1353,13 +1379,13 @@ function BookToolRunner.run(params)
         -- same exemption as debug strings).
         local counter = tool_calls == 1 and _("1 lookup so far")
             or T(_("%1 lookups so far"), tool_calls)
-        local lines = { _("Searching the book…"), counter, "" }
+        local lines = { _("Searching the text…"), counter, "" }
         for _idx, item in ipairs(trace) do
             table.insert(lines, "• " .. item)
         end
         if search_wait then
             table.insert(lines, "")
-            table.insert(lines, T(_("Searching the book text… %1 s"), search_wait))
+            table.insert(lines, T(_("Still searching… %1 s"), search_wait))
         end
         status_handle.setText(table.concat(lines, "\n"))
     end
@@ -1400,7 +1426,7 @@ function BookToolRunner.run(params)
     -- blocks the history replays stay valid.
     local function requestFinal()
         local final_config = buildToolConfig(config, "final", reading_scope)
-        final_config.features.loading_message = _("Book tools\nPreparing answer...")
+        final_config.features.loading_message = _("Text Search\nPreparing answer...")
         table.insert(messages, {
             role = "user",
             content = FINAL_INSTRUCTIONS .. (reading_scope ~= "full" and FINAL_NOTE_CURRENT or ""),
@@ -1516,8 +1542,8 @@ function BookToolRunner.run(params)
 
         local tool_config = buildToolConfig(config, "gather", reading_scope)
         tool_config.features.loading_message = tool_turns == 0
-            and _("Book tools\nThinking...")
-            or _("Book tools\nReading...")
+            and _("Text Search\nThinking...")
+            or _("Text Search\nReading...")
         if status_handle then
             tool_config.features._suppress_loading_dialog = true
         end
@@ -1554,7 +1580,7 @@ function BookToolRunner.run(params)
 
             local calls = answer.calls or {}
             if #calls == 0 then
-                finish(false, nil, _("Model returned an empty tool call"))
+                finish(false, nil, _("The model sent an empty search request"))
                 return
             end
 
@@ -1625,8 +1651,8 @@ function BookToolRunner.run(params)
 
         local tool_config = buildToolConfig(config, "tools", reading_scope)
         tool_config.features.loading_message = tool_turns == 0
-            and _("Book tools\nThinking...")
-            or _("Book tools\nReading...")
+            and _("Text Search\nThinking...")
+            or _("Text Search\nReading...")
 
         return query_fn(messages, tool_config, function(success, answer, err, reasoning, web_search_used, usage)
             if completed then return end
@@ -1643,7 +1669,7 @@ function BookToolRunner.run(params)
 
             local calls = answer.calls or {}
             if #calls == 0 then
-                finish(false, nil, _("Model returned an empty tool call"))
+                finish(false, nil, _("The model sent an empty search request"))
                 return
             end
 
@@ -1696,7 +1722,7 @@ function BookToolRunner.run(params)
                         response_font_size = features.markdown_font_size,
                         enable_emoji_icons = features.enable_emoji_icons == true,
                     },
-                    initial_text = _("Consulting book tools…"),
+                    initial_text = _("Searching the text…"),
                     on_stop = function()
                         BookToolRunner._cancelled = true
                         if cancel_slot.cancel then
@@ -1841,13 +1867,13 @@ function BookToolRunner.gatherForAction(params)
         if not status_handle then return end
         local counter = tool_calls == 1 and _("1 lookup so far")
             or T(_("%1 lookups so far"), tool_calls)
-        local lines = { _("Searching the book…"), counter, "" }
+        local lines = { _("Searching the text…"), counter, "" }
         for _idx, item in ipairs(trace) do
             table.insert(lines, "• " .. item)
         end
         if search_wait then
             table.insert(lines, "")
-            table.insert(lines, T(_("Searching the book text… %1 s"), search_wait))
+            table.insert(lines, T(_("Still searching… %1 s"), search_wait))
         end
         status_handle.setText(table.concat(lines, "\n"))
     end
@@ -1900,8 +1926,8 @@ function BookToolRunner.gatherForAction(params)
 
         local tool_config = buildToolConfig(config, "gather", reading_scope)
         tool_config.features.loading_message = tool_turns == 0
-            and _("Book tools\nThinking...")
-            or _("Book tools\nReading...")
+            and _("Text Search\nThinking...")
+            or _("Text Search\nReading...")
         if status_handle then
             tool_config.features._suppress_loading_dialog = true
         end
@@ -1980,7 +2006,7 @@ function BookToolRunner.gatherForAction(params)
                     large_stream_dialog = features.large_stream_dialog,
                     response_font_size = features.markdown_font_size,
                 },
-                initial_text = _("Consulting book tools…"),
+                initial_text = _("Searching the text…"),
                 on_stop = function()
                     BookToolRunner._cancelled = true
                     if cancel_slot.cancel then

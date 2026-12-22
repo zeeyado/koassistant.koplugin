@@ -131,19 +131,19 @@ TestRunner:test("the chips line: what an action follows, always does and never d
     local Actions = require("koassistant.prompts.actions")
     local function line(id, features) return ActionHold.followsLine(Actions.getById(id), features or {}) end
     TestRunner:assertEqual(line("explain"),
-        "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools.")
+        "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search.")
     TestRunner:assertEqual(line("quick_explain"),
-        "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools.")
-    -- an action that can search the book follows the Tools chip (its source
-    -- popup opens with the search picked while the chip is on); until
+        "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search.")
+    -- an action that can search the text follows Text Search's button (its
+    -- source popup opens with the search picked while that is on); until
     -- 2026-12-21 the line said "Never: Tools" for it (B915's first label)
     TestRunner:assertEqual(line("explain_in_context"),
-        "Follows: your domain, Tools, Quick, Attach, Spoiler Protection. Never: Web, Ctx.")
+        "Follows: your domain, Text Search, Quick, Attach, Spoiler Protection. Never: Web, Ctx.")
     TestRunner:assertEqual(line("analyze_in_context"),
-        "Follows: your domain, Tools, Attach, Spoiler Protection. Never: Web, Quick, Ctx.")
+        "Follows: your domain, Text Search, Attach, Spoiler Protection. Never: Web, Quick, Ctx.")
     -- (a book action flagged for it has no source row for the search: never)
     TestRunner:assertEqual(ActionHold.followsLine({ id = "bk", context = "book", prompt = "About {title}",
-        smart_retrieval = true }, {}), "Follows: your domain, Web, Attach, Spoiler Protection. Never: Tools, Quick.")
+        smart_retrieval = true }, {}), "Follows: your domain, Web, Attach, Spoiler Protection. Never: Text Search, Quick.")
     TestRunner:assertEqual(line("translate"), "Follows none of the toolbar chips.")
     TestRunner:assertEqual(line("translate", { translate_use_context = true }), "Always: Ctx. Follows none of the other toolbar chips.",
         "with its own context switch on it takes the text around the selection, whatever the chip says")
@@ -160,23 +160,23 @@ TestRunner:test("the chips line: what an action follows, always does and never d
     TestRunner:assertEqual(#facts.always, 0)
     -- a reader's own action: every flag left open follows
     local own = { id = "mine", context = "highlight", prompt = "Tell me about {highlighted_text}", source = "ui" }
-    TestRunner:assertEqual(ActionHold.followsLine(own, {}), "Follows: your domain, Web, Ctx, Attach, Spoiler Protection. Never: Tools, Quick.")
+    TestRunner:assertEqual(ActionHold.followsLine(own, {}), "Follows: your domain, Web, Ctx, Attach, Spoiler Protection. Never: Text Search, Quick.")
     own.use_surrounding_context = true
     TestRunner:assertEqual(ActionHold.followsLine(own, {}),
-        "Follows: your domain, Web, Attach, Spoiler Protection. Always: Ctx. Never: Tools, Quick.")
+        "Follows: your domain, Web, Attach, Spoiler Protection. Always: Ctx. Never: Text Search, Quick.")
     -- a book action: no Ctx (there is no selection), the rest by its flags
     local book = { id = "b", context = "book", prompt = "About {title}", accept_quick_answer = true }
-    TestRunner:assertEqual(ActionHold.followsLine(book, {}), "Follows: your domain, Web, Quick, Attach, Spoiler Protection. Never: Tools.")
+    TestRunner:assertEqual(ActionHold.followsLine(book, {}), "Follows: your domain, Web, Quick, Attach, Spoiler Protection. Never: Text Search.")
     -- a general action: neither Ctx nor Spoiler Protection applies
     TestRunner:assertEqual(ActionHold.followsLine({ id = "g", context = "general", prompt = "Hello" }, {}),
-        "Follows: your domain, Web, Attach. Never: Tools, Quick.")
+        "Follows: your domain, Web, Attach. Never: Text Search, Quick.")
     -- an action that saves its result takes no Quick preset whatever its flag
     -- says: the request refuses it (RunOptions.isModelOnly), so the line does
     -- (B915; the line read "Follows: ... Quick" for a hand-written action)
     local saved = { id = "s", context = "book", prompt = "About {title}", accept_quick_answer = true,
         use_response_caching = true }
     local saved_line = ActionHold.followsLine(saved, {})
-    TestRunner:assertTrue(saved_line:find("Never: Tools, Quick", 1, true) ~= nil, saved_line)
+    TestRunner:assertTrue(saved_line:find("Never: Text Search, Quick", 1, true) ~= nil, saved_line)
     TestRunner:assertTrue(saved_line:match("^Follows: [^.]*Quick") == nil, saved_line)
     TestRunner:assertTrue(require("koassistant.request.run_options").isModelOnly(saved), "the request's own rule")
     -- an action with a domain of its own takes neither the book's nor the
@@ -184,14 +184,14 @@ TestRunner:test("the chips line: what an action follows, always does and never d
     -- not follow the Domain chip, and the line names what it takes (B915)
     local pinned = { id = "p", context = "highlight", prompt = "x {highlighted_text}", domain = "synthesis" }
     TestRunner:assertEqual(ActionHold.followsLine(pinned, {}),
-        "Follows: Web, Ctx, Attach, Spoiler Protection. Never: your domain, Tools, Quick. Its own domain: Synthesis.")
+        "Follows: Web, Ctx, Attach, Spoiler Protection. Never: your domain, Text Search, Quick. Its own domain: Synthesis.")
     TestRunner:assertEqual(ActionHold.chipFacts(pinned, {}).own_domain, "synthesis", "the fact as data")
     -- (a domain that is gone is named by its id; an action that takes no domain names none)
     pinned.domain = "gone_domain"
     TestRunner:assertTrue(ActionHold.followsLine(pinned, {}):find("Its own domain: gone_domain.", 1, true) ~= nil)
     pinned.skip_domain = true
     TestRunner:assertEqual(ActionHold.followsLine(pinned, {}),
-        "Follows: Web, Ctx, Attach, Spoiler Protection. Never: your domain, Tools, Quick.")
+        "Follows: Web, Ctx, Attach, Spoiler Protection. Never: your domain, Text Search, Quick.")
     -- a button that is no request has no line
     TestRunner:assertEqual(ActionHold.followsLine({ id = "xray_lookup", local_handler = "xray_lookup" }, {}), nil)
     TestRunner:assertEqual(ActionHold.followsLine({ id = "model_switch", menu_button = true }, {}), nil)
@@ -214,7 +214,7 @@ TestRunner:test("the menu's title: the description, then the chips line", functi
     }
     ActionHold.show(plugin, explain, { surface = "selection" })
     TestRunner:assertTrue(type(shown) == "table" and type(shown.title) == "string", "a menu with a title")
-    TestRunner:assertTrue(shown.title:find("Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools.", 1, true) ~= nil, shown.title)
+    TestRunner:assertTrue(shown.title:find("Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search.", 1, true) ~= nil, shown.title)
     if explain.description and explain.description ~= "" then
         TestRunner:assertEqual(shown.title:sub(1, #explain.description), explain.description, "the description first")
         TestRunner:assertTrue(shown.title:find("\n\nFollows:", 1, true) ~= nil, "the line a paragraph of its own")
@@ -223,7 +223,7 @@ TestRunner:test("the menu's title: the description, then the chips line", functi
     -- an action with no description: the line alone
     shown = nil
     ActionHold.show(plugin, { id = "mine", context = "highlight", prompt = "x", source = "ui" }, { surface = "selection" })
-    TestRunner:assertEqual(shown.title, "Follows: your domain, Web, Ctx, Attach, Spoiler Protection. Never: Tools, Quick.")
+    TestRunner:assertEqual(shown.title, "Follows: your domain, Web, Ctx, Attach, Spoiler Protection. Never: Text Search, Quick.")
     package.loaded["ui/widget/buttondialog"], package.loaded["koassistant.request.run_options"] = saved[1], saved[2]
 end)
 

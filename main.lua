@@ -3126,11 +3126,11 @@ function AskGPT:testProvider(provider_id)
     { label = _("Tool calling"), probe = "tools", judge = function(code, body, responses)
         if tonumber(code) == 200 then
           caps.tools = true
-          return true, responses and _("sent to the Responses endpoint, which book tools use on this model") or nil
+          return true, responses and _("sent to the Responses endpoint, which Text Search uses on this model") or nil
         end
         return false, failure(code, body)
       end },
-    { label = _("Forced tool use (book-tools search)"), probe = "forced_tools",
+    { label = _("Forced tool use (Text Search)"), probe = "forced_tools",
       skip = function()
         if not caps.tools then return _("skipped - tools not accepted") end
       end,
@@ -3140,7 +3140,7 @@ function AskGPT:testProvider(provider_id)
         -- Record must not grant it tools (the sweep of 2026-11-06)
         caps.tools = nil
         if serverSays(body) then return false, failure(code, body) end
-        return false, T(_("HTTP %1 - book tools' search phase may not work"), tostring(code))
+        return false, T(_("HTTP %1 - Text Search may not work"), tostring(code))
       end },
     { label = _("Reasoning effort parameter"), probe = "effort", judge = function(code, body)
         if tonumber(code) == 200 then
@@ -5223,7 +5223,7 @@ function AskGPT:showRefusedSettings(provider, on_change)
       end
     end
     if learned.forced_tool == false then
-      lines[#lines + 1] = "• " .. _("Picks for itself whether to search the book")
+      lines[#lines + 1] = "• " .. _("Picks for itself whether to search the text")
     end
     if learned.temperature == false then
       lines[#lines + 1] = "• " .. _("Takes no temperature")
@@ -10628,13 +10628,13 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
 
     -- Build source radio buttons dynamically (section scope may add extra summary rows)
     local extract_text = text_extraction_enabled
-        and _("Extract text")
-        or (_("Extract text") .. "  (" .. (text_never_layer == "book"
+        and _("Send the text")
+        or (_("Send the text") .. "  (" .. (text_never_layer == "book"
             and _("set to Never for this book") or _("set to Never in Settings → Privacy & Data")) .. ")")
     local supports_summary = action.use_summary_cache == true
     local source_radio_buttons = {}
 
-    -- Row 1: Extract text (always present)
+    -- Row 1: Send the text (always present)
     table.insert(source_radio_buttons, {
       { text = extract_text, provider = "full_text", checked = state.source == "full_text", enabled = text_extraction_enabled },
     })
@@ -10643,7 +10643,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     -- summary at all says why first, so its row reads the same in every scope
     if requires_book_text then
       table.insert(source_radio_buttons, {
-        { text = _("Use summary") .. "  (" .. _("this action requires text extraction") .. ")", provider = "summary", checked = false, enabled = false },
+        { text = _("Use summary") .. "  (" .. _("this action needs the text") .. ")", provider = "summary", checked = false, enabled = false },
       })
     elseif not supports_summary then
       table.insert(source_radio_buttons, {
@@ -10720,7 +10720,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       -- whole document (the normal Run consent fires under protection, like any
       -- other source), read-so-far = tools clamped to the position. No special
       -- label: scope says what it covers.
-      local sr_label = _("Smart retrieval (AI searches the book)")
+      local sr_label = _("Search the text")
       local sr_scope_ok = state.scope == "full" or state.scope == "read_so_far"
       local sr_enabled = smart_eligible == true and sr_scope_ok
       local sr_text
@@ -10733,7 +10733,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       elseif not sr_scope_ok then
         sr_text = sr_label .. "  (" .. _("full or up-to-position only") .. ")"
       else
-        sr_text = sr_label
+        sr_text = _("Search the text (only passages are sent)")
       end
       table.insert(source_radio_buttons, {
         { text = sr_text, provider = "smart_retrieval", checked = state.source == "smart_retrieval", enabled = sr_enabled },
@@ -10745,7 +10745,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     -- requires_book_text actions disable it.
     local ai_knowledge_text, ai_knowledge_enabled
     if requires_book_text then
-      ai_knowledge_text = _("AI knowledge only") .. "  (" .. _("this action requires text extraction") .. ")"
+      ai_knowledge_text = _("AI knowledge only") .. "  (" .. _("this action needs the text") .. ")"
       ai_knowledge_enabled = false
     else
       ai_knowledge_text = _("AI knowledge only")
@@ -19254,7 +19254,9 @@ end
 --   ("translate_settings"): the window opens on that screen (a quick panel's
 --   All Settings… row, B807). Anything else (a gesture's event passes nothing)
 --   opens it at the top.
-function AskGPT:onKOAssistantSettings(open_id)
+-- @param on_close function|nil runs once the window is closed (a picker's All
+--   Settings… row: what stands under it shows the values as they are then)
+function AskGPT:onKOAssistantSettings(open_id, on_close)
   -- Standalone settings menu built directly from our schema. The previous
   -- implementation crawled KOReader's main menu (hardcoded tab index + 0.2s timer +
   -- text match on private internals), which silently no-opped with user menu_order
@@ -19294,6 +19296,7 @@ function AskGPT:onKOAssistantSettings(open_id)
   }
   main_menu.close_callback = function()
     UIManager:close(menu_container)
+    if type(on_close) == "function" then on_close() end
   end
   menu_container[1] = main_menu
   UIManager:show(menu_container)
@@ -20275,7 +20278,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       if doc_settings and doc_settings:readSetting(BookSettings.KEY_TOOLS) ~= nil then
         label = label .. _(" (book)")
       end
-      local base = T(_("Book Tools: %1"), label)
+      local base = T(_("Text Search: %1"), label)
       -- Same annotate-don't-disable rule as the Web Search tile: the toggle
       -- still edits the global default, but say when the ACTIVE model can't
       -- run tool sessions (capability list + a ToolWire adapter — the
@@ -21183,7 +21186,7 @@ function AskGPT:showDomainPopup(on_close_callback, target_override)
   })
 end
 
---- AI Book Tools posture picker (QS chip entry; tools_ux_plan.md §3)
+--- The Text Search picker (the Quick Settings tile's long press)
 function AskGPT:showToolsPosturePopup(on_close_callback, target_override)
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showToolsPosture({

@@ -1176,7 +1176,7 @@ TestRunner:test("the whole-text size is the reader's setting, not the effort's (
     local f = assert(io.open(package.searchpath("koassistant.ui.settings_schema", package.path), "r"))
     local schema = f:read("*a")
     f:close()
-    local row = schema:match('id = "tool_whole_text",(.-)\n                },')
+    local row = schema:match('id = "tool_whole_text",(.-)\n                        },')
     TestRunner:assertTrue(row ~= nil, "the settings row")
     local values = {}
     for v in row:gmatch("{ value = ([^,]+),") do values[#values + 1] = v end

@@ -1,6 +1,6 @@
 # Spoiler Protection
 
-Spoiler protection keeps the AI from revealing what lies beyond your current reading position when you chat about a book. It is on by default, and one posture drives both the chat layer and the X-Ray layer: what the AI is told, what AI Book Tools may read, which of your highlights and notes go along, which X-Ray checkpoint is installed, and how far a text scope may reach.
+Spoiler protection keeps the AI from revealing what lies beyond your current reading position when you chat about a book. It is on by default, and one posture drives both the chat layer and the X-Ray layer: what the AI is told, how far Text Search may read, which of your highlights and notes go along, which X-Ray checkpoint is installed, and how far a text scope may reach.
 
 ## How it works
 
@@ -38,9 +38,9 @@ For a chat, the first of these that applies decides: the chip, then Research Mod
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/spoiler-chip-picker.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/spoiler-chip-picker.png" width="360" alt="The Spoiler chip held: For this book or Global, On or Off"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-## With AI Book Tools
+## With Text Search
 
-With [AI Book Tools](Reasoning-Web-Search-and-Book-Tools) on, protection also bounds the tools in code, not only in words: on, the tools can read only up to your current page, so the AI cannot read ahead; off, they can read the whole document. The same bound decides how much text **Settings → Advanced → AI Book Tools: Read Short Texts Whole** may send.
+When the AI searches what you are reading ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)), protection bounds the search in code, not only in words: on, it can read only up to your current page, so the AI cannot read ahead; off, it can read the whole document. The same bound decides how much text **Settings → Advanced → Text Search → Read Short Texts Whole** may send.
 
 ## Your highlights and notes
 

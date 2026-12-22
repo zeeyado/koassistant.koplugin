@@ -3184,8 +3184,8 @@ function ModelConstraints.maybeAppendGemini3GroundingHint(err_msg, provider, mod
     end
     return err_msg .. "\n\n" ..
         GROUNDING_TIP_HEAD .. ", not a plugin error. On free-tier keys, Gemini 3 models " ..
-        "reject requests that include web search or book tools, even though plain requests " ..
-        "work. Options: turn off web search and book tools for this chat, switch to another " ..
+        "reject requests that include web search or text search, even though plain requests " ..
+        "work. Options: turn off web search and text search for this chat, switch to another " ..
         "provider, or add paid credits to your Gemini key in Google AI Studio (confirmed to " ..
         "lift this limit)."
 end

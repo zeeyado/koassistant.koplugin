@@ -304,7 +304,7 @@ print("")
 print("  [Test provider: a refused forced call grants no tools]")
 
 TestRunner:test("the Forced tool use step clears caps.tools on every failure return", function()
-    local a = main:find('label = _("Forced tool use (book-tools search)")', 1, true)
+    local a = main:find('label = _("Forced tool use (Text Search)")', 1, true)
     TestRunner:assertTrue(a ~= nil, "the step")
     local body = main:sub(a, main:find("end },", a, true))
     local cleared = body:find("caps.tools = nil", 1, true)

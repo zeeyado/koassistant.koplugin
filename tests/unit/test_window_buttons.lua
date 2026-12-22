@@ -1108,6 +1108,80 @@ TestRunner:test("the Save button's words and state come from one place: Autosave
     TestRunner:assertEqual(marks, 2)
 end)
 
+TestRunner:test("a window with a text box: the keyboard goes before what a button opens, and only then", function()
+    local log = {}
+    local window = { onCloseKeyboard = function() log[#log + 1] = "keyboard away" end }
+    local function says(word) return function(arg) log[#log + 1] = word .. (arg and (" " .. arg) or "") end end
+    local toggle = { callback = says("toggled"), hold_callback = says("picker") }
+    local menu = { opens_menu = true, callback = says("menu"), hold_callback = says("list") }
+    local plain = { callback = says("closed") }
+    local rows = { { toggle, menu }, { plain } }
+    local made -- the window is made after its buttons
+    TestRunner:assertTrue(WindowButtons.overKeyboard(rows, function() return made end) == rows, "the same rows")
+    made = window
+    local function pressed(act, arg)
+        log = {}
+        act(arg)
+        return table.concat(log, ", ")
+    end
+    TestRunner:assertEqual(pressed(toggle.hold_callback, "x"), "keyboard away, picker x")
+    TestRunner:assertEqual(pressed(toggle.callback), "toggled", "a tap that opens nothing leaves the keyboard alone")
+    TestRunner:assertEqual(pressed(menu.callback), "keyboard away, menu")
+    TestRunner:assertEqual(pressed(menu.hold_callback), "keyboard away, list")
+    TestRunner:assertEqual(pressed(plain.callback), "closed")
+    TestRunner:assertEqual(plain.hold_callback, nil)
+end)
+
+TestRunner:test("every window with a text box and a long press hands its buttons to overKeyboard", function()
+    -- the value of a box's own `buttons` (not of the menu its gear opens): up
+    -- to the comma that ends it
+    local function buttonsOf(box)
+        local at = 0
+        repeat
+            local _from
+            _from, at = box:find("\n%s*buttons = ", at + 1)
+            if not at then return "" end
+            local _s, open = box:sub(1, at):gsub("{", "")
+            local _s2, closed = box:sub(1, at):gsub("}", "")
+        until open - closed == 1
+        local depth = 0
+        for i = at + 1, #box do
+            local c = box:sub(i, i)
+            if c:find("[%(%{%[]") then depth = depth + 1
+            elseif c:find("[%)%}%]]") then depth = depth - 1 end
+            if depth < 0 or (depth == 0 and c == ",") then return box:sub(at + 1, i - 1) end
+        end
+        return ""
+    end
+    local files = io.popen('cd "' .. PLUGIN_DIR .. '" && find koassistant main.lua -name "*.lua"')
+    local seen = {}
+    for path in files:lines() do
+        local text = source(path):gsub("%-%-[^\n]*", "")
+        local at = 1
+        while true do
+            local _from, open_at = text:find("InputDialog:new%s*{", at)
+            if not open_at then break end
+            local rows = buttonsOf(text:match("%b{}", open_at) or "")
+            if rows:find("hold_callback", 1, true) or rows:find("opens_menu", 1, true) then
+                TestRunner:assertTrue(rows:find("overKeyboard(", 1, true) ~= nil,
+                    path .. ": a text box's long press without overKeyboard")
+                seen[#seen + 1] = path
+            end
+            at = open_at + 1
+        end
+    end
+    files:close()
+    TestRunner:assertEqual(#seen, 2, "the Reply box and the box for asking about a saved result")
+    -- the input window's rows are built by a function of their own
+    local dialogs = source("koassistant/ui/dialogs.lua")
+    TestRunner:assertTrue(dialogs:find("buttons = buildInputDialogButtons(),", 1, true) ~= nil)
+    TestRunner:assertTrue(dialogs:find('return require("koassistant.ui.window_buttons").overKeyboard(button_rows,', 1, true) ~= nil)
+    -- its buttons that open a menu on a plain tap say so: Domain, Scope (a
+    -- book's, a passage's), Attach, View Artifacts, Library Scan, Items
+    local _all, marked = dialogs:gsub("opens_menu = true", "")
+    TestRunner:assertEqual(marked, 7)
+end)
+
 -- everything replaced goes back: one Lua process runs the whole suite
 ui:restore()
 UIManager.nextTick = saved_tick

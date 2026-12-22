@@ -354,21 +354,21 @@ TestRunner:test("a search's lookups reach the answer's usage line and Show Sourc
         return shown, entries, left
     end
     local shown, entries, left = answered(nil)
-    TestRunner:assertTrue(shown:find("Book search (2 lookups)", 1, true) ~= nil, shown)
+    TestRunner:assertTrue(shown:find("Text search (2 lookups)", 1, true) ~= nil, shown)
     TestRunner:assertEqual(#entries, 1)
     TestRunner:assertEqual(entries[1].trace[1], "search_book: 1 query")
     TestRunner:assertEqual(left, nil, "consumed: the next run's answer names its own search only")
     -- beside a web search of the same answer
     shown = answered(true)
-    TestRunner:assertTrue(shown:find("Web search and Book search (2 lookups) were used", 1, true) ~= nil, shown)
+    TestRunner:assertTrue(shown:find("Web search and Text search (2 lookups) were used", 1, true) ~= nil, shown)
     -- the readable text sent whole: said as that
     gather_info = { tool_calls = 0, trace = { "whole text" }, whole_text = true }
     shown = answered(nil)
-    TestRunner:assertTrue(shown:find("Book text read in full", 1, true) ~= nil, shown)
+    TestRunner:assertTrue(shown:find("*[Full text was used", 1, true) ~= nil, shown)
     -- no lookup was made: nothing is claimed
     gather_info = { tool_calls = 0, trace = {} }
     shown, entries = answered(nil)
-    TestRunner:assertEqual(shown:find("Book", 1, true), nil, shown)
+    TestRunner:assertEqual(shown:find("*[", 1, true), nil, shown)
     TestRunner:assertEqual(#entries, 0)
     gather_info = GATHER_INFO
 end)

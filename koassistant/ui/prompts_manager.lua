@@ -3993,7 +3993,7 @@ function PromptsManager:showBuiltinSettingsDialog(state)
                 state.skip_source_popup = not state.skip_source_popup
                 if state.skip_source_popup then
                     UIManager:show(InfoMessage:new{
-                        text = _("A tap on this action will run at once, wherever you tap it, with what the popup would pre-select: a search of the book where the model can search, otherwise the book's text (up to your reading position while spoiler protection is on)."),
+                        text = _("A tap on this action will run at once, wherever you tap it, with what the popup would pre-select: Search the text where the model can search, otherwise Send the text (up to your reading position while spoiler protection is on)."),
                     })
                 end
                 UIManager:close(self.builtin_settings_dialog)
@@ -7303,7 +7303,7 @@ end
 local function toolbarButtonWords(id)
     if id == "domain" then return _("Domain"), _("a field of knowledge") end
     if id == "web_search" then return _("Web search"), _("look things up online") end
-    if id == "book_tools" then return _("Book tools"), _("look things up in the book") end
+    if id == "book_tools" then return _("Text search"), _("look things up in the text") end
     if id == "quick" then return _("Quick controls"), _("short and fast answers") end
     if id == "scope" then return _("Scope & context"), _("the text that goes along") end
     if id == "attach" then return _("Attach"), _("a notebook, a chat, a file…") end

@@ -797,7 +797,7 @@ TestRunner:test("a book search that fails says so and leaves no allowance either
     run({ text = "Explain" }, "explain", "a passage", {}, { features = features }, nil,
         function() proceeded = proceeded + 1 end)
     TestRunner:assertEqual(proceeded, 0, "the action does not run")
-    TestRunner:assertEqual(shown[1], "Book search failed: no route to host")
+    TestRunner:assertEqual(shown[1], "Text search failed: no route to host")
     TestRunner:assertEqual(features._data_once, nil, "the allowance is gone")
     TestRunner:assertTrue(not nextRunMaySendText(features), "the next run on that book is asked again")
 end)
@@ -824,7 +824,7 @@ TestRunner:test("a book search that ends well keeps the allowance for the run it
     TestRunner:assertEqual(features._forced_document_context, "the passages")
     TestRunner:assertEqual(features._source_mode, "smart_retrieval")
     TestRunner:assertEqual(marks.cleared, nil, "the window's mark stays for the run to take over")
-    TestRunner:assertEqual(shown[1], "Searched the book: 2 lookups")
+    TestRunner:assertEqual(shown[1], "Searched the text: 2 lookups")
 end)
 
 TestRunner:test("a run sent to the background in a book, then the book closed: it is announced by the settings as they are then", function()
