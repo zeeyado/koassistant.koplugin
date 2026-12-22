@@ -263,7 +263,7 @@ TestRunner:test("the text-selection step: its probe, its place in the chain, the
     local src = read("koassistant/ui/setup_wizard.lua")
     TestRunner:assertEqual(select(2, src:gsub('key = "selection"', "")), 2, "CHAIN and the topic menu list the step")
     TestRunner:assertTrue(src:find("selection = true", 1, true) ~= nil, "PROBED lists it")
-    TestRunner:assertTrue(src:find('"marks", "selection", "gestures"', 1, true) ~= nil, "the probe inspector lists it")
+    TestRunner:assertTrue(src:find('"marks", "selection", "dictionary", "gestures"', 1, true) ~= nil, "the probe inspector lists it")
     TestRunner:assertTrue(src:find('elseif name == "selection" then', 1, true) ~= nil, "probeRaw answers it")
     TestRunner:assertEqual(table.concat(SetupWizard.UPDATE_STEPS["0.26.0"] or {}, ","), "selection")
     TestRunner:assertTrue(src:find("selection = _(", 1, true) ~= nil, "the update note has its line")
@@ -274,6 +274,127 @@ TestRunner:test("the text-selection step: its probe, its place in the chain, the
     TestRunner:assertTrue(registry:find('"_selection_menu_decided"', 1, true) ~= nil)
 end)
 
+-- KOReader's dictionaries in the Minimal Popup (B1009; the maintainer,
+-- 2026-12-22, asked whether the wizard should ask once: "yes")
+-- A plugin whose KOReader has `n` dictionaries in use (nil: it does not say)
+local function dictionaryPlugin(features, n)
+    local plugin, stored = selectionPlugin(features)
+    if n then
+        plugin.ui = { dictionary = { getNumberOfDictionaries = function() return n + 1, n, 1 end } }
+    end
+    return plugin, stored
+end
+
+TestRunner:test("the dictionary question: asked once, each answer writes the switch and the stamp", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local ui = Recorder.install()
+    local plugin, stored = dictionaryPlugin({}, 2)
+    local ctx, went_on = { results = {} }, 0
+    SetupWizard.stepDictionary(plugin, ctx, function() went_on = went_on + 1 end)
+    local box = ui:top()
+    TestRunner:assertTrue(box ~= nil and box.title:find("DICTIONARY\n", 1, true) == 1, "the question is shown")
+    TestRunner:assertTrue(box.title:find("no AI is asked and nothing is sent", 1, true) ~= nil, "it says nothing leaves the reader")
+    TestRunner:assertTrue(box.title:find("KOReader's window is in use now.", 1, true) ~= nil, "and what is used now: " .. box.title)
+    TestRunner:assertTrue(box.title:find("no dictionary in use", 1, true) == nil and box.title:find("Bypass", 1, true) == nil,
+        "nothing about a missing dictionary or the bypass where neither holds")
+    TestRunner:assertTrue(box.title:find("\u{2014}", 1, true) == nil, "no em dash")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Use the small popup | Keep KOReader's window | Decide later")
+    ui:tap("Use the small popup")
+    TestRunner:assertEqual(stored.features.dictionary_in_popup, true)
+    TestRunner:assertEqual(stored.features._dictionary_popup_decided, true)
+    TestRunner:assertEqual(went_on, 1, "the chain goes on, once")
+    TestRunner:assertEqual(table.concat(ctx.results, "|"), "Dictionary: in the small popup")
+    -- answered: a chain passes it by; forced (the topic menu, Run everything) it shows the state
+    SetupWizard.stepDictionary(plugin, { results = {} }, function() went_on = went_on + 1 end)
+    TestRunner:assertEqual(went_on, 2, "not asked again")
+    SetupWizard.stepDictionary(plugin, { results = {}, force = true }, function() went_on = went_on + 1 end)
+    TestRunner:assertTrue(ui:top().title:find("The small popup is in use now.", 1, true) ~= nil)
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Keep the small popup | Use KOReader's window | Decide later")
+    ui:tap("Use KOReader's window")
+    TestRunner:assertEqual(stored.features.dictionary_in_popup, false)
+    TestRunner:assertEqual(went_on, 3)
+    ui:restore()
+
+    ui = Recorder.install()
+    local later, later_stored = dictionaryPlugin({}, 1)
+    local passed = 0
+    SetupWizard.stepDictionary(later, { results = {} }, function() passed = passed + 1 end)
+    ui:tap("Decide later")
+    TestRunner:assertEqual(later_stored.features.dictionary_in_popup, nil, "Decide later writes nothing")
+    TestRunner:assertEqual(later_stored.features._dictionary_popup_decided, nil)
+    TestRunner:assertEqual(passed, 1)
+    ui:restore()
+end)
+
+TestRunner:test("the dictionary question from the topic menu says why nothing would show", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    for _i, case in ipairs({
+        { features = {}, n = 0, says = "KOReader has no dictionary in use yet.", not_says = "Bypass" },
+        { features = {}, n = nil, says = "KOReader has no dictionary in use yet.", not_says = "Bypass" },
+        { features = { dictionary_bypass_enabled = true }, n = 2, says = "Bypass KOReader Dictionary is on now: a long-press runs your Bypass Action instead", not_says = "no dictionary in use" },
+        { features = { dictionary_bypass_enabled = true }, n = 0, says = "KOReader has no dictionary in use yet.", not_says = "Bypass" },
+    }) do
+        local ui = Recorder.install()
+        local plugin = dictionaryPlugin(case.features, case.n)
+        SetupWizard.stepDictionary(plugin, { results = {}, force = true, single = true }, function() end)
+        local title = ui:top().title
+        TestRunner:assertTrue(title:find(case.says, 1, true) ~= nil, _i .. ": " .. title)
+        TestRunner:assertTrue(title:find(case.not_says, 1, true) == nil, _i .. ", one reason: " .. title)
+        TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Use the small popup | Keep KOReader's window | Decide later",
+            "and can be answered all the same")
+        ui:restore()
+    end
+end)
+
+TestRunner:test("the dictionary step: its probe, its place in the chain, the topic menu, the update check and the registry", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local decided, detail = SetupWizard.probeDictionaryF({})
+    TestRunner:assertFalse(decided, "never asked")
+    TestRunner:assertEqual(detail, "in KOReader's window")
+    TestRunner:assertFalse((SetupWizard.probeDictionaryF({ dictionary_in_popup = false })),
+        "a stored off is the schema's default after a reset, not an answer")
+    TestRunner:assertTrue((SetupWizard.probeDictionaryF({ dictionary_in_popup = false, _dictionary_popup_decided = true })))
+    local on, on_detail = SetupWizard.probeDictionaryF({ dictionary_in_popup = true })
+    TestRunner:assertTrue(on, "turned on by hand in the settings: nothing left to ask")
+    TestRunner:assertEqual(on_detail, "in the Minimal Popup")
+    local src = read("koassistant/ui/setup_wizard.lua")
+    TestRunner:assertEqual(select(2, src:gsub('key = "dictionary"', "")), 2, "CHAIN and the topic menu list the step")
+    TestRunner:assertTrue(src:find("dictionary = true", 1, true) ~= nil, "PROBED lists it")
+    TestRunner:assertTrue(src:find('elseif name == "dictionary" then', 1, true) ~= nil, "probeRaw answers it")
+    TestRunner:assertEqual(table.concat(SetupWizard.UPDATE_STEPS["0.27.0"] or {}, ","), "dictionary")
+    TestRunner:assertTrue(src:find("dictionary = _(", 1, true) ~= nil, "the update note has its line")
+    -- the switch is the one the settings and the popup read, off as shipped
+    local Schema = require("koassistant.ui.settings_schema")
+    local row = Schema:getItemById("dictionary_in_popup")
+    TestRunner:assertTrue(row ~= nil and row.path == "features.dictionary_in_popup" and row.default == false, "off as shipped")
+    local registry = read("koassistant/storage/storage_registry.lua")
+    TestRunner:assertTrue(registry:find('"_dictionary_popup_decided"', 1, true) ~= nil, "the registry knows the stamp")
+end)
+
+TestRunner:test("the dictionary question is asked only where its answer can be seen", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    TestRunner:assertTrue(SetupWizard.dictionaryAsks({}, 1), "a dictionary in use, a long-press that goes to it")
+    TestRunner:assertFalse(SetupWizard.dictionaryAsks({}, 0), "no dictionary in use")
+    TestRunner:assertFalse(SetupWizard.dictionaryAsks({}, nil), "KOReader does not say")
+    TestRunner:assertFalse(SetupWizard.dictionaryAsks({ dictionary_bypass_enabled = true }, 3), "a long-press runs an action")
+    TestRunner:assertTrue(SetupWizard.dictionaryAsks({ dictionary_in_popup = true }, 1), "Run everything shows it to a reader who uses the popup")
+    TestRunner:assertFalse(SetupWizard.dictionaryAsks({ dictionary_in_popup = true }, 1, true), "an update check does not: nothing new for them")
+    TestRunner:assertEqual(SetupWizard.dictionariesInUse((dictionaryPlugin({}, 4))), 4, "the ones in use, not the installed ones")
+    TestRunner:assertEqual(SetupWizard.dictionariesInUse((dictionaryPlugin({}, nil))), nil)
+    TestRunner:assertEqual(SetupWizard.dictionariesInUse({ ui = { dictionary = { getNumberOfDictionaries = function() error("no list") end } } }), nil)
+    -- the face of an update to this release: the note comes only where the question does
+    local STEPS = SetupWizard.UPDATE_STEPS
+    local function face(plugin, last)
+        return SetupWizard.faceFor(true, true, last, "0.27.0-dev", STEPS, function(key) return SetupWizard.applies(plugin, key, true) end)
+    end
+    TestRunner:assertEqual(face((dictionaryPlugin({}, 1)), "0.26.0"), "update")
+    TestRunner:assertEqual(face((dictionaryPlugin({}, 0)), "0.26.0"), "none", "no dictionary: no note about nothing")
+    TestRunner:assertEqual(face((dictionaryPlugin({ dictionary_in_popup = true }, 1)), "0.26.0"), "none", "the popup on already")
+    TestRunner:assertEqual(face((dictionaryPlugin({}, 1)), "0.27.0"), "none", "once")
+    TestRunner:assertEqual(face((dictionaryPlugin({}, 0)), "0.25.0"), "update", "an older release's step still asks")
+    TestRunner:assertTrue(SetupWizard.applies(dictionaryPlugin({}, 0), "selection", true), "no other step is held back")
+end)
+
 -- The update check on a version that lists no step of its own (B947), and the
 -- steps it asks beyond the listed ones (B946). The wizard's own functions run;
 -- the probes and the steps are stand-ins that say what was asked.
@@ -281,13 +402,13 @@ local function updateCheck(features, configured, version)
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local saved = {}
     for _i, name in ipairs({ "thisVersion", "probe", "stepProvider", "stepPrivacy", "stepLanguage", "stepIcons",
-        "stepMarks", "stepSelection", "stepGestures", "stepFinish" }) do
+        "stepMarks", "stepSelection", "stepDictionary", "stepGestures", "stepFinish" }) do
         saved[name] = SetupWizard[name]
     end
     local asked = {}
     SetupWizard.thisVersion = function() return version end
     SetupWizard.probe = function(_plugin, name) return configured[name] == true end
-    for _i, key in ipairs({ "Provider", "Privacy", "Language", "Icons", "Marks", "Selection", "Gestures", "Finish" }) do
+    for _i, key in ipairs({ "Provider", "Privacy", "Language", "Icons", "Marks", "Selection", "Dictionary", "Gestures", "Finish" }) do
         SetupWizard["step" .. key] = function(_plugin, ctx, next_step)
             asked[#asked + 1] = key:lower() .. (ctx.force and " (forced)" or "")
             if next_step then next_step() end
@@ -349,6 +470,57 @@ TestRunner:test("a version with no step of its own: the note names what the skip
         "privacy (forced) > icons (forced) > selection (forced) > gestures (forced) > finish", "in the chain's order")
     restore()
     ui:restore()
+end)
+
+TestRunner:test("the update check of 0.27.0: the dictionary's line and its question, only with a dictionary to show", function()
+    local all_set = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }
+    local function run(features, n, version)
+        local ui = Recorder.install()
+        local SetupWizard, plugin, stored, asked, restore = updateCheck(features, all_set, version or "0.27.0")
+        plugin.ui = { dictionary = { getNumberOfDictionaries = function() return n, n, 0 end } }
+        SetupWizard.runUpdate(plugin)
+        local title = ui:top().title
+        ui:tap("Check now")
+        restore()
+        ui:restore()
+        return title, table.concat(asked, " > "), stored
+    end
+    local title, asked, stored = run({ _wizard_version = "0.26.0" }, 2)
+    TestRunner:assertTrue(title:find("KOAssistant was updated to v0.27.0.", 1, true) ~= nil
+        and title:find("\u{2022} Dictionary: KOReader's definitions can show in a small popup beside the word.", 1, true) ~= nil, title)
+    TestRunner:assertTrue(title:find("not set", 1, true) == nil, "said once, not again as not set: " .. title)
+    TestRunner:assertEqual(asked, "dictionary (forced) > finish")
+    TestRunner:assertEqual(stored.features._wizard_version, "0.27.0", "and stamped")
+    -- two releases skipped, no dictionary: the older release's question alone
+    title, asked = run({ _wizard_version = "0.25.0" }, 0)
+    TestRunner:assertTrue(title:find("Text selection: ", 1, true) ~= nil and title:find("Dictionary", 1, true) == nil, title)
+    TestRunner:assertEqual(asked, "selection (forced) > finish")
+    -- the bypass on: a long-press never reaches the dictionary
+    title, asked = run({ _wizard_version = "0.25.0", dictionary_bypass_enabled = true }, 2)
+    TestRunner:assertTrue(title:find("Dictionary", 1, true) == nil, title)
+    TestRunner:assertEqual(asked, "selection (forced) > finish")
+end)
+
+TestRunner:test("a chain asks the dictionary question in its place, and passes it by where nothing would show", function()
+    local function chain(features, n, opts)
+        local ui = Recorder.install()
+        local SetupWizard, plugin, _stored, asked, restore = updateCheck(features, {}, "0.27.0")
+        local saved_welcome, saved_restore = SetupWizard.stepWelcome, SetupWizard.stepRestore
+        SetupWizard.stepWelcome = function(_plugin, _ctx, next_step) next_step() end
+        SetupWizard.stepRestore = function(_plugin, _ctx, next_step) next_step() end
+        plugin.ui = { dictionary = { getNumberOfDictionaries = function() return n, n, 0 end } }
+        SetupWizard.runChain(plugin, opts)
+        SetupWizard.stepWelcome, SetupWizard.stepRestore = saved_welcome, saved_restore
+        restore()
+        ui:restore()
+        return table.concat(asked, " > ")
+    end
+    TestRunner:assertEqual(chain({}, 1, { mark_complete = true }),
+        "provider > privacy > language > icons > marks > selection > dictionary > gestures > finish", "a new reader's chain")
+    TestRunner:assertEqual(chain({}, 0, { mark_complete = true }),
+        "provider > privacy > language > icons > marks > selection > gestures > finish", "no dictionary in KOReader yet")
+    TestRunner:assertTrue(chain({ dictionary_in_popup = true }, 1, { force = true }):find("selection (forced) > dictionary (forced) > gestures (forced)", 1, true) ~= nil,
+        "Run everything shows it, the popup on or not")
 end)
 
 TestRunner:test("a check cut by the font's restart keeps its steps", function()

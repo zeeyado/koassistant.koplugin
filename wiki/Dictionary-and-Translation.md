@@ -342,7 +342,7 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 
 ## KOReader's dictionary in the Minimal Popup
 
-**Settings → Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup** (off by default; the same switch is in **Settings → Minimal Popup**, and on the panel that opens when you hold the **Dictionary** tile of Quick Settings, as **KOReader's Dictionary in the Popup**) shows the definitions of the dictionaries you installed in KOReader in the [Minimal Popup](Chat-Windows#minimal-popup), beside the word you held, in place of KOReader's dictionary window. No AI is used and nothing is sent.
+**Settings → Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup** (off by default; the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks about it once; the same switch is in **Settings → Minimal Popup**, and on the panel that opens when you hold the **Dictionary** tile of Quick Settings, as **KOReader's Dictionary in the Popup**) shows the definitions of the dictionaries you installed in KOReader in the [Minimal Popup](Chat-Windows#minimal-popup), beside the word you held, in place of KOReader's dictionary window. No AI is used and nothing is sent.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif" width="360" alt="A rare word is held and the definition of KOReader's own dictionary appears in the small popup beside it"></a><br>
 <sub>KOAssistant 0.27.0</sub>
@@ -359,7 +359,7 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 - **Another word:** when the dictionary found the wrong thing (another form of the word, a letter the scan got wrong), long-press the **+** and pick **Look up another word…**. KOReader's own box opens with the word in it: change it and tap **Search dictionary**. The new definition opens in a second popup beside the same word on the page.
 - **Where KOReader's window opens as before:** Wikipedia, a word with no definition (KOReader's window then offers a fuzzy search and Wikipedia), a word you look up inside KOReader's own dictionary window, the dictionary search from the menu, and the word under review in the Vocabulary builder.
 - **With other plugins:** a plugin that changes what KOReader's dictionary shows (one that keeps only the entry for the place you are reading, say) does so in the popup too. A lookup such a plugin opens in a window of its own, with its own buttons, stays in that window.
-- **With the [dictionary bypass](#dictionary-bypass) on**, a long-press runs the Bypass Action instead, and this switch has nothing to show. An exact X-Ray name still opens its X-Ray entry first.
+- **With the [dictionary bypass](#dictionary-bypass) on**, a long-press runs the Bypass Action instead; the popup then shows only the words you look up with KOReader's **Dictionary** button in the highlight menu. An exact X-Ray name still opens its X-Ray entry first.
 
 ## Saving lookups and translations
 

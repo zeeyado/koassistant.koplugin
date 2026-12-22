@@ -3397,7 +3397,7 @@ local SettingsSchema = {
             emoji = "🪄",
             callback = "rerunSetupWizard",
             keep_menu_open = true,
-            help_text = _("Re-run any part of the setup: the provider, privacy, your language, the emoji icons and their font, the (KOA) mark on the plugin's buttons, text selection in KOReader's windows, the panels' gestures. Each topic shows whether it is set up."),
+            help_text = _("Re-run any part of the setup: the provider, privacy, your language, the emoji icons and their font, the (KOA) mark on the plugin's buttons, text selection in KOReader's windows, where KOReader's dictionary shows, the panels' gestures. Each topic shows whether it is set up."),
         },
         -- Backup & Reset submenu
         {

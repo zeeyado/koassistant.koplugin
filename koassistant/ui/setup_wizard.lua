@@ -65,12 +65,14 @@ SetupWizard.PROVIDER_CHOICES = {
 -- newer than its last check (the stamp features._wizard_version) and not
 -- newer than the version it runs (SetupWizard.updateStepsFor), so a reader
 -- who skips a release is still asked what it asked, and a version with no
--- entry of its own runs the check of the releases before it (B947). Adding a
--- step to a release = one function in CHAIN, its probe, its key here and a
--- line in NOTES (runUpdate).
+-- entry of its own runs the check of the releases before it (B947). A step
+-- that would change nothing for this install is left out (SetupWizard.applies).
+-- Adding a step to a release = one function in CHAIN, its probe, its key here
+-- and a line in NOTES (runUpdate).
 SetupWizard.UPDATE_STEPS = {
     ["0.24.0"] = { "privacy", "icons", "gestures" },
     ["0.26.0"] = { "selection" },
+    ["0.27.0"] = { "dictionary" },
 }
 
 --========================================================================--
@@ -214,6 +216,29 @@ function SetupWizard.probeSelectionF(features)
         on and _("also in KOReader's windows") or _("in KOAssistant's windows only")
 end
 
+--- Where the definitions of KOReader's dictionaries show (B1009; Dictionary
+--- Settings, Show KOReader's Dictionary in the Minimal Popup, off unless
+--- turned on). Decided as the selection menu is: the wizard's question
+--- answered (a stamp), or the popup turned on by hand.
+function SetupWizard.probeDictionaryF(features)
+    local on = features.dictionary_in_popup == true
+    return on or features._dictionary_popup_decided == true,
+        on and _("in the Minimal Popup") or _("in KOReader's window")
+end
+
+--- Whether the dictionary question has something to ask this reader (pure):
+--- KOReader has a dictionary in use, and a word long-pressed goes to it (with
+--- the bypass on, the word goes to an action). An update check leaves it out
+--- too where the popup is on already: nothing there is new to that reader.
+--- @param features table
+--- @param dictionaries number|nil KOReader's dictionaries in use (nil: not known)
+--- @param update boolean|nil an update check asks
+function SetupWizard.dictionaryAsks(features, dictionaries, update)
+    if (tonumber(dictionaries) or 0) < 1 then return false end
+    if features.dictionary_bypass_enabled == true then return false end
+    return not (update and features.dictionary_in_popup == true)
+end
+
 --- The providers with a usable key: a GUI key or an apikeys.lua key that is
 --- not the placeholder (a multi-key entry counts when it holds anything),
 --- plus the OpenAI Subscription when its token is present; a key that only
@@ -308,8 +333,10 @@ end
 --- version, the oldest release first, each step once (B947: a reader who
 --- skipped a release is still asked what it asked). last_version = the stamp
 --- features._wizard_version; with none, or one that does not read as a
---- version, every listed release up to this version counts.
-function SetupWizard.updateStepsFor(last_version, this_version, update_steps)
+--- version, every listed release up to this version counts. applies(key) =
+--- whether the step has something to ask this install (SetupWizard.applies;
+--- without it every step has).
+function SetupWizard.updateStepsFor(last_version, this_version, update_steps, applies)
     local Versions = require("koassistant.storage.update_checker")
     local this_base = SetupWizard.baseVersion(this_version)
     if not Versions.parseVersion(this_base) then return {} end
@@ -329,7 +356,7 @@ function SetupWizard.updateStepsFor(last_version, this_version, update_steps)
         for _j, key in ipairs(update_steps[version]) do
             if not seen[key] then
                 seen[key] = true
-                keys[#keys + 1] = key
+                if not applies or applies(key) then keys[#keys + 1] = key end
             end
         end
     end
@@ -341,10 +368,10 @@ end
 --- has update steps to be asked, SetupWizard.updateStepsFor) or "none".
 --- completed = the completion stamp of either wizard, configured = the
 --- provider probe, last_version = features._wizard_version (the old wizard
---- wrote none).
-function SetupWizard.faceFor(completed, configured, last_version, this_version, update_steps)
+--- wrote none), applies = updateStepsFor's.
+function SetupWizard.faceFor(completed, configured, last_version, this_version, update_steps, applies)
     if not completed and not configured then return "fresh" end
-    if #SetupWizard.updateStepsFor(last_version, this_version, update_steps) > 0 then return "update" end
+    if #SetupWizard.updateStepsFor(last_version, this_version, update_steps, applies) > 0 then return "update" end
     return "none"
 end
 
@@ -492,6 +519,8 @@ local function probeRaw(plugin, name)
         return SetupWizard.probeMarksF(f)
     elseif name == "selection" then
         return SetupWizard.probeSelectionF(f)
+    elseif name == "dictionary" then
+        return SetupWizard.probeDictionaryF(f)
     elseif name == "gestures" then
         local data = readGesturesData(plugin)
         local count = SetupWizard.scanGestures(data)
@@ -512,6 +541,24 @@ function SetupWizard.probe(plugin, name)
     return probeRaw(plugin, name)
 end
 
+--- How many of KOReader's dictionaries are in use (installed and not turned
+--- off in KOReader); nil where KOReader does not say.
+function SetupWizard.dictionariesInUse(plugin)
+    local dictionary = plugin.ui and plugin.ui.dictionary
+    if type(dictionary) ~= "table" or type(dictionary.getNumberOfDictionaries) ~= "function" then return nil end
+    local ok, _installed, in_use = pcall(dictionary.getNumberOfDictionaries, dictionary)
+    return ok and tonumber(in_use) or nil
+end
+
+--- Whether a step has something to ask this install, for a chain and for the
+--- update check (update = true); the topic menu opens every step. Every step
+--- has but the dictionary's (dictionaryAsks): a question whose answer nobody
+--- could see is not asked.
+function SetupWizard.applies(plugin, key, update)
+    if key ~= "dictionary" then return true end
+    return SetupWizard.dictionaryAsks(feats(plugin), SetupWizard.dictionariesInUse(plugin), update)
+end
+
 --- This plugin's version, from its own _meta.lua.
 function SetupWizard.thisVersion()
     local ok, meta = pcall(function() return require("koassistant.core.paths").meta() end)
@@ -523,7 +570,8 @@ function SetupWizard.face(plugin)
     local completed = plugin.settings:readSetting("setup_wizard_completed") and true or false
     local configured = probeRaw(plugin, "provider") and true or false
     local face = SetupWizard.faceFor(completed, configured, feats(plugin)._wizard_version,
-        SetupWizard.thisVersion(), SetupWizard.UPDATE_STEPS)
+        SetupWizard.thisVersion(), SetupWizard.UPDATE_STEPS,
+        function(key) return SetupWizard.applies(plugin, key, true) end)
     logger.dbg("KOAssistant wizard: face", face)
     return face
 end
@@ -1358,6 +1406,69 @@ function SetupWizard.stepSelection(plugin, ctx, next_step)
     UIManager:show(dialog)
 end
 
+-- KOReader's dictionaries in the Minimal Popup (B1009; the maintainer,
+-- 2026-12-22: off by default, asked once). One answer writes the switch of
+-- Dictionary Settings and the stamp its probe reads. A CONFIGURE step: the
+-- welcome chain, the topic menu, and the update check of 0.27.0, the chain
+-- and the check only where it has something to ask (SetupWizard.applies). The
+-- topic menu always opens it: it then says why nothing would show.
+function SetupWizard.stepDictionary(plugin, ctx, next_step)
+    if not ctx.force and SetupWizard.probe(plugin, "dictionary") then
+        return next_step()
+    end
+    local UIManager = require("ui/uimanager")
+    local ButtonDialog = require("ui/widget/buttondialog")
+
+    local dialog
+    local advancing = false
+    local function advanceOnce()
+        if advancing then return end
+        advancing = true
+        next_step()
+    end
+    local function pick(on)
+        UIManager:close(dialog)
+        local f = feats(plugin)
+        f.dictionary_in_popup = on
+        f._dictionary_popup_decided = true
+        saveFeats(plugin, f)
+        logger.dbg("KOAssistant wizard: KOReader's dictionary in the popup", on and "on" or "off")
+        table.insert(ctx.results, on and _("Dictionary: in the small popup")
+            or _("Dictionary: in KOReader's window"))
+        advanceOnce()
+    end
+    local f_now = feats(plugin)
+    local on_now = f_now.dictionary_in_popup == true
+    local lines = {
+        _("DICTIONARY"),
+        _("When you long-press a word, KOReader opens its dictionary window. KOAssistant can show the same definition in a small popup beside the word instead. It uses KOReader's own dictionaries: no AI is asked and nothing is sent."),
+        _("A tap on the popup opens KOReader's window with all its buttons. The + keeps the definition as the word's note."),
+        on_now and _("The small popup is in use now.") or _("KOReader's window is in use now."),
+    }
+    if (SetupWizard.dictionariesInUse(plugin) or 0) < 1 then
+        table.insert(lines, _("KOReader has no dictionary in use yet. Its Search menu adds one: Settings, then Dictionary settings."))
+    elseif f_now.dictionary_bypass_enabled == true then
+        table.insert(lines, _("Bypass KOReader Dictionary is on now: a long-press runs your Bypass Action instead, and the popup is only for words you look up with KOReader's Dictionary button."))
+    end
+    dialog = ButtonDialog:new{
+        title = table.concat(lines, "\n"),
+        buttons = {
+            {
+                { text = on_now and _("Keep the small popup") or _("Use the small popup"), callback = function() pick(true) end },
+                { text = on_now and _("Use KOReader's window") or _("Keep KOReader's window"), callback = function() pick(false) end },
+            },
+            {
+                { text = _("Decide later"), callback = function()
+                    UIManager:close(dialog)
+                    advanceOnce()
+                end },
+            },
+        },
+        tap_close_callback = advanceOnce,
+    }
+    UIManager:show(dialog)
+end
+
 local PANELS = {
     { id = "koassistant_quick_actions", label = _("Quick Actions"), section_key = "gesture_reader" },
     { id = "koassistant_ai_settings", label = _("Quick Settings"), section_key = "gesture_fm" },
@@ -1532,11 +1643,13 @@ local CHAIN = {
     { key = "icons",    fn = function(...) return SetupWizard.stepIcons(...) end },
     { key = "marks",    fn = function(...) return SetupWizard.stepMarks(...) end },
     { key = "selection", fn = function(...) return SetupWizard.stepSelection(...) end },
+    { key = "dictionary", fn = function(...) return SetupWizard.stepDictionary(...) end },
     { key = "gestures", fn = function(...) return SetupWizard.stepGestures(...) end },
     { key = "finish",   fn = function(...) return SetupWizard.stepFinish(...) end },
 }
 
-local PROBED = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }
+local PROBED = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true,
+    dictionary = true, gestures = true }
 
 -- opts: force (run every step), mark_complete (write the completion flag at
 -- the finish step: the first interaction passes this; dev runs never do),
@@ -1571,6 +1684,7 @@ function SetupWizard.runChain(plugin, opts)
         end
         local configured = PROBED[step.key] and SetupWizard.probe(plugin, step.key) or false
         local run, forced = SetupWizard.shouldRun(step.key, { update = ctx.update, only = only, force = opts.force }, configured)
+        if run and not SetupWizard.applies(plugin, step.key, ctx.update) then run = false end
         logger.dbg("KOAssistant wizard: step", step.key, run and (forced and "run, forced" or "run") or "skip")
         if not run then return advance() end
         ctx.force = forced
@@ -1621,6 +1735,7 @@ local function topicLabel(key)
     if key == "icons" then return _("Icons") end
     if key == "marks" then return _("Button marks") end
     if key == "selection" then return _("Text selection") end
+    if key == "dictionary" then return _("Dictionary") end
     if key == "gestures" then return _("Gestures") end
     return tostring(key)
 end
@@ -1642,6 +1757,7 @@ function SetupWizard.showTopicMenu(plugin)
         { key = "icons",    step = SetupWizard.stepIcons },
         { key = "marks",    step = SetupWizard.stepMarks },
         { key = "selection", step = SetupWizard.stepSelection },
+        { key = "dictionary", step = SetupWizard.stepDictionary },
         { key = "gestures", step = SetupWizard.stepGestures },
     }
 
@@ -1696,7 +1812,7 @@ function SetupWizard.unsetSteps(plugin, keys)
     for _idx, k in ipairs(keys or {}) do only[k] = true end
     local out = {}
     for _idx, step in ipairs(CHAIN) do
-        if PROBED[step.key] and not only[step.key] then
+        if PROBED[step.key] and not only[step.key] and SetupWizard.applies(plugin, step.key, true) then
             local configured = SetupWizard.probe(plugin, step.key) and true or false
             if SetupWizard.shouldRun(step.key, { update = true, only = only }, configured) then
                 out[#out + 1] = step.key
@@ -1717,12 +1833,14 @@ function SetupWizard.runUpdate(plugin)
     local InfoMessage = require("ui/widget/infomessage")
     local version = SetupWizard.baseVersion(SetupWizard.thisVersion())
     -- read before the stamp is written: afterwards nothing is due any more
-    local keys = SetupWizard.updateStepsFor(feats(plugin)._wizard_version, version, SetupWizard.UPDATE_STEPS)
+    local keys = SetupWizard.updateStepsFor(feats(plugin)._wizard_version, version, SetupWizard.UPDATE_STEPS,
+        function(key) return SetupWizard.applies(plugin, key, true) end)
     local NOTES = {
         privacy = _("Privacy: every kind of data is now set to Ask, so the first action that needs it asks you first."),
         icons = _("Emoji icons: a check that they show, and the emoji font installed when KOReader has none."),
         gestures = _("The panels' gestures: every KOReader gesture on offer, a gesture in use replaceable."),
         selection = _("Text selection: KOAssistant's selection menu can also open in KOReader's own dictionary popup and text viewers."),
+        dictionary = _("Dictionary: KOReader's definitions can show in a small popup beside the word."),
     }
     local lines = {
         T(_("KOAssistant was updated to v%1."), version),
@@ -1811,7 +1929,7 @@ function SetupWizard.showDevMenu(plugin)
                 callback = function()
                     UIManager:close(dialog)
                     local lines = { _("Wizard probes (raw state):"), "" }
-                    for _idx, name in ipairs({ "provider", "privacy", "language", "icons", "marks", "selection", "gestures" }) do
+                    for _idx, name in ipairs({ "provider", "privacy", "language", "icons", "marks", "selection", "dictionary", "gestures" }) do
                         local configured, detail = probeRaw(plugin, name)
                         local state = configured and "✓" or "✗"
                         table.insert(lines, string.format("%s %s%s", state, name,

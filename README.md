@@ -249,7 +249,7 @@ The folder must be named exactly `koassistant.koplugin` (remove a "-main" suffix
 
 ### 2. Restart KOReader
 
-KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's Tools menu; this page and the wiki call it **Settings**. The Setup Wizard runs the first time you open it: a provider, privacy, language, emoji icons, the (KOA) button mark, the selection menu in KOReader's own windows, gestures; after an update it checks only what changed.
+KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's Tools menu; this page and the wiki call it **Settings**. The Setup Wizard runs the first time you open it: a provider, privacy, language, emoji icons, the (KOA) button mark, the selection menu in KOReader's own windows, where KOReader's dictionary shows, gestures; after an update it checks only what changed.
 
 ### 3. Add an API key
 
