@@ -148,7 +148,7 @@ Below **Possible matches**, the **AI merge…** row offers the [AI merges betwee
 
 ### Linking an entry with another book's entry
 
-In an entry's **More…** popup, **Link with a group member's entry…** asks for a book of the group, then for its entry. Each book's entry gains the other's names as aliases, so the jumps between the books' X-Rays and future AI merges treat them as one. No content is copied.
+In an entry's **More…** popup, **Link with a group member's entry…** asks for a book of the group, then for its entry. A later book the series holds back asks before its entries are listed (see [The series reveal](#the-series-reveal)). Each book's entry gains the other's names as aliases, so the jumps between the books' X-Rays and future AI merges treat them as one. No content is copied.
 
 ### Adding another book's entry to this book
 

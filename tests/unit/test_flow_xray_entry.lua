@@ -12,6 +12,8 @@
 --   * Merge with another entry…: the entry page stays under the pick (Cancel,
 --     Back and a tap outside land on it); a merge, by hand or by the AI,
 --     lands on the kept entry
+--   * B1020: Link with a group member's entry… marks a later volume of the
+--     series and asks before its names are listed
 --   * B918: a long press on an entry's row in a list opens the entry's menu
 --     (the page's More… rows plus what the page has as buttons), in the
 --     middle of the screen, and what a row of it opens comes back to the list
@@ -282,6 +284,55 @@ TestRunner:test("a note that names an entry brings it to the prompt writer", fun
     end)
     ActionCache.parsedXrayFor, ImageGenerator._run = saved_parsed, saved_run
     DataAccess.withAccess = saved_access
+    if not ok then error(err, 0) end
+end)
+
+print("")
+print("  [Link with a group member's entry… (B1020)]")
+
+TestRunner:test("a later volume says so and asks before its names are listed; an earlier one lists them at once", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local Groups = package.loaded["koassistant.books.book_groups"]
+    local saved_groups, saved_cache, saved_held = Groups.groupsFor, ActionCache.getXrayCache, ActionCache.heldBackLaterFiles
+    local EARLIER, LATER = "/b/Mock Series 2.epub", "/b/Mock Series 4.epub"
+    Groups.groupsFor = function() return { { id = "g", kind = "series", books = { EARLIER, file, LATER } } } end
+    ActionCache.getXrayCache = function(path)
+        if path == EARLIER then return { result = '{"characters":[{"name":"Petra Lund"}]}' } end
+        if path == LATER then return { result = '{"characters":[{"name":"Tamsin Vael"},{"name":"Ysolde Wren"}]}' } end
+    end
+    plugin._inBookGroup = function() return true end
+    local held = { [LATER] = "Mock Series 4" }
+    ActionCache.heldBackLaterFiles = function(book) return book == file and held or {} end
+    local function books()
+        ui:tap("Link with a group member's entry…",
+            moreOf(browser(data, file), entry(data, "characters", "Tamsin Vael"), "characters"))
+        return ui:top()
+    end
+    local ok, err = pcall(function()
+        local pick = books()
+        TestRunner:assertTrue(ui:has(LATER .. " (later in the series)", pick), table.concat(ui:texts(pick), " | "))
+        TestRunner:assertTrue(ui:has(EARLIER, pick), "the volume before is not marked")
+        ui:tap(LATER .. " (later in the series)", pick)
+        local confirm = ui:top()
+        TestRunner:assertEqual(confirm.ok_text, "Open it")
+        TestRunner:assertTrue(tostring(confirm.text):find(LATER .. " comes later in the series", 1, true) ~= nil,
+            tostring(confirm.text))
+        TestRunner:assertTrue(not ui:has("Ysolde Wren") and not ui:has("Tamsin Vael (already linked)"),
+            "neither a name of that volume nor who comes back in it")
+        confirm.ok_callback()
+        TestRunner:assertTrue(ui:has("Ysolde Wren") and ui:has("Tamsin Vael (already linked)"), "Open it lists them")
+        -- the volume before asks nothing
+        ui:tap(EARLIER, books())
+        TestRunner:assertTrue(ui:has("Petra Lund"), table.concat(ui:texts(ui:top()), " | "))
+        -- nor does the later one once the reader may see it
+        held = {}
+        pick = books()
+        TestRunner:assertTrue(ui:has(LATER, pick), table.concat(ui:texts(pick), " | "))
+        ui:tap(LATER, pick)
+        TestRunner:assertTrue(ui:has("Ysolde Wren"), "listed at once")
+    end)
+    Groups.groupsFor, ActionCache.getXrayCache, ActionCache.heldBackLaterFiles = saved_groups, saved_cache, saved_held
+    plugin._inBookGroup = nil
     if not ok then error(err, 0) end
 end)
 

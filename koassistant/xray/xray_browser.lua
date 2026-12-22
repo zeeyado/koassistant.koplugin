@@ -4773,6 +4773,11 @@ function XrayBrowser:_linkEntityFlow(item, category_key, link_name, viewer)
     end
     if #mates == 0 then return end
     local family = XrayParser.CATEGORY_FAMILY[category_key] or category_key
+    -- A later volume the series holds back says so and asks first, as in the
+    -- group's member list: step 2 lists its names, and marks which of them
+    -- this entry already is (B1020)
+    local GroupsUI = require("koassistant.books.book_groups_ui")
+    local held = ActionCache.heldBackLaterFiles(book_file)
     local mate_dialog
     local rows = {}
     for _idx, path in ipairs(mates) do
@@ -4780,11 +4785,15 @@ function XrayBrowser:_linkEntityFlow(item, category_key, link_name, viewer)
         local mate_title = BookGroups.displayTitle(captured, self.ui)
         local ok, entry = pcall(ActionCache.getXrayCache, captured)
         if ok and entry and entry.result then
-            rows[#rows + 1] = {{ text = mate_title, align = "left",
+            local function pick()
+                self_ref:_linkPickRemote(captured, mate_title, entry, family,
+                    category_key, link_name, our_names, viewer)
+            end
+            rows[#rows + 1] = {{ text = held[captured] and GroupsUI.laterLabel(mate_title) or mate_title,
+                align = "left",
                 callback = function()
                     UIManager:close(mate_dialog)
-                    self_ref:_linkPickRemote(captured, mate_title, entry, family,
-                        category_key, link_name, our_names, viewer)
+                    if held[captured] then GroupsUI.confirmLaterVolume(mate_title, pick) else pick() end
                 end }}
         else
             rows[#rows + 1] = {{ text = mate_title .. " " .. _("(no X-Ray)"),
