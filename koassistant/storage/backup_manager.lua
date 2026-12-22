@@ -1395,16 +1395,40 @@ function BackupManager:_validateCustomActions(custom_actions)
     local valid_actions = {}
     local warnings = {}
 
-    for action_id, action_config in pairs(custom_actions) do
+    -- The list in its own order, whatever is in it
+    local places = {}
+    for place in pairs(custom_actions) do
+        if type(place) == "number" then places[#places + 1] = place end
+    end
+    table.sort(places)
+
+    -- A list from before actions kept their ids (B576): each gets the id its
+    -- place gave it BEFORE an invalid one is left out, because that is the id
+    -- the backup's own menu lists, on/off states and gestures name it by
+    local ActionService = require("koassistant.prompts.action_service")
+    local has_ids = false
+    for _idx, place in ipairs(places) do
+        local action_config = custom_actions[place]
+        if type(action_config) == "table" and ActionService.usableId(action_config.id) then
+            has_ids = true
+            break
+        end
+    end
+
+    for _idx, place in ipairs(places) do
+        local action_config = custom_actions[place]
         -- Basic validation: check required fields
         -- Custom actions can have either:
         -- - text + prompt (standard custom actions)
         -- - text + template (legacy format, if any exist)
         if type(action_config) == "table" and action_config.text and (action_config.prompt or action_config.template) then
-            valid_actions[action_id] = action_config
+            if not has_ids then action_config.id = "ui_" .. place end
+            -- no gap is left where an invalid one stood: the list is read up
+            -- to its first gap, so every action after it was gone
+            valid_actions[#valid_actions + 1] = action_config
         else
-            table.insert(warnings, T(_("Skipped invalid custom action: %1"), action_id))
-            logger.warn("BackupManager: Skipped invalid custom action:", action_id)
+            table.insert(warnings, T(_("Skipped invalid custom action: %1"), place))
+            logger.warn("BackupManager: Skipped invalid custom action:", place)
         end
     end
 

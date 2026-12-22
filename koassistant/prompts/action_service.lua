@@ -316,9 +316,14 @@ function ActionService:loadActions()
         local ok, custom_actions = pcall(dofile, custom_actions_path)
         if ok and type(custom_actions) == "table" then
             logger.dbg("ActionService: Loading custom actions from custom_actions.lua")
+            local ids = ActionService.fileIds(custom_actions, function(name)
+                for _idx, context in ipairs(Constants.getAllContexts()) do
+                    if self.Actions and self.Actions[context] and self.Actions[context][name] then return true end
+                end
+                return (self.Actions and self.Actions.special and self.Actions.special[name]) ~= nil
+            end)
             for i, action in ipairs(custom_actions) do
-                local id = "config_" .. i
-                self:addCustomAction(id, action, "config", disabled_actions)
+                self:addCustomAction(ids[i], action, "config", disabled_actions)
             end
         elseif ok then
             self.custom_actions_error = { kind = "nolist" }
@@ -335,12 +340,14 @@ function ActionService:loadActions()
     -- This ensures actions created before flag inference was added get their flags set
     self:migrateCustomActionsOpenBookFlags()
 
-    -- 3. Load UI-created actions from settings
-    local ui_actions = self.settings:readSetting("custom_actions") or {}
+    -- 3. Load UI-created actions from settings. Each is known by the id kept
+    -- in its own record (B576), never by its place in the list
+    local ui_actions = self:storedUserActions()
     logger.dbg("ActionService: Loading " .. #ui_actions .. " UI-created actions")
-    for i, action in ipairs(ui_actions) do
-        local id = "ui_" .. i
-        self:addCustomAction(id, action, "ui", disabled_actions)
+    for _idx, action in ipairs(ui_actions) do
+        if type(action) == "table" then
+            self:addCustomAction(action.id, action, "ui", disabled_actions)
+        end
     end
 
     -- Log summary
@@ -499,59 +506,267 @@ function ActionService:setActionEnabled(context, action_id, enabled)
     self.actions_cache = nil
 end
 
--- Add a user-created action
+-- ============================================================
+-- The ids of the reader's own actions (B576)
+-- ============================================================
+-- An action made in the app keeps its id in its own record. The id used to
+-- be the action's place in the list ("ui_<n>"), so deleting one handed the
+-- next one's menu placements, on/off state and gestures to another action.
+-- Nothing that names an action by its id had to change for this: an action
+-- from before keeps "ui_<n>" for good, as a name and no longer as a place,
+-- and a new one gets the time and a random number, as a chat's and a pin's
+-- id is, so that two devices never make the same one.
+
+--- Whether a stored record's id is one of ours.
+local function usableId(id)
+    return type(id) == "string" and id:match("^ui_[%w_]+$") ~= nil
+end
+ActionService.usableId = usableId
+
+--- An id for a new app-made action. `taken` = a set of ids in use.
+function ActionService.mintId(taken)
+    local id
+    repeat
+        id = "ui_" .. os.time() .. "_" .. math.random(100000, 999999)
+    until not (taken and taken[id])
+    return id
+end
+
+--- Gives every record of the stored list an id of its own, in the record,
+--- and returns true when one changed (the caller saves). A list in which no
+--- record has an id is from before ids were kept (an update, an older backup
+--- restored): each record gets the id its place gave it until then, the one
+--- every menu list, gesture and saved result names it by. In a list that has
+--- ids, a record without one, or with one an earlier record holds, is a
+--- newcomer and gets a new id: it never takes over what names another action.
+function ActionService.ensureIds(list)
+    if type(list) ~= "table" then return false end
+    local changed, any = false, false
+    for _idx, record in ipairs(list) do
+        if type(record) == "table" and usableId(record.id) then
+            any = true
+            break
+        end
+    end
+    if not any then
+        for i, record in ipairs(list) do
+            if type(record) == "table" then
+                record.id = "ui_" .. i
+                changed = true
+            end
+        end
+        return changed
+    end
+    local taken = {}
+    for _idx, record in ipairs(list) do
+        if type(record) == "table" and usableId(record.id) then taken[record.id] = true end
+    end
+    local seen = {}
+    for _idx, record in ipairs(list) do
+        if type(record) == "table" then
+            if not usableId(record.id) or seen[record.id] then
+                record.id = ActionService.mintId(taken)
+                taken[record.id] = true
+                changed = true
+            end
+            seen[record.id] = true
+        end
+    end
+    return changed
+end
+
+--- The ids of custom_actions.lua's actions, in the file's order. An action
+--- that names itself there (`id = "news"`) is "config_news" wherever it
+--- stands in the file. One that does not is "config_<its position>", as
+--- every action of the file was before: reordering the file hands that id to
+--- another action. A name is letters, digits and underscores and starts with
+--- a letter (so it is never a position). One that is not a name, one an
+--- earlier action of the file holds, and one that is a built-in action's id
+--- (the line left in a copied definition, which never counted) is ignored:
+--- that action keeps its position id.
+--- @param is_builtin function|nil name -> true when a built-in action has that id
+function ActionService.fileIds(list, is_builtin)
+    local ids, named = {}, {}
+    for i, action in ipairs(list) do
+        local id = "config_" .. i
+        local name = type(action) == "table" and action.id or nil
+        if name ~= nil then
+            if type(name) ~= "string" or #name > 40 or not name:match("^%a[%w_]*$") then
+                logger.warn("ActionService: custom_actions.lua, action " .. i
+                    .. ": its id is not a name (letters, digits, underscores, a letter first); it keeps its position id")
+            elseif named[name] then
+                logger.warn("ActionService: custom_actions.lua, action " .. i
+                    .. ": an earlier action has the same id; it keeps its position id")
+            elseif is_builtin and is_builtin(name) then
+                logger.dbg("ActionService: custom_actions.lua, action " .. i
+                    .. ": its id is a built-in action's; it keeps its position id")
+            else
+                named[name] = true
+                id = "config_" .. name
+            end
+        end
+        ids[i] = id
+    end
+    return ids
+end
+
+--- The stored list of app-made actions, every record with its id. A record
+--- that had none is given one and the list is saved at once: an id that is
+--- not on disk would be a position again at the next start.
+function ActionService:storedUserActions()
+    local list = self.settings:readSetting("custom_actions")
+    if type(list) ~= "table" then return {} end
+    if ActionService.ensureIds(list) then
+        self.settings:saveSetting("custom_actions", list)
+        self.settings:flush()
+    end
+    return list
+end
+
+--- The stored record of one app-made action (the record itself, not the
+--- registry's copy), or nil.
+function ActionService:getUserAction(id)
+    for _idx, record in ipairs(self:storedUserActions()) do
+        if type(record) == "table" and record.id == id then return record end
+    end
+    return nil
+end
+
+--- Add an app-made action. Returns the id it was given.
 function ActionService:addUserAction(action_data)
-    local custom_actions = self.settings:readSetting("custom_actions") or {}
+    local custom_actions = self:storedUserActions()
+    local taken = {}
+    for _idx, record in ipairs(custom_actions) do
+        if type(record) == "table" then taken[record.id] = true end
+    end
+    action_data.id = ActionService.mintId(taken)
     table.insert(custom_actions, action_data)
     self.settings:saveSetting("custom_actions", custom_actions)
     self.settings:flush()
     self.actions_cache = nil
+    return action_data.id
 end
 
--- Update a user-created action
-function ActionService:updateUserAction(index, action_data)
-    local custom_actions = self.settings:readSetting("custom_actions") or {}
-    if custom_actions[index] then
-        custom_actions[index] = action_data
-        self.settings:saveSetting("custom_actions", custom_actions)
-        self.settings:flush()
-        self.actions_cache = nil
+--- Replace the stored record of the app-made action with that id (the id
+--- stays). Returns false when no action has it.
+function ActionService:updateUserAction(id, action_data)
+    local custom_actions = self:storedUserActions()
+    for i, record in ipairs(custom_actions) do
+        if type(record) == "table" and record.id == id then
+            action_data.id = id
+            custom_actions[i] = action_data
+            self.settings:saveSetting("custom_actions", custom_actions)
+            self.settings:flush()
+            self.actions_cache = nil
+            return true
+        end
     end
+    return false
 end
 
--- Delete a user-created action. Its gesture-menu entries go with it (B609:
--- a key the registration cannot resolve was skipped with a debug line and
--- the Gestures screen could not list it). Returns the action removed and the
--- gesture keys dropped ("<context>:ui_<index>"), so the caller can take
--- KOReader's own bindings to its dispatcher id down too. (The app-made ids
--- above it shift down one, B576: a gesture on one of those names the old
--- position until B576 lands.)
-function ActionService:deleteUserAction(index)
-    local custom_actions = self.settings:readSetting("custom_actions") or {}
-    if custom_actions[index] then
-        local removed = table.remove(custom_actions, index)
-        self.settings:saveSetting("custom_actions", custom_actions)
-        local dropped = {}
-        local features = self.settings:readSetting("features") or {}
+-- The settings lists that name actions by id, beside the input windows' own
+-- (ActionService.getInputContextKeys): a deleted action is taken out of each
+local ID_LIST_KEYS = {
+    "highlight_menu_actions", "_dismissed_highlight_menu_actions",
+    "dictionary_popup_actions", "_dismissed_dictionary_popup_actions",
+    "general_menu_actions", "_dismissed_general_menu_actions",
+    "quick_actions_list", "_dismissed_quick_actions",
+    "file_browser_actions", "_dismissed_file_browser_actions",
+}
+local ID_LIST_FEATURES = {
+    "minimal_popup_actions", "auto_note_actions", "anki_export_actions",
+    "selection_menu_actions", "selection_menu_order",
+}
+
+--- Takes everything that names a deleted action by its id out of the
+--- settings: its on/off state, its gesture-menu entries and its place in
+--- every menu list. Nothing of another action is touched. Returns the
+--- gesture-menu keys dropped ("<context>:<id>"), so the caller can take
+--- KOReader's own bindings to their dispatcher ids down too (B609). The
+--- caller flushes.
+function ActionService:forgetId(id)
+    local suffix = ":" .. id
+    local function namesIt(key)
+        return type(key) == "string" and key:sub(-#suffix) == suffix
+    end
+    -- a list of ids, or of "<context>:<id>" keys: the entry goes, in place
+    local function dropFrom(list, matches)
+        if type(list) ~= "table" then return false end
+        local changed = false
+        for i = #list, 1, -1 do
+            if matches(list[i]) then
+                table.remove(list, i)
+                changed = true
+            end
+        end
+        return changed
+    end
+    local function isIt(entry) return entry == id end
+
+    local disabled = self.settings:readSetting("disabled_actions")
+    if type(disabled) == "table" then
+        local gone = {}
+        for key in pairs(disabled) do
+            if namesIt(key) then gone[#gone + 1] = key end
+        end
+        for _idx, key in ipairs(gone) do disabled[key] = nil end
+        if #gone > 0 then self.settings:saveSetting("disabled_actions", disabled) end
+    end
+
+    local keys = {}
+    for _idx, key in ipairs(ID_LIST_KEYS) do keys[#keys + 1] = key end
+    for _idx, key in ipairs(ActionService.getInputContextKeys()) do keys[#keys + 1] = key end
+    for _idx, key in ipairs(keys) do
+        local list = self.settings:readSetting(key)
+        if dropFrom(list, isIt) then self.settings:saveSetting(key, list) end
+    end
+    local dismissed_gestures = self.settings:readSetting("_dismissed_gesture_actions")
+    if dropFrom(dismissed_gestures, namesIt) then
+        self.settings:saveSetting("_dismissed_gesture_actions", dismissed_gestures)
+    end
+
+    local dropped = {}
+    local features = self.settings:readSetting("features")
+    if type(features) == "table" then
+        local changed = false
         if type(features.gesture_actions) == "table" then
-            local suffix = ":ui_" .. tostring(index)
             for key in pairs(features.gesture_actions) do
-                if type(key) == "string" and key:sub(-#suffix) == suffix then
-                    dropped[#dropped + 1] = key
-                end
+                if namesIt(key) then dropped[#dropped + 1] = key end
             end
             table.sort(dropped)
             for _idx, key in ipairs(dropped) do
                 features.gesture_actions[key] = nil
             end
-            if #dropped > 0 then
-                self.settings:saveSetting("features", features)
-            end
+            changed = #dropped > 0
         end
-        self.settings:flush()
-        self.actions_cache = nil
-        return removed, dropped
+        for _idx, key in ipairs(ID_LIST_FEATURES) do
+            if dropFrom(features[key], isIt) then changed = true end
+        end
+        if changed then self.settings:saveSetting("features", features) end
     end
+    return dropped
+end
+
+--- Delete the app-made action with that id, and everything that names it
+--- (forgetId). The other actions keep their ids, so nothing of theirs moves
+--- (B576). Returns the record removed and the gesture-menu keys dropped; nil
+--- when no action has the id.
+function ActionService:deleteUserAction(id)
+    local custom_actions = self:storedUserActions()
+    local index
+    for i, record in ipairs(custom_actions) do
+        if type(record) == "table" and record.id == id then
+            index = i
+            break
+        end
+    end
+    if not index then return nil end
+    local removed = table.remove(custom_actions, index)
+    self.settings:saveSetting("custom_actions", custom_actions)
+    local dropped = self:forgetId(id)
+    self.settings:flush()
+    self.actions_cache = nil
+    return removed, dropped
 end
 
 -- Get the behavior variant setting
@@ -806,7 +1021,7 @@ end
 -- (B607): every list reader keeps it that round, so a syntax error in the
 -- file does not strip its actions from every menu for good
 local function keptWhileFileBroken(service, id)
-    return service.custom_actions_error ~= nil and type(id) == "string" and id:match("^config_%d+$") ~= nil
+    return service.custom_actions_error ~= nil and type(id) == "string" and id:match("^config_[%w_]+$") ~= nil
 end
 
 -- Process a saved action list: prune stale IDs and inject new flagged defaults

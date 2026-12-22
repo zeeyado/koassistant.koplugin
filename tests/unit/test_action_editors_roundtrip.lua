@@ -123,6 +123,9 @@ local function world(custom, overrides)
     }
     local service = ActionService:new(settings)
     if service.init then service:init() end
+    -- what every start does: an action stored before ids were kept gets its
+    -- id (B576), so a Save below is compared with the record as it stands
+    service:storedUserActions()
     local plugin = { settings = settings, action_service = service,
         getProviderDisplayName = function(_s, id) return tostring(id) end }
     local pm = PromptsManager:new(plugin)
@@ -223,6 +226,8 @@ for _idx, door in ipairs(DOORS) do
         local want = deep(data.custom_actions[1])
         want.text = copy.text                 -- the copy has its own name
         want.enabled = nil                    -- a new action is on without saying so
+        TestRunner:assertTrue(type(copy.id) == "string" and copy.id ~= want.id, "and its own id (B576)")
+        want.id = copy.id
         local changed = diff(want, copy)
         TestRunner:assertEqual(table.concat(changed, "; "), "", "every setting came along")
     end)
@@ -610,7 +615,7 @@ TestRunner:test("no editor stores a record it built itself", function()
             if line:find("PromptsManager.mergeEdit(", 1, true) then merged = merged + 1 end
         end
     end
-    TestRunner:assertTrue(updates >= 2, "the Save paths are still where this test looks")
+    TestRunner:assertTrue(updates >= 1, "the Save path is still where this test looks")
     TestRunner:assertEqual(merged, updates, "every Save of a custom action goes through mergeEdit")
     TestRunner:assertTrue(src:find("updateUserPrompt", 1, true) == nil, "and none calls a function the service does not have")
     TestRunner:assertTrue(src:find("service:addUserAction(PromptsManager.mergeEdit(nil, state))", 1, true) ~= nil,

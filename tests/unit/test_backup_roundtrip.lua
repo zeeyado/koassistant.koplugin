@@ -906,6 +906,36 @@ do
     end)
 end
 
+-- ---------------------------------------------------------------------------
+-- The reader's own actions in a backup keep the ids its lists name them by (B576)
+-- ---------------------------------------------------------------------------
+TestRunner:suite("a restored list of the reader's own actions (B576)")
+TestRunner:test("a backup from before ids: each action gets its place's id BEFORE an invalid one is left out, and no gap stays", function()
+    local out, warnings = BackupManager:_validateCustomActions({
+        { text = "First", prompt = "a" },
+        { text = "No prompt" },
+        { text = "Third", prompt = "c" },
+    })
+    TestRunner:assertTrue(#out == 2, "two valid actions, in a list with no gap (a list is read up to its first gap)")
+    TestRunner:assertTrue(out[1].id == "ui_1", tostring(out[1].id))
+    TestRunner:assertTrue(out[2].text == "Third", tostring(out[2].text))
+    TestRunner:assertTrue(out[2].id == "ui_3", "the id the backup's menu lists name the third by")
+    TestRunner:assertTrue(#warnings == 1, "and the invalid one is reported")
+end)
+TestRunner:test("a backup that has ids keeps them as they are", function()
+    local out = BackupManager:_validateCustomActions({
+        { text = "Kept", prompt = "a", id = "ui_2" },
+        { text = "Newer", prompt = "b", id = "ui_1766400000_123456" },
+    })
+    TestRunner:assertTrue(out[1].id == "ui_2", tostring(out[1].id))
+    TestRunner:assertTrue(out[2].id == "ui_1766400000_123456", tostring(out[2].id))
+end)
+TestRunner:test("nothing stored: an empty list", function()
+    local out, warnings = BackupManager:_validateCustomActions(nil)
+    TestRunner:assertTrue(#out == 0, tostring(#out))
+    TestRunner:assertTrue(#warnings == 0, tostring(#warnings))
+end)
+
 wipeTmp()  -- the folder is this run's alone: nothing is left behind
 restoreMocks()
 return TestRunner:summary()

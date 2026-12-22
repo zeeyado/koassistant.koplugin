@@ -536,12 +536,18 @@ function PromptsManager:loadPrompts()
         return entry
     end
 
-    -- Track seen prompts to avoid duplicates from compound contexts
+    -- Track seen prompts to avoid duplicates from compound contexts. An
+    -- action is its id (B576): two actions that share a name are two rows
+    -- (by name, the second of two app-made actions was hidden, and so was the
+    -- library's Analyze Notes behind the book's)
     local seen = {}
+    local function rowKey(prompt)
+        return tostring(prompt.id or prompt.text) .. "|" .. (prompt.source or "")
+    end
 
     -- Add highlight prompts
     for _idx,prompt in ipairs(highlight_prompts) do
-        local key = prompt.text .. "|" .. (prompt.source or "")
+        local key = rowKey(prompt)
         if not seen[key] then
             table.insert(self.prompts, addPromptEntry(prompt, "highlight"))
             seen[key] = true
@@ -550,12 +556,12 @@ function PromptsManager:loadPrompts()
 
     -- Add book prompts (avoid duplicates for "both" context)
     for _idx,prompt in ipairs(book_prompts) do
-        local key = prompt.text .. "|" .. (prompt.source or "")
+        local key = rowKey(prompt)
         if not seen[key] then
             -- Check if this prompt already exists in highlight context
             local exists = false
             for _j,existing in ipairs(self.prompts) do
-                if existing.text == prompt.text and existing.source == prompt.source then
+                if existing.id == prompt.id and existing.source == prompt.source then
                     -- Change context to "both" (unless it's already a compound)
                     if existing.context ~= "both" then
                         existing.context = "both"
@@ -574,7 +580,7 @@ function PromptsManager:loadPrompts()
 
     -- Add library prompts
     for _idx,prompt in ipairs(library_prompts) do
-        local key = prompt.text .. "|" .. (prompt.source or "")
+        local key = rowKey(prompt)
         if not seen[key] then
             table.insert(self.prompts, addPromptEntry(prompt, "library"))
             seen[key] = true
@@ -583,12 +589,12 @@ function PromptsManager:loadPrompts()
 
     -- Add general prompts
     for _idx,prompt in ipairs(general_prompts) do
-        local key = prompt.text .. "|" .. (prompt.source or "")
+        local key = rowKey(prompt)
         if not seen[key] then
             -- Check if this prompt already exists in other contexts
             local exists = false
             for _j,existing in ipairs(self.prompts) do
-                if existing.text == prompt.text and existing.source == prompt.source then
+                if existing.id == prompt.id and existing.source == prompt.source then
                     -- Update context to include general (unless it's already a compound)
                     if existing.context == "highlight" then
                         existing.context = "highlight+general"
@@ -5780,13 +5786,9 @@ end
 function PromptsManager:addPrompt(state)
     local service = self.plugin.action_service
     if service then
-        -- Calculate the action ID that will be assigned
-        -- UI actions get IDs like "ui_1", "ui_2", etc.
-        local current_ui_actions = self.plugin.settings:readSetting("custom_actions") or {}
-        local new_action_id = "ui_" .. (#current_ui_actions + 1)
-
-        -- the record as every editor writes it (one copy: mergeEdit)
-        service:addUserAction(PromptsManager.mergeEdit(nil, state))
+        -- the record as every editor writes it (one copy: mergeEdit); the
+        -- service gives it its id (B576)
+        local new_action_id = service:addUserAction(PromptsManager.mergeEdit(nil, state))
 
         -- Add to highlight menu if requested (only for highlight-compatible contexts)
         local added_to_highlight_menu = false
@@ -5814,32 +5816,19 @@ function PromptsManager:updatePrompt(existing_prompt, state)
     local service = self.plugin.action_service
     if service then
         if existing_prompt.source == "ui" then
-            -- Extract index from prompt ID (format: "ui_N")
-            local index = nil
-            if existing_prompt.id and existing_prompt.id:match("^ui_(%d+)$") then
-                index = tonumber(existing_prompt.id:match("^ui_(%d+)$"))
-            end
             -- The stored record with what the reader changed in this editor
             -- written over it (mergeEdit, B575): never a record rebuilt from
-            -- the editor's own fields
-            local custom_prompts = self.plugin.settings:readSetting("custom_actions") or {}
-
-            if index then
-                service:updateUserAction(index, PromptsManager.mergeEdit(custom_prompts[index], state))
+            -- the editor's own fields. The record is found by the action's
+            -- id, never by its place in the list or its name (B576)
+            local stored = service:getUserAction(existing_prompt.id)
+            if stored and service:updateUserAction(existing_prompt.id, PromptsManager.mergeEdit(stored, state)) then
                 UIManager:show(InfoMessage:new{
                     text = _("Action updated successfully"),
                 })
             else
-                -- Fallback: find by original name
-                for i, prompt in ipairs(custom_prompts) do
-                    if prompt.text == existing_prompt.text then
-                        service:updateUserAction(i, PromptsManager.mergeEdit(prompt, state))
-                        UIManager:show(InfoMessage:new{
-                            text = _("Action updated successfully"),
-                        })
-                        break
-                    end
-                end
+                UIManager:show(InfoMessage:new{
+                    text = _("This action no longer exists, so nothing was saved."),
+                })
             end
         elseif existing_prompt.source == "config" then
             -- Prompts from custom_actions.lua cannot be edited via UI
@@ -5852,49 +5841,41 @@ end
 
 function PromptsManager:deletePrompt(prompt)
     if self.plugin.action_service and prompt.source == "ui" then
-        -- Find the index of this action in custom_actions
-        local custom_actions = self.plugin.settings:readSetting("custom_actions") or {}
-
-        for i = #custom_actions, 1, -1 do
-            if custom_actions[i].text == prompt.text then
-                local removed, dropped = self.plugin.action_service:deleteUserAction(i)
-                -- a bypass that pointed at it is cleared (B610): the fallback
-                -- would run KOReader's dictionary or menu with a one-line notice
-                if removed then
-                    local f = self.plugin.settings:readSetting("features") or {}
-                    local gone, cleared = "ui_" .. tostring(i), false
-                    for _idx, key in ipairs({ "dictionary_bypass_action", "highlight_bypass_action" }) do
-                        if f[key] == gone then
-                            f[key] = nil
-                            cleared = true
-                        end
-                    end
-                    if cleared then
-                        self.plugin.settings:saveSetting("features", f)
-                        self.plugin.settings:flush()
-                    end
-                end
-                -- Its gestures go with it (B609): the gesture-menu entries
-                -- (dropped above) and KOReader's own bindings to its dispatcher
-                -- ids, which would otherwise read "Unknown item"
-                local gestures = 0
-                if removed then
-                    local GesturePicker = require("koassistant.ui.gesture_picker")
-                    for _idx, key in ipairs(dropped or {}) do
-                        local context = key:match("^([^:]+):")
-                        if context then
-                            gestures = gestures + GesturePicker.forget(self.plugin,
-                                "koassistant_action_" .. context .. "_ui_" .. tostring(i))
-                        end
-                    end
-                end
-                UIManager:show(InfoMessage:new{
-                    text = gestures > 0 and _("Action deleted, with its gestures.")
-                        or _("Action deleted successfully"),
-                })
-                break
+        -- The action tapped, by its id (B576): never the last one of that
+        -- name, and the others keep their ids, so nothing of theirs moves
+        local gone = prompt.id
+        local removed, dropped = self.plugin.action_service:deleteUserAction(gone)
+        if not removed then return end
+        -- a bypass that pointed at it is cleared (B610): the fallback
+        -- would run KOReader's dictionary or menu with a one-line notice
+        local f = self.plugin.settings:readSetting("features") or {}
+        local cleared = false
+        for _idx, key in ipairs({ "dictionary_bypass_action", "highlight_bypass_action" }) do
+            if f[key] == gone then
+                f[key] = nil
+                cleared = true
             end
         end
+        if cleared then
+            self.plugin.settings:saveSetting("features", f)
+            self.plugin.settings:flush()
+        end
+        -- Its gestures go with it (B609): the gesture-menu entries
+        -- (dropped above) and KOReader's own bindings to its dispatcher
+        -- ids, which would otherwise read "Unknown item"
+        local gestures = 0
+        local GesturePicker = require("koassistant.ui.gesture_picker")
+        for _idx, key in ipairs(dropped or {}) do
+            local context = key:match("^([^:]+):")
+            if context then
+                gestures = gestures + GesturePicker.forget(self.plugin,
+                    "koassistant_action_" .. context .. "_" .. gone)
+            end
+        end
+        UIManager:show(InfoMessage:new{
+            text = gestures > 0 and _("Action deleted, with its gestures.")
+                or _("Action deleted successfully"),
+        })
     end
 end
 

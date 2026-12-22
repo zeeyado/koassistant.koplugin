@@ -971,6 +971,47 @@ local function runCustomActionsFileTests()
         TestRunner:assertTrue(has(list, "config_1") and not has(list, "config_2"), table.concat(list, ","))
     end)
 
+    TestRunner:test("an action that names itself in the file keeps its menu place when the file is reordered (B576)", function()
+        local data = { highlight_menu_actions = { "config_news", "config_2" } }
+        writeFile('return {\n'
+            .. '  { id = "news", text = "News", context = "highlight", prompt = "n" },\n'
+            .. '  { text = "Plain", context = "highlight", prompt = "p" },\n'
+            .. '}\n')
+        local service = serviceOn(data)
+        TestRunner:assertEqual(service:getAction("highlight", "config_news").text, "News")
+        TestRunner:assertEqual(service:getAction("highlight", "config_2").text, "Plain")
+        -- a new action is written above both
+        writeFile('return {\n'
+            .. '  { text = "Newcomer", context = "highlight", prompt = "x" },\n'
+            .. '  { id = "news", text = "News", context = "highlight", prompt = "n" },\n'
+            .. '  { text = "Plain", context = "highlight", prompt = "p" },\n'
+            .. '}\n')
+        service = serviceOn(data)
+        TestRunner:assertEqual(service:getAction("highlight", "config_news").text, "News", "the named one is found where it moved to")
+        TestRunner:assertTrue(has(service:getHighlightMenuActions(), "config_news"), "and is still in the menu")
+        TestRunner:assertEqual(service:getAction("highlight", "config_3").text, "Plain",
+            "an action with no name of its own is its position, as before: Plain is config_3 now")
+        TestRunner:assertTrue(not has(service:getHighlightMenuActions(), "config_2"), "and it left the menu with its old id")
+    end)
+
+    TestRunner:test("a named file action is kept in the lists while the file is broken, like a numbered one", function()
+        local data = { highlight_menu_actions = { "config_news", "config_1" } }
+        writeFile(BROKEN)
+        local service = serviceOn(data)
+        local list = service:getHighlightMenuActions()
+        TestRunner:assertTrue(has(list, "config_news") and has(list, "config_1"), table.concat(list, ","))
+    end)
+
+    TestRunner:test("a copied built-in's id line changes nothing: the action stays its position", function()
+        writeFile('return {\n'
+            .. '  { id = "explain", text = "My explain", context = "highlight", prompt = "e" },\n'
+            .. '}\n')
+        local service = serviceOn({})
+        TestRunner:assertEqual(service:getAction("highlight", "config_1").text, "My explain")
+        TestRunner:assertNil(service:getAction("highlight", "config_explain"))
+        TestRunner:assertTrue(service:getAction("highlight", "explain").text ~= "My explain", "the built-in is itself")
+    end)
+
     os.remove(path)
     os.remove(dir)
 end
@@ -991,27 +1032,262 @@ local function runDeleteGesturesTests()
             features = { gesture_actions = { ["book:ui_1"] = true, ["general:ui_2"] = true, ["book:summarize"] = true } },
         }
         local service = createService(data)
-        local removed, dropped = service:deleteUserAction(1)
+        local removed, dropped = service:deleteUserAction("ui_1")
         TestRunner:assertEqual(removed.text, "First")
         TestRunner:assertEqual(#dropped, 1)
         TestRunner:assertEqual(dropped[1], "book:ui_1")
         TestRunner:assertNil(data.features.gesture_actions["book:ui_1"], "its key is gone")
-        TestRunner:assertEqual(data.features.gesture_actions["general:ui_2"], true, "the other entries stay (the id shift is B576's)")
+        TestRunner:assertEqual(data.features.gesture_actions["general:ui_2"], true, "the other entries stay")
         TestRunner:assertEqual(data.features.gesture_actions["book:summarize"], true)
         TestRunner:assertEqual(#data.custom_actions, 1)
         TestRunner:assertEqual(data.custom_actions[1].text, "Second")
+        TestRunner:assertEqual(service:getAction("general", "ui_2").text, "Second",
+            "and the gesture on the second still runs the second (B576)")
     end)
 
-    TestRunner:test("an action with no gesture entries: nothing dropped; an index with nothing: nothing happens", function()
+    TestRunner:test("an action with no gesture entries: nothing dropped; an id nothing has: nothing happens", function()
         local data = {
             custom_actions = { { text = "First", context = "book", prompt = "a" } },
             features = { gesture_actions = { ["book:summarize"] = true } },
         }
         local service = createService(data)
-        local removed, dropped = service:deleteUserAction(1)
+        local removed, dropped = service:deleteUserAction("ui_1")
         TestRunner:assertEqual(removed.text, "First")
         TestRunner:assertEqual(#dropped, 0)
-        TestRunner:assertNil((service:deleteUserAction(3)))
+        TestRunner:assertNil((service:deleteUserAction("ui_3")))
+        TestRunner:assertNil((service:deleteUserAction(1)), "a place in the list is no id")
+    end)
+end
+
+-- =============================================================================
+-- The reader's own actions keep their ids (B576)
+-- =============================================================================
+
+local function runStableIdTests()
+    print("\n--- The reader's own actions keep their ids (B576) ---")
+
+    local function three()
+        return {
+            { text = "First", context = "highlight", prompt = "a" },
+            { text = "Second", context = "highlight", prompt = "b" },
+            { text = "Third", context = "highlight", prompt = "c" },
+        }
+    end
+    local function has(list, id)
+        for _idx, v in ipairs(list or {}) do
+            if v == id then return true end
+        end
+        return false
+    end
+
+    TestRunner:test("a list from before ids: each action keeps the id its place gave it, written into its record", function()
+        local data = { custom_actions = three() }
+        local service = createService(data)
+        TestRunner:assertEqual(service:getAction("highlight", "ui_2").text, "Second")
+        TestRunner:assertEqual(data.custom_actions[1].id, "ui_1")
+        TestRunner:assertEqual(data.custom_actions[2].id, "ui_2")
+        TestRunner:assertEqual(data.custom_actions[3].id, "ui_3")
+    end)
+
+    TestRunner:test("the report: delete the first of three; the third keeps its menu place and the second its off state", function()
+        local data = {
+            custom_actions = three(),
+            disabled_actions = { ["highlight:ui_2"] = true },
+            highlight_menu_actions = { "explain", "ui_3" },
+            features = { gesture_actions = {}, highlight_bypass_action = "ui_3" },
+        }
+        local service = createService(data)
+        local removed = service:deleteUserAction("ui_1")
+        TestRunner:assertEqual(removed.text, "First")
+        TestRunner:assertNil(service:getAction("highlight", "ui_1"), "the deleted id names nothing")
+        TestRunner:assertEqual(service:getAction("highlight", "ui_2").text, "Second")
+        TestRunner:assertEqual(service:getAction("highlight", "ui_2").enabled, false, "the second is still off")
+        TestRunner:assertEqual(service:getAction("highlight", "ui_3").text, "Third", "the third is still ui_3")
+        TestRunner:assertEqual(service:getAction("highlight", "ui_3").enabled, true, "and did not inherit the off state")
+        TestRunner:assertTrue(service:isInHighlightMenu("ui_3"), "the third is still in the highlight menu")
+        TestRunner:assertEqual(ActionService.bypassActionName({ action_service = service }, "highlight", "ui_3"), "Third",
+            "a bypass set to the third still names the third")
+    end)
+
+    TestRunner:test("the ids hold across a restart (a new service on the same settings)", function()
+        local data = { custom_actions = three() }
+        createService(data):deleteUserAction("ui_1")
+        local again = createService(data)
+        TestRunner:assertEqual(again:getAction("highlight", "ui_3").text, "Third")
+        TestRunner:assertNil(again:getAction("highlight", "ui_1"))
+        TestRunner:assertEqual(#data.custom_actions, 2)
+    end)
+
+    TestRunner:test("a new action gets an id no place can give, and it is returned", function()
+        local data = { custom_actions = three() }
+        local service = createService(data)
+        local id = service:addUserAction({ text = "Fourth", context = "highlight", prompt = "d" })
+        TestRunner:assertTrue(id:match("^ui_%d+_%d+$") ~= nil, "the time and a random number: " .. tostring(id))
+        TestRunner:assertEqual(data.custom_actions[4].id, id)
+        TestRunner:assertEqual(service:getAction("highlight", id).text, "Fourth")
+        TestRunner:assertEqual(data.custom_actions[1].id, "ui_1", "the ones from before keep theirs")
+        local id2 = service:addUserAction({ text = "Fifth", context = "highlight", prompt = "e" })
+        TestRunner:assertTrue(id2 ~= id, "two made in the same second differ")
+    end)
+
+    TestRunner:test("after a delete a new action never takes the freed place's id", function()
+        local data = { custom_actions = three(), highlight_menu_actions = { "ui_3" } }
+        local service = createService(data)
+        service:deleteUserAction("ui_3")
+        local id = service:addUserAction({ text = "New third", context = "highlight", prompt = "n" })
+        TestRunner:assertTrue(id ~= "ui_3", "it is the third in the list and still not ui_3")
+        TestRunner:assertTrue(not service:isInHighlightMenu(id), "so it is in no menu it was not put in")
+        TestRunner:assertTrue(not has(data.highlight_menu_actions, "ui_3"), "and the deleted one left the menu's list")
+    end)
+
+    TestRunner:test("the first action of an empty install is added to a list that then has ids", function()
+        local data = {}
+        local service = createService(data)
+        local id = service:addUserAction({ text = "Only", context = "general", prompt = "o" })
+        TestRunner:assertEqual(#data.custom_actions, 1)
+        TestRunner:assertEqual(service:getAction("general", id).text, "Only")
+    end)
+
+    TestRunner:test("Save keeps the id, finds the record by it, and refuses an id nothing has", function()
+        local data = { custom_actions = three() }
+        local service = createService(data)
+        service:deleteUserAction("ui_1")
+        TestRunner:assertTrue(service:updateUserAction("ui_3", { text = "Third, renamed", context = "highlight", prompt = "c2" }))
+        TestRunner:assertEqual(data.custom_actions[2].text, "Third, renamed", "the record at the second place, found by its id")
+        TestRunner:assertEqual(data.custom_actions[2].id, "ui_3", "the id stays")
+        TestRunner:assertEqual(data.custom_actions[1].text, "Second", "the other is untouched")
+        TestRunner:assertEqual(service:getUserAction("ui_3").prompt, "c2")
+        TestRunner:assertEqual(service:updateUserAction("ui_1", { text = "x", context = "highlight", prompt = "x" }), false)
+        TestRunner:assertEqual(service:updateUserAction(2, { text = "x", context = "highlight", prompt = "x" }), false,
+            "a place in the list is no id")
+        TestRunner:assertEqual(#data.custom_actions, 2)
+    end)
+
+    TestRunner:test("Delete takes what names the deleted action out of every list, and nothing else", function()
+        local data = {
+            custom_actions = three(),
+            disabled_actions = { ["highlight:ui_1"] = true, ["highlight:ui_2"] = true, ["highlight:explain"] = true },
+            highlight_menu_actions = { "ui_1", "explain", "ui_2" },
+            dictionary_popup_actions = { "ui_1", "ui_3" },
+            input_highlight_actions = { "ui_1", "ui_2" },
+            _dismissed_input_highlight_actions = { "ui_1", "eli5" },
+            _dismissed_gesture_actions = { "highlight:ui_1", "general:news_update" },
+            features = {
+                gesture_actions = { ["highlight:ui_1"] = true, ["highlight:ui_2"] = true },
+                minimal_popup_actions = { "translate", "ui_1", "ui_2" },
+                auto_note_actions = { "ui_1" },
+                selection_menu_order = { "ui_2", "ui_1" },
+            },
+        }
+        local service = createService(data)
+        local removed, dropped = service:deleteUserAction("ui_1")
+        TestRunner:assertEqual(removed.text, "First")
+        TestRunner:assertEqual(table.concat(dropped, ","), "highlight:ui_1")
+        TestRunner:assertNil(data.disabled_actions["highlight:ui_1"], "its off state")
+        TestRunner:assertEqual(data.disabled_actions["highlight:ui_2"], true, "another action's stays")
+        TestRunner:assertEqual(data.disabled_actions["highlight:explain"], true, "a built-in's stays")
+        TestRunner:assertEqual(table.concat(data.highlight_menu_actions, ","), "explain,ui_2")
+        TestRunner:assertEqual(table.concat(data.dictionary_popup_actions, ","), "ui_3")
+        TestRunner:assertEqual(table.concat(data.input_highlight_actions, ","), "ui_2")
+        TestRunner:assertEqual(table.concat(data._dismissed_input_highlight_actions, ","), "eli5")
+        TestRunner:assertEqual(table.concat(data._dismissed_gesture_actions, ","), "general:news_update")
+        TestRunner:assertNil(data.features.gesture_actions["highlight:ui_1"])
+        TestRunner:assertEqual(data.features.gesture_actions["highlight:ui_2"], true)
+        TestRunner:assertEqual(table.concat(data.features.minimal_popup_actions, ","), "translate,ui_2")
+        TestRunner:assertEqual(#data.features.auto_note_actions, 0, "the list stays a list (empty is not the default)")
+        TestRunner:assertEqual(table.concat(data.features.selection_menu_order, ","), "ui_2")
+        TestRunner:assertNil(data.features.anki_export_actions, "a list that was never stored is not made")
+    end)
+
+    TestRunner:test("an id that ends like another is not touched (ui_1 against ui_11)", function()
+        local list = {}
+        for i = 1, 11 do list[i] = { text = "A" .. i, context = "book", prompt = "p" } end
+        local data = {
+            custom_actions = list,
+            disabled_actions = { ["book:ui_1"] = true, ["book:ui_11"] = true },
+            features = { gesture_actions = { ["book:ui_1"] = true, ["book:ui_11"] = true } },
+        }
+        local service = createService(data)
+        local _removed, dropped = service:deleteUserAction("ui_1")
+        TestRunner:assertEqual(table.concat(dropped, ","), "book:ui_1")
+        TestRunner:assertEqual(data.disabled_actions["book:ui_11"], true)
+        TestRunner:assertEqual(data.features.gesture_actions["book:ui_11"], true)
+        TestRunner:assertEqual(service:getAction("book", "ui_11").text, "A11")
+    end)
+
+    TestRunner:test("ensureIds: a record without an id in a list that has ids is a newcomer and takes nobody's", function()
+        local list = {
+            { text = "Kept", id = "ui_2" },
+            { text = "Came later" },
+            { text = "Twin", id = "ui_2" },
+            { text = "Odd", id = "explain" },
+        }
+        TestRunner:assertTrue(ActionService.ensureIds(list))
+        TestRunner:assertEqual(list[1].id, "ui_2", "the first holder keeps it")
+        local seen = {}
+        for i = 2, 4 do
+            TestRunner:assertTrue(list[i].id:match("^ui_%d+_%d+$") ~= nil, "a new id for record " .. i .. ": " .. tostring(list[i].id))
+            TestRunner:assertNil(seen[list[i].id], "each its own")
+            seen[list[i].id] = true
+        end
+        TestRunner:assertEqual(ActionService.ensureIds(list), false, "a second pass changes nothing")
+    end)
+
+    TestRunner:test("ensureIds: nothing to do, nothing changed", function()
+        TestRunner:assertEqual(ActionService.ensureIds({}), false)
+        TestRunner:assertEqual(ActionService.ensureIds(nil), false)
+        local list = { { text = "A", id = "ui_1" }, { text = "B", id = "ui_1766400000_123456" } }
+        TestRunner:assertEqual(ActionService.ensureIds(list), false)
+    end)
+
+    TestRunner:test("a service that changes nothing writes nothing", function()
+        local writes = 0
+        local data = { custom_actions = { { text = "A", context = "book", prompt = "p", id = "ui_1" } } }
+        local service = createService(data)
+        local save = service.settings.saveSetting
+        service.settings.saveSetting = function(self_, key, value)
+            if key == "custom_actions" then writes = writes + 1 end
+            return save(self_, key, value)
+        end
+        service:getAction("book", "ui_1")
+        TestRunner:assertEqual(writes, 0, "ids already kept: no write at load")
+        data.custom_actions[1].id = nil
+        service.actions_cache = nil
+        service:getAction("book", "ui_1")
+        TestRunner:assertEqual(writes, 1, "a list from before ids: written once")
+        service.actions_cache = nil
+        service:getAction("book", "ui_1")
+        TestRunner:assertEqual(writes, 1, "and never again")
+    end)
+
+    TestRunner:test("custom_actions.lua: an action that names itself keeps that id wherever it stands", function()
+        local ids = ActionService.fileIds({
+            { text = "A" },
+            { text = "News", id = "news" },
+            { text = "C" },
+        })
+        TestRunner:assertEqual(table.concat(ids, ","), "config_1,config_news,config_3")
+        ids = ActionService.fileIds({
+            { text = "News", id = "news" },
+            { text = "A" },
+            { text = "C" },
+        })
+        TestRunner:assertEqual(table.concat(ids, ","), "config_news,config_2,config_3", "moved to the top: still config_news")
+    end)
+
+    TestRunner:test("custom_actions.lua: an id that is no name, is taken, or is a built-in's is ignored", function()
+        local ids = ActionService.fileIds({
+            { text = "Digits", id = "7" },
+            { text = "Space", id = "my news" },
+            { text = "Number", id = 3 },
+            { text = "First", id = "mine" },
+            { text = "Twin", id = "mine" },
+            { text = "Copied", id = "explain" },
+            { text = "Long", id = string.rep("a", 41) },
+            { text = "Fine", id = "Fine_2" },
+        }, function(name) return name == "explain" end)
+        TestRunner:assertEqual(table.concat(ids, ","),
+            "config_1,config_2,config_3,config_mine,config_5,config_6,config_7,config_Fine_2")
     end)
 end
 
@@ -1084,6 +1360,7 @@ local function runAll()
     runModelButtonTests()
     runCustomActionsFileTests()
     runDeleteGesturesTests()
+    runStableIdTests()
     runGestureDismissTests()
     runBypassLabelTests()
 

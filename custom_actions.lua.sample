@@ -17,6 +17,14 @@
 --   prompt          - The instruction sent to AI [REQUIRED]
 --                     Use {highlighted_text}, {title}, {author}, etc.
 --
+--   id              - A name of the action's own, e.g. id = "define_word" (letters, digits
+--                     and underscores, starting with a letter). With one, the action keeps
+--                     its on/off state, its places in the menus and its gestures wherever it
+--                     stands in this file. Without one it is known by its position: add
+--                     such actions at the end, since inserting or removing one shifts the
+--                     state and the menu places of those after it. (Adding an id to an
+--                     action you already use makes it a new action for the menus once.)
+--
 --   behavior_variant - A behavior id: "mini", "standard", "full", any file in behaviors/ (without .md), "none", or nil (use global)
 --   behavior_override - Custom behavior text (replaces variant if set)
 --
@@ -31,6 +39,7 @@ return {
     -- EXAMPLE 1: Simple action using global behavior
     -----------------------------------------------------------------------
     {
+        id = "define_word",  -- optional: keeps its menu places when this file is reordered
         text = "Define Word",
         context = "highlight",
         -- No behavior fields = uses global AI Behavior Style setting
