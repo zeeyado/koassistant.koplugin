@@ -22,6 +22,9 @@ KOAssistant works in four contexts: a passage you highlight, a book, your librar
 
 Select text in a document and tap **Chat/Action** in the highlight menu. The [input dialog](#managing-the-input-dialog) opens with the highlight actions. There you can also add extra instructions to any action before it runs (for example "esp. the economic implications" or "in simple terms").
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ask-a-passage.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ask-a-passage.gif" width="300" alt="A passage is held, Chat/Action tapped, a question typed, and the answer arrives in the chat window"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/explain-an-allusion.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/explain-an-allusion.gif" width="300" alt="A sentence that quotes a poem is held, Explain tapped, and the answer says which poem it is and why it is there"></a><br>
+<sub>A question of your own, and an action that needs no typing. KOAssistant 0.27.0</sub>
+
 Two faster routes skip the dialog:
 
 - **Actions in the highlight menu.** Frequently used actions can sit in KOReader's highlight menu as buttons of their own, such as "Explain" or "Translate (KOA)" (the mark is on a name one of KOReader's own buttons has too). Add one in the Action Manager: hold the action, then **+ Highlight Menu**. The other enabled highlight actions stay one tap away behind **Chat/Action**. See [Actions and Menus](Actions-and-Menus).
@@ -130,7 +133,8 @@ For documents you'll query many times, generate the summary ahead of time with t
 
 ## Book/document mode
 
-![About chat response](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/bookinfowmetadata.png)
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ask-the-book.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ask-the-book.gif" width="360" alt="A question about who is related to whom is typed into a book chat, and the answer arrives, up to the page the reader is on"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 Long-press a book in the file browser and tap **Chat/Action**, or, while reading, use Settings → Book Chat/Action or a gesture (KOAssistant: Book Chat/Action).
 

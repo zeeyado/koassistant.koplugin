@@ -53,6 +53,9 @@ You can add any of them to Quick Actions, the file browser or a gesture: see [Ac
 
 A "Previously on..." refresher to help you get back into a book after time away: the situation so far, recent events (in the most detail), the active threads, and the moment where you stopped. It adapts to the content: a "Previously on..." narrative for fiction, a "Where we left off..." refresher for non-fiction, a "Research progress so far..." refresher for academic papers. Deep into a book it first walks the whole arc so far in brief, then gives the recent stretch the detail. When highlights are shared it weaves in what you found notable; it reads your highlights, never your notes ([Privacy and Data](Privacy-and-Data)), and under spoiler protection only the ones up to the page you are on ([Spoiler Protection](Spoiler-Protection#your-highlights-and-notes)). A fresh Recap also tells the AI how long ago you last read the book (for example "Last read: 3 days ago"), from KOReader's reading statistics; nothing is sent when the statistics have no record of the book or when Reading position is off.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/recap.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/recap.gif" width="360" alt="A corner is tapped, Recap picked in Quick Actions, and the story so far arrives, up to the page the reader is on"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 Recap works with source selection: choose between extracted text (recommended, with incremental updates as you read) or AI knowledge only.
 
 - **With the book's text** (recommended): the AI analyzes the actual book content and produces accurate, book-specific results. Results are cached and labeled "Based on extracted document text."

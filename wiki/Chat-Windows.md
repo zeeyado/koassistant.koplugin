@@ -16,6 +16,9 @@ The chat, dictionary, translate and artifact windows share the gear menu, the sw
 
 The title bar has the gear icon on the left ([the gear menu](#the-gear-menu)) and **×** on the right. One row of buttons sits under the answer: **Reply**, **Copy**, **Save to Note**, **Notebook**, **More…** and **Close**. **More…** opens a menu with every other button of the window. Which buttons stand on the row, and in which order, is yours to choose ([Your own row](#your-own-row)).
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/chat-window.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/chat-window.png" width="360" alt="The chat window with a finished answer and one row of buttons: Reply, Copy, Save to Note, Notebook, More… and Close"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 | Button | Tap | Long-press |
 |---|---|---|
 | **↩️ Reply** (**Reply** without emoji icons) | Opens the Reply box ([Replying](#replying)) | |
@@ -124,7 +127,8 @@ The draft is cleared when you send the message or start a new chat. Closing the 
 
 ## Streaming
 
-![Streaming response](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/streaming.png)
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png" width="360" alt="An answer while it arrives: the title says AI is responding, and under the text stand Stop, Background, Autoscroll, the lightning button and two arrows"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 With streaming on (the default), responses appear in real time as the AI generates them. It works with all providers that support streaming. The window's title names the action being run, or reads "AI is responding" for a question you typed. From the first words until the answer is complete, dots move after the title: with the page standing still under your eyes, they are the sign that the rest is still arriving.
 

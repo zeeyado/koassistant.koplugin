@@ -152,7 +152,7 @@ Tap a line to see it done.
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-no-spoilers_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-no-spoilers_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-no-spoilers_phone.webp">
-    <img src="screenshots/readme/how-no-spoilers.webp" alt="Half way through a detective story the reader asks about a suspect, and the answer gives nothing away">
+    <img src="screenshots/readme/how-no-spoilers.webp" alt="Half way through a detective story the reader asks what an odd job is for, and the answer gives nothing away">
   </picture>
   <br>
   <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection">Spoiler Protection</a></sub>
