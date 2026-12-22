@@ -94,7 +94,7 @@ The **Ctx** button in the dictionary window turns context on or off for one look
 
 ### Show Excerpt
 
-**Settings → Dictionary Settings → Show Excerpt** (off by default; also on the gear menu of the dictionary windows) opens the answer with a short excerpt of the text around the word, the word in bold. It is for display only: nothing extra is sent, and it appears only for lookups that sent context (Ctx on). In the full chat window, **Hide Quote** hides it.
+**Settings → Dictionary Settings → Show Excerpt** (off by default; also on the gear menu of the dictionary windows) opens the answer with a short excerpt of the text around the word, the word in bold. It is for display only: nothing extra is sent, and it appears only for lookups that sent context (Ctx on). In the full chat window, **More… → Hide Quote** hides it.
 
 ### The text after the word
 

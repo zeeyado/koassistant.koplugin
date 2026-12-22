@@ -606,7 +606,7 @@ function Constants.koaLabel(text, surface, features, action)
 end
 
 --- Build the single-line usage indicator shown above AI responses, e.g.
---- "*[Reasoning/Thinking and Web search were used. Tap the gear icon to review details]*".
+--- "*[Reasoning/Thinking and Web search were used. Tap More… to review details]*".
 --- Combines every element that applies into ONE line so multi-feature responses
 --- don't stack separate bracket lines (chat viewer, artifact views, X-Ray full view).
 --- Deliberately untranslated, matching the previous per-line indicators (the exact
@@ -616,7 +616,10 @@ end
 ---              not exposed by the API (OpenAI)
 ---   web_search: true when web search ran
 ---   book_lookups: number of book-tool lookups (0 = ran, count unknown); nil = none
----   gear_hint: append "Tap the gear icon to review details" (chat viewer, once)
+---   gear_hint: append "Tap the gear icon to review details" (once per chat; a
+---              window whose gear holds Show Reasoning and Show Sources)
+---   more_hint: append "Tap More… to review details" instead (the chat window,
+---              where those two are buttons: under More… as shipped)
 --- @return string|nil One "*[...]*" markdown line without trailing newlines, or nil
 function Constants.buildUsageIndicator(opts)
     local items = {}
@@ -661,7 +664,9 @@ function Constants.buildUsageIndicator(opts)
     else
         line = joined .. (#items > 1 and " were used" or " was used")
     end
-    if opts.gear_hint then
+    if opts.more_hint then
+        line = line .. ". Tap More… to review details"
+    elseif opts.gear_hint then
         line = line .. ". Tap the gear icon to review details"
     end
     return "*[" .. line .. "]*"
@@ -732,21 +737,33 @@ Constants.XRAY_ENTRY_BUTTON_IDS = { "connections", "appearances", "history", "ch
     "illustrate", "pictures", "highlights", "group" }
 Constants.DEFAULT_XRAY_ENTRY_BUTTONS = { "connections", "appearances", "history", "chat" }
 
---- The ids of the buttons on an X-Ray entry's page, in the reader's order.
---- @param features table|nil The reader's settings
---- @return table ids A list of its own: the shipped ones while the reader set none
-function Constants.xrayEntryButtons(features)
-    local stored = type(features) == "table" and features.xray_entry_buttons
-    if type(stored) ~= "table" then stored = Constants.DEFAULT_XRAY_ENTRY_BUTTONS end
-    local known, ids, seen = {}, {}, {}
-    for _idx, id in ipairs(Constants.XRAY_ENTRY_BUTTON_IDS) do known[id] = true end
+--- A reader's own list of buttons (an X-Ray entry's page, a window's row:
+--- koassistant/ui/window_buttons.lua): of the stored ids the ones the list
+--- knows, once each, in the reader's order; the shipped ones while the reader
+--- set none. THE one reader of such a list.
+--- @param known table every id the list can hold
+--- @param shipped table the list as shipped
+--- @param stored any the reader's list (anything but a table: none set)
+--- @return table ids A list of its own
+function Constants.pickedButtons(known, shipped, stored)
+    if type(stored) ~= "table" then stored = shipped end
+    local is_known, ids, seen = {}, {}, {}
+    for _idx, id in ipairs(known) do is_known[id] = true end
     for _idx, id in ipairs(stored) do
-        if known[id] and not seen[id] then
+        if is_known[id] and not seen[id] then
             seen[id] = true
             ids[#ids + 1] = id
         end
     end
     return ids
+end
+
+--- The ids of the buttons on an X-Ray entry's page, in the reader's order.
+--- @param features table|nil The reader's settings
+--- @return table ids A list of its own: the shipped ones while the reader set none
+function Constants.xrayEntryButtons(features)
+    return Constants.pickedButtons(Constants.XRAY_ENTRY_BUTTON_IDS, Constants.DEFAULT_XRAY_ENTRY_BUTTONS,
+        type(features) == "table" and features.xray_entry_buttons or nil)
 end
 
 --- Whether an X-Ray entry's page also draws its connections as buttons, one

@@ -69,7 +69,7 @@ Right-to-left answers open in the Markdown view like any other: every paragraph 
 
 In a **dictionary window** of a right-to-left language (Arabic, Classical Arabic, Persian or Urdu; a custom language you typed counts only when spelled exactly as in this list) a paragraph that starts with a right-to-left word is laid out right-to-left, so a headword followed by a pronunciation guide and an English gloss stays on the right, and mixed entries keep their order in Plain Text too: see [Dictionary and Translation](Dictionary-and-Translation#right-to-left-languages).
 
-Plain text is your choice, never automatic: the **MD ON / TXT ON** button for one window, **Settings → Display Settings → Rendering → View Mode** for all of them, **Text Mode for Dictionary** for the dictionary windows. Fonts that do not render at all are a KOReader font question: see [Troubleshooting](Troubleshooting#font-issues-with-arabic-and-other-right-to-left-scripts).
+Plain text is your choice, never automatic: the view switch for one window (**More… → View** in the chat window, the **MD ON / TXT ON** button in the others), **Settings → Display Settings → Rendering → View Mode** for all of them, **Text Mode for Dictionary** for the dictionary windows. Fonts that do not render at all are a KOReader font question: see [Troubleshooting](Troubleshooting#font-issues-with-arabic-and-other-right-to-left-scripts).
 
 ## The interface's language
 

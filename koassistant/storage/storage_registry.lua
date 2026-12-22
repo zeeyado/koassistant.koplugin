@@ -121,6 +121,7 @@ Registry.SETTINGS_SUBKEYS = {
         "xray_default_depth",       -- global default for new X-Rays' depth rung (light/standard/deep; nil = standard)
         "xray_default_type",        -- global default for new X-Rays' type (auto/fiction/nonfiction/academic; nil = auto, B337c)
         "xray_entry_buttons",       -- the buttons on an X-Ray entry's page, in the reader's order (nil = as shipped; B943)
+        "chat_window_buttons",      -- the chat window's row of buttons, in the reader's order (anything but a list = as shipped; B744)
         "xray_carried_entries",     -- where carried entries are listed (categories/list; nil = categories; #116, B393)
         "xray_default_status",      -- global default for new X-Rays' status block (on/off; nil = on; B271)
         "run_recent_models",        -- the hold menu's recent "More models…" picks (B345; newest first)

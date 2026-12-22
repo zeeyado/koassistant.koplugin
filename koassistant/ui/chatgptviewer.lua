@@ -823,6 +823,7 @@ local function copyWithPicker(viewer, is_translate)
     local copy_anchor = viewer.button_table and function()
         local bt = viewer.button_table
         local btn = bt:getButtonById("copy_chat") or bt:getButtonById("copy_cache")
+            or bt:getButtonById("more")
         return btn and btn.dimen, true
     end or nil
     showContentPicker(_("Copy Content"), is_translate, function(selected_content)
@@ -1994,17 +1995,13 @@ function ChatGPTViewer:init()
   -- Save/Autosaved chat button -- moved to row 2 in the 2026-07 layout pass
   -- (row 1 = response actions; row 2 = chat state + display + nav).
   local save_chat_button = {
+    -- "Autosaved" while auto-save keeps this chat, "Saved" after a save by
+    -- hand; greyed in both cases, on the row and as a row of More…
     text_func = function()
-      -- Show "Autosaved" when auto-save is active for this chat:
-      -- auto_save_all_chats, OR auto_save_chats + already saved once
-      local features = self.configuration and self.configuration.features
-      local auto_save = features and (
-        features.auto_save_all_chats ~= false or
-        (features.auto_save_chats ~= false and features.chat_saved)
-      )
-      local skip_save = features and features.storage_key == "__SKIP__"
-      local expanded_from_skip = features and features.expanded_from_skip
-      return (auto_save and not skip_save and not expanded_from_skip) and _("Autosaved") or _("Save")
+      return (self:_saveButtonState())
+    end,
+    enabled_func = function()
+      return select(2, self:_saveButtonState())
     end,
     id = "save_chat",
     callback = function()
@@ -2132,6 +2129,7 @@ function ChatGPTViewer:init()
       },
       {
         text = _("Close"),
+        id = "close",
         callback = function()
           self:onClose()
         end,
@@ -3349,8 +3347,14 @@ function ChatGPTViewer:init()
       table.insert(buttons, translate_button_row1)
       table.insert(buttons, translate_button_row2)
     else
-      -- Add both rows
+      -- The chat window: the reader's picks on the row, the rest under More…
+      -- (window_buttons.lua; B744). Every button the window has is handed
+      -- over, the two old rows and what the gear held
+      local defs = self:_chatExtraButtons()
       for _idx, row in ipairs(default_buttons) do
+        for _j, def in ipairs(row) do table.insert(defs, def) end
+      end
+      for _idx, row in ipairs(require("koassistant.ui.window_buttons").rows(self, "chat", defs)) do
         table.insert(buttons, row)
       end
     end
@@ -3473,6 +3477,72 @@ function ChatGPTViewer:init()
     align = self.align,
     dimen = self.region,
     self.movable,
+  }
+end
+
+--- The Save button's words and whether a tap can save: "Autosaved" while
+--- auto-save keeps this chat (auto_save_all_chats, or auto_save_chats once the
+--- chat was saved), "Saved" after a save by hand (`_saved_label`, set where
+--- the save is made), "Save" otherwise. A chat that was told not to save
+--- (storage_key "__SKIP__") or was opened out of one can always be saved.
+-- @return string the words
+-- @return boolean whether a tap saves
+function ChatGPTViewer:_saveButtonState()
+  if self._saved_label then return self._saved_label, false end
+  local features = self.configuration and self.configuration.features
+  local auto_save = features and (
+    features.auto_save_all_chats ~= false or
+    (features.auto_save_chats ~= false and features.chat_saved)
+  )
+  local skip_save = features and features.storage_key == "__SKIP__"
+  local expanded_from_skip = features and features.expanded_from_skip
+  if auto_save and not skip_save and not expanded_from_skip then
+    return _("Autosaved"), false
+  end
+  return _("Save"), true
+end
+
+--- The chat window's buttons that were rows of its gear before the row became
+--- the reader's (B744): Export, and the two that show what an answer was made
+--- with. `menu_when`: as a row of More… only when the chat has something to
+--- show; on the row the button is grey then. Built outside init, whose
+--- closures are near LuaJIT's limit.
+-- @return table ButtonTable entries
+function ChatGPTViewer:_chatExtraButtons()
+  return {
+    {
+      text = _("Export"),
+      id = "export_chat",
+      callback = function()
+        self:showExportDialog()
+      end,
+    },
+    {
+      text = _("Reasoning"),
+      id = "show_reasoning",
+      enabled_func = function()
+        return self:hasReasoningContent()
+      end,
+      menu_when = function()
+        return self:hasReasoningContent()
+      end,
+      callback = function()
+        self:showReasoningViewer()
+      end,
+    },
+    {
+      text = _("Sources"),
+      id = "show_sources",
+      enabled_func = function()
+        return self:hasProvenanceContent()
+      end,
+      menu_when = function()
+        return self:hasProvenanceContent()
+      end,
+      callback = function()
+        self:showProvenanceViewer()
+      end,
+    },
   }
 end
 
@@ -6753,13 +6823,10 @@ function ChatGPTViewer:showPinStarDialog()
       and ("\u{2605} " .. _("Unstar Conversation"))
       or ("\u{2606} " .. _("Star Conversation"))
 
-  local pin_star_button = self.button_table and self.button_table:getButtonById("pin_star")
   local dialog
   dialog = ButtonDialog:new{
     shrink_unneeded_width = true,
-    anchor = pin_star_button and function()
-        return pin_star_button.dimen, true
-    end or nil,
+    anchor = self:_anchorToButton("pin_star"),
     buttons = {
       {
         {
@@ -7112,6 +7179,9 @@ function ChatGPTViewer:_handleScreenChange(immediate)
 
   -- Capture current state before closing
   local state = self:captureState()
+  -- (More…'s menu goes with the window: its rows act on this window, and the
+  -- button it hangs from moves)
+  if self._row_buttons then require("koassistant.ui.window_buttons").closeMore(self) end
   local above = windowsAbove(self)
 
   -- Close current viewer
@@ -7488,7 +7558,11 @@ function ChatGPTViewer:showViewerSettings()
   -- (showExportDialog needs chat history). Artifact (simple_view) viewers have no
   -- history AND their own Export button, so the gear entry is skipped there (it
   -- would otherwise fail with "No chat to export"). Slice (e) note B.
-  if not self.simple_view then
+  -- A window whose row is the reader's (window_buttons.lua) has Export, Show
+  -- Reasoning and Show Sources as buttons, on the row or under More…: its
+  -- gear holds settings alone.
+  local as_buttons = self._row_buttons and self._row_buttons.defs.export_chat ~= nil
+  if not self.simple_view and not as_buttons then
     table.insert(buttons, {
       {
         text = _("Export"),
@@ -7505,7 +7579,7 @@ function ChatGPTViewer:showViewerSettings()
   -- web_search_used booleans, so there is no content to show and the rows sat
   -- permanently disabled there. Skip them like Export above; the Info button
   -- already reports "Reasoning: Yes" / "Web search: Yes" for artifacts.
-  if not self.simple_view then
+  if not self.simple_view and not as_buttons then
     table.insert(buttons, {
       {
         text = _("Show Reasoning"),
@@ -7634,7 +7708,9 @@ end
 function ChatGPTViewer:_anchorToButton(button_id)
   if not self.button_table then return nil end
   return function()
+    -- (a button the reader keeps under More…: its menu hangs from More…)
     local btn = self.button_table:getButtonById(button_id)
+      or self.button_table:getButtonById("more")
     return btn and btn.dimen, true
   end
 end

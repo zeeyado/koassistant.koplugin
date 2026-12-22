@@ -837,21 +837,58 @@ local function runProvenanceTests()
         })
         local text = h:createResultText(nil, { features = {} })
         TestRunner:assertContains(text,
-            "*[Reasoning/Thinking, Web search and Book search (2 lookups) were used. Tap the gear icon to review details]*")
+            "*[Reasoning/Thinking, Web search and Book search (2 lookups) were used. Tap More… to review details]*")
         -- One combined line, not stacked per-feature lines
         local _, brackets = text:gsub("%*%[", "")
         TestRunner:assertEqual(brackets, 1)
     end)
 
-    TestRunner:test("gear hint appears only on first indicator-bearing response", function()
+    TestRunner:test("the hint appears only on first indicator-bearing response", function()
         local h = MessageHistory:new("system")
         h:addUserMessage("q1")
         h:addAssistantMessage("a1", nil, "thinking")
         h:addUserMessage("q2")
         h:addAssistantMessage("a2", nil, "thinking")
         local text = h:createResultText(nil, { features = {} })
-        local _, hints = text:gsub("Tap the gear icon", "")
+        local _, hints = text:gsub("Tap More… to review details", "")
         TestRunner:assertEqual(hints, 1)
+    end)
+
+    -- Show Reasoning and Show Sources are buttons of the chat window (under
+    -- More… as shipped; B744) and rows of the gear in the windows that keep
+    -- their own rows: the hint names the place of the window it is shown in.
+    TestRunner:test("the hint names where the window keeps the details", function()
+        local function textFor(features)
+            local h = MessageHistory:new("system")
+            h:addUserMessage("question")
+            h:addAssistantMessage("answer", nil, nil, nil, { web_search = true })
+            return h:createResultText(nil, { features = features })
+        end
+        TestRunner:assertContains(textFor({}), "*[Web search was used. Tap More… to review details]*")
+        -- a dictionary window (its own rows: minimal_buttons) and the translate window
+        for _idx, features in ipairs({ { translate_view = true }, { minimal_buttons = true },
+                { compact_view = true, minimal_buttons = true }, { dictionary_view = true, minimal_buttons = true } }) do
+            local text = textFor(features)
+            TestRunner:assertContains(text, "*[Web search was used. Tap the gear icon to review details]*")
+            TestRunner:assertEqual(text:find("Tap More…", 1, true), nil, "one place, not two")
+        end
+        -- an action that shows its answer in the small window with the chat window's buttons
+        for _idx, flag in ipairs({ "compact_view", "dictionary_view" }) do
+            TestRunner:assertContains(textFor({ [flag] = true }),
+                "*[Web search was used. Tap More… to review details]*", flag .. " with the chat's row")
+        end
+    end)
+
+    -- the viewer picks its rows by the same two flags, in this order
+    TestRunner:test("the hint's two flags are the ones the window picks its rows by", function()
+        local handle = assert(io.open("koassistant/ui/chatgptviewer.lua", "r"))
+        local viewer = handle:read("*a")
+        handle:close()
+        local a = viewer:find("if self.minimal_buttons then\n      table.insert(buttons, minimal_button_row1)", 1, true)
+        local b = viewer:find("elseif self.translate_view then\n      table.insert(buttons, translate_button_row1)", 1, true)
+        local c = viewer:find('require("koassistant.ui.window_buttons").rows(self, "chat", defs)', 1, true)
+        TestRunner:assertEqual((a and b and c and a < b and b < c) and true or false, true,
+            "the chain of rows changed: the hint's flags follow it")
     end)
 end
 

@@ -9,11 +9,11 @@ Every answer opens in a window where you read it, reply, copy or save it, and ch
 - **Artifact windows**: summaries, analyses, a book's About, AI Wiki entries, pinned answers, X-Ray versions and the like. Their buttons (→ Chat, Info, Regenerate, Delete and others) are on [Artifacts and Caching](Artifacts-and-Caching).
 - **Minimal Popup**: a small popup for short answers, with no button row ([below](#minimal-popup)).
 
-The chat, dictionary, translate and artifact windows share the gear menu, the **MD ON / TXT ON** toggle, the long-press on **Close** and text selection. All of them but the compact dictionary popup follow the window size setting.
+The chat, dictionary, translate and artifact windows share the gear menu, the switch between Markdown and Plain Text (**MD ON / TXT ON**; in the chat window it is **More… → View** unless you put the button on the row), the long-press on **Close** and text selection. All of them but the compact dictionary popup follow the window size setting.
 
 ## The chat window
 
-The title bar has the gear icon on the left ([the gear menu](#the-gear-menu)) and **×** on the right. Two rows of buttons sit under the answer.
+The title bar has the gear icon on the left ([the gear menu](#the-gear-menu)) and **×** on the right. One row of buttons sits under the answer: **Reply**, **Copy**, **Save to Note**, **Notebook**, **More…** and **Close**. **More…** opens a menu with every other button of the window. Which buttons stand on the row, and in which order, is yours to choose ([Your own row](#your-own-row)).
 
 | Button | Tap | Long-press |
 |---|---|---|
@@ -21,17 +21,36 @@ The title bar has the gear icon on the left ([the gear menu](#the-gear-menu)) an
 | **Copy** | Copies the chat in the form set by **Settings → Chat & Export Settings → Content Format → Copy Content** | Asks what to copy this time |
 | **Save to Note** | Saves the answer at once as a KOReader note attached to your highlight. Highlight chats only; see [Contexts and Chat](Contexts-and-Chat#save-to-note) | Asks what to put in the note this time, or opens the note editor first (**Edit before saving…**) |
 | **Notebook** | **Add Chat to Notebook**, **Add (choose format)...**, and once the book has a notebook, **View Notebook** and **Edit Notebook**. Grayed out in general and library chats | Same as tap |
-| **Pin / ★** (📌 / ⭐ with emoji icons) | **Pin Last Response as Artifact** (or **Unpin from Artifacts**) and **Star Conversation** (or **Unstar Conversation**) | A one-line hint |
-| **#** (🏷️ # with emoji icons) | Add or manage this chat's tags | A one-line hint |
-| **Save** / **Autosaved** | Saves the chat. Reads **Autosaved** when auto-save already keeps it | Closes everything (below) |
-| **MD ON** / **TXT ON** | Switches this chat between Markdown and Plain Text ([view modes](#markdown-and-plain-text)) | The **Display** menu: the default view mode and other display options |
-| **Hide Quote** / **Show Quote** | Hides or shows your highlighted text in this chat. Grayed out when there is none | The quote defaults for new chats ([Quotes](#quotes)) |
-| **⇱** / **⇲** | Jumps to the top or the end | Closes everything |
+| **More…** | A menu that hangs from the button: every button that is not on the row (the next table) and, last, **Buttons in this window…** | The list that picks the row ([Your own row](#your-own-row)) |
 | **Close** | Closes the window | Closes everything |
+
+Under **More…** as shipped:
+
+| Row of More… | Tap | Long-press |
+|---|---|---|
+| **Pin / ★** | **Pin Last Response as Artifact** (or **Unpin from Artifacts**) and **Star Conversation** (or **Unstar Conversation**) | A one-line hint |
+| **# Tags** | Add or manage this chat's tags | A one-line hint |
+| **Save** / **Autosaved** | Saves the chat. Reads **Autosaved**, grayed out, when auto-save already keeps it | |
+| **Export** | Writes the chat to a file ([Copy and export](#copy-and-export)) | |
+| **Show Reasoning**, **Show Sources** | The model's reasoning, and the web sources and book lookups ([Show Sources and Show Reasoning](#show-sources-and-show-reasoning)). Each row is there only when the chat has something to show | |
+| **View: Markdown** / **View: Plain Text** | Switches this chat between Markdown and Plain Text ([view modes](#markdown-and-plain-text)) | The **Display** menu: the default view mode and other display options |
+| **Hide Quote** / **Show Quote** | Hides or shows your highlighted text in this chat. Grayed out when there is none | The quote defaults for new chats ([Quotes](#quotes)) |
+| **⇱ First page**, **⇲ Last page** | Jumps to the top or the end | |
+
+A menu that one of these buttons opens (the Pin and Star rows, what to copy, the Notebook rows) hangs from its button, or from **More…** while the button is under it. On the row the same buttons have short labels: **Pin / ★** (📌 / ⭐ with emoji icons), **#** (🏷️ #), **MD ON** / **TXT ON**, **⇱**, **⇲**, **Reasoning** and **Sources** (the last two grayed out while the chat has nothing to show).
+
+### Your own row
+
+**More… → Buttons in this window…**, a long-press on **More…**, or **Settings → Menus & Buttons → Chat Window Buttons** opens the list of every button the chat window has. Tap a button to put it on the row or to take it off; long-press one that is on the row to move it. What is not ticked is a row of **More…**.
+
+- **How many fit:** the row holds as many buttons as fit at a size you can read: six on most e-readers, more on a wide screen. A ticked button that has no room says so in the list ("no room: under More…") and stays under More… until you take another button off the row.
+- **More… and Close:** More… cannot be taken off, since it holds every other button, but you can move it. Close can be taken off: the **×** in the corner closes the window too.
+- **Button Rows**, at the foot of the list and under **Settings → Menus & Buttons**: **One** (as shipped) or **Two**. With Two, and a list you have not arranged yourself, the window has the two rows of earlier versions: Reply, Copy, Save to Note, Notebook, Pin / ★ and #, then MD ON, Hide Quote, ⇱, ⇲, More… and Close.
+- **Reset to defaults** is in the list's ☰ menu. The setup is one for all chats, and a change made from a chat window shows in that window as soon as the list closes.
 
 Saving, tags, pinning and starring are explained on [Conversations, Notebooks and Export](Conversations-Notebooks-and-Export).
 
-**Hold to close everything:** a long press on **Close** or on the title bar's X in any KOAssistant window (in the chat window also on **Save**, **⇱** and **⇲**) closes that window, any dictionary windows under it, and the highlight menu, taking you straight back to the page in one gesture.
+**Hold to close everything:** a long press on **Close** or on the title bar's X in any KOAssistant window (in the chat window also on **Save**, **⇱** and **⇲** while they stand on the row) closes that window, any dictionary windows under it, and the highlight menu, taking you straight back to the page in one gesture.
 
 **Other ways to close a window:** **×** in the title bar, a tap outside the window, the Back key, or any multiswipe.
 
@@ -55,8 +74,7 @@ Tap the gear icon in the title bar:
 - **Reset to Defaults**: font size 20 and Auto alignment.
 - **Window Size**: Standard or Expanded, the same setting as Display Settings ([Window size and rotation](#window-size-and-rotation)). Not offered on compact dictionary popups.
 - **Show Excerpt** (dictionary windows only): the same setting as **Settings → Dictionary Settings → Show Excerpt**; see [Dictionary and Translation](Dictionary-and-Translation).
-- **Export**: writes the chat to a file ([Copy and export](#copy-and-export)).
-- **Show Reasoning** and **Show Sources**: see [Show Sources and Show Reasoning](#show-sources-and-show-reasoning).
+- **Export**, **Show Reasoning** and **Show Sources**, in dictionary and translate windows: see [Copy and export](#copy-and-export) and [Show Sources and Show Reasoning](#show-sources-and-show-reasoning). The chat window has the three as buttons, under **More…** as shipped.
 - **Show Debug** / **Hide Debug**: shows what was sent to the AI in this window and its replies only; the **Settings → Advanced → Show Debug in Chat** setting stays as it is. See [Advanced Configuration and Development](Advanced-Configuration-and-Development).
 
 Font size and alignment **persist across opens**, artifact and X-Ray windows included, so you only set them once. Artifact windows leave out Export, Show Reasoning and Show Sources: they have their own Export button.
@@ -211,10 +229,10 @@ KOAssistant offers two view modes for displaying AI responses.
 
 **How to switch:**
 
-- **This chat**: tap **MD ON / TXT ON** in the window's bottom row. The window stays at the text you were reading, and the choice stays with the chat: replies, closing it and reopening it keep it.
-- **Your default**: **Settings → Display Settings → Rendering → View Mode**, or long-press **MD ON / TXT ON** and tap **Default view mode**. Every chat you have not switched follows it.
+- **This chat**: **More… → View: Markdown** in the chat window (the row then reads **View: Plain Text**); in the other windows, and in a chat window whose row has it, the **MD ON / TXT ON** button. The window stays at the text you were reading, and the choice stays with the chat: replies, closing it and reopening it keep it.
+- **Your default**: **Settings → Display Settings → Rendering → View Mode**, or long-press the switch (the button, or its row under More…) and tap **Default view mode**. Every chat you have not switched follows it.
 
-Long-pressing **MD ON / TXT ON** opens the **Display** menu: **Default view mode**, **Latest reply on new page**, **Font Size**, **Alignment** and **Strip markdown in text mode**, the same settings as in the gear menu and Display Settings.
+Long-pressing the switch opens the **Display** menu: **Default view mode**, **Latest reply on new page**, **Font Size**, **Alignment** and **Strip markdown in text mode**, the same settings as in the gear menu and Display Settings.
 
 **If text does not render correctly in the Markdown view**, switch to Plain Text: the Markdown renderer draws each script in its own face (Arabic, Persian and Urdu in the right-to-left font; Hebrew, Devanagari and emoji in fixed faces) and a letter none of those cover in a fallback face, while Plain Text uses KOReader's interface fonts letter by letter. See [Troubleshooting](Troubleshooting).
 
@@ -227,7 +245,7 @@ Long-pressing **MD ON / TXT ON** opens the **Display** menu: **Default view mode
 - **Right-to-left text font** (Noto Naskh Arabic): the font of Arabic, Persian and Urdu letters in the Markdown view, wherever they appear, and in the X-Ray card's footnote panel. **Noto Sans Arabic UI** is the face of KOReader's own text windows; any font KOReader knows can be picked, each row drawn in its own face (a font you copy into KOReader's fonts folder appears after a restart); **None** keeps the window's fallback font for those letters. Hebrew and Devanagari have their own fixed faces; Bengali keeps the window's fallback font. Grayed out while Plain Text is your default.
 - **Text Mode for Dictionary** (off; under **Settings → Dictionary Settings**): dictionary windows always use Plain Text, whatever your view mode.
 
-A chat whose **MD ON / TXT ON** you tapped keeps that choice across replies, a reopen and a rotation; no window switches to Plain Text on its own.
+A chat whose view you switched keeps that choice across replies, a reopen and a rotation; no window switches to Plain Text on its own.
 
 The languages themselves are set on [Languages](Languages).
 
@@ -240,7 +258,7 @@ The languages themselves are set on [Languages](Languages).
 
 In a highlight chat the window shows the text you highlighted above the conversation. A highlight of several paragraphs is quoted with its paragraphs apart.
 
-- Tap **Hide Quote** / **Show Quote** to hide or show it in this chat (useful for long selections).
+- **More… → Hide Quote** (then **Show Quote**) hides or shows it in this chat (useful for long selections).
 - Long-press it for **Quote display (new chats)**: **Hide quotes by default**, and **Auto-hide long quotes** (used only while the first is off).
 - The same defaults live under **Settings → Display Settings → Highlights**: **Hide Highlighted Text** (off), **Hide Long Highlights** (on) and **Long Highlight Threshold** (default 280), the length above which a quote counts as long.
 - The translate window has its own **Show Original** / **Hide Original** button; see [Dictionary and Translation](Dictionary-and-Translation).
@@ -341,23 +359,23 @@ An action run on words you selected in a window is given what it is given for a 
 
 ## Show Sources and Show Reasoning
 
-**The usage line.** Above an answer that used reasoning, web search or AI Book Tools, one line in italics says so, for example *[Reasoning/Thinking and Web search were used. Tap the gear icon to review details]*. Book lookups read "Book search (N lookups)", or "Book text read in full" when the AI was sent the whole text. Only the first such line in a chat carries the gear hint. Dictionary windows leave reasoning out of the line (Show Reasoning still has it), and artifact windows show the line too. Each part has its own switch, all on by default: **Settings → Advanced → Reasoning → Show Indicator in Chat**, **Settings → Advanced → Web Search → Show Indicator in Chat** and **Settings → Advanced → AI Book Tools: Show Indicator in Chat**.
+**The usage line.** Above an answer that used reasoning, web search or AI Book Tools, one line in italics says so, for example *[Reasoning/Thinking and Web search were used. Tap More… to review details]*. Book lookups read "Book search (N lookups)", or "Book text read in full" when the AI was sent the whole text. Only the first such line in a chat carries the hint, which names **More…** in the chat window and the gear icon in a dictionary or translate window. Dictionary windows leave reasoning out of the line (Show Reasoning still has it), and artifact windows show the line too. Each part has its own switch, all on by default: **Settings → Advanced → Reasoning → Show Indicator in Chat**, **Settings → Advanced → Web Search → Show Indicator in Chat** and **Settings → Advanced → AI Book Tools: Show Indicator in Chat**.
 
-**Show Sources** (gear menu; grayed out unless the chat used web search or AI Book Tools) opens **Sources & Lookups**, which lists for each response:
+**Show Sources** (under **More…** in the chat window once the chat used web search or AI Book Tools; in a dictionary or translate window a row of the gear menu, grayed out until then) opens **Sources & Lookups**, which lists for each response:
 
 - the **web search queries** the AI ran and the **web sources** it consulted, page titles linked to their URLs (tap one for the link dialog). Gemini's Google redirect links show as titles only. When a provider reports no sources, the viewer says so ("Web search was used, but this provider/response did not report sources.").
 - the **book lookups** the AI performed ("Book lookups: N"), with the pages where each search hit.
 
 The sources persist with the chat. Pre-search prose is preserved behind an inline *[Searched the web]* marker rather than being discarded.
 
-**Show Reasoning** (gear menu; grayed out unless the chat has reasoning) opens **AI Reasoning**: the model's reasoning for each response, in Plain Text to keep its line breaks. OpenAI does not expose reasoning content, so its entries only say that reasoning was requested (and at what effort). Chats from older versions may say reasoning was used but its content was not captured.
+**Show Reasoning** (under **More…** in the chat window once the chat has reasoning; in a dictionary or translate window a row of the gear menu, grayed out until then) opens **AI Reasoning**: the model's reasoning for each response, in Plain Text to keep its line breaks. OpenAI does not expose reasoning content, so its entries only say that reasoning was requested (and at what effort). Chats from older versions may say reasoning was used but its content was not captured.
 
 Both viewers support text selection, **Copy**, **Export** (a `.txt` file in a folder you pick) and the **MD ON / TXT ON** toggle, like the main chat. Artifact windows have neither row; their **Info** button says whether reasoning or web search was used. How reasoning, web search and book lookups work is on [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
 
 ## Copy and export
 
 - **Copy** (chat window) copies the chat in the form set by **Settings → Chat & Export Settings → Content Format → Copy Content**; long-press it to choose each time. Dictionary and translate windows follow their own Copy Content rows.
-- **Export** (gear menu) writes the chat to a file: the content **Save to File Content** names, as Markdown or plain text per **Export Style** (both under **Settings → Chat & Export Settings → Content Format**), into the folder set by **Settings → Chat & Export Settings → Save Location**. It writes a file only; use Copy for the clipboard. The copy-or-save chooser belongs to the Chat History browser.
+- **Export** (under **More…** in the chat window, in the gear menu of a dictionary or translate window) writes the chat to a file: the content **Save to File Content** names, as Markdown or plain text per **Export Style** (both under **Settings → Chat & Export Settings → Content Format**), into the folder set by **Settings → Chat & Export Settings → Save Location**. It writes a file only; use Copy for the clipboard. The copy-or-save chooser belongs to the Chat History browser.
 - **Artifact windows** have their own **Copy** and **Export** buttons; both add a header with the artifact's details, and Export asks for a folder.
 - **The Sources and Reasoning viewers** export a `.txt` file to a folder you pick.
 

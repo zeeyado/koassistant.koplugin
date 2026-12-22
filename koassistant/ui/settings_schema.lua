@@ -3284,6 +3284,42 @@ local SettingsSchema = {
                     help_text = _("When you select words in a window (a footnote, a lookup entry, an answer, an X-Ray entry) and start a chat or run an action on them, this much of that window's own text goes along as context: the whole text when it is short (up to 8,000 characters; up to 2,000 for a footnote, which is the book's own text) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. An action takes it where it would take the text around a selection in the book: Translate takes none unless its own Include Surrounding Context is on, and dictionary actions take the words' sentence as Dictionary Settings say. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is; hold the chip to change it here. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) is asked for when it is sent."),
                     separator = true,
                 },
+                -- The buttons under an answer (B744): which stand on the
+                -- window's row and in which order (window_buttons.lua)
+                {
+                    id = "window_buttons_header",
+                    type = "header",
+                    text = _("Window buttons"),
+                },
+                {
+                    id = "chat_window_buttons",
+                    type = "action",
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        return T(_("Chat Window Buttons: %1"),
+                            #require("koassistant.ui.window_buttons").picked("chat", f))
+                    end,
+                    callback = "showChatWindowButtons",
+                    keep_menu_open = true,
+                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. As shipped: Reply, Copy, Save to Note, Notebook, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window. More… itself stays. One setup for all chats. Also under More… in a chat window (Buttons in this window…), and a long press on More… opens it."),
+                },
+                {
+                    id = "window_button_rows",
+                    type = "radio",
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        return T(_("Button Rows: %1"),
+                            require("koassistant.ui.window_buttons").rowCount(f) == 2 and _("Two") or _("One"))
+                    end,
+                    path = "features.window_button_rows",
+                    default = 1,
+                    options = {
+                        { value = 1, text = _("One row, the rest under More…") },
+                        { value = 2, text = _("Two rows") },
+                    },
+                    help_text = _("How many rows of buttons the chat window has. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold what they held before, with More… in place of Save. Also at the foot of Chat Window Buttons."),
+                    separator = true,
+                },
                 -- (The old tail "Input dialog" header + gear-pointer info row is
                 -- gone since round 4 2026-08-17: superseded by the Input dialogs
                 -- section above — its id also collided with that section's header.)

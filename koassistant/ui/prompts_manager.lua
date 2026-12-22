@@ -7014,16 +7014,193 @@ function PromptsManager:showAnkiColumnsManager(on_close_callback)
 end
 
 -- ============================================================
--- Entry Page Buttons Manager (B943)
+-- Button List Managers (B943, B744)
 -- ============================================================
 
--- The buttons on an X-Ray entry's page (Constants.xrayEntryButtons): which
--- ones are on the page and in which order, one setup for all books. A list
--- like the Anki columns': a tap ticks, a hold moves. What is not ticked is a
--- row of the page's More…. Not one of the action menus, so its ☰ has no
--- carousel.
+-- A list that picks which of a surface's buttons stand on it and in which
+-- order, one setup for all books. A list like the Anki columns': a tap
+-- ticks, a hold moves. What is not ticked is a row of that surface's More….
+-- ONE manager for every such list (an X-Ray entry's page, a window's row),
+-- each a spec:
+--   field        where the open list is kept on this manager (self[field])
+--   title(n)     the list's title with n buttons ticked
+--   help, foot   the grey first and last line (a string, or a function for
+--                words that follow one of the list's own dials)
+--   all()        every id the list can hold: the order of the unticked ones
+--   ids()        the ticked ids in their order
+--   save(ids)    stores them
+--   words(id)    a button's name, and what it is for
+--   locked       { [id] = why }: a tap on that row says why and changes nothing
+--   tail         { [id] = true }: the buttons that close the list as shipped
+--                (More…, Close); a newly ticked button goes before them
+--   reset_text   the question before Reset to defaults
+--   reset()      stores the list as shipped
+--   dials()      the list's own settings, as rows under the buttons:
+--                { { text = ..., hint = ..., callback = function() end } };
+--                a tap runs the callback, then the list is drawn again
+-- Not one of the action menus, so its ☰ has no carousel.
 
--- A button's name in the list, and what it is for
+-- The ticked ids after a tap on one button's row: a ticked button leaves
+-- the list, any other becomes its last, or the last before the buttons that
+-- close the list (`tail`), one of those excepted
+local function buttonListToggled(ids, id, tail)
+    local out, was_on = {}, false
+    for _idx, v in ipairs(ids) do
+        if v == id then was_on = true else out[#out + 1] = v end
+    end
+    if not was_on then
+        local at = #out + 1
+        if tail and not tail[id] then
+            while at > 1 and tail[out[at - 1]] do at = at - 1 end
+        end
+        table.insert(out, at, id)
+    end
+    return out
+end
+
+-- Those ids with one moved a place up or down
+local function buttonListMoved(ids, id, direction)
+    local out = {}
+    for i, v in ipairs(ids) do out[i] = v end
+    for i, v in ipairs(out) do
+        if v == id then
+            local j = direction == "up" and i - 1 or i + 1
+            if out[j] then out[i], out[j] = out[j], out[i] end
+            break
+        end
+    end
+    return out
+end
+
+-- A spec's words: its own string, or what its function says now
+local function buttonListWords(value)
+    if type(value) == "function" then return value() end
+    return value
+end
+
+function PromptsManager:_buildButtonListItems(spec, bold_id)
+    local ids = spec.ids()
+    local place = {}
+    for pos, id in ipairs(ids) do place[id] = pos end
+    local menu_items = { {
+        text = buttonListWords(spec.help),
+        dim = true,
+        callback = function() end,
+    } }
+    local function line(id)
+        local name, holds = spec.words(id)
+        table.insert(menu_items, {
+            text = (place[id] and string.format("✓ [%d] ", place[id]) or "  ") .. name,
+            mandatory = holds,
+            mandatory_dim = true,
+            button_id = id,
+            bold = (id == bold_id),
+            callback = function()
+                local why = spec.locked and spec.locked[id]
+                if why then
+                    UIManager:show(InfoMessage:new{ text = why, timeout = 4 })
+                    return
+                end
+                spec.save(buttonListToggled(spec.ids(), id, spec.tail))
+                -- Defer: switchItemTable from within a MenuItem tap handler
+                -- destroys the MenuItem while it's still processing the event.
+                UIManager:nextTick(function() self:_refreshButtonList(spec) end)
+            end,
+        })
+    end
+    -- the ticked buttons in their order, then the others
+    for _idx, id in ipairs(ids) do line(id) end
+    for _idx, id in ipairs(spec.all()) do
+        if not place[id] then line(id) end
+    end
+    for _idx, dial in ipairs(spec.dials and spec.dials() or {}) do
+        table.insert(menu_items, {
+            text = dial.text,
+            mandatory = dial.hint,
+            mandatory_dim = true,
+            callback = function()
+                dial.callback()
+                UIManager:nextTick(function() self:_refreshButtonList(spec) end)
+            end,
+        })
+    end
+    table.insert(menu_items, {
+        text = buttonListWords(spec.foot),
+        dim = true,
+        callback = function() end,
+    })
+    return menu_items, #ids
+end
+
+function PromptsManager:_refreshButtonList(spec, bold_id)
+    if not self[spec.field] then return end
+    local menu_items, ticked = self:_buildButtonListItems(spec, bold_id)
+    self[spec.field]:switchItemTable(spec.title(ticked), menu_items, -1)
+end
+
+function PromptsManager:showButtonListManager(spec, on_close_callback)
+    local menu_items, ticked = self:_buildButtonListItems(spec)
+    local self_ref = self
+    self[spec.field] = Menu:new{
+        title = spec.title(ticked),
+        title_bar_left_icon = "appbar.menu",
+        onLeftButtonTap = function()
+            self_ref:_showAnchoredMenu(self_ref[spec.field], {
+                {{ text = _("Reset to defaults"), align = "left", callback = function()
+                    self_ref:_confirmAndReset(spec.reset_text, spec.reset, spec.field,
+                        function() self_ref:showButtonListManager(spec, on_close_callback) end)
+                end }},
+            })
+        end,
+        item_table = menu_items,
+        width = self.width,
+        height = self.height,
+        covers_fullscreen = true,
+        is_borderless = true,
+        is_popout = false,
+        onMenuHold = function(_menu_widget, menu_item)
+            if not (menu_item and menu_item.button_id) then return end
+            local function options(id)
+                local ids = spec.ids()
+                for i, v in ipairs(ids) do
+                    if v == id then
+                        self_ref:showOrderItemOptions(id, i, #ids, function(moved, direction)
+                            spec.save(buttonListMoved(spec.ids(), moved, direction))
+                        end, function(moved_id)
+                            self_ref:_refreshButtonList(spec, moved_id)
+                            options(moved_id)
+                        end, function() self_ref:_refreshButtonList(spec) end)
+                        break
+                    end
+                end
+            end
+            -- (a button that is not ticked has no place to move from, and
+            -- one alone has nowhere to move)
+            local ids = spec.ids()
+            local ticked_now = false
+            for _idx, v in ipairs(ids) do
+                if v == menu_item.button_id then ticked_now = true end
+            end
+            if not ticked_now or #ids < 2 then return end
+            self_ref:_refreshButtonList(spec, menu_item.button_id)
+            options(menu_item.button_id)
+        end,
+        close_callback = on_close_callback,
+    }
+    self[spec.field].onMenuSelect = _sortingMenuOnSelect
+    UIManager:show(self[spec.field])
+end
+
+-- Stores one of the reader's settings and hands it to the running plugin
+function PromptsManager:_saveFeature(key, value)
+    local f = self.plugin.settings:readSetting("features") or {}
+    f[key] = value
+    self.plugin.settings:saveSetting("features", f)
+    self.plugin.settings:flush()
+    if self.plugin.updateConfigFromSettings then self.plugin:updateConfigFromSettings() end
+end
+
+-- A button's name on an X-Ray entry's page, and what it is for
 local function entryButtonWords(id)
     if id == "connections" then return _("Connections"), _("who and what it is tied to") end
     if id == "appearances" then return _("Appearances"), _("chapter by chapter") end
@@ -7037,143 +7214,87 @@ local function entryButtonWords(id)
     return tostring(id), ""
 end
 
--- The page's ids after a tap on one button's row: a button on the page
--- leaves it, any other becomes the page's last
-local function entryButtonsToggled(ids, id)
-    local out, was_on = {}, false
-    for _idx, v in ipairs(ids) do
-        if v == id then was_on = true else out[#out + 1] = v end
-    end
-    if not was_on then out[#out + 1] = id end
-    return out
-end
-
--- Those ids with one moved a place up or down
-local function entryButtonsMoved(ids, id, direction)
-    local out = {}
-    for i, v in ipairs(ids) do out[i] = v end
-    for i, v in ipairs(out) do
-        if v == id then
-            local j = direction == "up" and i - 1 or i + 1
-            if out[j] then out[i], out[j] = out[j], out[i] end
-            break
-        end
-    end
-    return out
-end
-
-function PromptsManager:_entryButtonIds()
-    local features = self.plugin.settings:readSetting("features") or {}
-    return require("koassistant.core.constants").xrayEntryButtons(features)
-end
-
-function PromptsManager:_saveEntryButtons(ids)
-    local f = self.plugin.settings:readSetting("features") or {}
-    f.xray_entry_buttons = ids
-    self.plugin.settings:saveSetting("features", f)
-    self.plugin.settings:flush()
-    if self.plugin.updateConfigFromSettings then self.plugin:updateConfigFromSettings() end
-end
-
-function PromptsManager:_buildEntryButtonItems(bold_id)
-    local ids = self:_entryButtonIds()
-    local place = {}
-    for pos, id in ipairs(ids) do place[id] = pos end
-    local menu_items = { {
-        text = _("✓ = on the page | Tap = toggle | Hold = move"),
-        dim = true,
-        callback = function() end,
-    } }
-    local function line(id)
-        local name, holds = entryButtonWords(id)
-        table.insert(menu_items, {
-            text = (place[id] and string.format("✓ [%d] ", place[id]) or "  ") .. name,
-            mandatory = holds,
-            mandatory_dim = true,
-            button_id = id,
-            bold = (id == bold_id),
-            callback = function()
-                self:_saveEntryButtons(entryButtonsToggled(self:_entryButtonIds(), id))
-                -- Defer: switchItemTable from within a MenuItem tap handler
-                -- destroys the MenuItem while it's still processing the event.
-                UIManager:nextTick(function() self:_refreshEntryButtonsMenu() end)
-            end,
-        })
-    end
-    -- the page's buttons in their order, then the others
-    for _idx, id in ipairs(ids) do line(id) end
-    for _idx, id in ipairs(require("koassistant.core.constants").XRAY_ENTRY_BUTTON_IDS) do
-        if not place[id] then line(id) end
-    end
-    table.insert(menu_items, {
-        text = _("What is not ticked is under More… on the page"),
-        dim = true,
-        callback = function() end,
-    })
-    return menu_items, #ids
-end
-
-function PromptsManager:_refreshEntryButtonsMenu(bold_id)
-    if not self.entry_buttons_menu then return end
-    local menu_items, on_page = self:_buildEntryButtonItems(bold_id)
-    self.entry_buttons_menu:switchItemTable(T(_("Entry Page Buttons (%1 on the page)"), on_page), menu_items, -1)
-end
-
+-- The buttons on an X-Ray entry's page (B943; Constants.xrayEntryButtons)
 function PromptsManager:showEntryButtonsManager(on_close_callback)
-    local menu_items, on_page = self:_buildEntryButtonItems()
     local self_ref = self
-    self.entry_buttons_menu = Menu:new{
-        title = T(_("Entry Page Buttons (%1 on the page)"), on_page),
-        title_bar_left_icon = "appbar.menu",
-        onLeftButtonTap = function()
-            self_ref:_showAnchoredMenu(self_ref.entry_buttons_menu, {
-                {{ text = _("Reset to defaults"), align = "left", callback = function()
-                    self_ref:_confirmAndReset(
-                        _("Reset the entry page's buttons to defaults?\n\nThis restores which buttons are on the page and their order."),
-                        function()
-                            self_ref:_saveEntryButtons(require("koassistant.core.constants").xrayEntryButtons({}))
-                        end,
-                        "entry_buttons_menu", function() self_ref:showEntryButtonsManager(on_close_callback) end)
-                end }},
-            })
+    self:showButtonListManager({
+        field = "entry_buttons_menu",
+        title = function(n) return T(_("Entry Page Buttons (%1 on the page)"), n) end,
+        help = _("✓ = on the page | Tap = toggle | Hold = move"),
+        foot = _("What is not ticked is under More… on the page"),
+        all = function() return Constants.XRAY_ENTRY_BUTTON_IDS end,
+        ids = function()
+            return Constants.xrayEntryButtons(self_ref.plugin.settings:readSetting("features") or {})
         end,
-        item_table = menu_items,
-        width = self.width,
-        height = self.height,
-        covers_fullscreen = true,
-        is_borderless = true,
-        is_popout = false,
-        onMenuHold = function(_menu_widget, menu_item)
-            if not (menu_item and menu_item.button_id) then return end
-            local function options(id)
-                local ids = self_ref:_entryButtonIds()
-                for i, v in ipairs(ids) do
-                    if v == id then
-                        self_ref:showOrderItemOptions(id, i, #ids, function(moved, direction)
-                            self_ref:_saveEntryButtons(entryButtonsMoved(self_ref:_entryButtonIds(), moved, direction))
-                        end, function(moved_id)
-                            self_ref:_refreshEntryButtonsMenu(moved_id)
-                            options(moved_id)
-                        end, function() self_ref:_refreshEntryButtonsMenu() end)
-                        break
-                    end
-                end
+        save = function(ids) self_ref:_saveFeature("xray_entry_buttons", ids) end,
+        words = entryButtonWords,
+        reset_text = _("Reset the entry page's buttons to defaults?\n\nThis restores which buttons are on the page and their order."),
+        reset = function() self_ref:_saveFeature("xray_entry_buttons", Constants.xrayEntryButtons({})) end,
+    }, on_close_callback)
+end
+
+-- The buttons on a window's row (B744; koassistant/ui/window_buttons.lua):
+-- the reader's picks stand on the row, as many as fit, and the rest are rows
+-- of the window's More…. The list's own dial is Button Rows, one setting
+-- for every such window.
+-- @param list_name string a key of WindowButtons.LISTS
+function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
+    local WindowButtons = require("koassistant.ui.window_buttons")
+    local list = WindowButtons.LISTS[list_name]
+    local self_ref = self
+    local function features() return self_ref.plugin.settings:readSetting("features") or {} end
+    local function two() return WindowButtons.rowCount(features()) == 2 end
+    -- The ticked buttons, and which of them a window shows on its row now:
+    -- measured on the last such window (nil before one was built), so that a
+    -- pick with no room says so on its line
+    local ticked, shown = {}, nil
+    local function read()
+        local f = features()
+        local ids = WindowButtons.picked(list_name, f)
+        ticked = {}
+        for _idx, id in ipairs(ids) do ticked[id] = true end
+        shown = WindowButtons.onRow(list_name, f)
+        return ids
+    end
+    self:showButtonListManager({
+        field = "window_buttons_menu",
+        title = function(n)
+            if not shown then return T(_("%1 (%2 ticked)"), WindowButtons.listName(list_name), n) end
+            local on_row = 0
+            for id in pairs(ticked) do
+                if shown[id] then on_row = on_row + 1 end
             end
-            -- (a button that is not on the page has no place to move from,
-            -- and one alone has nowhere to move)
-            local ids = self_ref:_entryButtonIds()
-            local on_the_page = false
-            for _idx, v in ipairs(ids) do
-                if v == menu_item.button_id then on_the_page = true end
-            end
-            if not on_the_page or #ids < 2 then return end
-            self_ref:_refreshEntryButtonsMenu(menu_item.button_id)
-            options(menu_item.button_id)
+            return T(two() and _("%1 (%2 on the rows)") or _("%1 (%2 on the row)"),
+                WindowButtons.listName(list_name), on_row)
         end,
-        close_callback = on_close_callback,
-    }
-    self.entry_buttons_menu.onMenuSelect = _sortingMenuOnSelect
-    UIManager:show(self.entry_buttons_menu)
+        help = function()
+            return two() and _("✓ = on the rows | Tap = toggle | Hold = move")
+                or _("✓ = on the row | Tap = toggle | Hold = move")
+        end,
+        foot = _("What is not ticked, or does not fit, is under More…"),
+        all = function() return WindowButtons.listIds(list_name) end,
+        ids = read,
+        save = function(ids) self_ref:_saveFeature(list.key, ids) end,
+        words = function(id)
+            local name, what = WindowButtons.words(id)
+            if shown and ticked[id] and not shown[id] then what = _("no room: under More…") end
+            return name, what
+        end,
+        locked = { [WindowButtons.MORE] = _("More… stays: it holds every button that is not on the row.") },
+        tail = { [WindowButtons.MORE] = true, close = true },
+        reset_text = T(_("Reset %1 to defaults?\n\nThis restores which buttons are on the row and their order."),
+            WindowButtons.listName(list_name)),
+        -- (false, not the shipped list: as shipped follows Button Rows, and a
+        -- key that is taken out of the settings stays in the running plugin)
+        reset = function() self_ref:_saveFeature(list.key, false) end,
+        dials = function()
+            return { {
+                text = T(_("Button Rows: %1"), two() and _("Two") or _("One")),
+                hint = _("tap to change"),
+                callback = function() self_ref:_saveFeature("window_button_rows", two() and 1 or 2) end,
+            } }
+        end,
+    }, on_close_callback)
 end
 
 -- ============================================================

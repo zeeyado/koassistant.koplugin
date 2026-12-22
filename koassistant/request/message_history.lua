@@ -793,11 +793,17 @@ function MessageHistory:createResultText(highlightedText, config)
     local show_book_tools_indicator = config and config.features and config.features.show_book_tools_indicator
     if show_book_tools_indicator == nil then show_book_tools_indicator = true end  -- Default to showing indicator
 
-    -- One-time "tap the gear to review" hint (controls parity slice (e) item 7):
+    -- One-time "where to review" hint (controls parity slice (e) item 7):
     -- added once, on the first response that shows a reasoning/web/tools indicator,
-    -- so users learn the full reasoning/sources live behind the gear. Tied to the
+    -- so users learn where the full reasoning and the sources are. Tied to the
     -- indicator toggles above (all off -> no hint); display-only, like the indicators.
+    -- The place it names is the window's: Show Reasoning and Show Sources are
+    -- buttons of a window with the chat window's row (under More… as shipped;
+    -- B744) and rows of the gear in a window with rows of its own (a
+    -- dictionary window's, the translate window's: the viewer's own chain).
     local gear_hint_added = false
+    local hint_at_gear = config and config.features and (config.features.minimal_buttons
+        or config.features.translate_view) and true or false
 
     -- Show conversation (non-context messages)
     -- In compact mode (dictionary lookups), hide prefixes for cleaner display
@@ -825,8 +831,8 @@ function MessageHistory:createResultText(highlightedText, config)
             --   string: actual reasoning content (Anthropic, DeepSeek, Gemini - non-streaming)
             --   true: reasoning detected but not captured (streaming mode)
             --   { _requested = true, effort = "..." }: requested but API doesn't expose (OpenAI)
-            -- Note: Full reasoning content is viewable via "Show Reasoning" behind the gear.
-            -- The gear hint (item 7) rides the first indicator-bearing response only.
+            -- Note: Full reasoning content is viewable via "Show Reasoning".
+            -- The hint (item 7) rides the first indicator-bearing response only.
             if msg.role == self.ROLES.ASSISTANT then
                 local reasoning_opt
                 if show_reasoning_indicator and msg.reasoning then
@@ -841,7 +847,8 @@ function MessageHistory:createResultText(highlightedText, config)
                     web_search = (show_web_search_indicator and msg.web_search_used) or nil,
                     book_lookups = (show_book_tools_indicator and msg.book_tools_used)
                         and (tonumber(msg.book_lookups) or 0) or nil,
-                    gear_hint = not gear_hint_added,
+                    gear_hint = not gear_hint_added and hint_at_gear,
+                    more_hint = not gear_hint_added and not hint_at_gear,
                 })
                 if indicator then
                     table.insert(result, indicator .. "\n\n")

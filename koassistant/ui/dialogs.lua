@@ -2365,6 +2365,8 @@ local function createSaveDialog(document_path, history, chat_history_manager, is
                                         features.auto_save_chats ~= false
                                     )
                                     local button_text = will_auto_save and _("Autosaved") or _("Saved")
+                                    -- (the button's words wherever it is: on the row or under More…)
+                                    active_viewer._saved_label = button_text
                                     local save_button = active_viewer.button_table:getButtonById("save_chat")
                                     if save_button then
                                         save_button:setText(button_text, save_button.width)
@@ -3433,6 +3435,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                         viewer_features.auto_save_chats ~= false
                     )
                     local button_text = will_auto_save and _("Autosaved") or _("Saved")
+                    -- (the button's words wherever it is: on the row or under More…)
+                    viewer._saved_label = button_text
                     local save_button = viewer.button_table and viewer.button_table:getButtonById("save_chat")
                     if save_button then
                         save_button:setText(button_text, save_button.width)
