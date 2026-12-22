@@ -2557,6 +2557,7 @@ local SettingsSchema = {
                         return T(_("Manage Behaviors (%1)"), name)
                     end,
                     callback = "showBehaviorManager",
+                    keep_menu_open = true,
                     info_text = _("Select or create AI behavior styles that define how the AI communicates."),
                 },
                 {
@@ -2581,6 +2582,7 @@ local SettingsSchema = {
                         return T(_("Default Domain & Research (%1)"), name)
                     end,
                     callback = "showDomainSettingsEntry",
+                    keep_menu_open = true,
                     info_text = _("The default domain and research mode for AI requests. Individual books can override both in Book Settings."),
                 },
             },
@@ -2692,16 +2694,11 @@ local SettingsSchema = {
                     id = "trusted_providers",
                     type = "action",
                     text_func = function(plugin)
-                        local f = plugin.settings:readSetting("features") or {}
-                        local trusted = f.trusted_providers or {}
-                        if #trusted == 0 then
-                            return _("Trusted Providers: None")
-                        else
-                            return T(_("Trusted Providers: %1"), table.concat(trusted, ", "))
-                        end
+                        return plugin:trustedProvidersLabel()
                     end,
                     help_text = _("Providers you trust (a local Ollama, say) follow their own column of values, \"What trusted providers may use\", Allow for everything unless you change it, so nothing is asked for requests that go to them. A book's own Never still wins.\n\nA standing Allow is also what background features (Automatic X-Ray, checkpoint builds) need: with a trusted provider they build without a question."),
                     callback = "showTrustedProvidersDialog",
+                    keep_menu_open = true,
                 },
                 -- The trusted column (ruling 19 of 2026-10-14, shape B)
                 {
@@ -3516,6 +3513,7 @@ local SettingsSchema = {
                             text = _("Custom reset..."),
                             help_text = _("Opens a checklist to choose exactly what to reset:\n• Settings (all toggles and preferences)\n• Custom actions\n• Action edits\n• Action menus\n• Custom providers & models\n• Behaviors & domains\n• API keys (with warning)"),
                             callback = "showCustomResetDialog",
+                            keep_menu_open = true,
                             separator = true,
                         },
                         -- Clear chat history

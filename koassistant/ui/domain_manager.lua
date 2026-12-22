@@ -235,6 +235,9 @@ function DomainManager:showDomainMenu()
         end,
         close_callback = function()
             UIManager:close(self.domain_menu)
+            -- the Settings menu under the page, its rows drawn again
+            -- (AskGPT:showDomainManager)
+            if self.on_close then self.on_close() end
         end,
     }
 
@@ -254,6 +257,7 @@ function DomainManager:_showMenuOptions()
                     if menu_to_close then UIManager:close(menu_to_close) end
                     local BehaviorManager = require("koassistant.ui.behavior_manager")
                     local bm = BehaviorManager:new(self_ref.plugin)
+                    bm.on_close = self_ref.on_close
                     bm:show()
                 end)
             end }},

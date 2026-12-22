@@ -7102,16 +7102,21 @@ function AskGPT:editCustomAIBehavior()
 end
 
 -- Show behavior manager UI
-function AskGPT:showBehaviorManager()
+-- @param touchmenu_instance table|nil the Settings menu the row stands in: it
+--   is there again when the page closes, its rows (they name the behavior and
+--   the domain in use) drawn again
+function AskGPT:showBehaviorManager(touchmenu_instance)
   local BehaviorManager = require("koassistant.ui.behavior_manager")
   local manager = BehaviorManager:new(self)
+  manager.on_close = touchmenu_instance and function() touchmenu_instance:updateItems() end
   manager:show()
 end
 
--- Show domain manager UI
-function AskGPT:showDomainManager()
+-- Show domain manager UI (the menu: as above)
+function AskGPT:showDomainManager(touchmenu_instance)
   local DomainManager = require("koassistant.ui.domain_manager")
   local manager = DomainManager:new(self)
+  manager.on_close = touchmenu_instance and function() touchmenu_instance:updateItems() end
   manager:show()
 end
 
@@ -21170,10 +21175,9 @@ end
 
 --- "Default Domain & Research" settings entry (Actions & Prompts submenu) — the shared
 -- scope-aware picker, opened targeting the GLOBAL default (a book target stays one tap
--- away when a book is open). The settings renderer passes touchmenu_instance as the
--- second arg; ignore it (it is not an on_close callback).
-function AskGPT:showDomainSettingsEntry()
-  self:showDomainPopup(nil, "global")
+-- away when a book is open). The menu's rows are drawn again when it closes.
+function AskGPT:showDomainSettingsEntry(touchmenu_instance)
+  self:showDomainPopup(touchmenu_instance and function() touchmenu_instance:updateItems() end, "global")
 end
 
 -- Dictionary Popup Manager gesture handler
@@ -24373,8 +24377,22 @@ function AskGPT:showPrivacyOverridesTip()
   })
 end
 
+-- "Trusted Providers: Ollama, DeepSeek": the row in Settings and the notice
+-- after Save, with the names the checklist shows
+function AskGPT:trustedProvidersLabel()
+  local trusted = (self.settings:readSetting("features") or {}).trusted_providers or {}
+  if #trusted == 0 then return _("Trusted Providers: None") end
+  local names = {}
+  for _idx, provider_id in ipairs(trusted) do names[#names + 1] = self:getProviderDisplayName(provider_id) end
+  return T(_("Trusted Providers: %1"), table.concat(names, ", "))
+end
+
 -- Show trusted providers dialog for privacy settings
-function AskGPT:showTrustedProvidersDialog()
+-- @param touchmenu_instance table|nil the Settings menu under it: its row is
+--   drawn again after Save
+-- @param ticked table|nil a tick's rebuild alone: { selected = the ticks so far,
+--   offset = where the list was scrolled to }
+function AskGPT:showTrustedProvidersDialog(touchmenu_instance, ticked)
   local CheckButton = require("ui/widget/checkbutton")
   local ButtonDialog = require("ui/widget/buttondialog")
 
@@ -24409,15 +24427,9 @@ function AskGPT:showTrustedProvidersDialog()
     return a.name:lower() < b.name:lower()
   end)
 
-  -- Track selection state — use pending state from previous rebuild if available,
-  -- otherwise initialize from saved settings.
-  -- State stored on self because the settings manager passes touchmenu_instance
-  -- as first arg — a function parameter would capture that widget object instead.
-  local selected
-  if self._pending_trusted_selection then
-    selected = self._pending_trusted_selection
-    self._pending_trusted_selection = nil
-  else
+  -- The ticks so far, or the saved list
+  local selected = ticked and ticked.selected
+  if not selected then
     selected = {}
     for _idx, provider_id in ipairs(current_trusted) do
       selected[provider_id] = true
@@ -24437,10 +24449,10 @@ function AskGPT:showTrustedProvidersDialog()
       align = "left",
       callback = function()
         selected[provider.id] = not selected[provider.id]
-        -- Rebuild dialog to show updated state, preserving in-progress selection
-        self._pending_trusted_selection = selected
+        -- Rebuild dialog to show updated state, the list where it was scrolled to
+        local offset = self._trusted_providers_dialog:getScrolledOffset()
         UIManager:close(self._trusted_providers_dialog)
-        self:showTrustedProvidersDialog()
+        self:showTrustedProvidersDialog(touchmenu_instance, { selected = selected, offset = offset })
       end,
     }})
   end
@@ -24473,16 +24485,11 @@ function AskGPT:showTrustedProvidersDialog()
         self:updateConfigFromSettings()
 
         UIManager:close(self._trusted_providers_dialog)
+        if touchmenu_instance then touchmenu_instance:updateItems() end
 
         -- Show confirmation
-        local msg
-        if #new_trusted == 0 then
-          msg = _("Trusted Providers: None")
-        else
-          msg = T(_("Trusted Providers: %1"), table.concat(new_trusted, ", "))
-        end
         UIManager:show(Notification:new{
-          text = msg,
+          text = self:trustedProvidersLabel(),
           timeout = 3,
         })
       end,
@@ -24493,6 +24500,7 @@ function AskGPT:showTrustedProvidersDialog()
     title = _("Select providers to trust\n\nA trusted provider follows its own column of values (What trusted providers may use), Allow for everything unless you change it; a book's Never still wins."),
     buttons = buttons,
   }
+  if ticked then self._trusted_providers_dialog:setScrolledOffset(ticked.offset) end
   UIManager:show(self._trusted_providers_dialog)
 end
 
@@ -24599,8 +24607,11 @@ function AskGPT:getLibraryFoldersMenuItems()
 end
 
 -- Show custom reset dialog with checklist
-function AskGPT:showCustomResetDialog()
+-- @param touchmenu_instance table|nil the Settings menu under it: it stays
+--   until a reset has run
+function AskGPT:showCustomResetDialog(touchmenu_instance)
   self:_showCustomResetOptionsDialog({
+    menu = touchmenu_instance,
     reset_settings = false,
     reset_custom_actions = false,
     reset_action_edits = false,
@@ -24735,6 +24746,9 @@ function AskGPT:_performCustomReset(state)
   end
 
   if #reset_items > 0 then
+    -- The menu's rows were built from what is reset now: it closes, as it does
+    -- for the quick resets
+    if state.menu then state.menu:closeMenu() end
     UIManager:show(Notification:new{
       text = T(_("Reset: %1"), table.concat(reset_items, ", ")),
       timeout = 3,
