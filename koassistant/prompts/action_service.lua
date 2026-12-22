@@ -252,6 +252,10 @@ function ActionService:loadActions()
                     if override.accept_quick_answer ~= nil then
                         action_data.accept_quick_answer = override.accept_quick_answer
                     end
+                    -- Skip the source popup (B974): the editor's checkbox
+                    if override.skip_source_popup ~= nil then
+                        action_data.skip_source_popup = override.skip_source_popup
+                    end
                     -- Context extraction flag overrides
                     if override.use_book_text ~= nil then
                         action_data.use_book_text = override.use_book_text
@@ -2516,8 +2520,9 @@ end
 --
 --   the book, ONE mark at most:
 --     🔍  the tap searches the book (AI Book Tools: the model looks up the
---         passages it needs; action.smart_retrieval where opts.book_search),
---         otherwise
+--         passages it needs; ActionService.offersBookSearch where
+--         opts.book_search, any other action flagged smart_retrieval where
+--         opts.book_gather), otherwise
 --     📄  it sends the book's text, or a saved summary, analysis or X-Ray
 --         made from it (use_book_text, use_xray_cache, use_analyze_cache,
 --         use_summary_cache)
@@ -2538,14 +2543,19 @@ end
 --                       (Never) for this book and provider: no mark for it
 --                       (ActionService.usableKinds). On Ask the run asks
 --                       first, so the mark stays
---   book_search         a tap here searches the book: a direct tap gathers
---                       silently (ActionService.tapIndicatorOpts); in the
---                       input window the source popup opens with Smart
---                       retrieval picked (its Tools chip on)
---   source_popup        the place opens the source popup (the input window):
---                       only a highlight action that does not require the
---                       whole text has the search as a row there; any other
---                       gets the text, whatever book_search says
+--   book_search         a run started here can search the book and takes
+--                       the search when nobody picks otherwise: the scope and
+--                       source popup opens with Smart retrieval picked, and a
+--                       run with the popup skipped searches (B974: one rule
+--                       at every door, Dialogs.defaultSource). Outside the
+--                       input window: ActionService.tapIndicatorOpts; in it,
+--                       while its Tools chip is on
+--   book_gather         a tap here gathers passages before its request with
+--                       no question: the book's text is on Allow (the silent
+--                       gather of an action flagged smart_retrieval that has
+--                       no scope and source popup, Dialogs.executeDirectAction).
+--                       tapIndicatorOpts alone hands it: the input window
+--                       never gathers for such an action
 --   effective_web_search the web search value a tap here runs with (nil =
 --                       the setting for all books)
 --   web_supported       false where the reader's provider or model cannot
@@ -2585,6 +2595,27 @@ local function requiresBookText(action)
     return false
 end
 
+--- Whether the search of the book is one of this action's sources (B974): an
+--- action of a passage with the scope and source popup (`source_selection`)
+--- that is flagged `smart_retrieval` and does not require the whole text. THE
+--- action's half of "does this run search": the popup's Smart retrieval row,
+--- the default a run takes when nobody picked (Dialogs.defaultSource), the
+--- marks and the hold menu's line all ask here. Whether a run of it CAN
+--- search where it is started (the model, the open book, the book's text not
+--- on Never) is the place's half: BookToolRunner.smartRetrievalAllowed. Pure.
+--- (Any other action flagged `smart_retrieval`, one of custom_actions.lua
+--- about the whole book or the library, has no row to pick the search in: a
+--- direct tap gathers for it silently, Dialogs.executeDirectAction.)
+--- @param action table|nil
+--- @return boolean
+function ActionService.offersBookSearch(action)
+    if type(action) ~= "table" or action.smart_retrieval ~= true then return false end
+    if action.source_selection ~= true then return false end
+    local context = action.original_context or action.context
+    if context ~= "highlight" and context ~= "both" then return false end
+    return not requiresBookText(action)
+end
+
 -- @param action: Action definition table (needs flag fields)
 -- @param features: Features settings table (needs enable_data_access_indicators, enable_web_search)
 -- @param opts: optional, the place's state (above)
@@ -2602,16 +2633,18 @@ function ActionService.getActionDisplayText(action, features, opts)
     local indicators = {}
 
     -- The book: a search of it where this tap searches, else its text. Never
-    -- both: one run takes one of them (the source popup's rows, the silent
-    -- gather of a direct tap: Dialogs.executeDirectAction).
-    local searches = action.smart_retrieval == true and opts ~= nil and opts.book_search == true
-        and not (opts.quick_tools_strip and takes_quick)
-    if searches and opts.source_popup then
-        -- The input window: the search is a row of the source popup, which only
-        -- a highlight action that does not require the whole text gets
-        -- (_showUnifiedActionPopup's smart_row_shown)
-        searches = (action.context == "highlight" or action.context == "both")
-            and not requiresBookText(action)
+    -- both: one run takes one of them. The search is what the scope and source
+    -- popup opens with, and what a run with the popup skipped takes, by one
+    -- rule at every door (Dialogs.defaultSource, B974).
+    local searches = false
+    if opts ~= nil and not (opts.quick_tools_strip and takes_quick) then
+        if ActionService.offersBookSearch(action) then
+            searches = opts.book_search == true
+        elseif action.smart_retrieval == true and action.source_selection ~= true then
+            -- flagged, with no popup to pick the search in: a direct tap
+            -- gathers silently where the book's text is on Allow
+            searches = opts.book_gather == true
+        end
     end
     if searches then
         table.insert(indicators, M.book_search)
@@ -2695,10 +2728,13 @@ end
 ---                can search (where the Web chip reads "N/A", no mark)
 ---   Quick        Quick Answer On by Default for this book, with what the
 ---                preset then turns off for an action that takes it
----   book search  whether a direct tap gathers silently: the book open, a
----                model with tools, the book's text on Allow (on Ask a tap
----                does not gather: it asks and then sends the text, so the
----                mark there is the text's)
+---   book search  whether a run started there searches when nobody picks
+---                otherwise: the book open, a model with tools, the book's
+---                text not on Never (on Ask the run asks first and then
+---                searches, B974; until then it asked and sent the text)
+---   book gather  whether a tap there gathers with no question (the same,
+---                with the book's text on Allow): an action flagged for the
+---                search that has no popup
 ---   usable       the kinds Privacy & Data does not hold back for this book
 ---                (usableKinds)
 --- Until B920's first step only the input window handed its state in: every
@@ -2748,6 +2784,8 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path)
         quick_web_strip = Dialogs.quickPresetForces("web", quick_on, preset),
         quick_tools_strip = Dialogs.quickPresetForces("tools", quick_on, preset),
         book_search = about_open
+            and require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(probe, ui, { offer = true }) == true,
+        book_gather = about_open
             and require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(probe, ui) == true,
         usable = ActionService.usableKinds(features, probe.provider, { ds = ds, path = document_path }),
     }

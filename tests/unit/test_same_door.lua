@@ -1,0 +1,653 @@
+-- B974: one action, the same at every door (the maintainer, 2026-12-22: "all
+-- actions shouod behave the same regardless of triggered from highlgiht menu
+-- or input"). Until then the scope and source popup belonged to the input
+-- window alone: a tap on Explain in Context in the highlight menu, the
+-- dictionary popup, a gesture or a window's selection menu opened none and
+-- decided the source by a rule of its own.
+--
+-- What is pinned here, through the plugin's real code:
+--   * Dialogs.opensSourcePicker: THE rule whether a tap opens the popup
+--   * Dialogs.defaultSource's `search`: what a run takes when nobody picked
+--   * Dialogs.runWithSource: THE path from a pick to a run (the question
+--     before the search, the scope the tools read, the fallback)
+--   * Dialogs.executeDirectAction: the popup opens there for every direct
+--     door, a pick re-enters and runs, Try again repeats the pick without
+--     the popup, a closed popup leaves nothing behind, the action's own
+--     switch skips it
+--   * the input window asks the same functions (its block read from the source)
+--   * any other action flagged smart_retrieval keeps its silent gather, and
+--     a source picked for a run is never replaced by one
+--
+-- Run: lua tests/unit/test_same_door.lua  (or lua tests/run_tests.lua --unit)
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    package.path = table.concat({
+        plugin_dir .. "/?.lua", tests_dir .. "/?.lua", tests_dir .. "/lib/?.lua", package.path,
+    }, ";")
+    return plugin_dir
+end
+local plugin_dir = setupPaths()
+require("mock_koreader")
+local TestRunner = require("test_runner"):new()
+local Dialogs = require("koassistant.ui.dialogs")
+local Actions = require("koassistant.prompts.actions")
+
+local function read(rel)
+    local f = assert(io.open(plugin_dir .. "/" .. rel, "r"))
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+local function upvalueIndex(fn, name)
+    local i = 1
+    while true do
+        local n = debug.getupvalue(fn, i)
+        if not n then return nil end
+        if n == name then return i end
+        i = i + 1
+    end
+end
+local function upvalue(fn, name)
+    local i = upvalueIndex(fn, name)
+    if not i then return nil end
+    local _n, v = debug.getupvalue(fn, i)
+    return v
+end
+
+print("Running: test_same_door")
+print("")
+
+-- ── stand-ins (every one put back at the file's end: one Lua process runs the suite) ──
+
+-- the per-book settings: both copies of the reader (an earlier file may have
+-- swapped the loaded module, and the dialogs module keeps the one it met)
+local book_values = {}
+local function ds()
+    return { data = {}, readSetting = function(_self, key) return book_values[key] end }
+end
+local sds_tables, kept_resolve = {}, {}
+for _idx, t in ipairs({ upvalue(Dialogs.defaultSource, "SafeDocSettings"),
+        require("koassistant.storage.doc_settings") }) do
+    if t and not kept_resolve[t] then
+        sds_tables[#sds_tables + 1] = t
+        kept_resolve[t] = t.resolve
+        t.resolve = function() return ds() end
+    end
+end
+
+-- the tool runner the dialogs module holds: can a run search (offer = all but
+-- Never), does a tap gather unasked (the strict gate), and the gather itself
+local BTR = upvalue(Dialogs.defaultSource, "BookToolRunner") or require("koassistant.tools.book_tool_runner")
+local kept_allowed, kept_gather = BTR.smartRetrievalAllowed, BTR.gatherForAction
+local can_search, standing_allow = true, true
+local allowed_asked = {}
+BTR.smartRetrievalAllowed = function(config, ui, opts)
+    allowed_asked[#allowed_asked + 1] = { config = config, ui = ui, opts = opts }
+    if opts and opts.offer then return can_search end
+    return can_search and standing_allow
+end
+local gathers = {}
+local gather_result = "PASSAGES"
+BTR.gatherForAction = function(spec)
+    -- what the tools may read is consumed by the gather itself
+    local scope = spec.config.features._tool_reading_scope
+    spec.config.features._tool_reading_scope = nil
+    gathers[#gathers + 1] = { config = spec.config, scope = scope, question = spec.question }
+    if gather_result == nil then
+        spec.on_complete(nil, { cancelled = true })
+    else
+        spec.on_complete(gather_result, { tool_calls = 2 })
+    end
+end
+
+-- the funnel's question: recorded; answered Continue, or left open (Cancel)
+local DataAccess = require("koassistant.ui.data_access")
+local kept_ask = DataAccess.askForDispatch
+local asks = {}
+local ask_mode = "nothing"   -- "nothing" = nothing to ask; "continue"; "cancel"
+DataAccess.askForDispatch = function(plugin, action, features, ui, config, run_fn)
+    asks[#asks + 1] = { action = action, features = features, config = config,
+        source = features._source_mode, scope = features._tool_reading_scope }
+    if ask_mode == "nothing" then return false end
+    if ask_mode == "continue" then run_fn() end
+    return true
+end
+
+-- the dispatch a direct door ends in: executeDirectAction's own upvalue
+local hpp_index = assert(upvalueIndex(Dialogs.executeDirectAction, "handlePredefinedPrompt"),
+    "executeDirectAction dispatches through handlePredefinedPrompt")
+local _hn, kept_hpp = debug.getupvalue(Dialogs.executeDirectAction, hpp_index)
+local sent = {}
+debug.setupvalue(Dialogs.executeDirectAction, hpp_index, function(action, text, _ui, config)
+    local f = config.features or {}
+    local scope = f._highlight_section_scope
+    sent[#sent + 1] = {
+        action = action, text = text, source = f._source_mode,
+        scope = scope and { start_page = scope.start_page, end_page = scope.end_page } or nil,
+        passages = f._forced_document_context, once = f._data_once, run_variant = f._run_variant,
+    }
+    -- the dispatch consumes what the door put there for it
+    f._source_mode, f._highlight_section_scope, f._forced_document_context = nil, nil, nil
+    f._data_once, f._run_variant = nil, nil
+end)
+
+local OPEN = "/books/a.epub"
+local OTHER = "/books/b.epub"
+-- A reflowable book of 30 pages, the reader on page `at`
+local function liveUi(at)
+    local doc = { info = { number_of_pages = 30, has_pages = false }, current = "xp_p" .. at, file = OPEN }
+    function doc:getXPointer() return self.current end
+    function doc:getPageFromXPointer(xp) return tonumber(tostring(xp):match("xp_p(%d+)")) end
+    function doc:getVisiblePageCount() return 1 end
+    return { document = doc, doc_props = { title = "A Book" },
+        view = { view_mode = "page", state = { page = at } } }
+end
+
+-- the popup a door opens: recorded with what it was handed
+local popups = {}
+local function plugin(ui)
+    return {
+        ui = ui, settings = {},
+        _showUnifiedActionPopup = function(_self, action, action_id, opts)
+            popups[#popups + 1] = { action = action, action_id = action_id, opts = opts }
+        end,
+    }
+end
+local function config(features)
+    local f = { provider = "anthropic", enable_book_text_extraction = true }
+    for k, v in pairs(features or {}) do f[k] = v end
+    return { provider = "anthropic", model = "m", features = f }
+end
+local function reset()
+    popups, sent, asks, gathers, allowed_asked = {}, {}, {}, {}, {}
+    can_search, standing_allow, ask_mode, gather_result = true, true, "nothing", "PASSAGES"
+    book_values = {}
+end
+
+local EXPLAIN = assert(Actions.getById("explain_in_context"))
+local ANALYZE = assert(Actions.getById("analyze_in_context"))
+local THEMATIC = assert(Actions.getById("thematic_connection"))
+local KEY_ARGUMENTS = assert(Actions.getById("key_arguments"))
+local function with(action, extra)
+    local copy = {}
+    for k, v in pairs(action) do copy[k] = v end
+    for k, v in pairs(extra or {}) do copy[k] = v end
+    return copy
+end
+
+-- ── the rule: does a tap open the popup ─────────────────────────────────────
+
+TestRunner:test("opensSourcePicker: a passage of the open book, for an action that has the popup", function()
+    local O = Dialogs.opensSourcePicker
+    local ui = liveUi(10)
+    for _idx, action in ipairs({ EXPLAIN, ANALYZE, THEMATIC }) do
+        TestRunner:assertEqual(O(action, {}, ui), true, action.id)
+    end
+    TestRunner:assertEqual(O(with(EXPLAIN, { skip_source_popup = true }), {}, ui), false,
+        "the reader's own switch for this action")
+    TestRunner:assertEqual(O(with(EXPLAIN, { source_selection = false }), {}, ui), false, "an action without the popup")
+    TestRunner:assertEqual(O(Actions.getById("explain"), {}, ui), false)
+    TestRunner:assertEqual(O(EXPLAIN, {}, nil), false, "no book open: nothing to pick from")
+    TestRunner:assertEqual(O(EXPLAIN, {}, { document = nil }), false)
+    TestRunner:assertEqual(O(EXPLAIN, { _xray_entry_book = OTHER }, ui), false,
+        "words selected in another book's window: the popup reads the open book")
+    TestRunner:assertEqual(O(EXPLAIN, { _xray_entry_book = false }, ui), false, "a general chat's window: no book")
+    TestRunner:assertEqual(O(EXPLAIN, { _xray_entry_book = OPEN }, ui), true, "a window about the open book")
+    TestRunner:assertEqual(O(EXPLAIN, { is_book_context = true }, ui), false,
+        "a run on the book itself opens its popup at its own pre-flight")
+    TestRunner:assertEqual(O(EXPLAIN, { is_general_context = true }, ui), false)
+    TestRunner:assertEqual(O(EXPLAIN, { is_library_context = true }, ui), false)
+    TestRunner:assertEqual(O(nil, {}, ui), false)
+end)
+
+-- ── the default: what a run takes when nobody picked ────────────────────────
+
+TestRunner:test("defaultSource: the search is the default where a run can search", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config()
+    local function pick(action, opts, c)
+        c = c or cfg
+        opts = opts or {}
+        opts.provider = "anthropic"
+        opts.config = c
+        return Dialogs.defaultSource(action, c.features, ui, opts)
+    end
+    local d = pick(EXPLAIN)
+    TestRunner:assertEqual(d.search, true)
+    TestRunner:assertEqual(d.source, "full_text", "what a run that cannot gather falls back on")
+    TestRunner:assertEqual(d.scope.end_page, 10, "up to the reader's place while the run keeps to it")
+    local asked = allowed_asked[#allowed_asked]
+    TestRunner:assertEqual(asked.opts and asked.opts.offer, true, "the text on Ask counts: the run asks first")
+    TestRunner:assertEqual(asked.config, cfg, "judged for the configuration the search runs on")
+    TestRunner:assertEqual(pick(ANALYZE).search, true)
+    TestRunner:assertEqual(pick(THEMATIC).search, nil, "an action that does not offer the search")
+    can_search = false
+    TestRunner:assertEqual(pick(EXPLAIN).search, nil, "a model without tools, book tools not possible here")
+    TestRunner:assertEqual(pick(EXPLAIN).source, "full_text")
+    can_search = true
+    TestRunner:assertEqual(pick(EXPLAIN, { tools = false }).search, nil, "the chat's Tools chip off")
+    TestRunner:assertEqual(pick(EXPLAIN, { tools = true }).search, true)
+    -- the Quick preset's Book tools off, for an action that takes the preset
+    local takes = with(EXPLAIN, { accept_quick_answer = true })
+    TestRunner:assertEqual(pick(takes, { quick_on = true }).search, nil)
+    TestRunner:assertEqual(pick(takes, { quick_on = false }).search, true)
+    TestRunner:assertEqual(pick(with(EXPLAIN, { accept_quick_answer = false }), { quick_on = true }).search, true)
+    TestRunner:assertEqual(pick(takes, { quick_on = true }, config({ quick_preset_tools_off = false })).search, true,
+        "a preset that leaves book tools alone")
+    -- asked only with the run's configuration: the dispatch and the question read the text's part
+    allowed_asked = {}
+    TestRunner:assertEqual(Dialogs.defaultSource(EXPLAIN, cfg.features, ui, { provider = "anthropic" }).search, nil)
+    TestRunner:assertEqual(#allowed_asked, 0)
+    -- a run on the book itself has no search row to stand for
+    local on_book = config({ is_book_context = true, book_metadata = { file = OPEN } })
+    TestRunner:assertEqual(pick(with(EXPLAIN, { context = "both" }), nil, on_book).search, nil)
+    -- the book's text on Never: nothing of the book goes
+    local never = config({ enable_book_text_extraction = "never" })
+    TestRunner:assertEqual(pick(EXPLAIN, nil, never), nil)
+    -- spoiler protection off: the whole text is the fallback, and the tools read all of it
+    local open = config({ spoiler_free_chat = false })
+    d = pick(EXPLAIN, nil, open)
+    TestRunner:assertEqual(d.search, true)
+    TestRunner:assertEqual(d.scope, nil)
+end)
+
+-- ── a pick's run ────────────────────────────────────────────────────────────
+
+local function runSpec(action, cfg, ui, extra)
+    local ran = {}
+    local spec = {
+        action = action, action_id = action.id, text = "the passage", ui = ui,
+        plugin = plugin(ui), config = cfg, book = OPEN,
+        run = function()
+            local f = cfg.features
+            ran[#ran + 1] = { source = f._source_mode, scope = f._highlight_section_scope,
+                passages = f._forced_document_context, tools_scope = f._tool_reading_scope, once = f._data_once }
+        end,
+    }
+    for k, v in pairs(extra or {}) do spec[k] = v end
+    return spec, ran
+end
+
+TestRunner:test("runWithSource: the text, a summary or nothing, with the scope the pick names", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config()
+    local spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "full_text", scope = "full" })
+    TestRunner:assertEqual(#ran, 1)
+    TestRunner:assertEqual(ran[1].source, "full_text")
+    TestRunner:assertEqual(ran[1].scope, nil, "the whole text")
+    cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "full_text", scope = "read_so_far" })
+    TestRunner:assertEqual(ran[1].scope.start_page, 1)
+    TestRunner:assertEqual(ran[1].scope.end_page, 10, "up to the reader's place")
+    TestRunner:assertEqual(ran[1].scope.to_place, true)
+    cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "full_text", scope = "section",
+        section_entry = { start_page = 4, end_page = 7 } })
+    TestRunner:assertEqual(ran[1].scope.start_page, 4)
+    TestRunner:assertEqual(ran[1].scope.end_page, 7)
+    cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "full_text", scope = "from_section",
+        section_entry = { start_page = 6, end_page = 20 } })
+    TestRunner:assertEqual(ran[1].scope.start_page, 6)
+    TestRunner:assertEqual(ran[1].scope.end_page, 10, "from the section's start to the reader's place")
+    for _idx, source in ipairs({ "summary", "ai_knowledge" }) do
+        cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+        Dialogs.runWithSource(spec, { source = source, scope = "full" })
+        TestRunner:assertEqual(ran[1].source, source)
+    end
+    TestRunner:assertEqual(#asks, 0, "the dispatch asks for these, as before")
+    TestRunner:assertEqual(#gathers, 0)
+    -- the popup's Allow once goes on the run's configuration, for the run's book
+    cfg = config({ enable_book_text_extraction = "ask" }); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "full_text", scope = "full", data_once = { book_text = true } })
+    TestRunner:assertEqual(ran[1].once.book, OPEN)
+    TestRunner:assertEqual(ran[1].once.kinds.book_text, true)
+end)
+
+TestRunner:test("runWithSource: the search asks first, then gathers within the picked scope, then runs", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config()
+    local spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "full" })
+    TestRunner:assertEqual(#asks, 1, "the run's question comes before anything reads the book")
+    TestRunner:assertEqual(asks[1].source, "smart_retrieval", "and names the search")
+    TestRunner:assertEqual(asks[1].scope, nil, "what the tools may read is set only past the question")
+    TestRunner:assertEqual(asks[1].features, cfg.features, "asked on the run's own features")
+    TestRunner:assertEqual(#gathers, 1)
+    TestRunner:assertEqual(gathers[1].scope, "full", "Full document: the tools read the whole book")
+    TestRunner:assertEqual(#ran, 1)
+    TestRunner:assertEqual(ran[1].source, "smart_retrieval")
+    TestRunner:assertEqual(ran[1].passages, "PASSAGES")
+    TestRunner:assertEqual(ran[1].scope, nil, "the tools own the bound: no extraction range rides along")
+    TestRunner:assertEqual(ran[1].tools_scope, nil, "consumed by the gather")
+    -- Up to current position: the tools are held to the reader's place
+    reset(); cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "read_so_far" })
+    TestRunner:assertEqual(gathers[1].scope, "current")
+    TestRunner:assertEqual(ran[1].scope, nil)
+    -- the question answered Continue: the gather follows it
+    reset(); ask_mode = "continue"; cfg = config({ enable_book_text_extraction = "ask" })
+    spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "full" })
+    TestRunner:assertEqual(#gathers, 1)
+    TestRunner:assertEqual(#ran, 1)
+    -- the question cancelled: nothing reads the book and nothing runs
+    reset(); ask_mode = "cancel"; cfg = config({ enable_book_text_extraction = "ask" })
+    spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "full" })
+    TestRunner:assertEqual(#asks, 1)
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#ran, 0)
+    TestRunner:assertEqual(cfg.features._tool_reading_scope, nil, "and no reading scope is left for a later chat")
+    -- a search that is stopped: the run does not happen and its transients go
+    reset(); gather_result = nil; cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "full", data_once = { book_text = true } })
+    TestRunner:assertEqual(#gathers, 1)
+    TestRunner:assertEqual(#ran, 0)
+    TestRunner:assertEqual(cfg.features._source_mode, nil)
+    TestRunner:assertEqual(cfg.features._data_once, nil, "the popup's Allow once is not the next run's (B651)")
+end)
+
+TestRunner:test("runWithSource: a run option's model runs the search too, or the text goes instead", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config()
+    local rv = { provider = "openai", model = "gpt-x" }
+    local spec, ran = runSpec(EXPLAIN, cfg, ui, { run_variant = rv })
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "full" })
+    TestRunner:assertEqual(gathers[1].config.provider, "openai", "the gather runs on the run option's model")
+    TestRunner:assertEqual(gathers[1].config.model, "gpt-x")
+    TestRunner:assertTrue(gathers[1].config ~= cfg, "on a copy")
+    TestRunner:assertEqual(gathers[1].config.features, cfg.features, "that shares the run's features")
+    TestRunner:assertEqual(asks[1].config.provider, "openai", "and the question is judged for it")
+    TestRunner:assertEqual(ran[1].passages, "PASSAGES")
+    -- that model cannot search: the book's text, the part the scope names
+    reset(); can_search = false; cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui, { run_variant = rv })
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "read_so_far" })
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#asks, 0, "the dispatch asks for the text")
+    TestRunner:assertEqual(ran[1].source, "full_text", "never a run with no source (B935)")
+    TestRunner:assertEqual(ran[1].scope.end_page, 10)
+end)
+
+TestRunner:test("runDefaultSource: a run nobody picked for takes what the popup would open with", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config()
+    local spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#asks, 1)
+    TestRunner:assertEqual(gathers[1].scope, "current", "the run keeps to the reader's place: so do the tools")
+    TestRunner:assertEqual(ran[1].source, "smart_retrieval")
+    -- protection off: the whole book
+    reset(); cfg = config({ spoiler_free_chat = false }); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(gathers[1].scope, "full")
+    -- no search: nothing is recorded here, the dispatch asks the same function for the text
+    reset(); can_search = false; cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#asks, 0)
+    TestRunner:assertEqual(#ran, 1)
+    TestRunner:assertEqual(ran[1].source, nil)
+    -- the chat's Tools chip off, the Quick preset, an action without the search
+    reset(); cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runDefaultSource(spec, { tools = false })
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#ran, 1)
+    reset(); cfg = config(); spec, ran = runSpec(with(EXPLAIN, { accept_quick_answer = true }), cfg, ui)
+    Dialogs.runDefaultSource(spec, { quick_on = true })
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#ran, 1)
+    reset(); cfg = config(); spec, ran = runSpec(THEMATIC, cfg, ui)
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#ran, 1)
+    -- a run option's model decides whether it can search
+    reset(); cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui, { run_variant = { provider = "openai", model = "x" } })
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(allowed_asked[1].config.provider, "openai")
+    TestRunner:assertEqual(gathers[1].config.provider, "openai")
+end)
+
+-- ── the direct doors: the highlight menu, the dictionary popup, a gesture, a
+--    lookup window, text selected in a window (all through executeDirectAction) ──
+
+local function tap(action, cfg, ui, opts)
+    local p = plugin(ui)
+    Dialogs.executeDirectAction(ui, action, "the passage", cfg, p, opts)
+    return p
+end
+
+TestRunner:test("a direct tap opens the scope and source popup, and nothing runs before a pick", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config()
+    tap(EXPLAIN, cfg, ui)
+    TestRunner:assertEqual(#popups, 1, "the popup opens at a direct door")
+    TestRunner:assertEqual(popups[1].action, EXPLAIN)
+    TestRunner:assertEqual(popups[1].action_id, "explain_in_context")
+    TestRunner:assertEqual(popups[1].opts.for_highlight, true)
+    TestRunner:assertEqual(popups[1].opts.search_default, true, "it opens with the search picked: the default's own answer")
+    TestRunner:assertEqual(type(popups[1].opts.on_execute), "function")
+    TestRunner:assertEqual(type(popups[1].opts.on_cancel), "function")
+    TestRunner:assertEqual(#sent, 0, "nothing is sent")
+    TestRunner:assertEqual(#asks, 0, "nothing is asked")
+    TestRunner:assertEqual(#gathers, 0, "and nothing reads the book")
+    -- the same for the other two, each with its own default
+    reset(); tap(ANALYZE, config(), ui)
+    TestRunner:assertEqual(popups[1].opts.search_default, true)
+    reset(); tap(THEMATIC, config(), ui)
+    TestRunner:assertEqual(#popups, 1)
+    TestRunner:assertEqual(popups[1].opts.search_default, false, "Thematic Connection has no search row")
+    -- a place that cannot search: the popup opens with the text
+    reset(); can_search = false; tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(popups[1].opts.search_default, false)
+    -- the Quick preset's Book tools off: offered, not picked
+    reset(); book_values = { koassistant_book_quick_answer = true }
+    tap(with(EXPLAIN, { accept_quick_answer = true }), config(), ui)
+    TestRunner:assertEqual(popups[1].opts.search_default, false)
+    reset(); tap(with(EXPLAIN, { accept_quick_answer = true }), config(), ui,
+        { run_variant = { quick = false } })
+    TestRunner:assertEqual(popups[1].opts.search_default, true, "a run option that turns Quick off for this run")
+    -- the run's Spoiler posture reaches the popup
+    reset(); tap(EXPLAIN, config({ _spoiler_free_active = false }), ui)
+    TestRunner:assertEqual(popups[1].opts.session_spoiler, false)
+end)
+
+TestRunner:test("a pick in that popup runs as the same pick runs from the input window", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config()
+    tap(EXPLAIN, cfg, ui)
+    popups[1].opts.on_execute({ source = "full_text", scope = "read_so_far" })
+    TestRunner:assertEqual(#popups, 1, "no second popup")
+    TestRunner:assertEqual(#sent, 1)
+    TestRunner:assertEqual(sent[1].action, EXPLAIN)
+    TestRunner:assertEqual(sent[1].text, "the passage")
+    TestRunner:assertEqual(sent[1].source, "full_text")
+    TestRunner:assertEqual(sent[1].scope.end_page, 10)
+    -- the summary, AI knowledge only
+    for _idx, source in ipairs({ "summary", "ai_knowledge" }) do
+        reset(); cfg = config(); tap(EXPLAIN, cfg, ui)
+        popups[1].opts.on_execute({ source = source, scope = "full" })
+        TestRunner:assertEqual(sent[1].source, source)
+        TestRunner:assertEqual(#gathers, 0, "a picked source is what goes")
+    end
+    -- the search: the question, the gather, the request
+    reset(); cfg = config(); tap(EXPLAIN, cfg, ui)
+    popups[1].opts.on_execute({ source = "smart_retrieval", scope = "full" })
+    TestRunner:assertEqual(#asks, 1)
+    TestRunner:assertEqual(gathers[1].scope, "full")
+    TestRunner:assertEqual(sent[1].source, "smart_retrieval")
+    TestRunner:assertEqual(sent[1].passages, "PASSAGES")
+    -- the popup's Allow once rides the pick, for the open book
+    reset(); cfg = config({ enable_book_text_extraction = "ask" }); tap(EXPLAIN, cfg, ui)
+    popups[1].opts.on_execute({ source = "full_text", scope = "full", data_once = { book_text = true } })
+    TestRunner:assertEqual(sent[1].once.book, OPEN)
+    TestRunner:assertEqual(sent[1].once.kinds.book_text, true)
+    -- a run option stays with the run
+    reset(); cfg = config()
+    local rv = { provider = "openai", model = "x" }
+    tap(EXPLAIN, cfg, ui, { run_variant = rv })
+    TestRunner:assertEqual(cfg.features._run_variant, nil, "not parked on the configuration while the popup is open")
+    popups[1].opts.on_execute({ source = "full_text", scope = "full" })
+    TestRunner:assertEqual(sent[1].run_variant, rv)
+end)
+
+TestRunner:test("a run started with its pick opens no popup, and a retry asks for the data again", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config({ enable_book_text_extraction = "ask" })
+    local pick = { source = "summary", scope = "full", data_once = { book_text = true } }
+    local opts = { source_pick = pick }
+    tap(EXPLAIN, cfg, ui, opts)
+    TestRunner:assertEqual(#popups, 0, "Try again repeats the pick without the popup")
+    TestRunner:assertEqual(sent[1].source, "summary")
+    TestRunner:assertEqual(sent[1].once.kinds.book_text, true, "the first try rides the popup's Allow once")
+    TestRunner:assertEqual(pick.data_once, nil, "which was that try's alone")
+    tap(EXPLAIN, cfg, ui, opts)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(sent[2].source, "summary")
+    TestRunner:assertEqual(sent[2].once, nil, "the retry's dispatch asks")
+end)
+
+TestRunner:test("a popup closed without a run leaves nothing behind", function()
+    reset()
+    local ui = liveUi(10)
+    local cfg = config({ _selection_context_window = { before = "a", after = "b" }, _web_search_active = false })
+    tap(EXPLAIN, cfg, ui)
+    TestRunner:assertTrue(cfg.features._selection_context_window ~= nil, "kept for the run while the popup is open")
+    TestRunner:assertEqual(cfg.features._web_search_active, false)
+    popups[1].opts.on_cancel()
+    TestRunner:assertEqual(cfg.features._selection_context_window, nil, "the text around the selection")
+    TestRunner:assertEqual(cfg.features._web_search_active, nil, "a retry's web pick")
+    TestRunner:assertEqual(#sent, 0)
+end)
+
+TestRunner:test("Skip the source popup: the tap runs at once with the popup's default", function()
+    reset()
+    local ui = liveUi(10)
+    local skip = with(EXPLAIN, { skip_source_popup = true })
+    tap(skip, config(), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#asks, 1, "the question before the search, where there is one to ask")
+    TestRunner:assertEqual(gathers[1].scope, "current", "never past the reader's place while the run keeps to it")
+    TestRunner:assertEqual(sent[1].source, "smart_retrieval")
+    -- no search possible: the dispatch takes the text by the same function
+    reset(); can_search = false; tap(skip, config(), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#sent, 1)
+    TestRunner:assertEqual(sent[1].source, nil)
+    -- an action without the search
+    reset(); tap(with(THEMATIC, { skip_source_popup = true }), config(), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#sent, 1)
+end)
+
+TestRunner:test("where there is nothing to pick, no popup opens", function()
+    reset()
+    local ui = liveUi(10)
+    -- words selected in a window about another book: that book is not open
+    tap(EXPLAIN, config({ _xray_entry_book = OTHER }), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#gathers, 0, "the tools search the open book: not this run's")
+    TestRunner:assertEqual(#sent, 1)
+    -- a general chat's window
+    reset(); tap(EXPLAIN, config({ _xray_entry_book = false }), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#sent, 1)
+    -- a run on the book itself comes here with its own popup's pick
+    reset()
+    tap(KEY_ARGUMENTS, config({ is_book_context = true, book_metadata = { file = OPEN }, _source_mode = "summary" }), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(sent[1].source, "summary")
+    -- an action without the popup
+    reset(); tap(assert(Actions.getById("explain")), config(), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#asks, 0)
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#sent, 1)
+end)
+
+-- An action of custom_actions.lua flagged smart_retrieval that has no popup
+-- (the wiki: "On book and library actions there is no row: the flag makes the
+-- action gather passages silently") keeps that, and its mark says so
+-- (tests/unit/test_action_display_text.lua: book_gather).
+TestRunner:test("any other flagged action keeps its silent gather, and a picked source stands", function()
+    reset()
+    local ui = liveUi(10)
+    local own = { id = "config_my_search", text = "My Search", context = "book", use_book_text = true,
+        smart_retrieval = true, prompt = "Find it.\n\n{document_context_section}" }
+    local function onBook(extra)
+        local f = { is_book_context = true, book_metadata = { file = OPEN } }
+        for k, v in pairs(extra or {}) do f[k] = v end
+        return config(f)
+    end
+    tap(own, onBook(), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#asks, 0, "silent: the book's text is on Allow")
+    TestRunner:assertEqual(#gathers, 1)
+    TestRunner:assertEqual(allowed_asked[#allowed_asked].opts, nil, "the strict gate")
+    TestRunner:assertEqual(sent[1].passages, "PASSAGES")
+    -- the text on Ask: no gather, the dispatch asks and sends the text
+    reset(); standing_allow = false; tap(own, onBook(), ui)
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(#sent, 1)
+    TestRunner:assertEqual(sent[1].passages, nil)
+    -- a source picked for this run (a book action's own popup) is never replaced
+    reset(); tap(with(own, { source_selection = true }), onBook({ _source_mode = "ai_knowledge" }), ui)
+    TestRunner:assertEqual(#gathers, 0, "AI knowledge only stays AI knowledge only")
+    TestRunner:assertEqual(sent[1].source, "ai_knowledge")
+    -- a passage's action flagged alone (no popup): the same silent gather
+    reset(); tap(with(own, { context = "highlight" }), config(), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#gathers, 1)
+end)
+
+-- ── the input window asks the same functions ────────────────────────────────
+
+TestRunner:test("the input window's source branch asks the one rule and takes the one path", function()
+    local src = read("koassistant/ui/dialogs.lua")
+    local branch = src:match("\n        %-%- Unified action popup for source_selection actions\n(.-)\n        runAction%(%)\n    end\n")
+    TestRunner:assertTrue(branch ~= nil, "the branch")
+    TestRunner:assertTrue(branch:find('if passage_run and not require("koassistant.ui.dialogs").opensSourcePicker(\n'
+        .. "                    action, rf, ui_instance) then", 1, true) ~= nil, "the rule")
+    TestRunner:assertTrue(branch:find('require("koassistant.ui.dialogs").runDefaultSource(sourceSpec(), {', 1, true) ~= nil,
+        "a skipped popup: the default")
+    TestRunner:assertTrue(branch:find("showSourcePopup(is_highlight)", 1, true) ~= nil)
+    -- and a direct door: one block, one rule, one path
+    local door = src:match("\nlocal function executeDirectAction%(ui, action, highlighted_text, configuration, plugin, opts%)(.-)\nend\n")
+    TestRunner:assertTrue(door ~= nil, "executeDirectAction")
+    TestRunner:assertTrue(door:find("and opensSourcePicker(action, run_features, ui) then", 1, true) ~= nil)
+    TestRunner:assertEqual(select(2, door:gsub("_showUnifiedActionPopup%(", "")), 1, "the popup is opened in one place")
+    TestRunner:assertEqual(select(2, door:gsub("runWithSource%(", "")), 1)
+    TestRunner:assertEqual(select(2, door:gsub("runDefaultSource%(", "")), 1)
+    -- no door of main.lua or of a window decides the source itself any more
+    for _idx, rel in ipairs({ "main.lua", "koassistant/ui/chatgptviewer.lua" }) do
+        local other = read(rel)
+        TestRunner:assertEqual(other:find("runSmartRetrieval", 1, true), nil, rel)
+        TestRunner:assertEqual(other:find("gatherForAction", 1, true), nil, rel)
+    end
+end)
+
+TestRunner:summary()
+
+-- stand-ins put back
+debug.setupvalue(Dialogs.executeDirectAction, hpp_index, kept_hpp)
+DataAccess.askForDispatch = kept_ask
+BTR.smartRetrievalAllowed, BTR.gatherForAction = kept_allowed, kept_gather
+for _idx, t in ipairs(sds_tables) do t.resolve = kept_resolve[t] end
+
+return TestRunner.failed == 0

@@ -1144,14 +1144,28 @@ end
 --- sentence says so).
 --- The funnel's question (DataAccess.askForDispatch) and the dispatch both
 --- ask here, so what the question names is what goes.
+--- `search` (B974): where the run can search the book, the search is what it
+--- takes in place of the text, and `source` and `scope` are what it falls
+--- back on (a run that cannot gather first: a headless one). ONE rule for
+--- every door: the scope and source popup opens with it picked
+--- (AskGPT:_showUnifiedActionPopup) and a run with the popup skipped takes it
+--- (runDefaultSource); the marks read the same two halves
+--- (ActionService.offersBookSearch, BookToolRunner.smartRetrievalAllowed).
+--- It is asked for only with `opts.config`, the configuration whose provider
+--- and model the search would run on.
 --- @param action table the action as dispatched
 --- @param features table the run's features
 --- @param ui table|nil
 --- @param opts table|nil { provider = the provider the run goes to,
----   session = the chat's Spoiler chip for this run (nil = none) }
+---   session = the chat's Spoiler chip for this run (nil = none),
+---   config = the run's configuration (asks for `search`),
+---   tools = the chat's Tools chip for this run (false = off: the text; nil =
+---   a door without the chip, where the search needs no switch, B479),
+---   quick_on = Quick is on for this run (its preset can turn the search off) }
 --- @return table|nil { source = "full_text" | nil (no text goes), scope =
 ---   { start_page, end_page, to_place = true } | nil (the whole text),
----   so_far = { kind = "so_far", position = "42%"|nil } | nil }
+---   so_far = { kind = "so_far", position = "42%"|nil } | nil,
+---   search = true | nil }
 local function defaultSource(action, features, ui, opts)
     opts = opts or {}
     if type(action) ~= "table" or type(features) ~= "table" then return nil end
@@ -1194,7 +1208,49 @@ local function defaultSource(action, features, ui, opts)
         scope = rangeToPlace(ui)
         if not scope then return nil end
     end
-    return { source = "full_text", scope = scope, so_far = so_far }
+    -- The search in place of the text: a passage's action that offers it,
+    -- where a run can search (the model, the open book, the text not on
+    -- Never: on Ask the run asks first), unless the chat's Tools chip is off
+    -- or the Quick preset turns the book tools off for this run
+    local search
+    if opts.config and not on_book and opts.tools ~= false
+            and ActionServiceModule.offersBookSearch(action)
+            and BookToolRunner.smartRetrievalAllowed(opts.config, ui, { offer = true }) == true
+            and not quickToolsOff(action, features, opts.quick_on == true) then
+        search = true
+    end
+    return { source = "full_text", scope = scope, so_far = so_far, search = search }
+end
+
+--- Whether a tap on a passage's action opens the scope and source popup
+--- before it runs (B974; the maintainer, 2026-12-22: "all actions shouod
+--- behave the same regardless of triggered from highlgiht menu or input").
+--- THE one rule, asked by the input window and by executeDirectAction, which
+--- every other door goes through (the highlight menu, the two bypasses, a
+--- gesture, KOReader's lookup windows, the dictionary popup, text selected in
+--- a window): never a door's own decision.
+--- True when the action has the popup (`source_selection`), the reader did
+--- not turn it off for this action (`skip_source_popup`, the editor's
+--- checkbox), and there is something to pick: the run is a passage's of the
+--- open book. Words of another book's window, of a general or a library
+--- chat, or a run with no book open have no text to choose from (the popup
+--- reads the open book), and a run on the book itself opens its popup with
+--- its saved result's (AskGPT:executeBookLevelAction, the input window's
+--- pre-flights).
+--- @param action table
+--- @param features table|nil the run's features
+--- @param ui table|nil
+--- @return boolean
+local function opensSourcePicker(action, features, ui)
+    if type(action) ~= "table" or action.source_selection ~= true then return false end
+    if action.skip_source_popup == true then return false end
+    features = features or {}
+    if features.is_book_context or features.is_general_context or features.is_library_context then
+        return false
+    end
+    local open_file = ui and ui.document and ui.document.file
+    if not open_file then return false end
+    return BookSettings.highlightRunBook(features, ui) == open_file
 end
 
 local function createTempConfig(prompt, base_config)
@@ -7515,6 +7571,138 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
     })
 end
 
+-- The configuration a run's search of the book runs on: a run option's model
+-- (B345) runs the gather too, so its eligibility and its book-text answer are
+-- judged for the provider the passages reach. The copy shares the features
+-- table: the gather's transients land where handlePredefinedPrompt reads them.
+local function gatherConfig(config, run_variant)
+    if not (config and run_variant and run_variant.provider) then return config end
+    local copy = {}
+    for k, v in pairs(config) do copy[k] = v end
+    copy.provider = run_variant.provider
+    copy.model = run_variant.model
+    return copy
+end
+
+--- A passage's run with its source decided (B974): THE one path from a pick
+--- to a run, for the input window and for every direct door, so that a pick
+--- means the same wherever it was made. `pick` is the scope and source
+--- popup's state (AskGPT:_showUnifiedActionPopup), or what the popup would
+--- have opened with (runDefaultSource).
+--- It records the pick on the run's configuration, where
+--- handlePredefinedPrompt reads it. For the search (smart retrieval, D3:
+--- tools_ux_plan.md section 4) the gather runs FIRST and its bundle stands in
+--- for extracted text; and the run's question comes before the gather, which
+--- reads the book: the funnel's own (DataAccess.askForDispatch, the source
+--- named), so the dispatch finds nothing left to ask. Until B974 a direct
+--- tap tried to gather before anything was asked, so on Ask it never
+--- searched: it asked, then sent the text.
+--- @param spec table { action, action_id, text = the passage, ui, plugin,
+---   config = the run's configuration (its features take the transients),
+---   book = the run's book (the popup's Allow once is recorded for it),
+---   run_variant = a run option (B345), run = function() that starts the
+---   request on spec.config }
+--- @param pick table { source, scope, section_entry, data_once }
+local function runWithSource(spec, pick)
+    local config = spec.config
+    config.features = config.features or {}
+    local features = config.features
+    features._source_mode = pick.source
+    -- The popup's question allowed these kinds once (B395): on the run's
+    -- config, read by the gather and consumed at the dispatch; merged with
+    -- what a chat allowed: grantOnce replaces only another book's record
+    if pick.data_once then
+        require("koassistant.request.privacy_gates").grantOnce(features, spec.book, pick.data_once)
+    end
+    if pick.section_entry and (pick.scope == "section" or pick.scope == "range") then
+        features._highlight_section_scope = {
+            start_page = pick.section_entry.start_page,
+            end_page = pick.section_entry.end_page,
+        }
+    elseif pick.scope == "read_so_far" or pick.scope == "from_section" then
+        -- Consolidation P5: bounded so-far scopes for highlight actions: page
+        -- 1 (or the picked section's start) up to the reader's place, riding
+        -- the same extraction bound as the section scope above (the range a
+        -- run with no source pick reads too: rangeToPlace, B935)
+        local to_place = rangeToPlace(spec.ui,
+            pick.scope == "from_section" and pick.section_entry
+                and pick.section_entry.start_page or nil)
+        if to_place then
+            features._highlight_section_scope = to_place
+        end
+    end
+    if pick.source ~= "smart_retrieval" then
+        spec.run()
+        return
+    end
+    -- (kept for the run whose model cannot search, below)
+    local picked_scope = features._highlight_section_scope
+    -- Round 4 (maintainer): the SCOPE pick governs the tool session: "full" =
+    -- the whole document (the Run consent covered unread reach under
+    -- protection), "read_so_far" = tools clamped to the current position
+    -- whatever the posture. The section-extraction transient is dropped: the
+    -- tools own the bound here, and the gathered bundle replaces extraction.
+    features._highlight_section_scope = nil
+    local gather_config = gatherConfig(config, spec.run_variant)
+    if gather_config ~= config
+            and not BookToolRunner.smartRetrievalAllowed(gather_config, spec.ui, { offer = true }) then
+        -- No gather: the book's text instead (judged for the run's provider),
+        -- the part the popup's scope names. (Until B935 the source was
+        -- cleared here, and the text was read and none of it sent.)
+        features._source_mode = "full_text"
+        features._highlight_section_scope = picked_scope
+        UIManager:show(InfoMessage:new{
+            text = _("The chosen model can't search this book here, so the action runs without the book search."),
+            timeout = 3,
+        })
+        spec.run()
+        return
+    end
+    local function gather()
+        -- Consumed once by gatherForAction, so it can never leak into a
+        -- later chat session: set only now, past the question
+        features._tool_reading_scope = pick.scope == "read_so_far" and "current" or "full"
+        runSmartRetrieval(spec.action, spec.action_id, spec.text, spec.ui,
+            gather_config, spec.plugin, spec.run)
+    end
+    -- (a Cancel or a refusal drops the run's transients there, as at the dispatch)
+    local asked = require("koassistant.ui.data_access").askForDispatch(spec.plugin, spec.action,
+        features, spec.ui, gather_config, gather)
+    if not asked then gather() end
+end
+
+--- A passage's run that nobody picked a source for (B974): the action's
+--- scope and source popup is skipped (the reader's own checkbox for it), or
+--- there is nothing to pick. It takes what the popup would have opened with,
+--- by the one function (defaultSource): the search where that says so, and
+--- otherwise nothing is recorded here: the dispatch asks the same function
+--- for the text (up to the reader's place while the run keeps to it).
+--- @param spec table as runWithSource's
+--- @param opts table|nil { tools = the chat's Tools chip (nil = a door
+---   without it), quick_on = Quick is on for this run, session = the chat's
+---   Spoiler chip }
+local function runDefaultSource(spec, opts)
+    opts = opts or {}
+    local features = (spec.config and spec.config.features) or {}
+    local gather_config = gatherConfig(spec.config, spec.run_variant)
+    local default = defaultSource(spec.action, features, spec.ui, {
+        provider = effectiveDispatchProvider(features, spec.action,
+            gather_config and gather_config.provider),
+        session = opts.session,
+        config = gather_config,
+        tools = opts.tools,
+        quick_on = opts.quick_on,
+    })
+    if default and default.search then
+        runWithSource(spec, {
+            source = "smart_retrieval",
+            scope = default.scope and "read_so_far" or "full",
+        })
+        return
+    end
+    spec.run()
+end
+
 -- Attach chip label (attach_plan.md v1): a count, not ON/OFF — attach is a
 -- collection, not a toggle (empty shows 0/plain). Shared by the input dialog's
 -- Attach chip and the reply dialog's Attach chip.
@@ -8427,83 +8615,54 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
 
         -- Shared dispatch for the unified popup's on_execute (all three popup call sites
-        -- below): records the source/scope transients, and for smart retrieval (D3 —
-        -- tools_ux_plan.md §4) runs the gather phase FIRST, stashes the bundle as
-        -- _forced_document_context, then runs the action normally — its own prompt and
-        -- placeholders consume the bundle in place of extracted text.
+        -- below). A passage's run takes THE one path from a pick to a run
+        -- (runWithSource, B974: the source and scope transients, and for the
+        -- search the question and then the gather), which every direct door takes
+        -- too; a run on the book itself records its source here. Runtime
+        -- self-require: a file-local ref would add an upvalue to showChatGPTDialog.
+        local function sourceSpec()
+            return {
+                action = action, action_id = action_id, text = highlighted_text,
+                ui = ui_instance, plugin = plugin, config = configuration,
+                book = document_path, run_variant = run_variant, run = runAction,
+            }
+        end
         local function runActionWithSource(popup_state, is_hl)
+            if is_hl then
+                require("koassistant.ui.dialogs").runWithSource(sourceSpec(), popup_state)
+                return
+            end
             configuration.features = configuration.features or {}
             configuration.features._source_mode = popup_state.source
             -- The popup's question allowed these kinds once (B395): on this
-            -- dialog's config, read by the gather and consumed at the dispatch;
-            -- merged with what the chat allowed: grantOnce replaces only
-            -- another book's record
+            -- dialog's config, consumed at the dispatch; merged with what the
+            -- chat allowed: grantOnce replaces only another book's record
             if popup_state.data_once then
                 require("koassistant.request.privacy_gates").grantOnce(configuration.features,
                     document_path, popup_state.data_once)
             end
-            if is_hl and popup_state.section_entry
-                    and (popup_state.scope == "section" or popup_state.scope == "range") then
-                configuration.features._highlight_section_scope = {
-                    start_page = popup_state.section_entry.start_page,
-                    end_page = popup_state.section_entry.end_page,
-                }
-            elseif is_hl and (popup_state.scope == "read_so_far"
-                    or popup_state.scope == "from_section") then
-                -- Consolidation P5: bounded so-far scopes for highlight actions —
-                -- page 1 (or the picked section's start) up to the reader's place,
-                -- riding the same extraction bound as the section scope above.
-                -- (the range a run with no source pick reads too: rangeToPlace, B935)
-                local to_place = require("koassistant.ui.dialogs").rangeToPlace(ui_instance,
-                    popup_state.scope == "from_section" and popup_state.section_entry
-                        and popup_state.section_entry.start_page or nil)
-                if to_place then
-                    configuration.features._highlight_section_scope = to_place
-                end
-            end
-            -- (kept for the run whose model cannot search, below)
-            local picked_scope = configuration.features._highlight_section_scope
-            if popup_state.source == "smart_retrieval" then
-                -- Round 4 (maintainer): the SCOPE pick governs the tool session —
-                -- "full" = the whole document (the Run consent covered unread
-                -- reach under protection), "read_so_far" = tools clamped to the
-                -- current position whatever the posture. The section-extraction
-                -- transient is dropped: the tools own the bound here, and the
-                -- gathered bundle replaces extraction. Consumed once by
-                -- gatherForAction so it can never leak into a later chat session.
-                configuration.features._highlight_section_scope = nil
-                configuration.features._tool_reading_scope =
-                    popup_state.scope == "read_so_far" and "current" or "full"
-                -- A run option's model (B345) runs the gather too: eligibility and
-                -- book-text consent judged for the provider the passages reach. The
-                -- copy shares the features table (the gather's transients).
-                local gather_config = configuration
-                if run_variant and run_variant.provider then
-                    gather_config = {}
-                    for k, v in pairs(configuration) do gather_config[k] = v end
-                    gather_config.provider = run_variant.provider
-                    gather_config.model = run_variant.model
-                    if not BookToolRunner.smartRetrievalAllowed(gather_config, ui_instance) then
-                        -- No gather: the book's text instead (judged for the
-                        -- run's provider), the part the popup's scope names. (Until
-                        -- B935 the source was cleared here, and the text was read
-                        -- and none of it sent.)
-                        configuration.features._tool_reading_scope = nil
-                        configuration.features._source_mode = "full_text"
-                        configuration.features._highlight_section_scope = picked_scope
-                        UIManager:show(InfoMessage:new{
-                            text = _("The chosen model can't search this book here, so the action runs without the book search."),
-                            timeout = 3,
-                        })
-                        runAction()
-                        return
-                    end
-                end
-                runSmartRetrieval(action, action_id, highlighted_text, ui_instance,
-                    gather_config, plugin, runAction)
-                return
-            end
             runAction()
+        end
+        -- The scope and source popup as this window opens it (its three call
+        -- sites below). What it opens with picked is THE default's answer
+        -- (defaultSource, B974), and this window's part of that default is
+        -- its chips: Tools, Quick and Spoiler.
+        local function showSourcePopup(is_hl)
+            local D = require("koassistant.ui.dialogs")
+            local default = is_hl and D.defaultSource(action, configuration.features, ui_instance, {
+                provider = D.effectiveDispatchProvider(configuration.features, action, configuration.provider),
+                session = session_spoiler_free, config = configuration,
+                tools = session_book_tools == true,
+                quick_on = configuration.features._session_quick_answer == true,
+            }) or nil
+            plugin:_showUnifiedActionPopup(action, action_id, {
+                for_highlight = is_hl or nil,
+                search_default = default ~= nil and default.search == true,
+                session_spoiler = session_spoiler_free,
+                on_execute = function(popup_state)
+                    runActionWithSource(popup_state, is_hl)
+                end,
+            })
         end
 
         -- Pre-flight: cache actions with source_selection use View/Sections/New popup
@@ -8637,17 +8796,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     text = T(_("New %1…"), action_name),
                     callback = function()
                         UIManager:close(dialog)
-                        local is_hl = action.context == "highlight" or action.context == "both"
-                        plugin:_showUnifiedActionPopup(action, action_id, {
-                            for_highlight = is_hl or nil,
-                            session_tools = session_book_tools == true
-                                and not require("koassistant.ui.dialogs").quickToolsOff(action,
-                                    configuration.features, configuration.features._session_quick_answer == true),
-                            session_spoiler = session_spoiler_free,
-                            on_execute = function(popup_state)
-                                runActionWithSource(popup_state, is_hl)
-                            end,
-                        })
+                        showSourcePopup(action.context == "highlight" or action.context == "both")
                     end,
                 }})
                 table.insert(popup_buttons, {{
@@ -8682,17 +8831,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     text = T(_("New %1…"), action_name),
                     callback = function()
                         UIManager:close(nc_dialog)
-                        local is_hl = action.context == "highlight" or action.context == "both"
-                        plugin:_showUnifiedActionPopup(action, action_id, {
-                            for_highlight = is_hl or nil,
-                            session_tools = session_book_tools == true
-                                and not require("koassistant.ui.dialogs").quickToolsOff(action,
-                                    configuration.features, configuration.features._session_quick_answer == true),
-                            session_spoiler = session_spoiler_free,
-                            on_execute = function(popup_state)
-                                runActionWithSource(popup_state, is_hl)
-                            end,
-                        })
+                        showSourcePopup(action.context == "highlight" or action.context == "both")
                     end,
                 }})
                 table.insert(nc_buttons, {{
@@ -8736,16 +8875,23 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- Unified action popup for source_selection actions
         if action.source_selection and plugin and plugin._showUnifiedActionPopup then
             local is_highlight = action.context == "highlight" or action.context == "both"
-            plugin:_showUnifiedActionPopup(action, action_id, {
-                for_highlight = is_highlight or nil,
-                session_tools = session_book_tools == true
-                    and not require("koassistant.ui.dialogs").quickToolsOff(action,
-                        configuration.features, configuration.features._session_quick_answer == true),
-                session_spoiler = session_spoiler_free,
-                on_execute = function(popup_state)
-                    runActionWithSource(popup_state, is_highlight)
-                end,
-            })
+            -- A passage's run: ONE rule says whether the popup opens (B974),
+            -- asked here and by executeDirectAction for every other door
+            local rf = configuration.features or {}
+            local passage_run = is_highlight and not (rf.is_book_context
+                or rf.is_general_context or rf.is_library_context)
+            if passage_run and not require("koassistant.ui.dialogs").opensSourcePicker(
+                    action, rf, ui_instance) then
+                -- skipped for this action (its own checkbox), or nothing to
+                -- pick: what the popup would have opened with
+                require("koassistant.ui.dialogs").runDefaultSource(sourceSpec(), {
+                    tools = session_book_tools == true,
+                    quick_on = configuration.features._session_quick_answer == true,
+                    session = configuration.features._spoiler_free_active,
+                })
+                return
+            end
+            showSourcePopup(is_highlight)
             return
         end
 
@@ -9410,14 +9556,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 configuration.features._session_quick_answer == true,
                 configuration.features),
             quick_on = configuration.features._session_quick_answer == true,
-            -- The source popup's own default (_showUnifiedActionPopup's
-            -- state.source): Smart retrieval when its row is offered (a
-            -- tool-capable model, the open book, the book's text not Never:
-            -- on Ask the Run asks first; B479) AND the Tools chip is on
-            -- (session_tools at this window's three popup calls). Until
-            -- 2026-12-21 the mark showed chip on or off, in parentheses, beside
-            -- the text's mark: it said "can", never what the tap would do.
-            source_popup = true,
+            -- What a run started here takes when nobody picks otherwise
+            -- (defaultSource's `search`, the place's half): the search where
+            -- a run can search (a tool-capable model, the open book, the
+            -- book's text not Never: on Ask the run asks first; B479) AND the
+            -- Tools chip is on (`tools` at showSourcePopup and at a run with
+            -- the popup skipped). The action's half is the marks' own
+            -- (ActionService.offersBookSearch). Until 2026-12-21 the mark
+            -- showed chip on or off, in parentheses, beside the text's mark:
+            -- it said "can", never what the tap would do.
             book_search = session_book_tools == true
                 and BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,
             -- the kinds Privacy & Data holds back (Never) for this window's
@@ -14733,30 +14880,23 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         executeDirectAction(ui, action, highlighted_text, configuration, plugin, retry_opts)
     end
 
-    -- Silent smart-retrieval default on direct entries (maintainer 2026-07-11): flagged
-    -- actions gather first when the session allows it — the same default the popup gives
-    -- on the input-dialog path, without adding a tap. Posture "off" or an ineligible
-    -- session falls through to the action's normal flags (full extraction).
-    -- A run option's model (B345) runs the gather too, so its eligibility and its
-    -- book-text consent are judged for the provider the passages will reach. The
-    -- copy shares the features table: the gather's transients land where
-    -- handlePredefinedPrompt reads them.
-    local gather_config = configuration
+    -- One action, the same at every door (B974; the maintainer, 2026-12-22,
+    -- reversing "no extra tap" of 2026-07-11): a passage's action that has the
+    -- scope and source popup opens it HERE, for every door that runs through
+    -- this function, by the rule the input window asks (opensSourcePicker);
+    -- and a run nobody picked a source for takes the default the popup opens
+    -- with (runDefaultSource), never a rule of this door's own.
+    -- A pick re-enters with opts.source_pick, so that Try again repeats it
+    -- without the popup.
     local rv = opts and opts.run_variant
-    if rv and rv.provider and configuration then
-        gather_config = {}
-        for k, v in pairs(configuration) do gather_config[k] = v end
-        gather_config.provider = rv.provider
-        gather_config.model = rv.model
-    end
     -- Quick on a direct tap (R4): a run variant's pick, else the Quick default
-    -- for this book; the preset's "book tools off" then skips the silent gather
+    -- for this book; the preset's "book tools off" then leaves the search out
     local quick_direct = false
     if action.accept_quick_answer == true then
         if rv and rv.quick ~= nil then
             quick_direct = rv.quick == true
         else
-            local gf = (gather_config and gather_config.features) or {}
+            local gf = (configuration and configuration.features) or {}
             -- (the run's own book where it names one, B829: a window's book
             -- beside another open book, or no book)
             local quick_ds
@@ -14770,15 +14910,82 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             quick_direct = require("koassistant.books.book_settings").resolveQuickAnswerDefault(quick_ds, gf) == true
         end
     end
+    local source_pick = opts and opts.source_pick
+    local run_features = configuration and configuration.features
+    if run_features and action.source_selection == true and not run_features.is_book_context
+            and not run_features.is_general_context and not run_features.is_library_context then
+        local source_spec = {
+            action = action, action_id = action.id or (action.text or "action"),
+            text = highlighted_text, ui = ui, plugin = plugin, config = configuration,
+            book = ui and ui.document and ui.document.file, run_variant = rv,
+            run = function()
+                -- Run option (B345), set just-in-time: the gather can be
+                -- cancelled, and a value parked on a shared config would
+                -- reach a later request
+                if rv then run_features._run_variant = rv end
+                handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil,
+                    plugin, nil, onComplete, book_metadata)
+            end,
+        }
+        if type(source_pick) == "table" then
+            -- (its Allow once was this run's first try's: a retry asks again)
+            local pick = {}
+            for k, v in pairs(source_pick) do pick[k] = v end
+            source_pick.data_once = nil
+            runWithSource(source_spec, pick)
+            return
+        end
+        if source_pick == nil and plugin and plugin._showUnifiedActionPopup
+                and opensSourcePicker(action, run_features, ui) then
+            local default = defaultSource(action, run_features, ui, {
+                provider = effectiveDispatchProvider(run_features, action, configuration.provider),
+                session = run_features._spoiler_free_active, config = configuration,
+                quick_on = quick_direct,
+            })
+            local function withPick(pick)
+                local again = {}
+                for k, v in pairs(opts or {}) do again[k] = v end
+                again.source_pick = pick
+                executeDirectAction(ui, action, highlighted_text, configuration, plugin, again)
+            end
+            plugin:_showUnifiedActionPopup(action, source_spec.action_id, {
+                for_highlight = true,
+                search_default = default ~= nil and default.search == true,
+                session_spoiler = run_features._spoiler_free_active,
+                on_execute = withPick,
+                -- Closed with no run (its X, a tap outside, Back, a cancelled
+                -- question): what the door put on the configuration for this
+                -- run goes, as when the funnel's question is cancelled
+                on_cancel = function() dropDispatchTransients(run_features) end,
+            })
+            return
+        end
+        -- The popup is skipped for this action, or there is nothing to pick
+        runDefaultSource(source_spec, {
+            quick_on = quick_direct, session = run_features._spoiler_free_active,
+        })
+        return
+    end
+
+    -- Any other run of an action flagged smart_retrieval (one of
+    -- custom_actions.lua about the whole book or the library, or a passage's
+    -- with no popup) has no row to pick the search in: it gathers first,
+    -- silently, when the session allows it (a standing Allow; posture "off"
+    -- or an ineligible session falls through to the action's normal flags). A
+    -- run option's model (B345) runs the gather too. A source the reader
+    -- picked for this run stands (a book action's own popup: until B974 the
+    -- gather replaced whatever was picked there, "AI knowledge only" included).
+    local gather_config = gatherConfig(configuration, rv)
     if action.smart_retrieval == true
+            and not (run_features and run_features._source_mode)
             and BookToolRunner.smartRetrievalAllowed(gather_config, ui)
             and not quickToolsOff(action, gather_config and gather_config.features, quick_direct) then
         runSmartRetrieval(action, action.id or (action.text or "action"), highlighted_text,
             ui, gather_config, plugin, function()
                 -- Run option (B345), set just-in-time: the gather can be cancelled,
                 -- and a value parked on a shared config would reach a later request
-                if opts and opts.run_variant and configuration and configuration.features then
-                    configuration.features._run_variant = opts.run_variant
+                if rv and configuration and configuration.features then
+                    configuration.features._run_variant = rv
                 end
                 handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil,
                     plugin, nil, onComplete, book_metadata)
@@ -15279,6 +15486,9 @@ return {
     -- read by the dispatch and by the funnel's question; and the pages up to
     -- the reader's place, for the source popup's so-far scopes too
     defaultSource = defaultSource,
+    opensSourcePicker = opensSourcePicker,
+    runWithSource = runWithSource,
+    runDefaultSource = runDefaultSource,
     rangeToPlace = rangeToPlace,
     -- Test seam (tests/unit/test_front_matter_flow.lua): what a headless run hands back
     _headlessResult = headlessResult,

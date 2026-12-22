@@ -473,18 +473,24 @@ TestRunner:test("the question of a run on the book names the amount too", functi
     TestRunner:assertTrue(opts.amounts.book_text ~= "the whole text of this book", tostring(opts.amounts.book_text))
 end)
 
--- ── the input window's Run reads the same range ──────────────────────────────
+-- ── a pick's run reads the same range, at every door (B974) ────────────────
 
-TestRunner:test("the source popup's so-far scopes and its no-search fallback use the same pieces", function()
-    local body = dialogs_src:match("local function runActionWithSource%(popup_state, is_hl%)(.-)\n        end\n")
-    TestRunner:assertTrue(body ~= nil, "runActionWithSource")
-    TestRunner:assertTrue(body:find('require("koassistant.ui.dialogs").rangeToPlace(ui_instance,', 1, true) ~= nil,
+TestRunner:test("a picked source's so-far scopes and its no-search fallback use the same pieces", function()
+    local body = dialogs_src:match("\nlocal function runWithSource%(spec, pick%)(.-)\nend\n")
+    TestRunner:assertTrue(body ~= nil, "runWithSource")
+    TestRunner:assertTrue(body:find("rangeToPlace(spec.ui,", 1, true) ~= nil,
         "the so-far scopes are rangeToPlace's")
     TestRunner:assertTrue(body:find("_source_mode = nil", 1, true) == nil,
         "a model that cannot search no longer leaves the run without a source")
-    TestRunner:assertTrue(body:find('configuration.features._source_mode = "full_text"', 1, true) ~= nil)
-    TestRunner:assertTrue(body:find("configuration.features._highlight_section_scope = picked_scope", 1, true) ~= nil,
+    TestRunner:assertTrue(body:find('features._source_mode = "full_text"', 1, true) ~= nil)
+    TestRunner:assertTrue(body:find("features._highlight_section_scope = picked_scope", 1, true) ~= nil,
         "with the part the popup's scope names")
+    -- the input window's Run takes that one path for a passage's action, as
+    -- every direct door does (tests/unit/test_same_door.lua runs both)
+    local window = dialogs_src:match("local function runActionWithSource%(popup_state, is_hl%)(.-)\n        end\n")
+    TestRunner:assertTrue(window ~= nil, "runActionWithSource")
+    TestRunner:assertTrue(window:find('require("koassistant.ui.dialogs").runWithSource(sourceSpec(), popup_state)',
+        1, true) ~= nil)
 end)
 
 -- stand-ins put back

@@ -107,40 +107,88 @@ end)
 -- tools in a parenthesis, and they get picked in the pop up anyway?").
 TestRunner:test("the book: the search's mark where a tap searches, else the text's, never both", function()
     local in_context = { text = "Explain in Context", context = "highlight", use_book_text = true,
-        use_summary_cache = true, smart_retrieval = true }
+        use_summary_cache = true, source_selection = true, smart_retrieval = true }
     TestRunner:eq(DT(in_context, IND, { book_search = true }), "Explain in Context 🔍")
     TestRunner:eq(DT(in_context, IND, { book_search = false }), "Explain in Context 📄")
     TestRunner:eq(DT(in_context, IND), "Explain in Context 📄", "a list that only names actions")
+    -- its search is the run's default, with a question first where the text
+    -- is on Ask (B974): the silent gather's fact decides nothing for it
+    TestRunner:eq(DT(in_context, IND, { book_search = false, book_gather = true }), "Explain in Context 📄")
     -- an action that cannot search shows the text's mark whatever the place says
-    TestRunner:eq(DT({ text = "Key Arguments", context = "book", use_book_text = true }, IND, { book_search = true }),
-        "Key Arguments 📄")
-    -- the input window: the search is a row of the source popup, which a
-    -- highlight action alone gets, and not one that REQUIRES the whole text;
-    -- a direct tap gathers for any action flagged for it (executeDirectAction)
-    local in_window = { book_search = true, source_popup = true }
-    TestRunner:eq(DT(in_context, IND, in_window), "Explain in Context 🔍")
+    TestRunner:eq(DT({ text = "Key Arguments", context = "book", use_book_text = true, source_selection = true },
+        IND, { book_search = true, book_gather = true }), "Key Arguments 📄")
+    -- Any other action flagged for the search (one of custom_actions.lua) has
+    -- no row to pick it in: a direct tap gathers silently where the book's
+    -- text is on Allow (book_gather), and the input window never does (it
+    -- hands book_search alone)
     local book_action = { text = "B", context = "book", use_book_text = true, smart_retrieval = true }
-    TestRunner:eq(DT(book_action, IND, in_window), "B 📄")
-    TestRunner:eq(DT(book_action, IND, { book_search = true }), "B 🔍", "a direct tap gathers")
+    TestRunner:eq(DT(book_action, IND, { book_search = true }), "B 📄", "the input window, or the text on Ask")
+    TestRunner:eq(DT(book_action, IND, { book_search = true, book_gather = true }), "B 🔍", "a direct tap gathers")
     local needs = { text = "N", context = "highlight", use_book_text = true, smart_retrieval = true,
         requires = { "book_text" } }
-    TestRunner:eq(DT(needs, IND, in_window), "N 📄")
-    TestRunner:eq(DT(needs, IND, { book_search = true }), "N 🔍", "a direct tap gathers")
+    TestRunner:eq(DT(needs, IND, { book_search = true }), "N 📄")
+    TestRunner:eq(DT(needs, IND, { book_search = true, book_gather = true }), "N 🔍", "a direct tap gathers")
+    -- with a popup the pick stands: a passage's action that requires the whole
+    -- text has no search row in it, and a book action's popup has none at all
+    local needs_popup = { text = "P", context = "highlight", use_book_text = true, smart_retrieval = true,
+        source_selection = true, requires = { "book_text" } }
+    TestRunner:eq(DT(needs_popup, IND, { book_search = true, book_gather = true }), "P 📄")
+    local book_popup = { text = "Q", context = "book", use_book_text = true, smart_retrieval = true,
+        source_selection = true }
+    TestRunner:eq(DT(book_popup, IND, { book_search = true, book_gather = true }), "Q 📄")
     -- a saved summary, analysis or X-Ray of the book counts as its text
     TestRunner:eq(DT({ text = "S", use_summary_cache = true }, IND), "S 📄")
     TestRunner:eq(DT({ text = "X", use_xray_cache = true }, IND), "X 📄")
 end)
 
+-- The action's half of "does this run search" (B974): one function for the
+-- popup's row, the default of a run nobody picked for, the marks and the hold
+-- menu's line.
+TestRunner:test("offersBookSearch: a passage's action with the popup, flagged, that does not require the text", function()
+    local O = ActionService.offersBookSearch
+    TestRunner:eq(O({ context = "highlight", source_selection = true, smart_retrieval = true }), true)
+    TestRunner:eq(O({ context = "both", source_selection = true, smart_retrieval = true }), true)
+    TestRunner:eq(O({ context = "general", original_context = "highlight", source_selection = true,
+        smart_retrieval = true }), true, "the context the action was written for")
+    TestRunner:eq(O({ context = "highlight", source_selection = true }), false, "not flagged")
+    TestRunner:eq(O({ context = "highlight", smart_retrieval = true }), false, "no popup to pick it in")
+    TestRunner:eq(O({ context = "book", source_selection = true, smart_retrieval = true }), false,
+        "a book action's popup has no search row")
+    TestRunner:eq(O({ context = "highlight", source_selection = true, smart_retrieval = true,
+        requires = { "book_text" } }), false, "it requires the whole text")
+    TestRunner:eq(O(nil), false)
+    -- the two built-ins that offer it, and the third passage action that does not
+    local Actions = require("koassistant.prompts.actions")
+    TestRunner:eq(O(Actions.getById("explain_in_context")), true)
+    TestRunner:eq(O(Actions.getById("analyze_in_context")), true)
+    TestRunner:eq(O(Actions.getById("thematic_connection")), false)
+    -- and no shipped action is in the silent family (a flag without the popup)
+    for _idx, list in pairs({ Actions.highlight or {}, Actions.book or {}, Actions.library or {},
+            Actions.general or {}, Actions.special or {} }) do
+        for _id, action in pairs(list) do
+            if type(action) == "table" and action.smart_retrieval == true then
+                TestRunner:eq(O(action), true, tostring(action.id) .. " is flagged and offers the search")
+            end
+        end
+    end
+end)
+
 TestRunner:test("the Quick mark, and the book's mark under Quick (2026-10-20)", function()
     local takes = { text = "A", context = "highlight", use_book_text = true, accept_quick_answer = true,
+        source_selection = true, smart_retrieval = true }
+    local plain = { text = "B", context = "highlight", use_book_text = true, source_selection = true,
         smart_retrieval = true }
-    local plain = { text = "B", context = "highlight", use_book_text = true, smart_retrieval = true }
     TestRunner:has(DT(takes, IND, { quick_on = true }), "⚡")
     TestRunner:hasnt(DT(plain, IND, { quick_on = true }), "⚡")
     TestRunner:hasnt(DT(takes, IND, { quick_on = false }), "⚡")
     -- the preset turns book tools off for an action that takes it: the text's mark again
     TestRunner:eq(DT(takes, IND, { quick_on = true, book_search = true, quick_tools_strip = true }), "A 📄⚡")
     TestRunner:eq(DT(plain, IND, { quick_on = true, book_search = true, quick_tools_strip = true }), "B 🔍")
+    -- and the silent gather of an action without the popup follows the preset too
+    local silent = { text = "C", context = "book", use_book_text = true, accept_quick_answer = true,
+        smart_retrieval = true }
+    TestRunner:eq(DT(silent, IND, { quick_on = true, book_gather = true, quick_tools_strip = true }), "C 📄⚡")
+    TestRunner:eq(DT(silent, IND, { quick_on = true, book_gather = true, quick_tools_strip = false }), "C 🔍⚡")
 end)
 
 -- The six marks for the reader's own data follow Privacy & Data at a place
@@ -198,8 +246,9 @@ TestRunner:test("usableKinds: everything but Never, by the gates' own answer", f
 end)
 
 -- The input window: a tap on an action that can search the book opens the
--- source popup. The button shows the source that popup opens with, so the
--- two ends are pinned here and run together in the real app (live l133).
+-- scope and source popup. The button shows the source that popup opens with,
+-- and both come from ONE answer (Dialogs.defaultSource's `search`, B974), so
+-- the ends are pinned here and run together in the real app (live l133).
 TestRunner:test("the input window's book mark is the source popup's own default", function()
     local info = debug.getinfo(1, "S")
     local unit_dir = info.source:match("@?(.*)"):match("(.+)/[^/]+$") or "."
@@ -212,16 +261,29 @@ TestRunner:test("the input window's book mark is the source popup's own default"
     TestRunner:has(block, "book_search = session_book_tools == true\n"
         .. "                and BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,",
         "the Tools chip on, and the row offered (Ask counts, only Never hides it)")
-    TestRunner:has(block, "source_popup = true,")
-    -- the popup's three calls from this window hand it the same chip
-    local calls = select(2, src:gsub("session_tools = session_book_tools == true\n", ""))
-    TestRunner:eq(calls, 3, "the popup's calls from the input window")
+    TestRunner:hasnt(block, "book_gather", "this window gathers for no action without a pick")
+    TestRunner:hasnt(src, "source_popup = true", "the marks' old option for this window is gone")
+    -- the popup is opened by ONE helper of this window, which asks the default
+    -- with the window's chips; a run with the popup skipped hands the same chip
+    TestRunner:eq(select(2, src:gsub("\n        local function showSourcePopup%(is_hl%)\n", "")), 1)
+    TestRunner:eq(select(2, src:gsub("showSourcePopup%(", "")), 4, "its definition and the window's three calls")
+    TestRunner:eq(select(2, src:gsub("tools = session_book_tools == true,\n", "")), 2,
+        "the popup's default, and the run with the popup skipped")
+    TestRunner:has(src, "search_default = default ~= nil and default.search == true,")
+    -- the default itself: the action's half, the place's half, the chip, Quick
+    TestRunner:has(src, "    if opts.config and not on_book and opts.tools ~= false\n"
+        .. "            and ActionServiceModule.offersBookSearch(action)\n"
+        .. "            and BookToolRunner.smartRetrievalAllowed(opts.config, ui, { offer = true }) == true\n"
+        .. "            and not quickToolsOff(action, features, opts.quick_on == true) then\n"
+        .. "        search = true\n")
     -- and the popup preselects the search by exactly that
     local m = assert(io.open(plugin_dir .. "/main.lua", "r"))
     local main_src = m:read("*a"); m:close()
-    TestRunner:has(main_src, 'or (smart_row_shown and smart_eligible and opts.session_tools ~= false and "smart_retrieval")')
-    TestRunner:has(main_src, "local smart_row_shown = action.smart_retrieval == true\n"
-        .. "      and opts.for_highlight == true and not requires_book_text")
+    TestRunner:has(main_src, 'or (smart_row_shown and smart_eligible and opts.search_default == true and "smart_retrieval")')
+    TestRunner:eq(main_src:find("opts.session_tools", 1, true), nil,
+        "the popup takes the default's answer, never a chip of its own")
+    TestRunner:has(main_src, "local smart_row_shown = opts.for_highlight == true\n"
+        .. '      and require("koassistant.prompts.action_service").offersBookSearch(action)')
     TestRunner:has(main_src,
         'require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(configuration, self.ui, { offer = true })')
 end)
@@ -348,28 +410,59 @@ end)
 TestRunner:test("book search: what a direct tap does, for the open book alone", function()
     local features = on()
     local p = plugin(OPEN)
-    tools_answer, tools_asked = true, nil
+    -- the tool runner is asked twice: whether a run can search (everything
+    -- but Never: on Ask the run asks first, then searches; B974), and whether
+    -- a tap gathers with no question (the book's text on Allow)
+    local asked = {}
+    local offer_answer, standing_answer = true, true
+    BookToolRunner.smartRetrievalAllowed = function(config, ui, opts)
+        asked[#asked + 1] = { config = config, ui = ui, opts = opts }
+        tools_asked = asked[#asked]
+        if opts and opts.offer then return offer_answer end
+        return standing_answer
+    end
     local o = OPTS(p, features)
     TestRunner:eq(o.book_search, true)
-    TestRunner:eq(tools_asked.opts, nil, "the strict gate: a direct tap gathers only with the book's text on Allow")
-    TestRunner:eq(tools_asked.ui, p.ui)
-    TestRunner:eq(tools_asked.config.provider, "anthropic", "judged for the run's provider")
-    TestRunner:eq(tools_asked.config.features, features, "with the settings' own features, never the shared run copy")
+    TestRunner:eq(o.book_gather, true)
+    TestRunner:eq(#asked, 2)
+    TestRunner:eq(asked[1].opts and asked[1].opts.offer, true, "the search: offered, the question comes at the run")
+    TestRunner:eq(asked[2].opts, nil, "the silent gather: the strict gate")
+    for _idx, a in ipairs(asked) do
+        TestRunner:eq(a.ui, p.ui)
+        TestRunner:eq(a.config.provider, "anthropic", "judged for the run's provider")
+        TestRunner:eq(a.config.features, features, "with the settings' own features, never the shared run copy")
+    end
     local in_context = { text = "Explain in Context", context = "highlight", use_book_text = true,
-        smart_retrieval = true }
+        source_selection = true, smart_retrieval = true }
+    local own_book_action = { text = "My Search", context = "book", use_book_text = true, smart_retrieval = true }
     TestRunner:eq(DT(in_context, features, o), "Explain in Context 🔍", "the tap searches: the search's mark alone")
-    tools_answer = false
+    TestRunner:eq(DT(own_book_action, features, o), "My Search 🔍", "and a flagged action with no popup gathers")
+    -- the book's text on Ask: the run asks, then searches; nothing gathers unasked
+    standing_answer = false
     o = OPTS(p, features)
-    TestRunner:eq(o.book_search, false, "book text on Ask or Never, or a model without tools")
-    TestRunner:eq(DT(in_context, features, o), "Explain in Context 📄",
-        "on Ask the tap asks and then sends the text: the text's mark")
-    tools_answer, tools_asked = true, nil
+    TestRunner:eq(o.book_search, true)
+    TestRunner:eq(o.book_gather, false)
+    TestRunner:eq(DT(in_context, features, o), "Explain in Context 🔍",
+        "on Ask the tap asks and then searches (until B974 it asked and sent the text)")
+    TestRunner:eq(DT(own_book_action, features, o), "My Search 📄", "no silent gather on Ask: its text, after the question")
+    -- the text on Never, or a model without tools
+    offer_answer = false
+    o = OPTS(p, features)
+    TestRunner:eq(o.book_search, false)
+    TestRunner:eq(DT(in_context, features, o), "Explain in Context 📄")
+    offer_answer, standing_answer, asked, tools_asked = true, true, {}, nil
     TestRunner:eq(OPTS(plugin(nil), features, OTHER).book_search, false,
         "the file browser: no open book to search")
-    TestRunner:eq(OPTS(plugin(OPEN), features, OTHER).book_search, false,
-        "buttons about another book than the open one")
+    local other = OPTS(plugin(OPEN), features, OTHER)
+    TestRunner:eq(other.book_search, false, "buttons about another book than the open one")
+    TestRunner:eq(other.book_gather, false)
     TestRunner:eq(tools_asked, nil, "and the tool runner is not asked for them")
     TestRunner:eq(OPTS(plugin(OPEN), features, OPEN).book_search, true, "the open book, named")
+    -- (the file's stand-in again, for the tests below)
+    BookToolRunner.smartRetrievalAllowed = function(config, ui, opts)
+        tools_asked = { config = config, ui = ui, opts = opts }
+        return tools_answer
+    end
 end)
 
 TestRunner:test("the menus' marks follow Privacy & Data: a kind set to Never is not marked", function()

@@ -138,7 +138,7 @@ If your device supports emoji fonts, turn on **Settings → Display Settings →
 How the action gets the book (one of the two at most):
 
 - 📄 it sends the book's text, or a saved summary, analysis or X-Ray made from it
-- 🔍 it searches the book with AI Book Tools (Smart retrieval): the AI looks up the passages it needs instead of getting the whole text (a text short enough is read whole, see [AI Book Tools](Reasoning-Web-Search-and-Book-Tools#ai-book-tools)). A button you tap directly shows it when that tap searches without asking (a model that can use tools, the book open, its text set to Allow). In an input dialog the button shows it while the Tools chip is on, because the source popup then opens with Smart retrieval picked. Everywhere else the action shows 📄
+- 🔍 it searches the book with AI Book Tools (Smart retrieval): the AI looks up the passages it needs instead of getting the whole text (a text short enough is read whole, see [AI Book Tools](Reasoning-Web-Search-and-Book-Tools#ai-book-tools)). The button of Explain in Context or Analyze in Context shows it wherever its source popup opens with Smart retrieval picked: at a button you tap directly, with a model that can use tools, the book open and its text not set to Never (on Ask the run asks first, then searches); in an input dialog, while the Tools chip is on as well. Everywhere else the action shows 📄
 
 What it reads of yours:
 

@@ -310,7 +310,8 @@ end
 ---   web      the action's own flag beats the chip (always / never); none = the chip
 ---   tools    a typed message, and a highlight action that can search the book
 ---            (smart retrieval): its source popup opens with the search picked
----            while the chip is on. Any other action's chat stays free of book tools
+---            while the chip is on, and with the popup skipped it searches
+---            then. Any other action's chat stays free of book tools
 ---   quick    only an action that takes the Quick preset, and never one that saves
 ---            a result (RunOptions.isModelOnly: the bake refuses it whatever the flag)
 ---   ctx      the text around the selection, by the rule of the request itself
@@ -334,9 +335,9 @@ function ActionHold.chipFacts(action, features)
     state.quick = (action.accept_quick_answer == true
         and not require("koassistant.request.run_options").isModelOnly(action)) and "follows" or "never"
     local context = action.original_context or action.context
-    -- (the marks' own rule for the search of the book: ActionService.getActionDisplayText)
-    state.tools = (action.smart_retrieval == true
-        and (context == "highlight" or context == "both")) and "follows" or "never"
+    -- (the action's half of "does this run search": one function, the marks' too)
+    state.tools = require("koassistant.prompts.action_service").offersBookSearch(action)
+        and "follows" or "never"
     if context == "highlight" or context == "both" then
         local Actions = require("koassistant.prompts.actions")
         if Actions.effectiveSurroundingContextMode(action, features, nil) then

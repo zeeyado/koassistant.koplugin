@@ -9802,7 +9802,12 @@ end
 --- @param action table: The action definition
 --- @param action_id string: The action ID
 --- @param opts table: { on_execute = function(state), for_highlight = boolean }
----   session_spoiler = true|false|nil (the chat's Spoiler chip, R5), session_tools = bool|nil
+---   session_spoiler = true|false|nil (the chat's Spoiler chip, R5),
+---   search_default = true when the run's default is the search of the book
+---   (Dialogs.defaultSource's `search`, asked by the caller with the run's own
+---   configuration: B974, one default for every door), on_cancel = function()
+---   called when the popup ends with no run (its X, a tap outside, Back, a
+---   cancelled or refused data question)
 ---   state = { source = "full_text"|"summary"|"ai_knowledge",
 ---             scope = "full"|"section"|"read_so_far"|"chapter"|"chapter_so_far"|"from_section"|"range",
 ---             section_entry = table|nil, section_label = string|nil }
@@ -9947,8 +9952,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   -- grayed with the reason (maintainer 2026-07-11 — matches the Extract text row's
   -- pattern). Eligibility is fixed for the popup's lifetime, so compute it once here —
   -- it also drives the default pick below.
-  local smart_row_shown = action.smart_retrieval == true
-      and opts.for_highlight == true and not requires_book_text
+  local smart_row_shown = opts.for_highlight == true
+      and require("koassistant.prompts.action_service").offersBookSearch(action)
   local smart_eligible, smart_block_reason
   if smart_row_shown then
     -- No Tools switch gates this row, by design (B479): smart retrieval is book
@@ -9979,9 +9984,11 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   local state = {
     scope = (read_so_far_available and popup_spoiler and "read_so_far") or "full",
     source = (requires_book_text and "full_text")
-        -- Dialog launches pass session_tools (the session Tools chip); false skips the
-        -- smart-retrieval DEFAULT (row stays selectable). Direct entries pass nothing.
-        or (smart_row_shown and smart_eligible and opts.session_tools ~= false and "smart_retrieval")
+        -- The search is picked where it is the run's default (B974): the caller
+        -- asked Dialogs.defaultSource, the one rule for every door (the input
+        -- window's Tools chip off, or the Quick preset, leaves the text picked;
+        -- the row stays selectable)
+        or (smart_row_shown and smart_eligible and opts.search_default == true and "smart_retrieval")
         or (text_extraction_enabled and "full_text" or "ai_knowledge"),
     section_entry = nil,
     section_label = nil,
@@ -10094,6 +10101,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       title_shrink_font_to_fit = true,
       close_callback = function()
         UIManager:close(current_dialog)
+        if opts.on_cancel then opts.on_cancel() end
       end,
     }
 
@@ -10738,6 +10746,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               source = state.source == "section_summary" and "full_text" or state.source,
               amounts = { book_text = da_amount },
               note = (scope_spoiler_free and covers_unread) and _("This covers parts you haven't read yet.") or nil,
+              -- (the popup is closed by then: the run will not happen)
+              on_cancel = opts.on_cancel, on_refused = opts.on_cancel,
             }
             local da_needs = DA.needsFor(action, da_opts)
             local da_plan = DA.plan(da_needs)
@@ -10816,6 +10826,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     function current_dialog:onTapClose(arg, ges_ev)
       if ges_ev.pos:notIntersectWith(widget_frame.dimen) then
         UIManager:close(self)
+        if opts.on_cancel then opts.on_cancel() end
       end
       return true
     end
@@ -10825,6 +10836,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     end
     function current_dialog:onClose()
       UIManager:close(self)
+      if opts.on_cancel then opts.on_cancel() end
       return true
     end
     function current_dialog:onCloseWidget()

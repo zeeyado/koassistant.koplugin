@@ -419,6 +419,9 @@ function PromptsManager:loadPrompts()
             id = prompt.id,
             include_book_context = prompt.include_book_context,
             accept_quick_answer = prompt.accept_quick_answer,
+            -- the scope and source popup, and the reader's switch for it (B974)
+            source_selection = prompt.source_selection,
+            skip_source_popup = prompt.skip_source_popup,
             skip_language_instruction = prompt.skip_language_instruction,
             skip_domain = prompt.skip_domain,
             skip_background = prompt.skip_background,
@@ -516,6 +519,7 @@ function PromptsManager:loadPrompts()
                 end
                 if override.include_book_context ~= nil then entry.include_book_context = override.include_book_context end
                 if override.accept_quick_answer ~= nil then entry.accept_quick_answer = override.accept_quick_answer end
+                if override.skip_source_popup ~= nil then entry.skip_source_popup = override.skip_source_popup end
                 -- Context extraction flag overrides
                 if override.use_book_text ~= nil then entry.use_book_text = override.use_book_text end
                 if override.use_highlights ~= nil then entry.use_highlights = override.use_highlights end
@@ -1081,6 +1085,13 @@ function PromptsManager:showPromptDetails(prompt)
             quick_text = prompt.accept_quick_answer == true and _("Yes") or _("No")
         end
         info_text = info_text .. "\n" .. _("Takes the Quick preset") .. ": " .. quick_text
+        -- The scope and source popup of a passage's action (B974): it opens
+        -- wherever the action is tapped, unless the reader skips it here
+        if prompt.source_selection == true and self:contextIncludesHighlight(prompt.context) then
+            info_text = info_text .. "\n" .. _("Scope and source popup") .. ": "
+                .. (prompt.skip_source_popup == true
+                    and _("Skipped (runs with what it would pre-select)") or _("Opens at every tap"))
+        end
 
         -- Book text extraction (for contexts that can run in reading mode)
         -- Note: Lightweight data (progress, highlights, annotations, stats) is always available
@@ -3738,6 +3749,11 @@ function PromptsManager:showBuiltinSettingsEditor(prompt)
         include_book_context_base = base_include_book_context,
         accept_quick_answer = prompt.accept_quick_answer == true,
         accept_quick_answer_base = base_action and base_action.accept_quick_answer == true or false,
+        -- Skip the source popup (B974): a passage's action that has it
+        has_source_popup = (base_action and base_action.source_selection == true
+            and self:contextIncludesHighlight(prompt.context)) or false,
+        skip_source_popup = prompt.skip_source_popup == true,
+        skip_source_popup_base = base_action and base_action.skip_source_popup == true or false,
         -- New format: reasoning_config
         reasoning_config = prompt.reasoning_config,
         -- Legacy format (backward compatibility)
@@ -3957,6 +3973,26 @@ function PromptsManager:showBuiltinSettingsDialog(state)
             text = (state.accept_quick_answer and "☑ " or "☐ ") .. _("Takes the Quick preset"),
             callback = function()
                 state.accept_quick_answer = not state.accept_quick_answer
+                UIManager:close(self.builtin_settings_dialog)
+                self:showBuiltinSettingsDialog(state)
+            end,
+        })
+    end
+
+    -- Skip the source popup (B974): the scope and source popup opens wherever
+    -- a passage's action is tapped; with this on a tap runs at once, with what
+    -- the popup would have opened with (Dialogs.defaultSource). Off as shipped.
+    -- (The label is short on purpose: a row here is half the dialog's width.)
+    if state.has_source_popup then
+        table.insert(items, {
+            text = (state.skip_source_popup and "☑ " or "☐ ") .. _("Skip the source popup"),
+            callback = function()
+                state.skip_source_popup = not state.skip_source_popup
+                if state.skip_source_popup then
+                    UIManager:show(InfoMessage:new{
+                        text = _("A tap on this action will run at once, wherever you tap it, with what the popup would pre-select: a search of the book where the model can search, otherwise the book's text (up to your reading position while spoiler protection is on)."),
+                    })
+                end
                 UIManager:close(self.builtin_settings_dialog)
                 self:showBuiltinSettingsDialog(state)
             end,
@@ -4716,6 +4752,11 @@ function PromptsManager:saveBuiltinOverride(prompt, state)
     -- Takes the Quick preset (R6, 2026-10-20)
     if state.accept_quick_answer ~= (state.accept_quick_answer_base or false) then
         override.accept_quick_answer = state.accept_quick_answer
+        has_any = true
+    end
+    -- Skip the source popup (B974)
+    if (state.skip_source_popup or false) ~= (state.skip_source_popup_base or false) then
+        override.skip_source_popup = state.skip_source_popup or false
         has_any = true
     end
 
