@@ -357,7 +357,10 @@ function ListRows.fit(menu, look)
     if not has_lines then return end
     menu.list_rows_look = look
     ListRows.install(menu)
-    local fit = ListRows.perPage(menu, menu.perpage)
+    local plain = menu.perpage
+    -- Asked again when the screen gets another shape (full_page.lua)
+    menu.rows_for_height = function(self) return ListRows.perPage(self, plain) end
+    local fit = menu:rows_for_height()
     if fit then menu.items_per_page = fit end
     menu:updateItems(1)
 end

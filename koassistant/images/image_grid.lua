@@ -271,6 +271,17 @@ function ImageGrid:update()
     }
 end
 
+--- The screen has another shape: laid out again for it, with the first
+--- picture of the page still on the page it shows.
+function ImageGrid:onScreenResize()
+    local first = (self.page - 1) * self:perPage() + 1
+    local cols, rows = ImageGrid.shape(Screen:getWidth(), Screen:getHeight())
+    self.title = require("koassistant.ui.full_page").shownTitle(self.title_bar) or self.title
+    self.page = math.ceil(first / (cols * rows))
+    self:init()
+    self:refresh()
+end
+
 -- Pictures want a dithered refresh on e-ink
 function ImageGrid:refresh()
     UIManager:setDirty(self, function()

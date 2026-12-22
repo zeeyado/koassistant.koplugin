@@ -17,6 +17,7 @@ local DocSettings = require("docsettings")
 local SafeDocSettings = require("koassistant.storage.doc_settings")
 local InfoMessage = require("ui/widget/infomessage")
 local Menu = require("ui/widget/menu")
+local FullPage = require("koassistant.ui.full_page")
 local Notification = require("ui/widget/notification")
 local PinnedManager = require("koassistant.artifacts.pinned_manager")
 local Screen = require("device").screen
@@ -343,8 +344,7 @@ function ArtifactBrowser:showArtifactBrowser(opts)
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         title_bar_left_icon = not (opts and opts.select_mode) and "appbar.menu" or nil,
         onLeftButtonTap = function()
             self_ref:showBrowserMenuOptions(opts)
@@ -904,8 +904,7 @@ function ArtifactBrowser:_showTypeList(kind, AskGPT, opts)
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
             return true
@@ -982,8 +981,7 @@ function ArtifactBrowser:showPinnedList(entries, title, context_path, opts)
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
             return true

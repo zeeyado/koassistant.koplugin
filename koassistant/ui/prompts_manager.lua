@@ -4,6 +4,7 @@ local logger = require("koassistant.core.logger")
 local DataStorage = require("datastorage")
 local UIManager = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
+local FullPage = require("koassistant.ui.full_page")
 local InfoMessage = require("ui/widget/infomessage")
 local Notification = require("ui/widget/notification")
 local ConfirmBox = require("ui/widget/confirmbox")
@@ -783,8 +784,7 @@ function PromptsManager:showPromptsMenu()
             self_ref:showMenuOptions()
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         is_borderless = true,
         is_popout = false,
         onMenuSelect = function(_, item)
@@ -6153,8 +6153,7 @@ function PromptsManager:showHighlightMenuManager()
             self_ref:_showAnchoredMenu(self_ref.highlight_menu_manager, buttons)
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -6341,8 +6340,7 @@ function PromptsManager:showSelectionMenuManager()
             self_ref:_showAnchoredMenu(self_ref.selection_menu_manager, buttons)
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -6484,8 +6482,7 @@ function PromptsManager:showQuickActionsManager(on_close_callback)
             self_ref:_showAnchoredMenu(self_ref.quick_actions_menu, buttons)
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -6612,8 +6609,7 @@ function PromptsManager:showQaUtilitiesManager(restore_page, on_close_callback)
             self_ref:_showAnchoredMenu(self_ref.qa_utilities_menu, buttons)
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -6742,8 +6738,7 @@ function PromptsManager:showQsItemsManager(restore_page, on_close_callback)
             self_ref:_showAnchoredMenu(self_ref.qs_items_menu, buttons)
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -6978,8 +6973,7 @@ function PromptsManager:showAnkiColumnsManager(on_close_callback)
             })
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -7153,8 +7147,7 @@ function PromptsManager:showButtonListManager(spec, on_close_callback)
             })
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -7423,8 +7416,7 @@ function PromptsManager:showFileBrowserActionsManager()
             self_ref:_showAnchoredMenu(self_ref.file_browser_menu, buttons)
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -7548,8 +7540,7 @@ function PromptsManager:showDictionaryPopupManager()
             self_ref:_showAnchoredMenu(self_ref.dictionary_popup_menu, buttons)
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -7788,8 +7779,7 @@ function PromptsManager:showInputActionsManager(ctx_name, on_close_callback)
             self_ref:_showAnchoredMenu(self_ref.input_actions_menu, buttons)
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,

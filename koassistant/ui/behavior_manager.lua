@@ -3,6 +3,7 @@ local T = require("ffi/util").template
 local logger = require("koassistant.core.logger")
 local UIManager = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
+local FullPage = require("koassistant.ui.full_page")
 local InfoMessage = require("ui/widget/infomessage")
 local ConfirmBox = require("ui/widget/confirmbox")
 local InputDialog = require("ui/widget/inputdialog")
@@ -210,8 +211,7 @@ function BehaviorManager:showBehaviorMenu()
             self_ref:_showMenuOptions()
         end,
         item_table = menu_items,
-        width = self.width,
-        height = self.height,
+        onScreenResize = FullPage.onScreenResize,
         is_borderless = true,
         is_popout = false,
         onMenuSelect = function(_, item)
@@ -425,6 +425,7 @@ function BehaviorManager:showBehaviorDetails(behavior)
         text = info_text,
         width = self.width,
         height = self.height,
+        onScreenResize = FullPage.onTextScreenResize,
         buttons_table = buttons,
     }
 

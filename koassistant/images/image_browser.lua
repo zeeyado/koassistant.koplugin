@@ -25,6 +25,7 @@ pictures (the per-book entry points).
 
 local UIManager = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
+local FullPage = require("koassistant.ui.full_page")
 local InfoMessage = require("ui/widget/infomessage")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
@@ -624,8 +625,7 @@ local function showSet(set, on_close)
         item_table = menuItems(items),
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function() showMenu(list_items) end,
         onMenuSelect = function(_self_menu, item)
@@ -728,8 +728,7 @@ function ImageBrowser.show(opts)
         item_table = rows(groups),
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         close_callback = function() menu = nil end,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end

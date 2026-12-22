@@ -15,6 +15,7 @@ local DocSettings = require("docsettings")
 local SafeDocSettings = require("koassistant.storage.doc_settings")
 local InfoMessage = require("ui/widget/infomessage")
 local Menu = require("ui/widget/menu")
+local FullPage = require("koassistant.ui.full_page")
 local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
 local logger = require("koassistant.core.logger")
@@ -150,8 +151,7 @@ function NotebookManager:showNotebookBrowser(opts)
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             self_ref:showBrowserMenuOptions(opts)

@@ -1284,6 +1284,33 @@ TestRunner:test("a described list's page is counted in that list's own rows", fu
     if not ok then error(err, 0) end
 end)
 
+TestRunner:test("the screen turned while a page was open over it: its rows are counted for the new height", function()
+    dial = "list"
+    local ListRows = require("koassistant.ui.list_rows")
+    local saved_per_page = ListRows.perPage
+    local fits = 10
+    ListRows.perPage = function() return fits end
+    local ok, err = pcall(function()
+        local b = browser(castOf(40))
+        b._base_metrics = {}
+        local menu = pagedMenu(b, 14)
+        menu.screen_h = 1448
+        b:showCategoryItems(categoryOf(b, "characters"))
+        TestRunner:assertEqual(menu.perpage, 10)
+        menu.page = 3 -- rows 21 to 30
+        b:navigateForward("Results", { { text = "x" } })
+        menu.screen_h, fits = 1072, 7
+        b:navigateBack()
+        TestRunner:assertEqual(menu.perpage, 7, "as many as the lower screen takes")
+        TestRunner:assertEqual(menu.page, 3, "rows 15 to 21 hold the row that topped the page")
+        -- turned back while on the list itself: FullPage asks the page
+        fits = 10
+        TestRunner:assertTrue(b._lines_page == true and b:_linesPerPage() == 10, "a page of described rows counts them")
+    end)
+    ListRows.perPage = saved_per_page
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("a list rebuilt shorter while a page was open over it ends on its last page", function()
     dial = "list"
     local b = namesBrowser(castOf(40))

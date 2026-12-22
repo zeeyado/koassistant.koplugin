@@ -605,8 +605,8 @@ end
 function ImageGenerator.pickEntries(tiers, picks, on_done)
     local UIManager = require("ui/uimanager")
     local Menu = require("ui/widget/menu")
+    local FullPage = require("koassistant.ui.full_page")
     local InfoMessage = require("ui/widget/infomessage")
-    local Screen = require("device").screen
     local max = require("koassistant.images.prompt_writer").ENTRIES_MAX
     local chosen, order = {}, {}
     for _idx, n in ipairs(picks or {}) do
@@ -670,8 +670,7 @@ function ImageGenerator.pickEntries(tiers, picks, on_done)
         item_table = items(),
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
             return true

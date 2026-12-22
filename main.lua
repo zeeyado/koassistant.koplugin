@@ -12083,6 +12083,7 @@ function AskGPT:_showSectionPicker(action, opts)
     state_w = can_collapse and button_width or 0,
     is_borderless = true,
     is_popout = false,
+    onScreenResize = require("koassistant.ui.full_page").onScreenResize,
     single_line = true,
     align_baselines = true,
     with_dots = true,

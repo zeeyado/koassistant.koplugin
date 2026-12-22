@@ -27,6 +27,7 @@ the last build (paintTo hook + stale flag), so counts and ages stay honest.
 
 local UIManager = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
+local FullPage = require("koassistant.ui.full_page")
 local Screen = require("device").screen
 local Constants = require("koassistant.core.constants")
 local T = require("ffi/util").template
@@ -580,8 +581,7 @@ function BookPage.show(opts)
         item_table = buildItems(ctx),
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         single_line = true,
         items_font_size = 18,
         items_mandatory_font_size = 14,

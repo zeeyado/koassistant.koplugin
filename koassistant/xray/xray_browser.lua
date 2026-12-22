@@ -18,6 +18,7 @@ local Event = require("ui/event")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local Menu = require("ui/widget/menu")
+local FullPage = require("koassistant.ui.full_page")
 local Notification = require("ui/widget/notification")
 local Screen = Device.screen
 local TextViewer = require("ui/widget/textviewer")
@@ -1221,8 +1222,7 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
         item_table = items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         single_line = true,
         items_font_size = 18,
         items_mandatory_font_size = 14,
@@ -1248,8 +1248,12 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
         items_mandatory_font_size = self.menu.items_mandatory_font_size,
     }
     -- A row that carries a second line (item.list_row: the lists of entries)
-    -- is drawn inside the row this list builds for it
+    -- is drawn inside the row this list builds for it, and a page of them
+    -- counts its rows again when the screen gets another shape
     require("koassistant.ui.list_rows").install(self.menu)
+    self.menu.rows_for_height = function()
+        return self_ref._lines_page and self_ref:_linesPerPage() or nil
+    end
     -- TOC-style expand/collapse for the appearances tree (readertoc idiom):
     -- a tap on the state-arrow side of a row with a state button toggles the
     -- node instead of selecting it; everything else keeps Menu's default
@@ -1659,16 +1663,21 @@ function XrayBrowser:_displayFor(items)
         if item.list_row then has_lines = true break end
     end
     if not has_lines then return nil end
-    local plain = (self._base_metrics and self._base_metrics.items_per_page)
-        or G_reader_settings:readSetting("items_per_page") or Menu.items_per_page_default or 14
     -- Read at every page: a look picked in Settings shows on the next one
     self.menu.list_rows_look = XrayBrowser.listLook(self.metadata and self.metadata.configuration
         and self.metadata.configuration.features)
     return {
         single_line = true,
-        items_per_page = require("koassistant.ui.list_rows").perPage(self.menu, plain),
+        items_per_page = self:_linesPerPage(),
         lines_page = true,
     }
+end
+
+--- How many rows with a second line a page holds on the screen as it is now.
+function XrayBrowser:_linesPerPage()
+    local plain = (self._base_metrics and self._base_metrics.items_per_page)
+        or G_reader_settings:readSetting("items_per_page") or Menu.items_per_page_default or 14
+    return require("koassistant.ui.list_rows").perPage(self.menu, plain)
 end
 
 --- Give the list its own row count back after a page of described rows:
@@ -2548,6 +2557,7 @@ function XrayBrowser:showDormantDetail(stub_idx, stub, nav_context)
         text = table.concat(parts, "\n"),
         width = Screen:getWidth(),
         height = Screen:getHeight(),
+        onScreenResize = FullPage.onTextScreenResize,
         buttons_table = buttons_rows,
     }
     UIManager:show(viewer)
@@ -2870,6 +2880,7 @@ function XrayBrowser:navigateForward(title, items, focus_idx, display)
             items_font_size = self.menu.items_font_size,
             items_mandatory_font_size = self.menu.items_mandatory_font_size,
             lines_page = self._lines_page,
+            screen_h = self.menu.screen_h,
         },
     })
     self.current_title = title
@@ -2992,6 +3003,16 @@ function XrayBrowser:navigateBack()
         self.menu.items_font_size = prev.display.items_font_size
         self.menu.items_mandatory_font_size = prev.display.items_mandatory_font_size
         self._lines_page = prev.display.lines_page
+        -- The screen was turned since the page was left: another number of
+        -- rows, and another page for the row that topped it
+        if self._lines_page and prev.display.screen_h ~= self.menu.screen_h then
+            self.menu:_recalculateDimen()
+            local rows = self:_linesPerPage()
+            if rows and prev.display.items_per_page then
+                prev.menu_page = math.ceil((((prev.menu_page or 1) - 1) * prev.display.items_per_page + 1) / rows)
+                self.menu.items_per_page = rows
+            end
+        end
     end
     -- The list comes back on the page it was left on. The number was counted
     -- in that list's own rows (the display above is restored first), -1 makes
@@ -3858,6 +3879,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         text = detail_text,
         width = Screen:getWidth(),
         height = Screen:getHeight(),
+        onScreenResize = FullPage.onTextScreenResize,
         buttons_table = buttons_rows,
         -- Newer KOReader (2026-06+): first-class boundary fall-through for
         -- page-turn keys; nil when no nav context (fields then unused)
@@ -4242,6 +4264,7 @@ function XrayBrowser:showEntityHistory(item, category_key, opts)
             text = page.text,
             width = Screen:getWidth(),
             height = Screen:getHeight(),
+            onScreenResize = FullPage.onTextScreenResize,
             buttons_table = {
                 { stepButton(page.earlier), stepButton(page.later) },
                 { { text = back_text, callback = function() UIManager:close(viewer) end } },
@@ -6365,6 +6388,7 @@ function XrayBrowser:showChapterPicker(current_chapter)
         state_w = can_collapse and button_width or 0,
         is_borderless = true,
         is_popout = false,
+        onScreenResize = FullPage.onScreenResize,
         single_line = true,
         align_baselines = true,
         with_dots = true,
@@ -6806,6 +6830,7 @@ function XrayBrowser:_showFlatChapterPicker(chunks, current_chapter)
         title = _("Table of Contents"),
         is_borderless = true,
         is_popout = false,
+        onScreenResize = FullPage.onScreenResize,
         single_line = true,
         align_baselines = true,
         with_dots = true,

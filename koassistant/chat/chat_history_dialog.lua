@@ -1,6 +1,7 @@
 local Device = require("device")
 local UIManager = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
+local FullPage = require("koassistant.ui.full_page")
 local ConfirmBox = require("ui/widget/confirmbox")
 local InfoMessage = require("ui/widget/infomessage")
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -368,8 +369,7 @@ function ChatHistoryDialog:showChatsByDomainBrowser(ui, chat_history_manager, co
         title_bar_left_icon = "appbar.menu",
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         onLeftButtonTap = function()
             self_ref:showDomainBrowserMenuOptions(ui, chat_history_manager, config)
         end,
@@ -471,8 +471,7 @@ function ChatHistoryDialog:showChatsForDomain(ui, domain_key, chats, all_domains
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         single_line = false,
         multilines_forced = true,
         items_font_size = 18,
@@ -654,8 +653,7 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         title_bar_left_icon = not nav_context.select_mode and "appbar.menu" or nil,
         multilines_show_more_text = true,
         items_max_lines = 2,
@@ -805,8 +803,7 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         -- Select mode: the options menu carries destructive rows (delete all)
         -- — hidden while picking, back-arrow still navigates. Same while a
         -- launch-tag filter narrows the list (those rows act on ALL chats)
@@ -2925,8 +2922,7 @@ function ChatHistoryDialog:showStarredChats(ui, chat_history_manager, config, na
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         title_bar_left_icon = not select_mode and "appbar.menu" or nil,
         onLeftButtonTap = function()
             self_ref:showStarredMenuOptions(ui, chat_history_manager, config)
@@ -3076,8 +3072,7 @@ function ChatHistoryDialog:showChatsByTagBrowser(ui, chat_history_manager, confi
         title_bar_left_icon = "appbar.menu",
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         onLeftButtonTap = function()
             self_ref:showTagBrowserMenuOptions(ui, chat_history_manager, config)
         end,
@@ -3171,8 +3166,7 @@ function ChatHistoryDialog:showChatsForTag(ui, tag, chat_history_manager, config
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
+        onScreenResize = FullPage.onScreenResize,
         single_line = false,
         multilines_forced = true,
         items_font_size = 18,

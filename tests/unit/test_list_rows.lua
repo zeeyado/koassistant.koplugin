@@ -400,6 +400,10 @@ TestRunner:test("a list shown on its own: its described rows are drawn and its p
     TestRunner:assertEqual(menu.builds, 2, "built once more, for the new rows")
     TestRunner:assertEqual(words(menu.item_group[1]), "Zora|Leads the crossing.")
     TestRunner:assertEqual(menu.item_group[2]._underline_container[1]._stock, true, "a row without a spec is untouched")
+    -- a turned screen asks again, against the list's own fourteen (full_page.lua)
+    TestRunner:assertEqual(menu:rows_for_height(), 11)
+    menu.available_height = menu.available_height * 10
+    TestRunner:assertEqual(menu:rows_for_height(), 14, "never more than a list of names shows")
     -- a reader's fewer, taller rows are kept
     local tall = fakeMenu({ { text = "Zora", list_row = { detail = "Leads." } } })
     tall.perpage = 8
