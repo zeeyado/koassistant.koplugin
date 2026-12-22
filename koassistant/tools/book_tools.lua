@@ -1230,6 +1230,7 @@ function BookTools:logDocumentState(where)
         "info.number_of_pages", tostring(document.info and document.info.number_of_pages),
         "getPageCount", try("getPageCount"),
         "current", tostring(self:getCurrentPage()),
+        -- view-page: a line for the log, beside the reader's page
         "view.state.page", tostring(self.ui.view and self.ui.view.state and self.ui.view.state.page),
         "toc entries", #toc,
         "rendering_state", tostring(rolling and rolling.rendering_state),

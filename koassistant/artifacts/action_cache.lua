@@ -2862,6 +2862,7 @@ local function getCurrentPageFromDoc(doc)
         local ok, ReaderUI = pcall(require, "apps/reader/readerui")
         local inst = ok and ReaderUI.instance
         if inst and inst.document == doc and inst.view and inst.view.state then
+            -- view-page: a book of fixed pages, whose page the view keeps
             return inst.view.state.page
         end
         return nil

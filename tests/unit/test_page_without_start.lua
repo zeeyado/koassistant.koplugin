@@ -203,6 +203,35 @@ TestRunner:test("nobody asks the engine for a position and trusts the answer", f
     TestRunner:assertEqual(table.concat(bad, ", "), "", "a position taken as it came")
 end)
 
+-- While a reflowable book scrolls (KOReader's continuous view) the view keeps the page it had in
+-- page view, or none: "up to your position" sent the book up to a page left long ago, under the
+-- right percent (B1001). The reader's page is ContextExtractor.currentPage(ui); a line that reads
+-- the view's own number says why it may: `view-page: <reason>` in the comment above.
+TestRunner:test("nobody takes the view's own page for the reader's", function()
+    local list = io.popen('cd "' .. PLUGIN_DIR .. '" && ls main.lua && find koassistant -name "*.lua"')
+    local bad, asked = {}, 0
+    for file in list:lines() do
+        -- the extractor's own functions tell the two kinds of book apart
+        if not file:find("context_extractor%.lua$") then
+            local lines = {}
+            for line in io.lines(PLUGIN_DIR .. "/" .. file) do lines[#lines + 1] = line end
+            for n, line in ipairs(lines) do
+                if line:gsub("%-%-.*$", ""):find("view%.state%.page%f[^%w_]") then
+                    asked = asked + 1
+                    local fine = false
+                    for i = math.max(1, n - 3), n do
+                        if lines[i]:find("view%-page: %S") then fine = true end
+                    end
+                    if not fine then bad[#bad + 1] = file .. ":" .. n end
+                end
+            end
+        end
+    end
+    list:close()
+    TestRunner:assertEqual(asked >= 3, true, "the places were found (" .. asked .. ")")
+    TestRunner:assertEqual(table.concat(bad, ", "), "", "the view's page taken as it came")
+end)
+
 for name in pairs(package.loaded) do
     if not known[name] and type(name) == "string" and name:find("^koassistant%.") then package.loaded[name] = nil end
 end

@@ -1109,6 +1109,7 @@ end
 --- stand on the second one). `to_place` marks the range that starts at the
 --- book's start: the extractor labels its text as the book up to the
 --- reader's page. nil when the page is not known.
+--- (view-page: the view's number only where the extractor has no answer)
 local function rangeToPlace(ui, start_page)
     local page = tonumber(require("koassistant.request.context_extractor").lastPageOnScreen(ui)
         or (ui and ui.view and ui.view.state and ui.view.state.page))
@@ -10272,8 +10273,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- (Body keeps its book-arm indentation for a minimal diff.)
                     local function pickScope()
                         local ButtonDialog = require("ui/widget/buttondialog")
-                        local cur_page = (ui_instance.view and ui_instance.view.state
-                            and ui_instance.view.state.page) or 1
+                        local cur_page = require("koassistant.request.context_extractor").currentPage(ui_instance) or 1
                         local toc_available = ui_instance.toc and ui_instance.toc.toc
                             and #ui_instance.toc.toc > 0
                         -- The book's own value, trust, the switch: the gates module,
@@ -10972,8 +10972,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             })
                             return
                         end
-                        local cur_page = (ui_instance.view and ui_instance.view.state
-                            and ui_instance.view.state.page) or 1
+                        local cur_page = require("koassistant.request.context_extractor").currentPage(ui_instance) or 1
                         local range, range_reason = require("koassistant.request.scope_resolver").chipScope(
                             scope_pick, {
                                 current_page = cur_page,

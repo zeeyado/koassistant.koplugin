@@ -10092,7 +10092,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   if (is_whole_doc or is_to_position)
       and self.ui and self.ui.document
       and (text_extraction_enabled or not requires_book_text) then
-    chapter.current_page = (self.ui.view and self.ui.view.state and self.ui.view.state.page) or 1
+    chapter.current_page = require("koassistant.request.context_extractor").currentPage(self.ui) or 1
     chapter.from_section_available = toc_available and chapter.current_page > 1 and true or false
     -- "Pick section range…" (phase 4): two TOC picks, start→end. Needs only a TOC —
     -- no reading-position requirement. Recap is excluded (maintainer 2026-08-11:
@@ -10793,9 +10793,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                 -- source_mode follows the user's pick: "full_text" extracts the read text (hard
                 -- boundary); "ai_knowledge" sends no text and relies on the framing line's spoiler
                 -- instruction (soft boundary, like recap).
-                local current_page = (self_ref.ui.view and self_ref.ui.view.state
-                    and self_ref.ui.view.state.page) or 1
-                return { start_page = 1, end_page = current_page },
+                return { start_page = 1, end_page = chapter.current_page },
                   T(_("Up to %1"), reading_progress.formatted),
                   { source_mode = state.source, read_so_far = true, data_once = state.data_once,
                     position = reading_progress.formatted }
@@ -12039,8 +12037,7 @@ function AskGPT:_showSectionPicker(action, opts)
   tmp:free()
 
   -- Find current reading page for auto-expand
-  local current_page = self.ui.view and self.ui.view.state
-      and self.ui.view.state.page or 0
+  local current_page = require("koassistant.request.context_extractor").currentPage(self.ui) or 0
 
   -- Build full TOC array with indent, depth, page range fields
   local full_toc = {}
@@ -15642,7 +15639,7 @@ function AskGPT:_currentChapterInfo()
   self:_ensureQuizChapters(features)
   local indices = self._quiz_chapter_indices
   if not indices or #indices == 0 then return nil end
-  local current_page = (self.ui.view and self.ui.view.state and self.ui.view.state.page) or 1
+  local current_page = require("koassistant.request.context_extractor").currentPage(self.ui) or 1
   local QuizChapters = require("koassistant.quiz.quiz_chapters")
   local idx = QuizChapters.currentChapter(self.ui.toc.toc, indices, current_page)
   if not idx then return nil end
