@@ -1856,7 +1856,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     -- Build chat_metadata for restoring cache/truncation notices
     local chat_metadata = nil
     if chat.used_cache or chat.book_text_truncated or chat.unavailable_data
-            or chat.launched_from then
+            or chat.launched_from or chat.action_id then
         chat_metadata = {
             used_cache = chat.used_cache,
             cached_progress = chat.cached_progress,
@@ -1867,6 +1867,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
             unavailable_data = chat.unavailable_data,
             -- Launch tag survives resume → re-save round-trips
             launched_from = chat.launched_from,
+            -- and so does the action that started the chat
+            action_id = chat.action_id,
         }
     end
 
@@ -1962,6 +1964,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         book_title = chat.book_title,
                         book_author = chat.book_author,
                         prompt_action = history.prompt_action,
+                        action_id = chat.action_id or history.action_id,
                         launch_context = chat.launch_context,
                         -- where the chat was started (an X-Ray entry, a saved
                         -- result): the store replaces the record whole, and
@@ -2291,6 +2294,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         book_title = chat.book_title,
                         book_author = chat.book_author,
                         prompt_action = history.prompt_action,
+                        action_id = chat.action_id or history.action_id,
                         launch_context = chat.launch_context,
                         -- where the chat was started (an X-Ray entry, a saved
                         -- result): the store replaces the record whole, and

@@ -610,6 +610,14 @@ function ActionService.fileIds(list, is_builtin)
     return ids
 end
 
+--- Whether an id is only a place in custom_actions.lua ("config_<n>", the
+--- id of a file action that names none of its own). It comes to mean
+--- another action when the file changes, so a stored record that kept one
+--- is read by the action's name beside it.
+function ActionService.isFilePlace(id)
+    return type(id) == "string" and id:match("^config_%d+$") ~= nil
+end
+
 --- The stored list of app-made actions, every record with its id. A record
 --- that had none is given one and the list is saved at once: an id that is
 --- not on disk would be a position again at the next start.

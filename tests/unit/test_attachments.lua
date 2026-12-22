@@ -418,6 +418,73 @@ function T:runAll()
         self:assert(out:find("[Older results truncated]", 1, true), "truncation note missing")
     end)
 
+    -- ------------------------------------------- whose runs (ref #97) ---
+
+    -- A chat keeps the id of the action that started it beside its name.
+    local function runOf(id, reply, name, ts)
+        local chat = newsChat(ts or 100, reply, name)
+        chat.action_id = id
+        return chat
+    end
+
+    self:test("whose runs: a renamed action keeps its runs", function()
+        local out = Attachments.buildPreviousResults({
+            runOf("ui_1700000000_123456", "Story under the old name", "Positive News"),
+        }, "Good News", 3, "ui_1700000000_123456")
+        self:assert(out and out:find("Story under the old name", 1, true),
+            "the run made before the rename is not found")
+    end)
+
+    self:test("whose runs: another action of the same name has its own", function()
+        local chats = {
+            runOf("ui_2", "The other action's story", "Positive News", 200),
+            runOf("ui_1", "My own story", "Positive News", 100),
+        }
+        local out = Attachments.buildPreviousResults(chats, "Positive News", 3, "ui_1")
+        self:assert(out and out:find("My own story", 1, true), "its own run is missing")
+        self:assert(not out:find("The other action's story", 1, true),
+            "a same-named action's run leaked in")
+    end)
+
+    self:test("whose runs: a chat from before the id was kept is known by the name", function()
+        local out = Attachments.buildPreviousResults({
+            newsChat(200, "An older run"),
+            newsChat(100, "Another action's older run", "Recipe Ideas"),
+        }, "Positive News", 3, "ui_1")
+        self:assert(out and out:find("An older run", 1, true), "the older run is not found")
+        self:assert(not out:find("Another action's older run", 1, true), "another action's older run leaked in")
+    end)
+
+    self:test("whose runs: a place in custom_actions.lua is no id, the name decides", function()
+        -- the file action was config_2, then got an id line of its own
+        local named = Attachments.buildPreviousResults({
+            runOf("config_2", "A run from before the id line", "Positive News"),
+        }, "Positive News", 3, "config_news")
+        self:assert(named and named:find("A run from before the id line", 1, true),
+            "the run made before the action named itself is not found")
+        -- the file was reordered: config_2 is another action now
+        self:assert(Attachments.buildPreviousResults({
+            runOf("config_2", "The action that stood second before", "Recipe Ideas"),
+        }, "Positive News", 3, "config_2") == nil, "a place handed another action's run over")
+        -- and a file action that names itself is known by that name alone
+        local kept = Attachments.buildPreviousResults({
+            runOf("config_news", "A named action's run", "Positive News"),
+        }, "Good News", 3, "config_news")
+        self:assert(kept and kept:find("A named action's run", 1, true), "a named file action lost its run at a rename")
+    end)
+
+    self:test("whose runs: isRunOf's corners", function()
+        self:assert(Attachments.isRunOf(runOf("ui_1", "x", "A"), "A", nil) == false,
+            "a chat with an id is nobody's without one")
+        self:assert(Attachments.isRunOf(runOf("", "x", "A"), "A", "ui_1") == true,
+            "an empty id is no id")
+        self:assert(Attachments.isRunOf(runOf("news_update", "x", "Nachrichten"), "News Update", "news_update") == true,
+            "a built-in is known in any language")
+        self:assert(Attachments.isRunOf(nil, "A", "ui_1") == false, "nothing is no run")
+        self:assert(Attachments.isRunOf(newsChat(1, "x", "A"), "", "ui_1") == false,
+            "no name finds no older chat")
+    end)
+
     print(string.format("\n  Results: %d passed, %d failed", self.passed, self.failed))
     return self.failed == 0
 end

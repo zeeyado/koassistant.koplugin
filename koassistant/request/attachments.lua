@@ -433,19 +433,39 @@ end
 
 -- ------------------------------------------------------- previous results ---
 
+--- Whether a saved chat is a run of this action (ref #97). A chat keeps the
+--- id of the action that started it beside the action's name, and the id
+--- decides: a renamed action keeps its runs, and another action of the same
+--- name has its own. The name decides for a chat from before the id was
+--- kept, and for one whose id is only a place in custom_actions.lua
+--- (ActionService.isFilePlace: that id comes to mean another action).
+--- @param chat table a saved chat's record
+--- @param action_text string the action's display text (= chat.prompt_action)
+--- @param action_id string|nil the action's id (= chat.action_id)
+function Attachments.isRunOf(chat, action_text, action_id)
+    if type(chat) ~= "table" then return false end
+    local kept = chat.action_id
+    if type(kept) == "string" and kept ~= ""
+            and not require("koassistant.prompts.action_service").isFilePlace(kept) then
+        return kept == action_id
+    end
+    return type(action_text) == "string" and action_text ~= ""
+        and chat.prompt_action == action_text
+end
+
 --- Action-scoped history stopgap (action_history_plan.md v0.5): build the
 --- {previous_results} block for an action from its own recent saved runs.
 --- Pure: takes the already-loaded chat list (ChatHistoryManager:getGeneralChats
---- order — newest first) and the action's display text. Matching by display
---- text is safe for CUSTOM actions (their `text` is user-authored, never
---- translated); built-ins get stable IDs with the full feature. Keeps only
+--- order — newest first), the action's display text and its id; which chats
+--- are the action's own is isRunOf's rule. Keeps only
 --- assistant turns (never earlier context blocks or user questions). Output
 --- runs oldest→newest with tail-keep truncation, so the newest run survives.
 --- @param chats table array of chat entries, newest first
 --- @param action_text string the action's display text (= chat.prompt_action)
 --- @param max_runs number how many recent runs to include
+--- @param action_id string|nil the action's id (= chat.action_id)
 --- @return string|nil block text, nil when there are no usable previous runs
-function Attachments.buildPreviousResults(chats, action_text, max_runs)
+function Attachments.buildPreviousResults(chats, action_text, max_runs, action_id)
     if type(chats) ~= "table" or type(action_text) ~= "string"
             or action_text == "" then
         return nil
@@ -454,7 +474,7 @@ function Attachments.buildPreviousResults(chats, action_text, max_runs)
     local runs = {}
     for _idx, chat in ipairs(chats) do
         if #runs >= max_runs then break end
-        if type(chat) == "table" and chat.prompt_action == action_text
+        if Attachments.isRunOf(chat, action_text, action_id)
                 and type(chat.messages) == "table" then
             local replies = {}
             for _midx, msg in ipairs(chat.messages) do

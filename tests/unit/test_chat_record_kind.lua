@@ -11,6 +11,10 @@
 -- Here: every record a save builds, in the two files that build one, carries
 -- the mark. The real-app run continues an X-Ray chat from the row and replies.
 --
+-- The id of the action that started a chat rides the same records the same
+-- way (ref #97): an action finds its earlier runs by it, so a record that
+-- lost it at a reply would be found by the action's name alone again.
+--
 -- Run: lua tests/unit/test_chat_record_kind.lua  (or lua tests/run_tests.lua --unit)
 
 local function setupPaths()
@@ -64,6 +68,27 @@ TestRunner:test("a chat continued from the chat list: both saves after a reply c
     TestRunner:assertTrue(src:find("launched_from = chat.launched_from,", 1, true) ~= nil)
     local history = read("koassistant/request/message_history.lua")
     TestRunner:assertTrue(history:find("history.launched_from = chat_metadata.launched_from", 1, true) ~= nil)
+end)
+
+TestRunner:test("the action that started a chat: every record carries its id", function()
+    local src = read("koassistant/ui/dialogs.lua")
+    local records = count(src, "original_highlighted_text = metadata.original_highlighted_text,")
+    TestRunner:assertEqual(count(src, "action_id = history.action_id,"), records,
+        "a record of the chat window's saves without the action's id")
+    -- the chat takes it where the action starts it, and the action asks for its runs by it
+    TestRunner:assertTrue(src:find("MessageHistory:new(nil, prompt.text, prompt.id)", 1, true) ~= nil)
+    TestRunner:assertTrue(src:find("buildPreviousResults(chats, prompt.text, 3, prompt.id)", 1, true) ~= nil)
+
+    src = read("koassistant/chat/chat_history_dialog.lua")
+    records = count(src, "control_state = chat_history_manager.captureControlState(config),")
+    TestRunner:assertEqual(count(src, "action_id = chat.action_id or history.action_id,"), records,
+        "a record of a continued chat's saves without the action's id")
+    -- handed to the continued chat's history when it is opened, a chat that
+    -- has nothing else to hand over included
+    TestRunner:assertTrue(src:find("action_id = chat.action_id,", 1, true) ~= nil)
+    TestRunner:assertTrue(src:find("or chat.launched_from or chat.action_id then", 1, true) ~= nil)
+    local history = read("koassistant/request/message_history.lua")
+    TestRunner:assertTrue(history:find("history.action_id = chat_metadata.action_id", 1, true) ~= nil)
 end)
 
 return TestRunner:summary()

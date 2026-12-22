@@ -2254,6 +2254,7 @@ local function createSaveDialog(document_path, history, chat_history_manager, is
                                 book_title = metadata.book_title,
                                 book_author = metadata.book_author,
                                 prompt_action = history.prompt_action,
+                                action_id = history.action_id,
                                 launched_from = history.launched_from,
                                 launch_context = metadata.launch_context,
                                 domain = metadata.domain,
@@ -3186,6 +3187,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                                 book_title = metadata.book_title,
                                 book_author = metadata.book_author,
                                 prompt_action = history.prompt_action,
+                                action_id = history.action_id,
                                 launched_from = history.launched_from,
                                 launch_context = metadata.launch_context,
                                 domain = metadata.domain,
@@ -3324,6 +3326,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                         book_title = metadata.book_title,
                         book_author = metadata.book_author,
                         prompt_action = history.prompt_action,
+                        action_id = history.action_id,
                         launched_from = history.launched_from,
                         launch_context = metadata.launch_context,
                         domain = metadata.domain,
@@ -3864,6 +3867,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     book_title = metadata.book_title,
                     book_author = metadata.book_author,
                     prompt_action = history.prompt_action,
+                    action_id = history.action_id,
                     launched_from = history.launched_from,
                     launch_context = metadata.launch_context,
                     domain = metadata.domain,
@@ -4411,7 +4415,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
 
     -- Create history WITHOUT system prompt (we'll include it in the consolidated message)
     -- Pass prompt text for better chat naming
-    local history = MessageHistory:new(nil, prompt.text)
+    local history = MessageHistory:new(nil, prompt.text, prompt.id)
     -- The conversation id rides the request config (B285 / #107): OpenCode's
     -- required x-opencode-session, OpenRouter session_id, OpenAI prompt_cache_key
     temp_config.conversation_id = history.conversation_id
@@ -5917,8 +5921,9 @@ if prune_book_text then
 
     -- Action-scoped history stopgap (action_history_plan.md v0.5): general
     -- actions whose prompt references {previous_results} get the assistant
-    -- replies from their own recent saved runs injected. Matched by display
-    -- text (stable for custom actions — user-authored, untranslated); needs
+    -- replies from their own recent saved runs injected. Which saved chats
+    -- are the action's own is Attachments.isRunOf's rule (the id a chat kept,
+    -- the name for an older chat); needs
     -- saved runs (auto_save_all_chats default covers this). Inline requires:
     -- no new file-local upvalues in this function (60-upvalue cap).
     if context == "general" and prompt and type(prompt.prompt) == "string"
@@ -5926,7 +5931,7 @@ if prune_book_text then
         local ok_prev, prev = pcall(function()
             local Attachments = require("koassistant.request.attachments")
             local chats = require("koassistant.chat.chat_history_manager"):new():getGeneralChats()
-            return Attachments.buildPreviousResults(chats, prompt.text, 3)
+            return Attachments.buildPreviousResults(chats, prompt.text, 3, prompt.id)
         end)
         if ok_prev and prev then
             message_data.previous_results = prev

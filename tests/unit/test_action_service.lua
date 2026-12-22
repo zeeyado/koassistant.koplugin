@@ -1289,6 +1289,22 @@ local function runStableIdTests()
         TestRunner:assertEqual(table.concat(ids, ","),
             "config_1,config_2,config_3,config_mine,config_5,config_6,config_7,config_Fine_2")
     end)
+
+    TestRunner:test("custom_actions.lua: a place in the file is told from an id that holds", function()
+        TestRunner:assertTrue(ActionService.isFilePlace("config_1"))
+        TestRunner:assertTrue(ActionService.isFilePlace("config_27"))
+        for _i, id in ipairs({ "config_news", "config_Fine_2", "config_a1", "ui_1", "ui_1700000000_123456", "explain", "", "config_" }) do
+            TestRunner:assertTrue(not ActionService.isFilePlace(id), id)
+        end
+        TestRunner:assertTrue(not ActionService.isFilePlace(nil))
+        TestRunner:assertTrue(not ActionService.isFilePlace(3))
+        -- every id fileIds gives an action without a name of its own is a place,
+        -- and no id it gives a named one is
+        local ids = ActionService.fileIds({ { text = "A" }, { text = "News", id = "news" }, { text = "N2", id = "n2" } })
+        TestRunner:assertTrue(ActionService.isFilePlace(ids[1]))
+        TestRunner:assertTrue(not ActionService.isFilePlace(ids[2]))
+        TestRunner:assertTrue(not ActionService.isFilePlace(ids[3]))
+    end)
 end
 
 local function runGestureDismissTests()

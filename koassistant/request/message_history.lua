@@ -26,7 +26,7 @@ local function truncateForDebug(text)
     return DebugUtils.truncate(text, DEBUG_MAX_CONTENT, DEBUG_EDGE_SIZE)
 end
 
-function MessageHistory:new(system_prompt, prompt_action)
+function MessageHistory:new(system_prompt, prompt_action, action_id)
     local history = {
         messages = {},
         model = nil,  -- Will be set after first response
@@ -38,6 +38,10 @@ function MessageHistory:new(system_prompt, prompt_action)
         -- Same shape as ChatHistoryManager:generateChatId on purpose.
         conversation_id = os.time() .. "_" .. math.random(100000, 999999),
         prompt_action = prompt_action, -- Store the action/prompt type for naming
+        -- The id of the action that started the chat, kept on its record
+        -- beside the name: a name can change and two actions can share one
+        -- (ref #97). nil for a typed chat.
+        action_id = action_id,
         launch_context = nil, -- For general chats launched from within a book
         created_at = os.time(), -- When this chat session began
     }
@@ -351,6 +355,10 @@ function MessageHistory:fromSavedMessages(messages, model, chat_id, prompt_actio
         -- Launch tag ("xray_chat" / "artifact") — kept across resume/re-save
         if chat_metadata.launched_from then
             history.launched_from = chat_metadata.launched_from
+        end
+        -- The action that started the chat, kept across resume/re-save
+        if chat_metadata.action_id then
+            history.action_id = chat_metadata.action_id
         end
     end
 

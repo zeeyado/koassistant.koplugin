@@ -394,6 +394,17 @@ local function runFromSavedMessagesTests()
         TestRunner:assertEqual(#h.unavailable_data, 2)
     end)
 
+    TestRunner:test("keeps the id of the action that started the chat", function()
+        local started = MessageHistory:new(nil, "Explain", "explain")
+        TestRunner:assertEqual(started.action_id, "explain")
+        TestRunner:assertEqual(started.prompt_action, "Explain")
+        TestRunner:assertNil(MessageHistory:new(nil, nil).action_id, "a typed chat has none")
+        local h = MessageHistory:fromSavedMessages({}, nil, "chat123", "Explain", nil, { action_id = "ui_1700000000_123456" })
+        TestRunner:assertEqual(h.action_id, "ui_1700000000_123456")
+        TestRunner:assertNil(MessageHistory:fromSavedMessages({}, nil, "chat123", "Explain").action_id,
+            "a chat from before the id was kept has none")
+    end)
+
     TestRunner:test("handles nil messages", function()
         local h = MessageHistory:fromSavedMessages(nil)
         TestRunner:assertEqual(#h.messages, 0)
