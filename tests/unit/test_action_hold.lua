@@ -170,6 +170,28 @@ TestRunner:test("the chips line: what an action follows, always does and never d
     -- a general action: neither Ctx nor Spoiler Protection applies
     TestRunner:assertEqual(ActionHold.followsLine({ id = "g", context = "general", prompt = "Hello" }, {}),
         "Follows: your domain, Web, Attach. Never: Tools, Quick.")
+    -- an action that saves its result takes no Quick preset whatever its flag
+    -- says: the request refuses it (RunOptions.isModelOnly), so the line does
+    -- (B915; the line read "Follows: ... Quick" for a hand-written action)
+    local saved = { id = "s", context = "book", prompt = "About {title}", accept_quick_answer = true,
+        use_response_caching = true }
+    local saved_line = ActionHold.followsLine(saved, {})
+    TestRunner:assertTrue(saved_line:find("Never: Tools, Quick", 1, true) ~= nil, saved_line)
+    TestRunner:assertTrue(saved_line:match("^Follows: [^.]*Quick") == nil, saved_line)
+    TestRunner:assertTrue(require("koassistant.request.run_options").isModelOnly(saved), "the request's own rule")
+    -- an action with a domain of its own takes neither the book's nor the
+    -- global one (buildUnifiedRequestConfig: action.domain first), so it does
+    -- not follow the Domain chip, and the line names what it takes (B915)
+    local pinned = { id = "p", context = "highlight", prompt = "x {highlighted_text}", domain = "synthesis" }
+    TestRunner:assertEqual(ActionHold.followsLine(pinned, {}),
+        "Follows: Web, Ctx, Attach, Spoiler Protection. Never: your domain, Tools, Quick. Its own domain: Synthesis.")
+    TestRunner:assertEqual(ActionHold.chipFacts(pinned, {}).own_domain, "synthesis", "the fact as data")
+    -- (a domain that is gone is named by its id; an action that takes no domain names none)
+    pinned.domain = "gone_domain"
+    TestRunner:assertTrue(ActionHold.followsLine(pinned, {}):find("Its own domain: gone_domain.", 1, true) ~= nil)
+    pinned.skip_domain = true
+    TestRunner:assertEqual(ActionHold.followsLine(pinned, {}),
+        "Follows: Web, Ctx, Attach, Spoiler Protection. Never: your domain, Tools, Quick.")
     -- a button that is no request has no line
     TestRunner:assertEqual(ActionHold.followsLine({ id = "xray_lookup", local_handler = "xray_lookup" }, {}), nil)
     TestRunner:assertEqual(ActionHold.followsLine({ id = "model_switch", menu_button = true }, {}), nil)

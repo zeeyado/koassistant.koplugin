@@ -10090,8 +10090,25 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- Tap shows the detail (the popup names mode and scope).
                     local mode = feats._session_highlight_context
                         or BookSettings.resolveHighlightContext(doc_settings, feats)
+                    -- The text around the selection is a kind of the reader's
+                    -- data (the text around what you tap): on Never, for this
+                    -- book or for all books, none of it goes whatever the mode
+                    -- says, so the chip counts none (B915; the window chat's
+                    -- chip has the same rule, WindowChat.chip). On Ask it
+                    -- counts: the Send asks. Judged for the provider the
+                    -- Send's own gate names (a trusted one has its own value).
+                    local function sendProvider()
+                        return require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                            feats, nil, configuration.provider)
+                    end
+                    local function nearbyNever()
+                        local Gates = require("koassistant.request.privacy_gates")
+                        return not Gates.usable("nearby_text", Gates.context(feats,
+                            sendProvider(), { path = document_path, ui = ui_instance }))
+                    end
                     local count = 0
-                    if mode == "sentence" or mode == "paragraph" or mode == "characters" then
+                    if (mode == "sentence" or mode == "paragraph" or mode == "characters")
+                            and not nearbyNever() then
                         count = count + 1
                     end
                     if feats._session_scope then
@@ -10114,15 +10131,35 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- invisible until the popup was reopened).
                         local cur_mode = feats._session_highlight_context
                             or BookSettings.resolveHighlightContext(doc_settings, feats)
+                        local never = nearbyNever()
+                        if never then cur_mode = "none" end
                         local function reshow()
                             UIManager:close(dialog)
                             pickMode()
                         end
                         local function setMode(m)
-                            feats._session_highlight_context = m
-                            -- Chip label shows the mode — refresh once at close
-                            feats._session_ctx_label_stale = true
-                            reshow()
+                            local function apply()
+                                feats._session_highlight_context = m
+                                -- Chip label shows the mode — refresh once at close
+                                feats._session_ctx_label_stale = true
+                                reshow()
+                            end
+                            if never and m ~= "none" then
+                                -- Never stays Never: the pick says where it is
+                                -- set, with the door to that screen (an answer
+                                -- given for this run alone is asked again), as
+                                -- WindowChat.pickContext does for a window's text
+                                UIManager:close(dialog)
+                                require("koassistant.ui.data_access").withAccess(plugin, nil, {
+                                    features = feats, provider = sendProvider(),
+                                    path = document_path, ui = ui_instance,
+                                    kinds = { { kind = "nearby_text", required = true } },
+                                    action_name = _("Chat/Action"),
+                                    amounts = { nearby_text = _("the text around your selection") },
+                                }, apply)
+                                return
+                            end
+                            apply()
                         end
                         -- The picked numbered mode carries its count as a
                         -- companion button (maintainer design): tap cycles.

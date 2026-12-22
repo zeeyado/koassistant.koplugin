@@ -9,6 +9,8 @@
 --   (c) the library Send judges the book list for the Send's provider
 --   (d) an X-Ray chat's "Your highlights" block is judged for each send's provider
 --   (e) is the raw doc-settings gate in test_book_store.lua
+--   (f) the input window's Ctx chip counts the text around a selection only
+--       where the Send may send it (B915)
 --
 -- Run: lua tests/unit/test_send_consent.lua  (or lua tests/run_tests.lua --unit)
 
@@ -632,6 +634,52 @@ TestRunner:test("the source popup's Allow once rides into every scope's run and 
         "the question's features table is a copy, so its once-grant never lingers on the shared config")
     TestRunner:assertEqual(asker:find("for k, v in pairs(configuration.features or {}) do da_feats[k] = v end", 1, true) ~= nil, true,
         "the copy")
+end)
+
+-- ------------------------------------------------------------------- (f)
+
+print("\n  [(f) the Ctx chip of the input window on a selection]")
+
+-- The chip counted the sentence around the selection ("Ctx (1)") while that
+-- text was set to Never and the Send left it out (B915). Its own lines, cut
+-- from the source and run on the real gates.
+TestRunner:test("the Ctx chip counts the text around the selection only where the Send may send it", function()
+    local block = dialogs_src:match("(local function sendProvider%(%)\n.-)\n%s*local function pickMode%(%)")
+    TestRunner:assertTrue(block, "the chip's count and label")
+    local chip = assert(load(
+        "local feats, configuration, document_path, ui_instance, mode, enable_emoji, _, T = ...\n"
+        .. block .. "\nreturn label, nearbyNever()", "the Ctx chip"))
+    local function label(features, provider, mode, emoji)
+        return chip(features, { provider = provider, features = features }, nil, nil, mode, emoji,
+            function(s) return s end, function(s, a) return (s:gsub("%%1", tostring(a))) end)
+    end
+    local Gates = require("koassistant.request.privacy_gates")
+    local KEY = Gates.GLOBAL_KEY.nearby_text
+    TestRunner:assertEqual(label({}, "openai", "sentence"), "Ctx (1)", "as shipped the sentence goes along")
+    TestRunner:assertEqual(label({}, "openai", "none"), "Ctx off", "the mode Off")
+    local never = { [KEY] = "never" }
+    local text, is_never = label(never, "openai", "sentence")
+    TestRunner:assertEqual(text, "Ctx off", "Never: nothing around the selection goes, so none is counted")
+    TestRunner:assertEqual(is_never, true)
+    TestRunner:assertFalse(Gates.allows("nearby_text", Gates.context(never, "openai", {})), "the Send's own gate")
+    TestRunner:assertEqual(label(never, "openai", "paragraph"), "Ctx off")
+    TestRunner:assertEqual(label({ [KEY] = "ask" }, "openai", "sentence"), "Ctx (1)", "on Ask it counts: the Send asks")
+    -- book text picked beside the selection is another kind and still counts
+    TestRunner:assertEqual(label({ [KEY] = "never", _session_scope = { kind = "page" } }, "openai", "sentence"), "Ctx (1)")
+    TestRunner:assertEqual(label({ _session_scope = { kind = "page" } }, "openai", "sentence"), "Ctx (2)")
+    -- judged for the provider the Send goes to: a trusted provider has its own value
+    local trusted = { [KEY] = "never", trusted_providers = { "ollama" } }
+    TestRunner:assertEqual(label(trusted, "ollama", "sentence"), "Ctx (1)", "the trusted column allows it")
+    trusted._session_model = { provider = "openai", model = "gpt-5.5" }
+    TestRunner:assertEqual(label(trusted, "ollama", "sentence"), "Ctx off", "a pick of another provider's model: Never again")
+    -- the emoji labels count the same way
+    TestRunner:assertTrue(label(never, "openai", "sentence", true):find("OFF", 1, true) ~= nil)
+    -- and a pick under Never goes to the one question, which refuses with its door
+    local pick = dialogs_src:match("local function setMode%(m%)(.-)\n%s*%-%- The picked numbered mode")
+    TestRunner:assertTrue(pick and pick:find("if never and m ~= \"none\" then", 1, true) ~= nil, "the pick's Never branch")
+    TestRunner:assertTrue(pick:find('require("koassistant.ui.data_access").withAccess(plugin, nil, {', 1, true) ~= nil
+        and pick:find('kinds = { { kind = "nearby_text", required = true } }', 1, true) ~= nil,
+        "asked through DataAccess.withAccess as a required kind")
 end)
 
 UIManager.show = saved.show

@@ -34,7 +34,7 @@ The lists that place actions in a menu (Highlight Menu Actions and the others) m
 
 ### The details screen
 
-Hold an action in the Action Manager for its details: its description, whether it works only while reading, its context, source and status, its flags, its AI settings and its prompt. The buttons depend on where the action comes from:
+Hold an action in the Action Manager for its details: its description, whether it works only while reading, its context, source and status, its flags, its AI settings and its prompt. Where the action leaves a setting open, the row says what a run follows instead: the model row names the tier the action runs on ("Global (tier: Fast)" for Translate), **Web Search** reads "Follows the Web chip, then the book's setting, then the global one" and **Domain** "Follows the book's, then the global one". An action with a limit of its own on the answer's length has a **Max tokens** row (X-Ray), and one that turns reasoning off for every provider reads **Force OFF**. The long-press menu's **Other placements…** opens the same screen. The buttons depend on where the action comes from:
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_details.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_details.png" width="360" alt="Action Details of Explain over Manage Actions: Edit Settings, Duplicate and its placements"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -89,7 +89,8 @@ The chips of an input dialog (your domain, Web, Tools, Quick, Ctx, Attach, Spoil
 
 - **Follows:** the chips whose state the action takes. Explain reads "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Tools."
 - **Always:** what the action does whatever the chip says (Fact Check always searches the web).
-- **Never:** what it leaves out whatever the chip says. Book tools are for a typed message alone, so Tools is always among them.
+- **Never:** what it leaves out whatever the chip says. Book tools are for a typed message, so Tools is among them for every action but the ones that can search the book (Explain in Context, Analyze in Context), which follow the chip. An action that saves a result (X-Ray, Summary and the like) never takes Quick.
+- **Its own domain: …** an action with a domain of its own (its editor's **Domain** row) uses that one whatever yours is, and "your domain" is under Never.
 - **Follows none of the toolbar chips:** Translate sends the selected words and nothing else. Quick Define and Dictionary add **Its context: Dictionary Settings**: the sentence around the word goes by Dictionary Settings → Context Mode, not by Ctx.
 
 Change what an action follows in its editor (**Edit…**): the domain, web search, **Takes the Quick preset** and the checkboxes.
@@ -135,9 +136,9 @@ Tap **+ Add Action** at the top of Manage Actions. The editor takes three steps:
    - **Provider** / **Model**: force a specific provider and model for this action, or leave them Global. Pick the provider first. With a provider and a tier but no model, the action uses that provider's model for the tier (the Model row reads "Auto: …").
    - **Tier**: a speed hint instead of a hard pin. Pick **Fastest available** or a named tier (Ultrafast, Fast, Standard) and the action runs on that tier of your current provider, falling back to the current model when the provider has no model in that tier. An explicit Provider/Model pin always wins over a tier. For an action without a provider of its own, a model you pinned to that tier in Settings → Advanced → Tier Models (Global) is used ([Providers and Models](Providers-and-Models#model-speed-tiers)), and Settings → Advanced → Faster Models for Quick Actions turns every tier hint off. **None (use configured model)** also clears the hint a built-in ships with.
    - **Behavior**: a preset behavior, a custom one (**Custom...**, typed in), **None (no behavior)**, or **Global (use setting)**, which also takes a built-in that ships with a behavior of its own (Translate, the dictionary actions) back to yours.
-   - **Domain**: a specific domain, **None (no domain)**, or **Global (use setting)**, which uses your global or per-book domain.
+   - **Domain**: a specific domain, **None (no domain)**, or **Global (use setting)**, which uses the book's own domain where it has one and your global one otherwise.
    - **Temp** / **Reasoning**: per-action overrides. Temperature runs from 0.0 to 2.0 (Anthropic's maximum is 1.0), and **Global** clears it. Reasoning offers **Global (use setting)**, **Force OFF for all providers** and **Configure per-provider...** ([Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools)).
-   - **Web**: force web search Always or Never, or follow Global.
+   - **Web**: force web search Always or Never, or leave it on **Global (use setting)**: a run then follows the Web chip of the window it is started from, then the book's own setting, then the global one ([Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools)).
    - **Background**: whether the action sends the book's Background note ([Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains)). **Follow domain (default)** sends it whenever the domain is sent; the others are **Always include** and **Never include**.
    - **View** (highlight actions): how the answer shows. Standard (full chat), Dictionary (full-size with dictionary buttons), Dictionary Compact (compact dialog with language buttons) or Translate (translation-focused, with a language switch and a toggle for the original text). An action in the Minimal Popup list opens there first (a long answer too, unless **Minimal Popup View** is When it fits), and the row says so; edit that list in Settings → Minimal Popup → Actions Using Minimal Popup ([Chat Windows](Chat-Windows#minimal-popup)).
    - **Skip language**: don't send your language preferences (useful when the prompt already specifies a target language).
@@ -225,7 +226,7 @@ What the request includes:
 
 - `domain`: force a specific domain by ID (overrides the per-book and global domain). The editor's **Domain** picker sets it too.
 - `research_mode`: `true` or `false` turns research mode on or off for this action, ahead of the book's setting, DOI detection and the global setting ([Research Mode](Research-Mode)).
-- `enable_web_search`: override the global web search setting (`true` forces it on, `false` off, unset follows the global setting).
+- `enable_web_search`: `true` forces web search on for this action, `false` off; unset, a run follows the chat's Web chip, then the book's own setting, then the global one.
 - `include_book_context`: send the book's title and author with a highlight action, as far as Settings → Privacy & Data → Book info allows (at None nothing names the book).
 - `skip_language_instruction`: leave the language instruction out of the system message (default off; Translate and Dictionary set it, since the target language is in their prompt).
 - `skip_domain`: leave the domain out of the system message (default off; Translate, the dictionary actions and the other built-ins listed on [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains) set it).

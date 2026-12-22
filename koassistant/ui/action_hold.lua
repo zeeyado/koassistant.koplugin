@@ -304,29 +304,35 @@ end
 --- affect certain actions somehow?"). The chips describe a typed message; an
 --- action follows a chip only where its own definition leaves that open. Each
 --- fact is read from what the request's assembly reads, never restated:
----   domain   the reader's domain and the book's Background: unless the action leaves them out
+---   domain   the reader's domain (the chip's): unless the action leaves it out or
+---            names a domain of its own, which the line then says. The book's
+---            Background has no chip and is not said here (Action Details says it)
 ---   web      the action's own flag beats the chip (always / never); none = the chip
 ---   tools    a typed message, and a highlight action that can search the book
 ---            (smart retrieval): its source popup opens with the search picked
 ---            while the chip is on. Any other action's chat stays free of book tools
----   quick    only an action that takes the Quick preset
+---   quick    only an action that takes the Quick preset, and never one that saves
+---            a result (RunOptions.isModelOnly: the bake refuses it whatever the flag)
 ---   ctx      the text around the selection, by the rule of the request itself
 ---            (Actions.effectiveSurroundingContextMode); highlight actions only
 ---   attach   plain actions (Attachments.skippedBy)
 ---   spoiler  book and highlight actions, unless the action opts out
 --- Pure.
 --- @return table { follows = { chip ids }, always = { ... }, never = { ... },
----   dict_context = true when the action's own context is the dictionary's }
+---   dict_context = true when the action's own context is the dictionary's,
+---   own_domain = the id of the domain the action names for itself }
 function ActionHold.chipFacts(action, features)
     local facts = { follows = {}, always = {}, never = {} }
     if type(action) ~= "table" then return facts end
     features = features or {}
     local state = {}
-    state.domain = action.skip_domain and "never" or "follows"
+    state.domain = (action.skip_domain or action.domain) and "never" or "follows"
+    if action.domain and not action.skip_domain then facts.own_domain = action.domain end
     if action.enable_web_search == true then state.web = "always"
     elseif action.enable_web_search == false then state.web = "never"
     else state.web = "follows" end
-    state.quick = action.accept_quick_answer and "follows" or "never"
+    state.quick = (action.accept_quick_answer == true
+        and not require("koassistant.request.run_options").isModelOnly(action)) and "follows" or "never"
     local context = action.original_context or action.context
     -- (the marks' own rule for the search of the book: ActionService.getActionDisplayText)
     state.tools = (action.smart_retrieval == true
@@ -381,6 +387,12 @@ function ActionHold.followsLine(action, features)
         parts[#parts + 1] = _("Follows none of the other toolbar chips.")
     else
         parts[#parts + 1] = _("Follows none of the toolbar chips.")
+    end
+    if facts.own_domain then
+        local domain = require("koassistant.prompts.domain_loader")
+            .getDomainById(facts.own_domain, (features or {}).custom_domains or {})
+        parts[#parts + 1] = T(_("Its own domain: %1."),
+            domain and (domain.display_name or domain.name) or facts.own_domain)
     end
     if facts.dict_context then
         parts[#parts + 1] = _("Its context: Dictionary Settings.")

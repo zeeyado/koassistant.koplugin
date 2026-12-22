@@ -107,6 +107,21 @@ local function actionTemperature(action)
     return action.temperature or (type(action.api_params) == "table" and action.api_params.temperature) or nil
 end
 
+--- An action's prompt wherever its holder keeps it: this manager's list
+--- entries and a custom action carry the text, a built-in as the service
+--- holds it may name a template
+local function actionPromptText(action)
+    if not action then return nil end
+    if action.prompt then return action.prompt end
+    if action.template then
+        local ok, Templates = pcall(require, "koassistant.prompts.templates")
+        if ok and Templates and Templates.get then
+            return Templates.get(action.template)
+        end
+    end
+    return nil
+end
+
 -- The stored record's fields an editor's state stands for, in a fixed order
 -- (a nil value has no place in a table walked with pairs)
 local RECORD_FIELDS = {
@@ -271,10 +286,26 @@ function PromptsManager:getReasoningDisplayText(obj)
                     table.insert(parts, p.label .. ":ON")
                 end
             end
-            if #parts > 0 then
-                return table.concat(parts, ", ")
+            -- A table-level default is what every provider the table does not
+            -- name gets (ModelConstraints.parseActionReasoning). With no
+            -- provider named it IS the action's reasoning, so it reads as the
+            -- plain choice does, never "Configured" (B915)
+            local default = obj.reasoning_config.default
+            local default_text
+            if default == "off" or default == false then
+                default_text = "OFF"
+            elseif default == "on" or default == true then
+                default_text = "ON"
             end
-            return _("Configured")
+            if #parts == 0 then
+                if default_text == "OFF" then return _("Force OFF") end
+                if default_text == "ON" then return _("Force ON") end
+                return _("Configured")
+            end
+            if default_text then
+                table.insert(parts, "others:" .. default_text)
+            end
+            return table.concat(parts, ", ")
         end
     end
 
@@ -373,13 +404,7 @@ function PromptsManager:loadPrompts()
         local temperature = prompt.api_params and prompt.api_params.temperature or nil
 
         -- Resolve template to prompt text if needed (for built-in actions)
-        local prompt_text = prompt.prompt
-        if not prompt_text and prompt.template then
-            local ok, Templates = pcall(require, "koassistant.prompts.templates")
-            if ok and Templates and Templates.get then
-                prompt_text = Templates.get(prompt.template)
-            end
-        end
+        local prompt_text = actionPromptText(prompt)
 
         -- Build the entry
         local entry = {
@@ -952,15 +977,20 @@ function PromptsManager:showPromptDetails(prompt)
         behavior_text = _("Global")
     end
 
-    -- Temperature display
-    local temp_text = prompt.temperature and string.format("%.1f", prompt.temperature) or _("Global")
+    -- Temperature display. This window opens on a list entry of this manager
+    -- and, from an action's long-press menu, on the action as the service
+    -- holds it: the temperature and the prompt are read wherever each keeps
+    -- them, so that both doors show one window (B915)
+    local temperature = actionTemperature(prompt)
+    local temp_text = temperature and string.format("%.1f", temperature) or _("Global")
+    local prompt_text = actionPromptText(prompt)
 
     -- Reasoning display (handles both legacy and new format)
     local thinking_text = self:getReasoningDisplayText(prompt)
 
-    -- Provider/model display
+    -- Provider/model display: the editors' own words, the tier included
     local provider_text = prompt.provider or _("Global")
-    local model_text = prompt.model or _("Global")
+    local model_text = self:modelDisplayText(prompt)
 
     -- Build info text with organized sections
     -- Basic info
@@ -1006,16 +1036,17 @@ function PromptsManager:showPromptDetails(prompt)
 
         -- Skip language/domain
         local skip_lang_text = prompt.skip_language_instruction and _("Yes") or _("No")
+        -- An action that names no domain takes the book's first, then the
+        -- global one (buildUnifiedRequestConfig): never plain "Global" (B915)
         local domain_text
-        if prompt.skip_domain then
-            domain_text = _("None")
-        elseif prompt.domain then
-            domain_text = prompt.domain
+        if prompt.skip_domain or prompt.domain then
+            domain_text = getDomainDisplayText(prompt,
+                (self.plugin.settings:readSetting("features") or {}).custom_domains)
         else
-            domain_text = _("Global")
+            domain_text = _("Follows the book's, then the global one")
         end
         info_text = info_text .. "\n" .. _("Skip Language") .. ": " .. skip_lang_text
-        info_text = info_text .. "  |  " .. _("Domain") .. ": " .. domain_text
+        info_text = info_text .. "\n" .. _("Domain") .. ": " .. domain_text
 
         -- Per-book Background gate — shown resolved, so the read-through on Domain is
         -- visible rather than a surprise (book_background_plan.md §3)
@@ -1059,19 +1090,29 @@ function PromptsManager:showPromptDetails(prompt)
         elseif prompt.enable_web_search == false then
             web_search_text = _("Never")
         else
-            web_search_text = _("Global")
+            -- (the order of the request's own layers: the chat's chip, the
+            -- book's value, the global setting; B915: it read "Global")
+            web_search_text = _("Follows the Web chip, then the book's setting, then the global one")
         end
         info_text = info_text .. "\n" .. _("Web Search") .. ": " .. web_search_text
 
         -- AI Settings section
         info_text = info_text .. "\n\n" .. _("─── AI Settings ───")
         info_text = info_text .. "\n" .. _("Temperature") .. ": " .. temp_text
+        -- The action's own cap on the answer's length (a handler never sends
+        -- more than the model takes: clampMaxTokens)
+        local max_tokens = tonumber(prompt.max_tokens)
+            or (type(prompt.api_params) == "table" and tonumber(prompt.api_params.max_tokens)) or nil
+        if max_tokens then
+            info_text = info_text .. "\n" .. _("Max tokens") .. ": "
+                .. T(_("%1 (or the model's limit, if lower)"), max_tokens)
+        end
         info_text = info_text .. "\n" .. _("Reasoning") .. ": " .. thinking_text
         info_text = info_text .. "\n" .. _("Provider/Model") .. ": " .. provider_text .. " / " .. model_text
         info_text = info_text .. "\n" .. _("AI Behavior") .. ": " .. behavior_text
 
         -- Prompt section (at the end since it's longest)
-        info_text = info_text .. "\n\n" .. _("─── Action Prompt ───") .. "\n" .. (prompt.prompt or _("(None)"))
+        info_text = info_text .. "\n\n" .. _("─── Action Prompt ───") .. "\n" .. (prompt_text or _("(None)"))
 
     end
 
@@ -1162,7 +1203,7 @@ function PromptsManager:showPromptDetails(prompt)
     -- Collect menu/toggle buttons, then pair them 2 per row to save space
     local toggle_buttons = {}
     local is_highlight_context = self:contextIncludesHighlight(prompt.context)
-    local requires_input = prompt.id == "ask" or (prompt.prompt and prompt.prompt:find("{user_input}"))
+    local requires_input = prompt.id == "ask" or (prompt_text and prompt_text:find("{user_input}"))
 
     -- Highlight menu toggle
     if is_highlight_context and not requires_input and self.plugin.action_service then
@@ -1961,13 +2002,7 @@ function PromptsManager:showStep3_Settings(state)
 
     -- Provider/model display
     local provider_display = state.provider or _("Global")
-    local pinned_tier_model = self:pinnedTierModelFor(state)
-    local model_display = state.model
-        or (pinned_tier_model and T(_("Auto: %1"), pinned_tier_model))
-        or (state.provider and _("Provider default"))
-        or (self:globalTierHintLive(state)
-            and T(_("Global (tier: %1)"), self:getModelTierDisplayText(state)))
-        or _("Global")
+    local model_display = self:modelDisplayText(state)
 
     -- Collect items, lay out 2 per row (same order as edit dialogs)
     local items = {}
@@ -3429,6 +3464,22 @@ function PromptsManager:globalTierHintLive(state)
     return tier
 end
 
+--- The Model row's words for an action, in the three editors and in Action
+--- Details: the pinned model; the tier's model inside a pinned provider
+--- ("Auto: …"); "Provider default"; a live tier hint with no pin ("Global
+--- (tier: Fast)"); or "Global". One copy, so that no screen reads bare
+--- "Global" for an action the tier moves to another model (B915).
+--- @param state table an editor's state, or an action as a list holds it
+function PromptsManager:modelDisplayText(state)
+    local pinned_tier_model = self:pinnedTierModelFor(state)
+    return state.model
+        or (pinned_tier_model and T(_("Auto: %1"), pinned_tier_model))
+        or (state.provider and _("Provider default"))
+        or (self:globalTierHintLive(state)
+            and T(_("Global (tier: %1)"), self:getModelTierDisplayText(state)))
+        or _("Global")
+end
+
 -- Provider selector dialog
 function PromptsManager:showProviderSelector(state, show_all)
     local ModelLists = require("koassistant.request.model_lists")
@@ -3756,13 +3807,7 @@ function PromptsManager:showBuiltinSettingsDialog(state)
 
     -- Provider/model display
     local provider_display = state.provider or _("Global")
-    local pinned_tier_model = self:pinnedTierModelFor(state)
-    local model_display = state.model
-        or (pinned_tier_model and T(_("Auto: %1"), pinned_tier_model))
-        or (state.provider and _("Provider default"))
-        or (self:globalTierHintLive(state)
-            and T(_("Global (tier: %1)"), self:getModelTierDisplayText(state)))
-        or _("Global")
+    local model_display = self:modelDisplayText(state)
 
     local buttons = {}
 
@@ -4818,13 +4863,7 @@ function PromptsManager:showCustomQuickSettingsDialog(state)
 
     -- Provider/model display (custom providers store an id — show their name)
     local provider_display = state.provider and self.plugin:getProviderDisplayName(state.provider) or _("Global")
-    local pinned_tier_model = self:pinnedTierModelFor(state)
-    local model_display = state.model
-        or (pinned_tier_model and T(_("Auto: %1"), pinned_tier_model))
-        or (state.provider and _("Provider default"))
-        or (self:globalTierHintLive(state)
-            and T(_("Global (tier: %1)"), self:getModelTierDisplayText(state)))
-        or _("Global")
+    local model_display = self:modelDisplayText(state)
 
     local buttons = {
         -- Name (editable, full width)
