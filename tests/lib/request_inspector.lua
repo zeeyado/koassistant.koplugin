@@ -42,9 +42,10 @@ function RequestInspector:buildRequest(provider, config, messages)
         return nil, string.format("Handler '%s' does not have buildRequestBody() method", provider)
     end
 
-    -- Call the real handler's buildRequestBody
+    -- Call the real handler's buildRequestBody, for a streamed answer: the app's
+    -- default (Anthropic's handler builds that request differently)
     local request_ok, request = pcall(function()
-        return handler:buildRequestBody(messages, config)
+        return handler:buildRequestBody(messages, config, true)
     end)
 
     if not request_ok then

@@ -27,6 +27,8 @@ AnthropicRequest.DEFAULT_PARAMS = {
 --   stream: Enable streaming (optional)
 -- }
 -- @return table: Request body ready for JSON encoding
+-- @return table: Adjustments made (for the debug log and the test inspector)
+-- @return string|nil: The beta the body uses, for the `anthropic-beta` header
 function AnthropicRequest:build(config)
     config = config or {}
     local defaults = Defaults.ProviderDefaults.anthropic
@@ -186,6 +188,11 @@ function AnthropicRequest:build(config)
     local adjustments
     request_body, adjustments = ModelConstraints.apply("anthropic", model, request_body)
 
+    -- What the request asks to see of the reasoning, and the beta it needs for that
+    local decision = params._reasoning
+    local display, beta = ModelConstraints.thinkingDisplay(model, config.stream == true,
+        type(decision) == "table" and decision.wants_off == true)
+
     -- Add thinking if enabled AND model supports it
     -- Two modes: adaptive (4.6+) and manual/extended (4.5+)
     if params.thinking then
@@ -196,9 +203,9 @@ function AnthropicRequest:build(config)
             if supports_adaptive then
                 request_body.thinking = { type = "adaptive" }
                 -- Opus 4.7/4.8 default thinking display to "omitted" (empty thinking text).
-                -- Request "summarized" so reasoning is returned for the chat viewer.
+                -- Ask for the reasoning so it is returned for the chat viewer.
                 if ModelConstraints.supportsCapability("anthropic", model, "no_sampling_params") then
-                    request_body.thinking.display = "summarized"
+                    request_body.thinking.display = display
                 end
                 -- Pass through output_config (effort level) if provided.
                 -- Field-wise MERGE onto a fresh table, never an alias-assign:
@@ -304,17 +311,17 @@ function AnthropicRequest:build(config)
         -- No thinking param (the reasoning resolver's send_nothing / "Model API default").
         -- Carve-out to the send-nothing contract (2026-07-11, display-only params allowed):
         -- models whose adaptive thinking is ON at the API default (Sonnet 5) think SILENTLY
-        -- — Anthropic streams no reasoning unless display="summarized" is requested, so the
-        -- user stares at a blank wait before the first token. Sending adaptive+summarized
+        -- — Anthropic streams no reasoning unless a display is requested, so the
+        -- user stares at a blank wait before the first token. Sending adaptive and a display
         -- is behaviorally identical to the API default (adaptive IS the default) but makes
         -- the thinking visible. Excludes default-OFF adaptive models (Opus/Sonnet 4.6 —
         -- enabling thinking there WOULD change behavior) via profile.default_state.
         local profile = ModelConstraints.getReasoningProfile("anthropic", model)
         if profile.axis == "adaptive_effort" and profile.default_state == "on"
             and ModelConstraints.supportsCapability("anthropic", model, "adaptive_thinking") then
-            request_body.thinking = { type = "adaptive", display = "summarized" }
+            request_body.thinking = { type = "adaptive", display = display }
             adjustments.thinking_display = {
-                reason = "adaptive is this model's API default; summarized display makes it visible"
+                reason = "adaptive is this model's API default; display " .. display .. " makes it visible"
             }
         end
     end
@@ -355,7 +362,9 @@ function AnthropicRequest:build(config)
         request_body.stream = true
     end
 
-    return request_body, adjustments
+    -- The header names the beta only where the body uses it
+    if not (request_body.thinking and request_body.thinking.display == display) then beta = nil end
+    return request_body, adjustments, beta
 end
 
 -- Filter messages to remove system role and empty content

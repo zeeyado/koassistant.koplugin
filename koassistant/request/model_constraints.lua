@@ -126,6 +126,16 @@ ModelConstraints.capabilities = {
             "claude-fable-5-2",
             "claude-fable-5-1",
         },
+        -- Models whose summary of the reasoning arrives only when that reasoning is
+        -- over, in one piece ("No request setting makes it stream while Claude thinks",
+        -- Anthropic's docs). Measured 2026-12-22 on one question: nothing to show until
+        -- 6.9 s (Sonnet 5.6) and 6.3 s (Opus 5.6), then the summary and the answer's
+        -- first word at once, where Sonnet 5.5's summary flows from 2.3 s on.
+        -- ModelConstraints.thinkingDisplay decides what a request asks for instead.
+        late_thinking_summary = {
+            "claude-sonnet-5-6",
+            "claude-opus-5-6",
+        },
         -- Models that support extended thinking (manual budget_tokens mode)
         -- Deprecated in favor of adaptive; NOTE: NOT supported on Opus 4.7/4.8 or Sonnet 5 (would 400).
         extended_thinking = {
@@ -2197,7 +2207,9 @@ ModelConstraints.unlisted = {
     -- as well (all but Sonnet 5.5), and the same five refuse a forced tool call;
     -- since Opus 4.7 all refuse temperature. So: thinking stays on and "off"
     -- becomes the lowest effort, no forced tool call, no sampling parameters, no
-    -- budget mode.
+    -- budget mode. The two newest send their reasoning's summary only when it is
+    -- over, so a streamed answer shows titles while the model thinks, which every
+    -- Claude 4 model and later can send.
     anthropic = {
         family = "claude",
         -- The family's ids from before adaptive thinking (Claude 4.5 and earlier;
@@ -2217,6 +2229,7 @@ ModelConstraints.unlisted = {
             no_sampling_params = true,
             no_forced_tool_choice = true,
             extended_thinking = false,
+            late_thinking_summary = true,
         },
         profile = { match = "claude", unlisted = true,
             axis = "adaptive_effort", default_state = "on",
@@ -2447,6 +2460,55 @@ function ModelConstraints.supportsCapability(provider, model, capability)
     end
 
     return false
+end
+
+-- The name Anthropic gave the beta that `display = "titles"` needs. Anthropic
+-- refuses a request that names a beta it does not know (any more), so whatever
+-- sends it needs a way back: the router sends such a request again without it
+-- (isTitlesRefusal), and the model gets the summary until the app is closed.
+ModelConstraints.THINKING_TITLES_BETA = "thinking-display-titles-2026-12-01"
+local titles_refused = {}
+
+--- Whether an error to a request that asked for titles refuses them.
+--- @param err any
+--- @return boolean
+function ModelConstraints.isTitlesRefusal(err)
+    if type(err) ~= "string" then return false end
+    local l = err:lower()
+    return l:find("anthropic-beta", 1, true) ~= nil or l:find("thinking-display", 1, true) ~= nil
+        or (l:find("thinking", 1, true) ~= nil and l:find("display", 1, true) ~= nil)
+end
+
+--- @param model string  a model whose titles were refused, or nil to forget all (tests)
+function ModelConstraints.noTitlesFor(model)
+    if model then titles_refused[model] = true else titles_refused = {} end
+end
+
+--- What a request to a Claude model on Anthropic's API asks to see of the
+--- reasoning (`thinking.display`), and the beta its header names for that.
+---   "summarized"  a summary; on most models it flows in while the model reasons
+---   "titles"      short lines while the model reasons, for a streamed answer of a
+---                 model whose summary comes only when the reasoning is over
+---                 (late_thinking_summary): the wait had nothing to show. One or
+---                 the other: a request cannot have both
+---   "omitted"     nothing, for such a model where off was asked for: it reasons at
+---                 its lowest level all the same, and the answer would wait for a
+---                 summary of it (Sonnet 5.6 on a short task, seven runs each,
+---                 2026-12-22: first word after 4.4 s with it, 3.0 s without)
+--- @param model string
+--- @param streamed boolean  the answer is asked for as a stream
+--- @param wants_off boolean  reasoning off was asked for (resolveReasoning's)
+--- @return string display
+--- @return string|nil beta
+function ModelConstraints.thinkingDisplay(model, streamed, wants_off)
+    if not ModelConstraints.supportsCapability("anthropic", model, "late_thinking_summary") then
+        return "summarized"
+    end
+    if wants_off then return "omitted" end
+    if streamed and not titles_refused[model] then
+        return "titles", ModelConstraints.THINKING_TITLES_BETA
+    end
+    return "summarized"
 end
 
 --- Get all capabilities for a provider
@@ -3511,6 +3573,8 @@ function ModelConstraints.resolveReasoning(provider, model, layers)
             local stance = layers.global_stance or "default"
             if stance == "minimal" then
                 desired = profile.stance_map and profile.stance_map.minimal
+                -- as little as the model has, whatever that is on this one
+                decision.wants_off = desired ~= nil
             elseif stance == "maximum" then
                 desired = profile.stance_map and profile.stance_map.maximum
             end
@@ -3519,6 +3583,10 @@ function ModelConstraints.resolveReasoning(provider, model, layers)
     end
 
     decision.send_nothing = (desired == nil)
+    -- Off was asked for, whatever the model makes of it below: one that cannot
+    -- stop reasoning runs at its lowest level, and thinkingDisplay leaves out
+    -- the words nobody asked for
+    if desired and desired.state == "off" then decision.wants_off = true end
 
     -- 2. Resolve concrete state, clamped to capability.
     local state = (desired and desired.state) or profile.default_state

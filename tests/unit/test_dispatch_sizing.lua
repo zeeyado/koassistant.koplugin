@@ -705,6 +705,70 @@ TestRunner:test("the router records a per-minute refusal BEFORE it decides not t
 end)
 
 -- ---------------------------------------------------------------------------
+-- Reasoning shown as titles (ModelConstraints.thinkingDisplay) is a beta whose
+-- name Anthropic can retire; its live API's two refusals, 2026-12-22.
+TestRunner:suite("titles refused: the same request once more, without them")
+
+local TITLES_REFUSED = {
+    "HTTP 400: Unexpected value(s) `thinking-display-titles-2026-12-01` for the `anthropic-beta` header. "
+        .. "Please consult our documentation at platform.claude.com/docs or try again without the header.",
+    "HTTP 400: thinking.adaptive.display: Input should be 'summarized', 'omitted'",
+}
+-- The router with a stream that ends in `err`; the handler answers the first
+-- request with a stream of titles (or not), the next one plainly
+local function streamThatFails(titles, err)
+    local handler, stream = package.loaded["koassistant.api.ollama"], package.loaded["koassistant.request.stream_handler"]
+    local query, got = handler.query, { asked = {} }
+    package.loaded["koassistant.request.stream_handler"] = { new = function()
+        return { showStreamDialog = function(_self, _fn, _provider, _model, settings, on_complete)
+            got.asked[#got.asked + 1] = settings.reasoning_titles
+            on_complete(false, nil, err)
+        end }
+    end }
+    handler.query = function(self, history, cfg)
+        query(self, history, cfg)
+        if #calls == 1 then return { _stream_fn = function() end, _titles = titles or nil } end
+        return "ok"
+    end
+    calls, shown = {}, {}
+    local ok, failure = pcall(Query.query, { { role = "user", content = "hi" } },
+        { provider = "ollama", model = "claude-sonnet-5-6", features = {} }, function(success, _content, message)
+            got.success, got.message = success, message
+        end, nil)
+    handler.query, package.loaded["koassistant.request.stream_handler"] = query, stream
+    if not ok then error(failure, 0) end
+    return got
+end
+
+TestRunner:test("either refusal is answered once, silently, for the rest of the session", function()
+    for _idx, err in ipairs(TITLES_REFUSED) do
+        RL._reset()
+        ModelConstraints.noTitlesFor(nil)
+        TestRunner:assertEqual(ModelConstraints.thinkingDisplay("claude-sonnet-5-6", true, false), "titles", "the premise")
+        local got = streamThatFails(true, err)
+        TestRunner:assertEqual(got.asked[1], true, "the stream is told that titles come")
+        TestRunner:assertEqual(#calls, 2, "one more request")
+        TestRunner:assertEqual(#shown, 0, "nothing for the reader to know")
+        TestRunner:assertTrue(got.message == nil or not got.message:find("anthropic-beta", 1, true), "and no error to read")
+        TestRunner:assertEqual(ModelConstraints.thinkingDisplay("claude-sonnet-5-6", true, false), "summarized",
+            "the next request asks for the summary")
+        TestRunner:assertEqual(ModelConstraints.thinkingDisplay("claude-opus-5-6", true, false), "titles", "this model alone")
+    end
+    ModelConstraints.noTitlesFor(nil)
+end)
+
+TestRunner:test("any other error, and a request that asked for no titles, is shown as before", function()
+    ModelConstraints.noTitlesFor(nil)
+    local got = streamThatFails(true, "HTTP 529: Overloaded")
+    TestRunner:assertEqual(#calls, 1, "an overloaded model is not asked again")
+    TestRunner:assertEqual(got.success, false, "the error is handed on")
+    got = streamThatFails(false, TITLES_REFUSED[1])
+    TestRunner:assertEqual(got.asked[1], false, "no titles were asked for")
+    TestRunner:assertEqual(#calls, 1, "so none can be refused")
+    TestRunner:assertEqual(ModelConstraints.thinkingDisplay("claude-sonnet-5-6", true, false), "titles", "nothing is remembered")
+end)
+
+-- ---------------------------------------------------------------------------
 RL._reset()
 package.loaded["koassistant.request.gpt_query"] = nil
 for _idx, k in ipairs(SAVED_KEYS) do package.loaded[k] = saved[k] end
