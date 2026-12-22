@@ -3760,6 +3760,13 @@ function XrayParser.normalizePieces(pieces, keep_case)
     return b.result(), ranges
 end
 
+-- The bytes of the character that starts with byte `c`, and whether it is a
+-- piece of its own: CJK, kana, Hangul and Thai (written without spaces)
+local function charAt(c)
+    local n = c < 0x80 and 1 or c < 0xE0 and 2 or c < 0xF0 and 3 or 4
+    return n, n >= 3 and (c == 0xE0 or (c >= 0xE3 and c <= 0xED) or c == 0xEF)
+end
+
 --- Pieces of a raw text the way crengine walks it, for the matcher and the
 --- mention snippets: a word with the whitespace after it, and CJK, kana,
 --- Hangul and Thai one character each (the scripts written without spaces).
@@ -3775,10 +3782,9 @@ function XrayParser.textPieces(text)
             local run = {}
             local i, len = 1, #token
             while i <= len do
-                local c = token:byte(i)
-                local n = c < 0x80 and 1 or c < 0xE0 and 2 or c < 0xF0 and 3 or 4
+                local n, alone = charAt(token:byte(i))
                 local ch = token:sub(i, i + n - 1)
-                if n >= 3 and (c == 0xE0 or (c >= 0xE3 and c <= 0xED) or c == 0xEF) then
+                if alone then
                     if #run > 0 then
                         pieces[#pieces + 1] = { text = table.concat(run) }
                         run = {}
@@ -3840,6 +3846,149 @@ function XrayParser.piecesForSpan(ranges, s, e)
         end
     end
     return first, last
+end
+
+--- Pieces of a raw text cut finer than textPieces, for a name marked to the
+--- letter ("Ann" in "Ann's,"): a run of letters and digits is one piece and
+--- every other character one of its own, the space included. Each piece knows
+--- the byte it starts at; together they are the text.
+--- @param text string
+--- @return table array of { text, at }
+function XrayParser.finePieces(text)
+    local pieces, from = {}, nil
+    local i, len = 1, #text
+    local function add(first, last)
+        pieces[#pieces + 1] = { text = text:sub(first, last), at = first }
+    end
+    while i <= len do
+        local n, alone = charAt(text:byte(i))
+        if not alone and isWordCharAt(text, i) then
+            from = from or i
+        else
+            if from then add(from, i - 1) end
+            from = nil
+            add(i, i + n - 1)
+        end
+        i = i + n
+    end
+    if from then add(from, len) end
+    return pieces
+end
+
+--- Finds the entries of an X-Ray that a page of text names, each where the
+--- page first names it: an entry's page shows those names as links. Names
+--- match as in the book (the one matcher, with the reader's own names and
+--- capitals), and a name inside a longer one is the longer one's, as the marks
+--- have it. Events and arguments are left out as there: their names are
+--- sentences. A name that can mean two entries is found for the one whose own
+--- name it is, else for the one the page's entry is connected with, else not
+--- at all: "Anne" is another name of one Anne and part of the full name of
+--- the other, and a link to the wrong one is worse than none.
+--- @param data table Parsed X-Ray data
+--- @param text string the whole page as text: only the entries it names are
+---   looked for in its lines
+--- @param opts table|nil { own = the entry the page is about: never found, nor
+---   is another entry in one of its names; linked = { [entry] = true }, the
+---   entries it is connected with }
+--- @return function|nil find(line) → array of { s, e (its bytes in the line),
+---   item, category_key, category_label, name = as written there }, in order;
+---   to be asked for the page's lines from first to last. nil when the page
+---   names no other entry
+function XrayParser.nameFinder(data, text, opts)
+    local own = opts and opts.own
+    local linked = opts and opts.linked or {}
+    local hay = XrayParser.matchNormalize(text)
+    local named, capitals, others = {}, false, false
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
+        if not TEXT_MATCH_EXCLUDED[cat.key] then
+            for _idx2, item in ipairs(cat.items) do
+                local set = XrayParser.matchTermSet(item)
+                for _idx3, form in ipairs(set and set.all or {}) do
+                    if hay:find(form, 1, true) then
+                        named[#named + 1] = { item = item, set = set, category_key = cat.key,
+                            category_label = cat.label }
+                        capitals = capitals or set.caps ~= nil
+                        others = others or item ~= own
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if not others then return nil end
+
+    -- Whether a form is part of the full name of the page's own entry or of
+    -- one it is connected with
+    local full_names
+    local function inFullName(form)
+        if not full_names then
+            full_names = {}
+            for item in pairs(linked) do full_names[#full_names + 1] = getItemSearchName(item) end
+            full_names[#full_names + 1] = own and getItemSearchName(own)
+            for i, name in ipairs(full_names) do full_names[i] = XrayParser.matchNormalize(name) end
+        end
+        for _idx, name in ipairs(full_names) do
+            if XrayParser.handleContainsWord(name, form) then return true end
+        end
+        return false
+    end
+
+    -- Which of the entries that share a mention it means (nil: no telling)
+    local function meant(sharing, mention)
+        local keys = XrayParser.exactQueryKeys(mention)
+        local by_name, near
+        for _idx, o in ipairs(sharing) do
+            local item = o.who.item
+            if item == own then return nil end
+            if XrayParser.exactHandleHit(getItemSearchName(item), keys) then
+                by_name = by_name == nil and o or false
+            end
+            if linked[item] then near = near == nil and o or false end
+        end
+        if by_name or near then return by_name or near end
+        return #sharing == 1 and not inFullName(sharing[1].form) and sharing[1] or nil
+    end
+
+    local done = {}
+    return function(line)
+        local pieces = XrayParser.finePieces(line)
+        local norm, ranges = XrayParser.normalizePieces(pieces)
+        local keep = capitals and XrayParser.normalizePieces(pieces, true) or nil
+        local found = {}
+        for _idx, who in ipairs(named) do
+            for _idx2, o in ipairs(XrayParser.occurrencesIn(norm, who.set, nil, keep)) do
+                o.who = who
+                found[#found + 1] = o
+            end
+        end
+        table.sort(found, function(a, b)
+            if a[1] ~= b[1] then return a[1] < b[1] end
+            return a[2] > b[2]
+        end)
+        local out = {}
+        local i, taken = 1, 0 -- (taken: as far as a name found so far reaches)
+        while found[i] do
+            local s, e = found[i][1], found[i][2]
+            local sharing = {}
+            while found[i] and found[i][1] == s and found[i][2] == e do
+                sharing[#sharing + 1] = found[i]
+                i = i + 1
+            end
+            local f, l = XrayParser.piecesForSpan(ranges, s, e)
+            if f and s > taken then
+                local first, last = pieces[f].at, pieces[l].at + #pieces[l].text - 1
+                local name = line:sub(first, last)
+                local o = meant(sharing, name)
+                if o and not done[o.who.item] then
+                    done[o.who.item] = true
+                    out[#out + 1] = { s = first, e = last, name = name, item = o.who.item,
+                        category_key = o.who.category_key, category_label = o.who.category_label }
+                end
+            end
+            taken = math.max(taken, e)
+        end
+        return out
+    end
 end
 
 --- Handle normalization shared by the cross-entity containment layer (B266):

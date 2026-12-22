@@ -7,7 +7,8 @@ and what the browser puts around them. XrayPage.text writes it as text, for
 the Plain Text view and for a chat about words selected in it; XrayPage.html
 writes it for the Markdown view, on the chat window's stylesheet and the few
 rules of XrayPage.CSS. An entry's words are data: shown as written, never
-read as Markdown.
+read as Markdown. In the Markdown view a page can show names in its running
+text as links (`names`): a tap on one is its caller's.
 
 What a block is says how it is drawn:
   title      the page's own heading (how far into the book, in a history)
@@ -30,7 +31,8 @@ local XrayPage = {}
 -- What a page adds to the chat window's own stylesheet. The blocks are plain
 -- tags: the direction pass (koassistant/ui/bidi.lua) gives a block its
 -- direction only where it carries no attribute, so h6 is the quiet line and
--- h4 another book's title.
+-- h4 another book's title. A link's rule names the block it stands in: MuPDF's
+-- own (blue, a dark grey on e-ink) outranks one for a bare `a`.
 XrayPage.CSS = [[
 
 h1 { margin: 0 0 0.1em 0; }
@@ -40,23 +42,41 @@ h6 { font-size: 0.85em; font-weight: normal; color: #555555; margin: 0.2em 0 0 0
 h1 + p, h3 + p, h6 + p { margin-top: 0.75em; }
 h4 + p { margin: 0.1em 0 0 0; }
 p + h6, ul + h6 { margin-top: 0.9em; }
+p a, li a { color: #000000; text-decoration: underline; }
 ]]
+
+-- What a name's link leads to: a scheme of the page's own (letters alone, or
+-- an older MuPDF takes it for a place in the document) and the link's number
+local NAME_LINK = "koaentry://"
 
 local function escape(s)
     return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
 XrayPage.escape = escape
 
+-- A line of running text, the names found in it as links
+local function lineHtml(line, find)
+    local out, at = {}, 1
+    for _idx, name in ipairs(find and find(line) or {}) do
+        out[#out + 1] = escape(line:sub(at, name.s - 1))
+        out[#out + 1] = '<a href="' .. name.uri .. '">' .. escape(line:sub(name.s, name.e)) .. "</a>"
+        at = name.e + 1
+    end
+    out[#out + 1] = escape(line:sub(at))
+    return table.concat(out)
+end
+
 --- Text as written, a paragraph for each of its lines (HTML reads a line
 --- break as a space).
 --- @param text string
 --- @param before string|nil HTML that opens the first paragraph
+--- @param find function|nil the names in a line that are links (XrayPage.html)
 --- @return string
-function XrayPage.paragraphs(text, before)
+function XrayPage.paragraphs(text, before, find)
     local out = {}
     for line in (text .. "\n"):gmatch("(.-)\n") do
         if line:find("%S") then
-            out[#out + 1] = "<p>" .. (#out == 0 and before or "") .. escape(line) .. "</p>"
+            out[#out + 1] = "<p>" .. (#out == 0 and before or "") .. lineHtml(line, find) .. "</p>"
         end
     end
     return table.concat(out)
@@ -75,8 +95,12 @@ local LONG_NAME = 60
 
 --- The page for the Markdown view.
 --- @param blocks table
+--- @param find function|nil find(line) → the names in a line of running text
+---   that are links, { { s, e = its bytes, uri }, ... } in order; asked for
+---   the page's lines from first to last (never for a heading, the entry's
+---   own name, a label or a quiet line)
 --- @return string HTML
-function XrayPage.html(blocks)
+function XrayPage.html(blocks, find)
     local titled = false
     for _idx, b in ipairs(blocks) do titled = titled or b.kind == "title" end
     local out = {}
@@ -93,19 +117,21 @@ function XrayPage.html(blocks)
         elseif b.kind == "quiet" then
             add("h6", b.text)
         elseif b.kind == "text" then
-            out[#out + 1] = XrayPage.paragraphs(b.text)
+            out[#out + 1] = XrayPage.paragraphs(b.text, nil, find)
         elseif b.kind == "labelled" then
-            out[#out + 1] = XrayPage.paragraphs(b.text, "<b>" .. escape(b.label) .. "</b> ")
+            out[#out + 1] = XrayPage.paragraphs(b.text, "<b>" .. escape(b.label) .. "</b> ", find)
         elseif b.kind == "heading" then
             add("h3", asHeading(b.text))
         elseif b.kind == "list" then
             add("h3", asHeading(b.label))
             out[#out + 1] = "<ul>"
-            for _idx2, line in ipairs(b.items) do add("li", line) end
+            for _idx2, line in ipairs(b.items) do
+                out[#out + 1] = "<li>" .. lineHtml(line, find) .. "</li>"
+            end
             out[#out + 1] = "</ul>"
         elseif b.kind == "book" then
             add("h4", b.title)
-            if b.text ~= "" then out[#out + 1] = XrayPage.paragraphs(b.text) end
+            if b.text ~= "" then out[#out + 1] = XrayPage.paragraphs(b.text, nil, find) end
         end
     end
     return table.concat(out)
@@ -189,6 +215,11 @@ end
 ---   after_settings = function: called when the X-Ray Settings panel, opened
 ---     from the page's gear, closes,
 ---   prev, next = where a page key or a tap goes at the text's ends,
+---   names = function(text): the finder of the names in the page's text that
+---     lead somewhere (XrayParser.nameFinder's), or nil,
+---   on_name = function(name, box): one of them was tapped (`box` = where it
+---     stands on the screen); without it no name is a link,
+---   place = where in the text to open it (the window's capturePlace), or nil,
 ---   close_callback, on_open = function(window): each time the window is
 ---     built, for who keeps a reference to it }
 --- @return table the window
@@ -196,10 +227,37 @@ function XrayPage.show(opts)
     local UIManager = require("ui/uimanager")
     local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
     local plugin = opts.plugin
+    local text = XrayPage.text(opts.blocks)
+    -- The names that are links, by the number in their link. None where a tap
+    -- on a link does nothing: no touch screen, or KOReader's own setting for
+    -- links in a text switched off
+    local names, find = {}, nil
+    if opts.names and opts.on_name and require("device"):isTouchDevice()
+            and not G_reader_settings:isFalse("tap_to_follow_links") then
+        find = opts.names(text)
+    end
     local page = {
-        html = XrayPage.html(opts.blocks), css = XrayPage.CSS,
+        html = XrayPage.html(opts.blocks, find and function(line)
+            local found = find(line)
+            for _idx, name in ipairs(found) do
+                names[#names + 1] = name
+                name.uri = NAME_LINK .. #names
+            end
+            return found
+        end), css = XrayPage.CSS,
         prev = opts.prev, next = opts.next,
     }
+    if #names > 0 then
+        page.on_link = function(link, widget)
+            local name = names[tonumber(tostring(link.uri):match("^" .. NAME_LINK .. "(%d+)$"))]
+            if not name then return false end
+            opts.on_name(name, {
+                x = widget.dimen.x + link.x0, y = widget.dimen.y + link.y0,
+                w = link.x1 - link.x0, h = link.y1 - link.y0,
+            })
+            return true
+        end
+    end
     if plugin and plugin.settings and plugin.showFeaturePanel then
         page.gear_rows = function(close)
             return { { {
@@ -213,7 +271,6 @@ function XrayPage.show(opts)
             } } }
         end
     end
-    local text = XrayPage.text(opts.blocks)
     local function open(state)
         local buttons = opts.buttons
         if type(buttons) == "function" then buttons = buttons() end
@@ -239,7 +296,7 @@ function XrayPage.show(opts)
         UIManager:show(viewer)
         return viewer
     end
-    return open()
+    return open({ place = opts.place })
 end
 
 return XrayPage

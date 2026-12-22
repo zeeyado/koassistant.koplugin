@@ -1319,7 +1319,7 @@ local SettingsSchema = {
                             text = _("Entity Card First"),
                             path = "features.xray_card_landing",
                             default = true,
-                            help_text = _("Exact entity hits (tapping a marked word, or selecting text that matches an entity) open a compact card first: the name, category and role, and a one-line identification, with the full entry a tap on the card away. An entity known only from the next checkpoint built past your reading position goes through stages instead (see Upcoming Entity Cards): its name, one line, then the full entry after a confirmation, whatever the spoiler setting. Off = open the full entry directly; an upcoming entity still goes through its stages."),
+                            help_text = _("Exact entity hits (tapping a marked word or a name on an entry's page, or selecting text that matches an entity) open a compact card first: the name, category and role, and a one-line identification, with the full entry a tap on the card away. An entity known only from the next checkpoint built past your reading position goes through stages instead (see Upcoming Entity Cards): its name, one line, then the full entry after a confirmation, whatever the spoiler setting. Off = open the full entry directly; an upcoming entity still goes through its stages."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")

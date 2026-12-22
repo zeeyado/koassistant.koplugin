@@ -1429,7 +1429,9 @@ local ChatGPTViewer = InputContainer:extend {
   -- { html = the page for the Markdown view, whose words are never read as
   --     Markdown, css = rules added to the window's stylesheet,
   --   gear_rows = function(close): rows the gear's menu starts with,
-  --   prev, next = functions: where a page key or a tap goes at the text's ends }
+  --   prev, next = functions: where a page key or a tap goes at the text's ends,
+  --   on_link = function(link, widget): a link of the page was tapped, or the
+  --     text just beside it; true when the caller took it }
   full_page = nil,
 
   -- Callbacks for simple_view regenerate/delete functionality
@@ -1618,6 +1620,27 @@ local function goOnAtTheEnds(widget, page)
   end
 end
 
+-- A finger is wider than a word: on a page of the plugin's own a tap just
+-- beside a link is the link's, the nearest one's where two are in reach.
+-- KOReader's setting for the links of a book ("Allow larger tap area around
+-- links") widens the reach to what it is there
+local function widenLinks(box)
+  box.getLinkByPosition = function(w, pos)
+    local page = w.document:openPage(w.page_number)
+    local links = page:getPageLinks()
+    page:close()
+    local reach = Screen:scaleByDPI(G_reader_settings:isTrue("larger_tap_area_to_follow_links") and 30 or 10)
+    local nearest, least = nil, reach * reach
+    for _idx, link in ipairs(links) do
+      local dx = math.max(link.x0 - pos.x, pos.x - link.x1, 0)
+      local dy = math.max(link.y0 - pos.y, pos.y - link.y1, 0)
+      local far = dx * dx + dy * dy
+      if far < least or (far == least and not nearest) then nearest, least = link, far end
+    end
+    return nearest
+  end
+end
+
 -- The content widget of the HTML view, one copy: the CSS with the script
 -- fonts' rules and the folder MuPDF reads those fonts from (since 1.28 it
 -- loads a font a page's style sheet names from the page's resource folder
@@ -1647,13 +1670,14 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, 
   if own then
     spec.css = (own.css or "") .. (font_css or "")
     spec.html_resource_directory = own.folder or font_dir
-    -- a caller's own links (a dictionary entry's links to other entries):
-    -- handed the link and the HTML widget it is in; what the caller does not
-    -- take is a link as in any answer
-    if own.on_link then
-      spec.html_link_tapped_callback = function(link)
-        if own.on_link(link, widget and widget.htmlbox_widget) ~= true then handleLinkTap(link) end
-      end
+  end
+  -- a caller's own links (a dictionary entry's links to other entries, the
+  -- names on an X-Ray entry's page): handed the link and the HTML widget it
+  -- is in; what the caller does not take is a link as in any answer
+  local on_link = own and own.on_link or page and page.on_link
+  if on_link then
+    spec.html_link_tapped_callback = function(link)
+      if on_link(link, widget and widget.htmlbox_widget) ~= true then handleLinkTap(link) end
     end
   end
   widget = ScrollHtmlWidget:new(spec)
@@ -1661,6 +1685,7 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, 
   -- word (B821: KOReader's own hit test gives another one there)
   require("koassistant.ui.html_selection").install(widget.htmlbox_widget)
   if page then goOnAtTheEnds(widget, page) end
+  if page and page.on_link then widenLinks(widget.htmlbox_widget) end
   return widget
 end
 

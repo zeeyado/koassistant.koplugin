@@ -27,6 +27,14 @@ back at the end):
   9. Where things stand: its labels as headings, its lines as lists.
  10. The history: a step's page, the way to the earlier one, the page key at
      the end of the text to the later one.
+ 11. The names of other entries in a page's text: underlined where the page
+     first names each, an Arabic one too, and in a list. A tap on one, or just
+     beside it, opens its card over the page, in each of the reader's three
+     styles; a tap further off is the page's. A tap outside the card leaves
+     the page as it was; one on it opens the entry's page, and ← leads back to
+     the words the reader was at, as the way back from Appearances does. None
+     are links with KOReader's own setting for them off, or in Plain Text. The
+     same for a book that is not open.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local Event = require("ui/event")
@@ -45,6 +53,8 @@ local function paragraphs(name, n)
         out[i] = string.format("Row %d of the orchard is where %s begins each morning, with the grafting knife, the "
             .. "ledger of the dead trees and a word for the salt that no one else may hear, item%d.", i, name, i)
     end
+    -- (a name far into the text, section 11)
+    out[16] = "Behind the wall stands Sorrel Dane’s cart, item16."
     return table.concat(out, "\\n\\n")
 end
 local PEOPLE = {
@@ -53,7 +63,8 @@ local PEOPLE = {
         .. ' "connections": ["Gil Rook (ally)"], "background": [{"source": "Mock Series 1 - The Lantern", "text": '
         .. '"Kept the harbor lantern and read the tide ledgers.", "file": "' .. V1 .. '"}]}',
     '{"name": "Gil Rook", "role": "Grafter", "description": "' .. paragraphs("Gil Rook", 24) .. '"}',
-    '{"name": "Sorrel Dane", "role": "Carter", "description": "Sorrel Dane drives the supply cart."}',
+    '{"name": "Sorrel Dane", "role": "Carter", "description": "Sorrel Dane drives the supply cart.\\n\\nTamsin Vael’s'
+        .. ' first friend here, she brings سلمى her post, and Tamsin Vael pays."}',
     '{"name": "سلمى", "role": "حارسة البستان", "description": "جاءت سلمى إلى الوادي بعد أحد عشر عاماً في الميناء."}',
 }
 local function xray(people, state)
@@ -61,7 +72,7 @@ local function xray(people, state)
         .. ' "lexicon": [], "timeline": [], "current_state": ' .. state .. "}"
 end
 local STATE = '{"summary": "The orchard is failing.", "conflicts": ["Salt against the graft", "The count nobody'
-    .. ' reports"], "questions": ["Who salted the lower rows?"]}'
+    .. ' reports"], "questions": ["Who salted the lower rows, Gil Rook or the sea?"]}'
 
 -- a reader with page keys and a keyboard, as well as a touch screen
 Device.hasKeys = function() return true end
@@ -386,6 +397,226 @@ do
     w = page()
     S.check(w ~= nil and shown(w):find("Lantern keeper", 1, true) ~= nil, "Earlier shows what she was")
     S.shot("history_earlier")
+end
+
+-- ── 11. The names in its text ───────────────────────────────────────────────
+-- the links the page on top shows, each with its box on the screen, in the
+-- order the text names them (MuPDF lists an Arabic one first)
+local function links(win)
+    local box = win.scroll_text_w.htmlbox_widget
+    local pg = box.document:openPage(box.page_number)
+    local found = pg:getPageLinks()
+    pg:close()
+    for _idx, l in ipairs(found) do
+        l.x, l.y = box.dimen.x + l.x0, box.dimen.y + l.y0
+        l.w, l.h = l.x1 - l.x0, l.y1 - l.y0
+        l.number = tonumber(l.uri:match("(%d+)$")) or 0
+    end
+    table.sort(found, function(a, b)
+        if a.number ~= b.number then return a.number < b.number end
+        if a.y0 ~= b.y0 then return a.y0 < b.y0 end
+        return a.x0 < b.x0
+    end)
+    return found
+end
+-- the words under the page's links, one string for each name (KOReader's list
+-- of a page's words keeps an apostrophe with the word before it: left out here)
+local function linkWords(win)
+    local by_uri, order = {}, {}
+    local all = words(win)
+    for _idx, l in ipairs(links(win)) do
+        if not by_uri[l.uri] then
+            by_uri[l.uri] = {}
+            order[#order + 1] = l.uri
+        end
+        for _idx2, word in ipairs(all) do
+            local x, y = (word.x0 + word.x1) / 2, (word.y0 + word.y1) / 2
+            if x >= l.x0 and x < l.x1 and y >= l.y0 - 4 and y < l.y1 + 4 then
+                by_uri[l.uri][#by_uri[l.uri] + 1] = word.word
+            end
+        end
+    end
+    local out = {}
+    for _idx, uri in ipairs(order) do out[#out + 1] = (table.concat(by_uri[uri], " "):gsub("’$", "")) end
+    return table.concat(out, " | ")
+end
+local function tapLink(win, n, dy)
+    local l = links(win)[n]
+    gesture("tap", math.floor(l.x + l.w / 2), math.floor(l.y + l.h / 2 + (dy or 0)))
+    S.settle()
+    UIManager:forceRePaint()
+    return l
+end
+-- a box of the screen as it is drawn: its darkest dot (0 = black), and the
+-- longest line without a gap in it
+local function ink(l)
+    local darkest, longest = 255, 0
+    for y = math.floor(l.y), math.ceil(l.y + l.h) + 3 do
+        local run = 0
+        for x = math.floor(l.x), math.ceil(l.x + l.w) do
+            local a = Screen.bb:getPixel(x, y):getColor8().a
+            darkest = math.min(darkest, a)
+            run = a < 200 and run + 1 or 0
+            longest = math.max(longest, run)
+        end
+    end
+    return darkest, longest
+end
+-- a text without its spaces, to compare what is shown with what was written
+local function tight(text) return (text:gsub("%s+", "")) end
+local function setCard(values)
+    local features = S.plugin.settings:readSetting("features")
+    features.xray_card_style, features.xray_card_landing = values.style, values.landing
+    features.render_markdown = values.markdown
+    S.plugin.settings:saveSetting("features", features)
+    S.plugin.settings:flush()
+    S.plugin:updateConfigFromSettings()
+end
+-- the footnote panel, or the popup, when one is on top
+local function card()
+    local top = S.top()
+    return type(top) == "table" and not top.full_page and (top.htmlwidget and top.html or top.frame and top.on_expand and top) or nil
+end
+do
+    w = openEntry("Sorrel Dane")
+    local said = linkWords(w)
+    S.note("the names that are links: " .. said .. "; boxes: " .. #links(w))
+    S.check(said == "Tamsin Vael | سلمى",
+        "the page's text names two others: each a link once, the Arabic one too (" .. said .. ")")
+    S.check(tight(shown(w)):find(tight("Tamsin Vael’s first friend here, she brings سلمى her post, and Tamsin Vael pays."), 1, true) ~= nil,
+        "and the text reads as it did (" .. shown(w):sub(-90) .. ")")
+    UIManager:forceRePaint()
+    for _idx, l in ipairs(links(w)) do
+        local darkest, line = ink(l)
+        S.check(darkest < 16 and line > 0.9 * l.w,
+            string.format("in the text's own black, underlined (darkest dot %d, a line of %d under %d)", darkest, line, l.w))
+    end
+    S.shot("names")
+    -- on the name, then just under it, then well under it
+    tapLink(w, 1)
+    local panel = S.top()
+    S.check(card() ~= nil and panel ~= w and UIManager:isWidgetShown(w), "a tap on a name opens its card over the page")
+    S.check(tostring(panel.html):find("Tamsin Vael", 1, true) ~= nil and tostring(panel.html):find("sea-orchard", 1, true) ~= nil,
+        "the card of the entry it names")
+    S.shot("card_panel")
+    gesture("tap", math.floor(Screen:getWidth() / 2), math.floor(Screen:getHeight() * 0.2))
+    S.settle()
+    S.check(page() == w and wholeScreen(w), "a tap outside the card: the page as it was")
+    local l = links(w)[1]
+    local reach = Screen:scaleByDPI(10)
+    tapLink(w, 1, l.h / 2 + reach - 2)
+    S.check(card() ~= nil, string.format("a tap %d pixels under the name is the name's (its box is %d high)", reach - 2, l.h))
+    UIManager:close(S.top())
+    S.settle(1)
+    tapLink(w, 1, l.h / 2 + reach + 3)
+    S.check(card() == nil and page() ~= nil, "one further off is the page's")
+    w = openEntry("Sorrel Dane")
+    -- a tap on the card
+    tapLink(w, 1)
+    panel = S.top()
+    local d = panel.container.dimen
+    gesture("tap", d.x + math.floor(d.w / 2), d.y + math.floor(d.h / 2))
+    S.settle()
+    UIManager:forceRePaint()
+    local target = page()
+    S.check(target ~= nil and target.text:find("^Tamsin Vael") ~= nil and not UIManager:isWidgetShown(w),
+        "a tap on the card opens the entry's page (" .. tostring(target and target.text:match("^[^\n]*")) .. ")")
+    S.check(target ~= nil and target == XrayBrowser._detail_viewer and target._titlebar.title_widget.text == tr("Cast"),
+        "a page like any other")
+    S.tap({ "^← Sorrel" }, target)
+    S.check(page() ~= nil and page().text:find("^Sorrel Dane") ~= nil, "and ← leads back to where the name stands")
+end
+do
+    -- the popup beside the name, and an entry far into a long page
+    setCard({ style = "popup" })
+    w = openEntry("Gil Rook")
+    local turned = 0
+    while w and #links(w) == 0 and turned < 12 do
+        key("RPgFwd")
+        w, turned = page(), turned + 1
+    end
+    S.check(w ~= nil and w.text:find("^Gil Rook") ~= nil and pageNumber(w) > 1 and linkWords(w) == "Sorrel Dane",
+        "a name on page " .. tostring(w and pageNumber(w)) .. " of a long entry (" .. tostring(w and linkWords(w)) .. ")")
+    local number = pageNumber(w)
+    local l = tapLink(w, 1)
+    local popup = S.top()
+    S.check(popup ~= w and popup.on_expand ~= nil, "the reader's popup style: the card is the popup")
+    local f = popup.frame and popup.frame.dimen
+    S.check(f ~= nil and (f.y >= l.y + l.h - 2 or f.y + f.h <= l.y + 2) and math.min(math.abs(f.y - (l.y + l.h)), math.abs(l.y - (f.y + f.h))) < Screen:scaleByDPI(40),
+        string.format("beside the name, not over it (name %d to %d, card %d to %d)", l.y, l.y + l.h, f and f.y or -1, f and f.y + f.h or -1))
+    S.shot("card_popup")
+    gesture("tap", f.x + math.floor(f.w / 2), f.y + math.floor(f.h / 2))
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(page() ~= nil and page().text:find("^Sorrel Dane") ~= nil, "a tap in it opens the entry's page")
+    S.tap({ "^← Gil" }, page())
+    UIManager:forceRePaint()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Gil Rook") ~= nil and pageNumber(w) == number,
+        "and ← leads back to page " .. number .. " (" .. tostring(w and pageNumber(w)) .. ")")
+    -- the same from the list of his chapters (the book's names may have to be
+    -- searched first, in a child process)
+    S.allowForks()
+    S.tap({ "^" .. tr("Appearances") }, w)
+    local listed = S.waitFor(function() return S.top() == XrayBrowser.menu end, 40)
+    S.check(listed, "Appearances: the list of his chapters (" .. tostring(XrayBrowser.current_title) .. ")")
+    XrayBrowser:navigateBack()
+    S.settle()
+    UIManager:forceRePaint()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Gil Rook") ~= nil and pageNumber(w) == number,
+        "back from there: page " .. number .. " (" .. tostring(w and pageNumber(w)) .. ")")
+    -- names open the full entry
+    setCard({ landing = false })
+    tapLink(w, 1)
+    S.check(page() ~= nil and page().text:find("^Sorrel Dane") ~= nil, "a reader whose names open the full entry has it at once")
+    setCard({})
+end
+do
+    -- a list's line, on the page of where things stand
+    openXray()
+    S.tap({ "^" .. tr("Current State") })
+    w = page()
+    S.check(w ~= nil and linkWords(w) == "Gil Rook" and ink(links(w)[1]) < 16,
+        "a name in a list's line too (" .. tostring(w and linkWords(w)) .. ")")
+    tapLink(w, 1)
+    S.check(card() ~= nil and tostring(S.top().html):find("Gil Rook", 1, true) ~= nil, "with its card")
+    UIManager:close(S.top())
+    S.settle(1)
+    S.shot("names_current_state")
+end
+do
+    -- KOReader's own setting for the links of a text, off
+    G_reader_settings:makeFalse("tap_to_follow_links")
+    w = openEntry("Sorrel Dane")
+    S.check(w ~= nil and #links(w) == 0, "with KOReader's Tap to follow links off nothing is underlined")
+    G_reader_settings:delSetting("tap_to_follow_links")
+    -- and in the Plain Text view
+    setCard({ markdown = false })
+    w = openEntry("Sorrel Dane")
+    S.check(w ~= nil and w.scroll_text_w.text_widget ~= nil and w.text:find("koaentry", 1, true) == nil
+        and w.text:find("Tamsin Vael’s first friend here, she brings سلمى her post", 1, true) ~= nil,
+        "in Plain Text the words stand as they are")
+    tapText(false)
+    S.settle()
+    S.check(card() == nil and page() ~= nil, "and a tap on them is the page's")
+    setCard({})
+end
+do
+    -- the X-Ray of a book that is not the open one
+    S.closeAll()
+    S.open("Mock Series 1")
+    for _idx, style in ipairs({ "footnote", "popup" }) do
+        setCard({ style = style })
+        w = openEntry("Sorrel Dane")
+        S.check(w ~= nil and #links(w) > 0, "a closed book's X-Ray has them too")
+        tapLink(w, 1)
+        S.check(card() ~= nil, "and their card (" .. style .. ")")
+        S.shot("card_closed_book_" .. style)
+        UIManager:close(S.top())
+        S.settle(1)
+    end
+    setCard({})
 end
 
 S.closeAll()

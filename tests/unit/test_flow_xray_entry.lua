@@ -22,6 +22,8 @@
 --     back saying where it goes, a button with nothing for the entry greyed
 --     out), its connections as a popup over the page, More… with the page's
 --     settings under a double line, name buttons for a reader who asked
+--   * a name in the page's text: the card a tap on a marked name in the book
+--     opens, from it that entry's page, and back to where the reader was
 --   * B943: an entry's history one step at a time (the steps and their
 --     words, the window that walks them, the question before the first step
 --     past the reader's place)
@@ -1172,6 +1174,78 @@ TestRunner:test("an entry reached from another entry keeps its own way back", fu
     end)
 end)
 
+TestRunner:test("a name in the text: its card over the page, then its page, and back to where the reader was", function()
+    local h = connectionsHarness()
+    local Device, XrayCard = require("device"), require("koassistant.xray.xray_card")
+    local before = { touch = Device.isTouchDevice, reader = _G.G_reader_settings, show = XrayCard.show,
+        also = ActionCache.alsoInGroup }
+    Device.isTouchDevice = function() return true end
+    _G.G_reader_settings = setmetatable({ isFalse = function() return false end }, { __index = before.reader })
+    local card, asked_group
+    XrayCard.show = function(hit, opts) card = { hit = hit, opts = opts } end
+    ActionCache.alsoInGroup = function(file) asked_group = file return {} end
+    local ok, err = pcall(run, h, function()
+        local b = h.b
+        h.tamsin.description = "Took over from Gil Rook, she says. Jory brings the sacks to Gil Rook."
+        b:_dismissDetail(h.page)
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        local page = ui:top()
+        local html = page.full_page.html
+        TestRunner:assertTrue(html:find('from <a href="koaentry://1">Gil Rook</a>, she says. '
+            .. '<a href="koaentry://2">Jory</a> brings the sacks to Gil Rook.', 1, true) ~= nil, html)
+        function page:capturePlace() return { ratio = 0.4 } end
+        local function tap(n)
+            card = nil
+            TestRunner:assertEqual(ui:top().full_page.on_link({ uri = "koaentry://" .. n, x0 = 1, y0 = 2, x1 = 31, y1 = 14 },
+                { dimen = { x = 10, y = 20 } }), true)
+        end
+        asked_group = nil
+        tap(1)
+        TestRunner:assertTrue(card ~= nil and UIManager:isWidgetShown(page), "a card over the page")
+        TestRunner:assertEqual(card.opts.style, "footnote", "as the reader's marked names open it")
+        TestRunner:assertEqual(card.hit.name .. "/" .. card.hit.query .. "/" .. card.hit.source, "Gil Rook/Gil Rook/live")
+        TestRunner:assertEqual(card.hit.category_label, "Cast")
+        TestRunner:assertTrue(card.hit.item == entry(b.xray_data, "characters", "Gil Rook"), "the entry itself, not looked up")
+        TestRunner:assertTrue(type(card.hit.built_from) == "table", "what the X-Ray was built from goes with it")
+        TestRunner:assertEqual(asked_group, b.metadata.book_file, "and which other books of the group have it")
+        local box = card.opts.word_boxes[1]
+        TestRunner:assertEqual(table.concat({ box.x, box.y, box.w, box.h }, " "), "11 22 30 12", "the popup style stands beside the name")
+        TestRunner:assertEqual(card.opts.document_path, b.metadata.book_file)
+        -- a tap on the card
+        card.opts.on_full(card.hit)
+        TestRunner:assertTrue(not UIManager:isWidgetShown(page), "its page takes this one's place")
+        local target = ui:top()
+        TestRunner:assertEqual(target.title, "Cast")
+        TestRunner:assertEqual(target.text:match("^Gil Rook"), "Gil Rook")
+        local fixed = target.buttons_table[#target.buttons_table]
+        TestRunner:assertEqual(fixed[1].text .. " " .. fixed[2].text, "← Tamsin Vael ⇱", "no list to walk")
+        fixed[1].callback()
+        local again = ui:top()
+        TestRunner:assertEqual(again.title .. ": " .. again.text:match("^Tamsin Vael"), "Cast · 1 of 7: Tamsin Vael")
+        TestRunner:assertEqual(again._initial_place.ratio, 0.4, "where the reader was in its text")
+        -- the other two styles
+        features.xray_card_style = "popup"
+        tap(2)
+        TestRunner:assertEqual(card.opts.style .. " " .. card.hit.name, "popup Jory")
+        features.xray_card_landing = false
+        tap(2)
+        TestRunner:assertTrue(card == nil, "names open the full entry: no card")
+        TestRunner:assertEqual(ui:top().text:match("^Jory"), "Jory")
+        b:_dismissDetail(ui:top())
+        -- an earlier version's page says nothing of the group's other books, on the card too
+        features.xray_card_landing, features.xray_card_style = nil, nil
+        b.metadata.checkpoint, asked_group = { progress = 0.2 }, nil
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        tap(1)
+        TestRunner:assertEqual(asked_group, nil)
+        TestRunner:assertEqual(card.hit.name, "Gil Rook")
+    end)
+    features.xray_card_landing, features.xray_card_style = nil, nil
+    Device.isTouchDevice, _G.G_reader_settings = before.touch, before.reader
+    XrayCard.show, ActionCache.alsoInGroup = before.show, before.also
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("More…: what the page does not show, then the page's settings; a change draws the page again", function()
     local h = connectionsHarness()
     local saved_pm = package.loaded["koassistant.ui.prompts_manager"]
@@ -1219,8 +1293,10 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
         TestRunner:assertTrue(ui:top() == h.page, "nothing changed: the same page")
         -- a button unticked there: the page is drawn again without it, and More… has its row
         features.xray_entry_buttons = { "connections", "chat" }
+        function h.page:capturePlace() return { ratio = 0.4 } end
         closed_list()
         local page = ui:top()
+        TestRunner:assertEqual(page._initial_place.ratio, 0.4, "where the reader was in its text")
         TestRunner:assertTrue(page ~= h.page and not UIManager:isWidgetShown(h.page), "the page is drawn again")
         TestRunner:assertEqual(page.title, "Cast · 1 of 7", "as it was reached")
         TestRunner:assertEqual(pageRows(page)[1], "Connections (3) | Chat about this")
@@ -1638,9 +1714,10 @@ TestRunner:test("Names and matching from a held row keeps the list: no entry pag
         -- the entry's page as the browser opens it: a window, and the field
         -- that outlives it
         local opened, dismissed, rebuilt = 0, {}, {}
-        b.showItemDetail = function(self, item, cat)
+        b.showItemDetail = function(self, item, cat, _title, _source, _nav, place)
             opened = opened + 1
-            local page = { _widget = "page", name = XrayParser.getItemName(item, cat) }
+            local page = { _widget = "page", name = XrayParser.getItemName(item, cat), place = place,
+                capturePlace = function() return { ratio = 0.3 } end }
             self._detail_viewer = page
             UIManager:show(page)
         end
@@ -1709,6 +1786,7 @@ TestRunner:test("Names and matching from a held row keeps the list: no entry pag
             "the new page in place of the old one")
         TestRunner:assertTrue(#dismissed == 1 and dismissed[1] == first,
             "the old page goes through the page's own close, which puts the browser's place back (B944)")
+        TestRunner:assertEqual(page().place.ratio, 0.3, "where the reader was in its text")
         TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rook\"", "with the names screen over it")
 
         -- the page closed by the reader: the field still names it, and a

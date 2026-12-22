@@ -2930,7 +2930,7 @@ function XrayBrowser:navigateBack()
                 end
             end
         end
-        self:showItemDetail(d.item, d.category_key, d.title, d.source, nav_ctx)
+        self:showItemDetail(d.item, d.category_key, d.title, d.source, nav_ctx, d.place)
     end
 end
 
@@ -3175,7 +3175,10 @@ function XrayBrowser:_showConnections(conn_entries, owner, owner_title, owner_ca
         end
         row.callback = function()
             closePopup()
-            if owner and owner.viewer then self_ref:_dismissDetail(owner.viewer) end
+            if owner and owner.viewer then
+                way_back.place = owner.viewer:capturePlace()
+                self_ref:_dismissDetail(owner.viewer)
+            end
             self_ref:showItemDetail(entry.item, entry.category_key, entry.name, way_back,
                 { entries = conn_entries, index = idx, source = way_back, label = _("Connections") })
         end
@@ -3262,6 +3265,33 @@ function XrayBrowser:_showPage(opts)
     return XrayPage.show(opts)
 end
 
+--- A name tapped in a page's text: the card a tap on a marked name in the
+--- book opens, in the reader's own style, for the entry this X-Ray has under
+--- it. A tap on the card opens that entry's page (at once for a reader whose
+--- names open the full entry).
+--- @param name table { item, category_key, category_label, name = as written }
+---   (XrayParser.nameFinder)
+--- @param box table where it stands on the screen
+--- @param open function(hit): opens the entry's page
+function XrayBrowser:_openName(name, box, open)
+    local XrayCard = require("koassistant.xray.xray_card")
+    local plugin, file = self.metadata.plugin, self.metadata.book_file
+    -- (which other books of the group have it: not from a section's page or
+    -- an earlier version's, as on the pages themselves)
+    local whole = not self.scope and not self.metadata.checkpoint
+    local hit = XrayCard.hitOf(name, { query = name.name, entry = self.metadata, file = whole and file or nil })
+    local features = plugin and plugin.settings and plugin.settings:readSetting("features")
+        or (self.metadata.configuration or {}).features or {}
+    local marking = require("koassistant.books.book_settings").resolveXrayMarking(
+        file and require("koassistant.storage.doc_settings").resolve(file, self.ui) or nil, features)
+    if marking.card == "full" then return open(hit) end
+    XrayCard.show(hit, {
+        style = marking.card, card_length = marking.card_length,
+        word_boxes = { box }, on_full = open,
+        ui = self.ui, plugin = plugin, features = features, document_path = file,
+    })
+end
+
 --- What the group's other books say of an entry (ActionCache.alsoInGroup: as
 --- far as the chain reaches, so under protection nothing about later books
 --- shows, not even that one exists), for XrayPage.splitBooks. Not on a
@@ -3329,11 +3359,10 @@ function XrayBrowser:_redrawIfChanged(item, category_key, title, source, nav_con
     end
     local before = state()
     return function()
-        local shown = self:_shownDetail()
-        if not shown or state() == before then return end
+        if not self:_shownDetail() or state() == before then return end
         if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
-        self:_dismissDetail(shown)
-        self:showItemDetail(item, category_key, title, source, nav_context)
+        local place = self:_closeShownDetail()
+        self:showItemDetail(item, category_key, title, source, nav_context, place)
     end
 end
 
@@ -3502,11 +3531,14 @@ end
 --- @param item table The item data
 --- @param category_key string The category key
 --- @param title string the entry's name (a status page's: its category's)
---- @param source table|nil Back-navigation chain (from connection links)
+--- @param source table|nil Back-navigation chain (from connection links and
+---   names in a page's text)
 --- @param nav_context table|nil the list the arrows walk: a category's
 ---   { items, index, category_key, category_label }, or one of mixed entries
 ---   { entries, index, source, label = the list's name, for the title bar }
-function XrayBrowser:showItemDetail(item, category_key, title, source, nav_context)
+--- @param place table|nil where in the page's text to open it: where the
+---   reader left it for the entry they come back from
+function XrayBrowser:showItemDetail(item, category_key, title, source, nav_context, place)
     -- (a row, an arrow or a way back may hand over the entry from before a
     -- change of its names)
     item = self:_currentEntry(item, category_key, nav_context and nav_context.items and nav_context.index)
@@ -3574,7 +3606,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             self_ref:_dismissDetail(viewer)
             if source then
                 self_ref:showItemDetail(source.item, source.category_key,
-                    source.title, source.source, source.nav_context)
+                    source.title, source.source, source.nav_context, source.place)
             else
                 -- Q6: ← with no source reveals the category list — on a
                 -- direct entry that is the reader CHOOSING to browse, so the
@@ -3655,6 +3687,17 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     if nav_context and nav_context.entries and nav_context.entries[nav_context.index] then
         breadcrumb_name = nav_context.entries[nav_context.index].button_text
     end
+    -- This page as the way back of an entry opened from it
+    local here = {
+        item = item, category_key = category_key, title = title, breadcrumb = breadcrumb_name,
+        source = source,  -- Preserve chain for deep back-navigation
+        nav_context = nav_context,  -- Preserve prev/next navigation for back-button
+    }
+    local function leaveFor(entry, category, name, nav)
+        here.place = viewer:capturePlace()
+        self_ref:_dismissDetail(viewer)
+        self_ref:showItemDetail(entry, category, name, here, nav)
+    end
     local picked_ids = Constants.xrayEntryButtons(features)
     local menu_ctx = {
         item = item, category_key = category_key, title = title,
@@ -3711,14 +3754,6 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     -- (Entry Page Connections): cross-category navigation, the page a button
     -- opens walking every connection with its arrows
     if self.xray_data and #conn_entries > 0 and Constants.xrayConnectionNames(features) then
-        local current_source = {
-            item = item,
-            category_key = category_key,
-            title = title,
-            breadcrumb = breadcrumb_name,
-            source = source,  -- Preserve chain for deep back-navigation
-            nav_context = nav_context,  -- Preserve prev/next navigation for back-button
-        }
         -- Only the first `cap` are DRAWN; the nav_context keeps every
         -- distinct connection, so the arrows still reach them all.
         local cap = tonumber(features.xray_connection_buttons) or CONNECTION_BUTTONS_DEFAULT
@@ -3734,12 +3769,9 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             table.insert(conn_row, {
                 text = entry.button_text,
                 callback = function()
-                    self_ref:_dismissDetail(viewer)
-                    self_ref:showItemDetail(entry.item,
-                        entry.category_key,
-                        entry.name, current_source, {
+                    leaveFor(entry.item, entry.category_key, entry.name, {
                         entries = conn_entries, index = captured_idx,
-                        source = current_source, label = _("Connections"),
+                        source = here, label = _("Connections"),
                     })
                 end,
             })
@@ -3803,6 +3835,16 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             return buttons_rows
         end,
         prev = navigatePrev, next = navigateNext,
+        place = place,
+        -- The names of other entries in the page's text lead to them
+        names = self.xray_data and function(text)
+            local linked = {}
+            for _idx, entry in ipairs(conn_entries) do linked[entry.item] = true end
+            return XrayParser.nameFinder(self_ref.xray_data, text, { own = item, linked = linked })
+        end,
+        on_name = function(name, box)
+            self_ref:_openName(name, box, function(hit) leaveFor(hit.item, hit.category_key, hit.name) end)
+        end,
         after_settings = self:_redrawIfChanged(item, category_key, title, source, nav_context),
         -- the entry this page shows: a chat about words selected here is a
         -- chat about this entry (its text, built from what the X-Ray was
@@ -5616,10 +5658,16 @@ end
 --- takes it as the place to go back to (B944: closed past its close, the page
 --- left the entry as the browser's place, and the page drawn in its stead
 --- kept that for good). With no page on screen, nothing.
+--- @return table|nil where the reader was in its text (showItemDetail's place)
 function XrayBrowser:_closeShownDetail()
     local shown = self:_shownDetail()
-    if shown then self:_dismissDetail(shown) end
+    local place
+    if shown then
+        place = shown:capturePlace()
+        self:_dismissDetail(shown)
+    end
     self._detail_viewer = nil
+    return place
 end
 
 --- The entry's page drawn again under the names screen after a change to the
@@ -5628,8 +5676,8 @@ end
 function XrayBrowser:_redrawDetail(item, category_key, item_title, source, nav_context)
     self._link_index = nil
     if not self:_shownDetail() then return end
-    self:_closeShownDetail()
-    self:showItemDetail(item, category_key, item_title, source, nav_context)
+    local place = self:_closeShownDetail()
+    self:showItemDetail(item, category_key, item_title, source, nav_context, place)
 end
 
 --- After an edit that rewrote the X-Ray: the view read again, the entry page
@@ -6034,7 +6082,7 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
     Dialogs.executeActionForResult(wiki_action, item_name, self.ui, config, self.metadata.plugin, book_metadata,
         function(result, metadata)
             -- Close stale item detail viewer (buttons reflect pre-generation state)
-            self_ref:_closeShownDetail()
+            local place = self_ref:_closeShownDetail()
             if result then
                 metadata = metadata or {}
                 metadata.used_book_text = xray_stamps.book_text
@@ -6052,12 +6100,12 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
                 end
                 -- Re-open item detail (fresh "View AI Wiki" button) with wiki on top
                 if not from_list then
-                    self_ref:showItemDetail(item, category_key, title, source, nav_context)
+                    self_ref:showItemDetail(item, category_key, title, source, nav_context, place)
                 end
                 self_ref:showWikiViewer(item, category_key, cached, title, source, nav_context, opts)
             elseif not from_list then
                 -- Error case: re-open item detail view
-                self_ref:showItemDetail(item, category_key, title, source, nav_context)
+                self_ref:showItemDetail(item, category_key, title, source, nav_context, place)
             end
         end
     )
@@ -6112,8 +6160,8 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
             ActionCache.clearWikiEntry(file, category_key, item_name)
             if not from_list then
                 -- Close stale item detail viewer before re-opening with fresh button state
-                self_ref:_closeShownDetail()
-                self_ref:showItemDetail(item, category_key, title, source, nav_context)
+                local place = self_ref:_closeShownDetail()
+                self_ref:showItemDetail(item, category_key, title, source, nav_context, place)
             end
             UIManager:show(Notification:new{
                 text = _("AI Wiki deleted"),
@@ -7751,12 +7799,14 @@ function XrayBrowser:_buildDistributionView(item, category_key, item_title, data
         -- (opened from a list's long press, back shows that list instead)
         local top = self.nav_stack[#self.nav_stack]
         if top and not (detail_context and detail_context.from_list) then
+            local left = detail_context and detail_context.dismiss_viewer
             top.reopen_detail = {
                 item = item,
                 category_key = category_key,
                 title = item_title,
                 source = detail_context and detail_context.source,
                 nav_context = detail_context and detail_context.nav_context,
+                place = left and left:capturePlace() or nil,
             }
         end
         -- Close the item detail TextViewer now that distribution is ready underneath

@@ -8,6 +8,9 @@
 --     words as written and never read as Markdown
 --   * the page as text, for Plain Text and for a chat about words selected
 --   * one block for each other book of the group, never two
+--   * the names of other entries in its running text are links: which entry a
+--     name means (or none, when there is no telling), each one once, to the
+--     letter; none where a tap on a link does nothing
 --   * the window: its text's ends lead to the page before and after, its
 --     keys, its gear, the mouse wheel, a turned screen
 -- What a screen shows of it: tests/scenarios/s28_xray_pages.lua.
@@ -164,6 +167,188 @@ TestRunner:test("an entry no other book speaks of has no such block, heading and
 end)
 
 print("")
+print("  [the names in the text]")
+
+-- An X-Ray of the invented ferry: who is named how
+local function ferry()
+    return { characters = {
+        { name = "Mira Fenn", aliases = { "the Ferryman", "Fenn" }, description = "Rows by night." },
+        { name = "Osric Dunmere", aliases = { "Osric" }, description = "Keeps the weir." },
+        { name = "Hale", description = "A dog." },
+    }, locations = {
+        { name = "The Weir", description = "Loud." },
+        { name = "The Weir Cottage", aliases = { "cottage" }, description = "Damp." },
+    }, lexicon = {
+        { term = "Tallow-wick", definition = "A lamp." },
+    }, timeline = {
+        { event = "The flood", description = "It rose." },
+    } }
+end
+-- What the lines of a page name: "words>entry", and that the words are the
+-- line's own bytes
+local function named(data, lines, opts)
+    local find = XrayParser.nameFinder(data, table.concat(lines, "\n"), opts)
+    if not find then return nil end
+    local out = {}
+    for i, line in ipairs(lines) do
+        local at = 0
+        for _idx, n in ipairs(find(line)) do
+            eq(line:sub(n.s, n.e), n.name)
+            TestRunner:assertTrue(n.s > at, "in order, none over another")
+            at = n.e
+            TestRunner:assertTrue(n.category_key ~= nil and n.category_label ~= nil)
+            out[#out + 1] = i .. ":" .. n.name .. ">" .. XrayParser.getItemName(n.item, n.category_key)
+        end
+    end
+    return table.concat(out, " | ")
+end
+
+TestRunner:test("each other entry where the page first names it, to the letter, by any of its names", function()
+    local data = ferry()
+    local mira = data.characters[1]
+    eq(named(data, { "She owes Osric’s boat, and Osric, a crossing.", "(Osric Dunmere) lit a “tallow‑wick”, Hale." }, { own = mira }),
+        "1:Osric>Osric Dunmere | 2:tallow‑wick>Tallow-wick | 2:Hale>Hale")
+    -- her own names are never links, and a page that names nobody else has no finder
+    eq(named(data, { "Mira Fenn, the Ferryman." }, { own = mira }), nil)
+    eq(named(data, { "Mira Fenn, the Ferryman." }), "1:Mira Fenn>Mira Fenn")
+    -- an event's name is a sentence: not looked for, as in the book
+    eq(named(data, { "After the flood she waited." }, { own = mira }), nil)
+    -- a word is a whole word
+    eq(named(data, { "Exhale, inhaled." }, { own = mira }), "")
+end)
+
+TestRunner:test("a name inside a longer one is the longer one's", function()
+    local data = ferry()
+    eq(named(data, { "From the Weir Cottage to the weir." }, { own = data.characters[1] }),
+        "1:the Weir Cottage>The Weir Cottage | 1:the weir>The Weir")
+    -- also where the longer one is the page's own, which is no link
+    eq(named(data, { "The Weir Cottage leaks." }, { own = data.locations[2] }), "")
+end)
+
+TestRunner:test("a name that can mean two entries: whose own name it is, else the connected one, else neither", function()
+    local data = { characters = {
+        { name = "Anne Tarr", aliases = { "Annie" }, description = "The mother." },
+        { name = "Mrs. Loom", aliases = { "Anne" }, description = "The daughter." },
+        { name = "Gil Rook", description = "." },
+        { name = "Joan Rook", aliases = { "Rook" }, description = "." },
+        { name = "Piers Rook", aliases = { "Rook" }, description = "." },
+        { name = "Rook", description = "A bird." },
+    } }
+    local anne, loom, gil, joan, piers, bird = data.characters[1], data.characters[2], data.characters[3],
+        data.characters[4], data.characters[5], data.characters[6]
+    local lines = { "Anne and Rook left." }
+    -- "Rook" is the bird's own name and a second name of two others
+    eq(named(data, lines, { own = gil, linked = { [loom] = true, [joan] = true } }), "1:Anne>Mrs. Loom | 1:Rook>Rook")
+    table.remove(data.characters, 6)
+    eq(named(data, lines, { own = loom, linked = { [joan] = true } }), "1:Rook>Joan Rook", "the one she is connected with")
+    eq(named(data, lines, { own = loom, linked = { [joan] = true, [piers] = true } }), "", "both: no telling")
+    eq(named(data, lines, { own = loom }), "", "neither: no telling")
+    eq(named(data, lines, { own = joan }), "1:Anne>Mrs. Loom", "a name the page's own entry has too is no link")
+    -- "Anne" is Mrs. Loom's other name and part of the full name of the one
+    -- this page is connected with: it may be either
+    eq(named(data, { "Anne left." }, { own = gil, linked = { [anne] = true } }), "")
+    eq(named(data, { "Anne left." }, { own = anne }), "", "or of the page's own entry")
+    eq(named(data, { "Anne left." }, { own = gil, linked = { [anne] = true, [loom] = true } }), "1:Anne>Mrs. Loom")
+    TestRunner:assertTrue(bird ~= nil)
+end)
+
+TestRunner:test("the reader's own rules for a name hold: switched off, capitals only", function()
+    local data = ferry()
+    local hale = data.characters[3]
+    hale._caps = { hale = true }
+    eq(named(data, { "A hale man and Hale." }), "1:Hale>Hale")
+    eq(named(data, { "A hale man." }), "")
+    hale._name_off = true
+    eq(named(data, { "A hale man and Hale." }), nil)
+end)
+
+TestRunner:test("Arabic by the whole word it is written in, Chinese by its characters", function()
+    local data = { characters = { { name = "سلمى", description = "." }, { name = "李明", description = "." },
+        { name = "Mira Fenn", description = "." } } }
+    eq(named(data, { "جاءت وسلمى إلى الوادي", "昨天李明去了学校。" }), "1:وسلمى>سلمى | 2:李明>李明")
+end)
+
+TestRunner:test("the fine pieces are the text: every byte in one of them, a broken one too", function()
+    for _idx, text in ipairs({ "Osric’s  boat,\tno.", "李明abc، سلمى\194\160x", "", "a\255\200b", "\226\128" }) do
+        local out, at = {}, 1
+        for _idx2, p in ipairs(XrayParser.finePieces(text)) do
+            eq(p.at, at)
+            out[#out + 1] = p.text
+            at = at + #p.text
+        end
+        eq(table.concat(out), text)
+        -- and the matcher reads the same in them as in the whole text
+        if not text:find("[\200\255]") then
+            eq((XrayParser.normalizePieces(XrayParser.finePieces(text))), (XrayParser.matchNormalize(text):gsub("^ ", "")))
+        end
+    end
+end)
+
+TestRunner:test("the page: links in running text, a list and other books' words, never in a heading or a quiet line", function()
+    local asked = {}
+    local function find(line)
+        asked[#asked + 1] = line
+        local s, e = line:find("Osric", 1, true)
+        return s and { { s = s, e = e, uri = "u:" .. #asked } } or {}
+    end
+    eq(XrayPage.html({
+        { kind = "title", text = "Osric 1" }, { kind = "name", text = "Osric 2", note = "Osric 3" },
+        { kind = "quiet", text = "Osric 4" }, { kind = "text", text = "<Osric> & co.\n\nNobody." },
+        { kind = "labelled", label = "Osric 5:", text = "by Osric" }, { kind = "list", label = "Osric 6:", items = { "Osric", "b < c" } },
+        { kind = "heading", text = "Osric 7" }, { kind = "book", title = "Osric 8", text = "Osric!" },
+    }, find), "<h1>Osric 1</h1><h3>Osric 2</h3><h6>Osric 3</h6><h6>Osric 4</h6>"
+        .. '<p>&lt;<a href="u:1">Osric</a>&gt; &amp; co.</p><p>Nobody.</p>'
+        .. '<p><b>Osric 5:</b> by <a href="u:3">Osric</a></p>'
+        .. '<h3>Osric 6</h3><ul><li><a href="u:4">Osric</a></li><li>b &lt; c</li></ul>'
+        .. '<h3>Osric 7</h3><h4>Osric 8</h4><p><a href="u:6">Osric</a>!</p>')
+    eq(table.concat(asked, "|"), "<Osric> & co.|Nobody.|by Osric|Osric|b < c|Osric!", "the lines in the page's order")
+end)
+
+TestRunner:test("a tapped name is handed over with its place on the screen; no links where a tap does nothing", function()
+    local data = ferry()
+    local touch, follow = true, nil
+    local tapped, shown = {}, nil
+    with({ { package.loaded, "koassistant.ui.chatgptviewer", { new = function(_self, o) shown = o return o end } },
+        { require("ui/uimanager"), "show", function() end },
+        { require("device"), "isTouchDevice", function() return touch end },
+        { _G, "G_reader_settings", { isFalse = function(_self, k) return k == "tap_to_follow_links" and follow == false end } },
+    }, function()
+        local opts = {
+            title = "Cast", buttons = {},
+            blocks = { { kind = "name", text = "Mira Fenn" }, { kind = "text", text = "Osric waits at the weir." } },
+            names = function(text)
+                eq(text, "Mira Fenn\n\nOsric waits at the weir.")
+                return XrayParser.nameFinder(data, text, { own = data.characters[1] })
+            end,
+            on_name = function(name, box) tapped = { name, box } end,
+            place = { ratio = 0.5 },
+        }
+        XrayPage.show(opts)
+        local html = shown.full_page.html
+        has(html, '<a href="koaentry://1">Osric</a> waits at <a href="koaentry://2">the weir</a>.')
+        eq(shown._initial_place.ratio, 0.5, "opened where the reader left it")
+        eq(shown.full_page.on_link({ uri = "koaentry://2", x0 = 5, y0 = 10, x1 = 45, y1 = 30 }, { dimen = { x = 100, y = 200 } }), true)
+        eq(tapped[1].name .. ">" .. tapped[1].item.name, "the weir>The Weir")
+        eq(table.concat({ tapped[2].x, tapped[2].y, tapped[2].w, tapped[2].h }, " "), "105 210 40 20")
+        eq(shown.full_page.on_link({ uri = "https://a.example/koaentry://1" }, { dimen = {} }), false, "another link is not the page's")
+        eq(shown.full_page.on_link({}, { dimen = {} }), false)
+        -- KOReader's "Tap to follow links" off; a reader with keys alone; nobody named; nobody to tell
+        follow = false
+        XrayPage.show(opts)
+        TestRunner:assertTrue(shown.full_page.html:find("<a", 1, true) == nil and shown.full_page.on_link == nil)
+        follow, touch = nil, false
+        XrayPage.show(opts)
+        TestRunner:assertTrue(shown.full_page.html:find("<a", 1, true) == nil and shown.full_page.on_link == nil)
+        touch, opts.names = true, function() return nil end
+        XrayPage.show(opts)
+        eq(shown.full_page.on_link, nil)
+        opts.names, opts.on_name = function() error("not asked") end, nil
+        XrayPage.show(opts)
+        eq(shown.full_page.on_link, nil)
+    end)
+end)
+
+print("")
 print("  [the window]")
 
 -- A window as far as its drawing needs it: the class's own functions
@@ -250,6 +435,46 @@ TestRunner:test("at the text's ends a page key, or a tap there, leads to the pag
             eq(table.concat(went, " "), "prev next")
         end)
     end
+end)
+
+TestRunner:test("a page's link takes a tap just beside it, the nearest one's; an answer's only a tap on it", function()
+    local widget = held(ChatGPTViewer._htmlWidget, "ScrollHtmlWidget")
+    local larger, seen = false, nil
+    local links = { { uri = "a", x0 = 100, y0 = 100, x1 = 160, y1 = 120 }, { uri = "b", x0 = 175, y0 = 100, x1 = 200, y1 = 120 } }
+    local function made(_self, o)
+        o.htmlbox_widget = { page_number = 3, own = true, getLinkByPosition = function() return "KOReader's" end,
+            document = { openPage = function(_doc, n)
+                eq(n, 3)
+                return { getPageLinks = function() return links end, close = function() end }
+            end } }
+        return o
+    end
+    with({ { widget, "new", made },
+        { held(ChatGPTViewer._htmlWidget, "Screen"), "scaleBySize", function(_self, n) return n end },
+        { held(ChatGPTViewer._htmlWidget, "Screen"), "scaleByDPI", function(_self, n) return n end },
+        { _G, "G_reader_settings", { isTrue = function(_self, k) return larger and k == "larger_tap_area_to_follow_links" end } },
+        { package.loaded, "koassistant.ui.html_selection", { install = function() end } } }, function()
+        local page = { css = "", on_link = function(link, box) seen = { link, box } return true end }
+        local w = window({ full_page = page, markdown_font_size = 20, text_align = "auto" })
+        local shown = w:_htmlWidget("<p>x</p>", 100, 100)
+        local box = shown.htmlbox_widget
+        local function at(x, y) local l = box:getLinkByPosition({ x = x, y = y }) return l and l.uri end
+        eq(at(130, 110), "a")
+        eq(at(130, 129), "a", "under the word, where its underline is")
+        eq(at(130, 131), nil, "further off the tap is the page's")
+        eq(at(92, 92), nil, "the corner is as far as it is")
+        eq(at(166, 110), "a", "between two: the nearer one")
+        eq(at(169, 110), "b")
+        larger = true
+        eq(at(130, 149), "a", "KOReader's larger tap area around links")
+        shown.html_link_tapped_callback(links[1])
+        TestRunner:assertTrue(seen[1] == links[1] and seen[2] == box, "the page's own, with the widget it is in")
+        -- a page without names, and an answer: KOReader's own way
+        page.on_link = nil
+        eq(w:_htmlWidget("<p>x</p>", 100, 100).htmlbox_widget:getLinkByPosition({}), "KOReader's")
+        w.full_page = nil
+        eq(w:_htmlWidget("<p>x</p>", 100, 100).htmlbox_widget:getLinkByPosition({}), "KOReader's")
+    end)
 end)
 
 TestRunner:test("its keys: Menu opens the gear's menu, a page key with Shift goes on from anywhere", function()

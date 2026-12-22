@@ -469,6 +469,60 @@ local function tapAction(hit, opts, content)
     end
 end
 
+-- One entry as the cards take it
+local function makeHit(r, query, source, ahead_progress)
+    return {
+        name = require("koassistant.xray.xray_parser").getItemName(r.item, r.category_key),
+        item = r.item,
+        category_key = r.category_key,
+        category_label = r.category_label,
+        source = source,
+        ahead_progress = ahead_progress,
+        query = query,
+    }
+end
+
+-- G2 (group hub plan, 2026-09-06): what the other group books say about
+-- a hit this book already has — the same chain walk the lookups run on
+-- a miss. Under protection nothing about later books rides, not even
+-- that one exists.
+local function withAlsoIn(hit, file)
+    local names = { hit.name }
+    if type(hit.item) == "table" and type(hit.item.aliases) == "table" then
+        for _idx, a in ipairs(hit.item.aliases) do
+            if type(a) == "string" and a ~= "" then names[#names + 1] = a end
+        end
+    end
+    local ok_also, also = pcall(require("koassistant.artifacts.action_cache").alsoInGroup,
+        file, names, hit.category_key)
+    if ok_also and type(also) == "table" and #also > 0 then hit.also_in = also end
+    return hit
+end
+
+-- what an X-Ray was built from (its stamps): what a request that takes an
+-- entry's text along is judged by
+local function builtFrom(entry)
+    local ok, kinds = pcall(function()
+        return require("koassistant.request.privacy_gates").stampedList(entry)
+    end)
+    return ok and type(kinds) == "table" and kinds or { "book_text" }
+end
+
+--- The hit of an entry already at hand (a name tapped on another entry's
+--- page): what resolve makes of a name it has to look up first.
+--- @param r table { item, category_key, category_label }
+--- @param opts table { query = the words tapped, entry = the X-Ray it is in
+---   (its stamps), file = its book, when the card may say which other books
+---   of the group have the entry, section_label = the section, when that
+---   X-Ray is a section's }
+--- @return table hit
+function XrayCard.hitOf(r, opts)
+    local hit = makeHit(r, opts.query, opts.section_label and "section" or "live")
+    hit.section_label = opts.section_label
+    hit.built_from = builtFrom(opts.entry)
+    return opts.file and withAlsoIn(hit, opts.file) or hit
+end
+
 --- Resolve an exact entity hit across the live main X-Ray, every section
 --- X-Ray, and ONE built checkpoint ahead of the live one (in that order —
 --- position truth first, the identification peek last). B269: the peek
@@ -502,43 +556,6 @@ function XrayCard.resolve(file, query, opts)
         if results and #results > 0 then return results[1] end
     end
 
-    local function makeHit(r, source, ahead_progress)
-        return {
-            name = XrayParser.getItemName(r.item, r.category_key),
-            item = r.item,
-            category_key = r.category_key,
-            category_label = r.category_label,
-            source = source,
-            ahead_progress = ahead_progress,
-            query = query,
-        }
-    end
-
-    -- G2 (group hub plan, 2026-09-06): what the other group books say about
-    -- a hit this book already has — the same chain walk the lookups run on
-    -- a miss. Under protection nothing about later books rides, not even
-    -- that one exists.
-    local function withAlsoIn(hit)
-        local names = { hit.name }
-        if type(hit.item) == "table" and type(hit.item.aliases) == "table" then
-            for _idx, a in ipairs(hit.item.aliases) do
-                if type(a) == "string" and a ~= "" then names[#names + 1] = a end
-            end
-        end
-        local ok_also, also = pcall(ActionCache.alsoInGroup, file, names, hit.category_key)
-        if ok_also and type(also) == "table" and #also > 0 then hit.also_in = also end
-        return hit
-    end
-
-    -- what an X-Ray was built from (its stamps): what a request that takes an
-    -- entry's text along is judged by
-    local function builtFrom(entry)
-        local ok, kinds = pcall(function()
-            return require("koassistant.request.privacy_gates").stampedList(entry)
-        end)
-        return ok and type(kinds) == "table" and kinds or { "book_text" }
-    end
-
     local live = ActionCache.getXrayCache(file)
     local live_p = 0
     local live_data
@@ -551,9 +568,7 @@ function XrayCard.resolve(file, query, opts)
                 live_data = data
                 local results = XrayParser.searchAll(data, query, { exact = true })
                 if results and #results > 0 then
-                    local hit = makeHit(results[1], "live")
-                    hit.built_from = builtFrom(live)
-                    return withAlsoIn(hit)
+                    return XrayCard.hitOf(results[1], { query = query, entry = live, file = file })
                 end
             end
         end
@@ -562,10 +577,8 @@ function XrayCard.resolve(file, query, opts)
         if sec.data and sec.data.result then
             local r = findIn(sec.data.result)
             if r then
-                local hit = makeHit(r, "section")
-                hit.section_label = sec.label
-                hit.built_from = builtFrom(sec.data)
-                return withAlsoIn(hit)
+                return XrayCard.hitOf(r, { query = query, entry = sec.data, file = file,
+                    section_label = sec.label })
             end
         end
     end
@@ -617,7 +630,7 @@ function XrayCard.resolve(file, query, opts)
     local function groupHit(g)
         local results = XrayParser.searchAll(g.data, query, { exact = true })
         if results and #results > 0 then
-            local hit = makeHit(results[1], "predecessor")
+            local hit = makeHit(results[1], query, "predecessor")
             hit.source_title = g.title
             hit.pred_file = g.file
             hit.pred_title = g.title
@@ -656,7 +669,7 @@ function XrayCard.resolve(file, query, opts)
     -- The identification peek (P5: stood down when the Upcoming Entities
     -- setting is off; B269: the one rung covering the reader's stretch)
     local r, rp = aheadProbe()
-    if r then return makeHit(r, "ahead", rp) end
+    if r then return makeHit(r, query, "ahead", rp) end
     for _idx, g in ipairs(group_list) do
         if g.direction == "later" then
             local hit = groupHit(g)
@@ -784,6 +797,7 @@ local function showPopupCard(hit, opts)
         html = popupPage(c, features),
         viewer = viewer,
         selection_data = opts.sboxes and { sboxes = opts.sboxes } or nil,
+        word_boxes = opts.word_boxes,
         ui = opts.ui,
         on_expand = function()
             release()
@@ -945,7 +959,9 @@ local function showFootnoteCard(hit, opts)
     UIManager:show(popup)
 end
 
---- Show the card. opts = { style ("footnote"|"popup"), ui, sboxes, features
+--- Show the card. opts = { style ("footnote"|"popup"), ui, sboxes, word_boxes
+--- (the name's place in a window of ours, on the screen: the popup style
+--- stands beside it), features
 --- (the reader's settings: the Arabic font of the footnote panel, the view of
 --- the popup's text), plugin and document_path (the popup style: the plugin
 --- and the card's own book, for a word or a passage held in the card),
