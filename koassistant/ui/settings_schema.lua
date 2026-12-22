@@ -903,7 +903,7 @@ local SettingsSchema = {
                         {
                             id = "export_content",
                             type = "dropdown",
-                            text = _("Save to File Content"),
+                            text = _("Export Content"),
                             path = "features.export_content",
                             default = "global",
                             options = {
@@ -914,7 +914,7 @@ local SettingsSchema = {
                                 { value = "response", label = _("Last response only") },
                                 { value = "everything", label = _("Everything (debug)") },
                             },
-                            help_text = _("What to include when saving chat to file. 'Follow Copy Content' uses your Copy Content setting."),
+                            help_text = _("What a chat window's Export writes to the file. 'Follow Copy Content' uses your Copy Content setting."),
                         },
                         {
                             id = "history_copy_content",

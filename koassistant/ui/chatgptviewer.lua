@@ -739,34 +739,32 @@ local function handleLinkTap(link)
     end
 end
 
--- Show content picker dialog for Copy/Note "Ask every time" mode
+-- What Copy, Save to Note or Export takes: the list of a long press on the
+-- button, or of a tap where its setting is Ask every time
 -- @param title string Dialog title
--- @param is_translate boolean Whether this is for translate view (different labels)
+-- @param kind string|nil whose names the choices have (Constants.contentLabel:
+--   "dictionary", "translate"): those of the setting the list belongs to, which
+--   the "Always:" row under them shows too
 -- @param callback function(content) Called with selected content type
 -- `extra` = rows of the caller's own after the content rows: { text, callback },
 -- or { separator = true } for the double line that sets setting rows apart
+-- (standingRows: the button's own setting, and the way to its settings)
 -- `anchor` = KOReader's anchor for the dialog; a function is handed the dialog
 -- (its size is known by then), for a caller that places it by its size
 -- `current` = the choice a plain tap takes (the reader's setting), where the
 -- list is a button's long-press: its row carries a tick, so the list says
 -- what happens without it. nil where the list IS the tap (Ask every time).
-local function showContentPicker(title, is_translate, callback, anchor, extra, current)
+local function showContentPicker(title, kind, callback, anchor, extra, current)
     local content_dialog
-    local options = {
-        { value = "full", label = Constants.contentLabel("full") },
-        { value = "qa", label = Constants.contentLabel("qa") },
-        { value = "response", label = is_translate and _("Translation only") or _("Last response only") },
-        { value = "everything", label = _("Everything (debug)") },
-    }
-
     local buttons = {}
-    for _idx, opt in ipairs(options) do
+    for _idx, value in ipairs({ "full", "qa", "response", "everything" }) do
+        local label = Constants.contentLabel(value, kind)
         table.insert(buttons, {
             {
-                text = opt.value == current and ("\u{2713} " .. opt.label) or opt.label,
+                text = value == current and ("\u{2713} " .. label) or label,
                 callback = function()
                     UIManager:close(content_dialog)
-                    callback(opt.value)
+                    callback(value)
                 end,
             },
         })
@@ -806,35 +804,6 @@ local function showContentPicker(title, is_translate, callback, anchor, extra, c
         buttons = buttons,
     }
     UIManager:show(content_dialog)
-end
-
--- Copy with an explicit content pick (Copy long-press — controls parity slice
--- (d)): same data path as the tap's doCopy at each Copy site, but ALWAYS asks,
--- regardless of the copy_content/dictionary_copy_content default.
-local function copyWithPicker(viewer, is_translate)
-    local history = viewer._message_history or viewer.original_history
-    if not history then
-        UIManager:show(Notification:new{ text = _("No chat to copy"), timeout = 2 })
-        return
-    end
-    local features = viewer.configuration and viewer.configuration.features or {}
-    local style = features.export_style or "markdown"
-    -- Anchor the picker to the Copy button (slice (e) note A); its id differs by view.
-    local copy_anchor = viewer.button_table and function()
-        local bt = viewer.button_table
-        local btn = bt:getButtonById("copy_chat") or bt:getButtonById("copy_cache")
-            or bt:getButtonById("more")
-        return btn and btn.dimen, true
-    end or nil
-    showContentPicker(_("Copy Content"), is_translate, function(selected_content)
-        local Export = require("koassistant.chat.export")
-        local book_metadata = features.book_metadata
-        local books_info = features.is_library_context and features.books_info or nil
-        local data = Export.fromHistory(history, viewer.original_highlighted_text, book_metadata, books_info)
-        local text = Export.format(data, selected_content, style)
-        Device.input.setClipboardText(text)
-        UIManager:show(Notification:new{ text = _("Copied"), timeout = 2 })
-    end, copy_anchor)
 end
 
 -- Pre-process markdown tables to HTML (luamd doesn't support tables)
@@ -2017,45 +1986,10 @@ function ChatGPTViewer:init()
       text = _("Copy"),
       id = "copy_chat",
       callback = function()
-        local history = self._message_history or self.original_history
-        if not history then
-          UIManager:show(Notification:new{
-            text = _("No chat to copy"),
-            timeout = 2,
-          })
-          return
-        end
-
-        local features = self.configuration and self.configuration.features or {}
-        local content = features.copy_content or "full"
-        local style = features.export_style or "markdown"
-
-        -- Helper to perform the copy
-        local function doCopy(selected_content)
-          local Export = require("koassistant.chat.export")
-          -- Extract book metadata and books_info from configuration
-          local book_metadata = features.book_metadata
-          local books_info = features.is_library_context and features.books_info or nil
-          local data = Export.fromHistory(history, self.original_highlighted_text, book_metadata, books_info)
-          local text = Export.format(data, selected_content, style)
-
-          Device.input.setClipboardText(text)
-          UIManager:show(Notification:new{
-            text = _("Copied"),
-            timeout = 2,
-          })
-        end
-
-        if content == "ask" then
-          showContentPicker(_("Copy Content"), false, doCopy, self:_anchorToButton("copy_chat"))
-        else
-          doCopy(content)
-        end
+        self:copyChat()
       end,
       hold_callback = function()
-        -- Long-press: always offer the content picker (tap follows the
-        -- copy_content default — parity slice (d))
-        copyWithPicker(self, false)
+        self:copyChat(true)
       end,
     },
     {
@@ -2375,46 +2309,10 @@ function ChatGPTViewer:init()
     text = _("Copy"),
     id = "copy_chat",
     callback = function()
-      local chat_history = self._message_history or self.original_history
-      if not chat_history then
-        UIManager:show(Notification:new{
-          text = _("No response to copy"),
-          timeout = 2,
-        })
-        return
-      end
-
-      local features = self.configuration and self.configuration.features or {}
-      local content = features.dictionary_copy_content or "response"
-      if content == "global" then
-        content = features.copy_content or "full"
-      end
-      local style = features.export_style or "markdown"
-
-      -- Helper to perform the copy
-      local function doCopy(selected_content)
-        local Export = require("koassistant.chat.export")
-        local book_metadata = features.book_metadata
-        local books_info = features.is_library_context and features.books_info or nil
-        local data = Export.fromHistory(chat_history, self.original_highlighted_text, book_metadata, books_info)
-        local text = Export.format(data, selected_content, style)
-
-        Device.input.setClipboardText(text)
-        UIManager:show(Notification:new{
-          text = _("Copied"),
-          timeout = 2,
-        })
-      end
-
-      if content == "ask" then
-        showContentPicker(_("Copy Content"), false, doCopy, self:_anchorToButton("copy_chat"))
-      else
-        doCopy(content)
-      end
+      self:copyChat()
     end,
     hold_callback = function()
-      -- Long-press: always offer the content picker (parity slice (d))
-      copyWithPicker(self, false)
+      self:copyChat(true)
     end,
   })
 
@@ -2743,46 +2641,10 @@ function ChatGPTViewer:init()
     text = _("Copy"),
     id = "copy_chat",
     callback = function()
-      local chat_history = self._message_history or self.original_history
-      if not chat_history then
-        UIManager:show(Notification:new{
-          text = _("No translation to copy"),
-          timeout = 2,
-        })
-        return
-      end
-
-      local features = self.configuration and self.configuration.features or {}
-      local content = features.translate_copy_content or "response"
-      if content == "global" then
-        content = features.copy_content or "full"
-      end
-      local style = features.export_style or "markdown"
-
-      -- Helper to perform the copy
-      local function doCopy(selected_content)
-        local Export = require("koassistant.chat.export")
-        local book_metadata = features.book_metadata
-        local books_info = features.is_library_context and features.books_info or nil
-        local data = Export.fromHistory(chat_history, self.original_highlighted_text, book_metadata, books_info)
-        local text = Export.format(data, selected_content, style)
-
-        Device.input.setClipboardText(text)
-        UIManager:show(Notification:new{
-          text = _("Copied"),
-          timeout = 2,
-        })
-      end
-
-      if content == "ask" then
-        showContentPicker(_("Copy Content"), true, doCopy, self:_anchorToButton("copy_chat"))
-      else
-        doCopy(content)
-      end
+      self:copyChat()
     end,
     hold_callback = function()
-      -- Long-press: always offer the content picker (parity slice (d))
-      copyWithPicker(self, true)
+      self:copyChat(true)
     end,
   })
 
@@ -2980,13 +2842,11 @@ function ChatGPTViewer:init()
       text = _("Export"),
       id = "export_cache",
       callback = function()
-        if self.on_export then
-          self.on_export()
-        else
-          self:exportCacheContent()
-        end
+        self:exportResult()
       end,
-      hold_callback = self.default_hold_callback,
+      hold_callback = function()
+        self:exportResult(true)
+      end,
     })
   end
 
@@ -3480,6 +3340,9 @@ function ChatGPTViewer:_chatExtraButtons()
       id = "export_chat",
       callback = function()
         self:showExportDialog()
+      end,
+      hold_callback = function()
+        self:showExportDialog(true)
       end,
     },
     {
@@ -6022,6 +5885,16 @@ local NOTE_KINDS = {
   chat = { setting = "note_content", default = "qa", extend = true },
 }
 
+-- What Copy copies, by the same kinds
+local COPY_KINDS = {
+  dictionary = { setting = "dictionary_copy_content", default = "response" },
+  translate = { setting = "translate_copy_content", default = "response" },
+  chat = { setting = "copy_content", default = "full" },
+}
+
+-- The Settings screen the choices of a kind of window belong to
+local KIND_SCREENS = { dictionary = "dictionary_settings", translate = "translate_settings", chat = "chat_settings" }
+
 --- The kind of answer this window shows, for its note. THE one place that
 --- reads a window's flags for it: "dictionary" (the dictionary and compact
 --- windows), "translate" (the translate window), "chat".
@@ -6054,16 +5927,112 @@ function ChatGPTViewer:canKeepNote()
   return noteSource(self) ~= nil
 end
 
--- What this window's note holds: the setting of its kind, Follow global
--- setting resolved. "ask" = Ask every time.
-function ChatGPTViewer:_noteContent()
-  local features = self.configuration and self.configuration.features or {}
-  local spec = NOTE_KINDS[self:noteKind()]
-  local content = features[spec.setting] or spec.default
+--- One of the reader's settings as it is now. This window's own copy of them
+--- is from when it opened, and what Copy, Save to Note, Notebook and Export
+--- take by themselves can be changed while it is open (standingRows, the
+--- Settings screen). A key the reader never set: the window's own copy.
+function ChatGPTViewer:_setting(key)
+  local plugin = self._plugin
+  local now = plugin and plugin.settings and plugin.settings.readSetting
+    and plugin.settings:readSetting("features")
+  if type(now) == "table" and now[key] ~= nil then return now[key] end
+  local features = self.configuration and self.configuration.features
+  return features and features[key]
+end
+
+-- What a button takes by itself in this kind of window: the reader's setting,
+-- Follow global setting resolved to the chat window's. "ask" = Ask every time.
+-- @param kinds table NOTE_KINDS or COPY_KINDS
+-- @return string the content choice
+-- @return table the kind's entry
+function ChatGPTViewer:_standingContent(kinds)
+  local spec = kinds[self:noteKind()]
+  local content = self:_setting(spec.setting) or spec.default
   if content == "global" then
-    content = features.note_content or "qa"
+    content = self:_setting(kinds.chat.setting) or kinds.chat.default
   end
   return content, spec
+end
+
+-- What this window's note holds
+function ChatGPTViewer:_noteContent()
+  return self:_standingContent(NOTE_KINDS)
+end
+
+--- The way from a button's long press to the settings that button follows,
+--- over this window: a feature's quick panel where it has one (the same door
+--- as in the Minimal Popup's menus), its Settings screen otherwise.
+-- @param screen_id string the screen's id in the schema
+-- @return table|nil { text, callback }; nil in a window that knows no plugin
+function ChatGPTViewer:settingsDoor(screen_id)
+  local plugin = self._plugin
+  if not (plugin and plugin.settings) then return nil end
+  if screen_id == "translate_settings" or screen_id == "dictionary_settings" then
+    return {
+      text = screen_id == "translate_settings" and _("Translate Settings…") or _("Dictionary Settings…"),
+      callback = function() plugin:showFeaturePanel(screen_id) end,
+    }
+  end
+  return {
+    text = screen_id == "notebooks" and _("Notebook Settings…") or _("Chat & Export Settings…"),
+    callback = function() plugin:onKOAssistantSettings(screen_id) end,
+  }
+end
+
+--- The rows that end a button's long-press list (B689), under a double line:
+--- what a plain tap on it takes from now on, with its value (the Settings row
+--- itself, whose list hangs from the same button; the long-press list shows
+--- again after it, the new choice ticked), then settingsDoor.
+-- @param setting_id string the setting's row in the schema
+-- @param screen_id string the screen it belongs to
+-- @param anchor function|nil where the lists hang (_anchorToButton)
+-- @param again function shows the long-press list again
+-- @param named boolean|nil the row under its Settings name, in a menu whose title does not say what is chosen
+-- @return table rows as showContentPicker's `extra` takes them, the double
+--   line first; empty in a window that knows no settings
+function ChatGPTViewer:standingRows(setting_id, screen_id, anchor, again, named)
+  local rows = {}
+  local plugin = self._plugin
+  if not (plugin and plugin.settings) then return rows end
+  local dial = require("koassistant.ui.quick_panel").row(plugin, setting_id)
+  if dial then
+    rows[#rows + 1] = {
+      text = named and dial.text or T(_("Always: %1"), dial.value),
+      callback = function() dial.pick(again, anchor) end,
+    }
+  end
+  rows[#rows + 1] = self:settingsDoor(screen_id)
+  table.insert(rows, 1, { separator = true })
+  return rows
+end
+
+--- Copy, in every window of a chat (the chat window, the translate window, the
+--- dictionary windows): a tap copies what the window's kind has set; `pick` (a
+--- hold, or that setting on Ask every time) asks what to copy this time.
+function ChatGPTViewer:copyChat(pick)
+  local history = self._message_history or self.original_history
+  if not history then
+    UIManager:show(Notification:new{ text = _("No response to copy"), timeout = 2 })
+    return
+  end
+  local function copy(selected_content)
+    local Export = require("koassistant.chat.export")
+    local features = self.configuration and self.configuration.features or {}
+    local books_info = features.is_library_context and features.books_info or nil
+    local data = Export.fromHistory(history, self.original_highlighted_text, features.book_metadata, books_info)
+    Device.input.setClipboardText(Export.format(data, selected_content, self:_setting("export_style") or "markdown"))
+    UIManager:show(Notification:new{ text = _("Copied"), timeout = 2 })
+  end
+  local content, spec = self:_standingContent(COPY_KINDS)
+  if pick or content == "ask" then
+    local anchor = self:_anchorToButton("copy_chat")
+    local kind = self:noteKind()
+    showContentPicker(_("Copy Content"), kind, copy, anchor,
+      self:standingRows(spec.setting, KIND_SCREENS[kind], anchor, function() self:copyChat(true) end),
+      content ~= "ask" and content or nil)
+  else
+    copy(content)
+  end
 end
 
 -- The note's text for a content choice ("" when there is no answer). A chat
@@ -6083,7 +6052,7 @@ function ChatGPTViewer:_noteText(history, selected_content)
   if selected_content == "qa" and Export.isSingleAnswer(data) then
     return Export.singleAnswerNote(data, history.prompt_action)
   end
-  return Export.format(data, selected_content, features.export_style or "markdown", { plain_line = true }),
+  return Export.format(data, selected_content, self:_setting("export_style") or "markdown", { plain_line = true }),
     selected_content == "response" and 0 or nil
 end
 
@@ -6307,12 +6276,19 @@ function ChatGPTViewer:saveToNote(pick, opts)
   end
 
   if pick or content == "ask" then
-    local rows = { { text = _("Edit before saving…"), callback = editFirst } }
-    for _idx, row in ipairs(opts.extra or {}) do rows[#rows + 1] = row end
     local anchor = opts.anchor
     if not anchor and not opts.popup then anchor = self:_anchorToButton("save_to_note") end
+    local rows = { { text = _("Edit before saving…"), callback = editFirst } }
+    -- (the popup ends the list with setting rows and doors of its own, and
+    -- that list stands beside the answer: a row more would lie over it)
+    local last = opts.extra or {}
+    if not opts.popup then
+      last = self:standingRows(spec.setting, KIND_SCREENS[self:noteKind()], anchor,
+        function() self:saveToNote(true, opts) end)
+    end
+    for _idx, row in ipairs(last) do rows[#rows + 1] = row end
     -- the row a plain tap saves, which is also what "Edit before saving…" opens
-    showContentPicker(_("Note Content"), self.translate_view, saveNow, anchor, rows,
+    showContentPicker(_("Note Content"), self:noteKind(), saveNow, anchor, rows,
       content ~= "ask" and content or nil)
   else
     saveNow(content)
@@ -6377,9 +6353,21 @@ function ChatGPTViewer:showNotebookPopup()
     }})
   end
 
+  local anchor = self:_anchorToButton("save_to_notebook")
+  for _idx, row in ipairs(self:standingRows("notebook_content_format", "notebooks", anchor,
+      function() self_ref:showNotebookPopup() end, true)) do
+    table.insert(buttons, row.separator and {} or {{
+      text = row.text,
+      callback = function()
+        UIManager:close(self_ref._notebook_dialog)
+        row.callback()
+      end,
+    }})
+  end
+
   self._notebook_dialog = ButtonDialog:new{
     shrink_unneeded_width = true,
-    anchor = self:_anchorToButton("save_to_notebook"),
+    anchor = anchor,
     buttons = buttons,
   }
   UIManager:show(self._notebook_dialog)
@@ -6414,8 +6402,7 @@ function ChatGPTViewer:saveToNotebook(format_override)
 
   -- Content format: an explicit pick (Add (choose format)...) wins over the
   -- notebook_content_format setting default.
-  local features = self.configuration and self.configuration.features or {}
-  local content_format = format_override or features.notebook_content_format or "full_qa"
+  local content_format = format_override or self:_setting("notebook_content_format") or "full_qa"
 
   -- Save to notebook
   local model_name = self.configuration and require("koassistant.request.model_constraints").dispatchModel(self.configuration)
@@ -6453,6 +6440,7 @@ function ChatGPTViewer:chooseNotebookFormatAndSave()
   local dialog
   dialog = ButtonDialog:new{
     shrink_unneeded_width = true,
+    anchor = self:_anchorToButton("save_to_notebook"),
     title = _("Add to notebook as:"),
     buttons = {
       {{
@@ -6480,8 +6468,10 @@ function ChatGPTViewer:chooseNotebookFormatAndSave()
   UIManager:show(dialog)
 end
 
-function ChatGPTViewer:showExportDialog()
-  -- Show export dialog with options to copy or save to file
+--- Export: the chat into a file, in the folder the settings name. A tap
+--- exports what is set; `pick` (a hold, or that setting on Ask every time)
+--- asks what to export this time.
+function ChatGPTViewer:showExportDialog(pick)
   local history = self._message_history or self.original_history
   if not history then
     UIManager:show(Notification:new{
@@ -6492,9 +6482,11 @@ function ChatGPTViewer:showExportDialog()
   end
 
   local features = self.configuration and self.configuration.features or {}
-  local export_setting = features.export_content or "global"
-  local content_setting = (export_setting == "global") and (features.copy_content or "full") or export_setting
-  local style = features.export_style or "markdown"
+  local content_setting = self:_setting("export_content") or "global"
+  if content_setting == "global" then
+    content_setting = self:_setting(COPY_KINDS.chat.setting) or COPY_KINDS.chat.default
+  end
+  local style = self:_setting("export_style") or "markdown"
 
   -- Get book title and chat title for filename
   -- For unsaved chats: use prompt_action as title, current time as timestamp
@@ -6561,9 +6553,13 @@ function ChatGPTViewer:showExportDialog()
 
   -- Save to file directly (no copy-or-save choice — Copy button handles clipboard)
   local function performSave(selected_content)
-    local dir_option = features.export_save_directory or "exports_folder"
+    local where = {
+      export_save_directory = self:_setting("export_save_directory") or "exports_folder",
+      export_custom_path = self:_setting("export_custom_path"),
+      export_book_to_book_folder = self:_setting("export_book_to_book_folder"),
+    }
 
-    if dir_option == "ask" then
+    if where.export_save_directory == "ask" then
       -- Show PathChooser
       local PathChooser = require("ui/widget/pathchooser")
       local DataStorage = require("datastorage")
@@ -6581,7 +6577,7 @@ function ChatGPTViewer:showExportDialog()
       UIManager:show(path_chooser)
     else
       -- Use configured directory
-      local target_dir, dir_err, skip_book_title = Export.getDirectory(features, document_path, chat_type)
+      local target_dir, dir_err, skip_book_title = Export.getDirectory(where, document_path, chat_type)
       if not target_dir then
         UIManager:show(InfoMessage:new{
           text = T(_("Invalid export directory: %1"), dir_err or "Unknown error"),
@@ -6593,15 +6589,47 @@ function ChatGPTViewer:showExportDialog()
     end
   end
 
-  if content_setting == "ask" then
-    -- Show content picker first, then save
-    showContentPicker(_("Export Content"), self.translate_view, function(selected_content)
-      performSave(selected_content)
-    end)
+  if pick or content_setting == "ask" then
+    -- Show content picker first, then save (one setting for every kind of window)
+    local anchor = self:_anchorToButton("export_chat")
+    showContentPicker(_("Export Content"), nil, performSave, anchor,
+      self:standingRows("export_content", "chat_settings", anchor, function() self:showExportDialog(true) end),
+      content_setting ~= "ask" and content_setting or nil)
   else
     -- Content is predetermined, save directly
     performSave(content_setting)
   end
+end
+
+--- A saved result's Export. A result is one text, so a tap asks for its folder
+--- alone; `pick` (a hold): that, and the way to the settings the folder comes
+--- from.
+function ChatGPTViewer:exportResult(pick)
+  local function export()
+    if self.on_export then
+      self.on_export()
+    else
+      self:exportCacheContent()
+    end
+  end
+  local door = pick and self:settingsDoor("chat_settings")
+  if not door then return export() end
+  local dialog
+  local function row(text, run)
+    return {{
+      text = text,
+      callback = function()
+        UIManager:close(dialog)
+        run()
+      end,
+    }}
+  end
+  dialog = ButtonDialog:new{
+    shrink_unneeded_width = true,
+    anchor = self:_anchorToButton("export_cache"),
+    buttons = { row(_("Choose a folder…"), export), {}, row(door.text, door.callback) },
+  }
+  UIManager:show(dialog)
 end
 
 --- Export cached content to file (simple_view only)
@@ -6620,11 +6648,11 @@ function ChatGPTViewer:exportCacheContent()
 
   -- Default path from main export settings
   local default_path
-  local features = self.configuration and self.configuration.features or {}
-  local dir_option = features.export_save_directory or "exports_folder"
+  local dir_option = self:_setting("export_save_directory") or "exports_folder"
+  local custom_path = self:_setting("export_custom_path")
 
-  if dir_option == "custom" and features.export_custom_path and features.export_custom_path ~= "" then
-    default_path = features.export_custom_path
+  if dir_option == "custom" and custom_path and custom_path ~= "" then
+    default_path = custom_path
   elseif dir_option == "exports_folder" or dir_option == "ask" then
     default_path = DataStorage:getDataDir() .. "/koassistant_exports"
   else
@@ -7607,6 +7635,10 @@ function ChatGPTViewer:showViewerSettings()
           UIManager:close(dialog)
           self:showExportDialog()
         end,
+        hold_callback = function()
+          UIManager:close(dialog)
+          self:showExportDialog(true)
+        end,
       },
     })
   end
@@ -7802,9 +7834,11 @@ end
 function ChatGPTViewer:_anchorToButton(button_id)
   if not self.button_table then return nil end
   return function()
-    -- (a button the reader keeps under More…: its menu hangs from More…)
+    -- (a button the reader keeps under More…: its menu hangs from More…; a
+    -- window without either has it as a row of its gear's menu: the gear)
     local btn = self.button_table:getButtonById(button_id)
       or self.button_table:getButtonById("more")
+      or self._titlebar and self._titlebar.left_button and self._titlebar.left_button.image
     return btn and btn.dimen, true
   end
 end

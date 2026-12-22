@@ -18,9 +18,9 @@ The title bar has the gear icon on the left ([the gear menu](#the-gear-menu)) an
 | Button | Tap | Long-press |
 |---|---|---|
 | **↩️ Reply** (**Reply** without emoji icons) | Opens the Reply box ([Replying](#replying)) | |
-| **Copy** | Copies the chat in the form set by **Settings → Chat & Export Settings → Content Format → Copy Content** | Asks what to copy this time |
-| **Save to Note** | Saves the answer at once as a KOReader note attached to your highlight. Highlight chats only; see [Contexts and Chat](Contexts-and-Chat#save-to-note) | Asks what to put in the note this time, or opens the note editor first (**Edit before saving…**) |
-| **Notebook** | **Add Chat to Notebook**, **Add (choose format)...**, and once the book has a notebook, **View Notebook** and **Edit Notebook**. Grayed out in general and library chats | Same as tap |
+| **Copy** | Copies the chat in the form set by **Settings → Chat & Export Settings → Content Format → Copy Content** | What to copy this time, or always ([below](#this-time-or-always)) |
+| **Save to Note** | Saves the answer at once as a KOReader note attached to your highlight. Highlight chats only; see [Contexts and Chat](Contexts-and-Chat#save-to-note) | What to put in the note this time, or always ([below](#this-time-or-always)); **Edit before saving…** opens the note editor first |
+| **Notebook** | **Add Chat to Notebook**, **Add (choose format)...**, and once the book has a notebook, **View Notebook** and **Edit Notebook**; then what is added from now on, and **Notebook Settings…** ([below](#this-time-or-always)). Grayed out in general and library chats | Same as tap |
 | **More…** | A menu that hangs from the button: every button that is not on the row (the next table) and, last, **Buttons in this window…** | The list that picks the row ([Your own row](#your-own-row)) |
 | **Close** | Closes the window | Closes everything |
 
@@ -31,13 +31,24 @@ Under **More…** as shipped:
 | **Pin / ★** | **Pin Last Response as Artifact** (or **Unpin from Artifacts**) and **Star Conversation** (or **Unstar Conversation**) | A one-line hint |
 | **# Tags** | Add or manage this chat's tags | A one-line hint |
 | **Save** / **Autosaved** | Saves the chat. Reads **Autosaved**, grayed out, when auto-save already keeps it | |
-| **Export** | Writes the chat to a file ([Copy and export](#copy-and-export)) | |
+| **Export** | Writes the chat to a file ([Copy and export](#copy-and-export)) | What to export this time, or always ([below](#this-time-or-always)) |
 | **Show Reasoning**, **Show Sources** | The model's reasoning, and the web sources and book lookups ([Show Sources and Show Reasoning](#show-sources-and-show-reasoning)). Each row is there only when the chat has something to show | |
 | **View: Markdown** / **View: Plain Text** | Switches this chat between Markdown and Plain Text ([view modes](#markdown-and-plain-text)) | The **Display** menu: the default view mode and other display options |
 | **Hide Quote** / **Show Quote** | Hides or shows your highlighted text in this chat. Grayed out when there is none | The quote defaults for new chats ([Quotes](#quotes)) |
 | **⇱ First page**, **⇲ Last page** | Jumps to the top or the end | |
 
 A menu that one of these buttons opens (the Pin and Star rows, what to copy, the Notebook rows) hangs from its button, or from **More…** while the button is under it. On the row the same buttons have short labels: **Pin / ★** (📌 / ⭐ with emoji icons), **#** (🏷️ #), **MD ON** / **TXT ON**, **⇱**, **⇲**, **Reasoning** and **Sources** (the last two grayed out while the chat has nothing to show).
+
+### This time, or always
+
+Long-press **Copy**, **Save to Note** or **Export** and a list opens at the button. Its first rows are for this time: what to take now (the whole chat, the last response, and so on). The one with a tick is what a tap takes.
+
+Under the double line stand two rows that last:
+
+- **Always: …** is what a tap takes from now on. Tap it, pick another, and the list shows again with the tick moved. The window you are in follows it at once. It is the same setting as in Settings (Copy Content, Note Content, Export Content), so either place shows what the other picked.
+- **Chat & Export Settings…** opens the settings these buttons follow, over the window: Markdown or plain text, and the folder an export goes to. In the translate window the row is **Translate Settings…**, in a dictionary window **Dictionary Settings…**: those windows have choices of their own.
+
+The menu of **Notebook** ends the same way: **Content Format** (what **Add Chat to Notebook** adds from now on) and **Notebook Settings…**. With a choice on **Ask every time**, a tap opens the same list.
 
 ### Your own row
 
@@ -390,8 +401,8 @@ Both windows support text selection and have an artifact window's row: **Copy**,
 
 ## Copy and export
 
-- **Copy** (chat window) copies the chat in the form set by **Settings → Chat & Export Settings → Content Format → Copy Content**; long-press it to choose each time. Dictionary and translate windows follow their own Copy Content rows.
-- **Export** (under **More…** in the chat window and the translate window, in the gear menu of a dictionary window) writes the chat to a file: the content **Save to File Content** names, as Markdown or plain text per **Export Style** (both under **Settings → Chat & Export Settings → Content Format**), into the folder set by **Settings → Chat & Export Settings → Save Location**. It writes a file only; use Copy for the clipboard. The copy-or-save chooser belongs to the Chat History browser.
+- **Copy** (chat window) copies the chat in the form set by **Settings → Chat & Export Settings → Content Format → Copy Content**; long-press it to choose for this time, or for good ([This time, or always](#this-time-or-always)). Dictionary and translate windows follow their own Copy Content rows.
+- **Export** (under **More…** in the chat window and the translate window, in the gear menu of a dictionary window) writes the chat to a file: the content **Export Content** names, as Markdown or plain text per **Export Style** (both under **Settings → Chat & Export Settings → Content Format**), into the folder set by **Settings → Chat & Export Settings → Save Location**. Long-press it to choose the content as for Copy. It writes a file only; use Copy for the clipboard. The copy-or-save chooser belongs to the Chat History browser.
 - **Artifact windows** have **Copy** on their row and **Export** under **More…**; both add a header with the artifact's details, and Export asks for a folder.
 - **The Sources and Reasoning windows** export a `.txt` file to a folder you pick.
 

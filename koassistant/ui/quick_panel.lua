@@ -129,8 +129,9 @@ function QuickPanel.choices(item, menu_item)
 end
 
 -- A row's list of choices, titled with the row's name without its value; a
--- list of boxes to tick stays open until it is closed
-local function openList(plugin, item, menu_item, on_done)
+-- list of boxes to tick stays open until it is closed. `anchor` = the button
+-- it hangs from (nil: the middle of the screen)
+local function openList(plugin, item, menu_item, on_done, anchor)
     local items = menu_item.sub_item_table or menu_item.sub_item_table_func()
     local ticks = false
     for _idx, it in ipairs(items or {}) do
@@ -138,23 +139,27 @@ local function openList(plugin, item, menu_item, on_done)
     end
     local label = labelOf(menu_item)
     plugin:showQuickSettingsPopup(item.text or label:match("^(.-): ") or label,
-        QuickPanel.popupItems(items), not ticks, on_done)
+        QuickPanel.popupItems(items), not ticks, on_done, anchor)
 end
 
 --- One Settings row that opens a list, as a row of a menu elsewhere (a
---- page's own setting in that page's menu): the words a panel shows for it,
---- and its list.
+--- page's own setting in that page's menu, a button's in its long press): the
+--- words a panel shows for it, and its list.
 -- @param item_id the row's id in the schema
--- @return table|nil { text, pick(on_done) }: on_done runs at every exit of the list
+-- @return table|nil { text ("Name: value ▾"), value ("value ▾", for a menu
+--   that names it otherwise), pick(on_done, anchor) }: on_done runs at every
+--   exit of the list, which hangs from `anchor` where one is given
 function QuickPanel.row(plugin, item_id)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
     local item = SettingsSchema:getItemById(item_id)
     local menu_item = item and SettingsManager:createMenuItem(plugin, item, SettingsSchema)
     if not (menu_item and (menu_item.sub_item_table or menu_item.sub_item_table_func)) then return nil end
+    local text = QuickPanel.dialText(item, menu_item)
     return {
-        text = QuickPanel.dialText(item, menu_item),
-        pick = function(on_done) openList(plugin, item, menu_item, on_done) end,
+        text = text,
+        value = text:match("^.-: (.+)$") or text,
+        pick = function(on_done, anchor) openList(plugin, item, menu_item, on_done, anchor) end,
     }
 end
 

@@ -41,7 +41,7 @@ Its buttons stand in one row: **→ Chat**, **Copy**, then **Update**, **Redo** 
 
 | Row of More… | What it does |
 |---|---|
-| **Export** | Saves the artifact as a Markdown file, named after the book, the artifact and the time and headed by the book, model, date and coverage, in a folder you pick. The Book Hub's ☰ menu has **Export all artifacts…** |
+| **Export** | Saves the artifact as a Markdown file, named after the book, the artifact and the time and headed by the book, model, date and coverage, in a folder you pick. Long-press for **Chat & Export Settings…**, whose Save Location is the folder it starts in. The Book Hub's ☰ menu has **Export all artifacts…** |
 | **Artifacts** | Goes to the book's other saved results |
 | **→ Group** | Goes to the group's other books, when the book is in a group |
 | **Open Doc** | Opens the book. Offered when no book is open |

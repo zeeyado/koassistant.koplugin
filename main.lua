@@ -19180,8 +19180,9 @@ end
 --- @param menu_items table: Array of menu items from build*Menu functions
 --- @param close_on_select boolean: If true, close popup after selection (default: true)
 --- @param on_close_callback function: Optional, run at every exit of the popup
---- @param anchor function: Optional, the button the popup hangs from (returns its dimen):
----   the list opens beside it, as wide as its rows, instead of in the middle of the screen
+--- @param anchor function: Optional, the button the popup hangs from (returns its dimen;
+---   it is handed the popup, for a caller that places it by its size): the list opens
+---   beside it, as wide as its rows, instead of in the middle of the screen
 function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_close_callback, anchor)
   local ButtonDialog = require("ui/widget/buttondialog")
   local self_ref = self
@@ -19285,7 +19286,7 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
   self._quick_settings_dialog = ButtonDialog:new{
     title = title,
     buttons = buttons,
-    anchor = anchor,
+    anchor = anchor and function() return anchor(self_ref._quick_settings_dialog) end,
     shrink_unneeded_width = anchor ~= nil,
     -- Handle escape key and tap-outside to return to parent dialog
     tap_close_callback = function()
