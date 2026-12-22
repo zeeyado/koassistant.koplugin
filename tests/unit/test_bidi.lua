@@ -432,4 +432,141 @@ TestRunner:test("plain text: a mixed line takes the Markdown view's direction, s
     TestRunner:assertTrue(not whole:find(LRM, 1, true) and not whole:find(RLM, 1, true), "a right-to-left window: no marks")
 end)
 
+-- ── Pairs of brackets (B981) ────────────────────────────────────────────────
+-- MuPDF gives each bracket the side of the letters beside it, so a pair behind
+-- words of the other direction came out in two halves. The marks are written
+-- {L} and {R} here. That MuPDF then draws each of these in one piece, and that
+-- no random line is left with a torn pair: tests/scenarios/s33_bracket_pairs.lua.
+local HAIFA = "عائد إلى حيفا"
+local function marks(s)
+    return (s:gsub("\226\128\142", "{L}"):gsub("\226\128\143", "{R}"))
+end
+local function held(cases, side)
+    for _i, c in ipairs(cases) do
+        TestRunner:assertEqual(marks(Bidi._holdLine(c[1], side)), c[2] or c[1], c[3] or c[1])
+    end
+end
+
+TestRunner:test("brackets in a left-to-right line: the year behind an Arabic or Hebrew title, in the order the line is read", function()
+    held({
+        { "The novel " .. HAIFA .. " (1969) is short.", "The novel " .. HAIFA .. " {L}(1969) is short." },
+        { "The novel " .. HAIFA .. " (1969)", "The novel " .. HAIFA .. " {L}(1969)", "at the line's end" },
+        { HAIFA .. " (1969) is short.", HAIFA .. " {L}(1969) is short.", "the title opens the line" },
+        { "Oz wrote מיכאל שלי (1968).", "Oz wrote מיכאל שלי {L}(1968)." },
+        { "In <b>" .. HAIFA .. "</b> (1969) he returns.", "In <b>" .. HAIFA .. "</b> {L}(1969) he returns." },
+        { "In «" .. HAIFA .. "» (1969) he returns.", "In «" .. HAIFA .. "» {L}(1969) he returns." },
+        { "He wrote " .. HAIFA .. " (1969-1972) and more.", "He wrote " .. HAIFA .. " {L}(1969-1972) and more." },
+        { "He wrote " .. HAIFA .. "&#91;1&#93; and more.", "He wrote " .. HAIFA .. "{L}&#91;1&#93; and more.",
+            "a source's number: the viewer hands square brackets on as entities" },
+        { "كتابه (١٩٦٩) is", "كتابه {L}(١٩٦٩) is", "Arabic-Indic digits" },
+        { "رجال (1963), بيت (1966) and " .. HAIFA .. " (1969)",
+            "رجال {L}(1963), بيت {L}(1966) and " .. HAIFA .. " {L}(1969)", "a list: each title with its own year" },
+        { "阿拉伯文 " .. HAIFA .. "（1969）很短", "阿拉伯文 " .. HAIFA .. "{L}（1969）很短", "full-width brackets" },
+    }, "L")
+end)
+
+TestRunner:test("brackets in a left-to-right line: words inside them", function()
+    held({
+        { "The author غسان كنفاني (أبو فايز) wrote it.", "The author غسان كنفاني (أبو فايز){R} wrote it.",
+            "Arabic behind Arabic belongs to it" },
+        { "The novel (رواية) " .. HAIFA .. " is short.", "The novel (رواية){L} " .. HAIFA .. " is short.",
+            "Arabic behind English stands in the line's direction" },
+        { "The author غسان (رواية novel) wrote it.", "The author غسان {L}(رواية novel) wrote it.",
+            "one English word inside: the line's direction" },
+        { "The word كتاب (kitāb) means book.", nil },
+        { "The term (مضاف إليه, genitive complement) is the second noun.", nil },
+        { "The novel (" .. HAIFA .. ") is short.", nil },
+    }, "L")
+end)
+
+TestRunner:test("a number inside an Arabic phrase, or behind a list of names, goes with the phrase", function()
+    held({
+        { "It says المادة (5) من القانون here.", nil, "the phrase goes on: whole as it is" },
+        { "Both رجال، بيت (1966) are his.", "Both رجال، بيت (1966){R} are his.",
+            "beside the second name, not the first" },
+        { "Both رجال (1963) وبيت (1966) are his.", "Both رجال (1963) وبيت (1966){R} are his." },
+    }, "L")
+end)
+
+TestRunner:test("brackets in a right-to-left line: what stands in them behind Latin words stays with those", function()
+    held({
+        { "التعلم الآلي Machine Learning (ML) هو فرع.", "التعلم الآلي Machine Learning (ML){L} هو فرع." },
+        { "רואים Deep Learning (DL) כאן.", "רואים Deep Learning (DL){L} כאן." },
+        { "قيمة f(2) تساوي أربعة.", "قيمة f(2){L} تساوي أربعة." },
+        { "كتب Edward Said&#91;1&#93; عن ذلك.", "كتب Edward Said&#91;1&#93;{L} عن ذلك." },
+        { "رواية Returning to Haifa (novel, 1969)", "رواية Returning to Haifa (novel, 1969){L}" },
+        { "الرواية (Haifa) Returning to Haifa هي.", "الرواية (Haifa){R} Returning to Haifa هي." },
+        { "التعلم الآلي (Machine Learning) هو فرع.", nil },
+        { "نشرت عام (1969) في بيروت (لبنان).", nil, "no other letters: whole by itself" },
+    }, "R")
+end)
+
+TestRunner:test("straight quotes: MuPDF lays a quoted passage out by its own first letter", function()
+    held({
+        { "The novel \"" .. HAIFA .. "\" (1969) is short.", "The novel \"" .. HAIFA .. "\" {L}(1969) is short." },
+        { "The title \"" .. HAIFA .. " (1969)\" is quoted.", nil, "inside the quotes the passage's direction holds the pair" },
+        { "The title &quot;" .. HAIFA .. " (1969)&quot; is quoted.", nil, "the same as an entity" },
+        { "قال \"Machine Learning (ML)\" ثم مضى.", nil },
+        { "He said \"the novel (رواية) " .. HAIFA .. "\" once.", "He said \"the novel (رواية){L} " .. HAIFA .. "\" once." },
+    }, "L")
+    held({ { "قال \"Machine Learning\" (ML) ثم مضى.", "قال \"Machine Learning\" (ML){L} ثم مضى." } }, "R")
+    -- a line whose only letters are Latin is no mixed one, and its quotes do not
+    -- count, until a mark of ours makes it one: then they do, whatever the marks
+    held({
+        { "\"Ulysses\" (p. ٣) 1922", "{R}\"Ulysses\" {R}(p. ٣) 1922" },
+        { "\"vol (no ٣ b) x\"", "{R}\"vol (no ٣ b) x\"", "a pair that holds by itself once the quotes count" },
+        { "Ulysses (p. ٣) 1922", "Ulysses {R}(p. ٣) 1922", "no quotes: the one mark" },
+    }, "R")
+end)
+
+TestRunner:test("what holds no pair is left as it is", function()
+    held({
+        { "1) " .. HAIFA .. " is", nil, "one bracket alone" },
+        { HAIFA .. " ( ) is", nil, "nothing inside" },
+        { "The novel " .. HAIFA .. " \226\129\166(1969)\226\129\169 is", nil, "the text carries an isolate of its own" },
+        { "Kanafani's novel (1969) is short.", nil, "no right-to-left letter" },
+        { "x < y " .. HAIFA .. " &lt;(1)&gt; is", "x < y " .. HAIFA .. " &lt;{L}(1)&gt; is", "a sign that opens no tag" },
+    }, "L")
+    local once = Bidi._holdLine("The novel " .. HAIFA .. " (1969) is short.", "L")
+    TestRunner:assertEqual(Bidi._holdLine(once, "L"), once, "a held line is held already")
+end)
+
+TestRunner:test("the page: each block's own direction, a line ends at a break, code as it was written", function()
+    local ar = "التعلم الآلي Machine Learning (ML) هو فرع."
+    local ar_held = "التعلم الآلي Machine Learning (ML){L} هو فرع."
+    local en = "In " .. HAIFA .. " (1969) he returns."
+    local en_held = "In " .. HAIFA .. " {L}(1969) he returns."
+    local html = "<p>" .. en .. "</p><p dir=\"rtl\">" .. ar .. "</p><ul><li>" .. en .. "</li></ul>"
+        .. "<blockquote dir=\"rtl\"><p dir=\"rtl\">" .. ar .. "</p></blockquote><p>" .. en .. "<br/>" .. HAIFA .. "<br>(1969)</p>"
+        .. "<pre><code>print(\"" .. HAIFA .. "\") -- (1)\n</code></pre><p>" .. en .. "</p>"
+    TestRunner:assertEqual(marks(Bidi.holdBrackets(html)),
+        "<p>" .. en_held .. "</p><p dir=\"rtl\">" .. ar_held .. "</p><ul><li>" .. en_held .. "</li></ul>"
+        .. "<blockquote dir=\"rtl\"><p dir=\"rtl\">" .. ar_held .. "</p></blockquote><p>" .. en_held .. "<br/>" .. HAIFA .. "<br>(1969)</p>"
+        .. "<pre><code>print(\"" .. HAIFA .. "\") -- (1)\n</code></pre><p>" .. en_held .. "</p>")
+    -- a cell says its own direction inside a table that runs the other way
+    TestRunner:assertEqual(marks(Bidi.holdBrackets("<p dir=\"rtl\"><table><tr><td dir=\"ltr\">" .. en .. "</td><td dir=\"rtl\">" .. ar
+        .. "</td></tr></table></p>")), "<p dir=\"rtl\"><table><tr><td dir=\"ltr\">" .. en_held .. "</td><td dir=\"rtl\">" .. ar_held
+        .. "</td></tr></table></p>")
+    -- a bracket in a link's address is none of the line's
+    TestRunner:assertEqual(marks(Bidi.holdBrackets("<p>See " .. HAIFA .. " <a href=\"https://x.org/a_(b)\">here</a> (1969).</p>")),
+        "<p>See " .. HAIFA .. " <a href=\"https://x.org/a_(b)\">here</a> (1969).</p>")
+    local english = "<p>Kanafani's novel (1969) is short.</p>"
+    TestRunner:assertEqual(Bidi.holdBrackets(english), english)
+    TestRunner:assertEqual(Bidi.holdBrackets(nil), nil)
+end)
+
+TestRunner:test("the marks go on the page alone: last but for the fonts' spans, in the two places that draw one", function()
+    local function source(path)
+        local f = assert(io.open(PLUGIN_DIR .. "/" .. path, "r"))
+        local s = f:read("*a")
+        f:close()
+        return s
+    end
+    TestRunner:assertTrue(source("koassistant/ui/chatgptviewer.lua"):find(
+        "return ScriptFonts.markRuns(Bidi.holdBrackets(html_body)), reply_break", 1, true) ~= nil,
+        "after the passes that match the HTML by its text (the page breaks), before the font spans")
+    TestRunner:assertTrue(source("koassistant/xray/xray_card.lua"):find("html = Bidi.holdBrackets(", 1, true) ~= nil,
+        "the X-Ray card's footnote panel, which KOReader draws")
+end)
+
 return TestRunner:summary()

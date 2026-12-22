@@ -527,6 +527,41 @@ TestRunner:test("the widget reads the letters once for a page with such letters,
     TestRunner:assertEqual(HS.readChars(nil), nil)
 end)
 
+TestRunner:test("a held word comes without the direction marks the window put beside its bracket (B981)", function()
+    local LRM, RLM = "\226\128\142", "\226\128\143"
+    local lines = { line(10, 40, { { "عن", 300, 340 }, { "(ML)" .. LRM, 200, 260 }, { "حيفا" .. RLM, 100, 160 } }) }
+    TestRunner:assertEqual(HS.dropMarks(lines), true)
+    TestRunner:assertEqual(lines[1][2].word .. "|" .. lines[1][3].word .. "|" .. lines[1][1].word, "(ML)|حيفا|عن")
+    TestRunner:assertEqual(HS.dropMarks(lines), false, "nothing left to take out")
+
+    -- the widget: KOReader's own answer for a line that runs one way is asked
+    -- for again once its words are clean, so the first hold has it already
+    local own_calls = 0
+    local page = { line(10, 40, { { "كلمة", 300, 340 }, { "f(2)" .. LRM, 200, 260 }, { "هنا", 100, 160 } }) }
+    local class = {}
+    class.__index = class
+    function class:updateHighlight()
+        own_calls = own_calls + 1
+        self.page_boxes = page
+        self.highlight_text, self.highlight_rects = page[1][2].word, { { x = 200, y = 10, w = 60, h = 30 } }
+        return true
+    end
+    local box = setmetatable({}, class)
+    HS.install(box)
+    local real_reader = HS.readChars
+    HS.readChars = function() return nil end
+    local ok, problem = pcall(function()
+        box.hold_start_pos, box.hold_end_pos = centre(page[1], 2), centre(page[1], 2)
+        TestRunner:assertEqual(box:updateHighlight(), true)
+        TestRunner:assertEqual(box.highlight_text, "f(2)")
+        TestRunner:assertEqual(own_calls, 2)
+        box:updateHighlight()
+        TestRunner:assertEqual(own_calls, 3, "once for a page")
+    end)
+    HS.readChars = real_reader
+    if not ok then error(problem, 0) end
+end)
+
 TestRunner:test("the wiring: every HTML widget of the plugin in which text can be selected gets it", function()
     local sites = {
         ["koassistant/ui/chatgptviewer.lua"] = 1,     -- the chat window's one builder (the minimal popup's text too)

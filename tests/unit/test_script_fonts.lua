@@ -319,7 +319,7 @@ TestRunner:test("the viewer: one CSS site with the rules, the pipeline ends with
     TestRunner:assertEqual(bare, 0, "no site without the rules")
     TestRunner:assertTrue(src:find("]], align_rule) .. (rtl_css or \"\")", 1, true) ~= nil, "the builder appends them last")
     TestRunner:assertTrue(src:find("function ChatGPTViewer:_scriptFontCSS(html_body)", 1, true) ~= nil, "the window's own reader of its configuration, per document")
-    TestRunner:assertTrue(src:find("return ScriptFonts.markRuns(html_body), reply_break", 1, true) ~= nil, "the span pass last")
+    TestRunner:assertTrue(src:find("return ScriptFonts.markRuns(Bidi.holdBrackets(html_body)), reply_break", 1, true) ~= nil, "the span pass last")
     TestRunner:assertTrue(src:find("function ChatGPTViewer.markdownHtml(text, opts)", 1, true) ~= nil
         and src:find("function ChatGPTViewer.viewerCSS(text_align, features, html_body)", 1, true) ~= nil, "the exports for the streaming window")
 end)

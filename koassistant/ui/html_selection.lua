@@ -342,6 +342,24 @@ function HtmlSelection.attachParts(lines, char_lines)
     return count
 end
 
+--- Take the direction marks out of the page's words. The window puts them
+--- beside a bracket for MuPDF's sake (Bidi.holdBrackets, B981), and a held
+--- "(ML)" was handed to the dictionary with one behind it. After attachParts,
+--- which finds a word's letters by its whole spelling. Pure.
+--- @return boolean whether a word had one
+function HtmlSelection.dropMarks(lines)
+    local found = false
+    for _i, line in ipairs(lines) do
+        for _j, word in ipairs(line) do
+            if type(word) == "table" and type(word.word) == "string" then
+                local clean, count = word.word:gsub("\226\128[\142\143]", "")
+                if count > 0 then word.word, found = clean, true end
+            end
+        end
+    end
+    return found
+end
+
 --- The letters of the page a widget shows, straight from MuPDF: a list of
 --- lines, each a list of { c = code point, x0, y0, x1, y1 } in the order MuPDF
 --- holds them, in the coordinates of the page's words. The same calls
@@ -428,8 +446,11 @@ function HtmlSelection.install(box)
         if lines._koassistant_parts == nil then
             -- once for a page that holds a right-to-left letter: where the
             -- letters of its words stand (which also says which lines are mixed)
-            local chars = HtmlSelection.hasRightToLeft(lines) and HtmlSelection.readChars(self) or nil
+            local rtl = HtmlSelection.hasRightToLeft(lines)
+            local chars = rtl and HtmlSelection.readChars(self) or nil
             lines._koassistant_parts = chars ~= nil and HtmlSelection.attachParts(lines, chars) or false
+            -- (KOReader's answer once more where this hold's word had one)
+            if rtl and HtmlSelection.dropMarks(lines) then own(self) end
         end
         if not (HtmlSelection.onMixedLine(lines, a) or HtmlSelection.onMixedLine(lines, b)) then
             return changed

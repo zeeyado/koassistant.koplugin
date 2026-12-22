@@ -1528,8 +1528,9 @@ end
 -- rebuild; the streaming window renders through the export below): the IPA
 -- reorder, the math pass, links, brackets, tables, luamd, the direction pass
 -- (post-bidi page breaks copy the classified opening tag so a split Arabic
--- paragraph keeps its direction, 2026-08-15), then the script runs' spans
--- last, since the page breaks match the HTML by its text. `viewer` is any
+-- paragraph keeps its direction, 2026-08-15), then the marks that hold a pair
+-- of brackets together (B981) and the script runs' spans last, since the page
+-- breaks match the HTML by its text. `viewer` is any
 -- table with render_math, text_align and configuration.
 --
 -- Two halves, so the streaming window can keep the first half's result for
@@ -1576,7 +1577,7 @@ local function finishHtml(viewer, html_body, opts)
     html_body, reply_break = applyExchangePageBreaks(html_body, viewer.configuration,
       opts.carry_anchor, opts.carry_occurrence, lands)
   end
-  return ScriptFonts.markRuns(html_body), reply_break
+  return ScriptFonts.markRuns(Bidi.holdBrackets(html_body)), reply_break
 end
 
 local function markdownHtml(viewer, text, opts)

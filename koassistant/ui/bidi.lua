@@ -15,6 +15,9 @@ draws NO marker in any configuration, so a list with a right-to-left item
 becomes paragraphs with a literal marker; a list without one stays a list.
 A table's columns run left to right whatever its direction, so a
 right-to-left table's rows are written in reverse (B693).
+MuPDF's rules know no pairs of brackets and drew one in two halves beside
+words of the other direction, so invisible marks hold it together
+(holdBrackets, B981: on the finished page alone).
 LTR blocks are left as they are (the body is LTR), so the markers other
 passes look for ("<p>◉ KOAssistant:</p>") stay untouched. Direction only:
 the fonts of the scripts are the script_fonts pass, which runs after this one.
@@ -382,6 +385,317 @@ function Bidi.addHtmlBidiAttributes(html, opts)
         if not next_start then break end
         at = next_start
     end
+    return table.concat(out)
+end
+
+-- A pair of brackets stays in one piece (B981). MuPDF's direction rules are
+-- older than the one that keeps the two together (N0 of Unicode's, UAX 9): each
+-- bracket goes with the letters beside it, so the "(1969)" behind an Arabic
+-- title in an English line, and the "(ML)" behind "Machine Learning" in an
+-- Arabic one, came out in two halves, one on each side of the words. An
+-- invisible direction mark beside a bracket does what the rule would.
+local MARKS = { L = "\226\128\142", R = "\226\128\143" }
+local CLOSED_BY = { ["("] = ")", ["["] = "]", ["{"] = "}", ["\239\188\136"] = "\239\188\137" }
+local CLOSES = { [")"] = true, ["]"] = true, ["}"] = true, ["\239\188\137"] = true }
+-- (the viewer hands the Markdown library its square brackets as entities)
+local ENTITIES = { ["&#91;"] = "[", ["&#93;"] = "]", ["&quot;"] = '"', ["&#34;"] = '"' }
+-- An embedding, an override or an isolate: a line with one is left as it is
+local EMBEDDINGS = { "\226\128[\170-\174]", "\226\129[\166-\169]" }
+
+-- What a character beyond ASCII gives a bracket near it: "L" / "R" for a
+-- letter or a mark of that direction, "N" for a digit, "A" for an Arabic-Indic
+-- one, a bracket as itself, nil for what takes its own side from its neighbours
+local function classOf(char)
+    if CLOSED_BY[char] or CLOSES[char] then return char end
+    if char == MARKS.L then return "L" elseif char == MARKS.R then return "R" end
+    if Bidi.hasRTL(char) then
+        if char:find("^\217[\160-\169]") then return "A" end
+        if char:find("^\219[\176-\185]") then return "N" end
+        -- the comma, the percent sign, the two ornate parentheses
+        if char == "\216\140" or char == "\217\170" or char:find("^\239\180[\190\191]") then return nil end
+        return "R"
+    end
+    if char == "\195\151" or char == "\195\183" then return nil end     -- the times and division signs
+    if char:find("^\239") and not char:find("^\239[\164-\172]") and not char:find("^\239\188[\161-\186]")
+        and not char:find("^\239\189[\129-\154\166-\191]") and not char:find("^\239\190") then
+        return nil      -- full-width punctuation, the selectors behind an emoji
+    end
+    return Bidi.tokenDirection(char) == "ltr" and "L" or nil
+end
+
+-- MuPDF lays out what stands between two straight quotes as a passage of its
+-- own, in the direction of its first letter or digit, when the line holds
+-- letters of both directions: to the brackets outside, the two quotes are
+-- letters of that direction, and a bracket inside goes by it, not by the line's.
+-- Returns, of a line with a quote, the direction it holds no letter of (a mark
+-- of that direction would make its quotes count).
+local function settleQuotes(head, tail)
+    local ltr, rtl, quoted
+    local item = head.next
+    while item ~= tail do
+        ltr = ltr or item.class == "L" or item.class == "N"
+        rtl = rtl or item.class == "R"
+        quoted = quoted or item.class == '"'
+        item = item.next
+    end
+    if not quoted then return nil end
+    if not ltr then return "L" elseif not rtl then return "R" end
+    local quote             -- the one that is open
+    item = head.next
+    while item ~= tail do
+        if item.class ~= '"' then
+            item.quote = quote
+        elseif quote then
+            item.class = quote.class
+            quote = nil
+        else
+            quote = item
+            local inside = item.next
+            while inside ~= tail and inside.class ~= '"' and item.class == '"' do
+                if inside.class == "R" then
+                    item.class = "R"
+                elseif inside.class == "L" or inside.class == "N" then
+                    item.class = "L"
+                end
+                inside = inside.next
+            end
+        end
+        item = item.next
+    end
+    -- (one that is never closed runs to the line's end)
+    if quote and quote.class ~= '"' then tail.class = quote.class end
+    return nil
+end
+
+-- What stands on a line besides its spaces and punctuation, in order: runs of
+-- letters, runs of digits, brackets, straight quotes; { class, at, after }
+-- each, linked both ways, between two ends that count as letters of the
+-- line's direction. Returns the first end, and what settleQuotes says.
+local function lineItems(s, base)
+    local head, tail = { class = base, at = 1, after = 1 }, { class = base, at = #s + 1 }
+    head.next, tail.prev = tail, head
+    local i = 1
+    while i <= #s do
+        local b, class, after = s:byte(i), nil, nil
+        if b == 60 then         -- a tag
+            after = s:match("^</?%a[^<>]*>()", i)
+        elseif b == 38 then     -- an entity
+            after = s:match("^&#?%w+;()", i)
+            class = after and ENTITIES[s:sub(i, after - 1)]
+        elseif b >= 128 then
+            after = s:match("^[\192-\255][\128-\191]*()", i)
+            class = after and classOf(s:sub(i, after - 1))
+        else
+            after = s:match("^[A-Za-z]+()", i)
+            if after then
+                class = "L"
+            else
+                after = s:match("^[0-9]+()", i)
+                if after then
+                    class = "N"
+                else
+                    local char = s:sub(i, i)
+                    class = (CLOSED_BY[char] or CLOSES[char] or char == '"') and char
+                end
+            end
+        end
+        after = after or i + 1
+        if class then
+            local last = tail.prev
+            if last ~= head and last.class == class and last.after == i and class:find("%a") then
+                last.after = after
+            else
+                local item = { class = class, at = i, after = after, prev = last, next = tail }
+                last.next, tail.prev = item, item
+            end
+        end
+        i = after
+    end
+    return head, settleQuotes(head, tail)
+end
+
+-- The side an item gives the brackets near it: a digit goes with the last
+-- letter before it when that is a left-to-right one; a bracket gives none, nor
+-- does a quote with neither letter nor digit behind it
+local function sideOf(item)
+    if item.class == "A" then return "R" end
+    if item.class == "N" then
+        repeat item = item.prev until item.class == "L" or item.class == "R"
+    end
+    return (item.class == "L" or item.class == "R") and item.class or nil
+end
+
+-- The side of the nearest letter or digit before ("prev") or behind ("next")
+local function beside(item, way)
+    local side
+    repeat
+        item = item[way]
+        side = sideOf(item)
+    until side
+    return side
+end
+
+-- Whether two items next to each other are words of one phrase: nothing but
+-- spaces, quotes and hyphens between them (tags and joiners left out)
+local function onePhrase(s, item, next_item)
+    local gap = s:sub(item.after, next_item.at - 1):gsub("<[^<>]*>", "")
+        :gsub("\226\128[\139-\143\152-\159]", ""):gsub("\194[\171\187]", "")
+    return not gap:find("[^%s'\"-]")
+end
+
+-- Whether a number in brackets stands behind ONE right-to-left name of a
+-- left-to-right line that goes on in its own direction: "TITLE (1969) is", and
+-- not a number inside a longer phrase ("article (5) of the law", in Arabic)
+-- nor the one at the end of a list of names
+local function behindOneName(s, open, close)
+    local word = open.prev
+    if word.class ~= "R" then return false end
+    if close.next.class == "R" and onePhrase(s, close, close.next) then return false end
+    while word.prev.class == "R" do
+        if not onePhrase(s, word.prev, word) then return false end
+        word = word.prev
+    end
+    return beside(word, "prev") == "L"
+end
+
+-- The side a pair of brackets belongs to, nil for one with no letter and no
+-- digit in it. The line's (the quoted passage's: base), when anything of that
+-- direction stands inside; else that of the words before it.
+local function sideOfPair(s, open, close, base)
+    local other, letters
+    local item = open.next
+    while item ~= close do
+        local side = sideOf(item)
+        if side == base then return base end
+        if side then
+            other = side
+            letters = letters or item.class == side
+        end
+        item = item.next
+    end
+    if not other then return nil end
+    if beside(open, "prev") == base then return base end
+    -- (one step beyond the standard's rule, which puts the year on the far
+    -- side of the title: an English line reads "TITLE (1969)")
+    if base == "L" and not letters and behindOneName(s, open, close) then return base end
+    return other
+end
+
+-- One line of text with the marks its brackets need
+local function holdLine(s, base)
+    if not (s:find("[%(%[{]") or s:find("&#91;", 1, true) or s:find("\239\188\136", 1, true)) or not Bidi.hasRTL(s) then
+        return s
+    end
+    -- (a right-to-left line with no other letter holds its brackets by itself)
+    if base == "R" and not s:gsub("<[^<>]*>", ""):find("[A-Za-z\"\195-\213\225\227-\238]") then return s end
+    for _i, pattern in ipairs(EMBEDDINGS) do
+        if s:find(pattern) then return s end
+    end
+    local head, missing = lineItems(s, base)
+    local open, held = {}, {}
+    local item = head.next
+    while item do
+        if CLOSED_BY[item.class] then
+            open[#open + 1] = item
+        elseif CLOSES[item.class] then
+            for i = #open, 1, -1 do
+                if CLOSED_BY[open[i].class] == item.class then
+                    -- (one that a quote's edge cuts through is no pair)
+                    if open[i].quote == item.quote then held[#held + 1] = { open[i], item } end
+                    for j = #open, i, -1 do open[j] = nil end
+                    break
+                end
+            end
+        end
+        item = item.next
+    end
+    if #held == 0 then return s end
+    table.sort(held, function(a, b) return a[1].at < b[1].at end)
+    -- What MuPDF makes of a bracket: the side of its two neighbours where they
+    -- agree, else the line's
+    local function drawnOn(bracket, own_base)
+        local before = beside(bracket, "prev")
+        return before == beside(bracket, "next") and before or own_base
+    end
+    local more, wakes
+    local function mark(side, at, before)
+        local new = { class = side, mark = MARKS[side], at = at, after = at, prev = before.prev, next = before }
+        before.prev.next, before.prev = new, new
+        more, wakes = true, wakes or side == missing
+    end
+    -- (a mark is a letter to the brackets around it: again until all hold)
+    for _pass = 1, 4 do
+        more = false
+        for _i, pair in ipairs(held) do
+            local from, to = pair[1], pair[2]
+            local own_base = from.quote and from.quote.class ~= '"' and from.quote.class or base
+            local side = sideOfPair(s, from, to, own_base)
+            if side then
+                if drawnOn(from, own_base) ~= side then mark(side, from.at, from) end
+                if drawnOn(to, own_base) ~= side then mark(side, to.after, to.next) end
+            end
+        end
+        if not more then break end
+    end
+    -- (the first of its direction on a line with straight quotes: they count from
+    -- now on, so the line is worked out anew, with one such mark at its start)
+    if wakes then return holdLine((s:gsub("^%s*", "%0" .. MARKS[missing], 1)), base) end
+    local out, at = {}, 1
+    item = head.next
+    while item do
+        if item.mark then
+            out[#out + 1] = s:sub(at, item.at - 1)
+            out[#out + 1] = item.mark
+            at = item.at
+        end
+        item = item.next
+    end
+    out[#out + 1] = s:sub(at)
+    return table.concat(out)
+end
+Bidi._holdLine = holdLine  -- test seam
+
+--- The HTML with every pair of brackets held together (above): for the page
+--- alone, after the passes that match the HTML by its text and before the
+--- script runs' spans, never for a text that is saved. Needs the blocks'
+--- directions (addHtmlBidiAttributes). A line ends at a block's edge, a line
+--- break and a picture, where MuPDF begins to judge anew; code in a block is
+--- left as it is.
+function Bidi.holdBrackets(html)
+    if not Bidi.hasRTL(html) then return html end
+    local out, from = {}, 1
+    local blocks = {}       -- the blocks around the place: { name, side = "L" | "R" | nil in code }
+    local side = "L"
+    local function line(to)
+        local s = html:sub(from, to)
+        out[#out + 1] = side and holdLine(s, side) or s
+    end
+    for at, shut, name, attrs, after in html:gmatch("()<(/?)(%w+)([^<>]*)>()") do
+        if not INLINE_TAGS[name] or name == "br" or name == "img" then
+            line(at - 1)
+            out[#out + 1] = html:sub(at, after - 1)
+            from = after
+            if shut == "/" then
+                for i = #blocks, 1, -1 do
+                    if blocks[i].name == name then
+                        for j = #blocks, i, -1 do blocks[j] = nil end
+                        break
+                    end
+                end
+                side = "L"
+                if blocks[1] then side = blocks[#blocks].side end
+            elseif not INLINE_TAGS[name] and name ~= "hr" then
+                local dir = attrs:match('dir="(%a+)"')
+                if name == "pre" or not side then
+                    side = nil
+                elseif dir then
+                    side = dir == "rtl" and "R" or "L"
+                end
+                blocks[#blocks + 1] = { name = name, side = side }
+            end
+        end
+    end
+    line(#html)
     return table.concat(out)
 end
 

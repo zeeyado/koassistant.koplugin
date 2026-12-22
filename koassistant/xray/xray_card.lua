@@ -870,7 +870,7 @@ local function footnotePage(c, features)
     end
     -- Affordance: stock footnote panels do nothing on an inside tap, ours
     -- advances the card / opens the full entry — say so, muted
-    html = html .. block("koa-meta", c.hint)
+    html = Bidi.holdBrackets(html .. block("koa-meta", c.hint))
     local css = Bidi.pageRule(text_align)
         .. " .koa-line { margin-top: 0.4em; } .koa-meta { margin-top: 0.5em; font-size: 80%; color: #555555; }"
     local font_dir
