@@ -715,7 +715,7 @@ end
 --- The child ships {status_code, body} through the pipe as JSON.
 --- @param url string
 --- @param opts table: same fields as fetchInSubprocess (method, headers, body,
----                    timeout); resolved_ip is filled here (parent-side DNS —
+---                    timeout, redirect); resolved_ip is filled here (parent-side DNS —
 ---                    a forked child must NEVER resolve on macOS).
 ---                    keep_headers = function(response_headers) -> table|nil,
 ---                    run in the child: the small table of plain strings it
@@ -735,6 +735,7 @@ function BaseHandler.fetchAsync(url, opts, on_done)
             headers = opts.headers,
             body = opts.body,
             timeout = opts.timeout,
+            redirect = opts.redirect,
             resolved_ip = resolved_ip,
         })
         local kept

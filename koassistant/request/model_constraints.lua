@@ -14,6 +14,7 @@
 -- The non-curated layers live in koassistant/request/model_overrides.lua.
 
 local ModelOverrides = require("koassistant.request.model_overrides")
+local ModelFacts = require("koassistant.request.model_facts")
 
 local ModelConstraints = {
     openai = {
@@ -1084,10 +1085,9 @@ ModelConstraints._context_windows = {
 --- fewer false alarms, and true overflows still self-report via the provider
 --- error. The 0.9 factor leaves headroom for prompt scaffolding + output.
 function ModelConstraints.checkContextWindow(provider, model, chars)
-    local provider_windows = ModelConstraints._context_windows[provider]
-    if not provider_windows or not model or not chars or chars <= 0 then return nil end
+    if not model or not chars or chars <= 0 then return nil end
     local best, best_len
-    for win_model, win_val in pairs(provider_windows) do
+    for win_model, win_val in pairs(ModelConstraints._context_windows[provider] or {}) do
         if model == win_model
                 or model:match("^" .. win_model:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1")) then
             if not best_len or #win_model > best_len then
@@ -1095,6 +1095,10 @@ function ModelConstraints.checkContextWindow(provider, model, chars)
             end
         end
     end
+    -- A model the plugin does not list: the window its provider's own list
+    -- states, before a window matched by the name's start
+    local stated = ModelConstraints.statedFacts(provider, model)
+    if stated and type(stated.context) == "number" then best = stated.context end
     if not best then return nil end
     local est_tokens = math.floor(chars / 4)
     return est_tokens >= math.floor(best * 0.9), best, est_tokens
@@ -2347,7 +2351,9 @@ local function isSnapshotOf(model, name)
 end
 
 --- Whether the plugin lists this model: its id, or a dated snapshot of it, is
---- named by one of the provider's reasoning profile rows or capability lists.
+--- named by one of the provider's reasoning profile rows or capability lists,
+--- or is in the provider's picker list (on a gateway one family row covers
+--- several models that were each probed: the picker names them).
 --- A prefix match alone does not count, which is what tells a new release from
 --- the older model its name starts with (ModelConstraints.unlisted).
 --- @param provider string|nil
@@ -2363,7 +2369,30 @@ function ModelConstraints.isListed(provider, model)
             if isSnapshotOf(model, name) then return true end
         end
     end
+    local picker = require("koassistant.request.model_lists")[provider]
+    if type(picker) == "table" then
+        for _idx, name in ipairs(picker) do
+            if isSnapshotOf(model, name) then return true end
+        end
+    end
     return false
+end
+
+--- What the provider's own model list states about a model the plugin does
+--- not list (B953; ModelFacts' shape, read when the model was added or
+--- picked). nil for a listed model, whose own rows were probed and come first,
+--- and for a model nothing was read for.
+--- Where a model's facts come from, first answer wins: the reader's
+--- custom_models.lua, the plugin's own rows for a listed model, this, the
+--- family's unlisted entry, a row matched by the name's start, nothing.
+--- @param provider string|nil
+--- @param model string|nil
+--- @return table|nil
+function ModelConstraints.statedFacts(provider, model)
+    if type(provider) ~= "string" or type(model) ~= "string" then return nil end
+    local stated = ModelOverrides.stated(provider, model)
+    if not stated or ModelConstraints.isListed(provider, model) then return nil end
+    return stated
 end
 
 -- The provider's entry of ModelConstraints.unlisted when it stands for this
@@ -2388,11 +2417,26 @@ local function unlistedDefault(provider, model)
 end
 
 -- Capabilities that can be granted by derived provider metadata after a curated
--- miss, mapped to the wire-parameter name the metadata reports (OpenRouter
--- supported_parameters). Derived data never overrides a curated grant.
+-- miss, mapped to the wire-parameter name the metadata reports (Ollama's
+-- capabilities, Test provider's findings). Derived data never overrides a
+-- curated grant.
 local DERIVED_PARAM_FOR_CAP = {
     tools = "tools",
 }
+
+-- What a provider's statement answers about a capability: true, false, or nil
+-- where it says nothing of it. "takes tools" grants AI Book Tools (the callers
+-- still ask ToolWire.hasAdapter), and a stated "no" counts as well.
+local function statedCapability(stated, capability)
+    if capability == "tools" then
+        if stated.tools ~= nil then return stated.tools == true end
+    elseif capability == "reasoning" then
+        if stated.reasoning ~= nil then return stated.reasoning == true end
+    elseif capability == "no_forced_tool_choice" then
+        if stated.forced_tool ~= nil then return stated.forced_tool == false end
+    end
+    return nil
+end
 
 --- The curated per-model constraint table for a provider (prefix-matched), e.g.
 --- ModelConstraints.openai["gpt-5.6"] = { temperature = 1.0 }. Shared by apply()
@@ -2412,8 +2456,9 @@ end
 
 --- Check if a model supports a specific capability
 --- Resolution: user override (grant/deny) → for a model the plugin does not list,
---- what its family's unlisted entry says (ModelConstraints.unlisted) → curated
---- lists → derived metadata.
+--- what its provider's own list states (ModelConstraints.statedFacts), then what
+--- its family's unlisted entry says (ModelConstraints.unlisted) → curated lists →
+--- derived metadata.
 --- @param provider string: Provider name (e.g., "anthropic", "openai")
 --- @param model string: Model name (e.g., "claude-sonnet-4-5-20250929")
 --- @param capability string: Capability name (e.g., "extended_thinking", "reasoning")
@@ -2422,6 +2467,12 @@ function ModelConstraints.supportsCapability(provider, model, capability)
     local override = ModelOverrides.capabilityOverride(provider, model, capability)
     if override ~= nil then
         return override
+    end
+
+    local stated = ModelConstraints.statedFacts(provider, model)
+    if stated then
+        local answer = statedCapability(stated, capability)
+        if answer ~= nil then return answer end
     end
 
     local unlisted = unlistedDefault(provider, model)
@@ -2575,12 +2626,14 @@ function ModelConstraints.logAdjustments(provider, adjustments)
     end
 end
 
---- Known max-output ceiling for a model, or nil. Three layers:
+--- Known max-output ceiling for a model, or nil. Four layers:
 ---   user (custom_models.lua)  — explicit intent, corrects staleness either way
 ---   learned (derived cache)   — parsed from the provider's OWN max_tokens 400
 ---                               by the self-heal; empirical, so it beats a
 ---                               curated guess (a wrong curated value is exactly
 ---                               what produced the 400 it was learned from)
+---   stated (derived cache)    — the provider's own model list, for a model the
+---                               plugin does not list (ModelConstraints.statedFacts)
 ---   curated (_max_output_tokens below)
 local function lookupMaxOutput(provider, model)
     local user_cap = ModelOverrides.maxOutputTokens(provider, model)
@@ -2588,6 +2641,11 @@ local function lookupMaxOutput(provider, model)
 
     local learned = ModelOverrides.derivedMaxOutput(provider, model)
     if learned then return learned end
+
+    -- a model the plugin does not list: what its provider's own list states,
+    -- before a ceiling matched by the name's start
+    local stated = ModelConstraints.statedFacts(provider, model)
+    if stated and type(stated.max_output) == "number" then return stated.max_output end
 
     local provider_caps = ModelConstraints._max_output_tokens[provider]
     if not provider_caps or not model then return nil end
@@ -3396,9 +3454,116 @@ end
 -- Reasoning resolution
 --------------------------------------------------------------------------------
 
+-- How a reasoning profile built from a provider's statement is shaped on that
+-- provider's wire (applyReasoningParams sends by provider, so the profile has
+-- to be the kind its branch expects).
+--   family       true: the statement is laid over the family's unlisted entry
+--                (ModelConstraints.unlisted), and says nothing where that entry
+--                does not stand for the model
+--   axis         the reasoning axis of the provider's requests
+--   off_option   what stands for off on this wire (nil: the wire's own off)
+--   open_ladder  the levels where the list states reasoning with no levels
+--                of its own (OpenRouter: null "imposes no limit")
+local STATED_SHAPE = {
+    anthropic = { family = true },
+    openrouter = { axis = "effort", open_ladder = { "low", "medium", "high" } },
+    opencode = { axis = "effort", off_option = "none" },
+    opencode_go = { axis = "effort", off_option = "none" },
+}
+
+local function listedIn(options, name)
+    for _idx, option in ipairs(options) do
+        if option == name then return true end
+    end
+    return false
+end
+
+-- The level a profile takes in place of one it does not have: the nearest lower
+-- level it has, its lowest when it has none below (a low wish never becomes a
+-- high bill). A name outside the plugin's ladder, or a profile whose levels are,
+-- resolves to the profile's default level.
+local function nearestLevel(profile, wanted)
+    local rank = {}
+    for index, name in ipairs(ModelFacts.EFFORT_ORDER) do rank[name] = index end
+    local wanted_rank = rank[wanted]
+    local below, below_rank, lowest, lowest_rank
+    for _idx, option in ipairs(profile.options) do
+        local option_rank = rank[option]
+        if option_rank then
+            if wanted_rank and option_rank < wanted_rank and (not below_rank or option_rank > below_rank) then
+                below, below_rank = option, option_rank
+            end
+            if not lowest_rank or option_rank < lowest_rank then
+                lowest, lowest_rank = option, option_rank
+            end
+        end
+    end
+    if not wanted_rank then return profile.default_option or profile.options[1] end
+    return below or lowest or profile.default_option or profile.options[1]
+end
+
+-- The reasoning profile a provider's statement gives a model the plugin does
+-- not list, or nil where the statement does not settle one (the next step of
+-- getReasoningProfile then decides, as before). "Cannot be turned off" makes
+-- Off the lowest level; the levels are the stated ones.
+local function statedProfile(provider, model, stated)
+    local shape = STATED_SHAPE[provider]
+    if not shape or stated.reasoning == nil then return nil end
+    local base
+    if shape.family then
+        local entry = unlistedDefault(provider, model)
+        if not entry then return nil end
+        base = entry.profile
+    end
+    if stated.reasoning == false then
+        return { match = model, stated = true, axis = "none", default_state = "off",
+            can_disable = false, can_enable = false }
+    end
+    local can_disable = stated.can_disable
+    if can_disable == nil then can_disable = base and base.can_disable end
+    if can_disable == nil then return nil end
+    local default_state = base and base.default_state or "on"
+    if stated.default_on == false and can_disable then default_state = "off" end
+    local options = (type(stated.efforts) == "table" and #stated.efforts > 0) and stated.efforts
+        or (base and base.options) or shape.open_ladder
+    local axis = base and base.axis or shape.axis
+    if not options then
+        -- it reasons and the list names no level: off and on where it can be
+        -- turned off (on sends nothing: the model's own default), else nothing
+        -- to steer
+        if not can_disable then
+            return { match = model, stated = true, axis = "none", default_state = "on",
+                can_disable = false, can_enable = false }
+        end
+        return { match = model, stated = true, axis = "binary", default_state = default_state,
+            can_disable = true, can_enable = true, off_option = shape.off_option,
+            stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } }
+    end
+    -- The level when reasoning is asked for with none named: the one the list
+    -- states, else the family's, else "high" or the nearest level below it.
+    -- (Three reads, never an ipairs over them: a missing first one would end it.)
+    local default_option = stated.default_effort
+    if not (default_option and listedIn(options, default_option)) then
+        default_option = base and base.default_option
+    end
+    if not (default_option and listedIn(options, default_option)) then
+        default_option = listedIn(options, "high") and "high" or nearestLevel({ options = options }, "high")
+    end
+    return { match = model, stated = true, axis = axis, default_state = default_state,
+        can_disable = can_disable, can_enable = true,
+        options = options, default_option = default_option,
+        off_option = can_disable and (stated.off or shape.off_option) or nil,
+        stance_map = {
+            minimal = can_disable and { state = "off" } or { state = "on", option = options[1] },
+            maximum = { state = "on", option = options[#options] },
+        },
+        needs_no_sampling = base and base.needs_no_sampling or nil }
+end
+
 --- Look up the reasoning profile for a provider/model.
 --- Resolution: user profile (custom_models.lua, first match) → for a model the
---- plugin does not list, its family's unlisted profile (ModelConstraints.unlisted),
+--- plugin does not list, the profile its provider's own list gives it
+--- (ModelConstraints.statedFacts), then its family's unlisted profile (ModelConstraints.unlisted),
 --- never the row of an older model its name starts with → builtin list (first
 --- prefix match; a `generic = true` catch-all yields to derived metadata that says
 --- the model has NO controllable reasoning) → synthetic passthrough for
@@ -3410,6 +3575,11 @@ function ModelConstraints.getReasoningProfile(provider, model)
     local user_profile = ModelOverrides.findProfile(provider, model)
     if user_profile then
         return user_profile
+    end
+    local stated = ModelConstraints.statedFacts(provider, model)
+    if stated then
+        local profile = statedProfile(provider, model, stated)
+        if profile then return profile end
     end
     local unlisted = unlistedDefault(provider, model)
     if unlisted then
@@ -3543,15 +3713,12 @@ function ModelConstraints.resolveReasoning(provider, model, layers)
         end
     end
     -- A level the profile does not list (a pref stored for another model, an
-    -- action's effort from another provider's ladder) resolves to the
-    -- default level, never to a literal the provider refuses (the sweep of
-    -- 2026-11-06); budget numbers are untouched
-    if type(option) == "string" and type(profile.options) == "table" and #profile.options > 0 then
-        local listed = false
-        for _i, o in ipairs(profile.options) do
-            if o == option then listed = true end
-        end
-        if not listed then option = profile.default_option or profile.options[1] end
+    -- action's effort from another provider's ladder) resolves to the nearest
+    -- lower level the profile has, never to a literal the provider refuses
+    -- (the sweep of 2026-11-06); budget numbers are untouched
+    if type(option) == "string" and type(profile.options) == "table" and #profile.options > 0
+            and not listedIn(profile.options, option) then
+        option = nearestLevel(profile, option)
     end
 
     decision.option = (type(option) == "string") and option or nil  -- resolved level name (for display)

@@ -1,0 +1,848 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "id": "claude-opus-5-6",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "Claude Opus 5.6",
+   "canonical_id": "anthropic/claude-opus-5-6",
+   "type": "chat",
+   "family": "claude-opus",
+   "open_weights": false,
+   "release_date": "2026-12-21",
+   "last_updated": "2026-12-21",
+   "modalities": {
+    "input": [
+     "text",
+     "image/jpeg",
+     "image/png",
+     "image/gif",
+     "image/webp",
+     "application/pdf"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "effort": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ]
+    },
+    "cache": {
+     "explicit": {
+      "ttl": [
+       "5m",
+       "1h"
+      ],
+      "max_breakpoints": 4,
+      "targets": [
+       "tools",
+       "system",
+       "messages"
+      ],
+      "min_tokens": 512
+     }
+    },
+    "temperature": false,
+    "top_p": false,
+    "top_k": false,
+    "system_updates": true,
+    "effort_updates": true,
+    "batch": true
+   },
+   "limit": {
+    "context": 1000000,
+    "output": 128000
+   },
+   "api": {
+    "messages": {
+     "base_url": "https://opencode.ai/inference/anthropic/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/anthropic",
+      "opencodeai": "@opencode/ai/providers/anthropic"
+     },
+     "capabilities": {
+      "tools": {
+       "strict": true,
+       "choice": [
+        "auto",
+        "none"
+       ],
+       "search": true,
+       "updates": [
+        "add",
+        "remove",
+        "replace"
+       ],
+       "async": true
+      }
+     }
+    }
+   },
+   "recommended_api": "messages"
+  },
+  {
+   "id": "claude-haiku-5-5",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "Claude Haiku 5.5",
+   "canonical_id": "anthropic/claude-haiku-5-5",
+   "type": "chat",
+   "family": "claude-haiku",
+   "open_weights": false,
+   "release_date": "2026-10-07",
+   "last_updated": "2026-10-07",
+   "modalities": {
+    "input": [
+     "text",
+     "image/jpeg",
+     "image/png",
+     "image/gif",
+     "image/webp",
+     "application/pdf"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "toggle": true,
+     "effort": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ]
+    },
+    "cache": {
+     "explicit": {
+      "ttl": [
+       "5m",
+       "1h"
+      ],
+      "max_breakpoints": 4,
+      "targets": [
+       "tools",
+       "system",
+       "messages"
+      ],
+      "min_tokens": 512
+     }
+    },
+    "structured_output": true,
+    "temperature": false,
+    "top_p": false,
+    "top_k": false,
+    "system_updates": true,
+    "effort_updates": true,
+    "batch": true
+   },
+   "limit": {
+    "context": 1000000,
+    "output": 128000
+   },
+   "api": {
+    "messages": {
+     "base_url": "https://opencode.ai/inference/anthropic/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/anthropic",
+      "opencodeai": "@opencode/ai/providers/anthropic"
+     },
+     "capabilities": {
+      "tools": {
+       "strict": true,
+       "choice": [
+        "auto",
+        "none",
+        "required",
+        "tool"
+       ],
+       "search": true,
+       "updates": [
+        "add",
+        "remove",
+        "replace"
+       ],
+       "async": true
+      }
+     }
+    }
+   },
+   "recommended_api": "messages"
+  },
+  {
+   "id": "kimi-k3",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "Kimi K3",
+   "canonical_id": "moonshotai/kimi-k3",
+   "type": "chat",
+   "family": "kimi",
+   "open_weights": true,
+   "release_date": "2026-07-16",
+   "last_updated": "2026-07-16",
+   "modalities": {
+    "input": [
+     "text",
+     "image/jpeg",
+     "image/png",
+     "image/gif",
+     "image/webp",
+     "image/bmp",
+     "image/heic",
+     "image/heif",
+     "video/mp4",
+     "video/mpeg",
+     "video/mov",
+     "video/avi",
+     "video/x-flv",
+     "video/mpg",
+     "video/webm",
+     "video/wmv",
+     "video/3gpp"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "toggle": true,
+     "effort": [
+      "low",
+      "high",
+      "max"
+     ]
+    },
+    "cache": {
+     "implicit": true
+    },
+    "structured_output": true,
+    "temperature": false,
+    "top_p": false,
+    "top_k": false,
+    "system_updates": true,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 1048576,
+    "output": 1048576
+   },
+   "api": {
+    "chat-completions": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/openai-compatible",
+      "opencodeai": "@opencode/ai/providers/openai-compatible"
+     },
+     "compatibility": {
+      "reasoning_field": "reasoning_content"
+     },
+     "capabilities": {
+      "tools": {
+       "strict": true,
+       "choice": [
+        "auto",
+        "none",
+        "required"
+       ],
+       "updates": [
+        "add"
+       ],
+       "async": false
+      }
+     }
+    }
+   },
+   "recommended_api": "chat-completions"
+  },
+  {
+   "id": "glm-5.3",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "GLM-5.3",
+   "canonical_id": "zhipuai/glm-5.3",
+   "type": "chat",
+   "family": "glm",
+   "open_weights": true,
+   "release_date": "2026-08-14",
+   "last_updated": "2026-08-14",
+   "modalities": {
+    "input": [
+     "text"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "effort": [
+      "low",
+      "high",
+      "max"
+     ]
+    },
+    "cache": {
+     "implicit": true
+    },
+    "structured_output": true,
+    "temperature": true,
+    "top_p": true,
+    "top_k": true,
+    "system_updates": true,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 1000000,
+    "output": 131072
+   },
+   "api": {
+    "chat-completions": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/openai-compatible",
+      "opencodeai": "@opencode/ai/providers/openai-compatible"
+     },
+     "compatibility": {
+      "reasoning_field": "reasoning_content"
+     },
+     "capabilities": {
+      "tools": {
+       "choice": [
+        "auto"
+       ],
+       "updates": [],
+       "async": false
+      }
+     }
+    }
+   },
+   "recommended_api": "chat-completions"
+  },
+  {
+   "id": "minimax-m3",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "MiniMax-M3",
+   "canonical_id": "minimax/MiniMax-M3",
+   "type": "chat",
+   "family": "minimax-m",
+   "open_weights": true,
+   "release_date": "2026-06-01",
+   "last_updated": "2026-06-01",
+   "modalities": {
+    "input": [
+     "text",
+     "image/jpeg",
+     "image/png",
+     "image/gif",
+     "image/webp",
+     "video/mp4",
+     "video/x-msvideo",
+     "video/quicktime",
+     "video/x-matroska"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "toggle": true
+    },
+    "cache": {
+     "implicit": true
+    },
+    "temperature": true,
+    "top_p": true,
+    "top_k": false,
+    "system_updates": false,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 512000,
+    "output": 128000
+   },
+   "api": {
+    "chat-completions": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/openai-compatible",
+      "opencodeai": "@opencode/ai/providers/openai-compatible"
+     },
+     "compatibility": {
+      "reasoning_field": "reasoning_content"
+     },
+     "capabilities": {
+      "tools": {
+       "choice": [
+        "auto"
+       ],
+       "updates": [],
+       "async": false
+      }
+     }
+    }
+   },
+   "recommended_api": "chat-completions"
+  },
+  {
+   "id": "big-pickle",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "Big Pickle",
+   "type": "chat",
+   "family": "big-pickle",
+   "open_weights": false,
+   "release_date": "2025-10-17",
+   "last_updated": "2025-10-17",
+   "modalities": {
+    "input": [
+     "text"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true
+    },
+    "structured_output": true,
+    "temperature": true,
+    "system_updates": false,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 200000,
+    "input": 160000,
+    "output": 32000
+   },
+   "api": {
+    "chat-completions": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/openai-compatible",
+      "opencodeai": "@opencode/ai/providers/openai-compatible"
+     },
+     "compatibility": {
+      "reasoning_field": "reasoning_content"
+     },
+     "capabilities": {
+      "tools": {
+       "updates": [],
+       "async": false
+      }
+     }
+    }
+   },
+   "recommended_api": "chat-completions"
+  },
+  {
+   "id": "mistral-large-4",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "Mistral Large 4",
+   "canonical_id": "mistral/mistral-large-4",
+   "type": "chat",
+   "family": "mistral-large",
+   "open_weights": true,
+   "release_date": "2026-10-05",
+   "last_updated": "2026-10-05",
+   "modalities": {
+    "input": [
+     "text",
+     "image/png",
+     "image/jpeg",
+     "image/webp",
+     "image/gif"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "effort": [
+      "none",
+      "high"
+     ]
+    },
+    "cache": {
+     "implicit": true
+    },
+    "structured_output": true,
+    "temperature": true,
+    "top_p": true,
+    "top_k": false,
+    "system_updates": true,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 524288,
+    "output": 262144
+   },
+   "api": {
+    "chat-completions": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/mistral",
+      "opencodeai": "@opencode/ai/providers/mistral"
+     },
+     "capabilities": {
+      "tools": {
+       "strict": true,
+       "choice": [
+        "auto",
+        "none",
+        "required",
+        "tool"
+       ],
+       "updates": [],
+       "async": false
+      }
+     }
+    }
+   },
+   "recommended_api": "chat-completions"
+  },
+  {
+   "id": "deepseek-v4.1-flash",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "DeepSeek V4.1 Flash 1214",
+   "canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+   "type": "chat",
+   "family": "deepseek-flash",
+   "open_weights": true,
+   "release_date": "2026-12-14",
+   "last_updated": "2026-12-14",
+   "modalities": {
+    "input": [
+     "text",
+     "image/jpeg",
+     "image/png",
+     "image/gif",
+     "image/webp"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "toggle": true,
+     "effort": [
+      "low",
+      "high",
+      "max"
+     ]
+    },
+    "cache": {
+     "implicit": true
+    },
+    "structured_output": true,
+    "temperature": true,
+    "top_p": true,
+    "top_k": true,
+    "system_updates": true,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 1000000,
+    "output": 384000
+   },
+   "api": {
+    "chat-completions": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/openai-compatible",
+      "opencodeai": "@opencode/ai/providers/openai-compatible"
+     },
+     "compatibility": {
+      "reasoning_field": "reasoning_content"
+     },
+     "capabilities": {
+      "tools": {
+       "choice": [
+        "auto",
+        "none",
+        "required",
+        "tool"
+       ],
+       "updates": [],
+       "async": false
+      }
+     }
+    }
+   },
+   "recommended_api": "chat-completions"
+  },
+  {
+   "id": "text-embedding-3-small",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "text-embedding-3-small",
+   "type": "embedding",
+   "canonical_id": "openai/text-embedding-3-small",
+   "family": "text-embedding",
+   "open_weights": false,
+   "release_date": "2024-01-25",
+   "last_updated": "2024-01-25",
+   "modalities": {
+    "input": [
+     "text"
+    ],
+    "output": [
+     "embedding"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": false
+    },
+    "reasoning": {
+     "supported": false
+    },
+    "temperature": false,
+    "top_p": false,
+    "top_k": false,
+    "system_updates": false,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 8192,
+    "output": 0
+   },
+   "api": {
+    "embeddings": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/openai",
+      "opencodeai": "@opencode/ai/providers/openai/embeddings"
+     }
+    }
+   },
+   "recommended_api": "embeddings"
+  },
+  {
+   "id": "kimi-k3.1-pro",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "Kimi K3.1 Pro",
+   "canonical_id": "moonshotai/kimi-k3.1-pro",
+   "type": "chat",
+   "family": "kimi-pro",
+   "open_weights": true,
+   "release_date": "2026-10-23",
+   "last_updated": "2026-10-23",
+   "modalities": {
+    "input": [
+     "text",
+     "image/jpeg",
+     "image/png",
+     "image/gif",
+     "image/webp",
+     "image/bmp",
+     "image/heic",
+     "image/heif",
+     "video/mp4",
+     "video/mpeg",
+     "video/mov",
+     "video/avi",
+     "video/x-flv",
+     "video/mpg",
+     "video/webm",
+     "video/wmv",
+     "video/3gpp"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "default": {
+      "type": "effort",
+      "value": "max"
+     },
+     "effort": [
+      "low",
+      "high",
+      "max"
+     ]
+    },
+    "structured_output": true,
+    "temperature": false,
+    "top_p": false,
+    "top_k": false,
+    "system_updates": false,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 1048576,
+    "output": 1048576
+   },
+   "api": {
+    "chat-completions": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/openai-compatible",
+      "opencodeai": "@opencode/ai/providers/openai-compatible"
+     },
+     "compatibility": {
+      "reasoning_field": "reasoning_content"
+     },
+     "capabilities": {
+      "tools": {
+       "strict": true,
+       "choice": [
+        "auto",
+        "none",
+        "required"
+       ],
+       "updates": [],
+       "async": false
+      }
+     }
+    }
+   },
+   "recommended_api": "chat-completions"
+  },
+  {
+   "id": "gpt-5.3-codex",
+   "object": "model",
+   "created": 1797943711,
+   "owned_by": "opencode",
+   "name": "GPT-5.3 Codex",
+   "canonical_id": "openai/gpt-5.3-codex",
+   "type": "chat",
+   "family": "gpt-codex",
+   "open_weights": false,
+   "release_date": "2026-02-05",
+   "last_updated": "2026-02-05",
+   "modalities": {
+    "input": [
+     "text",
+     "image/jpeg",
+     "image/png",
+     "image/gif",
+     "image/webp",
+     "application/pdf"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "capabilities": {
+    "tools": {
+     "supported": true
+    },
+    "reasoning": {
+     "supported": true,
+     "effort": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+     ]
+    },
+    "structured_output": true,
+    "temperature": true,
+    "top_p": true,
+    "top_k": false,
+    "system_updates": true,
+    "effort_updates": false
+   },
+   "limit": {
+    "context": 400000,
+    "input": 272000,
+    "output": 128000
+   },
+   "api": {
+    "responses": {
+     "base_url": "https://opencode.ai/inference/openai/v1",
+     "sdk": {
+      "aisdk": "@ai-sdk/openai",
+      "opencodeai": "@opencode/ai/providers/openai/responses"
+     },
+     "capabilities": {
+      "tools": {
+       "strict": true,
+       "choice": [
+        "auto",
+        "none",
+        "required",
+        "tool"
+       ],
+       "freeform": [
+        "text",
+        "lark",
+        "regex"
+       ],
+       "updates": [],
+       "async": false
+      }
+     }
+    }
+   },
+   "recommended_api": "responses"
+  }
+ ]
+}

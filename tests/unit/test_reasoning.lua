@@ -1651,16 +1651,24 @@ TestRunner:test("a retired id bakes its replacement's reasoning (the wire sends 
     TestRunner:assertEqual(got and got.off_option, want.off_option, "and its off")
 end)
 
-TestRunner:test("a level the profile does not list resolves to the default level", function()
+TestRunner:test("a level the profile does not list resolves to the nearest level below it", function()
+    -- this model's levels are low, medium, high
     local d = ModelConstraints.resolveReasoning("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b",
         { action_override = { force = "on", effort = "xhigh" } })
-    TestRunner:assertEqual(d.effort, "high", "an unlisted effort: the default")
+    TestRunner:assertEqual(d.effort, "high", "a level above its highest: its highest")
     local m = ModelConstraints.resolveReasoning("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b",
         { model_pref = { state = "on", effort = "minimal" } })
-    TestRunner:assertEqual(m.effort, "high", "a stale pref: the default")
+    TestRunner:assertEqual(m.effort, "low", "a stale pref below its lowest: its lowest, never its default (high)")
     local ok_level = ModelConstraints.resolveReasoning("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b",
         { action_override = { force = "on", effort = "low" } })
     TestRunner:assertEqual(ok_level.effort, "low", "a listed level stays")
+    local unknown = ModelConstraints.resolveReasoning("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        { action_override = { force = "on", effort = "turbo" } })
+    TestRunner:assertEqual(unknown.effort, unknown.profile.default_option, "a name that is no level: the default")
+    -- a ladder with a gap: Opus 4.6 has low, medium, high, max
+    local gap = ModelConstraints.resolveReasoning("anthropic", "claude-opus-4-6",
+        { action_override = { force = "on", effort = "xhigh" } })
+    TestRunner:assertEqual(gap.effort, "high", "xhigh on a model without it: high, not max")
 end)
 
 TestRunner:test("every NVIDIA id with an effort profile has the reasoning capability", function()

@@ -1,0 +1,66 @@
+{
+ "data": {
+  "id": "anthropic/claude-opus-5.6",
+  "canonical_slug": "anthropic/claude-opus-5.6-20261221",
+  "is_open_weight": false,
+  "name": "Anthropic: Claude Opus 5.6",
+  "created": 1797877359,
+  "context_length": 1000000,
+  "architecture": {
+   "modality": "text+image+file->text",
+   "input_modalities": [
+    "text",
+    "image",
+    "file"
+   ],
+   "output_modalities": [
+    "text"
+   ],
+   "tokenizer": "Claude",
+   "instruct_type": null
+  },
+  "top_provider": {
+   "context_length": 1000000,
+   "max_completion_tokens": 128000,
+   "is_moderated": true
+  },
+  "per_request_limits": null,
+  "supported_parameters": [
+   "include_reasoning",
+   "max_completion_tokens",
+   "max_tokens",
+   "reasoning",
+   "reasoning_effort",
+   "response_format",
+   "stop",
+   "structured_outputs",
+   "tool_choice",
+   "tools",
+   "verbosity"
+  ],
+  "default_parameters": {},
+  "supported_voices": null,
+  "knowledge_cutoff": null,
+  "expiration_date": null,
+  "links": {
+   "details": "/api/v1/models/anthropic/claude-opus-5.6-20261221/endpoints"
+  },
+  "endpoints": [
+   "/api/v1/chat/completions",
+   "/api/v1/completions",
+   "/api/v1/messages",
+   "/api/v1/responses"
+  ],
+  "reasoning": {
+   "mandatory": true,
+   "supported_efforts": [
+    "max",
+    "xhigh",
+    "high",
+    "medium",
+    "low"
+   ],
+   "default_effort": "medium"
+  }
+ }
+}

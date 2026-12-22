@@ -90,22 +90,29 @@ local function cut(name)
     return main_src:sub(s + 1, e + 4)
 end
 local chunk = table.concat({
-    "local UIManager, InfoMessage, Notification, T, _, logger, configuration = ...",
+    "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr = ...",
     "local AskGPT = {}",
     cut("modelListRequest"), cut("parseModelList"), cut("fetchProviderModels"),
-    cut("startFetchModels"), cut("testProvider"),
+    cut("fetchModelListAsync"), cut("startFetchModels"), cut("testProvider"),
+    cut("keepStatedFacts"), cut("readStatedFacts"), cut("refreshStatedFacts"),
+    cut("showFetchedModelsPicker"),
     "return AskGPT",
 }, "\n")
-local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, Notification, T, _, logger, {})
+local wifi_on = true
+local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, Notification, T, _, logger, {},
+    { isWifiOn = function() return wifi_on end })
 
 local STUB = { id = "custom_stub", name = "Stub", base_url = "http://127.0.0.1:1/v1/chat/completions",
     default_model = "stub-model", api_key_required = false }
 local reports, pickers
-local function plugin()
+-- `at` = { id, base_url }: the plugin as a built-in provider at that address
+-- (the stub server of the reader's own by default)
+local function plugin(at)
     reports, pickers = {}, {}
     return setmetatable({
         settings = { readSetting = function() return { provider = "anthropic" } end },
         getProviderDescriptor = function()
+            if at then return { id = at.id, name = at.id, base_url = at.base_url, is_custom = false } end
             return { id = STUB.id, name = STUB.name, base_url = STUB.base_url,
                 default_model = STUB.default_model, is_custom = true }
         end,
@@ -116,8 +123,8 @@ local function plugin()
         showProviderTestReport = function(_self, provider, model, results, caps)
             reports[#reports + 1] = { provider = provider, model = model, results = results, caps = caps }
         end,
-        showFetchedModelsPicker = function(_self, provider_id, ids)
-            pickers[#pickers + 1] = { provider = provider_id, ids = ids }
+        showFetchedModelsPicker = function(_self, provider_id, ids, _filter, _on_change, facts)
+            pickers[#pickers + 1] = { provider = provider_id, ids = ids, facts = facts }
         end,
     }, { __index = AskGPT })
 end
@@ -321,8 +328,234 @@ TestRunner:test("Test provider: a step that cannot be built is a line of the rep
         second.detail)
 end)
 
+-- ------------------------------------------------------------------ what a list states (B953)
+-- The answers are the providers' own, cut from their lists (tests/fixtures/model_lists/)
+local function fixtureText(name)
+    local f = assert(io.open(PLUGIN_DIR .. "/tests/fixtures/model_lists/" .. name, "rb"))
+    local text = f:read("*a")
+    f:close()
+    return text
+end
+local OPENROUTER = { id = "openrouter", base_url = "http://127.0.0.1:1/openrouter/v1/chat/completions" }
+local ANTHROPIC = { id = "anthropic", base_url = "http://127.0.0.1:1/anthropic/v1/messages" }
+local OPENCODE = { id = "opencode", base_url = "http://127.0.0.1:1/opencode/v1/chat/completions" }
+
+-- Runs `fn` with the record's file in a folder of this run's own
+local function withStore(fn)
+    local saved = package.loaded["datastorage"]
+    local dir = string.format("%s/koa_flow_model_facts_%d_%d", os.getenv("TMPDIR") or "/tmp", os.time(), math.random(1, 1e9))
+    os.execute('mkdir -p "' .. dir .. '"')
+    package.loaded["datastorage"] = { getSettingsDir = function() return dir end }
+    ModelOverrides._setDerivedForTests(false)
+    local ok, err = pcall(fn)
+    os.remove(dir .. "/koassistant_model_caps.lua")
+    os.remove(dir)
+    package.loaded["datastorage"] = saved
+    ModelOverrides._setDerivedForTests(false)
+    if not ok then error(err, 0) end
+end
+
+local function notices()
+    local out = {}
+    for _idx, w in ipairs(ui.shown) do
+        if w._widget == "ui/widget/notification" then out[#out + 1] = tostring(w.text) end
+    end
+    return out
+end
+
+TestRunner:test("Fetch models: what the list states goes to the picker, and a tap keeps it for the model added", function()
+    reset()
+    withStore(function()
+        local p = plugin(OPENROUTER)
+        p:startFetchModels("openrouter")
+        TestRunner:assertEqual(sent[1].url, "http://127.0.0.1:1/openrouter/v1/models", "the list, at the provider's address")
+        answer(1, 200, fixtureText("openrouter.json"))
+        local facts = pickers[1] and pickers[1].facts
+        TestRunner:assertTrue(type(facts) == "table", "the picker is handed what the list states")
+        TestRunner:assertEqual(facts["anthropic/claude-opus-5.6"].can_disable, false, "per model")
+        -- the real picker, on the same list
+        local saved_models = {}
+        p.showFetchedModelsPicker = AskGPT.showFetchedModelsPicker
+        p.getProviderDisplayName = function() return "OpenRouter" end
+        p.saveCustomModel = function(_self, _provider, id)
+            if saved_models[id] then return false, "already there" end
+            saved_models[id] = true
+            return true
+        end
+        reset()
+        p:showFetchedModelsPicker("openrouter", pickers[1].ids, "nemotron", nil, facts)
+        ui:tap("nvidia/nemotron-3-ultra-550b-a55b")
+        TestRunner:assertEqual(#sent, 0, "the list is in hand: nothing is fetched for the tap")
+        local kept = ModelOverrides.stated("openrouter", "nvidia/nemotron-3-ultra-550b-a55b")
+        TestRunner:assertTrue(kept ~= nil, "what the list states of it is kept")
+        TestRunner:assertEqual(kept.tools, true, "its tools")
+        TestRunner:assertEqual(table.concat(kept.efforts, ","), "medium,high", "its levels")
+        TestRunner:assertEqual(ModelOverrides.stated("openrouter", "moonshotai/kimi-k3"), nil,
+            "and of no model the reader did not add")
+    end)
+end)
+
+TestRunner:test("Fetch models: Add all keeps what the list states of the models it added", function()
+    reset()
+    withStore(function()
+        local p = plugin(OPENROUTER)
+        local decoded = json.decode(fixtureText("openrouter.json"))
+        local ids, facts = p:parseModelList({ url = "x", provider = "openrouter" }, 200, fixtureText("openrouter.json"))
+        TestRunner:assertEqual(#ids, #decoded.data, "every id of the list")
+        p.showFetchedModelsPicker = AskGPT.showFetchedModelsPicker
+        p.getProviderDisplayName = function() return "OpenRouter" end
+        -- one of the two is there already: it is not added again
+        p.saveCustomModel = function(_self, _provider, id) return id ~= "google/gemini-3.7-flash" end
+        p:showFetchedModelsPicker("openrouter", ids, "gemini-3.", nil, facts)
+        ui:tap("Add all (2)")
+        TestRunner:assertTrue(ModelOverrides.stated("openrouter", "google/gemini-3.5-flash") ~= nil, "the one it added")
+        TestRunner:assertEqual(ModelOverrides.stated("openrouter", "google/gemini-3.7-flash"), nil,
+            "not the one that was there")
+    end)
+end)
+
+TestRunner:test("a list with no reader hands the picker nothing, and a tap keeps nothing", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p:startFetchModels("custom_stub")
+        answer(1, 200, '{"data":[{"id":"alpha","max_tokens":5,"capabilities":{"tools":{"supported":true}}}]}')
+        TestRunner:assertEqual(pickers[1].facts, nil, "a server of the reader's own: its list is not read for facts")
+        TestRunner:assertFalse(p:keepStatedFacts("custom_stub", nil, { "alpha" }), "nothing to keep")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "alpha"), nil)
+    end)
+end)
+
+TestRunner:test("a pick of a model the plugin does not list reads its one entry, once, and says so", function()
+    reset()
+    withStore(function()
+        local p = plugin(OPENROUTER)
+        p:readStatedFacts("openrouter", "anthropic/claude-opus-5.7")
+        TestRunner:assertEqual(#sent, 1, "one request")
+        TestRunner:assertEqual(sent[1].url, "http://127.0.0.1:1/openrouter/v1/model/anthropic/claude-opus-5.7",
+            "the address of that one model, at the provider's address")
+        TestRunner:assertEqual(sent[1].opts.redirect, false, "which follows no redirect (it carries the key)")
+        TestRunner:assertEqual(sent[1].opts.method, nil, "a read")
+        TestRunner:assertEqual(#ui.stack, 0, "nothing on screen meanwhile")
+        answer(1, 200, fixtureText("openrouter_one.json"))
+        local kept = ModelOverrides.stated("openrouter", "anthropic/claude-opus-5.7")
+        TestRunner:assertTrue(kept ~= nil, "kept under the id the reader picked")
+        TestRunner:assertEqual(kept.can_disable, false, "what the entry states")
+        TestRunner:assertEqual(table.concat(notices(), "|"), "Model capabilities detected", "one short notice")
+        reset()
+        p:readStatedFacts("openrouter", "anthropic/claude-opus-5.7")
+        TestRunner:assertEqual(#sent, 0, "a model with a record is not asked about again")
+    end)
+end)
+
+TestRunner:test("a pick: Anthropic's own address, the key in its header", function()
+    reset()
+    withStore(function()
+        local p = plugin(ANTHROPIC)
+        p:readStatedFacts("anthropic", "claude-opus-5-7")
+        TestRunner:assertEqual(sent[1].url, "http://127.0.0.1:1/anthropic/v1/models/claude-opus-5-7",
+            "under the list, without the list's page size")
+        TestRunner:assertEqual(sent[1].opts.headers and sent[1].opts.headers["x-api-key"], "unit-test-key")
+        answer(1, 200, fixtureText("anthropic_one.json"))
+        local kept = ModelOverrides.stated("anthropic", "claude-opus-5-7")
+        TestRunner:assertEqual(kept and kept.can_disable, false, "the entry, whatever id it answers with")
+        TestRunner:assertEqual(kept and kept.max_output, 128000)
+    end)
+end)
+
+TestRunner:test("a pick: a provider with no address for one model is asked for its list, and the exact row is read", function()
+    reset()
+    withStore(function()
+        local p = plugin(OPENCODE)
+        p:readStatedFacts("opencode", "kimi-k3.1-pro")
+        TestRunner:assertEqual(sent[1].url, "http://127.0.0.1:1/opencode/v1/models", "the list")
+        answer(1, 200, fixtureText("opencode.json"))
+        local kept = ModelOverrides.stated("opencode", "kimi-k3.1-pro")
+        TestRunner:assertEqual(kept and kept.default_effort, "max", "its own row")
+        reset()
+        p:readStatedFacts("opencode", "kimi-k9")
+        answer(1, 200, fixtureText("opencode.json"))
+        TestRunner:assertEqual(ModelOverrides.stated("opencode", "kimi-k9"), nil,
+            "a model the list lacks: nothing, never a row its name starts like")
+        TestRunner:assertEqual(#notices(), 0, "and no notice")
+    end)
+end)
+
+TestRunner:test("a pick asks nothing for a listed model, a provider without a reader, or no model", function()
+    reset()
+    withStore(function()
+        local ModelLists = require("koassistant.request.model_lists")
+        plugin(OPENROUTER):readStatedFacts("openrouter", ModelLists.openrouter[1])
+        plugin(ANTHROPIC):readStatedFacts("anthropic", ModelLists.anthropic[1])
+        plugin():readStatedFacts("custom_stub", "stub-model")
+        plugin(OPENROUTER):readStatedFacts("openrouter", "")
+        plugin(OPENROUTER):readStatedFacts("openrouter", nil)
+        plugin({ id = "openai", base_url = "http://127.0.0.1:1/openai/v1/chat/completions" })
+            :readStatedFacts("openai", "gpt-9")
+        TestRunner:assertEqual(#sent, 0, "no request")
+        wifi_on = false
+        local ok, err = pcall(function()
+            plugin(OPENROUTER):readStatedFacts("openrouter", "newlab/model-1")
+            TestRunner:assertEqual(#sent, 0, "Wi-Fi off: nothing is asked")
+        end)
+        wifi_on = true
+        if not ok then error(err, 0) end
+        plugin(OPENROUTER):readStatedFacts("openrouter", "newlab/model-1")
+        TestRunner:assertEqual(#sent, 1, "and the next pick, with Wi-Fi on, asks")
+    end)
+end)
+
+TestRunner:test("a pick: an answer that cannot be read changes nothing and says nothing", function()
+    for _idx, case in ipairs({
+        { 404, '{"error":{"message":"Model not found"}}', "the provider does not know the id" },
+        { nil, "connection refused", "no network" },
+        { 200, "<html>", "an answer that is no JSON" },
+        { 200, '{"data":{"id":"x"}}', "an entry that states nothing" },
+        { 200, "", "an empty answer" },
+    }) do
+        reset()
+        withStore(function()
+            local p = plugin(OPENROUTER)
+            p:readStatedFacts("openrouter", "newlab/model-1")
+            answer(1, case[1], case[2])
+            TestRunner:assertEqual(ModelOverrides.stated("openrouter", "newlab/model-1"), nil, case[3] .. ": no record")
+            TestRunner:assertEqual(#ui.shown, 0, case[3] .. ": nothing shown")
+        end)
+    end
+end)
+
+TestRunner:test("Refresh model capabilities: the list again, kept for the custom models it names", function()
+    reset()
+    withStore(function()
+        local p = plugin(OPENROUTER)
+        p:refreshStatedFacts("openrouter", { "moonshotai/kimi-k3", "newlab/gone", "meta-llama/llama-3.3-70b-instruct" })
+        TestRunner:assertEqual(#sent, 1, "one request: the list")
+        TestRunner:assertEqual(sent[1].url, "http://127.0.0.1:1/openrouter/v1/models")
+        TestRunner:assertEqual(sent[1].opts.redirect, false, "which follows no redirect")
+        TestRunner:assertTrue(topText():find("^Fetching model list") ~= nil, "behind the message that moves: " .. topText())
+        answer(1, 200, fixtureText("openrouter.json"))
+        TestRunner:assertEqual(#ui.stack, 1, "the message is closed, the result is up")
+        TestRunner:assertEqual(topText(), "Capabilities updated for 2 of 3 model(s)", "how many the list named")
+        TestRunner:assertTrue(ModelOverrides.stated("openrouter", "moonshotai/kimi-k3") ~= nil)
+        TestRunner:assertEqual(ModelOverrides.stated("openrouter", "meta-llama/llama-3.3-70b-instruct").reasoning, false)
+        TestRunner:assertEqual(ModelOverrides.stated("openrouter", "newlab/gone"), nil, "a model the list lacks keeps none")
+        reset()
+        p:refreshStatedFacts("openrouter", { "moonshotai/kimi-k3" })
+        answer(1, 503, "busy")
+        TestRunner:assertTrue(topText():find("Could not fetch models: HTTP 503", 1, true) ~= nil,
+            "a list that cannot be fetched says why: " .. topText())
+        reset()
+        p:refreshStatedFacts("openrouter", { "moonshotai/kimi-k3" })
+        tapMessage(ui:top())
+        TestRunner:assertTrue(sent[1].cancelled, "a tap on the message stops it")
+        TestRunner:assertEqual(#ui.stack, 0, "and nothing is shown")
+    end)
+end)
+
 TestRunner:test("neither flow holds the loop for a request", function()
-    for _idx, name in ipairs({ "startFetchModels", "testProvider" }) do
+    -- the list's fetch is one function: Fetch models and Refresh model
+    -- capabilities both go through it
+    for _idx, name in ipairs({ "fetchModelListAsync", "testProvider" }) do
         local body = cut(name)
         TestRunner:assertTrue(body:find("fetchAsync", 1, true) ~= nil, name .. " hands its requests to the fetch off the loop")
         TestRunner:assertTrue(body:find("fetchInSubprocess", 1, true) == nil and body:find("fetchProviderModels", 1, true) == nil,
@@ -330,6 +563,18 @@ TestRunner:test("neither flow holds the loop for a request", function()
         TestRunner:assertTrue(body:find('require("koassistant.ui.waiting").message{', 1, true) ~= nil,
             name .. " waits behind the message that moves")
     end
+    for _idx, name in ipairs({ "startFetchModels", "refreshStatedFacts" }) do
+        local body = cut(name)
+        TestRunner:assertTrue(body:find("self:fetchModelListAsync(", 1, true) ~= nil, name .. " asks through the one fetch")
+        TestRunner:assertTrue(body:find("fetchInSubprocess", 1, true) == nil and body:find("fetchProviderModels", 1, true) == nil,
+            name .. " sends none while the loop waits")
+    end
+    -- a model's own entry, read at a pick: off the loop too, and behind no
+    -- message (the pick itself is done; a failure says nothing)
+    local read = cut("readStatedFacts")
+    TestRunner:assertTrue(read:find("fetchAsync", 1, true) ~= nil, "readStatedFacts asks off the loop")
+    TestRunner:assertTrue(read:find("fetchInSubprocess", 1, true) == nil and read:find("fetchProviderModels", 1, true) == nil,
+        "and never while the loop waits")
 end)
 
 -- everything replaced goes back: one Lua process runs the whole suite

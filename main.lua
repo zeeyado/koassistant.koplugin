@@ -2501,32 +2501,64 @@ function AskGPT:fetchDerivedModelCaps(provider, model)
     -- persists true values anyway).
     return ModelOverrides.recordDerived(provider, model, params)
   end
-  if provider ~= "openrouter" then return false end
-  local BaseHandler = require("koassistant.api.base")
-  local json = require("json")
-  local ModelOverrides = require("koassistant.request.model_overrides")
-  local url = "https://openrouter.ai/api/v1/models/" .. model .. "/endpoints"
-  local code, body = BaseHandler.fetchInSubprocess(url, { timeout = 8 })
-  if tonumber(code) ~= 200 or type(body) ~= "string" or body == "" then return false end
-  local ok, decoded = pcall(json.decode, body)
-  -- Type-check every level: luajson decodes JSON null to a truthy function sentinel.
-  if not ok or type(decoded) ~= "table" or type(decoded.data) ~= "table"
-      or type(decoded.data.endpoints) ~= "table" then
-    return false
-  end
-  -- Union across endpoints: OpenRouter routes a request to an endpoint that supports
-  -- the params it carries, so "any endpoint supports it" is the correct semantics.
-  local params, seen = {}, false
-  for _idx, ep in ipairs(decoded.data.endpoints) do
-    if type(ep) == "table" and type(ep.supported_parameters) == "table" then
-      seen = true
-      for _j, p in ipairs(ep.supported_parameters) do
-        if type(p) == "string" then params[p] = true end
-      end
+  -- Every other provider: what its own model list states is read by
+  -- readStatedFacts (a pick) and keepStatedFacts (Fetch models), B953.
+  return false
+end
+
+--- Keep what a provider's own model list states about models the reader just
+--- added from it (B953): `facts` = the fetched list as ModelFacts read it
+--- (id -> facts), `ids` = the ones to keep. One write. The list is in hand, so
+--- nothing is fetched.
+--- @return boolean kept
+function AskGPT:keepStatedFacts(provider_id, facts, ids)
+  if type(facts) ~= "table" then return false end
+  local keep, any = {}, false
+  for _idx, id in ipairs(ids) do
+    if type(facts[id]) == "table" then
+      keep[id] = facts[id]
+      any = true
     end
   end
-  if not seen then return false end
-  return ModelOverrides.recordDerived(provider, model, params)
+  if not any then return false end
+  return require("koassistant.request.model_overrides").recordStated(provider_id, keep)
+end
+
+--- Read what a provider's own model list states about ONE model the plugin
+--- does not list, and keep it (B953): at a pick, so that a model added by hand
+--- goes out as its provider describes it (whether reasoning can be turned off,
+--- the levels, tools, the longest answer) and not as its name suggests. One
+--- small request off the UI loop, once per model (a model with a record is
+--- left alone; Refresh model capabilities reads again); a failure changes
+--- nothing and says nothing, and with Wi-Fi off nothing is asked (the next
+--- pick asks). Never at a send.
+function AskGPT:readStatedFacts(provider, model)
+  local ModelFacts = require("koassistant.request.model_facts")
+  if not ModelFacts.hasReader(provider) or type(model) ~= "string" or model == "" then return end
+  local ModelOverrides = require("koassistant.request.model_overrides")
+  if require("koassistant.request.model_constraints").isListed(provider, model)
+      or ModelOverrides.stated(provider, model) then
+    return
+  end
+  if not NetworkMgr:isWifiOn() then return end
+  local req = self:modelListRequest(provider, model)
+  if not req then return end
+  -- (no redirect: the request carries the key, and the address may be the reader's own)
+  require("koassistant.api.base").fetchAsync(req.url,
+    { timeout = 15, headers = req.headers, redirect = false },
+    function(code, body)
+      if tonumber(code) ~= 200 or type(body) ~= "string" or body == "" then return end
+      local ok, decoded = pcall(require("json").decode, body)
+      if not ok or type(decoded) ~= "table" then return end
+      local facts = ModelFacts.read(provider,
+        ModelFacts.entryFor(decoded, model, req.list_field, req.name_field))
+      if facts and ModelOverrides.recordStated(provider, { [model] = facts }) then
+        UIManager:show(Notification:new{
+          text = _("Model capabilities detected"),
+          timeout = 1.5,
+        })
+      end
+    end)
 end
 
 -- Resolve a provider descriptor for the universal fetch/test tooling (REVISION 2
@@ -2548,12 +2580,14 @@ function AskGPT:getProviderDescriptor(provider_id)
     -- so the fetch/derive/test tooling talks to the same server as the wire.
     base_url = self:ollamaRootUrl() .. "/api/chat"
   else
-    -- The handler's own URL hook (Z.AI, Qwen and Kimi pick the host from the
-    -- Region setting), so a China or US key lists and tests on its own platform
-    local ok, handler = pcall(require, "koassistant.api." .. provider_id)
-    if ok and type(handler) == "table" and type(handler.customizeUrl) == "function" then
-      base_url = handler:customizeUrl(base_url, { features = self.settings:readSetting("features") or {} })
-    end
+    -- The address this provider's chat requests go to (ConfigHelper.chatUrl):
+    -- the reader's own for it (configuration.lua) or the shipped one, through
+    -- the handler's own URL hook (Z.AI, Qwen and Kimi pick the host from the
+    -- Region setting), so a China or US key lists and tests on its own
+    -- platform, and a list or a model's entry is asked of the server the chat
+    -- goes to, never of another one
+    base_url = require("koassistant.core.config_helper").chatUrl(provider_id,
+      self.settings:readSetting("features") or {}) or base_url
   end
   return {
     id = provider_id,
@@ -2582,8 +2616,10 @@ end
 
 -- The request for a provider's live model list (18g; universal since REVISION 2
 -- M2): its list endpoint, its auth and the fields its answer names the ids in.
--- Returns { url, headers, list_field, name_field }, or nil + error.
-function AskGPT:modelListRequest(provider_id)
+-- With `model`, the request for that one model's entry where the provider has
+-- an address for one (ModelFacts.oneModelUrl), else the list again.
+-- Returns { url, headers, list_field, name_field, provider }, or nil + error.
+function AskGPT:modelListRequest(provider_id, model)
   local d = self:getProviderDescriptor(provider_id)
   if not d or not d.base_url or d.base_url == "" then
     return nil, _("Provider has no base URL")
@@ -2598,7 +2634,8 @@ function AskGPT:modelListRequest(provider_id)
   -- ({base}/chat/completions -> {base}/models, Bearer auth, data[].id).
   local models_url, headers, list_field, name_field
   if provider_id == "anthropic" then
-    models_url = d.base_url:gsub("/messages$", "/models")
+    -- its list comes 20 to a page unless asked for more
+    models_url = d.base_url:gsub("/messages$", "/models") .. "?limit=1000"
     headers = key and { ["x-api-key"] = key, ["anthropic-version"] = "2023-06-01" } or nil
   elseif provider_id == "ollama" then
     models_url = d.base_url:gsub("/api/chat$", "") .. "/api/tags"
@@ -2624,11 +2661,18 @@ function AskGPT:modelListRequest(provider_id)
     models_url = models_url:gsub("/+$", "") .. "/models"
     headers = key and { ["Authorization"] = "Bearer " .. key } or nil
   end
-  return { url = models_url, headers = headers, list_field = list_field, name_field = name_field }
+  if model then
+    models_url = require("koassistant.request.model_facts").oneModelUrl(provider_id, models_url, model)
+      or models_url
+  end
+  return { url = models_url, headers = headers, list_field = list_field, name_field = name_field,
+    provider = provider_id }
 end
 
 -- The ids in a model list's answer (`req` = modelListRequest's): a sorted
--- array, or nil + error.
+-- array, and what the list states about each model where the provider's list
+-- has a reader (id -> facts, koassistant/request/model_facts.lua; nil
+-- otherwise); or nil + error.
 function AskGPT:parseModelList(req, code, body)
   local json = require("json")
   if not tonumber(code) then
@@ -2675,7 +2719,7 @@ function AskGPT:parseModelList(req, code, body)
     return nil, _("No models found in the response")
   end
   table.sort(ids)
-  return ids
+  return ids, require("koassistant.request.model_facts").fromList(req.provider, decoded, list_field, name_field)
 end
 
 -- The live model list, fetched while the caller waits: for the short local
@@ -2689,36 +2733,69 @@ function AskGPT:fetchProviderModels(provider_id, opts)
   return self:parseModelList(req, code, body)
 end
 
--- Shared entry for the fetch flow (waiting message -> fetch -> picker/error).
--- The fetch runs off the UI loop behind a message that moves (B709: a blocked
--- loop can show nothing that moves, and a device that sleeps between screen
--- updates stopped mid-fetch until a touch). A tap on the message stops it.
-function AskGPT:startFetchModels(provider_id, on_change)
+-- A provider's live model list, fetched off the UI loop behind a message that
+-- moves (B709: a blocked loop can show nothing that moves, and a device that
+-- sleeps between screen updates stopped mid-fetch until a touch). A tap on the
+-- message stops it, and then nothing is called.
+-- @param on_done function: parseModelList's values, (ids, facts) or (nil, error)
+function AskGPT:fetchModelListAsync(provider_id, on_done)
   local self_ref = self
-  local function failed(err)
-    UIManager:show(InfoMessage:new{
-      text = T(_("Could not fetch models: %1"), err or _("unknown error")),
-    })
-  end
   local req, req_err = self:modelListRequest(provider_id)
-  if not req then return failed(req_err) end
+  if not req then return on_done(nil, req_err) end
   local cancel
   local note = require("koassistant.ui.waiting").message{
     text = _("Fetching model list..."),
     dismiss_callback = function() if cancel then cancel() end end,
   }
   UIManager:show(note)
-  cancel = require("koassistant.api.base").fetchAsync(req.url, { timeout = 15, headers = req.headers },
+  -- (no redirect: the request carries the key, and the address may be the reader's own)
+  cancel = require("koassistant.api.base").fetchAsync(req.url,
+    { timeout = 15, headers = req.headers, redirect = false },
     function(code, body)
       note.dismiss_callback = nil  -- our own close is not the reader's tap
       UIManager:close(note)
-      local ids, err = self_ref:parseModelList(req, code, body)
-      if ids then
-        self_ref:showFetchedModelsPicker(provider_id, ids, nil, on_change)
-      else
-        failed(err)
-      end
+      on_done(self_ref:parseModelList(req, code, body))
     end)
+end
+
+-- Shared entry for the fetch flow (waiting message -> fetch -> picker/error).
+function AskGPT:startFetchModels(provider_id, on_change)
+  local self_ref = self
+  self:fetchModelListAsync(provider_id, function(ids, facts_or_err)
+    if ids then
+      self_ref:showFetchedModelsPicker(provider_id, ids, nil, on_change, facts_or_err)
+    else
+      UIManager:show(InfoMessage:new{
+        text = T(_("Could not fetch models: %1"), facts_or_err or _("unknown error")),
+      })
+    end
+  end)
+end
+
+--- Read a provider's model list again and keep what it states about `models`
+--- (Manage custom models: Refresh model capabilities; B953), for the models
+--- added before the list was read and the ones added offline.
+function AskGPT:refreshStatedFacts(provider_id, models)
+  local self_ref = self
+  self:fetchModelListAsync(provider_id, function(ids, facts)
+    if not ids then
+      UIManager:show(InfoMessage:new{
+        text = T(_("Could not fetch models: %1"), facts or _("unknown error")),
+      })
+      return
+    end
+    local found = {}
+    if type(facts) == "table" then
+      for _idx, model in ipairs(models) do
+        if type(facts[model]) == "table" then found[#found + 1] = model end
+      end
+    end
+    local updated = self_ref:keepStatedFacts(provider_id, facts, found) and #found or 0
+    UIManager:show(Notification:new{
+      text = T(_("Capabilities updated for %1 of %2 model(s)"), updated, #models),
+      timeout = 2,
+    })
+  end)
 end
 
 -- Tap-to-add picker over a fetched model list (18g). Tapping a model adds it to the
@@ -2726,7 +2803,9 @@ end
 -- Big lists are capped at 30 visible rows — the filter narrows them.
 -- @param on_change function: optional, fired after each add so the model menu
 --        behind the picker refreshes its rows in place
-function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change)
+-- @param facts table: optional, what the fetched list states about each model
+--        (parseModelList's second value): kept for the models the reader adds
+function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change, facts)
   local self_ref = self
   local ButtonDialog = require("ui/widget/buttondialog")
   local provider_name = self:getProviderDisplayName(provider_id)
@@ -2762,7 +2841,7 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change)
             id = "close",
             callback = function()
               UIManager:close(input_dialog)
-              self_ref:showFetchedModelsPicker(provider_id, all_ids, filter, on_change)
+              self_ref:showFetchedModelsPicker(provider_id, all_ids, filter, on_change, facts)
             end,
           },
           {
@@ -2772,7 +2851,7 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change)
               local new_filter = input_dialog:getInputText()
               UIManager:close(input_dialog)
               if new_filter == "" then new_filter = nil end
-              self_ref:showFetchedModelsPicker(provider_id, all_ids, new_filter, on_change)
+              self_ref:showFetchedModelsPicker(provider_id, all_ids, new_filter, on_change, facts)
             end,
           },
         }},
@@ -2788,16 +2867,20 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change)
       text = T(_("Add all (%1)"), #ids),
       callback = function()
         UIManager:close(self_ref._fetched_models_dialog)
-        local added_n = 0
+        local added_n, added_ids = 0, {}
         for _idx, id in ipairs(ids) do
-          if self_ref:saveCustomModel(provider_id, id) then added_n = added_n + 1 end
+          if self_ref:saveCustomModel(provider_id, id) then
+            added_n = added_n + 1
+            added_ids[added_n] = id
+          end
         end
+        self_ref:keepStatedFacts(provider_id, facts, added_ids)
         UIManager:show(Notification:new{
           text = T(_("Added %1 model(s)"), added_n),
           timeout = 1.5,
         })
         if on_change then on_change() end
-        self_ref:showFetchedModelsPicker(provider_id, all_ids, filter, on_change)
+        self_ref:showFetchedModelsPicker(provider_id, all_ids, filter, on_change, facts)
       end,
     }})
   end
@@ -2819,12 +2902,13 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change)
         callback = function()
           UIManager:close(self_ref._fetched_models_dialog)
           local success, err = self_ref:saveCustomModel(provider_id, id_copy)
+          if success then self_ref:keepStatedFacts(provider_id, facts, { id_copy }) end
           UIManager:show(Notification:new{
             text = success and T(_("Added: %1"), id_copy) or (err or _("Failed to add model")),
             timeout = 1.5,
           })
           if success and on_change then on_change() end
-          self_ref:showFetchedModelsPicker(provider_id, all_ids, filter, on_change)
+          self_ref:showFetchedModelsPicker(provider_id, all_ids, filter, on_change, facts)
         end,
       }})
     end
@@ -4185,6 +4269,10 @@ function AskGPT:switchModel(provider, model, provider_display_name)
     UIManager:scheduleIn(0.2, function()
       self:fetchDerivedModelCaps("ollama", model)
     end)
+  else
+    -- A model the plugin does not list: what its provider's own list states
+    -- about it, once, in the background (B953)
+    self:readStatedFacts(provider, model)
   end
   -- Same key-setup offer as the provider picker (the selection stands
   -- either way — Cancel just leaves the key for later).
@@ -4726,23 +4814,10 @@ function AskGPT:buildModelMenu(simplified, provider_override)
                         -- (an inline write left the model under the active
                         -- provider, sweep 2026-11-06); it records the Ollama pick
                         -- and shows its own notice
+                        -- (and reads what the provider's own list states about the
+                        -- new model, readStatedFacts; Ollama's capabilities likewise)
                         self_ref:switchModel(provider, new_model, provider_display_name)
                         refresh()
-                        -- OpenRouter: derive capabilities (tools/reasoning) from the
-                        -- provider's per-model metadata so the new model works beyond
-                        -- the curated lists. Delayed so the notification paints first;
-                        -- offline failure is silent (family fallbacks still apply,
-                        -- retry via Manage custom models -> Refresh).
-                        if provider == "openrouter" then  -- Ollama's fetch is switchModel's
-                          UIManager:scheduleIn(0.2, function()
-                            if self_ref:fetchDerivedModelCaps(provider, new_model) then
-                              UIManager:show(Notification:new{
-                                text = _("Model capabilities detected"),
-                                timeout = 1.5,
-                              })
-                            end
-                          end)
-                        end
                       else
                         UIManager:show(Notification:new{
                           text = err or _("Failed to add model"),
@@ -5120,14 +5195,18 @@ function AskGPT:showManageCustomModelsMenu(provider, on_change)
     }})
   end
 
-  -- OpenRouter + Ollama: re-fetch derived capabilities for all custom models
-  -- (item 19 auto-derive; ollama = /api/show capabilities) — covers models
-  -- added before the feature existed and offline adds.
-  if provider == "openrouter" or provider == "ollama" then
+  -- Read again what the provider says about every custom model: its own model
+  -- list where that has a reader (B953), Ollama's /api/show capabilities.
+  -- Covers models added before the feature existed and offline adds.
+  local has_reader = require("koassistant.request.model_facts").hasReader(provider)
+  if has_reader or provider == "ollama" then
     table.insert(buttons, {{
       text = _("Refresh model capabilities"),
       callback = function()
         UIManager:close(self_ref._manage_models_dialog)
+        if has_reader then
+          return self_ref:refreshStatedFacts(provider, custom_models)
+        end
         local updated = 0
         for _idx, model in ipairs(custom_models) do
           if self_ref:fetchDerivedModelCaps(provider, model) then
