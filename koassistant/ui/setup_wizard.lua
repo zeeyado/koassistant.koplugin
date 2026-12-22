@@ -61,10 +61,13 @@ SetupWizard.PROVIDER_CHOICES = {
 
 -- The update check (the wizard's second face, 2026-10-19): the steps a
 -- release asks an existing install to look at, by version (the base version,
--- "-dev" dropped). A version with no entry runs no check; the stamp
--- features._wizard_version is written anyway, so a later release with one
--- fires once. Adding a step to a release = one function in CHAIN, its probe,
--- its key here and a line in NOTES (runUpdate).
+-- "-dev" dropped). An install is asked the steps of every listed release
+-- newer than its last check (the stamp features._wizard_version) and not
+-- newer than the version it runs (SetupWizard.updateStepsFor), so a reader
+-- who skips a release is still asked what it asked, and a version with no
+-- entry of its own runs the check of the releases before it (B947). Adding a
+-- step to a release = one function in CHAIN, its probe, its key here and a
+-- line in NOTES (runUpdate).
 SetupWizard.UPDATE_STEPS = {
     ["0.24.0"] = { "privacy", "icons", "gestures" },
     ["0.26.0"] = { "selection" },
@@ -300,16 +303,48 @@ function SetupWizard.baseVersion(v)
     return (tostring(v or ""):gsub("%-.*$", ""))
 end
 
+--- The steps an update check asks about (pure): those of every listed
+--- release newer than the install's last check and not newer than this
+--- version, the oldest release first, each step once (B947: a reader who
+--- skipped a release is still asked what it asked). last_version = the stamp
+--- features._wizard_version; with none, or one that does not read as a
+--- version, every listed release up to this version counts.
+function SetupWizard.updateStepsFor(last_version, this_version, update_steps)
+    local Versions = require("koassistant.storage.update_checker")
+    local this_base = SetupWizard.baseVersion(this_version)
+    if not Versions.parseVersion(this_base) then return {} end
+    local last_base = SetupWizard.baseVersion(last_version)
+    local has_last = Versions.parseVersion(last_base) ~= nil
+    local due = {}
+    for version, steps in pairs(update_steps or {}) do
+        if type(steps) == "table" and #steps > 0 and Versions.parseVersion(version)
+            and Versions.compareVersions(version, this_base) <= 0
+            and (not has_last or Versions.compareVersions(version, last_base) > 0) then
+            due[#due + 1] = version
+        end
+    end
+    table.sort(due, function(a, b) return Versions.compareVersions(a, b) < 0 end)
+    local keys, seen = {}, {}
+    for _idx, version in ipairs(due) do
+        for _j, key in ipairs(update_steps[version]) do
+            if not seen[key] then
+                seen[key] = true
+                keys[#keys + 1] = key
+            end
+        end
+    end
+    return keys
+end
+
 --- Which face an install gets at the first interaction (pure): "fresh"
---- (nothing set up: the welcome chain), "update" (a configured install, this
---- version lists update steps and the stamp is older) or "none". completed =
---- the completion stamp of either wizard, configured = the provider probe,
---- last_version = features._wizard_version (the old wizard wrote none).
+--- (nothing set up: the welcome chain), "update" (a configured install that
+--- has update steps to be asked, SetupWizard.updateStepsFor) or "none".
+--- completed = the completion stamp of either wizard, configured = the
+--- provider probe, last_version = features._wizard_version (the old wizard
+--- wrote none).
 function SetupWizard.faceFor(completed, configured, last_version, this_version, update_steps)
     if not completed and not configured then return "fresh" end
-    local base = SetupWizard.baseVersion(this_version)
-    local steps = update_steps and update_steps[base]
-    if steps and #steps > 0 and SetupWizard.baseVersion(last_version) ~= base then return "update" end
+    if #SetupWizard.updateStepsFor(last_version, this_version, update_steps) > 0 then return "update" end
     return "none"
 end
 
@@ -589,7 +624,8 @@ function SetupWizard.installFont(plugin, opts)
             cancel_text = _("Restart later"),
             ok_callback = function()
                 local ff = feats(plugin)
-                ff._wizard_resume = { update = ctx.update or false, mark_complete = ctx.mark_complete or false }
+                ff._wizard_resume = { update = ctx.update or false, mark_complete = ctx.mark_complete or false,
+                    steps = ctx.steps }
                 saveFeats(plugin, ff)
                 UIM:broadcastEvent(require("ui/event"):new("Restart"))
             end,
@@ -1167,7 +1203,18 @@ function SetupWizard.stepIcons(plugin, ctx, next_step)
                     SetupWizard.offerFontInstall(plugin, { wizard = ctx, done = next_step })
                 end
             end,
-            cancel_callback = advanceOnce,
+            -- Keep off is an answer (B946): stored as an explicit off, which
+            -- the icons probe reads as decided, so the check asks this once.
+            -- KOReader calls this for a tap outside the box too, which also
+            -- leaves the icons off.
+            cancel_callback = function()
+                local ff = feats(plugin)
+                if ff.enable_emoji_icons == nil then
+                    ff.enable_emoji_icons = false
+                    saveFeats(plugin, ff)
+                end
+                advanceOnce()
+            end,
         })
         return
     end
@@ -1493,20 +1540,22 @@ local PROBED = { provider = true, privacy = true, language = true, icons = true,
 
 -- opts: force (run every step), mark_complete (write the completion flag at
 -- the finish step: the first interaction passes this; dev runs never do),
--- update (the update check: only this version's listed steps, forced, plus
--- whatever is not set up yet; SetupWizard.shouldRun).
+-- update (the update check: the steps in opts.steps, forced, plus whatever
+-- is not set up yet; SetupWizard.shouldRun), steps (the update check's step
+-- keys, SetupWizard.updateStepsFor read BEFORE the stamp is written: the
+-- caller hands them over, and a chain cut by a restart keeps them).
 function SetupWizard.runChain(plugin, opts)
     opts = opts or {}
     local only
     if opts.update then
         only = {}
-        local keys = SetupWizard.UPDATE_STEPS[SetupWizard.baseVersion(SetupWizard.thisVersion())] or {}
-        for _idx, k in ipairs(keys) do only[k] = true end
+        for _idx, k in ipairs(opts.steps or {}) do only[k] = true end
     end
     local ctx = {
         force = opts.force or false,
         update = opts.update or false,
         mark_complete = opts.mark_complete or false,
+        steps = opts.steps,
         results = {},
         restart_needed = false,
     }
@@ -1548,7 +1597,8 @@ function SetupWizard.resumePending(plugin)
         logger.dbg("KOAssistant wizard: resuming the chain at icons", resume.update and "(update)" or "(fresh)")
         UIManager:nextTick(function()
             SetupWizard.runChain(plugin, { update = resume.update == true,
-                mark_complete = resume.mark_complete == true, from = "icons" })
+                mark_complete = resume.mark_complete == true, from = "icons",
+                steps = type(resume.steps) == "table" and resume.steps or nil })
         end)
         return true
     end
@@ -1563,34 +1613,51 @@ function SetupWizard.resumePending(plugin)
     return false
 end
 
+-- A topic's name, in the topic menu and in the update note (one copy)
+local function topicLabel(key)
+    if key == "provider" then return _("Connection") end
+    if key == "privacy" then return _("Privacy") end
+    if key == "language" then return _("Language") end
+    if key == "icons" then return _("Icons") end
+    if key == "marks" then return _("Button marks") end
+    if key == "selection" then return _("Text selection") end
+    if key == "gestures" then return _("Gestures") end
+    return tostring(key)
+end
+
+-- A topic that is not set up, as the topic menu and the update note say it
+local function topicNotSet(key)
+    return topicLabel(key) .. ": " .. _("not set")
+end
+
 -- The completer surface: per-topic state, each row runs one step forced.
 function SetupWizard.showTopicMenu(plugin)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
 
     local topics = {
-        { key = "provider", label = _("Connection"), step = SetupWizard.stepProvider },
-        { key = "privacy",  label = _("Privacy"),    step = SetupWizard.stepPrivacy },
-        { key = "language", label = _("Language"),   step = SetupWizard.stepLanguage },
-        { key = "icons",    label = _("Icons"),      step = SetupWizard.stepIcons },
-        { key = "marks",    label = _("Button marks"), step = SetupWizard.stepMarks },
-        { key = "selection", label = _("Text selection"), step = SetupWizard.stepSelection },
-        { key = "gestures", label = _("Gestures"),   step = SetupWizard.stepGestures },
+        { key = "provider", step = SetupWizard.stepProvider },
+        { key = "privacy",  step = SetupWizard.stepPrivacy },
+        { key = "language", step = SetupWizard.stepLanguage },
+        { key = "icons",    step = SetupWizard.stepIcons },
+        { key = "marks",    step = SetupWizard.stepMarks },
+        { key = "selection", step = SetupWizard.stepSelection },
+        { key = "gestures", step = SetupWizard.stepGestures },
     }
 
     local dialog
     local buttons = {}
     for _idx, topic in ipairs(topics) do
         local configured, detail = probeRaw(plugin, topic.key)
-        local suffix
+        local text
         if configured then
-            suffix = detail and T(_("✓ %1"), detail) or _("✓ configured")
+            text = topicLabel(topic.key) .. ": " .. (detail and T(_("✓ %1"), detail) or _("✓ configured"))
         else
-            suffix = _("not set")
+            text = topicNotSet(topic.key)
         end
         table.insert(buttons, {
             {
-                text = topic.label .. ": " .. suffix,
+                text = text,
                 align = "left",
                 callback = function()
                     UIManager:close(dialog)
@@ -1620,14 +1687,37 @@ function SetupWizard.showTopicMenu(plugin)
     UIManager:show(dialog)
 end
 
---- The update check's opening note (the second face): what this version
---- changed, Check now or Later. Both write the stamp (once per release,
+--- The CONFIGURE steps an update check asks about beyond the ones its
+--- releases list: those this install has not set, in the chain's order, by
+--- the chain's own rule (shouldRun). keys = the listed steps
+--- (SetupWizard.updateStepsFor). The update note names them (B946).
+function SetupWizard.unsetSteps(plugin, keys)
+    local only = {}
+    for _idx, k in ipairs(keys or {}) do only[k] = true end
+    local out = {}
+    for _idx, step in ipairs(CHAIN) do
+        if PROBED[step.key] and not only[step.key] then
+            local configured = SetupWizard.probe(plugin, step.key) and true or false
+            if SetupWizard.shouldRun(step.key, { update = true, only = only }, configured) then
+                out[#out + 1] = step.key
+            end
+        end
+    end
+    return out
+end
+
+--- The update check's opening note (the second face): what changed since
+--- this install's last check (the steps of every release in between,
+--- SetupWizard.updateStepsFor) and what Check now asks besides (the steps
+--- not set), Check now or Later. Both write the stamp (once per release,
 --- never nagging) and clear the privacy notice, which the note carries.
 function SetupWizard.runUpdate(plugin)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
     local InfoMessage = require("ui/widget/infomessage")
     local version = SetupWizard.baseVersion(SetupWizard.thisVersion())
+    -- read before the stamp is written: afterwards nothing is due any more
+    local keys = SetupWizard.updateStepsFor(feats(plugin)._wizard_version, version, SetupWizard.UPDATE_STEPS)
     local NOTES = {
         privacy = _("Privacy: every kind of data is now set to Ask, so the first action that needs it asks you first."),
         icons = _("Emoji icons: a check that they show, and the emoji font installed when KOReader has none."),
@@ -1638,8 +1728,11 @@ function SetupWizard.runUpdate(plugin)
         T(_("KOAssistant was updated to v%1."), version),
         _("A few things are new or changed since your last setup. Check them now?"),
     }
-    for _idx, key in ipairs(SetupWizard.UPDATE_STEPS[version] or {}) do
+    for _idx, key in ipairs(keys) do
         if NOTES[key] then table.insert(lines, "• " .. NOTES[key]) end
+    end
+    for _idx, key in ipairs(SetupWizard.unsetSteps(plugin, keys)) do
+        table.insert(lines, "• " .. topicNotSet(key))
     end
     local function stamp()
         local f = feats(plugin)
@@ -1658,7 +1751,7 @@ function SetupWizard.runUpdate(plugin)
                     acted = true
                     UIManager:close(dialog)
                     stamp()
-                    SetupWizard.runChain(plugin, { update = true, mark_complete = true })
+                    SetupWizard.runChain(plugin, { update = true, mark_complete = true, steps = keys })
                 end },
                 { text = _("Later"), callback = function()
                     acted = true
