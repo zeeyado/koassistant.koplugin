@@ -6758,6 +6758,7 @@ if prune_book_text then
                     if section_success then
                         temp_config._result_saved = true
                         logger.dbg("KOAssistant: Saved section artifact to", section_scope.cache_key)
+                        ActionCache.clearReplaced(cache_file, section_scope)
                     end
                 end
 

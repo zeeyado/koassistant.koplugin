@@ -631,6 +631,22 @@ function ActionCache.clear(document_path, action_id)
     return true -- Nothing to clear
 end
 
+--- The older result a new one takes the place of, under another name: taken
+--- out once the new one is saved, never before (B1011). Only the very result
+--- the reader was asked about: a run may end long after the question, and what
+--- stands under that name by then may be a newer one.
+--- @param document_path string The document file path
+--- @param scope table|nil The saved section's scope: cache_key = where it was
+---   saved, replaces = { key, timestamp } of the older one | nil
+--- @return boolean gone Whether an older result was taken out
+function ActionCache.clearReplaced(document_path, scope)
+    local older = type(scope) == "table" and scope.replaces
+    if type(older) ~= "table" or not older.key or older.key == scope.cache_key then return false end
+    local entry = ActionCache.get(document_path, older.key)
+    if not entry or entry.timestamp ~= older.timestamp then return false end
+    return ActionCache.clear(document_path, older.key)
+end
+
 --- Clear all cached entries for a document
 --- @param document_path string The document file path
 --- @return boolean success Whether clear succeeded
@@ -3546,8 +3562,10 @@ end
 --- @param prefix string Section prefix (e.g., SECTION_PREFIXES.summary)
 --- @param scope_start number Start page of the scope to match
 --- @param scope_end number End page of the scope to match
+--- @param opts table|nil { exact = true }: only one of exactly these pages
+---   (would a new result take its place? One inside a longer one does not)
 --- @return table|nil Best matching section { key, label, data } or nil
-function ActionCache.findBestSectionForScope(document_path, doc, prefix, scope_start, scope_end)
+function ActionCache.findBestSectionForScope(document_path, doc, prefix, scope_start, scope_end, opts)
     if not document_path or not prefix or not scope_start or not scope_end then return nil end
     local sections = ActionCache.getSections(document_path, prefix)
     if #sections == 0 then return nil end
@@ -3578,7 +3596,8 @@ function ActionCache.findBestSectionForScope(document_path, doc, prefix, scope_s
         end
     end
 
-    local result = best_exact or best_containing
+    local result = best_exact
+    if not result and not (opts and opts.exact) then result = best_containing end
     if result then
         result._range = nil  -- clean up temporary field
     end

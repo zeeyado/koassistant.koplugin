@@ -112,6 +112,10 @@ local SITES = {
     { "main.lua", 'title = T(_("X-Ray version: %1"), label)', 1, "self_ref:_showXrayCheckpointList(opts)" },
     { "main.lua", "-- A tap outside is Back (B360)\n    tap_close_callback = function()\n      if opts and opts.back", 1, "opts.back()" },
     { "main.lua", 'title = opts.title or _("Checkpoint spacing:")', 1, "opts.on_back()" },
+    -- "Replace it?" after a section's name: the popup the section was picked from (B1011)
+    { "main.lua", "title = T(_(\"A section '%1' already exists for %2. Replace it?\"), label, action_label)", 1, "back" },
+    { "main.lua", 'title = T(_("A %1 for this page range already exists', 1, "back" },
+    { "main.lua", "title = T(_(\"A Section X-Ray named '%1' already exists. Replace it?\"), label)", 1, "on_cancel" },
     -- Cross-book merge
     { "koassistant/xray/xray_merge.lua", "title = confirm_text,", 1, "XrayMerge.startCrossBookFlow(opts)" },
     -- The fold and chain confirms are shared by the merge picker's rows and
