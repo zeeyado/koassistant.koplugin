@@ -157,6 +157,110 @@ TestRunner:test("Continue from Chat History leaves no book on the table it is ha
     TestRunner:assertEqual(writes, 1, "and nowhere else")
 end)
 
+-- ── A general or a library chat's window, then a saved chat reopened (B1022) ──
+-- What a reopened chat's window is handed, and what its replies go out with:
+-- the real continueChat on a record of each kind, on the shared table as a
+-- window before it left it. Returns the window's configuration and its text.
+local function reopened(shared, path, chat)
+    local viewer_module = "koassistant.ui.chatgptviewer"
+    local had, spec = package.loaded[viewer_module], nil
+    package.loaded[viewer_module] = {
+        startsOnReply = function() return false end,
+        new = function(_class, s)
+            spec = s
+            return s
+        end,
+    }
+    local AskGPT = {}
+    chunkIn("local AskGPT = ...\n" .. methodSource(read("main.lua"), "_scrubContextFeatures"),
+        "_scrubContextFeatures", setmetatable({}, { __index = _G }))(AskGPT)
+    local manager = { getChatById = function() return chat end, setLastOpenedChat = function() end }
+    local ok, err = pcall(withChatHistoryDialog, function(CHD)
+        CHD:continueChat({ koassistant = AskGPT }, path, chat, manager, shared)
+    end)
+    package.loaded[viewer_module] = had
+    TestRunner:assertTrue(ok and spec ~= nil, "the chat's window opens: " .. tostring(err))
+    return spec.configuration, spec.text
+end
+
+local function record(more)
+    local chat = { id = "c1", model = "a-model", provider = "anthropic", messages = {
+        { role = "user", content = "Who keeps the lamp?" }, { role = "assistant", content = "Mara." } } }
+    for k, v in pairs(more or {}) do chat[k] = v end
+    return chat
+end
+
+-- The line about spoilers a reply goes out with, no book being open: the
+-- chat's own book's protection and saved place
+local function spoilerLineOf(cfg)
+    local Docs = require("koassistant.storage.doc_settings")
+    local saved = Docs.resolve
+    Docs.resolve = function(path)
+        TestRunner:assertEqual(path, OTHER_BOOK, "the chat's own book is read")
+        return { readSetting = function(_self, key)
+            if key == "percent_finished" then return 0.64 end
+            return nil
+        end }
+    end
+    local ok, line = pcall(require("koassistant.tools.book_tool_runner")._liveSpoilerLine, cfg, nil)
+    Docs.resolve = saved
+    TestRunner:assertTrue(ok, tostring(line))
+    return line
+end
+
+TestRunner:test("a chat reopened from the history is about its own book, whatever window was open before it", function()
+    local book_chat = record({ book_title = "The Salt Stair", book_author = "Ivo Venn",
+        original_highlighted_text = "the lamp room" })
+    for what, left in pairs({
+        ["a general chat"] = { is_general_context = true },
+        ["a library chat"] = { is_library_context = true, books_info = { { title = "Third" } } },
+        ["another book's action"] = { is_book_context = true, book_context = "Third",
+            book_metadata = { title = "Third", file = "/books/Third.epub" } },
+        ["a word looked up, with a yes for one run"] = { dictionary_context = "the sentence around it",
+            selection_data = { text = "a word" }, _data_once = { book = OTHER_BOOK, kinds = { book_text = true } } },
+    }) do
+        local shared = { provider = "anthropic", features = { spoiler_free_chat = true } }
+        for k, v in pairs(left) do shared.features[k] = v end
+        local cfg, text = reopened(shared, OTHER_BOOK, book_chat)
+        local f = cfg.features
+        TestRunner:assertEqual(tostring(f.is_general_context) .. tostring(f.is_library_context) .. tostring(f.is_book_context),
+            "nilnilnil", "after " .. what .. ": it takes over no mark")
+        TestRunner:assertEqual(f.book_metadata.file .. "," .. f.book_metadata.title .. "," .. f.book_metadata.author,
+            OTHER_BOOK .. ",The Salt Stair,Ivo Venn", "after " .. what .. ": it names its own book")
+        for _i, k in ipairs({ "books_info", "book_context", "dictionary_context", "selection_data", "_data_once" }) do
+            TestRunner:assertEqual(f[k], nil, "after " .. what .. ": without the other's " .. k)
+        end
+        for k, v in pairs(left) do TestRunner:assertEqual(shared.features[k], v, "the shared table keeps its " .. k) end
+        -- the fault: its replies went out without this line
+        local line = spoilerLineOf(cfg)
+        TestRunner:assertTrue(type(line) == "string" and line:find("64%", 1, true) ~= nil,
+            "after " .. what .. ": a reply still asks for no spoilers past the reader's place: " .. tostring(line))
+        TestRunner:assertTrue(text:find('Highlighted text: "the lamp room"', 1, true) ~= nil,
+            "after " .. what .. ": its passage stands over the chat as its own: " .. text:sub(1, 80))
+    end
+end)
+
+TestRunner:test("a general and a library chat reopened from the history say what they are", function()
+    -- a fresh start, and after a run about a book
+    for _i, left in ipairs({ {}, { is_book_context = true, book_metadata = { title = "Third", file = "/books/Third.epub" } } }) do
+        local shared = { provider = "anthropic", features = { spoiler_free_chat = true } }
+        for k, v in pairs(left) do shared.features[k] = v end
+        local general = reopened(shared, "__GENERAL_CHATS__", record())
+        TestRunner:assertEqual(tostring(general.features.is_general_context) .. "," .. tostring(general.features.is_library_context),
+            "true,nil", "a general chat")
+        TestRunner:assertEqual(general.features.book_metadata, nil, "of no book")
+        local books = { { title = "The Salt Stair" }, { title = "The Lantern Road" } }
+        local library, text = reopened(shared, "__LIBRARY_CHATS__",
+            record({ metadata = { books_info = books }, original_highlighted_text = "1. The Salt Stair" }))
+        TestRunner:assertEqual(tostring(library.features.is_general_context) .. "," .. tostring(library.features.is_library_context),
+            "nil,true", "a library chat")
+        TestRunner:assertEqual(library.features.books_info, books, "with the books it was asked about (its copies and exports name them)")
+        TestRunner:assertTrue(text:find("Selected books:", 1, true) ~= nil, "listed over the chat as they were at its start")
+        TestRunner:assertEqual(spoilerLineOf(general), nil, "and no line about a book's spoilers")
+        TestRunner:assertEqual(spoilerLineOf(library), nil, "nor in a library chat")
+    end
+end)
+
 TestRunner:test("an artifact window names its own book, whatever the shared configuration names", function()
     local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
     -- what an older Continue, or any other writer, may have left

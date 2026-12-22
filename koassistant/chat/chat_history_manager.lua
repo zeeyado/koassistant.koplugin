@@ -209,6 +209,34 @@ function ChatHistoryManager.captureControlState(config)
     return cs
 end
 
+--- What a chat reopened from the history is about, said on its own copy of
+--- the settings. That copy is made from the plugin's shared table, where the
+--- window before it left what IT was about: a general chat's mark, another
+--- book, the sentence around a word, a yes given for one run. None of that is
+--- this chat's, so all of it goes, as at every other start; then the chat's
+--- store and its record say whether it is a general chat, a library chat with
+--- its books, or a chat of one book, which need not be the open one (B1022:
+--- a book's chat reopened after a general chat sent its replies without the
+--- line that keeps an answer from spoiling the book).
+--- @param features table the chat's own copy, never the shared table
+--- @param chat table the saved record
+--- @param path string its store: a book's path, "__GENERAL_CHATS__" or
+---   "__LIBRARY_CHATS__"
+--- @param plugin table|nil the plugin instance (THE list of what a start clears)
+function ChatHistoryManager.restoreContext(features, chat, path, plugin)
+    if plugin and plugin._scrubContextFeatures then plugin:_scrubContextFeatures(features) end
+    local general, library = path == "__GENERAL_CHATS__", path == "__LIBRARY_CHATS__"
+    local book = not general and not library and path or nil
+    features.is_general_context = general or nil
+    features.is_library_context = library or nil
+    features.is_book_context = nil
+    features.books_info = library and chat.metadata and chat.metadata.books_info or nil
+    features.book_metadata = book and { file = book, title = chat.book_title, author = chat.book_author } or nil
+    -- (a chat's replies are requests about words of its own book, as a run
+    -- about words selected in a window is: they name it the same way)
+    features._xray_entry_book = book
+end
+
 --- Save a conversation as it stands now, whoever holds it: its window, a
 --- window of a chat reopened from the history, or the background list, where
 --- no window is open (B930). THE one builder of a chat's record. A store

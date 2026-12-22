@@ -1746,6 +1746,9 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
         -- shared one) it stayed there, and every artifact window opened later
         -- took it for its own book (the shared-state map, 2026-11-12)
         config.document_path = document_path
+        -- and what the chat is about, never what the window before it was (B1022)
+        require("koassistant.chat.chat_history_manager").restoreContext(
+            config.features, chat, document_path, ui and ui.koassistant)
     end
 
     -- Reactivate the chat's saved control state (parity §8c persistence,

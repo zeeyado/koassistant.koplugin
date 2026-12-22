@@ -6605,14 +6605,17 @@ function ChatGPTViewer:showExportDialog(pick)
   -- Get book title and chat title for filename
   -- For unsaved chats: use prompt_action as title, current time as timestamp
   -- Priority: book_metadata > configuration > document path extraction
+  -- (a general or a library chat reopened from the history names its store
+  -- there, which is no book)
   local book_title = nil
+  local own_path = self.configuration and self.configuration.document_path
   if features.book_metadata and features.book_metadata.title then
     book_title = features.book_metadata.title
   elseif self.configuration and self.configuration.book_title then
     book_title = self.configuration.book_title
-  elseif self.configuration and self.configuration.document_path then
+  elseif own_path and own_path ~= "__GENERAL_CHATS__" and own_path ~= "__LIBRARY_CHATS__" then
     -- Extract filename from path as fallback
-    book_title = self.configuration.document_path:match("([^/\\]+)$") or nil
+    book_title = own_path:match("([^/\\]+)$") or nil
     if book_title then
       book_title = book_title:gsub("%.[^.]+$", "")  -- Remove extension
     end
