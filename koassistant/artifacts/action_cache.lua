@@ -3202,9 +3202,24 @@ function ActionCache.groupXrays(document_path, opts)
     return out, table.concat(parts, "|")
 end
 
+--- The later books among one group's rows that the chain does not reach from
+--- this book, nearest first (paths).
+local function pastReach(document_path, rows)
+    local out = {}
+    local reach, seen = laterReach(document_path, rows), 0
+    for _idx, row in ipairs(rows) do
+        if row.direction == "later" then
+            seen = seen + 1
+            if seen > reach then out[#out + 1] = row.file end
+        end
+    end
+    return out
+end
+
 --- The X-Rayed later books the chain does not reach from this book,
 --- nearest first, minus the first `reveal` of them (the confirms already
---- given on this search). parsedXrayFor's shape.
+--- given on this search). parsedXrayFor's shape. In the group lookups read:
+--- the search's offer names the book its next confirm reads.
 local function heldBackLater(document_path, reveal)
     local out = {}
     if not document_path then return out end
@@ -3214,17 +3229,11 @@ local function heldBackLater(document_path, reveal)
     if #rows == 0 or rows[#rows].direction ~= "later" then return out end
     parsed_xray_memo_walk = {}
     for _idx, row in ipairs(rows) do parsed_xray_memo_walk[row.file] = true end
-    local reach = laterReach(document_path, rows)
-    local skip, seen = tonumber(reveal) or 0, 0
-    for _idx, row in ipairs(rows) do
-        if row.direction == "later" then
-            seen = seen + 1
-            if seen > reach then
-                local px = ActionCache.parsedXrayFor(row.file)
-                if px then
-                    if skip > 0 then skip = skip - 1 else out[#out + 1] = px end
-                end
-            end
+    local skip = tonumber(reveal) or 0
+    for _idx, file in ipairs(pastReach(document_path, rows)) do
+        local px = ActionCache.parsedXrayFor(file)
+        if px then
+            if skip > 0 then skip = skip - 1 else out[#out + 1] = px end
         end
     end
     return out
@@ -3234,13 +3243,32 @@ end
 --- { [file] = title } (G2, group hub plan 2026-09-06): the group members
 --- popup lists them WITHOUT probing for the entity — knowing that a
 --- character returns in a later volume is itself a spoiler — and probes
---- only after the named confirm.
+--- only after the named confirm. Asked of every series the book is in, since
+--- those surfaces list every group (B419: a plain list or another series
+--- standing above it opened a later volume with no question); a book two
+--- series hold is judged by the first of them, as directionOf does.
 --- @param document_path string
 --- @return table set (possibly empty)
 function ActionCache.heldBackLaterFiles(document_path)
     local set = {}
-    for _idx, px in ipairs(heldBackLater(document_path, 0)) do
-        set[px.file] = px.title or px.file
+    if not document_path then return set end
+    local ok_bg, BookGroups = pcall(require, "koassistant.books.book_groups")
+    if not ok_bg or type(BookGroups.groupsFor) ~= "function" then return set end
+    local judged, later = {}, {}
+    for _idx, group in ipairs(BookGroups.groupsFor(document_path)) do
+        if BookGroups.isOrdered(group) then
+            local rows = BookGroups.lookupBooksFor(document_path, true, group)
+            for _j, file in ipairs(pastReach(document_path, rows)) do
+                if not judged[file] then later[#later + 1] = file end
+            end
+            for _j, row in ipairs(rows) do judged[row.file] = true end
+        end
+    end
+    if #later == 0 then return set end
+    parsed_xray_memo_walk = judged
+    for _idx, file in ipairs(later) do
+        local px = ActionCache.parsedXrayFor(file)
+        if px then set[file] = px.title or file end
     end
     return set
 end

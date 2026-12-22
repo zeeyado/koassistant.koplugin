@@ -677,5 +677,94 @@ TestRunner:test("addBooks: fifty books, one save, one notify; setOrder: one save
     })
 end)
 
+print("")
+print("  [a book in several groups (B419)]")
+
+-- A reader's plain list and their series, the list standing first: it was made
+-- first, or "Sort groups…" put it there
+local function listAboveSeries()
+    local list = BookGroups.create("A to read")
+    BookGroups.setKind(list.id, BookGroups.KIND_PLAIN)
+    for _idx, p in ipairs({ "/s2", "/s3", "/other" }) do BookGroups.addBook(list.id, p) end
+    local series = BookGroups.create("Saga")
+    for _idx, p in ipairs({ "/s1", "/s2", "/s3" }) do BookGroups.addBook(series.id, p) end
+    return list, series
+end
+
+local function rowsText(rows)
+    local out = {}
+    for _idx, row in ipairs(rows) do out[#out + 1] = row.file .. ":" .. tostring(row.direction) end
+    return table.concat(out, " ")
+end
+
+TestRunner:test("a plain list above the series is passed over: the series' earlier books and its lookups stand", function()
+    local list, series = listAboveSeries()
+    TestRunner:assertEqual(BookGroups.groupsFor("/s2")[1].id, list.id, "the list stands first")
+    local preds, group = BookGroups.predecessorsOf("/s2")
+    TestRunner:assertEqual(table.concat(preds, " "), "/s1", "the earlier book of the series")
+    TestRunner:assertEqual(group.id, series.id, "and it is the series that is named")
+    local rows, from = BookGroups.lookupBooksFor("/s2", true)
+    TestRunner:assertEqual(rowsText(rows), "/s1:earlier /s3:later", "lookups read the series")
+    TestRunner:assertEqual(from.id, series.id)
+    TestRunner:assertEqual(rowsText((BookGroups.lookupBooksFor("/s2"))), "/s1:earlier", "one way: the earlier ones")
+    -- a book of the list alone shares nothing, and the list is still the group a caller names
+    preds, group = BookGroups.predecessorsOf("/other")
+    TestRunner:assertEqual(#preds, 0)
+    TestRunner:assertEqual(group.id, list.id)
+    TestRunner:assertEqual(#BookGroups.lookupBooksFor("/other", true), 0, "a plain list is just a list")
+    TestRunner:assertEqual(BookGroups.sharingGroupOf("/nowhere"), nil, "no group at all")
+    BookGroups.remove(list.id); BookGroups.remove(series.id)
+end)
+
+TestRunner:test("of two groups that share, the first in the Groups list is followed", function()
+    local list, series = listAboveSeries()
+    local project = BookGroups.create("Everything on boats")
+    BookGroups.setKind(project.id, BookGroups.KIND_PROJECT)
+    BookGroups.addBook(project.id, "/s2"); BookGroups.addBook(project.id, "/boats")
+    TestRunner:assertEqual(BookGroups.sharingGroupOf("/s2").id, series.id, "the series stands above the project")
+    BookGroups.moveGroupTo(project.id, 1)
+    local preds, group = BookGroups.predecessorsOf("/s2")
+    TestRunner:assertEqual(group.id, project.id, "moved to the top, the project is")
+    TestRunner:assertEqual(#preds, 0, "and it has no earlier books")
+    TestRunner:assertEqual(rowsText((BookGroups.lookupBooksFor("/s2", true))), "/boats:nil")
+    BookGroups.remove(list.id); BookGroups.remove(series.id); BookGroups.remove(project.id)
+end)
+
+TestRunner:test("directionOf: any series that holds both says it, whatever stands above; of two, the first", function()
+    local list, series = listAboveSeries()
+    TestRunner:assertEqual(BookGroups.directionOf("/s2", "/s3"), "later")
+    TestRunner:assertEqual(BookGroups.directionOf("/s2", "/s1"), "earlier")
+    TestRunner:assertEqual(BookGroups.directionOf("/s2", "/s2"), nil, "the book itself")
+    TestRunner:assertEqual(BookGroups.directionOf("/s2", "/other"), nil, "together in a plain list alone")
+    local _direction, by = BookGroups.directionOf("/s2", "/s3")
+    TestRunner:assertEqual(by and by.id, series.id, "with the series that says it")
+    -- a second series that tells the same books in another order, and adds one
+    local told = BookGroups.create("Saga, as it happened")
+    for _idx, p in ipairs({ "/s3", "/s2", "/s4" }) do BookGroups.addBook(told.id, p) end
+    TestRunner:assertEqual(BookGroups.directionOf("/s2", "/s3"), "later", "the first of the two decides")
+    TestRunner:assertEqual(BookGroups.directionOf("/s2", "/s4"), "later", "and the second for a book the first lacks")
+    BookGroups.moveGroupTo(told.id, 1)
+    TestRunner:assertEqual(BookGroups.directionOf("/s2", "/s3"), "earlier", "moved above, the other one does")
+    BookGroups.remove(list.id); BookGroups.remove(series.id); BookGroups.remove(told.id)
+end)
+
+TestRunner:test("lookupBooksFor reads the group it is handed", function()
+    local list, series = listAboveSeries()
+    TestRunner:assertEqual(rowsText((BookGroups.lookupBooksFor("/s2", true, series))), "/s1:earlier /s3:later")
+    TestRunner:assertEqual(#BookGroups.lookupBooksFor("/s2", true, list), 0, "the plain list has nothing to give")
+    TestRunner:assertEqual(#BookGroups.lookupBooksFor("/other", true, series), 0, "nor a group the book is not in")
+    BookGroups.remove(list.id); BookGroups.remove(series.id)
+end)
+
+TestRunner:test("nothing else takes a book's first group: sharingGroupOf picks it", function()
+    local pipe = assert(io.popen('grep -rnE "groupsFor\\([^)]*\\)[[:space:]]*\\[1\\]" main.lua koassistant --include="*.lua"'))
+    local found = {}
+    for line in pipe:lines() do found[#found + 1] = line end
+    pipe:close()
+    -- (neighbors, which steps along the first group by its own definition)
+    TestRunner:assertEqual(#found, 1, table.concat(found, "\n"))
+    TestRunner:assertTrue(found[1]:find("^koassistant/books/book_groups%.lua:") ~= nil, found[1])
+end)
+
 local ok = TestRunner:summary()
 return ok

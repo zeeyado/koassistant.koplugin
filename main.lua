@@ -8707,7 +8707,7 @@ function AskGPT:_installGroupSeedingHooks()
     local file = type(stub) == "table" and stub.file
     if type(file) ~= "string" or file == "" then return nil end
     local BookGroups = require("koassistant.books.book_groups")
-    local group = BookGroups.groupsFor(file)[1]
+    local group = BookGroups.sharingGroupOf(file)
     if not group or not BookGroups.isOrdered(group) then return nil end
     for i, p in ipairs(group.books) do
       if p == file then return i end
@@ -8916,18 +8916,14 @@ function AskGPT:_showGroupMembersPopup(file, mode, opts)
   local dialog
   local rows = {}
   -- G2 (group hub plan, 2026-09-06): the later books the chain holds back
-  -- from this book (the first containing group's order; X-Rayed ones, since
-  -- only an X-Ray can reveal anything) + each member's direction for the
-  -- entry view's provenance line. Computed once, only when a row could open
+  -- from this book (in any series it is in, B419; X-Rayed ones, since only an
+  -- X-Ray can reveal anything). Computed once, only when a row could open
   -- X-Ray content.
-  local held, dirs = {}, {}
+  local held = {}
   -- both modes can open a later volume's X-Ray content (the input dialog's
   -- Group button uses "artifacts"; it skipped the hold-back, B418)
   if mode == "xray" or mode == "artifacts" then
     held = ActionCache.heldBackLaterFiles(file)
-    for _idx, row in ipairs(BookGroups.lookupBooksFor(file, true)) do
-      dirs[row.file] = row.direction
-    end
   end
   for _g, group in ipairs(list) do
     if #list > 1 then
@@ -8975,7 +8971,7 @@ function AskGPT:_showGroupMembersPopup(file, mode, opts)
               source_title = raw_title,
               pred_file = captured,
               pred_title = raw_title,
-              direction = dirs[captured],
+              direction = BookGroups.directionOf(file, captured), -- its line says "later in the series"
             }
           end
           local function jump(book_title)

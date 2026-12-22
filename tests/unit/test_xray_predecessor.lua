@@ -541,6 +541,55 @@ TestRunner:test("heldBackLaterFiles: the X-Rayed later books the chain holds bac
     TestRunner:eq(next(ActionCache.heldBackLaterFiles(VOL3)), nil, "the last volume holds nothing back")
 end)
 
+TestRunner:test("a plain list above the series changes none of it: lookups, the carried list's sources, the held-back books (B419)", function()
+    local XrayMerge = require("koassistant.xray.xray_merge")
+    local features = { enable_book_text_extraction = true }
+    local open = {}
+    ActionCache.setLookupChainResolver(function(file) return open[file] == true end)
+    local list = BookGroups.create("A to read")
+    BookGroups.setKind(list.id, BookGroups.KIND_PLAIN)
+    for _idx, p in ipairs({ VOL1, VOL2, VOL3 }) do BookGroups.addBook(list.id, p) end
+    BookGroups.moveGroupTo(list.id, 1)
+    TestRunner:eq(BookGroups.groupsFor(VOL2)[1].id, list.id, "the list stands first")
+    TestRunner:eq(#ActionCache.groupXrays(VOL2), 1, "the earlier book still answers a lookup")
+    TestRunner:eq(#ActionCache.groupXrays(VOL3), 2)
+    TestRunner:eq(ActionCache.nextHeldBackLaterXray(VOL1, 0).file, VOL2, "and the search still offers the next book")
+    local sources = XrayMerge.seedSources(VOL3, features, nil, nil)
+    TestRunner:eq(#sources, 1, "the carried list keeps its source")
+    TestRunner:eq(sources[1] and sources[1].file, VOL2)
+    local held = ActionCache.heldBackLaterFiles(VOL1)
+    TestRunner:ok(held[VOL2] and held[VOL3], "both later books are held back from unread vol 1")
+    open[VOL1] = true
+    held = ActionCache.heldBackLaterFiles(VOL1)
+    TestRunner:eq(held[VOL2], nil, "vol 1 read: vol 2 opens")
+    TestRunner:ok(held[VOL3], "vol 3 is still behind unread vol 2")
+    BookGroups.remove(list.id)
+    ActionCache.setLookupChainResolver(nil)
+end)
+
+TestRunner:test("heldBackLaterFiles asks every series the book is in, not the first group alone (B419)", function()
+    ActionCache.setLookupChainResolver(function(_file) return false end)
+    -- another series above, which has vol 1 and a book of its own
+    local other = BookGroups.create("Another series")
+    BookGroups.addBook(other.id, VOL1); BookGroups.addBook(other.id, TMP_ROOT .. "/own.epub")
+    BookGroups.moveGroupTo(other.id, 1)
+    local held = ActionCache.heldBackLaterFiles(VOL1)
+    TestRunner:ok(held[VOL2] and held[VOL3], "the second series' later books are held back too")
+    -- a project above: it shares both ways, and the series still says what is later
+    BookGroups.setKind(other.id, BookGroups.KIND_PROJECT)
+    BookGroups.addBook(other.id, VOL2)
+    held = ActionCache.heldBackLaterFiles(VOL1)
+    TestRunner:ok(held[VOL2] and held[VOL3], "a project above the series does not open them either")
+    -- a series above that tells two of the books the other way round decides for those two
+    BookGroups.setKind(other.id, BookGroups.KIND_SERIES)
+    BookGroups.setOrder(other.id, { VOL2, VOL1 })
+    held = ActionCache.heldBackLaterFiles(VOL1)
+    TestRunner:eq(held[VOL2], nil, "vol 2 comes before vol 1 there: not later")
+    TestRunner:ok(held[VOL3], "vol 3 is in the second series alone")
+    BookGroups.remove(other.id)
+    ActionCache.setLookupChainResolver(nil)
+end)
+
 TestRunner:test("alsoInGroup: active entries in the allowed books only; stubs never; later books as the chain allows", function()
     local open = {}
     ActionCache.setLookupChainResolver(function(file) return open[file] == true end)

@@ -491,13 +491,43 @@ function BookGroups.moveBook(id, path, delta)
     return false
 end
 
---- Every group containing the path, in creation order.
+--- Every group containing the path, in the Groups list's order.
 function BookGroups.groupsFor(path)
     local out = {}
     for _idx, group in ipairs(load().groups) do
         if indexOf(group, path) then out[#out + 1] = group end
     end
     return out
+end
+
+--- THE group a book shares through: its earlier books, its carried list and
+--- its lookups come from here. The first of its groups in the Groups list
+--- that shares anything; a plain group is just a list and is passed over
+--- wherever it stands (B419: standing above a series, it switched all of
+--- that off for the book). With plain groups alone the first of them, which
+--- shares nothing but can be named.
+--- @return table|nil group
+function BookGroups.sharingGroupOf(path)
+    local list = BookGroups.groupsFor(path)
+    for _idx, group in ipairs(list) do
+        if BookGroups.sharesKnowledge(group) then return group end
+    end
+    return list[1]
+end
+
+--- Is another book earlier or later than this one? A series that holds both
+--- says it, whichever groups stand above it; where two series disagree, the
+--- first of them in the Groups list does.
+--- @return string|nil "earlier" | "later" (nil = no series holds both), table|nil the series
+function BookGroups.directionOf(path, other)
+    if path == other then return nil end
+    for _idx, group in ipairs(BookGroups.groupsFor(path)) do
+        local j = BookGroups.isOrdered(group) and indexOf(group, other)
+        if j then
+            return j < indexOf(group, path) and "earlier" or "later", group
+        end
+    end
+    return nil
 end
 
 function BookGroups.positionOf(group, path)
@@ -538,8 +568,8 @@ function BookGroups.neighbors(path)
     return group.books[i - 1], group.books[i + 1], group
 end
 
---- Paths BEFORE the book in its first containing group, in group order
---- (book 1 first) — the "fold in all earlier books" input.
+--- Paths BEFORE the book in the group it shares through (sharingGroupOf), in
+--- group order (book 1 first) — the "fold in all earlier books" input.
 --- THE sequence chokepoint (round 27): an unordered group has no "earlier",
 --- so this returns nothing and every sequence feature downstream — the carry
 --- seed, the pre-create fold ask, the series chain, the predecessor-gap note
@@ -547,7 +577,7 @@ end
 --- so callers can name it.
 --- @return table paths, table|nil group
 function BookGroups.predecessorsOf(path)
-    local group = BookGroups.groupsFor(path)[1]
+    local group = BookGroups.sharingGroupOf(path)
     if not group then return {}, nil end
     if not BookGroups.isOrdered(group) then return {}, group end
     local out = {}
@@ -562,17 +592,19 @@ end
 --- (S4, ref #90): ordered group = earlier books nearest first, then — only
 --- when `both_ways` (the current book is not under spoiler protection) —
 --- later books nearest first; unordered knowledge-sharing group (project) =
---- every other member in list order; plain group = none. First containing
---- group, like neighbors/predecessorsOf.
+--- every other member in list order; plain group = none. The group is the one
+--- the book shares through (sharingGroupOf), like predecessorsOf, or the one
+--- handed in.
 --- @param path string
 --- @param both_ways boolean|nil
+--- @param in_group table|nil one of the book's groups, read in place of that one
 --- @return table rows { { file, direction = "earlier"|"later"|nil }, ... }, table|nil group
-function BookGroups.lookupBooksFor(path, both_ways)
-    local group = BookGroups.groupsFor(path)[1]
-    if not group then return {}, nil end
+function BookGroups.lookupBooksFor(path, both_ways, in_group)
+    local group = in_group or BookGroups.sharingGroupOf(path)
+    local i = group and indexOf(group, path)
+    if not i then return {}, nil end
     local out = {}
     if BookGroups.isOrdered(group) then
-        local i = indexOf(group, path)
         for j = i - 1, 1, -1 do
             out[#out + 1] = { file = group.books[j], direction = "earlier" }
         end

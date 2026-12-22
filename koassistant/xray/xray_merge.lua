@@ -1338,7 +1338,7 @@ function XrayMerge.seedSources(file, features, provider, ui)
         return out
     end
     local BookGroups = require("koassistant.books.book_groups")
-    local group = type(BookGroups.groupsFor) == "function" and BookGroups.groupsFor(file)[1] or nil
+    local group = type(BookGroups.sharingGroupOf) == "function" and BookGroups.sharingGroupOf(file) or nil
     if not group or BookGroups.isOrdered(group) or not BookGroups.sharesKnowledge(group) then
         return out
     end
@@ -3834,9 +3834,16 @@ function XrayMerge.startCrossBookFlow(opts)
                 elseif fold_status ~= "none" then
                     confirm_text = confirm_text .. "\n\n" .. _("This book was merged in before. Merging again sends both X-Rays again; that is only worth it when one of them has changed.")
                 end
-                if captured.group_direction == "after" then
+                local later_in = captured.group_direction == "after" and captured.group_name or nil
+                if not captured.group_direction then
+                    -- The group the list is ordered by says nothing (it has no
+                    -- order, or not this book): a series that holds both does (B419)
+                    local direction, series = BookGroups.directionOf(opts.file, captured.file)
+                    if direction == "later" then later_in = series end
+                end
+                if later_in then
                     confirm_text = confirm_text .. "\n\n" .. T(_("Caution: \"%1\" comes LATER in %2. Its background includes events beyond this book."),
-                        captured.title, groupName(captured.group_name))
+                        captured.title, groupName(later_in))
                 end
                 local confirm
                 confirm = ButtonDialog:new{
@@ -3930,7 +3937,7 @@ function XrayMerge.startCrossBookFlow(opts)
     do
         local BG = require("koassistant.books.book_groups")
         local tgt_group = (opts.group_id and BG.byId(opts.group_id))
-            or BG.groupsFor(opts.file)[1]
+            or BG.sharingGroupOf(opts.file)
         if tgt_group and BG.kindOf(tgt_group) == BG.KIND_PROJECT then
             local mates = {}
             for _idx, cand in ipairs(candidates) do
@@ -3955,7 +3962,7 @@ function XrayMerge.startCrossBookFlow(opts)
                 UIManager:close(picker)
                 local BG = require("koassistant.books.book_groups")
                 local group = (opts.group_id and BG.byId(opts.group_id))
-                    or BG.groupsFor(opts.file)[1]
+                    or BG.sharingGroupOf(opts.file)
                 confirmSeriesChain(opts, predecessors, main_entry,
                     group or predecessors[1].group_name,
                     -- Back one step to the book list, not abandon
@@ -3968,7 +3975,7 @@ function XrayMerge.startCrossBookFlow(opts)
     local rows = {}
     for _i, r in ipairs(fold_rows) do rows[#rows + 1] = r end
     local tgt_group = (opts.group_id and BookGroups.byId(opts.group_id))
-        or BookGroups.groupsFor(opts.file)[1]
+        or BookGroups.sharingGroupOf(opts.file)
     if tgt_group and #predecessors == 0 and BookGroups.isOrdered(tgt_group) then
         -- Discoverability (device 2026-08-05): the fold-in machinery is
         -- invisible until earlier group-mates HAVE X-Rays — say why.

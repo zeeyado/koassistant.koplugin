@@ -216,7 +216,7 @@ In a series, lookups look past a book only once it is read (marked **Finished**,
 
 - When a later book with an X-Ray is held back, the search results and the no-results message carry a row naming it: **Search *Title* too (may contain spoilers)…**. The row shows whether or not that book has a hit, so it gives nothing away.
 - Each confirm (**Search this book**) opens exactly one more book, on its own page (**Results for "…" in *Title***), stacked over the page you confirmed from, so going back steps to the previous book. That page carries the row for the next one. A reveal does not stick: the next search starts at the chain again.
-- In the member list (**→ Group**), a held-back book is listed as "(later in the series)" without checking whether the entry appears in it, and opens only after a confirm (**Open it**). The Group Hub's book rows say and ask the same before that book's Book Hub opens, judged from the book the hub was opened for (its Group button, Book Hub or X-Ray), or from the open book when you come from the Groups list; with no book open nothing is held back.
+- In the member list (**→ Group**), a held-back book is listed as "(later in the series)" without checking whether the entry appears in it, and opens only after a confirm (**Open it**). The Group Hub's book rows say and ask the same before that book's Book Hub opens, judged from the book the hub was opened for (its Group button, Book Hub or X-Ray), or from the open book when you come from the Groups list; with no book open nothing is held back. A book in several groups is held to every series it is in, wherever that series stands in the Groups list.
 - Marks, entity cards and matching selections never reach past the chain.
 - A project shares between all its books in both directions; a plain group shares nothing.
 
@@ -230,7 +230,7 @@ The input dialog of a grouped book has a **Group** button that lists the group's
 
 Groups are stored in KOAssistant's settings folder, not inside the books, and are part of a backup (see [Backups and Updates](Backups-and-Updates)). They survive a book, or a folder of books, moved or renamed in KOReader's file browser, and so do the links the group's X-Rays keep to them (what was AI merged from them, their carried entries), updated a few seconds after the move. A move made outside KOReader (on a computer, say) is not followed. A copy of a book file joins no group. Deleting a book never silently edits a group: the missing book stays listed as "(missing)", so a book on a removed SD card keeps its place in the series, and removing it is up to you.
 
-A book in several groups takes its earlier books, its carried list and its lookups from the first of them in the Groups list. Keep a series above the other groups its books are in: a plain group listed first switches off, for that book, the carry and the lookups of its series. What it has already carried stays as long as any of its groups would give it.
+A book in several groups takes its earlier books, its carried list and its lookups from the first series or project among them in the Groups list. A plain group is passed over, wherever it stands. When a book is in two groups that share, a series and a project or two series, put the one it should follow above the other. What it has already carried stays as long as any of its groups would give it.
 
 ## Related
 
