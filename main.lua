@@ -6656,6 +6656,16 @@ function AskGPT:showTranslateWindowButtons(touchmenu_instance)
   end)
 end
 
+-- The toolbar's buttons (features.session_chips, read through
+-- Constants.resolveSessionChips): the row under the box where the reader types.
+-- The same list as Toolbar Buttons… in that window's gear menu.
+function AskGPT:showToolbarButtons(touchmenu_instance)
+  local prompts_manager = PromptsManager:new(self)
+  prompts_manager:showToolbarButtonsManager(function()
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+  end)
+end
+
 -- Translate Settings' door to the same list: Translate's own place on it
 function AskGPT:toggleAutoNoteTranslate(touchmenu_instance)
   self:_toggleAutoNoteAction("translate")

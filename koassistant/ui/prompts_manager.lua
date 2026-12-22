@@ -7187,13 +7187,19 @@ function PromptsManager:showButtonListManager(spec, on_close_callback)
     UIManager:show(self[spec.field])
 end
 
--- Stores one of the reader's settings and hands it to the running plugin
-function PromptsManager:_saveFeature(key, value)
+-- Stores some of the reader's settings ({ [key] = value }) and hands them to
+-- the running plugin. A cleared one is `false`: a key that is taken out of the
+-- settings stays in the running plugin
+function PromptsManager:_saveFeatures(values)
     local f = self.plugin.settings:readSetting("features") or {}
-    f[key] = value
+    for key, value in pairs(values) do f[key] = value end
     self.plugin.settings:saveSetting("features", f)
     self.plugin.settings:flush()
     if self.plugin.updateConfigFromSettings then self.plugin:updateConfigFromSettings() end
+end
+
+function PromptsManager:_saveFeature(key, value)
+    self:_saveFeatures({ [key] = value })
 end
 
 -- A button's name on an X-Ray entry's page, and what it is for
@@ -7281,8 +7287,7 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
         tail = { [WindowButtons.MORE] = true, close = true },
         reset_text = T(_("Reset %1 to defaults?\n\nThis restores which buttons are on the row and their order."),
             WindowButtons.listName(list_name)),
-        -- (false, not the shipped list: as shipped follows Button Rows, and a
-        -- key that is taken out of the settings stays in the running plugin)
+        -- (false, not the shipped list: as shipped follows Button Rows)
         reset = function() self_ref:_saveFeature(list.key, false) end,
         dials = function()
             return { {
@@ -7291,6 +7296,62 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
                 callback = function() self_ref:_saveFeature("window_button_rows", two() and 1 or 2) end,
             } }
         end,
+    }, on_close_callback)
+end
+
+-- A toolbar button's name, and what it is for
+local function toolbarButtonWords(id)
+    if id == "domain" then return _("Domain"), _("a field of knowledge") end
+    if id == "web_search" then return _("Web search"), _("look things up online") end
+    if id == "book_tools" then return _("Book tools"), _("look things up in the book") end
+    if id == "quick" then return _("Quick controls"), _("short and fast answers") end
+    if id == "scope" then return _("Scope & context"), _("the text that goes along") end
+    if id == "attach" then return _("Attach"), _("a notebook, a chat, a file…") end
+    if id == "spoiler" then return _("Spoiler protection"), _("nothing past your page") end
+    if id == Constants.TOOLBAR_SEND then return _("Send"), _("sends what you typed") end
+    return tostring(id), ""
+end
+
+-- The toolbar's buttons (B744): the row under the box where the reader types,
+-- the session chips and Send (Constants.resolveSessionChips). A list of its own
+-- kind: a toolbar has no More…, so what is not ticked is not shown. The box a
+-- reply is typed in has the same order (ChatGPTViewer.replyRows).
+-- @param not_here table|nil { [id] = true }: the chips the window this list was
+--   opened from has no use for, which their lines say
+function PromptsManager:showToolbarButtonsManager(on_close_callback, not_here)
+    local self_ref = self
+    local function features() return self_ref.plugin.settings:readSetting("features") or {} end
+    self:showButtonListManager({
+        field = "toolbar_buttons_menu",
+        title = function(n) return T(_("Toolbar Buttons (%1 shown)"), n) end,
+        help = _("✓ = shown | Tap = toggle | Hold = move"),
+        foot = _("The Reply box has the same order, Send on the same side"),
+        all = Constants.toolbarIds,
+        ids = function()
+            local f = features()
+            return Constants.resolveSessionChips(f.session_chips, f._dismissed_session_chips)
+        end,
+        -- (the chips that are off are kept too: one that is in neither list is new
+        -- to the reader and is shown)
+        save = function(ids)
+            local shown, off = {}, {}
+            for _idx, id in ipairs(ids) do shown[id] = true end
+            for _idx, id in ipairs(Constants.SESSION_CHIP_IDS) do
+                if not shown[id] then off[#off + 1] = id end
+            end
+            self_ref:_saveFeatures({ session_chips = ids, _dismissed_session_chips = off })
+        end,
+        words = function(id)
+            local name, what = toolbarButtonWords(id)
+            local sign = Constants.SESSION_CHIP_SIGNS[id]
+            if sign then name = Constants.getEmojiText(sign, name, features().enable_emoji_icons == true) end
+            if not_here and not_here[id] then what = _("not in this window") end
+            return name, what
+        end,
+        locked = { [Constants.TOOLBAR_SEND] = _("Send stays: it sends what you typed. Hold it to move it.") },
+        tail = { [Constants.TOOLBAR_SEND] = true },
+        reset_text = _("Reset the toolbar's buttons to defaults?\n\nThis restores which buttons are shown and their order."),
+        reset = function() self_ref:_saveFeatures({ session_chips = false, _dismissed_session_chips = {} }) end,
     }, on_close_callback)
 end
 

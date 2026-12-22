@@ -219,20 +219,13 @@ local function getBookResearchMode(doc_settings)
     return doc_settings:readSetting(BookSettings.KEY_RESEARCH)
 end
 
--- Session chips shown above the input field (book_scoped_controls_plan.md §4). Canonical
--- order is fixed; membership is user-configurable via the input dialog's gear menu
--- ("Chat Buttons…"), stored as an ordered array in features.session_chips. nil = the
--- default set (the one-time migration in main.lua seeds it, folding the old
--- show_spoiler_toggle bool into "spoiler" membership).
--- Canonical order + the membership registry now live in koassistant/core/constants.lua so a NEW
--- chip reaches existing users automatically (defaults_propagation_plan.md G1). Chips used to
--- be the only membership list with no auto-injection, which is why scope/attach/quick each
--- needed a hand-written `_session_chips_*` migration; that pattern is retired.
-local SESSION_CHIP_IDS = Constants.SESSION_CHIP_IDS
-local function getSessionChips(features)
-    return Constants.resolveSessionChips(
-        features and features.session_chips,
-        features and features._dismissed_session_chips)
+-- The toolbar's buttons in the reader's order: the session chips
+-- (book_scoped_controls_plan.md §4) and Send, by Constants.resolveSessionChips (the
+-- registry; how a new chip reaches everybody). From the settings as they are now: a
+-- window's own config can be a copy from before the reader changed the list over it.
+local function toolbarButtons(plugin, features)
+    local now = plugin and plugin.settings and plugin.settings:readSetting("features") or features or {}
+    return Constants.resolveSessionChips(now.session_chips, now._dismissed_session_chips)
 end
 
 -- Surrounding-context extraction for highlight/dictionary requests.
@@ -1893,7 +1886,7 @@ showQuickPresetEditor = function(opts)
     dialog = ButtonDialog:new{
         title = _("Quick Answer preset · applies while Quick Answer is on"),
         -- Tap-outside dismissal must fire on_close too, or the dialog beneath
-        -- keeps stale state (showSessionChipsManager precedent)
+        -- keeps stale state
         tap_close_callback = function()
             if opts.on_close then opts.on_close() end
         end,
@@ -9896,10 +9889,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     and { path = document_path, ui = ui_instance } or nil),
         }
         -- Session chips (book_scoped_controls_plan.md §4): [Domain][Web][Tools][Scope]
-        -- [Spoiler] by membership (gear menu → "Toolbar Buttons…"), replacing the old
-        -- checkbox pile + top-row Web/Domain buttons. Binary chips toggle their SESSION
-        -- value on tap and open the scope-aware defaults picker (For this book / Global)
-        -- on hold. Chips render compact (smaller font); Send anchors the end of the row.
+        -- [Spoiler], the ones the reader shows, in the reader's order (gear menu →
+        -- "Toolbar Buttons…"), replacing the old checkbox pile + top-row Web/Domain
+        -- buttons. Binary chips toggle their SESSION value on tap and open the
+        -- scope-aware defaults picker (For this book / Global) on hold. Chips render
+        -- compact (smaller font); Send is a button of the same row.
         local chips_book_or_highlight = not is_general_context and not is_library_context
         local chip_defs = {
             domain = function()
@@ -10794,14 +10788,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 }
             end,
         }
-        local session_chips = {}
-        for _idx, chip_id in ipairs(getSessionChips(configuration and configuration.features)) do
-            local build = chip_defs[chip_id]
-            local def = build and build()
-            if def then
-                table.insert(session_chips, def)
-            end
-        end
 
         -- Send (freeform chat with context)
         local send_button
@@ -11743,16 +11729,19 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 end,
             })
         end
+        chip_defs[Constants.TOOLBAR_SEND] = function() return send_button end
         -- Chips + Send fill the TOP ROW ONLY, shrinking with count (maintainer
-        -- 2026-07-12): all chips + Send share one row; font size steps down as the row
-        -- fills. Current max is 7 chips + Send; if the row
+        -- 2026-07-12): all chips + Send share one row, in the reader's order; font size
+        -- steps down as the row fills. Current max is 7 chips + Send; if the row
         -- gets too tight on device, revisit membership defaults in the defaults sweep
         -- (noted alternative: a gear-anchored controls menu).
         local top_chip_row = {}
-        for _idx, chip in ipairs(session_chips) do
-            table.insert(top_chip_row, chip)
+        for _idx, id in ipairs(toolbarButtons(plugin, configuration and configuration.features)) do
+            local build = chip_defs[id]
+            local button = build and build()
+            -- (a chip this chat has no use for builds nothing)
+            if button then table.insert(top_chip_row, button) end
         end
-        table.insert(top_chip_row, send_button)
         local n_controls = #top_chip_row
         local control_font = (n_controls <= 3 and 18) or (n_controls == 4 and 16) or 14
         for _idx, btn in ipairs(top_chip_row) do
@@ -12209,92 +12198,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         showChatGPTDialog(ui_instance, highlighted_text, configuration, nil, plugin, book_metadata, current_text)
     end
 
-    -- "Toolbar Buttons…" manager (gear menu): toggle which session chips appear above
-    -- the input field. Membership persists in features.session_chips; the canonical
-    -- order is fixed (SESSION_CHIP_IDS) — only membership is configurable. Stays open
-    -- for multiple toggles; the input dialog refreshes once, when the manager closes.
-    local showSessionChipsManager
-    showSessionChipsManager = function(changed)
-        local labels = {
-            domain = _("Domain"),
-            web_search = _("Web search"),
-            book_tools = _("Book tools"),
-            quick = _("Quick controls"),
-            spoiler = _("Spoiler protection"),
-            scope = _("Scope & context"),
-            attach = _("Attach"),
-        }
-        -- Membership is GLOBAL (any view can edit it), but chips with a
-        -- structural hide won't appear in THIS view — say so instead of
-        -- offering a toggle that seems to do nothing (maintainer 2026-07-17).
-        -- Keep these conditions in sync with the chip_defs visibility guards.
-        local mf = (configuration and configuration.features) or {}
-        local m_book_or_hl = not mf.is_general_context and not mf.is_library_context
-        -- The chips' own rule: THIS dialog's book is the open one (B387)
-        local m_has_book = has_open_book
-        local applicable = {
-            domain = true,
-            web_search = true,
-            quick = true,
-            attach = true,
-            book_tools = (m_book_or_hl and m_has_book) or false,
-            scope = (m_book_or_hl and m_has_book and not mf._xray_chat_context) or false,
-            spoiler = m_book_or_hl,
-        }
-        local enabled = {}
-        for _idx, id in ipairs(getSessionChips(configuration and configuration.features)) do
-            enabled[id] = true
-        end
-        local manager
-        local rows = {}
-        for _idx, id in ipairs(SESSION_CHIP_IDS) do
-            table.insert(rows, {{
-                text = (enabled[id] and "● " or "○ ") .. labels[id]
-                    .. (applicable[id] and "" or (" " .. _("(not in this view)"))),
-                callback = function()
-                    if enabled[id] then enabled[id] = nil else enabled[id] = true end
-                    local new_list = {}
-                    for _j, cid in ipairs(SESSION_CHIP_IDS) do
-                        if enabled[cid] then table.insert(new_list, cid) end
-                    end
-                    -- Record the OFF chips so auto-injection cannot resurrect a chip the
-                    -- user deliberately turned off (defaults_propagation_plan.md G1).
-                    local new_dismissed = {}
-                    for _j, cid in ipairs(SESSION_CHIP_IDS) do
-                        if not enabled[cid] then table.insert(new_dismissed, cid) end
-                    end
-                    if configuration and configuration.features then
-                        configuration.features.session_chips = new_list
-                        configuration.features._dismissed_session_chips = new_dismissed
-                    end
-                    if plugin and plugin.settings then
-                        local f = plugin.settings:readSetting("features") or {}
-                        f.session_chips = new_list
-                        f._dismissed_session_chips = new_dismissed
-                        plugin.settings:saveSetting("features", f)
-                        plugin.settings:flush()
-                    end
-                    -- Stay open: reopen with fresh ●/○ marks, defer the dialog refresh
-                    UIManager:close(manager)
-                    showSessionChipsManager(true)
-                end,
-            }})
-        end
-        table.insert(rows, {{ text = _("Close"), id = "close", callback = function()
-            UIManager:close(manager)
-            if changed then refreshInputDialog() end
-        end }})
-        manager = ButtonDialog:new{
-            title = _("Toolbar buttons"),
-            buttons = rows,
-            tap_close_callback = function()
-                -- Tap-outside dismiss counts as Close
-                if changed then refreshInputDialog() end
-            end,
-        }
-        UIManager:show(manager)
-    end
-
     -- Show the dialog with the button rows
     local is_multi = config and config.features and config.features.is_library_context
     local multi_count = is_multi and config.features.books_info and #config.features.books_info or 0
@@ -12453,10 +12356,25 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end
                 end }})
             end
-            -- Toolbar buttons manager: which session chips appear above the input field
+            -- Which buttons the toolbar shows, and their order: one list for every
+            -- input window (also Settings: Menus & Buttons), so a chip this window
+            -- has no use for says so on its line. The conditions are the chips' own
+            -- (chip_defs: a builder that answers nil)
             table.insert(gear_buttons, {{ text = _("Toolbar Buttons…"), callback = function()
                 UIManager:close(gear_menu)
-                showSessionChipsManager()
+                if not plugin then return end
+                local f = (configuration and configuration.features) or {}
+                local book_or_highlight = not f.is_general_context and not f.is_library_context
+                -- (THIS window's book is the open one: B387)
+                local open_book = book_or_highlight and has_open_book
+                require("koassistant.ui.prompts_manager"):new(plugin):showToolbarButtonsManager(function()
+                    -- (the next tick: the list is off the screen first)
+                    UIManager:nextTick(function() refreshInputDialog() end)
+                end, {
+                    book_tools = not open_book,
+                    scope = not open_book or is_xray_chat,
+                    spoiler = not book_or_highlight,
+                })
             end }})
             -- Book Settings entry — only when a book is in scope (book/highlight contexts)
             if document_path then

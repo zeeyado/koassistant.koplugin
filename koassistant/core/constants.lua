@@ -191,10 +191,13 @@ Constants.QS_ITEMS_DEFAULT_ORDER = {
 -- background
 Constants.QS_DYNAMIC_ITEMS = { quick_actions = true, background_tasks = true }
 
--- Session chips shown above the input field, in CANONICAL render order (order is fixed;
--- only membership is user-configurable, via the input dialog's gear menu → "Toolbar
--- buttons"). Membership persists in features.session_chips, removals in
--- features._dismissed_session_chips.
+-- The toolbar: the row of buttons right under the box where the reader types. It
+-- holds the session chips, in this order as shipped, and Send after them. Which ones
+-- show and in which order is the reader's ("Toolbar Buttons", in that window's gear
+-- menu and in Settings: Menus & Buttons). features.session_chips = the shown ids in
+-- the reader's order, Send among them (a list from before Send could move holds the
+-- chips alone); anything but a list = as shipped. features._dismissed_session_chips =
+-- the ones the reader took off.
 --
 -- ADDING A CHIP: append the id here and it reaches existing users automatically —
 -- resolveSessionChips() injects any id they have never seen. Do NOT write a
@@ -204,38 +207,70 @@ Constants.QS_DYNAMIC_ITEMS = { quick_actions = true, background_tasks = true }
 Constants.SESSION_CHIP_IDS = {
     "domain", "web_search", "book_tools", "quick", "scope", "attach", "spoiler",
 }
+-- Send stands in that list so that it can move. It cannot be taken off
+Constants.TOOLBAR_SEND = "send"
 
---- Reconcile a saved session-chip membership list against the canonical registry.
+-- The sign each chip shows in place of its name while Emoji Menu Icons is on (the
+-- list of the toolbar's buttons shows it before the name)
+Constants.SESSION_CHIP_SIGNS = {
+    domain = "\u{1F3DB}\u{FE0F}", web_search = "\u{1F310}", book_tools = "\u{1F50D}", quick = "\u{26A1}",
+    scope = "\u{1F3AF}", attach = "\u{1F4CE}", spoiler = "\u{1F6E1}\u{FE0F}",
+}
+
+--- Every button the toolbar can hold, in the shipped order: the chips, then Send
+function Constants.toolbarIds()
+    local ids = {}
+    for _idx, id in ipairs(Constants.SESSION_CHIP_IDS) do ids[#ids + 1] = id end
+    ids[#ids + 1] = Constants.TOOLBAR_SEND
+    return ids
+end
+
+--- The toolbar's buttons in the reader's order: THE one reader of the stored list.
 --- PURE (no settings/UI access) so it is unit-testable and safe to call on every render.
 ---
 --- Mirrors the auto-injection that action lists already get from action_service's
 --- processActionList: unseen ids are added, deliberately removed ids stay removed, unknown
---- ids (a chip we deleted) are dropped, and the result is always in canonical order.
+--- ids (a chip we deleted) are dropped. An added one stands right after the button that
+--- is shipped before it, wherever the reader put that one; Send is always there.
 ---
---- @param saved table|nil     features.session_chips (nil = never customized → full default)
---- @param dismissed table|nil features._dismissed_session_chips (ids the user turned off)
---- @return table ordered array of chip ids to render
+--- @param saved any       features.session_chips (anything but a list = as shipped: all of them)
+--- @param dismissed table|nil features._dismissed_session_chips (ids the reader took off).
+---   Left out = the whole order, each hidden chip at the place it would come back to
+--- @return table ordered array of ids
 function Constants.resolveSessionChips(saved, dismissed)
-    -- Never customized: everything on.
-    if type(saved) ~= "table" then
-        local all = {}
-        for _idx, id in ipairs(Constants.SESSION_CHIP_IDS) do all[#all + 1] = id end
-        return all
-    end
+    local known = Constants.toolbarIds()
+    local ids = Constants.pickedButtons(known, known, saved)
+    if type(saved) ~= "table" then return ids end
 
-    local member = {}
-    for _idx, id in ipairs(saved) do member[id] = true end
-    local is_dismissed = {}
-    for _idx, id in ipairs(dismissed or {}) do is_dismissed[id] = true end
+    local shown, is_dismissed = {}, {}
+    for _idx, id in ipairs(ids) do shown[id] = true end
+    for _idx, id in ipairs(dismissed or {}) do is_dismissed[id] = id ~= Constants.TOOLBAR_SEND end
 
-    local result = {}
-    for _idx, id in ipairs(Constants.SESSION_CHIP_IDS) do
-        -- Saved membership wins; anything the user has never decided on is injected.
-        if member[id] or not is_dismissed[id] then
-            result[#result + 1] = id
+    local before
+    for _idx, id in ipairs(known) do
+        if not shown[id] and not is_dismissed[id] then
+            local at = 1
+            for i, other in ipairs(ids) do
+                if other == before then at = i + 1 end
+            end
+            table.insert(ids, at, id)
+            shown[id] = true
         end
+        if shown[id] then before = id end
     end
-    return result
+    return ids
+end
+
+--- Whether Send stands in the toolbar's first half. A Reply box, whose Send has a row
+--- with Close, has it on the same side.
+--- @param saved any       features.session_chips
+--- @param dismissed table|nil features._dismissed_session_chips
+function Constants.toolbarSendFirst(saved, dismissed)
+    local ids = Constants.resolveSessionChips(saved, dismissed)
+    for i, id in ipairs(ids) do
+        if id == Constants.TOOLBAR_SEND then return i * 2 <= #ids end
+    end
+    return false
 end
 
 -- Actions registered for the minimal popup view by default (Minimal Popup

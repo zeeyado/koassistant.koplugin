@@ -224,7 +224,7 @@ Every context opens an input dialog. Its title names what you're chatting about:
 
 Under the text field come, in order:
 
-1. **The chips and Send**, sharing the first row. The [session chips](#session-controls-chips) control this chat; the row's font shrinks as it fills.
+1. **The chips and Send**, sharing the first row. The [session chips](#session-controls-chips) control this chat; the row's font shrinks as it fills. Which ones show, and the order, Send's place included, is yours ([Your own toolbar](#your-own-toolbar)).
 2. **The action buttons**, two per row, chosen per context ([Actions in the input dialog](#actions-in-the-input-dialog)). The library dialog groups them in two zones ([Library mode](#library-mode)).
 3. **Two utility buttons** when they apply: **View Artifacts** (books with saved artifacts) and **Group** (books in a group; it opens the group's members). Both can be turned off in Settings → Menus & Buttons → Input dialogs (Show View Artifacts button, Show Group button).
 
@@ -242,7 +242,7 @@ Under the text field come, in order:
 - **Choose and Sort Actions…:** reorder, show or hide the actions of this dialog's context.
 - **Show More Actions…:** expands the grid to every enabled action for this context; it reads **Show Fewer Actions** once expanded.
 - **Restore last input:** shown when there is typed text to restore.
-- **Toolbar Buttons…:** which session chips appear ([Choosing which chips appear](#choosing-which-chips-appear)).
+- **Toolbar Buttons…:** which chips the row under the text field shows, and the order of its buttons, **Send** included ([Your own toolbar](#your-own-toolbar)).
 - **Book Settings** (book and highlight chats): per-book overrides for the book you're chatting about ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)).
 - **Send book info** (book and highlight chats about the open book; not in the closed book's dialog, whose actions answer from what the AI knows and cannot run without the title): checked when the book info goes with this dialog's messages and the actions run from it. Tap it to switch for this dialog and the chat it starts (off sends nothing that names the book, as Book info set to None does, and an action that cannot run without the title says so; on sends the title and author even where None is set). The switch ends when the dialog closes. Hold it for the setting itself, For this book or Global ([Privacy and Data](Privacy-and-Data#what-gets-sent)).
 - **Hide Library Scan Actions** (library chats; **Show Library Scan Actions** brings them back).
@@ -276,7 +276,7 @@ Actions that need web search, such as News Update, are in the gesture menu by de
 
 ## Session controls (chips)
 
-The first row of buttons under the text field holds the **chips**, followed by **Send**. Each chip controls one part of the request for this chat. Their order is fixed (Domain, Web, Tools, Quick, Scope, Attach, Spoiler), but you choose which ones show. Most chips follow one pattern: **tap** changes the value for this chat, **long-press** opens the saved default behind it, for this book or for all books. Closing that picker sets the chip back to the saved default, including any change you just made there. Chips that don't apply to a chat are hidden.
+The first row of buttons under the text field holds the **chips** and **Send**. Each chip controls one part of the request for this chat. As shipped they stand in this order: Domain, Web, Tools, Quick, Scope, Attach, Spoiler, then Send; you choose which chips show and put the row in an order of your own ([Your own toolbar](#your-own-toolbar)). Most chips follow one pattern: **tap** changes the value for this chat, **long-press** opens the saved default behind it, for this book or for all books. Closing that picker sets the chip back to the saved default, including any change you just made there. Chips that don't apply to a chat are hidden.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/input_dialog_chips.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/input_dialog_chips.png" width="300" alt="A book chat's input box: the chips, Send and the book actions"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/scope_chip_popup.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/scope_chip_popup.png" width="300" alt="The Scope chip: the book text to send with your message"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -302,7 +302,7 @@ The icons show with Settings → Display Settings → Emoji → Emoji Menu Icons
 - **Attach** stages extra material that rides *alongside* your messages, as its own context message rather than as your question: **Notebook (this book)** (book and highlight chats; asks first when the notebook is on Ask, refused under Never), **Artifact…** (any saved or pinned artifact; the current book's first, with an "All books…" option), **Chat…** (a saved chat), **Text file…** (a `.txt` or `.md` file in UTF-8; a file in another encoding is refused with a notice), and **Note…** (a free-text note such as "this is the 2nd edition" or "I'm reading this for a course"). The chip shows the count; long-press manages or removes staged items (with nothing staged it opens the same menu as a tap). It works in every input context, X-Ray chat included. An attached notebook is checked again at each send against the provider the message goes to, and left out with a notice where the notebook is not allowed for it. Attachments ride chats and plain actions only, never an action that writes an artifact or the dictionary and translate actions: such an action drops what is staged and says so, so nothing rides the first reply of its result's chat. An artifact or pinned answer carries what it was built from: attaching it asks for those kinds when they are on Ask, and it is left out of a message to a provider they may not go to, with a notice.
 - **Spoiler** shows only in book and highlight chats and turns [spoiler protection](Spoiler-Protection) on or off for this chat without changing your settings; it starts in whatever state the book's or the global setting gives. Long-press opens the per-book / global picker.
 
-The reply window has a shorter chips row of its own (Web, Tools when it applies, Quick, Attach): see [Chat Windows](Chat-Windows).
+The Reply box has a shorter chips row of its own (Web, Tools when it applies, Quick, Attach), in the same order as here: see [Chat Windows](Chat-Windows#replying).
 
 ### Quick Answer and its preset
 
@@ -320,9 +320,14 @@ Set up the bundle in Settings → Chat & Export Settings → Quick Answer Preset
 
 How Quick and reasoning interact is described in [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
 
-### Choosing which chips appear
+### Your own toolbar
 
-Gear icon → **Toolbar Buttons…** lists the chips (Domain, Web search, Book tools, Quick controls, Scope & context, Attach, Spoiler protection) to show or hide. Only membership can change; the order is fixed. The choice applies to every input dialog and is saved in `features.session_chips`; a chip that can't appear in the current dialog is marked "(not in this view)". Chips that don't apply are hidden automatically: Tools and Scope need a chat about the open book, Spoiler a book or highlight chat.
+The gear icon → **Toolbar Buttons…**, or **Settings → Menus & Buttons → Toolbar Buttons**, opens the list of the buttons in that row: Domain, Web search, Book tools, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tap one to show or hide it; long-press one that is shown to move it.
+
+- **Send** can stand anywhere in the row, at the left for one, but it always stays: without it nothing you type could be sent.
+- **One setup for every input dialog.** A chip that has no place in the dialog you came from says so in the list ("not in this window"), and a dialog leaves out the ones it has no use for by itself: Tools and Scope need a chat about the open book, Spoiler a book or highlight chat.
+- **The Reply box follows it:** its chips (Web, Tools, Quick, Attach) stand in the same order, and Send is on the same side: at the left when it is in the first half of your row, else at the right. A chip you hide here stays in the Reply box, which has no other place for it.
+- **Reset to defaults** is in the list's ☰ menu.
 
 ## Quick UI features
 

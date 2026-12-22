@@ -383,7 +383,7 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 - **Show View Artifacts button** (on): the **View Artifacts** button in book and highlight input dialogs, for books that have artifacts.
 - **Show Group button** (on): the **Group** button, for books in a group.
 - **Input Dialog Actions**: pick a context (Book, Closed Book, Highlight, X-Ray Chat, Library, General), then toggle and reorder its action buttons ([Input dialog actions](#input-dialog-actions)).
-- The chips are set from the input dialog's own gear menu (**Toolbar Buttons…**): see [Contexts and Chat](Contexts-and-Chat#choosing-which-chips-appear).
+- **Toolbar Buttons**: the row right under the text field: which chips it shows, and the order of its buttons, **Send** included. The same list is in the input dialog's gear menu and the Reply box's (**Toolbar Buttons…**): see [Contexts and Chat](Contexts-and-Chat#your-own-toolbar).
 
 ### File browser
 

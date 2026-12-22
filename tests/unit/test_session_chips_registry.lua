@@ -1,11 +1,13 @@
 --[[
-Unit tests: Constants.resolveSessionChips — session-chip membership auto-injection.
+Unit tests: Constants.resolveSessionChips — the toolbar's buttons: which ones, in which order.
 
 Guards defaults_propagation_plan.md G1: chips were the ONLY membership list with no injection
 pass, so every new chip needed a hand-written `_session_chips_*` migration and forgetting one
 hid the chip from existing users forever. The registry replaces that; these tests pin the two
 behaviors that must never regress — a NEW chip appears automatically, and a chip the user
-deliberately turned OFF is never resurrected.
+deliberately turned OFF is never resurrected. And, since the order is the reader's (B744):
+their order is kept, Send is a button of the same row that never goes, and every list stored
+before that shows the row it showed. The list's screen: test_toolbar_buttons.lua.
 
 Run: lua tests/unit/test_session_chips_registry.lua  (auto-discovered by run_tests.lua --unit)
 ]]
@@ -30,7 +32,10 @@ setupPaths()
 local TestRunner = require("test_runner"):new()
 local Constants = require("koassistant.core.constants")
 
-local ALL = Constants.SESSION_CHIP_IDS
+local CHIPS = Constants.SESSION_CHIP_IDS
+local SEND = Constants.TOOLBAR_SEND
+-- what the row shows as shipped: the chips, then Send
+local ALL = Constants.toolbarIds()
 
 local function contains(list, id)
     for _idx, v in ipairs(list) do if v == id then return true end end
@@ -38,6 +43,19 @@ local function contains(list, id)
 end
 
 local function count(list) return #list end
+local function row(saved, dismissed) return table.concat(Constants.resolveSessionChips(saved, dismissed), " ") end
+local SHIPPED = "domain web_search book_tools quick scope attach spoiler send"
+
+TestRunner:test("as shipped: the chips in their order, then Send; anything but a list means as shipped", function()
+    TestRunner:assertEqual(table.concat(ALL, " "), SHIPPED)
+    TestRunner:assertEqual(row(nil), SHIPPED)
+    TestRunner:assertEqual(row(false, {}), SHIPPED, "false is what Reset stores")
+    TestRunner:assertEqual(row("domain"), SHIPPED)
+    -- a list of the caller's own: the registry is never handed out
+    Constants.resolveSessionChips(nil)[1] = "changed"
+    TestRunner:assertEqual(row(nil), SHIPPED)
+    TestRunner:assertEqual(count(CHIPS), 7)
+end)
 
 TestRunner:test("never customized -> every chip on", function()
     local got = Constants.resolveSessionChips(nil, nil)
@@ -50,8 +68,8 @@ end)
 TestRunner:test("NEW chip is auto-injected for an existing user (the G1 regression)", function()
     -- Simulates a saved list from before a chip existed: everything except the last id.
     local saved = {}
-    for i = 1, #ALL - 1 do saved[i] = ALL[i] end
-    local new_chip = ALL[#ALL]
+    for i = 1, #CHIPS - 1 do saved[i] = CHIPS[i] end
+    local new_chip = CHIPS[#CHIPS]
 
     local got = Constants.resolveSessionChips(saved, nil)
     TestRunner:assertTrue(contains(got, new_chip),
@@ -62,7 +80,7 @@ end)
 TestRunner:test("deliberately removed chip is NOT resurrected", function()
     local removed = ALL[2]
     local saved = {}
-    for _idx, id in ipairs(ALL) do
+    for _idx, id in ipairs(CHIPS) do
         if id ~= removed then saved[#saved + 1] = id end
     end
     local got = Constants.resolveSessionChips(saved, { removed })
@@ -71,26 +89,88 @@ TestRunner:test("deliberately removed chip is NOT resurrected", function()
 end)
 
 TestRunner:test("removal + a separate new chip: one stays off, the other appears", function()
-    local removed = ALL[1]
-    local new_chip = ALL[#ALL]
+    local removed = CHIPS[1]
+    local new_chip = CHIPS[#CHIPS]
     -- Saved list predates new_chip AND has `removed` turned off.
     local saved = {}
-    for i = 1, #ALL - 1 do
-        if ALL[i] ~= removed then saved[#saved + 1] = ALL[i] end
+    for i = 1, #CHIPS - 1 do
+        if CHIPS[i] ~= removed then saved[#saved + 1] = CHIPS[i] end
     end
     local got = Constants.resolveSessionChips(saved, { removed })
     TestRunner:assertFalse(contains(got, removed), "dismissed stays off")
     TestRunner:assertTrue(contains(got, new_chip), "unseen chip still injected")
 end)
 
-TestRunner:test("result is always in canonical order", function()
-    -- Deliberately scrambled saved order must not leak into the render order.
-    local scrambled = {}
-    for i = #ALL, 1, -1 do scrambled[#scrambled + 1] = ALL[i] end
-    local got = Constants.resolveSessionChips(scrambled, nil)
-    for i, id in ipairs(ALL) do
-        TestRunner:assertEqual(got[i], id, "position " .. i .. " is canonical")
+TestRunner:test("every list stored before the order was the reader's shows the row it showed", function()
+    -- (each writer of those lists, the migrations and the old list, stored the shipped order)
+    local wanted = {}
+    for bits = 0, 2 ^ #CHIPS - 1 do
+        local saved, off, shown = {}, {}, {}
+        local left = bits
+        for _idx, id in ipairs(CHIPS) do
+            if left % 2 == 1 then saved[#saved + 1], shown[#shown + 1] = id, id else off[#off + 1] = id end
+            left = math.floor(left / 2)
+        end
+        shown[#shown + 1] = SEND
+        if row(saved, off) ~= table.concat(shown, " ") then wanted[#wanted + 1] = table.concat(shown, " ") end
     end
+    TestRunner:assertEqual(table.concat(wanted, " / "), "", "those rows changed")
+end)
+
+TestRunner:test("the reader's order is kept, Send's place in it too", function()
+    local mine = { "send", "attach", "scope", "spoiler", "quick", "web_search", "book_tools", "domain" }
+    TestRunner:assertEqual(row(mine, {}), table.concat(mine, " "))
+    TestRunner:assertEqual(row({ "attach", "send", "domain" }, { "web_search", "book_tools", "quick", "scope", "spoiler" }),
+        "attach send domain", "with chips off")
+    TestRunner:assertEqual(row({ "attach", "send", "attach", "domain", "send" },
+        { "web_search", "book_tools", "quick", "scope", "spoiler" }), "attach send domain", "once each")
+end)
+
+TestRunner:test("a chip that comes later stands after the button shipped before it, wherever that one is", function()
+    -- (Attach and Spoiler as if they came after this list was stored)
+    TestRunner:assertEqual(row({ "send", "scope", "quick", "book_tools", "web_search", "domain" }),
+        "send scope attach spoiler quick book_tools web_search domain")
+    -- its neighbour is off: the nearest one before that which is on
+    TestRunner:assertEqual(row({ "quick", "send", "web_search" }, { "domain", "book_tools", "scope" }),
+        "quick attach spoiler send web_search")
+    -- none before it: first
+    TestRunner:assertEqual(row({ "send", "spoiler" }, { "web_search", "book_tools", "quick", "scope", "attach" }),
+        "domain send spoiler")
+end)
+
+TestRunner:test("the whole order, for a box with chips of its own: each hidden one where it would come back to", function()
+    -- (the Reply box asks without the dismissed list: ChatGPTViewer.replyRows)
+    TestRunner:assertEqual(row({ "send", "attach", "quick" }), "domain web_search book_tools send attach spoiler quick scope")
+    TestRunner:assertEqual(row(nil), SHIPPED)
+end)
+
+TestRunner:test("Send never goes, whatever the lists say", function()
+    TestRunner:assertEqual(row({}, { "domain", "web_search", "book_tools", "quick", "scope", "attach", "spoiler", "send" }),
+        "send")
+    TestRunner:assertEqual(row({ "domain" }, { "web_search", "book_tools", "quick", "scope", "attach", "spoiler", "send" }),
+        "domain send", "an old list has none: its place is the end")
+end)
+
+TestRunner:test("which side Send is on: the toolbar's first half is the left", function()
+    local first = Constants.toolbarSendFirst
+    TestRunner:assertEqual(first(nil), false, "as shipped: the end of the row")
+    TestRunner:assertEqual(first(false, {}), false)
+    local function at(place, n)
+        local saved, off = {}, {}
+        for i, id in ipairs(CHIPS) do
+            if i < n then saved[#saved + 1] = id else off[#off + 1] = id end
+        end
+        table.insert(saved, place, SEND)
+        return first(saved, off)
+    end
+    TestRunner:assertEqual(at(1, 8), true)
+    TestRunner:assertEqual(at(4, 8), true, "the fourth of eight")
+    TestRunner:assertEqual(at(5, 8), false, "the fifth of eight")
+    TestRunner:assertEqual(at(8, 8), false)
+    TestRunner:assertEqual(at(1, 2), true)
+    TestRunner:assertEqual(at(2, 2), false)
+    TestRunner:assertEqual(at(2, 3), false, "the middle of three is no first half")
+    TestRunner:assertEqual(at(1, 1), false, "alone: as shipped")
 end)
 
 TestRunner:test("unknown/retired ids in a saved list are dropped", function()
@@ -100,11 +180,10 @@ TestRunner:test("unknown/retired ids in a saved list are dropped", function()
     TestRunner:assertTrue(contains(got, "domain"), "valid id kept")
 end)
 
-TestRunner:test("empty saved list with all dismissed -> no chips", function()
+TestRunner:test("empty saved list with all dismissed -> no chips, Send alone", function()
     local dismissed = {}
-    for _idx, id in ipairs(ALL) do dismissed[#dismissed + 1] = id end
-    local got = Constants.resolveSessionChips({}, dismissed)
-    TestRunner:assertEqual(count(got), 0, "user can turn everything off")
+    for _idx, id in ipairs(CHIPS) do dismissed[#dismissed + 1] = id end
+    TestRunner:assertEqual(row({}, dismissed), SEND, "user can turn every chip off")
 end)
 
 local ok = TestRunner:summary()

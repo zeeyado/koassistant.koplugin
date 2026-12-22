@@ -3082,7 +3082,21 @@ local SettingsSchema = {
                     text = _("Input Dialog Actions"),
                     callback = "showInputActionsChooser",
                     keep_menu_open = true,
-                    help_text = _("Choose which actions appear in each input dialog (open book, closed book, highlight, X-Ray chat, library, general). Toolbar chips are configured from the input dialog's gear menu (Toolbar Buttons)."),
+                    help_text = _("Choose which actions appear in each input dialog (open book, closed book, highlight, X-Ray chat, library, general)."),
+                },
+                -- The row under the box where the reader types (B744): the
+                -- session chips and Send (Constants.resolveSessionChips)
+                {
+                    id = "toolbar_buttons",
+                    type = "action",
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        return T(_("Toolbar Buttons: %1"),
+                            #Constants.resolveSessionChips(f.session_chips, f._dismissed_session_chips))
+                    end,
+                    callback = "showToolbarButtons",
+                    keep_menu_open = true,
+                    help_text = _("The row of buttons right under the box where you type a message: Domain, Web search, Book tools, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tick the ones you want and move them into your order. Send can move, to the left for one, but always stays. One setup for every input window; a window leaves out the ones it has no use for. The Reply box of a chat has its own four (Web, Tools, Quick, Attach) in the same order, hidden here or not, and Send on the same side. Also in the gear menu of the input window and of the Reply box (Toolbar Buttons…)."),
                     separator = true,
                 },
                 -- File browser

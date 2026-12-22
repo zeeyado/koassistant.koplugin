@@ -3374,6 +3374,31 @@ function ChatGPTViewer:_chatExtraButtons()
   }
 end
 
+--- The Reply box's two rows. Its chips stand in the toolbar's order (Toolbar
+--- Buttons: the row under the box a chat is started in); one the reader hides
+--- there stays in this box, at the place it would come back to. Under them
+--- Close and Send, Send on the side it has in the toolbar. Pure.
+--- @param chips table { [chip id] = button }: the ones this chat has
+--- @param close table The Close button
+--- @param send table The Send button
+--- @param saved any features.session_chips
+--- @param dismissed table|nil features._dismissed_session_chips
+--- @return table rows
+function ChatGPTViewer.replyRows(chips, close, send, saved, dismissed)
+  local chip_row = {}
+  for _idx, id in ipairs(Constants.resolveSessionChips(saved)) do
+    if chips[id] then table.insert(chip_row, chips[id]) end
+  end
+  -- Font steps down as the row fills, mirroring the toolbar's own (≤3 → 18,
+  -- 4 → 16, else 14)
+  local control_font = (#chip_row <= 3 and 18) or (#chip_row == 4 and 16) or 14
+  for _idx, btn in ipairs(chip_row) do
+    btn.font_size = control_font
+  end
+  if Constants.toolbarSendFirst(saved, dismissed) then return { chip_row, { send, close } } end
+  return { chip_row, { close, send } }
+end
+
 function ChatGPTViewer:askAnotherQuestion()
   -- Store reference to current instance to use in callbacks
   local current_instance = self
@@ -3665,17 +3690,8 @@ function ChatGPTViewer:askAnotherQuestion()
     }
   end
 
-  -- Controls row: chips only (Tools may be structurally absent). Font steps down as
-  -- the row fills, mirroring the input dialog's chip row (≤3 → 18, 4 → 16, else 14).
-  local chip_row = {}
-  table.insert(chip_row, web_btn)
-  if tools_btn then table.insert(chip_row, tools_btn) end
-  table.insert(chip_row, quick_btn)
-  table.insert(chip_row, attach_btn)
-  local control_font = (#chip_row <= 3 and 18) or (#chip_row == 4 and 16) or 14
-  for _idx, btn in ipairs(chip_row) do
-    btn.font_size = control_font
-  end
+  -- The chips this box has (Tools may be structurally absent)
+  local chips = { web_search = web_btn, book_tools = tools_btn, quick = quick_btn, attach = attach_btn }
 
   local function sendReply()
     local input_text = input_dialog:getInputText()
@@ -3705,9 +3721,24 @@ function ChatGPTViewer:askAnotherQuestion()
     title_bar_left_icon_tap_callback = function()
       input_dialog:onCloseKeyboard()
       local gear_menu
+      local function closeGear() UIManager:close(gear_menu) end
+      local rows = current_instance:chatGearRows(closeGear, reopenWithDraft)
+      -- The list this box has its order from: what it has no place for says
+      -- so there
+      if #rows > 0 then
+        table.insert(rows, { {
+          text = _("Toolbar Buttons…"),
+          callback = function()
+            closeGear()
+            local not_here = {}
+            for _idx, id in ipairs(Constants.SESSION_CHIP_IDS) do not_here[id] = chips[id] == nil end
+            require("koassistant.ui.prompts_manager"):new(current_instance._plugin)
+              :showToolbarButtonsManager(function() UIManager:nextTick(reopenWithDraft) end, not_here)
+          end,
+        } })
+      end
       gear_menu = ButtonDialog:new{
-        buttons = current_instance:chatGearRows(
-          function() UIManager:close(gear_menu) end, reopenWithDraft),
+        buttons = rows,
         shrink_unneeded_width = true,
         anchor = function()
           return input_dialog.title_bar.left_button.image.dimen, true
@@ -3735,9 +3766,7 @@ function ChatGPTViewer:askAnotherQuestion()
     -- No explicit width: InputDialog's default (80% of the screen's short side),
     -- same as the main chat input dialog. Full-screen width made the dialog
     -- edges touch the screen edges.
-    buttons = {
-      chip_row,
-      {
+    buttons = ChatGPTViewer.replyRows(chips,
         {
           text = _("Close"),
           id = "close",  -- Enable tap-outside-to-close
@@ -3799,8 +3828,8 @@ function ChatGPTViewer:askAnotherQuestion()
             })
           end,
         },
-      },
-    },
+        current_instance:_setting("session_chips"),
+        current_instance:_setting("_dismissed_session_chips")),
   }
   local function styleReplyBox()
     -- Non-bold title (Regular weight, same size as default Bold)
