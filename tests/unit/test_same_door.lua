@@ -93,6 +93,8 @@ BTR.smartRetrievalAllowed = function(config, ui, opts)
 end
 local gathers = {}
 local gather_result = "PASSAGES"
+local GATHER_INFO = { tool_calls = 2, trace = { "search_book: 1 query", "read_around: p. 9" } }
+local gather_info = GATHER_INFO
 BTR.gatherForAction = function(spec)
     -- what the tools may read is consumed by the gather itself
     local scope = spec.config.features._tool_reading_scope
@@ -101,7 +103,7 @@ BTR.gatherForAction = function(spec)
     if gather_result == nil then
         spec.on_complete(nil, { cancelled = true })
     else
-        spec.on_complete(gather_result, { tool_calls = 2 })
+        spec.on_complete(gather_result, gather_info)
     end
 end
 
@@ -130,9 +132,11 @@ debug.setupvalue(Dialogs.executeDirectAction, hpp_index, function(action, text, 
         action = action, text = text, source = f._source_mode,
         scope = scope and { start_page = scope.start_page, end_page = scope.end_page } or nil,
         passages = f._forced_document_context, once = f._data_once, run_variant = f._run_variant,
+        lookups = f._smart_retrieval_lookups,
     }
     -- the dispatch consumes what the door put there for it
     f._source_mode, f._highlight_section_scope, f._forced_document_context = nil, nil, nil
+    f._smart_retrieval_lookups = nil
     f._data_once, f._run_variant = nil, nil
 end)
 
@@ -267,7 +271,8 @@ local function runSpec(action, cfg, ui, extra)
         run = function()
             local f = cfg.features
             ran[#ran + 1] = { source = f._source_mode, scope = f._highlight_section_scope,
-                passages = f._forced_document_context, tools_scope = f._tool_reading_scope, once = f._data_once }
+                passages = f._forced_document_context, tools_scope = f._tool_reading_scope, once = f._data_once,
+                lookups = f._smart_retrieval_lookups }
         end,
     }
     for k, v in pairs(extra or {}) do spec[k] = v end
@@ -310,6 +315,62 @@ TestRunner:test("runWithSource: the text, a summary or nothing, with the scope t
     Dialogs.runWithSource(spec, { source = "full_text", scope = "full", data_once = { book_text = true } })
     TestRunner:assertEqual(ran[1].once.book, OPEN)
     TestRunner:assertEqual(ran[1].once.kinds.book_text, true)
+end)
+
+-- B991: the reading half (handlePredefinedPrompt) was there from the start, the
+-- writing half never was, so an answer made with the search never said so. The
+-- whole hand-off is run: the run's own code writes, the dispatch's and the
+-- answer's lines are cut from the source, and the answer's window text is the
+-- chat's own.
+TestRunner:test("a search's lookups reach the answer's usage line and Show Sources", function()
+    reset()
+    local src = read("koassistant/ui/dialogs.lua")
+    local take = src:match("\n(    local source_mode = config%.features and config%.features%._source_mode\n.-\n    end\n)"
+        .. "    %-%- A run that names no source")
+    local carry = src:match("\n(    if smart_retrieval_lookups then\n.-\n    end\n)")
+    local fold = src:match("\n(        if success and message_data%._smart_retrieval_lookups then\n.-\n        end\n)"
+        .. "        %-%- Plain boolean for cache metadata")
+    TestRunner:assertTrue(take ~= nil, "where the dispatch takes what the door put there")
+    TestRunner:assertTrue(carry ~= nil, "where the run keeps it")
+    TestRunner:assertTrue(fold ~= nil, "where the answer takes it")
+    local answer_provenance = assert(load("local config, message_data, success, web_search_used = ...\n"
+        .. take .. carry .. fold .. "return web_search_used"))
+    local MessageHistory = require("koassistant.request.message_history")
+    -- the run's features at its dispatch, the answer's window text and what Show Sources is handed
+    local function answered(web_search_used)
+        local ui = liveUi(10)
+        local cfg = config()
+        local shown, entries, left
+        local spec = runSpec(EXPLAIN, cfg, ui, { run = function()
+            local prov = answer_provenance(cfg, {}, true, web_search_used)
+            left = cfg.features._smart_retrieval_lookups
+            local history = MessageHistory:new(nil, "Explain in Context")
+            history:addUserMessage("the passage", true)
+            history:addAssistantMessage("The answer.", "a model", nil, nil, prov)
+            shown = history:createResultText("the passage", { features = {} })
+            entries = history:getProvenanceEntries()
+        end })
+        Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "read_so_far" })
+        return shown, entries, left
+    end
+    local shown, entries, left = answered(nil)
+    TestRunner:assertTrue(shown:find("Book search (2 lookups)", 1, true) ~= nil, shown)
+    TestRunner:assertEqual(#entries, 1)
+    TestRunner:assertEqual(entries[1].trace[1], "search_book: 1 query")
+    TestRunner:assertEqual(left, nil, "consumed: the next run's answer names its own search only")
+    -- beside a web search of the same answer
+    shown = answered(true)
+    TestRunner:assertTrue(shown:find("Web search and Book search (2 lookups) were used", 1, true) ~= nil, shown)
+    -- the readable text sent whole: said as that
+    gather_info = { tool_calls = 0, trace = { "whole text" }, whole_text = true }
+    shown = answered(nil)
+    TestRunner:assertTrue(shown:find("Book text read in full", 1, true) ~= nil, shown)
+    -- no lookup was made: nothing is claimed
+    gather_info = { tool_calls = 0, trace = {} }
+    shown, entries = answered(nil)
+    TestRunner:assertEqual(shown:find("Book", 1, true), nil, shown)
+    TestRunner:assertEqual(#entries, 0)
+    gather_info = GATHER_INFO
 end)
 
 TestRunner:test("runWithSource: the search asks first, then gathers within the picked scope, then runs", function()

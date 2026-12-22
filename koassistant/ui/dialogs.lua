@@ -7792,6 +7792,15 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
             end
             config.features._forced_document_context = bundle
             local n = info and info.tool_calls or 0
+            -- What was looked up goes with the run: handlePredefinedPrompt folds
+            -- it into the answer's provenance (the usage line, Show Sources).
+            -- BookToolRunner.run's rule: a search that made no lookup says
+            -- nothing, since no lookups there means the text was read in full
+            if n > 0 or (info and info.whole_text) then
+                config.features._smart_retrieval_lookups = {
+                    lookups = n, trace = info.trace, whole_text = info.whole_text and true or nil,
+                }
+            end
             local Notification = require("ui/widget/notification")
             local note
             if info and info.whole_text then
