@@ -2506,7 +2506,7 @@ local DERIVED_PARAM_FOR_CAP = {
 }
 
 -- What a provider's statement answers about a capability: true, false, or nil
--- where it says nothing of it. "takes tools" grants AI Book Tools (the callers
+-- where it says nothing of it. "takes tools" grants Text Search (the callers
 -- still ask ToolWire.hasAdapter), and a stated "no" counts as well.
 local function statedCapability(stated, capability)
     if capability == "tools" then

@@ -1022,28 +1022,35 @@ end
 --- their own chat (the maintainer, 2026-12-03). For that first reply the
 --- resume's whole rule holds: a kind that is Never now refuses whatever the
 --- provider, and a chat with no provider on record is asked.
+---
+--- A reply that SEARCHES the book (spec.search: Text Search is on for it) is
+--- asked about the book's text too while that is on Ask, as the input window's
+--- Send asks (B964); with something of the above to ask, both in one question.
 --- spec: history (its data_kinds and provider), features (the chat's own),
----   provider (where the reply goes), path, ui, on_cancel, resumed.
+---   provider (where the reply goes), path, ui, on_cancel, resumed, search.
 --- @return boolean true when a question or a refusal is up (go runs after an
 ---   Allow or a Continue, spec.on_cancel after anything else), false when
 ---   nothing needs asking (the caller sends)
 function DataAccess.beforeReply(plugin, spec, go)
-    local history = spec.history
-    local kinds = history and history.data_kinds
-    local answered = history and history.provider
-    if type(kinds) ~= "table" or #kinds == 0 or not spec.provider then return false end
+    local history = spec.history or {}
+    local kinds, answered = history.data_kinds, history.provider
+    if not spec.provider then return false end
+    local features = spec.features
     local same_provider = answered ~= nil and answered == spec.provider
-    if not spec.resumed and (not answered or same_provider) then return false end
-    -- a chat that goes on without its stored context sends none of it
-    if spec.features and spec.features._drop_stored_context then return false end
     -- An Allow once given earlier in this chat was given for the provider the
-    -- chat went to then (the question named it): what is judged here is what
-    -- stands, the book's values and the new provider's column
+    -- chat went to then (the question named it): what is judged for another
+    -- one is what stands, the book's values and the new provider's column
     local standing = {}
-    for k, v in pairs(spec.features or {}) do standing[k] = v end
+    for k, v in pairs(features or {}) do standing[k] = v end
     standing._data_once = nil
-    local needs = DataAccess.resumeNeeds({ data_kinds = kinds, provider = answered },
-        standing, spec.provider, spec.path, spec.ui)
+    -- What the chat was given, where it is judged at all: a chat that goes on
+    -- without its stored context sends none of it
+    local needs = { asked = {} }
+    if type(kinds) == "table" and #kinds > 0 and not standing._drop_stored_context
+            and (spec.resumed or (answered and not same_provider)) then
+        needs = DataAccess.resumeNeeds({ data_kinds = kinds, provider = answered },
+            standing, spec.provider, spec.path, spec.ui)
+    end
     if needs.refused then
         logger.dbg("KOAssistant data access: reply to another provider refused,", needs.refused.kind)
         local ButtonDialog = require("ui/widget/buttondialog")
@@ -1059,12 +1066,13 @@ function DataAccess.beforeReply(plugin, spec, go)
             buttons = {
                 {{ text = _("Continue without the stored context"), callback = function()
                     UIManager:close(dlg)
-                    if spec.features then
-                        spec.features._drop_stored_context = #((history.getMessages and history:getMessages()) or {})
+                    if features then
+                        features._drop_stored_context = #((history.getMessages and history:getMessages()) or {})
                         -- and the earlier provider's allowance allows nothing here
-                        spec.features._data_once = nil
+                        features._data_once = nil
                     end
-                    go()
+                    -- (a search is still to be asked about)
+                    if not DataAccess.beforeReply(plugin, spec, go) then go() end
                 end }},
                 {{ text = _("Cancel"), callback = function()
                     UIManager:close(dlg)
@@ -1075,25 +1083,39 @@ function DataAccess.beforeReply(plugin, spec, go)
         }
         UIManager:show(dlg)
         return true
-    elseif #needs.asked > 0 then
-        -- The earlier allowance comes off for the question (it would answer
-        -- it) and is replaced by this one's; a Cancel puts it back
-        local features = spec.features
-        local prior = features and features._data_once
-        if features then features._data_once = nil end
-        DataAccess.withAccess(plugin, nil, {
-            features = features, provider = spec.provider,
-            path = spec.path, ui = spec.ui, kinds = needs.asked,
-            action_name = _("Continue this chat"),
-            amounts = DataAccess.chatAmounts(history.getMessages and history:getMessages()),
-            on_cancel = function()
-                if features then features._data_once = prior end
-                if spec.on_cancel then spec.on_cancel() end
-            end,
-        }, function() go() end)
-        return true
     end
-    return false
+    local asked, stored = needs.asked, #needs.asked > 0
+    local amounts = stored and DataAccess.chatAmounts(history.getMessages and history:getMessages()) or {}
+    local other = stored or (answered ~= nil and not same_provider)
+    if spec.search and Gates.resolve("book_text", Gates.context(other and standing or features or {},
+            spec.provider, { path = spec.path, ui = spec.ui })) ~= "allow" then
+        local given = false
+        for _idx, kind in ipairs(asked) do given = given or kind == "book_text" end
+        if given then
+            amounts.book_text = _("the book text this chat was given, and the passages it looks up in this book")
+        else
+            asked = { "book_text" }
+            for _idx, kind in ipairs(needs.asked) do asked[#asked + 1] = kind end
+            amounts.book_text = _("the passages it looks up in this book")
+        end
+    end
+    if #asked == 0 then return false end
+    -- The earlier provider's allowance comes off for the question (it would
+    -- answer it) and is replaced by this one's; a Cancel puts it back. The same
+    -- provider's stays, and this answer joins it
+    local prior = features and features._data_once
+    if features and other then features._data_once = nil end
+    local function back()
+        if features then features._data_once = prior end
+        if spec.on_cancel then spec.on_cancel() end
+    end
+    DataAccess.withAccess(plugin, nil, {
+        features = features, provider = spec.provider,
+        path = spec.path, ui = spec.ui, kinds = asked,
+        action_name = stored and _("Continue this chat") or _("Reply"),
+        amounts = amounts, on_cancel = back, on_refused = back,
+    }, function() go() end)
+    return true
 end
 
 --- The messages a resumed chat sends when the reader chose to go on without

@@ -287,6 +287,124 @@ TestRunner:test("the two reply sends ask before a reply goes to another provider
     end
 end)
 
+-- A reply that searches the book reads its text, so it asks for it as the
+-- input window's Send does (B964): the button said N/A in the Reply box while
+-- book text stood on Ask, the shipped setting.
+TestRunner:test("a reply that searches the book asks for its text", function()
+    local BOOK = "/b/x.epub"
+    local went, cancelled = 0, 0
+    local function go() went = went + 1 end
+    local function ask(history, features, provider)
+        shown, went, cancelled = {}, 0, 0
+        history.getMessages = history.getMessages or function() return { {}, {} } end
+        return DataAccess.beforeReply(nil, { history = history, features = features, provider = provider or "anthropic",
+            path = BOOK, search = true, on_cancel = function() cancelled = cancelled + 1 end }, go)
+    end
+    local function says(text) return tostring(shown[#shown].title):find(text, 1, true) ~= nil end
+    local function tap(text)
+        for _i, row in ipairs(shown[#shown].buttons or {}) do
+            for _j, b in ipairs(row) do
+                if b.text == text then return b.callback() end
+            end
+        end
+        error("no button " .. text)
+    end
+    local function has(text)
+        for _i, row in ipairs(shown[#shown].buttons or {}) do
+            for _j, b in ipairs(row) do
+                if b.text == text then return true end
+            end
+        end
+        return false
+    end
+
+    -- a chat that was given nothing: the passages alone
+    local features = {}
+    TestRunner:assertTrue(ask({ provider = "anthropic" }, features), "on Ask: held")
+    TestRunner:assertTrue(says("Reply will send to"), tostring(shown[1].title))
+    TestRunner:assertTrue(says("the passages it looks up in this book"), tostring(shown[1].title))
+    TestRunner:assertFalse(has("Continue without"), "the search is what was asked for: no way round it but Text OFF")
+    tap("Cancel")
+    TestRunner:assertEqual(cancelled .. " " .. went, "1 0", "Cancel keeps the typed words and sends nothing")
+    TestRunner:assertEqual(features._data_once, nil, "and allows nothing")
+    -- Allow once is this chat's: its next search is not asked about
+    TestRunner:assertTrue(ask({ provider = "anthropic" }, features))
+    tap("Allow once")
+    TestRunner:assertEqual(went, 1)
+    TestRunner:assertTrue(Gates.allows("book_text", Gates.context(features, "anthropic", { path = BOOK })), "allowed for this chat")
+    TestRunner:assertFalse(ask({ provider = "anthropic" }, features), "the next one: sent")
+    TestRunner:assertEqual(#shown, 0)
+    -- a general Allow: nothing to ask; a reply that does not search: neither
+    TestRunner:assertFalse(ask({ provider = "anthropic" }, { enable_book_text_extraction = true }))
+    TestRunner:assertFalse(DataAccess.beforeReply(nil, { history = { provider = "anthropic" }, features = {},
+        provider = "anthropic", path = BOOK }, go), "no search: no question")
+
+    -- another provider than the one that answered: ONE question for what the
+    -- chat was given and for the search
+    TestRunner:assertTrue(ask({ provider = "openai", data_kinds = { "highlights" } }, {}))
+    TestRunner:assertEqual(#shown, 1)
+    TestRunner:assertTrue(says("Continue this chat will send to") and says("the highlights this chat was given")
+        and says("the passages it looks up in this book"), tostring(shown[1].title))
+    TestRunner:assertTrue(ask({ provider = "openai", data_kinds = { "book_text" } }, {}))
+    TestRunner:assertTrue(says("the book text this chat was given, and the passages it looks up in this book"),
+        tostring(shown[1].title))
+    -- what was allowed for the earlier provider does not answer for this one,
+    -- and is there again after a Cancel
+    local once = { book = BOOK, kinds = { book_text = true } }
+    features = { _data_once = once }
+    TestRunner:assertTrue(ask({ provider = "openai" }, features), "the earlier provider's Allow once")
+    tap("Cancel")
+    TestRunner:assertEqual(features._data_once, once)
+    -- with the same provider it stays, and this answer joins it
+    features = { _data_once = { book = BOOK, kinds = { highlights = true } } }
+    TestRunner:assertTrue(ask({ provider = "anthropic" }, features))
+    tap("Allow once")
+    TestRunner:assertTrue(features._data_once.kinds.highlights and features._data_once.kinds.book_text, "both")
+
+    -- something the chat was given is Never for the new provider: that first,
+    -- then the search, which is still to be asked about
+    features = { enable_highlights_sharing = "never" }
+    TestRunner:assertTrue(ask({ provider = "openai", data_kinds = { "highlights" } }, features))
+    tap("Continue without the stored context")
+    TestRunner:assertEqual(went, 0, "not sent yet")
+    TestRunner:assertEqual(#shown, 2, "the search's own question")
+    TestRunner:assertTrue(says("the passages it looks up in this book"), tostring(shown[2].title))
+    tap("Allow once")
+    TestRunner:assertEqual(went, 1)
+    TestRunner:assertEqual(features._drop_stored_context, 2, "without what the chat was given")
+end)
+
+-- The two reply sends hand the question what it needs: the reader's own Web
+-- and Text buttons first, then whether this reply searches (never for "Try
+-- again without …"), and a reply that searched is on the chat's record.
+TestRunner:test("both reply sends settle the Reply box's buttons before they ask, and record a search", function()
+    for _i, c in ipairs({
+        { "koassistant/ui/dialogs.lua", "cfg.features._tools_active = viewer.session_tools_override",
+            "and BookToolRunner.shouldUse(cfg, ui_instance, { offer = true })",
+            "history.data_kinds, { \"book_text\" })" },
+        { "koassistant/chat/chat_history_dialog.lua", "config.features._tools_active = viewer_tools",
+            "and BookToolRunner.shouldUse(config, searchUi(), { offer = true })",
+            "joinKinds(chat.data_kinds, { \"book_text\" })" },
+    }) do
+        local h = assert(io.open(c[1], "r"))
+        local src = h:read("*a")
+        h:close()
+        local from = assert(src:find("onAskQuestion = function(", 1, true))
+        local function at(text)
+            local place = src:find(text, from, true)
+            TestRunner:assertTrue(place ~= nil, c[1] .. ": " .. text)
+            return place or 0
+        end
+        local buttons, asks, searches = at(c[2]), at("beforeReply("), at(c[3])
+        TestRunner:assertTrue(buttons < asks and asks < searches, c[1] .. ": its buttons, then the question")
+        TestRunner:assertTrue(src:sub(asks, searches):find("search = not (without and without.tools)", 1, true) ~= nil,
+            c[1] .. ": tried again without the search, it is not asked about")
+        TestRunner:assertTrue(src:find(c[4], 1, true) ~= nil, c[1] .. ": the chat's record")
+        local _s, times = src:gsub("_tools_active = viewer[%._]", "")
+        TestRunner:assertEqual(times, 1, c[1] .. ": the button is applied once")
+    end
+end)
+
 TestRunner:test("sendableMessages drops only the context messages saved with the chat", function()
     local msgs = {
         { role = "user", content = "ctx", is_context = true },

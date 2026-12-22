@@ -1394,6 +1394,61 @@ TestRunner:test("sessionEligible: capability+consent+document, independent of ac
         "not eligible without a ui/document")
 end)
 
+TestRunner:test("offered while book text is on Ask, also after a 'Continue without' (B964)", function()
+    local offer = { offer = true }
+    local cfg = { provider = "gemini", features = { is_book_context = true, _tools_active = true } }
+    TestRunner:assertFalse(BookToolRunner.sessionEligible(cfg, makeUi()), "on Ask a search does not run")
+    TestRunner:assertTrue(BookToolRunner.sessionEligible(cfg, makeUi(), offer), "and is offered")
+    TestRunner:assertFalse(BookToolRunner.shouldUse(cfg, makeUi()), "the request itself: not without the answer")
+    TestRunner:assertTrue(BookToolRunner.shouldUse(cfg, makeUi(), offer), "a reply that would search, once allowed")
+    -- declined for one request: the button is there for the next
+    local Gates = require("koassistant.request.privacy_gates")
+    local ui = makeUi()
+    cfg.features._data_once = { book = ui.document.file, kinds = { book_text = false } }
+    local state, layer = Gates.resolve("book_text", Gates.context(cfg.features, "gemini", { path = ui.document.file, ui = ui }))
+    TestRunner:assertEqual(tostring(state) .. " " .. tostring(layer), "never once", "what a decline is")
+    TestRunner:assertFalse(BookToolRunner.sessionEligible(cfg, ui))
+    TestRunner:assertTrue(BookToolRunner.sessionEligible(cfg, ui, offer))
+    -- Never is Never
+    cfg.features._data_once = nil
+    cfg.features.enable_book_text_extraction = "never"
+    local ok, why = BookToolRunner.sessionEligible(cfg, makeUi(), offer)
+    TestRunner:assertFalse(ok)
+    TestRunner:assertEqual(why, "consent")
+    TestRunner:assertFalse(BookToolRunner.shouldUse(cfg, makeUi(), offer))
+    -- and the reader's own Off is Off
+    cfg.features.enable_book_text_extraction = nil
+    cfg.features._tools_active = false
+    TestRunner:assertFalse(BookToolRunner.shouldUse(cfg, makeUi(), offer))
+end)
+
+TestRunner:test("words selected in a window are searched for in that window's book, or nowhere (B964)", function()
+    local ui = makeUi()
+    ui.document.file = ui.document.file or "/books/open.epub"
+    local function eligible(features)
+        features.enable_book_text_extraction = true
+        local ok, why = BookToolRunner.sessionEligible({ provider = "gemini", features = features }, ui)
+        return ok and "yes" or why
+    end
+    TestRunner:assertEqual(eligible({}), "yes", "words of the open book")
+    TestRunner:assertEqual(eligible({ _xray_entry_book = ui.document.file }), "yes", "the open book, by name")
+    TestRunner:assertEqual(eligible({ _xray_entry_book = "/books/other.epub" }), "no_book", "another book's window")
+    TestRunner:assertEqual(eligible({ _xray_entry_book = false }), "no_book", "a window of no book")
+    -- a request about a book goes by the book it names
+    TestRunner:assertEqual(eligible({ is_book_context = true, _xray_entry_book = "/books/other.epub",
+        book_metadata = { file = ui.document.file } }), "yes")
+end)
+
+TestRunner:test("isOn: the chat's own On or Off, else the open book's default", function()
+    local function ds(value) return { doc_settings = { readSetting = function() return value end } } end
+    TestRunner:assertFalse(BookToolRunner.isOn({}, nil), "off as shipped")
+    TestRunner:assertTrue(BookToolRunner.isOn({ enable_book_tools = true }, nil))
+    TestRunner:assertFalse(BookToolRunner.isOn({ enable_book_tools = true }, ds(false)), "the book's own value")
+    TestRunner:assertTrue(BookToolRunner.isOn({ _tools_active = true }, ds(false)), "the chat's")
+    TestRunner:assertFalse(BookToolRunner.isOn({ enable_book_tools = true, _tools_active = false }, nil))
+    TestRunner:assertFalse(BookToolRunner.isOn(nil, nil))
+end)
+
 TestRunner:test("cancel method sets cancelled flag", function()
     BookToolRunner._cancelled = false
     BookToolRunner.cancel()

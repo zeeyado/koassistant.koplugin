@@ -222,7 +222,7 @@ function BookSettings.resolveResearch(doc_settings, features, opts)
     return (features and features.research_mode) == true
 end
 
--- Per-book AI Book Tools posture ("off" | "manual" | "auto" | nil = follow global).
+-- Per-book Text Search posture ("off" | "manual" | "auto" | nil = follow global).
 BookSettings.KEY_TOOLS = "koassistant_book_tools"
 
 -- Per-book Automatic X-Ray (xray_ecosystem_plan.md §7 P1): "on" | "off" | nil =
@@ -586,7 +586,7 @@ local function toolsValueOn(v)
     return nil
 end
 
---- Effective AI Book Tools default for a book: per-book override > global
+--- Effective Text Search default for a book: per-book override > global
 -- `enable_book_tools` (default OFF since v0.21 — maintainer 2026-08-17, off
 -- until retrieval quality matures; explicit values and legacy "auto" picks
 -- keep resolving ON) > legacy `tools_posture` read-through for configs the
@@ -1909,13 +1909,6 @@ local function isPageBased(ui, document_path)
 end
 BookSettings.isPageBased = isPageBased
 
---- Quick AI Book Tools posture picker with a For-this-book ↔ Global target toggle
--- (tools_ux_plan.md §3) — mirrors the Domain & Research picker. Shared entry point for
--- the Quick Settings chip; the Book Settings screen has its own per-book-only row.
--- Book target: Follow global / On / Off (KEY_TOOLS sidecar key; legacy posture
--- strings read as their binary equivalent). Global target: On / Off
--- (features.enable_book_tools — the 2026-08-12 binary collapse).
--- @param opts table: { plugin, ui, document_path, on_close, target_override }
 --- Tri-state Automatic X-Ray picker (§7 P1) — shared by the Book Settings row
 --- and both X-Ray popup rows. Defined AFTER resolveDocSettings (file-local
 --- upvalue scope). opts = { plugin, ui, document_path, on_change (called after
@@ -2078,6 +2071,8 @@ end
 -- (the same screen on the same tab) }.
 -- opts (every wrapper's public contract, unchanged):
 -- { plugin, ui, document_path, on_close, target_override }
+-- on_pick(val) optional: a value was picked here (called before on_close; the
+-- pickers opened from this one do not carry it)
 function BookSettings.showLayeredPicker(spec, opts)
     opts = opts or {}
     local plugin = opts.plugin
@@ -2121,10 +2116,11 @@ function BookSettings.showLayeredPicker(spec, opts)
     local function closeDialog()
         if dialog then UIManager:close(dialog); dialog = nil end
     end
-    local function commit()
+    local function commit(val)
         closeDialog()
         if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
         if spec.on_commit then spec.on_commit(plugin) end
+        if opts.on_pick then opts.on_pick(val) end
         if on_close then on_close() end
     end
     local function pickBook(val)
@@ -2136,7 +2132,7 @@ function BookSettings.showLayeredPicker(spec, opts)
             doc_settings:saveSetting(spec.key, val)
         end
         doc_settings:flush()
-        commit()
+        commit(val)
     end
     local function pickGlobal(val)
         require("koassistant.core.logger").dbg("KOAssistant BookSettings: global",
@@ -2149,7 +2145,7 @@ function BookSettings.showLayeredPicker(spec, opts)
         end
         plugin.settings:saveSetting("features", f)
         plugin.settings:flush()
-        commit()
+        commit(val)
     end
     local function setTarget(new_target)
         closeDialog()
@@ -2680,6 +2676,91 @@ function BookSettings.showSpoilerFree(opts)
             end
         end,
     }, opts)
+end
+
+-- The four defaults a chat starts with, by its button: the picker, the default
+-- for a book, and the settings beside it that a chat keeps a copy of
+local CHAT_DEFAULTS = {
+    web = {
+        show = "showWebSearch",
+        on = function(ds, f, provider) return BookSettings.resolveWebSearch(ds, f, provider) end,
+        dials = function(ds, f)
+            return { web_search_effort = BookSettings.resolveWebEffort(ds, f) }
+        end,
+    },
+    text = {
+        show = "showToolsPosture",
+        on = function(ds, f) return BookSettings.resolveBookTools(ds, f) end,
+        dials = function(ds, f)
+            return {
+                tool_lookup_effort = BookSettings.resolveToolEffort(ds, f),
+                tool_whole_text = BookSettings.resolveToolWholeText(ds, f),
+                tool_mode = f.tool_mode or "gather",
+            }
+        end,
+    },
+    quick = {
+        show = "showQuickAnswerDefault",
+        on = function(ds, f) return BookSettings.resolveQuickAnswerDefault(ds, f) end,
+        dials = function(_ds, f)
+            local preset = {}
+            for k, v in pairs(f) do
+                if type(k) == "string" and k:find("^quick_preset_") then preset[k] = v end
+            end
+            return preset
+        end,
+    },
+    spoiler = {
+        show = "showSpoilerFree",
+        on = function(ds, f) return BookSettings.resolveSpoilerFree(ds, f) end,
+        dials = function() return {} end,
+    },
+}
+
+--- The long press of a chat's own button (Web, Text, Quick, Spoiler), in the
+--- input window and in the Reply box: the picker of its default, and what
+--- comes of it for the chat the reader is in (B964). A look changes nothing;
+--- neither does a default picked for all books while this one has its own.
+-- @param kind string "web" | "text" | "quick" | "spoiler"
+-- @param opts table: the picker's own (plugin, ui, document_path,
+--   preset_settings), and:
+--     provider: who answers this chat (web: Perplexity searches as shipped)
+--     on_close(change): change = nil when nothing here concerns the chat, else
+--       { on = the default as it is now, or nil when only the settings beside
+--         it changed (search depth, lookup effort, the Quick preset),
+--         onto = fn(features): writes those on the chat's copy of them }
+function BookSettings.showChatDefault(kind, opts)
+    local of = CHAT_DEFAULTS[kind]
+    local function read()
+        local f = opts.plugin and opts.plugin.settings and opts.plugin.settings:readSetting("features") or {}
+        local ds = resolveDocSettings(opts.ui, opts.document_path)
+        return of.on(ds, f, opts.provider), of.dials(ds, f)
+    end
+    local was_on, was = read()
+    local picked, value = false, nil
+    local picker_opts = {}
+    for k, v in pairs(opts) do picker_opts[k] = v end
+    picker_opts.on_pick = function(val) picked, value = true, val end
+    picker_opts.on_close = function()
+        local on, now = read()
+        local changed = {}
+        for k in pairs(was) do changed[k] = was[k] ~= now[k] or nil end
+        for k in pairs(now) do changed[k] = was[k] ~= now[k] or nil end
+        -- (a pick that names another value than the one that holds here was
+        -- made for all books, and this one has its own)
+        local meant = on ~= was_on or (picked and (type(value) ~= "boolean" or value == on))
+        local change
+        if meant or next(changed) then
+            change = {
+                onto = function(features)
+                    for k in pairs(changed) do features[k] = now[k] end
+                end,
+            }
+            if meant then change.on = on end
+        end
+        if opts.on_close then opts.on_close(change) end
+    end
+    BookSettings[of.show](picker_opts)
 end
 
 --- Scope-aware highlight-context mode picker (For this book / Global) — the Ctx

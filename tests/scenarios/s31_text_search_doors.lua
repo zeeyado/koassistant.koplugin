@@ -94,8 +94,7 @@ S.closeMenu()
 
 -- ── A picker opened by a long press, and the way through it ──────────────────
 -- from = the button's words now, to = what they are once the search is switched
--- the other way in the settings the picker leads to (nil in the Reply box: its
--- button says what the chat has, and the setting is where new chats start)
+-- the other way in the settings the picker leads to
 local function throughThePicker(where, from, to, shot)
     S.hold(from)
     local picker = S.top()
@@ -115,10 +114,6 @@ local function throughThePicker(where, from, to, shot)
     menu:closeMenu()
     S.settle()
     UIManager:forceRePaint()
-    if not to then
-        S.check(withWindow("setInputText") ~= nil, where .. ": closed again, the box is back")
-        return
-    end
     local shown
     for i = #UIManager._window_stack, 1, -1 do
         for _j, text in ipairs(S.texts(UIManager._window_stack[i].widget)) do
@@ -206,7 +201,7 @@ end
 replyBox()
 S.shot("reply_box")
 S.check(keyboardAt() ~= nil, "the Reply box: the keyboard is up")
-throughThePicker("the Reply box", "Text OFF", nil, "reply_picker")
+throughThePicker("the Reply box", "Text OFF", "Text ON", "reply_picker")
 opensOverTheKeyboard("the Reply box", function() return replyBox("A reply.") end, {
     { "hold", { "^Web O" } }, { "hold", { "^Text O" } }, { "hold", { "^Quick" } }, { "tap", { "^Attach" } },
     { "hold", { "^Attach" } }, { "hold", "Send" },

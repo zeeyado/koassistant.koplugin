@@ -2942,16 +2942,31 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     D.applyQuickReplyOverrides(cfg, plugin)
                 end
             end
+            -- The Reply box's own Web and Text buttons, for this chat's replies
+            -- (they win over the Quick preset). Before the question below, which
+            -- asks for the book's text when this reply searches it; _tools_active
+            -- is what BookToolRunner.shouldUse reads
+            if viewer.session_web_search_override ~= nil then
+                cfg.enable_web_search = viewer.session_web_search_override
+            end
+            if viewer.session_tools_override ~= nil then
+                cfg.features = cfg.features or {}
+                cfg.features._tools_active = viewer.session_tools_override
+            end
 
             -- A reply that goes to another provider than the one that answered
             -- this chat so far (B806: a model picked in the chat window, the
             -- Quick preset's model) is asked first what a chat reopened from
             -- the history is asked: the chat's stored context goes there too.
-            -- Cancel keeps what was typed in the reply box.
+            -- And one that searches the book asks for the book's text, as the
+            -- input window's Send does (B964). Cancel keeps what was typed in
+            -- the reply box.
             if not access_ok and require("koassistant.ui.data_access").beforeReply(plugin, {
                     history = history, features = cfg.features,
                     provider = cfg.provider or cfg.default_provider,
                     path = document_path, ui = ui_instance,
+                    search = not (without and without.tools)
+                        and BookToolRunner.shouldUse(cfg, ui_instance, { offer = true }),
                     on_cancel = function() viewer.reply_draft = question end,
                 }, function() viewer.onAskQuestion(viewer, question, "given", without) end) then
                 return
@@ -2969,20 +2984,6 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     again = function() viewer.onAskQuestion(viewer, question, nil, without) end,
                 }, function() viewer.onAskQuestion(viewer, question, true, without) end) then
                 return
-            end
-
-            -- Apply session web search override if set on the viewer
-            -- This allows per-query toggling of web search from the Reply dialog
-            if viewer.session_web_search_override ~= nil then
-                cfg.enable_web_search = viewer.session_web_search_override
-            end
-            -- Apply session tools override (Reply-dialog Tools toggle — parity
-            -- slice (b)): _tools_active is read at dispatch by
-            -- BookToolRunner.shouldUse; explicit true/false, overriding the baked
-            -- per-chat flag for this chat's replies.
-            if viewer.session_tools_override ~= nil then
-                cfg.features = cfg.features or {}
-                cfg.features._tools_active = viewer.session_tools_override
             end
 
             -- Note: Loading dialog is now handled by handleNonStreamingBackground in gpt_query.lua
@@ -3119,6 +3120,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             local send_cfg = without and D.withoutExtras(cfg, without) or cfg
             history:addUserMessage(question, false)
             this_chat.config = cfg
+            -- (a reply that searches the book was given its text: the chat's record)
+            local searches = BookToolRunner.shouldUse(send_cfg, ui_instance)
             -- The window that shows this chat now (a turned screen builds it again)
             local function shownWindow()
                 local active = _G.ActiveChatViewer
@@ -3133,6 +3136,10 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     -- the next reply's question and the saved chat go by)
                     if history.provider then
                         history.provider = cfg.provider or cfg.default_provider or history.provider
+                    end
+                    if searches then
+                        history.data_kinds = require("koassistant.ui.data_access").joinKinds(
+                            history.data_kinds, { "book_text" })
                     end
 
                     -- Sent to the background: the chat waits in the list (B930)
@@ -9751,19 +9758,22 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- open in the reader: withhold ui/document_path so the picker offers
                         -- Global only (no bogus "For this book" — and no per-book Search-depth
                         -- row — for an unrelated open book).
-                        BookSettings.showWebSearch({
+                        BookSettings.showChatDefault("web", {
                             plugin = plugin,
                             ui = chips_book_or_highlight and ui_instance or nil,
                             document_path = chips_book_or_highlight and document_path or nil,
-                            -- Re-seed from the (possibly changed) setting: a nil
-                            -- session value skips the refresh marshal, so the
-                            -- reopened dialog re-derives the chip from disk
-                            -- (device 2026-08-05: hold-picker changes didn't
-                            -- reach the chip until a fresh dialog)
-                            on_close = function()
-                                session_web_search = nil
-                                -- Back to defaults = the pin dissolves too
-                                configuration.features._session_web_touched = nil
+                            provider = configuration.provider,
+                            -- A pick re-seeds the chip: a nil session value skips
+                            -- the refresh marshal, so the reopened dialog
+                            -- re-derives it from disk (device 2026-08-05:
+                            -- hold-picker changes didn't reach the chip until a
+                            -- fresh dialog). A look leaves this chat's own tap.
+                            on_close = function(change)
+                                if change and change.on ~= nil then
+                                    session_web_search = nil
+                                    -- Back to defaults = the pin dissolves too
+                                    configuration.features._session_web_touched = nil
+                                end
                                 refreshInputDialog()
                             end,
                         })
@@ -9796,13 +9806,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- Offered while book text is on Ask (the Send asks, B395)
                 local eligible, reason = BookToolRunner.sessionEligible(configuration, ui_instance, { offer = true })
                 local function holdPicker()
-                    BookSettings.showToolsPosture({
+                    BookSettings.showChatDefault("text", {
                         plugin = plugin, ui = ui_instance, document_path = document_path,
                         -- Same re-seed as the Web chip: picker changes reach the chip
-                        on_close = function()
-                            session_book_tools = nil
-                            -- Back to defaults = the pin dissolves too
-                            configuration.features._session_tools_touched = nil
+                        on_close = function(change)
+                            if change and change.on ~= nil then
+                                session_book_tools = nil
+                                -- Back to defaults = the pin dissolves too
+                                configuration.features._session_tools_touched = nil
+                            end
                             refreshInputDialog()
                         end,
                     })
@@ -9904,7 +9916,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             and not is_xray_chat and not qf._session_scope
                         if tools_present then
                             tools_present = BookToolRunner.sessionEligible(configuration,
-                                ui_instance) == true
+                                ui_instance, { offer = true }) == true
                         end
                         local msg
                         if turning_on then
@@ -9947,9 +9959,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     hold_callback = function()
                         -- Same book-subject gate as the Web chip: in general/library
                         -- the picker targets Global only, never an unrelated open
-                        -- book. On close the chip re-seeds from the (possibly
-                        -- changed) default — spoiler/web-chip parity.
-                        BookSettings.showQuickAnswerDefault({
+                        -- book. A pick re-seeds the chip from the default it
+                        -- changed — spoiler/web-chip parity.
+                        BookSettings.showChatDefault("quick", {
                             plugin = plugin,
                             ui = chips_book_or_highlight and ui_instance or nil,
                             document_path = chips_book_or_highlight and document_path or nil,
@@ -9962,21 +9974,23 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                     on_close = chain_close,
                                 })
                             end,
-                            on_close = function()
-                                local qa_ds = BookSettings.quickDefaultSettings(
-                                    configuration.features, ui_instance)
-                                local was_on = configuration.features._session_quick_answer == true
-                                local now_on = BookSettings.resolveQuickAnswerDefault(qa_ds,
-                                    configuration.features) and true or nil
-                                if now_on and not was_on then
-                                    -- OFF->ON through the picker = the same fresh
-                                    -- preset application as the tap path (A9 (b)
-                                    -- verify round): stale pre-Quick touches must
-                                    -- not ride in as pins
-                                    configuration.features._session_web_touched = nil
-                                    configuration.features._session_tools_touched = nil
+                            on_close = function(change)
+                                if change and change.on ~= nil then
+                                    local qa_ds = BookSettings.quickDefaultSettings(
+                                        configuration.features, ui_instance)
+                                    local was_on = configuration.features._session_quick_answer == true
+                                    local now_on = BookSettings.resolveQuickAnswerDefault(qa_ds,
+                                        configuration.features) and true or nil
+                                    if now_on and not was_on then
+                                        -- OFF->ON through the picker = the same fresh
+                                        -- preset application as the tap path (A9 (b)
+                                        -- verify round): stale pre-Quick touches must
+                                        -- not ride in as pins
+                                        configuration.features._session_web_touched = nil
+                                        configuration.features._session_tools_touched = nil
+                                    end
+                                    configuration.features._session_quick_answer = now_on
                                 end
-                                configuration.features._session_quick_answer = now_on
                                 refreshInputDialog()
                             end,
                         })
@@ -10002,11 +10016,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         refreshInputDialog()
                     end,
                     hold_callback = function()
-                        BookSettings.showSpoilerFree({
+                        BookSettings.showChatDefault("spoiler", {
                             plugin = plugin, ui = ui_instance, document_path = document_path,
                             -- Same re-seed as the Web chip: picker changes reach the chip
-                            on_close = function()
-                                session_spoiler_free = nil
+                            on_close = function(change)
+                                if change and change.on ~= nil then session_spoiler_free = nil end
                                 refreshInputDialog()
                             end,
                         })

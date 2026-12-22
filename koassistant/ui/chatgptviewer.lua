@@ -3525,25 +3525,13 @@ function ChatGPTViewer:askAnotherQuestion()
     current_instance:askAnotherQuestion()
   end
 
-  -- Long-press on the chips opens the same persistent-defaults pickers as the
-  -- input dialog's chips (For this book / Global). Reopen re-derives labels.
-  local BookSettings = require("koassistant.books.book_settings")
-  local hold_document_path = self._ui and self._ui.document and self._ui.document.file
-  local web_hold, tools_hold
-  if self._plugin then
-    web_hold = function()
-      BookSettings.showWebSearch({
-        plugin = self._plugin, ui = self._ui, document_path = hold_document_path,
-        on_close = reopenWithDraft,
-      })
-    end
-    tools_hold = function()
-      BookSettings.showToolsPosture({
-        plugin = self._plugin, ui = self._ui, document_path = hold_document_path,
-        on_close = reopenWithDraft,
-      })
-    end
-  end
+  -- The chat's own book, for the pickers and the Attach menu below: never the
+  -- open one when the chat is about another; a general or a library chat has
+  -- none (Global only, as in the input window)
+  local owner = self:ownerPath()
+  local of_a_book = owner ~= "__GENERAL_CHATS__" and owner ~= "__LIBRARY_CHATS__"
+  local own_book
+  if of_a_book then own_book = owner or (self._ui and self._ui.document and self._ui.document.file) end
 
   -- Quick posture affects the EFFECTIVE Web/Tools state at dispatch:
   -- applyQuickReplyOverrides forces them off under the ⚡ preset (dialogs ~1215-1216).
@@ -3560,6 +3548,42 @@ function ChatGPTViewer:askAnotherQuestion()
   -- than the one it was started with, and what a chip says is not available
   -- must be about the provider the reply goes to
   local send_cfg = require("koassistant.ui.dialogs").replyView(cfg, self._plugin) or cfg
+
+  -- A long press on Web, Text or Quick opens the picker of its default, as in
+  -- the input window. What is picked there counts for this chat from its next
+  -- reply on (B964): `put(config, on)` writes the button's own part of it
+  local function defaultPicker(kind, put, preset_settings)
+    local plugin = self._plugin
+    if not plugin then return nil end
+    return function()
+      require("koassistant.books.book_settings").showChatDefault(kind, {
+        plugin = plugin, ui = of_a_book and self._ui or nil, document_path = own_book,
+        provider = send_cfg.provider or send_cfg.default_provider,
+        preset_settings = preset_settings,
+        on_close = function(change)
+          local own = change and require("koassistant.ui.dialogs").privateChatConfig(current_instance)
+          if own then
+            own.features = own.features or {}
+            change.onto(own.features)
+            if change.on ~= nil then put(own, change.on, own.features._quick_reply_orig or {}) end
+          end
+          reopenWithDraft()
+        end,
+      })
+    end
+  end
+  local web_hold = defaultPicker("web", function(own, on, before_quick)
+    own.enable_web_search = on
+    before_quick.enable_web_search = on
+    own.features._session_web_touched = nil
+    current_instance.session_web_search_override = nil
+  end)
+  local tools_hold = defaultPicker("text", function(own, on, before_quick)
+    own.features._tools_active = on
+    before_quick.tools_active = on
+    own.features._session_tools_touched = nil
+    current_instance.session_tools_override = nil
+  end)
 
   -- Web toggle (state logic mirrors the viewer's row-2 web button)
   local ConfigHelper = require("koassistant.core.config_helper")
@@ -3624,7 +3648,9 @@ function ChatGPTViewer:askAnotherQuestion()
         hold_callback = explainXray,
       }
     else
-      local eligible, reason = BookToolRunner.sessionEligible(send_cfg, self._ui)
+      -- Offered while book text is on Ask, as in the input window: the reply
+      -- asks (DataAccess.beforeReply, spec.search)
+      local eligible, reason = BookToolRunner.sessionEligible(send_cfg, self._ui, { offer = true })
       if not eligible then
         -- "no_book" is structural (nothing to search) — omit the button, like
         -- the input dialog does. Provider/consent blocks explain themselves.
@@ -3643,26 +3669,12 @@ function ChatGPTViewer:askAnotherQuestion()
       else
         -- Binary tools model (2026-08-12 collapse): the old posture-off locked
         -- branch is gone — Off is just a default and the button always toggles.
-        local tools_effective
-        if self.session_tools_override ~= nil then
-          tools_effective = self.session_tools_override
-        elseif require("koassistant.ui.dialogs")
-            .quickPresetForces("tools", quick_on, cfg_features) then
-          tools_effective = false  -- ⚡ preset forces tools off at dispatch
-          -- (unless pinned in the input dialog — A9 (b) touch mark; ONE rule
-          -- shared with the dispatch sites via quickPresetForces)
-        else
-          -- Baseline: pre-quick stash if a reply dispatched, else the baked
-          -- per-chat flag; failing both, the effective default (resumed
-          -- chats) — label must match BookToolRunner.shouldUse.
-          local base = quick_orig and quick_orig.tools_active
-          if base == nil then base = cfg_features._tools_active end
-          if base ~= nil then
-            tools_effective = base == true
-          else
-            tools_effective = BookSettings.resolveBookTools(
-              self._ui and self._ui.doc_settings, cfg_features)
-          end
+        -- What it shows is what the reply will do: this box's own tap, else the
+        -- runner's own answer on the config the reply goes out with (the Quick
+        -- preset's say is in it)
+        local tools_effective = self.session_tools_override
+        if tools_effective == nil then
+          tools_effective = BookToolRunner.isOn(send_cfg.features, self._ui)
         end
         tools_btn = {
           text = BookToolRunner.buttonLabel(tools_effective == true, enable_emoji),
@@ -3713,25 +3725,26 @@ function ChatGPTViewer:askAnotherQuestion()
         end
         reopenWithDraft()
       end,
-      hold_callback = function()
-        -- Book/global DEFAULT picker + "Preset settings…" row (Web/Tools-chip
-        -- shape). The one-shot session reasoning/model menu retired 2026-08-11
-        -- (maintainer: crowded, the preset covers it); the reply ⚡ TAP keeps
-        -- its per-chat toggle, and legacy chats with restored session
-        -- overrides still resolve via applyQuickReplyOverrides.
-        local plugin_ref = self._plugin
-        require("koassistant.books.book_settings").showQuickAnswerDefault({
-          plugin = plugin_ref,
-          ui = self._ui,
-          document_path = hold_document_path,
-          preset_settings = function(chain_close)
-            require("koassistant.ui.dialogs").showQuickPresetEditor({
-              plugin = plugin_ref,
-              on_close = chain_close,
-            })
-          end,
+      -- Book/global DEFAULT picker + "Preset settings…" row (Web/Tools-chip
+      -- shape). The one-shot session reasoning/model menu retired 2026-08-11
+      -- (maintainer: crowded, the preset covers it); the reply ⚡ TAP keeps
+      -- its per-chat toggle, and legacy chats with restored session
+      -- overrides still resolve via applyQuickReplyOverrides.
+      hold_callback = defaultPicker("quick", function(own, on)
+        -- (Off for a chat that is not quick is no change: an explicit false
+        -- would take it off its own model)
+        if on == (own.features._session_quick_answer == true) then return end
+        if on then
+          own.features._session_web_touched = nil
+          own.features._session_tools_touched = nil
+        end
+        own.features._session_quick_answer = on
+      end, function(chain_close)
+        require("koassistant.ui.dialogs").showQuickPresetEditor({
+          plugin = self._plugin,
+          on_close = chain_close,
         })
-      end,
+      end),
     }
   end
 
@@ -3750,7 +3763,7 @@ function ChatGPTViewer:askAnotherQuestion()
       -- the plugin, for the data question's More… and its provider's name
       -- (the plugin sits on ui under its folder name)
       plugin = self._ui and self._ui.koassistant or nil,
-      document_path = hold_document_path,
+      document_path = own_book,
       enable_emoji = enable_emoji,
       chips_book_or_highlight = not (cfg_features.is_general_context or cfg_features.is_library_context),
       on_change = reopenWithDraft,

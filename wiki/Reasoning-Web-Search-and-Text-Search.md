@@ -137,7 +137,7 @@ All under **Settings → Advanced → Text Search**.
 ### What Text Search needs
 
 - **An open book, article or document,** in a chat about it: the messages and replies you type, in book and highlight chats. It does not run in general, library or X-Ray chats, in replies to the actions that keep their result, or for a message that carries a pick of the Scope chip (which sends the text itself). In a chat about a book that is not open there is nothing it could search.
-- **Your permission to send the book's text** ([Privacy and Data](Privacy-and-Data)). On Ask the Send asks the first time (**Allow for this book** keeps your answer); a trusted provider follows its own column, and a book's own **Book text** row (Book Settings → Privacy & Data) wins either way.
+- **Your permission to send the book's text** ([Privacy and Data](Privacy-and-Data)). On Ask the Send asks the first time, a reply's Send too (**Allow for this book** keeps your answer); a trusted provider follows its own column, and a book's own **Book text** row (Book Settings → Privacy & Data) wins either way.
 - **A provider and a model that can use tools.** The chip reads **Text N/A** when yours cannot, and a tap says why. The [list of providers](#the-search-in-detail) is below; **Test provider...** finds out for a model that is not on it.
 
 **It stops at your page.** With [Spoiler Protection](Spoiler-Protection) on (the default) the search can read only up to your current page, in code and not only by request, so the AI cannot read ahead. With it off it can read the whole document, which research papers, non-fiction and finished books want.

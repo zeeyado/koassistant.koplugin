@@ -1,0 +1,288 @@
+-- A default changed by the long press on a chat's own button reaches the chat
+-- the reader is in (B964).
+--
+-- Web, Text, Quick and Spoiler, in the input window and in the Reply box: a
+-- long press opens the picker of the button's default. In the Reply box a pick
+-- there changed new chats alone, and the button of the open chat stood as it
+-- was; in the input window every close, a mere look included, threw away what
+-- the reader had tapped for this chat. Both windows ask one function now
+-- (BookSettings.showChatDefault), which says what of a visit to the picker
+-- concerns the chat. Driven here with the real pickers.
+--
+-- Run: lua tests/unit/test_chat_defaults.lua  (or lua tests/run_tests.lua --unit)
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    package.path = table.concat({
+        plugin_dir .. "/?.lua", tests_dir .. "/?.lua", tests_dir .. "/lib/?.lua", package.path,
+    }, ";")
+    return plugin_dir
+end
+local PLUGIN_DIR = setupPaths()
+require("mock_koreader")
+local TestRunner = require("test_runner"):new()
+local Recorder = require("ui_recorder")
+local BookSettings = require("koassistant.books.book_settings")
+local SafeDocSettings = require("koassistant.storage.doc_settings")
+
+print("")
+print(string.rep("=", 50))
+print("  Unit Tests: a default changed from a chat's own button")
+print(string.rep("=", 50))
+
+local BOOK = "/books/one.epub"
+
+-- One visit to the picker of `kind`: `visit(ui, state)` does what a reader
+-- does there. Returns what the chat is told: "nothing" for a visit that does
+-- not concern it, else its on (nil = "as it is") and the settings it is handed
+local function visit(kind, state, act)
+    state.features = state.features or {}
+    state.book = state.book or {}
+    local ds = {
+        readSetting = function(_self, k) return state.book[k] end,
+        readRaw = function(_self, k) return state.book[k] end,
+        saveSetting = function(_self, k, v) state.book[k] = v end,
+        delSetting = function(_self, k) state.book[k] = nil end,
+        flush = function() end,
+    }
+    local ui = Recorder.install()
+    local real_resolve = SafeDocSettings.resolve
+    SafeDocSettings.resolve = function(path) return path == BOOK and ds or nil end
+    local told, change = 0, nil
+    local settings_doors = {}
+    local ok, err = pcall(function()
+        BookSettings.showChatDefault(kind, {
+            plugin = {
+                settings = {
+                    readSetting = function() return state.features end,
+                    saveSetting = function(_self, _k, v) state.features = v end,
+                    flush = function() end,
+                },
+                updateConfigFromSettings = function() end,
+                onKOAssistantSettings = function(_self, id, on_close)
+                    settings_doors[#settings_doors + 1] = { id = id, on_close = on_close }
+                end,
+            },
+            document_path = not state.no_book and BOOK or nil,
+            provider = state.provider,
+            preset_settings = state.preset_settings,
+            on_close = function(c) told, change = told + 1, c end,
+        })
+        act(ui, settings_doors)
+    end)
+    ui:restore()
+    SafeDocSettings.resolve = real_resolve
+    if not ok then error(err, 0) end
+    TestRunner:assertEqual(told, 1, kind .. ": the window behind it is told once")
+    if not change then return "nothing" end
+    local handed = {}
+    change.onto(handed)
+    return change.on, handed
+end
+-- What a chat is handed, in one line
+local function line(t)
+    local keys, out = {}, {}
+    for k in pairs(t) do keys[#keys + 1] = k end
+    table.sort(keys)
+    for _idx, k in ipairs(keys) do out[#out + 1] = k .. "=" .. tostring(t[k]) end
+    return table.concat(out, " ")
+end
+
+print("\n  [a look, a pick]")
+
+TestRunner:test("a look changes nothing, whichever way it ends", function()
+    for _idx, kind in ipairs({ "web", "text", "quick", "spoiler" }) do
+        TestRunner:assertEqual(visit(kind, {}, function(ui) ui:tap("Close") end), "nothing", kind .. ": Close")
+        TestRunner:assertEqual(visit(kind, {}, function(ui) ui:tapOutside() end), "nothing", kind .. ": a tap outside")
+        TestRunner:assertEqual(visit(kind, { book = {} }, function(ui)
+            ui:tap("○ For this book")
+            ui:tap("Close")
+        end), "nothing", kind .. ": the other tab, then Close")
+    end
+end)
+
+TestRunner:test("a pick is this chat's from now on, for this book and for all of them", function()
+    -- { button, for all books, its key, the key of a book's own value, the value picked }
+    for _idx, c in ipairs({
+        { "web", "enable_web_search", BookSettings.KEY_WEB_SEARCH, "On", true },
+        { "text", "enable_book_tools", BookSettings.KEY_TOOLS, "On", true },
+        { "quick", "quick_answer_default", BookSettings.KEY_QUICK_ANSWER, "On", true },
+        { "spoiler", "spoiler_free_chat", BookSettings.KEY_SPOILER_FREE, "Off", false },
+    }) do
+        local kind, field, key, label, value = c[1], c[2], c[3], c[4], c[5]
+        local state = {}
+        local on, handed = visit(kind, state, function(ui) ui:tap("○ " .. label) end)
+        TestRunner:assertEqual(on, value, kind .. ": for all books")
+        TestRunner:assertEqual(line(handed), "", kind .. ": and nothing beside it")
+        TestRunner:assertEqual(state.features[field], value, kind .. ": it is saved")
+        state = {}
+        on = visit(kind, state, function(ui)
+            ui:tap("○ For this book")
+            ui:tap("○ " .. label)
+        end)
+        TestRunner:assertEqual(on, value, kind .. ": for this book")
+        TestRunner:assertEqual(state.book[key], value, kind .. ": it is the book's")
+        TestRunner:assertEqual(state.features[field], nil, kind .. ": and not everybody's")
+    end
+end)
+
+TestRunner:test("the value that holds already, picked again, is still a pick", function()
+    -- (the reader had tapped the chat's own button the other way)
+    TestRunner:assertEqual(visit("text", { features = { enable_book_tools = true } },
+        function(ui) ui:tap("● On") end), true)
+    TestRunner:assertEqual(visit("web", { features = { enable_web_search = false } },
+        function(ui) ui:tap("● Off") end), false)
+end)
+
+TestRunner:test("a default for all books is not this chat's while its book has its own", function()
+    local state = { features = { enable_book_tools = true }, book = { [BookSettings.KEY_TOOLS] = true } }
+    TestRunner:assertEqual(visit("text", state, function(ui)
+        ui:tap("○ Global")
+        ui:tap("○ Off")
+    end), "nothing", "the book's own On holds here")
+    TestRunner:assertEqual(state.features.enable_book_tools, false, "the other books have the new one")
+    -- the book told to follow again: what it follows is this chat's
+    TestRunner:assertEqual(visit("text", state, function(ui) ui:tap("○ Follow global (Off)") end), false)
+    TestRunner:assertEqual(state.book[BookSettings.KEY_TOOLS], nil)
+end)
+
+TestRunner:test("a general chat has no book: the one default there is", function()
+    TestRunner:assertEqual(visit("web", { no_book = true }, function(ui)
+        TestRunner:assertEqual(ui:has("○ For this book"), false, "no tab of a book")
+        ui:tap("○ On")
+    end), true)
+end)
+
+TestRunner:test("web: a provider that searches as shipped has On as its default", function()
+    -- (the switch untouched: Perplexity searches, the others do not)
+    TestRunner:assertEqual(visit("web", { provider = "perplexity" }, function(ui) ui:tap("Close") end), "nothing")
+    local state = { provider = "perplexity", book = { [BookSettings.KEY_WEB_SEARCH] = false } }
+    TestRunner:assertEqual(visit("web", state, function(ui)
+        ui:tap("○ Follow global (Off)")
+    end), true, "a book that follows again")
+end)
+
+print("\n  [what stands beside a default]")
+
+TestRunner:test("a depth, an effort, a size: handed to the chat, its button left alone", function()
+    local on, handed = visit("web", {}, function(ui)
+        ui:tap("Search depth: Standard")
+        ui:tap("○ Thorough (most searches)")
+    end)
+    TestRunner:assertEqual(on, nil)
+    TestRunner:assertEqual(line(handed), "web_search_effort=thorough")
+    on, handed = visit("text", {}, function(ui)
+        ui:tap("Lookup effort: Standard")
+        ui:tap("○ Quick (up to 4 lookups)")
+    end)
+    TestRunner:assertEqual(on, nil)
+    TestRunner:assertEqual(line(handed), "tool_lookup_effort=quick")
+    -- Off is a value of its own
+    on, handed = visit("text", {}, function(ui)
+        ui:tap("Read short texts whole: Medium")
+        ui:tap("○ Off")
+    end)
+    TestRunner:assertEqual(on, nil)
+    TestRunner:assertEqual(line(handed), "tool_whole_text=false")
+    -- for the book alone: what holds for it is what the chat gets
+    local state = { book = {} }
+    on, handed = visit("text", state, function(ui)
+        ui:tap("○ For this book")
+        ui:tap("Lookup effort: Follow global (Standard)")
+        ui:tap("○ Thorough (up to 16 lookups)")
+    end)
+    TestRunner:assertEqual(on, nil)
+    TestRunner:assertEqual(line(handed), "tool_lookup_effort=thorough")
+    TestRunner:assertEqual(state.features.tool_lookup_effort, nil, "for this book alone")
+    TestRunner:assertEqual(visit("text", {}, function(ui)
+        ui:tap("Lookup effort: Standard")
+        ui:tap("● Standard (up to 8 lookups)")
+    end), "nothing", "the same effort again")
+end)
+
+TestRunner:test("the settings behind All Settings…: whatever changed there", function()
+    local state = {}
+    local on, handed = visit("text", state, function(ui, doors)
+        ui:tap("All Settings…")
+        TestRunner:assertEqual(doors[1].id, "text_search_submenu")
+        state.features.enable_book_tools = true
+        state.features.tool_mode = "interactive"
+        doors[1].on_close()
+    end)
+    TestRunner:assertEqual(on, true, "the switch")
+    TestRunner:assertEqual(line(handed), "tool_mode=interactive", "and a row under it")
+    TestRunner:assertEqual(visit("web", {}, function(ui, doors)
+        ui:tap("All Settings…")
+        doors[1].on_close()
+    end), "nothing", "a look there")
+end)
+
+TestRunner:test("Quick's preset: its rows are the chat's too, its button is not", function()
+    local state = { features = { quick_preset_web_off = true } }
+    state.preset_settings = function(on_close)
+        state.features.quick_preset_web_off = false
+        state.features.quick_preset_tier = "fast"
+        state.features.quick_answer_nothing = "x"
+        on_close()
+    end
+    local on, handed = visit("quick", state, function(ui) ui:tap("Preset settings…") end)
+    TestRunner:assertEqual(on, nil)
+    TestRunner:assertEqual(line(handed), "quick_preset_tier=fast quick_preset_web_off=false")
+    -- a row taken away: the chat's copy loses it as well
+    state = { features = { quick_preset_model = "m" } }
+    state.preset_settings = function(on_close)
+        state.features.quick_preset_model = nil
+        on_close()
+    end
+    local change_on, got = visit("quick", state, function(ui) ui:tap("Preset settings…") end)
+    TestRunner:assertEqual(change_on, nil)
+    TestRunner:assertEqual(line(got), "", "nothing written")
+    local told
+    local ui = Recorder.install()
+    local features = { quick_preset_model = "m" }
+    local ok, err = pcall(function()
+        BookSettings.showChatDefault("quick", {
+            plugin = { settings = { readSetting = function() return features end } },
+            preset_settings = function(on_close) features.quick_preset_model = nil; on_close() end,
+            on_close = function(change) told = change end,
+        })
+        ui:tap("Preset settings…")
+    end)
+    ui:restore()
+    if not ok then error(err, 0) end
+    local chat = { quick_preset_model = "m", other = 1 }
+    told.onto(chat)
+    TestRunner:assertEqual(line(chat), "other=1", "and it is gone from the chat's copy")
+end)
+
+print("\n  [both windows]")
+
+TestRunner:test("the input window and the Reply box open these pickers through it", function()
+    local function source(file)
+        local f = assert(io.open(PLUGIN_DIR .. "/" .. file, "r"))
+        local src = f:read("*a")
+        f:close()
+        return src
+    end
+    local input, reply = source("koassistant/ui/dialogs.lua"), source("koassistant/ui/chatgptviewer.lua")
+    for _idx, kind in ipairs({ "web", "text", "quick", "spoiler" }) do
+        TestRunner:assertTrue(input:find('showChatDefault("' .. kind .. '"', 1, true) ~= nil, "the input window: " .. kind)
+    end
+    for _idx, kind in ipairs({ "web", "text", "quick" }) do
+        TestRunner:assertTrue(reply:find('defaultPicker("' .. kind .. '"', 1, true) ~= nil, "the Reply box: " .. kind)
+    end
+    for file, src in pairs({ dialogs = input, chatgptviewer = reply }) do
+        for _idx, own in ipairs({ "showWebSearch(", "showToolsPosture(", "showQuickAnswerDefault(", "showSpoilerFree(" }) do
+            TestRunner:assertEqual(src:find("BookSettings." .. own, 1, true), nil, file .. " opens no picker by itself: " .. own)
+        end
+    end
+end)
+
+print("")
+print(string.rep("-", 50))
+TestRunner:summary()
+return TestRunner.failed == 0

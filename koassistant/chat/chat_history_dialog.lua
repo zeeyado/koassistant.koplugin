@@ -1914,6 +1914,13 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     -- (DataAccess.beforeReply, spec.resumed).
     local resume_pending = true
 
+    -- What this chat's search may look at: the open book, when it is this
+    -- chat's own (a chat continued from the file browser may stand beside
+    -- another document, or none)
+    local function searchUi()
+        return (ui and ui.document and ui.document.file == document_path) and ui or nil
+    end
+
     -- addMessage now accepts an optional callback for async streaming
     -- @param message string: The user's message
     -- @param is_context boolean: Whether this is a context message (hidden from display)
@@ -1937,6 +1944,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
         -- Use callback pattern for streaming support
         logger.dbg("KOAssistant: Calling queryChatGPT with " .. #history:getMessages() .. " messages")
         local saved = false
+        -- (a reply that searches the book was given its text: the chat's record)
+        local searches = BookToolRunner.shouldUse(send_cfg, searchUi())
         local function answered(success, answer, err, reasoning, web_search_used)
             logger.dbg("KOAssistant: queryChatGPT callback - success: " .. tostring(success) .. ", answer length: " .. tostring(answer and #answer or 0) .. ", err: " .. tostring(err))
             -- Only save if we got a non-empty answer
@@ -1944,6 +1953,9 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 -- Reasoning only passed for non-streaming responses when model actually used it
                 history:addAssistantMessage(answer, history:getModel() or (config and config.model), reasoning, ConfigHelper:buildDebugInfo(send_cfg), web_search_used)
                 answered_provider = config.provider or config.default_provider or answered_provider
+                if searches then
+                    chat.data_kinds = require("koassistant.ui.data_access").joinKinds(chat.data_kinds, { "book_text" })
+                end
 
                 -- Auto-save continued chats
                 if config.features.auto_save_all_chats ~= false or config.features.auto_save_chats ~= false then
@@ -1973,12 +1985,9 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
             -- which can return an unfilled sample placeholder (e.g. YOUR_DEEPSEEK_API_KEY) and
             -- produce a provider 401 ("****_KEY is invalid"). See issue #82.
             local plugin = ui and ui.koassistant
-            -- Only enable book tools when the currently open document matches this chat's book.
-            -- A continued chat opened from the file browser may run against a different (or no) ui.document.
-            local tool_ui = (ui and ui.document and ui.document.file == document_path) and ui or nil
             return BookToolRunner.queryWith(queryChatGPT,
                 require("koassistant.ui.data_access").sendableMessages(history:getMessages(), config.features),
-                send_cfg, answered, plugin, tool_ui)
+                send_cfg, answered, plugin, searchUi())
         end
         if offer then offer(send) end
         local answer_result = send()
@@ -2153,11 +2162,21 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 -- BEFORE the explicit Web/Tools toggles below so those win.
                 -- No-op when no ⚡/menu pick was made on this chat.
                 require("koassistant.ui.dialogs").applyQuickReplyOverrides(config, ui and ui.koassistant)
+                -- The Reply box's own Web and Text buttons, before the question
+                -- below, which asks for the book's text when this reply searches it
+                if viewer_web_search ~= nil then
+                    config.enable_web_search = viewer_web_search
+                end
+                if viewer_tools ~= nil then
+                    config.features = config.features or {}
+                    config.features._tools_active = viewer_tools
+                end
 
                 -- The first reply of a reopened chat, and any reply that goes to
                 -- another provider than the one that answered this chat last,
                 -- is asked first (B395 slice 5, B806): what the chat was given
-                -- is about to go out again. Cancel keeps the typed reply.
+                -- is about to go out again. So is one that searches the book
+                -- (B964). Cancel keeps the typed reply.
                 local reply_book = (document_path ~= "__GENERAL_CHATS__" and document_path ~= "__LIBRARY_CHATS__")
                     and document_path or nil
                 if not access_ok and require("koassistant.ui.data_access").beforeReply(ui and ui.koassistant, {
@@ -2171,6 +2190,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         path = reply_book,
                         ui = ui,
                         resumed = resume_pending,
+                        search = not (without and without.tools)
+                            and BookToolRunner.shouldUse(config, searchUi(), { offer = true }),
                         on_cancel = function() self_viewer.reply_draft = question end,
                     }, function() self_viewer.onAskQuestion(self_viewer, question, "given", without) end) then
                     return
@@ -2191,17 +2212,6 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         again = function() self_viewer.onAskQuestion(self_viewer, question, nil, without) end,
                     }, function() self_viewer.onAskQuestion(self_viewer, question, true, without) end) then
                     return
-                end
-
-                -- Apply session web search override if set on the viewer
-                if viewer_web_search ~= nil then
-                    config.enable_web_search = viewer_web_search
-                end
-                -- Apply session tools override (Reply-dialog Tools toggle —
-                -- parity slice (b)): read at dispatch by BookToolRunner.shouldUse
-                if viewer_tools ~= nil then
-                    config.features = config.features or {}
-                    config.features._tools_active = viewer_tools
                 end
 
                 local D = require("koassistant.ui.dialogs")
@@ -2238,8 +2248,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                             local new_content = history:createResultText(chat_highlighted_text, config)
                             showChatViewer(new_content, nil, viewer_web_search, viewer_tools, viewer_mode)
                         elseif not BackgroundChat.failed(history, err) then
-                            local tool_ui = (ui and ui.document and ui.document.file == document_path) and ui or nil
-                            D.showReplyError(shownWindow, question, err, D.retryOffer(send_cfg, tool_ui), function(window, dropped)
+                            D.showReplyError(shownWindow, question, err, D.retryOffer(send_cfg, searchUi()), function(window, dropped)
                                 window.onAskQuestion(window, question, true, dropped or without)
                             end)
                         end

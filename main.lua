@@ -10204,8 +10204,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   if smart_row_shown then
     -- No Tools switch gates this row, by design (B479): smart retrieval is book
     -- text, so it needs a tool-capable provider and model, an open book and the
-    -- book-text answer, not the AI Book Tools switch or the book's Tools setting
-    -- (Off is the Tools chip's default, not a hard kill: binary collapse 2026-08-12).
+    -- book-text answer, not the Text Search switch or the book's own value of it
+    -- (Off is the Text chip's default, not a hard kill: binary collapse 2026-08-12).
     -- The row is offered while book text is on Ask (the Run button asks); the
     -- gather itself still needs the answer (B395 slice 2)
     smart_eligible, smart_block_reason =

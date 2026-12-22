@@ -966,6 +966,12 @@ function BookToolRunner.sessionEligible(config, ui, opts)
     -- started from a Book Hub or a group hub while this one is open) has
     -- nothing here to search, whatever the open book's settings say (B387)
     local target = features.book_metadata and features.book_metadata.file
+    -- (words selected in another book's window, or in a window of no book: the
+    -- request names that book, or none)
+    if features._xray_entry_book ~= nil and not features.is_book_context then
+        target = BookSettings.highlightRunBook(features, ui)
+        if not target then return false, "no_book" end
+    end
     if target and ui and ui.document and ui.document.file
             and target ~= ui.document.file then
         return false, "no_book"
@@ -984,10 +990,11 @@ function BookToolRunner.sessionEligible(config, ui, opts)
     -- a chip): everything but Never; the session itself needs "allow", and the
     -- question comes from the surface that starts it (B395 slice 2).
     local Gates = require("koassistant.request.privacy_gates")
-    local ctx = Gates.context(features, provider,
-        { ds = ui and ui.doc_settings, path = ui and ui.document and ui.document.file })
-    local consent = (opts and opts.offer) and Gates.usable("book_text", ctx) or Gates.allows("book_text", ctx)
-    if not consent then
+    local state, layer = Gates.resolve("book_text", Gates.context(features, provider,
+        { ds = ui and ui.doc_settings, path = ui and ui.document and ui.document.file }))
+    -- (a "Continue without" was for that one request: the next search asks again)
+    local offered = opts and opts.offer and (state ~= "never" or layer == "once")
+    if state ~= "allow" and not offered then
         return false, "consent"
     end
     if ui == nil or ui.document == nil then
@@ -1043,24 +1050,27 @@ function BookToolRunner.smartRetrievalAllowed(config, ui, opts)
     return BookToolRunner.sessionEligible(config, ui, opts)
 end
 
-function BookToolRunner.shouldUse(config, ui)
+--- Whether a chat is set to search: its own On or Off (features._tools_active,
+--- explicit true/false set at Send), else the default of the open book. What the
+--- Reply box's button shows and what shouldUse asks first, so that the two never
+--- disagree.
+function BookToolRunner.isOn(features, ui)
+    features = features or {}
+    if features._tools_active ~= nil then return features._tools_active == true end
+    -- Non-dialog paths (e.g. resumed chats, whose Send transients are cleared):
+    -- follow the effective default — the same derivation as the chip's
+    -- initial state. ui.doc_settings is the OPEN book's live instance (read-only
+    -- here); tools only ever run against the open book (sessionEligible requires
+    -- ui.document).
+    return BookSettings.resolveBookTools(ui and ui.doc_settings, features)
+end
+
+--- Whether this request searches the open book. opts.offer: whether it would,
+--- the book's text once allowed (a reply asks for it: DataAccess.beforeReply).
+function BookToolRunner.shouldUse(config, ui, opts)
     local features = config and config.features or {}
-    -- Activation: the per-chat checkbox (features._tools_active, explicit true/false set at
-    -- Send) wins when present; otherwise the global experimental flag is the default.
-    -- (D1 — gather_then_generate_plan.md)
-    local active
-    if features._tools_active ~= nil then
-        active = features._tools_active == true
-    else
-        -- Non-dialog paths (e.g. resumed chats, whose Send transients are cleared):
-        -- follow the effective default — the same derivation as the chip's
-        -- initial state, so the two never disagree. ui.doc_settings is the OPEN book's
-        -- live instance (read-only here); tools only ever run against the open book
-        -- (sessionEligible requires ui.document).
-        active = BookSettings.resolveBookTools(ui and ui.doc_settings, features)
-    end
-    if not active then return false end
-    if not BookToolRunner.sessionEligible(config, ui) then return false end
+    if not BookToolRunner.isOn(features, ui) then return false end
+    if not BookToolRunner.sessionEligible(config, ui, opts) then return false end
     return features.is_library_context ~= true
         and features.is_general_context ~= true
         and features._xray_chat_active ~= true
@@ -1154,7 +1164,7 @@ local function estimateReadableBytes(tools, end_page, limit)
     return sampled / count * end_page
 end
 
--- The reader's size ("AI Book Tools: Read Short Texts Whole", B402). false = Off and
+-- The reader's size ("Text Search: Read Short Texts Whole", B402). false = Off and
 -- true = Medium are the old on/off switch's own values, kept as two of the choices so a
 -- stored pick reads right without a migration.
 local WHOLE_TEXT_SIZES = { small = 16000, medium = 64000, large = 128000 }

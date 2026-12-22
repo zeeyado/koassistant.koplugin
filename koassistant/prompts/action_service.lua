@@ -2560,7 +2560,7 @@ end
 -- reader's settings as they are now. One look: no mark in parentheses.
 --
 --   the book, ONE mark at most:
---     🔍  the tap searches the book (AI Book Tools: the model looks up the
+--     🔍  the tap searches the book (Text Search: the model looks up the
 --         passages it needs; ActionService.offersBookSearch where
 --         opts.book_search, any other action flagged smart_retrieval where
 --         opts.book_gather), otherwise
