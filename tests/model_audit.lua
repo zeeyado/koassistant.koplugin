@@ -2463,8 +2463,20 @@ function ModelAudit.currentResolution(provider, model)
     local minimal_params = {}
     ModelConstraints.applyReasoningParams(provider, minimal_params,
         ModelConstraints.resolveReasoning(provider, model, { global_stance = "minimal" }))
+    local profile = ModelConstraints.getReasoningProfile(provider, model)
+    -- The plugin does not list this model: what it resolves to today is its
+    -- family's unlisted entry (ModelConstraints.unlisted, the safe set), which
+    -- stops standing for it the moment a row or a list names it. entry_caps =
+    -- the capabilities that come from the entry (the rest come from the lists
+    -- and stay when the model is listed).
+    local unlisted = profile.unlisted == true
+    local entry = unlisted and ModelConstraints.unlisted[provider] or nil
+    local entry_caps = {}
+    for cap in pairs(entry and entry.capabilities or {}) do entry_caps[cap] = true end
     return {
-        profile = ModelConstraints.getReasoningProfile(provider, model),
+        profile = profile,
+        unlisted = unlisted,
+        entry_caps = entry_caps,
         caps = caps,
         temp_after_apply = params and params.temperature,
         sampling_deprecated = caps.no_sampling_params and ModelAudit.SAMPLING_DEPRECATED[provider] or nil,
@@ -2544,6 +2556,21 @@ function ModelAudit.draftStanzas(facts, current)
 
     add("%s-- DRAFT for koassistant/request/model_constraints.lua (REVIEW - never auto-applied) ------------%s",
         C.bold, C.off)
+    -- An unlisted model works today on the safe set, so "already covered" would
+    -- be read as "nothing to add". It is the opposite: nothing is curated, and a
+    -- row alone would take the model off the entry and leave the lists behind.
+    local unlisted = current.unlisted == true
+    local entry_caps = current.entry_caps or {}
+    if unlisted then
+        add("%s-- NOTE: the plugin does not list this model. Today it runs on its family's unlisted entry%s",
+            C.yellow, C.off)
+        add("%s--   (ModelConstraints.unlisted: thinking stays on, no forced tool call, no temperature).%s",
+            C.yellow, C.off)
+        add("%s--   A row or a list entry makes it LISTED and the entry stops standing for it:%s",
+            C.yellow, C.off)
+        add("%s--   apply every stanza below together, the capability lists with the row.%s",
+            C.yellow, C.off)
+    end
 
     -- Perplexity: presets carry no profile; a direct model's facts are the
     -- three exception lists the handler reads, plus its output ceiling.
@@ -2585,7 +2612,7 @@ function ModelAudit.draftStanzas(facts, current)
     local function capLine(cap, probed, note)
         if probed == nil then return end
         if probed then
-            add('--   %-20s += "%s"%s%s', cap, model, note or "", mark(not current.caps[cap]))
+            add('--   %-20s += "%s"%s%s', cap, model, note or "", mark(entry_caps[cap] or not current.caps[cap]))
         elseif current.caps[cap] then
             add('--   %-20s currently resolves TRUE but the probe result disagrees %s<-- investigate%s',
                 cap, C.red, C.off)
@@ -2642,7 +2669,7 @@ function ModelAudit.draftStanzas(facts, current)
         add("-- capabilities.%s:", provider)
         add('--   %-20s += "%s"  (forced refused; auto called the tool%s)%s', "no_forced_tool_choice", model,
             facts.tool_replay_ok and ", replay accepted" or ", replay NOT accepted",
-            mark(not current.caps.no_forced_tool_choice))
+            mark(entry_caps.no_forced_tool_choice or not current.caps.no_forced_tool_choice))
         if facts.family == "gemini" or provider == "openai" or provider == "xai" then
             add("%s--   (read by anthropic_request.lua and openai_compatible.lua only; this provider's%s",
                 C.yellow, C.off)
@@ -2682,7 +2709,8 @@ function ModelAudit.draftStanzas(facts, current)
     end
 
     local refused_off = ModelAudit.minimalRefused(current.minimal_params, facts)
-    local profile_differs = (profile.axis or "none") ~= axis
+    local profile_differs = unlisted
+        or (profile.axis or "none") ~= axis
         or (axis ~= "none" and (profile.default_state == "on") ~= (facts.default_reasoning == true))
         or refused_off ~= nil
     if refused_off then

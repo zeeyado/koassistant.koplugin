@@ -5,7 +5,10 @@
 -- Also defines model capabilities (reasoning/thinking support)
 --
 -- Capability RESOLUTION ORDER (agenda item 19, docs/model_capability_resolution_plan.md):
---   user override (custom_models.lua) → curated lists below (specific entries first)
+--   user override (custom_models.lua)
+--   → for a model the plugin does not list, its family's unlisted entry
+--     (ModelConstraints.unlisted; Anthropic's "claude" today)
+--   → curated lists below (specific entries first)
 --   → derived provider metadata (OpenRouter supported_parameters cache)
 --   → family-prefix fallback entries (appended after the specifics).
 -- The non-curated layers live in koassistant/request/model_overrides.lua.
@@ -1293,6 +1296,14 @@ ModelConstraints.reasoning_profiles = {
           budget_map = { low = 8000, medium = 16000, high = 24000, max = 32000 },
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } },
           needs_temp_1 = true },
+        -- Opus 4.5: still served under its dated id (deprecated; Anthropic's list of
+        -- 2026-12-22 gives 2027-01-22 as its last day) and older than adaptive thinking,
+        -- which it refuses. The row is here so that the id stays LISTED and is never
+        -- read as an unlisted Claude (ModelConstraints.unlisted, which sends adaptive):
+        -- no controls, nothing sent, as before. It takes budget mode, which nothing
+        -- offers for a model on its way out.
+        { match = "claude-opus-4-5", axis = "none", default_state = "off",
+          can_disable = false, can_enable = false },
     },
     openai = {
         -- GPT-6 (probed 2026-09-28): REASONS BY DEFAULT, unlike 5.6 (unset effort spends
@@ -2100,6 +2111,55 @@ ModelConstraints.reasoning_profiles = {
     },
 }
 
+-- What a model the plugin does not list is taken to be (B953). A row above and a
+-- capability list entry are prefix-matched so that a dated snapshot follows its
+-- model, but the same match hands a NEW release the row of an older model whose
+-- name it starts with: "claude-opus-5-6" read the row of "claude-opus-5", two
+-- releases back, and went out with thinking "disabled" and a forced tool call,
+-- both of which it refuses (2026-12-22). For a provider named here, an id of its
+-- family that is neither a listed id nor a dated snapshot of one
+-- (ModelConstraints.isListed) resolves to this entry instead, in getReasoningProfile
+-- and supportsCapability alike, after the reader's own custom_models.lua.
+--
+-- The entry is the SAFE SET, never a guess at the model's real limits: what it
+-- sends without the reader picking it (the thinking mode, the effort that stands
+-- for "off", the tool choice, no sampling parameters) is accepted by every model
+-- of the family released in the last year, and the efforts it offers as picks
+-- are those of the family's newer models. A model that could do more loses a
+-- little (it thinks at the lowest effort where it could have been off); a model
+-- read through an old row is refused outright.
+--   family        prefix every id of the family starts with
+--   capabilities  capability name -> true/false; a capability not named here keeps
+--                 coming from the lists above (tools)
+--   profile       the reasoning profile (`unlisted = true` tells it from a row)
+ModelConstraints.unlisted = {
+    -- Claude, on Anthropic's own API (its model list of 2026-12-22, and the
+    -- batteries behind the rows above): every model since Opus 4.6 takes
+    -- thinking "adaptive" with effort "low", every model since Opus 4.7 the five
+    -- efforts, and omitting temperature and sending tool_choice "auto" are
+    -- accepted everywhere. Of the six releases since Opus 5.5 (2026-09) five
+    -- refuse thinking "disabled" (all but Haiku 5.5), four of those "between_tools"
+    -- as well (all but Sonnet 5.5), and the same five refuse a forced tool call;
+    -- since Opus 4.7 all refuse temperature. So: thinking stays on and "off"
+    -- becomes the lowest effort, no forced tool call, no sampling parameters, no
+    -- budget mode.
+    anthropic = {
+        family = "claude",
+        capabilities = {
+            adaptive_thinking = true,
+            no_sampling_params = true,
+            no_forced_tool_choice = true,
+            extended_thinking = false,
+        },
+        profile = { match = "claude", unlisted = true,
+            axis = "adaptive_effort", default_state = "on",
+            can_disable = false, can_enable = true,
+            options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+            stance_map = { minimal = { option = "low" }, maximum = { state = "on", option = "max" } },
+            needs_no_sampling = true },
+    },
+}
+
 -- SINGLE SOURCE OF TRUTH for web search support + UI gating.
 -- To add a provider when web search is expanded, add ONE entry here — both
 -- supportsWebSearch() and every "supported providers" label/help string update.
@@ -2209,6 +2269,47 @@ local function prefixMatch(model, pattern)
     return model == pattern or model:match("^" .. pattern:gsub("%-", "%%-")) ~= nil
 end
 
+-- Whether `model` is `name` itself or one of its dated forms: "<name>-20251001",
+-- "<name>@20251001", "<name>-latest". A later release is not ("claude-opus-5-6"
+-- is no form of "claude-opus-5").
+local function isSnapshotOf(model, name)
+    if model == name then return true end
+    if type(name) ~= "string" or model:sub(1, #name) ~= name then return false end
+    local rest = model:sub(#name + 1)
+    return rest:match("^[-@]%d%d%d%d%d%d%d%d$") ~= nil or rest == "-latest"
+end
+
+--- Whether the plugin lists this model: its id, or a dated snapshot of it, is
+--- named by one of the provider's reasoning profile rows or capability lists.
+--- A prefix match alone does not count, which is what tells a new release from
+--- the older model its name starts with (ModelConstraints.unlisted).
+--- @param provider string|nil
+--- @param model string|nil
+--- @return boolean
+function ModelConstraints.isListed(provider, model)
+    if type(provider) ~= "string" or type(model) ~= "string" then return false end
+    for _idx, row in ipairs(ModelConstraints.reasoning_profiles[provider] or {}) do
+        if isSnapshotOf(model, row.match) then return true end
+    end
+    for _cap, names in pairs(ModelConstraints.capabilities[provider] or {}) do
+        for _idx, name in ipairs(names) do
+            if isSnapshotOf(model, name) then return true end
+        end
+    end
+    return false
+end
+
+-- The provider's entry of ModelConstraints.unlisted when it stands for this
+-- model: an id of the provider's family that the plugin does not list. nil for
+-- a listed model, for another family's id and for a provider with no entry.
+local function unlistedDefault(provider, model)
+    local entry = type(provider) == "string" and ModelConstraints.unlisted[provider]
+    if not entry or type(model) ~= "string" then return nil end
+    if not prefixMatch(model, entry.family) then return nil end
+    if ModelConstraints.isListed(provider, model) then return nil end
+    return entry
+end
+
 -- Capabilities that can be granted by derived provider metadata after a curated
 -- miss, mapped to the wire-parameter name the metadata reports (OpenRouter
 -- supported_parameters). Derived data never overrides a curated grant.
@@ -2233,7 +2334,9 @@ local function curatedConstraints(provider, model)
 end
 
 --- Check if a model supports a specific capability
---- Resolution: user override (grant/deny) → curated lists → derived metadata.
+--- Resolution: user override (grant/deny) → for a model the plugin does not list,
+--- what its family's unlisted entry says (ModelConstraints.unlisted) → curated
+--- lists → derived metadata.
 --- @param provider string: Provider name (e.g., "anthropic", "openai")
 --- @param model string: Model name (e.g., "claude-sonnet-4-5-20250929")
 --- @param capability string: Capability name (e.g., "extended_thinking", "reasoning")
@@ -2242,6 +2345,11 @@ function ModelConstraints.supportsCapability(provider, model, capability)
     local override = ModelOverrides.capabilityOverride(provider, model, capability)
     if override ~= nil then
         return override
+    end
+
+    local unlisted = unlistedDefault(provider, model)
+    if unlisted and unlisted.capabilities[capability] ~= nil then
+        return unlisted.capabilities[capability]
     end
 
     local caps = ModelConstraints.capabilities[provider]
@@ -3212,7 +3320,9 @@ end
 --------------------------------------------------------------------------------
 
 --- Look up the reasoning profile for a provider/model.
---- Resolution: user profile (custom_models.lua, first match) → builtin list (first
+--- Resolution: user profile (custom_models.lua, first match) → for a model the
+--- plugin does not list, its family's unlisted profile (ModelConstraints.unlisted),
+--- never the row of an older model its name starts with → builtin list (first
 --- prefix match; a `generic = true` catch-all yields to derived metadata that says
 --- the model has NO controllable reasoning) → synthetic passthrough for
 --- unknown/custom models (axis="none" => resolver emits nothing => request untouched).
@@ -3223,6 +3333,10 @@ function ModelConstraints.getReasoningProfile(provider, model)
     local user_profile = ModelOverrides.findProfile(provider, model)
     if user_profile then
         return user_profile
+    end
+    local unlisted = unlistedDefault(provider, model)
+    if unlisted then
+        return unlisted.profile
     end
     local list = provider and ModelConstraints.reasoning_profiles[provider]
     if list then

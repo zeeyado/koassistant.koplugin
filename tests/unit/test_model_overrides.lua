@@ -114,9 +114,16 @@ TestRunner:check("grok-4.6 inherits effort profile via family", p.axis == "effor
 TestRunner:check("grok-4.6 gets tools via family",
     ModelConstraints.supportsCapability("xai", "grok-4.6", "tools"))
 
--- Anthropic deliberately has NO family fallback (old-id collisions)
+-- Anthropic has no family ROW (an old id must never read a newer model's row).
+-- An id the plugin does not list resolves to the family's unlisted entry, the
+-- safe set (B953, tests/unit/test_unlisted_models.lua); the one old id still
+-- served has a row of its own and keeps its plain request.
 p = ModelConstraints.getReasoningProfile("anthropic", "claude-opus-4-9")
-TestRunner:check("claude-opus-4-9 stays passthrough (no anthropic family)", p.axis == "none")
+TestRunner:check("claude-opus-4-9 (not listed) gets the unlisted Claude profile, no older row",
+    p.unlisted == true and p.can_disable == false and p.axis == "adaptive_effort", p.match)
+p = ModelConstraints.getReasoningProfile("anthropic", "claude-opus-4-5-20251101")
+TestRunner:check("claude-opus-4-5 (older than adaptive thinking) keeps a row with no controls",
+    p.axis == "none" and p.unlisted == nil, p.axis)
 
 -- Unknown models still fall through cleanly
 p = ModelConstraints.getReasoningProfile("openai", "gpt-4o")

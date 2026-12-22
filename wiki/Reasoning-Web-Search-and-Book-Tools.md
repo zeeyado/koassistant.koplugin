@@ -30,6 +30,7 @@ The Reasoning tile in Quick Settings shows the effective state for the current m
 | Claude Fable 5.1 | adaptive, off by default (thinks when asked) | Off / effort low to max, xhigh included |
 | Claude Fable 5.2, Fable 5 | adaptive, always on | effort low to max, xhigh included; cannot be fully disabled |
 | Claude Opus 4.8 / 4.7 / 4.6, Sonnet 4.6 | adaptive, off by default | Off / effort low to high; Opus adds xhigh, max |
+| A Claude model on Anthropic that is not on KOAssistant's list (one you [added yourself](Providers-and-Models#custom-models)) | treated as the newest kind of Claude: adaptive, on by default | effort low to max, xhigh included; no Off (an action's Off, the Quick Answer preset's and the Minimal stance give its lowest effort) |
 | Gemini 4 (Carbon, Neon, Hydrogen), Gemini 3 (3.8 / 3.6 flash, 3.1 pro) | thinks by default | effort low to high (Neon and Hydrogen also xhigh, 3.6 flash also minimal); cannot be fully disabled |
 | Gemini 3 flash-lite (3.5, 3.1) | off by default | Off / effort minimal to high |
 | OpenAI GPT-6 sol / luna | reasons by default | Off / effort low to xhigh |
@@ -54,7 +55,7 @@ The Reasoning tile in Quick Settings shows the effective state for the current m
 | NVIDIA Nemotron 3.5 Bolt | does not reason | no control |
 | A2Agent DeepSeek-V4.1-Flash, MiniMax-M3.1-Flash | reason by default | Off / effort (MiniMax: effort only) |
 
-Temperature is forced to 1.0 where a model's reasoning requires it (Claude adaptive and extended thinking, Z.AI thinking). Sonnet 5.5, Opus 5.5, Haiku 5.5, Opus 5, Fable 5.2, Fable 5.1, Fable 5, Sonnet 5, Opus 4.8 and Opus 4.7 reject sampling parameters outright, and Google deprecated them for every Gemini 3 and Gemini 4 model, so those requests carry none; **Settings → Advanced → Temperature** says "ignored by this model" for them.
+Temperature is forced to 1.0 where a model's reasoning requires it (Claude adaptive and extended thinking, Z.AI thinking). Sonnet 5.5, Opus 5.5, Haiku 5.5, Opus 5, Fable 5.2, Fable 5.1, Fable 5, Sonnet 5, Opus 4.8 and Opus 4.7 reject sampling parameters outright, and Google deprecated them for every Gemini 3 and Gemini 4 model, so those requests carry none (nor do the requests of a Claude model that is not on the list); **Settings → Advanced → Temperature** says "ignored by this model" for them.
 
 **Viewing the reasoning.** When a model returns its thinking (Anthropic, Gemini, DeepSeek, Z.AI, Mistral, Kimi, Qwen, OpenRouter, and the `<think>`-tag models on Groq, Together, Fireworks, SambaNova, Ollama and Perplexity), it is captured and shown by **Show Reasoning** in the chat window's gear menu. The answer's usage line names it ("Reasoning/Thinking was used") when **Settings → Advanced → Reasoning → Show Indicator in Chat** is on (the default); on OpenAI, which keeps its reasoning hidden, it says "Reasoning requested" with the effort sent instead, and dictionary windows leave reasoning out of that line ([Chat Windows](Chat-Windows#show-sources-and-show-reasoning)).
 
