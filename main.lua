@@ -8341,6 +8341,50 @@ local function buildInlineIndicators(cached_entry, config)
   return nil
 end
 
+--- What the X-Ray browser shows of ONE saved X-Ray, and sends by: its reach,
+--- its time and model, its stamps (what a chat about an entry may send), its
+--- merges, the lines of Info. Written into the browser's facts when it opens
+--- (showCacheViewer) and again when the book's X-Ray is written while it is
+--- open (XrayBrowser:reloadLiveMain, B986), every field each time, an absent
+--- one as nil: a fact typed in one of the two places only would stay the
+--- X-Ray's from before.
+--- @param data table the saved entry
+--- @param into table the browser's facts (its `cache_metadata`, when it has
+---   one, follows the entry too)
+--- @return table into
+function AskGPT:_xrayBrowserFacts(data, into)
+  local pct = data.progress_decimal and (math.floor(data.progress_decimal * 100 + 0.5) .. "%") or nil
+  into.progress = data.full_document and "Complete" or pct
+  into.progress_decimal = data.progress_decimal
+  into.full_document = data.full_document
+  into.previous_progress = data.previous_progress_decimal and
+      (math.floor(data.previous_progress_decimal * 100 + 0.5) .. "%")
+  into.model = data.model
+  into.timestamp = data.timestamp
+  -- the X-Ray's stamps: what its entries and chats send (B395 slice 5)
+  into.used_book_text = data.used_book_text
+  into.used_highlights = data.used_highlights
+  into.used_annotations = data.used_annotations
+  into.used_reasoning = data.used_reasoning
+  into.web_search_used = data.web_search_used
+  into.merged_from_sections = data.merged_from_sections
+  into.merged_from_books = data.merged_from_books
+  into.merged_from = data.merged_from
+  into.xray_categories = data.xray_categories
+  -- Pre-computed display strings for Full View and Info dialog
+  into.source_label = formatCacheSourceLabel(data.used_book_text, data.source_mode)
+  into.formatted_date = data.timestamp and formatDateWithRelative(data.timestamp)
+  into.info_popup_text = buildInfoPopupText(data,
+    (data.progress_decimal and data.progress_decimal < 1.0) and pct or nil)
+  -- what an export of the X-Ray says of it
+  local export = into.cache_metadata
+  if type(export) == "table" then
+    export.progress_decimal, export.model, export.timestamp = data.progress_decimal, data.model, data.timestamp
+    export.used_annotations, export.used_book_text = data.used_annotations, data.used_book_text
+  end
+  return into
+end
+
 function AskGPT:viewCache(parent_dialog)
   if not self.ui or not self.ui.document or not self.ui.document.file then
     UIManager:show(InfoMessage:new{
@@ -8684,6 +8728,11 @@ function AskGPT:_installGroupSeedingHooks()
   -- the underlines at once, not at the next page turn
   ActionCache.on_xray_edited = function(file)
     self_ref:_refreshMarksSoon(file)
+    -- An X-Ray open on this book shows what was just written (B986: a
+    -- checkpoint installed, an update that ended behind the page). Its
+    -- module, when it was ever loaded: without it no X-Ray page is open
+    local open_xray = package.loaded["koassistant.xray.xray_browser"]
+    if type(open_xray) == "table" and open_xray.liveChanged then open_xray:liveChanged(file) end
     -- a book that showed an imported story guide (B840) may no longer show it
     -- (its views deleted from another screen): asked again when next needed
     require("koassistant.xray.story_guide_import").changed(file)
@@ -9175,44 +9224,24 @@ function AskGPT:showCacheViewer(cache_info)
       if parsed then
         local XrayBrowser = require("koassistant.xray.xray_browser")
         local features = configuration and configuration.features or {}
-        local browser_metadata = {
+        -- The saved X-Ray's own facts (reach, time, model, stamps, merges, the
+        -- lines of Info) come from the one function that also words them when
+        -- this X-Ray is written while its browser is open (B986)
+        local browser_metadata = self:_xrayBrowserFacts(cache_info.data, {
           title = book_title,
           book_author = book_author,
-          progress = cache_info.data.full_document and "Complete"
-              or (cache_info.data.progress_decimal and
-              (math.floor(cache_info.data.progress_decimal * 100 + 0.5) .. "%")),
-          model = cache_info.data.model,
-          timestamp = cache_info.data.timestamp,
           book_file = cache_info.file or (self.ui and self.ui.document and self.ui.document.file),
-          -- the X-Ray's stamps: what its entries and chats send (B395 slice 5)
-          used_book_text = cache_info.data.used_book_text,
-          used_highlights = cache_info.data.used_highlights,
-          used_annotations = cache_info.data.used_annotations,
           enable_emoji = features.enable_emoji_icons == true,
           cache_metadata = cache_metadata,
           configuration = configuration,
           plugin = self,
-          -- Pre-computed display strings for Full View and Info dialog
-          source_label = formatCacheSourceLabel(cache_info.data.used_book_text, cache_info.data.source_mode),
-          formatted_date = cache_info.data.timestamp and formatDateWithRelative(cache_info.data.timestamp),
-          previous_progress = cache_info.data.previous_progress_decimal and
-              (math.floor(cache_info.data.previous_progress_decimal * 100 + 0.5) .. "%"),
-          progress_decimal = cache_info.data.progress_decimal,
-          full_document = cache_info.data.full_document,
-          used_reasoning = cache_info.data.used_reasoning,
-          web_search_used = cache_info.data.web_search_used,
-          merged_from_sections = cache_info.data.merged_from_sections,
-          merged_from_books = cache_info.data.merged_from_books,
-          merged_from = cache_info.data.merged_from,
-          xray_categories = cache_info.data.xray_categories,
-          info_popup_text = info_popup_text,
           -- Archived-version view: browser goes read-only (no update/delete rows,
           -- no nested version history), title says "X-Ray Version". Round 24:
           -- the raw entry rides along so the viewer can reach the version's
           -- own options (restore/delete) instead of dead-ending at Info.
           checkpoint = cache_info.checkpoint,
           checkpoint_data = cache_info.checkpoint and cache_info.data or nil,
-        }
+        })
         -- (Item 46 prev/next rows are computed LAZILY in the browser's
         -- hamburger — every show path gets them, incl. fresh generation)
         -- Add scope metadata for section X-Rays

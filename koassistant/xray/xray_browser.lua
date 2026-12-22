@@ -1128,6 +1128,7 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
     self._text_cache = nil
     self._scope_reveal_warned = nil
     self._dormant_archived = nil
+    self._reload_token = nil
     self.page = nil
     self._ledger_gen = 0
     -- Q6: browsing sessions default to parent-reveal on the entity X; the
@@ -2705,6 +2706,28 @@ function XrayBrowser:_applyPendingLocation(navigate_to)
     end
 end
 
+--- The book's X-Ray was written (B986): a checkpoint installed, an update or
+--- a build that ended behind the page, an edit made in another window. The
+--- browser that is open on that book reads it again at the next tick: once
+--- for all the writes of one step, and not at all when whoever wrote has read
+--- it again by then, as the browser's own edits do (reloadLiveMain,
+--- _commitDormantOp). The cache calls this at every write of a book's X-Ray
+--- (ActionCache.on_xray_edited, set in main.lua), so no writer has to know
+--- that a browser may be open. Safe no-op when no browser is open, another
+--- book's is, or the view is a section's or an earlier version's.
+--- @param file string the book whose X-Ray changed
+function XrayBrowser:liveChanged(file)
+    if not (self.menu and self.metadata and self.metadata.book_file == file) then return end
+    if self.scope or self.metadata.checkpoint then return end
+    local token = {}
+    self._reload_token = token
+    local self_ref = self
+    UIManager:nextTick(function()
+        if self_ref._reload_token ~= token then return end
+        self_ref:reloadLiveMain(file)
+    end)
+end
+
 --- Re-read the live main X-Ray from disk into the OPEN browser and repaint
 --- (round 25, device report): a merge run from outside the browser — the
 --- post-create fold especially, which fires while the reader is looking at the
@@ -2715,12 +2738,19 @@ end
 --- the reader. Root-level only (a deeper view's item tables reference the old
 --- data), section/archived views never touch live truth. Safe no-op when no
 --- browser is open or another book's is.
+---
+--- The page that is open stays as it is (a list, an entry's page): the first
+--- page is built anew where the reader goes back to it (navigateBack), and
+--- whatever is opened from then on is read from the new X-Ray (_currentEntry
+--- finds an old row's entry in it by its name).
 --- @param file string Book path whose live X-Ray changed
 --- @return boolean refreshed
 function XrayBrowser:reloadLiveMain(file)
     require("koassistant.core.logger").dbg("KOAssistant XrayBrowser: reloadLiveMain", file)
     if not (self.menu and self.metadata and self.metadata.book_file == file) then return false end
     if self.scope or self.metadata.checkpoint then return false end
+    -- (this read answers a write that liveChanged still waits to read)
+    self._reload_token = nil
     local ActionCache = require("koassistant.artifacts.action_cache")
     local entry = ActionCache.getXrayCache(file)
     if not (entry and entry.result and XrayParser.isJSON(entry.result)) then return false end
@@ -2732,31 +2762,27 @@ function XrayBrowser:reloadLiveMain(file)
     end
     self.xray_data = data
     self._ledger_gen = (self._ledger_gen or 0) + 1
-    -- The reload usually follows a merge — the fold ledger may have grown, and
-    -- Info reads metadata, not the disk entry
-    self.metadata.merged_from = entry.merged_from
-    self.metadata.merged_from_books = entry.merged_from_books
-    self.metadata.xray_categories = entry.xray_categories
-    -- An imported story guide's view is written anew as its reader goes on
-    -- (B840): this page stays "the live view" by taking that view's own time
-    -- and reach, or _storyGuide would no longer know it for the guide's
-    if ActionCache.isStoryGuide(entry) then
-        self.metadata.timestamp = entry.timestamp
-        self.metadata.progress_decimal = entry.progress_decimal
-        self.metadata.progress = entry.progress_decimal
-            and (math.floor(entry.progress_decimal * 100 + 0.5) .. "%") or nil
-        -- its first page says how far it is shown: the page a reader goes
-        -- back to from an entry must not be the one from before
-        local root = self.nav_stack[1]
-        if root then
-            root.title = self:buildMainTitle()
-            root.items = self:buildCategoryItems()
-        end
+    -- The view is THIS entry's from here on (B986): its reach and time (the
+    -- title; which version it is; whether it is an imported story guide's
+    -- live view, B840), its stamps (what a chat about an entry may send), its
+    -- merges and the lines of Info. The plugin words them, as it did when the
+    -- view was opened: a fact taken in one of the two places only would stay
+    -- the X-Ray's from before
+    local plugin = self.metadata.plugin
+    if plugin and plugin._xrayBrowserFacts then
+        plugin:_xrayBrowserFacts(entry, self.metadata)
     end
+    -- The first page says how far the X-Ray reaches and what it holds. With
+    -- the reader on it, it is drawn again now. Behind a list or an entry's
+    -- page nothing is built here: navigateBack builds the first page anew
+    -- where the reader reaches it, from the data and the facts taken above
+    -- (of the page kept for the way back only the title is used again)
     if #self.nav_stack == 0 then
         local title = self:buildMainTitle()
         self.current_title = title
         self.menu:switchItemTable(title, self:buildCategoryItems(), -1)
+    else
+        self.nav_stack[1].title = self:buildMainTitle()
     end
     return true
 end
@@ -2801,6 +2827,8 @@ function XrayBrowser:_commitDormantOp(apply_fn, success_text)
         XrayParser.mergeUserAliases(data, user_aliases)
     end
     self.xray_data = data
+    -- (the view holds what was just written: nothing is left for liveChanged to read)
+    self._reload_token = nil
     -- Pages that list carried entries rebuild when they are next shown
     self._ledger_gen = (self._ledger_gen or 0) + 1
     UIManager:show(Notification:new{ text = success_text })

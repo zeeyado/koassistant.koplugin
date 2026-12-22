@@ -2544,6 +2544,308 @@ TestRunner:test("the page's line for another book of the group runs on past a sh
     if not ok then error(err, 0) end
 end)
 
+print("  [An open X-Ray follows a write of its book's X-Ray (B986)]")
+
+-- main.lua's own words for a saved X-Ray's facts (cut with the three helpers
+-- they call) and its handler of the cache's edit hook, so the open, the
+-- reload and the hand-off between the cache and the pages run the real thing
+local function mainCut()
+    local here = debug.getinfo(1, "S").source:match("@?(.*)")
+    local root = here:gsub("/?tests/unit/[^/]+$", "")
+    if root == "" then root = "." end
+    local fh = assert(io.open(root .. "/main.lua", "r"))
+    local src = fh:read("*all")
+    fh:close()
+    local h1 = assert(src:find("\nlocal function formatCacheSourceLabel(", 1, true), "the source label's function")
+    local h2 = assert(src:find("\n--- Build inline indicator text", h1, true), "the end of the Info text's function")
+    local m1 = assert(src:find("\nfunction AskGPT:_xrayBrowserFacts(", 1, true), "main.lua has no AskGPT:_xrayBrowserFacts")
+    local m2 = assert(src:find("\nend\n", m1, true))
+    local AskGPT = assert(load(table.concat({
+        "local _, T, formatRelativeTime = ...",
+        "local AskGPT = {}",
+        src:sub(h1 + 1, h2),
+        src:sub(m1 + 1, m2 + 4),
+        "return AskGPT",
+    }, "\n"), "=main.lua (cut: the facts)"))(function(text) return text end,
+        function(text, a, b)
+            local args = { a, b }
+            return (text:gsub("%%(%d)", function(d) return tostring(args[tonumber(d)]) end))
+        end,
+        function() return "just now" end)
+    local k1 = assert(src:find("\n  ActionCache.on_xray_edited = function(file)\n", 1, true), "the edit hook's handler")
+    local k2 = assert(src:find("\n  end\n", k1, true))
+    local install = assert(load("local ActionCache, self_ref, require, package = ...\n" .. src:sub(k1 + 1, k2 + 6),
+        "=main.lua (cut: the edit hook)"))
+    return AskGPT, install, src
+end
+
+-- A book's X-Ray open in the browser, and the cache as the pages read it:
+-- `live` is what the book holds (a write replaces it), `newer` the X-Ray a
+-- checkpoint or an update brings (one entry more, one entry's text changed).
+-- The next tick is a queue the test runs by hand.
+local function followHarness()
+    local AskGPT, install = mainCut()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local newer = KoaMock.xray("Mock Series 3")
+    table.insert(newer.characters, { name = "Nell Farrow", role = "Supporting", description = "Keeps the gate at the weir." })
+    entry(newer, "characters", "Gil Rook").description = "Now the head grafter."
+    local h = { file = file, data = data, reads = 0, shown = {}, queue = {} }
+    h.live = { result = XrayParser.serialize(data), progress_decimal = 0.28, timestamp = 1700000000,
+        model = "first-model", used_book_text = true }
+    h.newer = { result = XrayParser.serialize(newer), progress_decimal = 0.67, timestamp = 1700000600,
+        model = "second-model", used_book_text = true, used_highlights = true, previous_progress_decimal = 0.28 }
+    local saved_cache, saved_overlay_fn, saved_set = ActionCache.getXrayCache, ActionCache.matchOverlay, ActionCache.set
+    local saved_hook, saved_tick, saved_facts = ActionCache.on_xray_edited, UIManager.nextTick, plugin._xrayBrowserFacts
+    ActionCache.getXrayCache = function(f)
+        if f ~= file then return nil end
+        h.reads = h.reads + 1
+        return h.live
+    end
+    ActionCache.matchOverlay = function() return {} end
+    -- a write keeps what was written, as the book's file would (no file here)
+    ActionCache.set = function(f, key, result, progress, meta)
+        if f == file and key == ActionCache.XRAY_CACHE_KEY then
+            local e = { result = result, progress_decimal = progress }
+            for k, v in pairs(meta or {}) do e[k] = v end
+            h.live = e
+        end
+        return true
+    end
+    UIManager.nextTick = function(_self, fn) h.queue[#h.queue + 1] = fn end
+    plugin._xrayBrowserFacts = AskGPT._xrayBrowserFacts
+    -- (the first page counts the chats about its book: none, and the book is no file here)
+    local Chats = require("koassistant.chat.chat_history_manager")
+    local saved_chats = Chats.getChatsUnified
+    Chats.getChatsUnified = function() return {} end
+    local b = browser(data, file)
+    b.menu.switchItemTable = function(_menu, title, items) h.shown[#h.shown + 1] = { title = title, items = items } end
+    plugin:_xrayBrowserFacts(h.live, b.metadata)
+    h.b, h.facts = b, AskGPT
+    -- the cache's hook as main.lua sets it, with this browser as the open one
+    function h.hook()
+        install(ActionCache, { _refreshMarksSoon = function() end },
+            function() return { changed = function() end } end,
+            { loaded = { ["koassistant.xray.xray_browser"] = b } })
+    end
+    function h.tick()
+        local run = h.queue
+        h.queue = {}
+        for _idx, fn in ipairs(run) do fn() end
+    end
+    function h.restore()
+        ActionCache.getXrayCache, ActionCache.matchOverlay, ActionCache.set = saved_cache, saved_overlay_fn, saved_set
+        ActionCache.on_xray_edited, UIManager.nextTick, plugin._xrayBrowserFacts = saved_hook, saved_tick, saved_facts
+        Chats.getChatsUnified = saved_chats
+    end
+    return h
+end
+
+TestRunner:test("a saved X-Ray's facts are worded by one function, every field each time", function()
+    local AskGPT, _install, src = mainCut()
+    local export = { cache_type = "xray", book_title = "The Orchard", progress_decimal = 0.28, model = "first-model",
+        timestamp = 1700000000, used_annotations = true }
+    -- the facts of the X-Ray from before are in the table already
+    local into = { title = "The Orchard", progress = "28%", used_annotations = true, merged_from = { "x" },
+        merged_from_books = "Mock Series 2", cache_metadata = export }
+    local same = AskGPT:_xrayBrowserFacts({ progress_decimal = 0.67, previous_progress_decimal = 0.28,
+        timestamp = 1700000600, model = "second-model", used_book_text = true, used_highlights = true }, into)
+    TestRunner:assertTrue(same == into, "the table it was handed")
+    TestRunner:assertEqual(into.progress, "67%")
+    TestRunner:assertEqual(into.previous_progress, "28%")
+    TestRunner:assertEqual(into.model, "second-model")
+    TestRunner:assertEqual(into.timestamp, 1700000600)
+    TestRunner:assertEqual(into.used_highlights, true, "the stamps are the new X-Ray's")
+    TestRunner:assertEqual(into.used_annotations, nil, "a stamp the new X-Ray does not carry is gone")
+    TestRunner:assertTrue(into.merged_from == nil and into.merged_from_books == nil, "and so are the merges of the one before")
+    TestRunner:assertEqual(into.title, "The Orchard", "what is not the X-Ray's own stays")
+    TestRunner:assertEqual(into.source_label, "Based on extracted document text")
+    TestRunner:assertTrue(into.formatted_date:find("(just now)", 1, true) ~= nil, into.formatted_date)
+    TestRunner:assertTrue(into.info_popup_text:find("Progress: 67% (updated from 28%)", 1, true) ~= nil
+        and into.info_popup_text:find("Model: second-model", 1, true) ~= nil, into.info_popup_text)
+    TestRunner:assertTrue(export.progress_decimal == 0.67 and export.model == "second-model"
+        and export.timestamp == 1700000600 and export.used_annotations == nil and export.used_book_text == true
+        and export.book_title == "The Orchard", "an export says the new X-Ray's facts")
+    -- a whole X-Ray
+    local whole = AskGPT:_xrayBrowserFacts({ progress_decimal = 1, full_document = true, timestamp = 1700000600 }, {})
+    TestRunner:assertEqual(whole.progress, "Complete")
+    TestRunner:assertTrue(whole.info_popup_text:find("Progress:", 1, true) == nil, whole.info_popup_text)
+    -- the open of a saved X-Ray words them through it, and types none itself
+    local s1 = assert(src:find("\nfunction AskGPT:showCacheViewer(", 1, true))
+    local body = src:sub(s1, assert(src:find("\nend\n", s1, true)))
+    TestRunner:assertTrue(body:find("self:_xrayBrowserFacts(cache_info.data, {", 1, true) ~= nil,
+        "showCacheViewer hands the entry to the one function")
+    for _idx, typed in ipairs({ "formatted_date =", "used_highlights =", "merged_from =", "source_label =" }) do
+        TestRunner:assertTrue(body:find(typed, 1, true) == nil, "showCacheViewer types a fact itself: " .. typed)
+    end
+end)
+
+TestRunner:test("a checkpoint installed under the open first page shows there: title, rows, facts", function()
+    local h = followHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        h.hook()
+        TestRunner:assertTrue(b:buildMainTitle():find("X-Ray (28%)", 1, true) == 1, b:buildMainTitle())
+        -- the real install, through the cache's own write and its hook
+        TestRunner:assertTrue(ActionCache.promoteXrayLadderRung(h.file, h.newer, 0, { manual = true }), "the install")
+        TestRunner:assertEqual(#h.shown, 0, "nothing is drawn inside the write")
+        TestRunner:assertEqual(#h.queue, 1, "one read waits for the next tick")
+        h.tick()
+        TestRunner:assertEqual(#h.shown, 1, "the first page is drawn again, once")
+        TestRunner:assertTrue(h.shown[1].title:find("X-Ray (67%)", 1, true) == 1, h.shown[1].title)
+        TestRunner:assertTrue(b.current_title == h.shown[1].title, "and the browser knows its title")
+        TestRunner:assertTrue(pcall(entry, b.xray_data, "characters", "Nell Farrow"), "the new entry is in the X-Ray shown")
+        TestRunner:assertEqual(entry(b.xray_data, "characters", "Gil Rook").description, "Now the head grafter.")
+        -- its rows were built on the new X-Ray
+        local counts = {}
+        for _idx, row in ipairs(h.shown[1].items) do counts[#counts + 1] = tostring(row.mandatory or "") end
+        local n = #b.xray_data.characters
+        TestRunner:assertEqual(n, #h.data.characters + 1, "one character more than the X-Ray from before")
+        TestRunner:assertTrue((" " .. table.concat(counts, " ") .. " "):find(" " .. n .. " ", 1, true) ~= nil,
+            "a row counts the characters of the new X-Ray: " .. table.concat(counts, ", "))
+        -- the facts are the installed X-Ray's
+        TestRunner:assertEqual(b.metadata.progress, "67%")
+        TestRunner:assertEqual(b.metadata.model, "second-model")
+        TestRunner:assertEqual(b.metadata.timestamp, 1700000600)
+        TestRunner:assertEqual(b.metadata.used_highlights, true, "a chat about an entry is judged by the new X-Ray's stamps")
+        TestRunner:assertEqual(b.metadata.previous_progress, nil, "a checkpoint is no update of the one before")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an update that ends behind the page reaches the open X-Ray the same way", function()
+    local h = followHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        h.hook()
+        -- the write an update's end makes (WriteBack.commitXray ends in it)
+        local meta = {}
+        for k, v in pairs(h.newer) do if k ~= "result" and k ~= "progress_decimal" then meta[k] = v end end
+        TestRunner:assertTrue(ActionCache.setXrayCache(h.file, h.newer.result, 0.67, meta), "the write")
+        h.tick()
+        TestRunner:assertEqual(#h.shown, 1)
+        TestRunner:assertTrue(h.shown[1].title:find("X-Ray (67%)", 1, true) == 1, h.shown[1].title)
+        TestRunner:assertEqual(b.metadata.previous_progress, "28%", "Info says what it was updated from")
+        TestRunner:assertTrue(b.metadata.info_popup_text:find("Progress: 67% (updated from 28%)", 1, true) ~= nil,
+            b.metadata.info_popup_text)
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the writes of one step are read once, and a read by whoever wrote leaves nothing to do", function()
+    local h = followHarness()
+    local WriteBack = require("koassistant.xray.artifact_writeback")
+    local saved_edit = WriteBack.editLiveXray
+    local ok, err = pcall(function()
+        local b = h.b
+        h.live = h.newer
+        -- two writes in one step (an install writes the X-Ray under two keys; a rename writes two files)
+        b:liveChanged(h.file)
+        b:liveChanged(h.file)
+        TestRunner:assertEqual(#h.queue, 2)
+        h.reads = 0
+        h.tick()
+        TestRunner:assertEqual(#h.shown, 1, "one read, one drawing")
+        -- the writer reads it again itself (a merge of duplicates, a story guide's step): nothing is left
+        b:liveChanged(h.file)
+        TestRunner:assertTrue(b:reloadLiveMain(h.file), "the writer's own read")
+        TestRunner:assertEqual(#h.shown, 2)
+        h.tick()
+        TestRunner:assertEqual(#h.shown, 2, "no second read at the tick")
+        -- the browser's own edit holds what it wrote: no read at all
+        WriteBack.editLiveXray = function(f)
+            b:liveChanged(f)
+            return true, nil, XrayParser.parse(h.newer.result)
+        end
+        h.reads = 0
+        TestRunner:assertTrue(b:_commitDormantOp(function() return true end, "Done."), "the edit")
+        h.tick()
+        TestRunner:assertEqual(h.reads, 0, "the X-Ray is not read again after the browser's own edit")
+        TestRunner:assertEqual(#h.shown, 3, "the edit draws the first page itself, once")
+    end)
+    WriteBack.editLiveXray = saved_edit
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a list or an entry's page that is open stays; the first page behind it is the new one", function()
+    local h = followHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        local old_rows = { "the first page's rows from before" }
+        local old_gil = entry(h.data, "characters", "Gil Rook")
+        -- the reader is in a list (or on an entry's page over it): the first page waits in the way back
+        b.nav_stack = { { title = b:buildMainTitle(), items = old_rows } }
+        h.live = h.newer
+        b:liveChanged(h.file)
+        h.tick()
+        TestRunner:assertEqual(#h.shown, 0, "the page on screen is not drawn again")
+        -- a row of the list from before opens the entry as the X-Ray holds it now
+        local now = b:_currentEntry(old_gil, "characters")
+        TestRunner:assertTrue(now ~= old_gil, "the entry of the new X-Ray")
+        TestRunner:assertEqual(now.description, "Now the head grafter.")
+        -- the list's own way back draws the first page of the new X-Ray
+        b:navigateBack()
+        TestRunner:assertEqual(#h.shown, 1, "the first page is drawn where the reader goes back to it")
+        TestRunner:assertTrue(h.shown[1].title:find("X-Ray (67%)", 1, true) == 1, h.shown[1].title)
+        TestRunner:assertTrue(b.current_title:find("X-Ray (67%)", 1, true) == 1, "and the browser knows its title: " .. tostring(b.current_title))
+        TestRunner:assertTrue(h.shown[1].items ~= old_rows, "its rows are not the rows from before")
+        local counts = {}
+        for _idx, row in ipairs(h.shown[1].items) do counts[#counts + 1] = tostring(row.mandatory or "") end
+        TestRunner:assertTrue((" " .. table.concat(counts, " ") .. " "):find(" " .. #b.xray_data.characters .. " ", 1, true) ~= nil,
+            "a row counts the characters of the new X-Ray: " .. table.concat(counts, ", "))
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("another book's write, a section's view, an earlier version and a closed browser read nothing", function()
+    local h = followHarness()
+    local ok, err = pcall(function()
+        local b = h.b
+        h.live = h.newer
+        b:liveChanged("/books/another.epub")
+        TestRunner:assertEqual(#h.queue, 0, "another book's X-Ray")
+        b.scope = { label = "Part One" }
+        b:liveChanged(h.file)
+        TestRunner:assertEqual(#h.queue, 0, "a section's view is not the book's X-Ray")
+        TestRunner:assertTrue(b:reloadLiveMain(h.file) == false)
+        b.scope = nil
+        b.metadata.checkpoint = true
+        b:liveChanged(h.file)
+        TestRunner:assertEqual(#h.queue, 0, "an earlier version stays the version it is")
+        b.metadata.checkpoint = nil
+        -- closed between the write and the tick
+        b:liveChanged(h.file)
+        TestRunner:assertEqual(#h.queue, 1)
+        local menu = b.menu
+        b.menu = nil
+        h.reads = 0
+        h.tick()
+        TestRunner:assertTrue(h.reads == 0 and #h.shown == 0, "a closed browser reads nothing")
+        b:liveChanged(h.file)
+        TestRunner:assertEqual(#h.queue, 0, "and hears nothing")
+        -- opened anew between the write and the tick: the new view was read at its open
+        b.menu = menu
+        b:liveChanged(h.file)
+        b._reload_token = nil
+        h.tick()
+        TestRunner:assertTrue(h.reads == 0 and #h.shown == 0, "a view opened after the write is not read twice")
+        local here = debug.getinfo(1, "S").source:match("@?(.*)")
+        local root = here:gsub("/?tests/unit/[^/]+$", "")
+        if root == "" then root = "." end
+        local fh = assert(io.open(root .. "/koassistant/xray/xray_browser.lua", "r"))
+        local src = fh:read("*all")
+        fh:close()
+        local s1 = assert(src:find("\nfunction XrayBrowser:show(", 1, true))
+        TestRunner:assertTrue(src:sub(s1, s1 + 2000):find("self._reload_token = nil", 1, true) ~= nil,
+            "every open forgets a read that waited for the view before")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
 -- ------------------------------------------------------------------ cleanup
 ui:restore()
 ActionCache.getPromotedStubs, ActionCache.getXrayLadderCount = saved_promoted, saved_ladder
