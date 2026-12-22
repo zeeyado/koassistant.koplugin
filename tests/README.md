@@ -235,6 +235,7 @@ The 104 files, with what each one pins:
 - `test_chapter_presets.lua` - chapter scope presets: availability matrix, spoiler clamp, agreement with the quiz chapter resolution
 - `test_chat_persistence.lua` - chat save/load round-trips, tags, renames, and full-replacement saves
 - `test_chip_scope.lua` - the Scope chip's range resolution (kind x spoiler x position)
+- `test_commit_hook.lua` - `hooks/pre-commit` is tracked as an executable file: git skips a hook that is not, and a commit then passes unchecked
 - `test_constants.lua` - context lists, expansion, validation, GitHub URLs
 - `test_constraint_utils.lua` - the test-side constraint wrapper delegates to the plugin's own constraints
 - `test_context_routing.lua` - actions belong to the right context, input-dialog defaults are valid, library stays isolated
