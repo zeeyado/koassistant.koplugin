@@ -715,6 +715,22 @@ TestRunner:test("dispatchTarget names the provider and model the bake sends to (
             { _quick_answer_active = true, quick_preset_model_mode = preset.quick_preset_model_mode,
               quick_preset_provider = preset.quick_preset_provider, quick_preset_model = preset.quick_preset_model },
             "anthropic", "claude-sonnet-5" },
+        -- an action that saves a result never takes the preset, whatever its
+        -- flag says (the bake refuses it): the gate must name the provider the
+        -- request goes to, not the preset's (B970)
+        { "the Quick preset is not taken by an action that saves a result",
+            { id = "x", accept_quick_answer = true, use_response_caching = true },
+            { _quick_answer_active = true, quick_preset_model_mode = preset.quick_preset_model_mode,
+              quick_preset_provider = preset.quick_preset_provider, quick_preset_model = preset.quick_preset_model },
+            "anthropic", "claude-sonnet-5" },
+        { "nor from the chip's state", { id = "x", accept_quick_answer = true, update_prompt = "more" },
+            { _session_quick_answer = true, quick_preset_model_mode = preset.quick_preset_model_mode,
+              quick_preset_provider = preset.quick_preset_provider, quick_preset_model = preset.quick_preset_model },
+            "anthropic", "claude-sonnet-5" },
+        { "nor from a run option's Quick", { id = "x", accept_quick_answer = true, cache_as_summary = true },
+            { _run_variant = { quick = true }, quick_preset_model_mode = preset.quick_preset_model_mode,
+              quick_preset_provider = preset.quick_preset_provider, quick_preset_model = preset.quick_preset_model },
+            "anthropic", "claude-sonnet-5" },
         { "a tier hint inside the provider", { id = "translate", model_tier = "fast" }, {}, "anthropic", "claude-sonnet-5" },
         { "a tier hint with tiers switched off", { id = "translate", model_tier = "fast" },
             { use_action_tiers = false }, "anthropic", "claude-sonnet-5" },

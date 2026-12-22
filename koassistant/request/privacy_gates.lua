@@ -475,11 +475,14 @@ function Gates.dispatchTarget(features, action, base_provider, base_model, quick
     local override = features._model_override_active or features._session_model
     if override and override.provider then return override.provider, override.model end
     local quick = features._quick_answer_active or features._session_quick_answer
-    if rv and rv.quick ~= nil
-            and not require("koassistant.request.run_options").isModelOnly(action) then
+    local model_only = require("koassistant.request.run_options").isModelOnly(action)
+    if rv and rv.quick ~= nil and not model_only then
         quick = rv.quick
     end
-    if quick and action and action.accept_quick_answer ~= true then quick = nil end
+    -- The preset reaches an action only by its own opt-in, and never one that
+    -- saves a result, whatever its flag says: the bake refuses it, so the
+    -- request goes to the base provider and the gates judge that one (B970)
+    if quick and action and (action.accept_quick_answer ~= true or model_only) then quick = nil end
     if quick then
         local resolver = quick_model_fn
         if not resolver then

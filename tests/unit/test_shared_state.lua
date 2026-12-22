@@ -344,7 +344,8 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
 
     -- who translates and the Quick default ask the same book
     local _n, reads = dialogs:gsub("%.highlightRunBook%(", "")
-    TestRunner:assertEqual(reads, 8, "the per-book settings, who translates (twice: the dispatch and the direct run), the Quick default, the book a window's text is judged for (twice: the note, and the dictionary's context cut from a window's text, B846), the book whose text a run with no source pick reads (B935), whether a tap opens the scope and source popup (B974)")
+    TestRunner:assertEqual(reads, 7, "the per-book settings, who translates (twice: the dispatch and the direct run), the book a window's text is judged for (twice: the note, and the dictionary's context cut from a window's text, B846), the book whose text a run with no source pick reads (B935), whether a tap opens the scope and source popup (B974)")
+    -- (the Quick default asks through BookSettings.quickDefaultSettings: the next test)
     -- the request config's block (Background, answer language, effort dials, the
     -- book's own web search value): a request that names its book, or none, never
     -- takes the open one. It asks the one function (B913; its cases in full:
@@ -378,6 +379,59 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
     -- KOReader's text viewer and its footnote popup ask the same
     TestRunner:assertTrue(main:find("local doc_path = ChatGPTViewer.ownerUnder(self) or open_path\n", 1, true) ~= nil)
     TestRunner:assertTrue(main:find("local doc_path = ChatGPTViewer.ownerUnder(popup) or open_path\n", 1, true) ~= nil)
+end)
+
+-- ── The Quick default of a run on another book's window ─────────────────────
+-- Do A: Quick Answer On by Default set for the open book alone. Then B: a
+-- quick action on words selected in a window of ANOTHER book (or of a general
+-- chat). The direct tap's seed read the default from the request's named book
+-- "or the open one", and a window's run names its book another way
+-- (_xray_entry_book): the run took the open book's preset, while the same
+-- tap's search decision read the window's book (B970). One function names the
+-- book now, and the input window's chip asks it too.
+TestRunner:test("the Quick default of a run is its own book's, never the open book's for another book's window (B970)", function()
+    local BookSettings = require("koassistant.books.book_settings")
+    local saved = package.loaded["koassistant.storage.doc_settings"]
+    local settings_of = {}
+    local function ds(path)
+        settings_of[path] = settings_of[path] or { path = path }
+        return settings_of[path]
+    end
+    package.loaded["koassistant.storage.doc_settings"] = {
+        resolve = function(path) if path then return ds(path) end return nil end,
+    }
+    local open_ds = { path = "the open book's own instance" }
+    local ui = { document = { file = OPEN_BOOK }, doc_settings = open_ds }
+    local Q = BookSettings.quickDefaultSettings
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(Q({}, ui), open_ds, "a passage of the open book")
+        TestRunner:assertEqual(Q({ book_metadata = { file = OTHER_BOOK } }, ui), ds(OTHER_BOOK), "a request that names its book")
+        TestRunner:assertEqual(Q({ is_book_context = true, book_metadata = { file = OTHER_BOOK } }, nil), ds(OTHER_BOOK),
+            "with no book open")
+        TestRunner:assertEqual(Q({ _xray_entry_book = OTHER_BOOK }, ui), ds(OTHER_BOOK),
+            "words selected in another book's window: that book, not the open one")
+        TestRunner:assertEqual(Q({ _xray_entry_book = false }, ui), nil,
+            "a general chat's window: no book, so the global value alone")
+        TestRunner:assertEqual(Q({ _xray_entry_book = OPEN_BOOK }, ui), ds(OPEN_BOOK), "a window of the open book")
+        TestRunner:assertEqual(Q({ is_general_context = true }, ui), nil, "a general request beside an open book")
+        TestRunner:assertEqual(Q({ is_library_context = true, book_metadata = { file = OTHER_BOOK } }, ui), nil,
+            "a library request")
+        TestRunner:assertEqual(Q(nil, nil), nil)
+    end)
+    package.loaded["koassistant.storage.doc_settings"] = saved
+    if not ok then error(err, 0) end
+
+    -- every reader of the default in the dialogs asks that function: the
+    -- input window's chip (at open, and after its editor), the direct tap's
+    -- seed and its search decision
+    local dialogs = read("koassistant/ui/dialogs.lua")
+    local _a, asks = dialogs:gsub("%.quickDefaultSettings%(", "")
+    local _b, resolves = dialogs:gsub("%.resolveQuickAnswerDefault%(", "")
+    TestRunner:assertEqual(asks, 4, "four readers ask the one function")
+    TestRunner:assertEqual(resolves, 4, "and no reader resolves the default with a book rule of its own")
+    local seed = dialogs:find('and require("koassistant.books.book_settings").resolveQuickAnswerDefault(\n'
+        .. '                    require("koassistant.books.book_settings").quickDefaultSettings(tf, ui), tf) then', 1, true)
+    TestRunner:assertTrue(seed ~= nil, "the direct tap's seed")
 end)
 
 -- ── Words of another book's window, or of a general chat's, beside an open book ──

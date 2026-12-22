@@ -4142,11 +4142,10 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             -- config: the consumable applies the preset at bake, the session
             -- key greys the stream ⚡ (quick_already_active) and keeps replies
             -- quick, exactly like a dialog-launched quick chat.
+            -- (the default of the run's own book: BookSettings.quickDefaultSettings)
             if prompt and prompt.accept_quick_answer == true
-                and require("koassistant.books.book_settings")
-                    .resolveQuickAnswerDefault(
-                        require("koassistant.storage.doc_settings").resolve((tf.book_metadata or {}).file, ui)
-                            or (ui and ui.doc_settings), tf) then
+                and require("koassistant.books.book_settings").resolveQuickAnswerDefault(
+                    require("koassistant.books.book_settings").quickDefaultSettings(tf, ui), tf) then
                 tf._quick_answer_active = true
                 tf._session_quick_answer = true
             end
@@ -8044,17 +8043,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- resolved Quick Answer DEFAULT (global + per-book override, §8c.7
             -- tools-posture parity, 2026-07-20): true = chip starts ON; the
             -- session chip wins once touched. Book-scoped contexts consult the
-            -- open book's override; general/library follow the global only.
-            local qa_ds
-            if not (configuration.features.is_general_context
-                or configuration.features.is_library_context) then
-                -- Resolve the TARGET book (closed-book / X-Ray chat / Book
-                -- Hub launches carry it in book_metadata.file), not the
-                -- open one (injection_gating_audit #55).
-                qa_ds = require("koassistant.storage.doc_settings").resolve(
-                    (configuration.features.book_metadata or {}).file, ui_instance)
-                    or (ui_instance and ui_instance.doc_settings) or nil
-            end
+            -- TARGET book's override (a closed book's, an X-Ray chat's, a Book
+            -- Hub's: not the open one, injection_gating_audit #55);
+            -- general/library follow the global only. The rule itself is
+            -- BookSettings.quickDefaultSettings.
+            local qa_ds = BookSettings.quickDefaultSettings(configuration.features, ui_instance)
             configuration.features._session_quick_answer =
                 BookSettings.resolveQuickAnswerDefault(qa_ds, configuration.features)
                 and true or nil
@@ -9879,11 +9872,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 })
                             end,
                             on_close = function()
-                                local qa_ds = chips_book_or_highlight
-                                    and (require("koassistant.storage.doc_settings").resolve(
-                                        (configuration.features.book_metadata or {}).file,
-                                        ui_instance)
-                                    or (ui_instance and ui_instance.doc_settings)) or nil
+                                local qa_ds = BookSettings.quickDefaultSettings(
+                                    configuration.features, ui_instance)
                                 local was_on = configuration.features._session_quick_answer == true
                                 local now_on = BookSettings.resolveQuickAnswerDefault(qa_ds,
                                     configuration.features) and true or nil
@@ -9965,8 +9955,16 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- The book's own value, trust, the switch: the gates module,
                         -- as at Send. A row is offered unless the value is Never;
                         -- the Send asks on Ask (B395). Runtime requires only (60-cap).
+                        -- Judged for the provider the Send's own gate names (a
+                        -- model picked for this chat, the Quick preset's: a
+                        -- trusted provider has its own values), as the Ctx
+                        -- chip is (B970: it was the window's provider, so a
+                        -- row could be refused that the Send would carry, or
+                        -- offered and refused at the Send).
+                        local send_provider = require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                            feats, nil, configuration.provider)
                         local consent = require("koassistant.request.privacy_gates").usable("book_text",
-                            require("koassistant.request.privacy_gates").context(feats, configuration.provider,
+                            require("koassistant.request.privacy_gates").context(feats, send_provider,
                                 { path = document_path, ui = ui_instance }))
                         local progress_fmt
                         do
@@ -10126,7 +10124,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                     -- explained here under Never, as the text rows are
                                     if not require("koassistant.request.privacy_gates").usable("nearby_text",
                                             require("koassistant.request.privacy_gates").context(feats,
-                                                configuration.provider, { path = document_path, ui = ui_instance })) then
+                                                send_provider, { path = document_path, ui = ui_instance })) then
                                         UIManager:show(InfoMessage:new{
                                             text = _("The current page counts as text around what you tap, which is set to Never for this book or for all books (Book Settings → Privacy & Data, or Settings → Privacy & Data)."),
                                         })
@@ -14898,16 +14896,10 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         else
             local gf = (configuration and configuration.features) or {}
             -- (the run's own book where it names one, B829: a window's book
-            -- beside another open book, or no book)
-            local quick_ds
-            if gf._xray_entry_book ~= nil then
-                local own = require("koassistant.books.book_settings").highlightRunBook(gf, ui)
-                quick_ds = own and require("koassistant.storage.doc_settings").resolve(own, ui) or nil
-            else
-                quick_ds = require("koassistant.storage.doc_settings").resolve((gf.book_metadata or {}).file, ui)
-                    or (ui and ui.doc_settings)
-            end
-            quick_direct = require("koassistant.books.book_settings").resolveQuickAnswerDefault(quick_ds, gf) == true
+            -- beside another open book, or no book; the seed in
+            -- handlePredefinedPrompt asks the same function)
+            local QuickBook = require("koassistant.books.book_settings")
+            quick_direct = QuickBook.resolveQuickAnswerDefault(QuickBook.quickDefaultSettings(gf, ui), gf) == true
         end
     end
     local source_pick = opts and opts.source_pick

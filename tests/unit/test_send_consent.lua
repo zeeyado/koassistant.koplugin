@@ -682,6 +682,43 @@ TestRunner:test("the Ctx chip counts the text around the selection only where th
         "asked through DataAccess.withAccess as a required kind")
 end)
 
+-- The Scope chip's picker judged its rows for the window's provider, where the
+-- Send judges for the provider it goes to (B970): with a model picked for the
+-- chat on another provider, a row was refused that the Send would carry, or
+-- offered and then refused at the Send. Its own lines, cut from the source
+-- and run on the real gates.
+TestRunner:test("the Scope chip's picker judges its rows for the provider the Send goes to", function()
+    local block = dialogs_src:match(
+        "(local send_provider = require%(\"koassistant%.ui%.dialogs\"%)%.effectiveDispatchProvider%(.-)\n%s*local progress_fmt\n")
+    TestRunner:assertTrue(block, "the picker's provider and its book-text question")
+    local picker = assert(load("local feats, configuration, document_path, ui_instance = ...\n"
+        .. block .. "\nreturn consent, send_provider", "the scope picker"))
+    local function rows(features, provider)
+        return picker(features, { provider = provider, features = features }, nil, nil)
+    end
+    local Gates = require("koassistant.request.privacy_gates")
+    local KEY = Gates.GLOBAL_KEY.book_text
+    TestRunner:assertEqual(rows({}, "openai"), true, "as shipped (Ask) the rows are offered: the Send asks")
+    TestRunner:assertEqual(rows({ [KEY] = "never" }, "openai"), false, "Never: the rows explain instead")
+    -- a trusted provider has its own value
+    local trusted = { [KEY] = "never", trusted_providers = { "ollama" } }
+    TestRunner:assertEqual(rows(trusted, "ollama"), true, "the window's provider is trusted")
+    -- A: a model of another provider picked for this chat. B: the picker
+    trusted._session_model = { provider = "openai", model = "gpt-5.5" }
+    local consent, provider = rows(trusted, "ollama")
+    TestRunner:assertEqual(provider, "openai", "the Send goes to the picked model's provider")
+    TestRunner:assertEqual(consent, false, "where book text is Never: the rows are not offered")
+    TestRunner:assertFalse(Gates.usable("book_text", Gates.context(trusted, "openai", {})), "as the Send's own gate says")
+    -- and the other way round: the window's provider refuses, the picked one is trusted
+    local other = { [KEY] = "never", trusted_providers = { "ollama" }, _session_model = { provider = "ollama", model = "x" } }
+    TestRunner:assertEqual(rows(other, "openai"), true, "a trusted provider's model picked for the chat: offered")
+    -- the current page (the text around what you tap) is judged for the same provider
+    local page = dialogs_src:match("mark%(\"page\"%) %.%. _%(\"Current page\"%),(.-)setPick%(%{ kind = \"page\" %}%)")
+    TestRunner:assertTrue(page and page:find("send_provider, { path = document_path, ui = ui_instance }", 1, true) ~= nil,
+        "the current-page row asks with the Send's provider")
+    TestRunner:assertTrue(page:find("configuration.provider", 1, true) == nil, "never with the window's own")
+end)
+
 UIManager.show = saved.show
 BTR.queryWith = saved.queryWith
 SDS.resolve = saved.resolve

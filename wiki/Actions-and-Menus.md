@@ -214,7 +214,7 @@ Good to know:
 - `behavior_variant`: a preset behavior by ID, such as `"standard"`, `"mini"`, `"full"`, `"gpt_style_standard"`, `"perplexity_style_full"`, `"reader_assistant"` or `"none"`. The IDs are the names of the behavior files ([Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains)).
 - `behavior_override`: custom behavior text (overrides the variant).
 - `provider`: force a specific provider (`"anthropic"`, `"openai"` and so on).
-- `model`: force a specific model of that provider.
+- `model`: force a specific model of that provider. It needs `provider` beside it: a `model` line alone does nothing.
 - `model_tier`: a speed hint, `"fastest"` or a tier name such as `"fast"`. The action uses a faster model of the same provider; explicit provider and model pins win. Settings → Advanced → Faster Models for Quick Actions turns the whole mechanism off.
 - `temperature`: override the global temperature (0.0 to 2.0).
 - `api_params`: raw parameters merged into the request, such as `{ temperature = 0.7, max_tokens = 1500 }`; the only route to `max_tokens`.

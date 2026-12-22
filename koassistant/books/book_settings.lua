@@ -905,6 +905,29 @@ function BookSettings.resolveQuickAnswerDefault(doc_settings, features)
     return (features and features.quick_answer_default) == true
 end
 
+--- The book whose Quick Answer default a run follows, as its settings: none
+--- for a general or a library request (the global value alone), the run's own
+--- book for a highlight-shaped run that names one or says it has none (words
+--- selected in a window, an X-Ray entry: highlightRunBook), else the book the
+--- request names (a closed book's chat, a Book Hub's), else the open one. THE
+--- one rule (B970): the input window's chip, a direct tap's seed and its
+--- search decision ask here. The seed read the open book for words selected
+--- in another book's window, where the search decision read the window's.
+--- @param features table|nil the request's features
+--- @param ui table|nil
+--- @return table|nil that book's settings, for resolveQuickAnswerDefault
+function BookSettings.quickDefaultSettings(features, ui)
+    features = features or {}
+    if features.is_general_context or features.is_library_context then return nil end
+    local SafeDocSettings = require("koassistant.storage.doc_settings")
+    if features._xray_entry_book ~= nil then
+        local own = BookSettings.highlightRunBook(features, ui)
+        return own and SafeDocSettings.resolve(own, ui) or nil
+    end
+    return SafeDocSettings.resolve((features.book_metadata or {}).file, ui)
+        or (ui and ui.doc_settings) or nil
+end
+
 -- Per-book surrounding-context overrides (surrounding_context_plan.md §2): a mode
 -- string ("none" | "sentence" | "paragraph" | "characters") or nil = follow global.
 -- "none" = explicitly off for this book. Sizes (chars/paragraphs) stay global.
