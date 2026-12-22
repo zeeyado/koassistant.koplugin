@@ -104,6 +104,9 @@ Dictionary, Quick Define, Deep Analysis and Translate do not carry the [spoiler 
 
 With the bypass on, selecting a word skips KOReader's dictionary popup and runs your chosen AI action at once. The Bypass Action row names your own actions too. If the action a bypass points at was deleted, KOReader's own dictionary (or the highlight menu) opens, with a one-time notice, until you pick another; deleting an action clears a bypass that pointed at it.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/define-word.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/define-word.gif" width="360" alt="A German word is held on the page, and its meaning in that sentence appears in a small popup beside it"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 Something held that has no letter in it (a number, a verse or footnote mark, a lone symbol) is left to KOReader's own lookup: a dictionary action has nothing to define there, and a plugin that answers such a hold with a window of its own keeps doing so. A lookup another plugin starts itself is never the bypass's either.
 
 1. **Settings → Dictionary Settings → Bypass KOReader Dictionary**: on.
@@ -158,9 +161,15 @@ The gear menu of both windows has **Show Excerpt** ([Show Excerpt](#show-excerpt
 
 ## Translation
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-sentence.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-sentence.gif" width="300" alt="An Arabic sentence is held, Translate tapped, and the English appears under it"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-verse.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-verse.gif" width="300" alt="Two lines of Chinese verse and their translation in the small popup"></a><br>
+<sub>A sentence of Arabic, two lines of Chinese verse. KOAssistant 0.27.0</sub>
+
 ### The translate window
 
 Every translation action (Translate from the highlight menu, the highlight bypass with Translate, [Translate Page](#translate-page)) opens the **translate window** (Translate View), a minimal window built for translations. A translation of a highlight lands in the [Minimal Popup](Chat-Windows#minimal-popup) first while that is on (a long one scrolls there); tapping it opens the translate window.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-both.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-both.gif" width="360" alt="A German sentence is translated in the small popup, and a tap on the popup opens the translate window with the sentence and its translation"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 - **Row 1:** MD ON / TXT ON, Copy, Save to Note
 - **Row 2:** → Chat, Show Original / Hide Original, Language, Close
@@ -323,6 +332,9 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 ## KOReader's dictionary in the Minimal Popup
 
 **Settings → Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup** (off by default; the same switch is in **Settings → Minimal Popup**, and on the panel that opens when you hold the **Dictionary** tile of Quick Settings, as **KOReader's Dictionary in the Popup**) shows the definitions of the dictionaries you installed in KOReader in the [Minimal Popup](Chat-Windows#minimal-popup), beside the word you held, in place of KOReader's dictionary window. No AI is used and nothing is sent.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif" width="360" alt="A rare word is held and the definition of KOReader's own dictionary appears in the small popup beside it"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 - **What it shows:** each definition as KOReader's own window shows it, with the dictionary's own formatting (bold, italics, lists, its line breaks and its own stylesheet), in the popup's font size; a short definition gets a small box. The headword is in bold above it, as KOReader's window shows it. **Settings → Dictionary Settings → Headword in the Popup** has **Always** (the default), **When it differs** (only when the headword is not the word you held, as in a note) and **Never**. It is not written twice above a definition that starts with it.
 - **Several dictionaries:** the count stands between two arrows in a small line at the bottom of the popup (‹ 1 / 3 ›). Tap an arrow, or swipe left or right on the popup, as in KOReader's window; after the last comes the first again. The arrows are small and stand right by the count, but a tap near one counts: about a fingertip wide (9 mm) each side of the middle of the count. Each definition takes the place of the one before: the popup keeps its width, its side of the word and the edge next to the word, and only grows or shrinks away from the word.

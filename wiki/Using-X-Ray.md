@@ -189,6 +189,9 @@ Tap a category for its entries. Each row has the entry's name in bold, a person'
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browser.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browser.png" width="300" alt="An X-Ray's first page: the categories with their counts, then Current State, Mentions, Search X-Ray and Full View"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-entry-list.png" width="300" alt="A category's entries: each name in bold, its role beside it, the start of its description below"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browse.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browse.gif" width="360" alt="The X-Ray opened from Quick Actions: its categories, its people, and one person's page"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 The browsable menu was first inspired by the [X-Ray Plugin for KOReader by 0zd3m1r](https://github.com/0zd3m1r/koreader-xray-plugin). Chapter distribution, linkable connections and local lookup were informed by [Dynamic X-Ray by smartscripts-nl](https://github.com/smartscripts-nl/dynamic-xray), a comprehensive manual X-Ray system with curated character databases, live page markers and a custom histogram widget. KOAssistant differs by generating the X-Ray with AI instead of curating it by hand, and by using menus instead of custom widgets, but Dynamic X-Ray showed the value of per-entry chapter tracking and cross-reference linking.
 
 ### Entry pages
@@ -313,6 +316,9 @@ An exact hit (tapping a marked word, or selecting text that matches an entry) op
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-card.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-card.png" width="360" alt="A page of a book with names underlined, and the card of the tapped one at the foot of the screen"></a><br>
 <sub>KOAssistant 0.26.0</sub>
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-name-to-people.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-name-to-people.gif" width="360" alt="An underlined name is tapped: its card, its page, and the people it is connected to"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 For an entry in your installed X-Ray, the card shows its first sentence; **Card Shows** can make it show the whole entry: the description and what the entry's page has under it, such as its other names, its Significance and what other books add, without the connections (swipe to scroll it, in the footnote panel and in the floating popup alike). Both show Arabic, Persian, Urdu, Hebrew and Devanagari names and text in the same faces as the chat windows ([Chat Windows](Chat-Windows#markdown-and-plain-text)). The floating popup is drawn as an answer's popup is: it follows your chat windows' view (Markdown or Plain Text) and font, at the Minimal Popup's font size when you set one, and its text can be selected as in a chat window: hold a word to look it up, hold and drag for the selection menu with Copy, Translate, your quick actions and Chat/Action ([Selecting text in a window](Chat-Windows#selecting-text-in-a-window)). A card also says where an entry comes from: **From the section X-Ray: *section*** for a section X-Ray's entry, **Also in *Title*'s X-Ray** when other books of the group know the name too, and the carried list or the book's name for a name this book has not reached.
 

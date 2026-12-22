@@ -330,6 +330,11 @@ The response window has its own page, [Chat Windows](Chat-Windows): its buttons 
 
 **Save AI responses directly to your KOReader highlights.** When you work with highlighted text, the **Save to Note** button saves the AI response as a native KOReader note attached to that highlight, so explanations, translations and analysis join your reading annotations.
 
+In the small popup it is one tap on the **+**, and a tap on the passage later shows the answer again:
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/keep-as-note.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/keep-as-note.gif" width="360" alt="The plus in the popup is tapped and turns into a tick; later a tap on the passage shows the answer again"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 **How it works:**
 
 1. Highlight text and run any KOAssistant action (Explain, Translate, and so on).
