@@ -6351,7 +6351,7 @@ function PromptsManager:showSelectionMenuManager()
             if menu_item.follow_row then
                 UIManager:show(InfoMessage:new{
                     text = menu_item.follow_row == "highlight"
-                        and _("While this is ticked, the selection menu offers the highlight menu's actions in its order, whatever that list holds, except the ones this menu never offers (Switch model, Look up in X-Ray, Generate Image and actions that need something typed). Moving a row keeps it ticked: the order is yours. Adding or removing an action makes the list this menu's own.")
+                        and _("While this is ticked, the selection menu offers the highlight menu's actions in its order, whatever that list holds. Left out: Switch model, Generate Image and actions that need something typed. Look up in X-Ray keeps its own row in this menu. Moving a row keeps it ticked: the order is yours. Adding or removing an action makes the list this menu's own.")
                         or _("While this is ticked, the selection menu offers Translate and whatever the Minimal Popup's own list holds. Moving a row keeps it ticked: the order is yours. Adding or removing an action makes the list this menu's own."),
                 })
                 return
