@@ -146,8 +146,11 @@ end)
 print("\n  [the artifact cache]")
 
 TestRunner:test("a request caches under its own book: a highlight's is the open one", function()
-    local block = cut(dialogs_src, "\n    (local per_book_file\n.-\n    end)\n    local per_book_ds", "per_book_file")
-    local resolve = assert(load("local context, ui, config = ...\n" .. block .. "\nreturn per_book_file", "per_book_file"))
+    -- (the one reader of a run's book, and the runner's own line that asks it)
+    local reader = cut(dialogs_src, "\n(local function runBookFile%(context, features, ui%)\n.-\nend)\n", "runBookFile")
+    local block = cut(dialogs_src, "\n    (local per_book_file = runBookFile%(context, config%.features, ui%))\n    local per_book_ds",
+        "per_book_file")
+    local resolve = assert(load(reader .. "\nlocal context, ui, config = ...\n" .. block .. "\nreturn per_book_file", "per_book_file"))
     TestRunner:assertEqual(resolve("book", openUi(A), bookCfg(B)), B, "a closed book beside the open one")
     TestRunner:assertEqual(resolve("book", openUi(A), bookCfg(A)), A, "the open book")
     TestRunner:assertEqual(resolve("book", {}, bookCfg(B)), B, "file browser, nothing open")

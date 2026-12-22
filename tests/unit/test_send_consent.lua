@@ -619,16 +619,26 @@ TestRunner:test("the source popup's Allow once rides into every scope's run and 
     local f = assert(io.open(here .. "/../../main.lua", "r"))
     local src = f:read("*a")
     f:close()
-    local a = src:find("local function continueWithAction()", 1, true)
+    -- the five picks of part of the work are one function's five returns (the
+    -- run each one starts, read again after the question: its allowance is in
+    -- the options by then), and one call starts the run from them
+    local a = src:find("local function sectionPick()", 1, true)
     local b = src:find("THE FUNNEL", a, true) or src:find("\n    end\n  end\nend\n", a, true)
     local body = src:sub(a, (src:find("local DA = require(\"koassistant.ui.data_access\")", a, true)))
-    local calls, carried = 0, 0
-    for call in body:gmatch("_executeSectionAction%(.-%)\n") do
-        calls = calls + 1
-        if call:find("data_once = state.data_once", 1, true) then carried = carried + 1 end
-    end
-    TestRunner:assertEqual(calls >= 5, true, "the five scope branches found")
-    TestRunner:assertEqual(carried, calls, "every section-path run carries the popup's allowance")
+    local picks = body:sub(1, (body:find("\n            end\n", 1, true)))
+    local returns, carried = 0, 0
+    for _line in picks:gmatch("\n%s+return [^\n]+") do returns = returns + 1 end
+    for _hit in picks:gmatch("data_once = state%.data_once") do carried = carried + 1 end
+    TestRunner:assertEqual(returns, 5, "the five scope branches found")
+    TestRunner:assertEqual(carried, returns, "every section-path run carries the popup's allowance")
+    local runs = 0
+    for _call in body:gmatch("_executeSectionAction%(") do runs = runs + 1 end
+    TestRunner:assertEqual(runs, 1, "one call starts a section's run")
+    local go = assert(body:find("local function continueWithAction()", 1, true), "the function the question leads to")
+    local read = body:find("local section_entry, section_label, section_opts = sectionPick()", go, true)
+    local start = body:find("self_ref:_executeSectionAction(action, action_id, section_entry, section_label, section_opts)", go, true)
+    TestRunner:assertTrue(read ~= nil and start ~= nil and read < start,
+        "from the pick as it is read after the question")
     local asker = src:sub(a, b)
     TestRunner:assertEqual(asker:find("local da_feats = configuration.features", 1, true), nil,
         "the question's features table is a copy, so its once-grant never lingers on the shared config")

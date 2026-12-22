@@ -489,12 +489,15 @@ local cut_ok, responseLanguageOfRequest = pcall(function()
     fh:close()
     local context_fn = cut(src, "local function getPromptContext(config)", "\n    return \"highlight\"  -- default\nend\n")
     local hpp = assert(src:find("\nhandlePredefinedPrompt = function(", 1, true))
-    local pick, after = cut(src, "    local per_book_file\n", "        per_book_ds = SafeDocSettings.resolve(per_book_file, ui)\n    end\n", hpp)
+    -- (the one reader of a run's book stands before the runner; the runner's own line asks it)
+    local book_fn = cut(src, "local function runBookFile(context, features, ui)\n", "\nend\n")
+    local pick, after = cut(src, "    local per_book_file = runBookFile(context, config.features, ui)\n",
+        "        per_book_ds = SafeDocSettings.resolve(per_book_file, ui)\n    end\n", hpp)
     local language = cut(src, "    local effective_response_language = BookSettings.followResponseLanguage(",
         "        effective_response_language = temp_config.features._session_language\n    end\n", after)
     local load_fn = loadstring or load
     return assert(load_fn("local SafeDocSettings, BookSettings, SystemPrompts = ...\n"
-        .. context_fn .. "return function(config, ui, temp_config)\n    local context = getPromptContext(config)\n"
+        .. context_fn .. book_fn .. "return function(config, ui, temp_config)\n    local context = getPromptContext(config)\n"
         .. "    temp_config = temp_config or { features = {} }\n"
         .. pick .. language .. "    return effective_response_language\nend\n"))(
         require("koassistant.storage.doc_settings"), BookSettings, SystemPrompts)

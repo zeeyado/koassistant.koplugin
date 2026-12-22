@@ -9057,10 +9057,18 @@ function AskGPT:showCacheViewer(cache_info)
   local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
   local ActionCache = require("koassistant.artifacts.action_cache")
 
-  -- A book's X-Ray opened from any door no longer waits under Background tasks
-  if cache_info.key == "_xray_cache" and not cache_info.checkpoint then
+  -- A book's X-Ray opened from any door no longer waits under Background tasks,
+  -- nor does any other saved answer this window shows (a summary, an analysis,
+  -- a section's result: named by the place it is saved at)
+  do
     local opened_file = cache_info.file or (self.ui and self.ui.document and self.ui.document.file)
-    if opened_file then require("koassistant.ui.background_tasks").opened("xray", opened_file) end
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    if cache_info.key == "_xray_cache" then
+      if opened_file and not cache_info.checkpoint then BackgroundTasks.opened("xray", opened_file) end
+    else
+      local task_key = BackgroundTasks.artifactKey(opened_file, cache_info.key)
+      if task_key then BackgroundTasks.opened("artifact", task_key) end
+    end
   end
 
   -- An imported story guide (B840) is shown as its reader's place and
@@ -10679,61 +10687,78 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
           text = _("Run"),
           callback = function()
             UIManager:close(current_dialog)
-            local function continueWithAction()
+            -- The run a pick of part of the work starts, as
+            -- _executeSectionAction takes it: the span, its name, the run's
+            -- options. Nothing for the whole work, and nothing for a passage's
+            -- run (its bound rides _highlight_section_scope, not the
+            -- section-artifact path).
+            local function sectionPick()
               if (state.scope == "section" or state.scope == "chapter")
                   and state.section_entry and not opts.for_highlight then
                 -- Name already confirmed during scope selection (or auto-filled from the
                 -- current chapter — same label the chapter-end quiz trigger uses, so its
-                -- existing-quiz check dedupes manual runs) — execute directly
-                self_ref:_executeSectionAction(action, action_id, state.section_entry, state.section_label, {
+                -- existing-quiz check dedupes manual runs)
+                return state.section_entry, state.section_label, {
                   source_mode = state.source == "section_summary" and "summary" or state.source,
                   data_once = state.data_once,
-                })
+                }
               elseif state.scope == "read_so_far" and not opts.for_highlight then
                 -- Synthetic section scope: page 1 → current page. Reuses the section path (same as
                 -- the auto chapter quiz); label/cache key carry the % so positions don't clobber.
                 -- source_mode follows the user's pick: "full_text" extracts the read text (hard
                 -- boundary); "ai_knowledge" sends no text and relies on the framing line's spoiler
                 -- instruction (soft boundary, like recap).
-                -- (Highlight actions fall through to on_execute: their bound rides
-                -- _highlight_section_scope, not the section-artifact path.)
                 local current_page = (self_ref.ui.view and self_ref.ui.view.state
                     and self_ref.ui.view.state.page) or 1
-                local rsf_label = T(_("Up to %1"), reading_progress.formatted)
-                self_ref:_executeSectionAction(action, action_id,
-                  { start_page = 1, end_page = current_page }, rsf_label,
+                return { start_page = 1, end_page = current_page },
+                  T(_("Up to %1"), reading_progress.formatted),
                   { source_mode = state.source, read_so_far = true, data_once = state.data_once,
-                    position = reading_progress.formatted })
+                    position = reading_progress.formatted }
               elseif state.scope == "chapter_so_far" then
                 -- Quiz-only preset: current chapter's start → current page, so-far framing.
                 -- The label carries the % so successive positions don't clobber each other.
                 local range = chapter.presets.chapter_so_far
-                self_ref:_executeSectionAction(action, action_id,
-                  { start_page = range.start_page, end_page = range.end_page, title = chapter.info.title },
+                return { start_page = range.start_page, end_page = range.end_page, title = chapter.info.title },
                   T(_("%1 (to %2)"), chapter.info.title, reading_progress.formatted),
                   { source_mode = state.source, data_once = state.data_once,
                     section_so_far = { section = chapter.info.title,
-                        position = reading_progress.formatted } })
+                        position = reading_progress.formatted } }
               elseif state.scope == "from_section" and state.section_entry
                   and not opts.for_highlight then
                 -- Explicit-start "so far": picked section's start → current position. Same
                 -- framing/label treatment as the quiz chapter preset, but the start is the
                 -- user's own TOC pick — chapter resolution is not involved.
-                local from_label = T(_("%1 (to %2)"), state.section_label, reading_progress.formatted)
-                self_ref:_executeSectionAction(action, action_id,
-                  { start_page = state.section_entry.start_page, end_page = chapter.current_page,
+                return { start_page = state.section_entry.start_page, end_page = chapter.current_page,
                     title = state.section_label },
-                  from_label,
+                  T(_("%1 (to %2)"), state.section_label, reading_progress.formatted),
                   { source_mode = state.source, data_once = state.data_once,
                     section_so_far = { section = state.section_label,
-                        position = reading_progress.formatted } })
+                        position = reading_progress.formatted } }
               elseif state.scope == "range" and state.section_entry
                   and not opts.for_highlight then
                 -- Custom range (phase 4): rides the plain section path — the composite
                 -- "start – end" label is the section name for framing and cache.
-                self_ref:_executeSectionAction(action, action_id,
-                  state.section_entry, state.section_label,
-                  { source_mode = state.source, data_once = state.data_once })
+                return state.section_entry, state.section_label,
+                  { source_mode = state.source, data_once = state.data_once }
+              end
+            end
+            -- B930: the result this pick would make is on its way already, from
+            -- a run the reader sent to the background. Said now, before the
+            -- question below is asked for a run that would not happen; the
+            -- runner refuses the same start with the same sentence at every
+            -- door that asks nothing first.
+            local already = self_ref:_pickOnItsWay(action, action_id, sectionPick())
+            if already then
+              UIManager:show(InfoMessage:new{ text = already })
+              -- (the popup ended with no run)
+              if opts.on_cancel then opts.on_cancel() end
+              return
+            end
+            local function continueWithAction()
+              -- (read again here: the question's allowance is in the options by now)
+              local section_entry, section_label, section_opts = sectionPick()
+              if section_entry then
+                self_ref:_executeSectionAction(action, action_id, section_entry, section_label, section_opts)
               elseif state.scope == "full" and not opts.for_highlight then
                 -- Check for existing full-document cache and warn before replacing
                 -- Skip for incremental actions (update_prompt) — they handle update/redo downstream
@@ -13669,6 +13694,17 @@ end
 ---     (quiz "Current chapter so far" preset + generic "From section… (to current position)")
 --- } for source_selection actions
 function AskGPT:_executeSectionAction(action, action_id, entry, label, opts)
+  local section_action, exec_opts = self:_sectionRun(action, action_id, entry, label, opts)
+  self:_executeBookLevelActionDirect(section_action, action_id, exec_opts)
+end
+
+--- The run a section action starts, without starting it: the action as a
+--- section runs it and the options of its dispatch (exec_opts.section_scope =
+--- the scope, with the place its answer is saved at). Apart from the dispatch
+--- so that a door can ask where such a run would save before it starts one
+--- (_pickOnItsWay, B930). Arguments as _executeSectionAction's.
+--- @return table section_action, table exec_opts
+function AskGPT:_sectionRun(action, action_id, entry, label, opts)
   local ActionCache = require("koassistant.artifacts.action_cache")
 
   local cache_label = label:gsub(":", "-")
@@ -13739,7 +13775,24 @@ function AskGPT:_executeSectionAction(action, action_id, entry, label, opts)
     exec_opts.source_mode = "full_text"
   end
 
-  self:_executeBookLevelActionDirect(section_action, action_id, exec_opts)
+  return section_action, exec_opts
+end
+
+--- B930: the result a pick of the scope popup would make is on its way
+--- already, from a run the reader sent to the background.
+--- entry, label, opts = a pick of part of the work (_executeSectionAction's
+--- arguments); none of them = the whole work, the action's own result.
+--- @return string|nil the sentence that says so, as the runner says it
+function AskGPT:_pickOnItsWay(action, action_id, entry, label, opts)
+  local file = self.ui and self.ui.document and self.ui.document.file
+  if not file then return nil end
+  local features = {}
+  if entry then
+    local exec_opts
+    action, exec_opts = self:_sectionRun(action, action_id, entry, label, opts)
+    features._section_scope = exec_opts.section_scope
+  end
+  return require("koassistant.ui.dialogs").resultOnItsWay(action, features, file)
 end
 
 --- Show name input for a section action, with duplicate check, then execute or confirm.
@@ -15004,6 +15057,16 @@ end
 --- @param cached_entry table: The cached entry from ActionCache.get()
 --- @param opts table|nil: Optional overrides { file = path, book_title = title } for file browser context
 function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
+  -- A result made in the background and opened here, from any door, no
+  -- longer waits under Background tasks (B930; an X-Ray's own row leaves in
+  -- showCacheViewer)
+  do
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    local key = BackgroundTasks.artifactKey(
+      (opts and opts.file) or (self.ui and self.ui.document and self.ui.document.file),
+      (opts and opts.section_key) or action_id)
+    if key then BackgroundTasks.opened("artifact", key) end
+  end
   -- Route to document cache viewer for actions that write to document caches
   if action.cache_as_xray then
     local name = "X-Ray"
@@ -15920,7 +15983,14 @@ function AskGPT:_fireXrayAutoCheckpoints(opts)
   local BookSettings = require("koassistant.books.book_settings")
   local auto_on, create_allowed = BookSettings.resolveXrayAuto(self.ui.doc_settings, features)
   if not auto_on and not (opts and opts.explicit) then return end
-  if _G.KOAssistantStreaming then return end
+  if _G.KOAssistantStreaming then
+    -- A start the reader asked for says why nothing happens: a run sent to
+    -- the background holds the wire while the reader is free to tap (B930)
+    if opts and opts.notify then
+      UIManager:show(InfoMessage:new{ text = require("koassistant.ui.background_tasks").busyText(), timeout = 4 })
+    end
+    return
+  end
   if not NetworkMgr:isWifiOn() then
     if opts and opts.notify then
       UIManager:show(InfoMessage:new{ text = _("WiFi is off."), timeout = 2 })
@@ -16064,7 +16134,11 @@ function AskGPT:_fireXrayAutoUpdate(opts)
   if not decimal then return end
   -- User-affirmed run: no spend dials — only a nothing-to-update floor
   if decimal - cached_progress <= 0.005 then return end
-  if _G.KOAssistantStreaming then return end
+  if _G.KOAssistantStreaming then
+    -- (said, as above: the reader asked for this start)
+    UIManager:show(InfoMessage:new{ text = require("koassistant.ui.background_tasks").busyText(), timeout = 4 })
+    return
+  end
   if not NetworkMgr:isWifiOn() then
     UIManager:show(InfoMessage:new{ text = _("WiFi is off."), timeout = 2 })
     return
@@ -18186,6 +18260,12 @@ function AskGPT:onCloseDocument()
   -- for the connection included: its row leaves Background tasks
   self._xray_bg_update = nil
   XrayAuto.cancelInFlight()
+  -- So does an X-Ray the reader sent away from the window its answer arrived
+  -- in (B930): what it would write belongs to the open book. Another saved
+  -- answer (a recap, a quiz) goes on and is saved with its book.
+  if self.ui and self.ui.document and self.ui.document.file then
+    require("koassistant.ui.background_tasks").bookClosed(self.ui.document.file)
+  end
   -- Round 22 (D3): the cancel suppression is session-scoped — reopening the
   -- book starts fresh. A stop's pause stays (B362): the same step would fail again
   if self.ui and self.ui.document and self.ui.document.file then

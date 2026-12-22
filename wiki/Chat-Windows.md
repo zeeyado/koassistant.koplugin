@@ -114,6 +114,7 @@ With streaming on (the default), responses appear in real time as the AI generat
 **Buttons:**
 
 - **Stop** cancels the request.
+- **Background** (only while an answer that is saved with the book arrives: a recap, a summary, a quiz, an X-Ray and the other [artifact](Artifacts-and-Caching) actions): the window closes, the answer goes on arriving behind the page and is saved as always, and you are told when it is ready ([Background tasks](#background-tasks)).
 - **Autoscroll OFF ↓** / **Autoscroll ON ↓**: the button says what the window does now. Tap it to make the window follow the arriving text for this response, or to stop it.
 - **⚡** (**Quick** without emoji icons): drops this answer and asks again with your Quick Answer preset's speed settings (by default reasoning, web search and book tools off), and the chat's replies stay quick. It is shown for questions you type and for actions that accept Quick Answer, not for X-Ray and other artifact actions, and is grayed out when the request already runs quick.
 - **△** / **▽** scroll the text.
@@ -150,28 +151,38 @@ Dictionary and translate lookups have their own switches (**Settings → Diction
 
 ## Background tasks
 
-Some waits are long enough to go on reading. A waiting window that offers it has a **Background** button beside **Stop**: tap it and the window closes, the work goes on, and you are told when the result is ready. For now two windows have the button: the one of a picture being made ([Image Generation](Image-Generation#generating-an-image)) and **Building the X-Ray**, the window of an X-Ray build you started ([Using X-Ray](Using-X-Ray#checkpoints)).
+Some waits are long enough to go on reading. A waiting window that offers it has a **Background** button beside **Stop**: tap it and the window closes, the work goes on, and you are told when the result is ready. These windows have the button:
+
+- the one of a picture being made ([Image Generation](Image-Generation#generating-an-image));
+- **Building the X-Ray**, the window of an X-Ray build you started ([Using X-Ray](Using-X-Ray#checkpoints));
+- the window you wait in while an action writes an answer that is saved with the book, what **View Artifacts** lists ([Artifacts and Caching](Artifacts-and-Caching)): a recap, a summary, an analysis, a quiz, a section's X-Ray, the book's X-Ray in one request, an action of your own that saves its result. That is the [streaming](#streaming) window, or with streaming off a small window that takes the place of the "Loading..." box, with **Stop** and **Background**.
+
+A chat answer has no Background button: a question you type, or an action that only shows its answer, is waited for in its window.
 
 **When the result is ready**, you are told in one of two ways:
 
 - **Ask**: a question names the result. **View** opens it, **Later** keeps it for you (a tap outside the question does the same), and **Only notify from now on** keeps it and switches to the notice below.
 - **Notify**: one line at the top of the page, and the result waits under Background tasks.
 
-A picture asks unless you change it; an X-Ray notifies, since a build may end long after you started it. Nothing opens by itself over your page. Each kind has its own row under **Settings → Chat & Export Settings → Background Tasks** (**Pictures**, **X-Ray**), and a long-press on the **Background** button shows the same two choices for the window you are in.
+A picture and a saved answer ask unless you change it; an X-Ray notifies, since a build may end long after you started it. Nothing opens by itself over your page. Each kind has its own row under **Settings → Chat & Export Settings → Background Tasks** (**Pictures**, **X-Ray**, **Artifacts**), and a long-press on the **Background** button shows the same two choices for the window you are in.
 
 **The list.** While something runs in the background or waits to be opened, the Quick Actions panel and the Quick Settings panel show a **Background tasks (N)** row ([Quick Panels](Setup-Gestures-and-Panels#quick-panels)); Quick Settings also opens in the file browser, so the list is there after you close the book. It holds:
 
 - A row for each task: its name, and one button. **Stop** while it is on its way (it asks first, since the provider may still charge for what was stopped), **View** once it is ready, **Resume** when it waits for Wi-Fi (below). Tap the name for the task's own page: its whole description, the step it is at and how long it has been running.
 - **An X-Ray you started behind the page** (a build in checkpoints, one request in the background, **Update in background**) is in the list from its start to its end, under its book's name. A build's name brings its window back, **Stop** cancels (the checkpoints already built are kept), and the finished X-Ray waits there with **View**. Automatic X-Ray updates are not listed: they stay silent unless **Notify on Background Activity** is on.
-- **Remove finished from the list**, when something is ready: the list forgets the finished ones. Their results stay where they are saved (a picture in the gallery, an X-Ray with its book).
-- Under the line, **Pictures when ready** and **X-Ray when ready**, for the kinds the list holds: the settings above.
+- **A saved answer** is named by its action and its book ("Recap: " and the book's title; a section's result names the section first). Ready, it waits with **View** (a quiz with **Start**) and opens the way it does from View Artifacts, also after you closed its book or opened another one.
+- **Remove finished from the list**, when something is ready: the list forgets the finished ones. Their results stay where they are saved (a picture in the gallery, an X-Ray or another saved answer with its book).
+- Under the line, **Pictures when ready**, **X-Ray when ready** and **Artifacts when ready**, for the kinds the list holds: the settings above.
 
-The row leaves the panels when the list is empty. A result you open at its own place (a picture from the gallery, an X-Ray from any of its doors) leaves the list too.
+The row leaves the panels when the list is empty. A result you open at its own place (a picture from the gallery, an X-Ray from any of its doors, a saved answer from View Artifacts) leaves the list too, and so does one you delete there.
 
 **Good to know:**
 
-- **Two at once.** Two tasks at most are on their way in the background. For a third, a message says so and it stays in its window. An X-Ray build is not counted: there is only ever one.
-- **If one fails**, the usual message appears, starting with which task it was. A picture the provider refuses asks what it always asks ([When a picture is refused](Image-Generation#when-a-picture-is-refused)), and a further try from there waits in its window again.
+- **Two at once.** Two tasks at most are on their way in the background, pictures and saved answers together. For a third, a message says so and it stays in its window. An X-Ray build is not counted: there is only ever one.
+- **Not the same thing twice.** While an answer is on its way in the background, starting the same action for the same book again says that it is already being made and names the list. Another action, or the same one for another book or for another part of this one, starts as usual.
+- **Closing the book.** A saved answer goes on and is saved with its book. The book's own X-Ray stops when its book is closed, as it does when it is built behind the page, and one line says so.
+- **The automatic X-Ray waits** while a request is on its way in the background, as it does while an answer arrives in a window. An X-Ray build or update you start yourself at that moment says that a request is still on its way.
+- **If one fails**, the usual message appears, starting with which task it was. A saved answer that fails, is cut off before its end or cannot be saved leaves the list with one message that says why; nothing of a cut-off answer is kept, and you start the action again from where you started it. A picture the provider refuses asks what it always asks ([When a picture is refused](Image-Generation#when-a-picture-is-refused)), and a further try from there waits in its window again.
 - **Nothing is asked in the background.** What a request may send is asked before its waiting window opens.
 - **The list lasts as long as KOReader runs.** A finished result is already saved. A task still on its way when KOReader closes is lost.
 - **A device that sleeps.** On an e-reader that turns Wi-Fi off for its sleep, a request on its way can never finish. A task in the background is stopped then and sent again when Wi-Fi is back; in between its row starts with "Waiting for Wi-Fi". KOReader turns Wi-Fi back on after a sleep only when its own **Restore Wi-Fi connection on resume** is on, so the row has a **Resume** button: it connects and sends the task at once. A provider may charge for every send, so a task is sent again by itself only once: stopped by a sleep a second time, it waits for your **Resume**, and a message says so. A run you are waiting for in its own window is not sent again by itself. An X-Ray build keeps its own rule ([When a build stops](Using-X-Ray#when-a-build-stops)): it waits for the connection as often as it must and goes on from the step it was at, and **Resume** on its row brings the connection up and sends that step now.

@@ -1088,6 +1088,334 @@ TestRunner:test("a search that starts after real prose keeps it behind the marke
     TestRunner:assertEqual(r.content, prose .. "\n\n*[Searched the web]*\n\nConfirmed.", "prose, marker, answer")
 end)
 
+TestRunner:suite("a stream sent to the background (B930)")
+
+-- A run that saves its answer carries an offer to its stream window: the
+-- window shows THE Background button, a tap takes the window away and the
+-- stream goes on with nothing to draw, and its end reaches the caller's
+-- completion as every stream's does (the action runner tells the reader).
+package.loaded["koassistant.ui.background_tasks"] = nil
+local BackgroundTasks = require("koassistant.ui.background_tasks")
+
+local function newOffer(extra)
+    local spec = { kind = "artifact", title = "A Quiet Shore", name = "Recap",
+        key = BackgroundTasks.artifactKey("/books/a.epub", "recap") }
+    for k, v in pairs(extra or {}) do spec[k] = v end
+    return BackgroundTasks.offer(spec)
+end
+
+-- What UIManager was asked to show and close, per widget
+local function watchWindows()
+    local UI = package.loaded["ui/uimanager"]
+    local seen = { shown = {}, closed = {} }
+    local real_show, real_close = UI.show, UI.close
+    UI.show = function(_self, w) seen.shown[#seen.shown + 1] = w end
+    UI.close = function(_self, w) seen.closed[#seen.closed + 1] = w end
+    function seen.times(list, w)
+        local n = 0
+        for _idx, x in ipairs(seen[list]) do if x == w then n = n + 1 end end
+        return n
+    end
+    function seen.restore() UI.show, UI.close = real_show, real_close end
+    return seen
+end
+
+-- One stream on the replay pipe, stepped by hand
+local function startStream(segments, extra_settings)
+    RL._reset()
+    if type(segments) == "string" then segments = { { text = segments, delay = 0 } } end
+    pipe.segs, pipe.idx, pipe.pos, pipe.tick, pipe.ready_at, held = segments, 1, 1, 0, 0, ""
+    queue = {}
+    local run = { calls = 0 }
+    local settings = { provider_name = "groq", model = "openai/gpt-oss-20b",
+        poll_interval_ms = 125, display_interval_ms = 1, prompt_chars = 100 }
+    for k, v in pairs(extra_settings or {}) do settings[k] = v end
+    run.handler = StreamHandler:new{}
+    run.handler:showStreamDialog(function() end, "groq", "openai/gpt-oss-20b", settings,
+        function(ok, content, err)
+            run.calls = run.calls + 1
+            run.ok, run.content, run.err = ok, content, err
+        end)
+    run.dialog = last_dialog
+    function run.step(n)
+        for _i = 1, n do
+            if #queue == 0 then return end
+            table.remove(queue, 1)()
+        end
+    end
+    function run.drain()
+        local guard = 0
+        while #queue > 0 and guard < 300 do
+            guard = guard + 1
+            table.remove(queue, 1)()
+        end
+    end
+    function run.button(id)
+        for _idx, b in ipairs(run.dialog.buttons[1]) do
+            if b.id == id then return b end
+        end
+        error("no button " .. id, 2)
+    end
+    function run.ids()
+        local out = {}
+        for _idx, b in ipairs(run.dialog.buttons[1]) do out[#out + 1] = b.id end
+        return table.concat(out, ",")
+    end
+    return run
+end
+local TWO_PARTS = function()
+    return { { text = chunk("First words."), delay = 0 }, { text = chunk(" More words.") .. FINISH, delay = 6 } }
+end
+
+TestRunner:test("the wire count: the flag stays while any request holds it, and a release counts once", function()
+    _G.KOAssistantStreaming = nil
+    local one = StreamHandler.wireHold()
+    TestRunner:assertEqual(_G.KOAssistantStreaming, true, "a request on the wire")
+    local two = StreamHandler.wireHold()
+    one()
+    TestRunner:assertEqual(_G.KOAssistantStreaming, true, "another is still on its way")
+    one()
+    TestRunner:assertEqual(_G.KOAssistantStreaming, true, "a second release of the first does not let the other go")
+    two()
+    TestRunner:assertEqual(_G.KOAssistantStreaming, nil, "the last one clears it")
+    two()
+    local three = StreamHandler.wireHold()
+    TestRunner:assertEqual(_G.KOAssistantStreaming, true, "and the count did not go under zero")
+    three()
+    TestRunner:assertEqual(_G.KOAssistantStreaming, nil)
+end)
+
+TestRunner:test("the Background button stands second in the row, only for a run that carries an offer", function()
+    BackgroundTasks._reset()
+    local plain = startStream(SSE_BODY)
+    TestRunner:assertEqual(plain.ids(), "close,scroll_control", "a chat's stream: as before")
+    plain.drain()
+    local saved = startStream(SSE_BODY, { background = newOffer() })
+    TestRunner:assertEqual(saved.ids(), "close,background,scroll_control", "a run that saves its answer")
+    TestRunner:assertEqual(saved.button("background").text, "Background", "the one button, from the list's module")
+    TestRunner:assertEqual(type(saved.button("background").hold_callback), "function", "with its long-press")
+    saved.drain()
+    local quiz = startStream(SSE_BODY, { background = newOffer(), hidden_streaming = true })
+    TestRunner:assertEqual(quiz.ids(), "close,background,hidden_toggle,scroll_control", "a quiz keeps Show after it")
+    quiz.drain()
+    local ended = newOffer()
+    ended:finish({})
+    local late = startStream(SSE_BODY, { background = ended })
+    TestRunner:assertEqual(late.ids(), "close,scroll_control", "a run that ended offers nothing")
+    late.drain()
+    BackgroundTasks._reset()
+end)
+
+TestRunner:test("a tap on Background: the window closes once, nothing more is drawn, and the stream ends for its caller", function()
+    BackgroundTasks._reset()
+    _G.KOAssistantStreaming = nil
+    local seen = watchWindows()
+    local offer = newOffer()
+    local run = startStream(TWO_PARTS(), { background = offer })
+    TestRunner:assertEqual(seen.times("shown", run.dialog), 1, "the window is shown")
+    TestRunner:assertEqual(_G.KOAssistantStreaming, true, "on the wire")
+    run.step(4)
+    local drawn = 0
+    local saved_set = InputTextStub.setText
+    InputTextStub.setText = function() drawn = drawn + 1 end
+    run.button("background").callback()
+    TestRunner:assertTrue(offer:away(), "the run is in the list")
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "one row")
+    TestRunner:assertEqual(seen.times("closed", run.dialog), 1, "the window is taken away")
+    TestRunner:assertEqual(run.calls, 0, "and the stream is not ended by the tap")
+    TestRunner:assertEqual(_G.KOAssistantStreaming, true, "still on the wire: the automatic X-Ray waits")
+    run.drain()
+    InputTextStub.setText = saved_set
+    seen.restore()
+    TestRunner:assertEqual(drawn, 0, "nothing is drawn into a window that left")
+    TestRunner:assertEqual(run.calls, 1, "the end reaches the caller's completion, once")
+    TestRunner:assertTrue(run.ok, "as a whole answer")
+    TestRunner:assertEqual(run.content, "First words. More words.", "every word that came after the window left")
+    TestRunner:assertEqual(seen.times("closed", run.dialog), 1, "the window is not closed a second time")
+    TestRunner:assertEqual(_G.KOAssistantStreaming, nil, "off the wire at the end")
+    BackgroundTasks._reset()
+end)
+
+TestRunner:test("no reading place is handed over by a stream whose window left", function()
+    BackgroundTasks._reset()
+    local function place(send_away)
+        StreamHandler.pending_read_position = nil
+        local run = startStream(TWO_PARTS(), { background = newOffer() })
+        -- the Markdown view reads its page's first words
+        run.dialog._input_widget.markdown_stream = true
+        run.dialog._input_widget.capturePosition = function() return "First words", 1 end
+        run.step(4)
+        if send_away then run.button("background").callback() end
+        run.drain()
+        local kept = StreamHandler.pending_read_position
+        StreamHandler.pending_read_position = nil
+        BackgroundTasks._reset()
+        return kept, run
+    end
+    local kept, control = place(false)
+    TestRunner:assertTrue(control.ok, "the control completed")
+    TestRunner:assertEqual(kept and kept.snippet, "First words", "a stream that ends in its window keeps the reader's place")
+    local away, run = place(true)
+    TestRunner:assertTrue(run.ok, "the stream sent away completed")
+    TestRunner:assertEqual(away, nil, "sent away, it leaves none for the window that opens next")
+end)
+
+TestRunner:test("Stop from the list ends a stream in the background as a cancel", function()
+    BackgroundTasks._reset()
+    local offer = newOffer()
+    local run = startStream(TWO_PARTS(), { background = offer })
+    run.step(4)
+    run.button("background").callback()
+    local task = BackgroundTasks.rows()[1].task
+    task.stop()
+    TestRunner:assertEqual(run.calls, 1, "the stream ends")
+    TestRunner:assertTrue(not run.ok and run.err == "Request cancelled by user.", "as the window's Stop ends it: " .. tostring(run.err))
+    TestRunner:assertTrue(run.handler.user_interrupted == true, "marked as the reader's own stop")
+    TestRunner:assertEqual(_G.KOAssistantStreaming, nil, "off the wire")
+    run.drain()
+    TestRunner:assertEqual(run.calls, 1, "and nothing ends it a second time")
+    BackgroundTasks._reset()
+end)
+
+TestRunner:test("a sleep kills the request with no word to anybody, and the request sent again shows no window", function()
+    BackgroundTasks._reset()
+    _G.KOAssistantStreaming = nil
+    local killed = 0
+    local ffiutil = package.loaded["ffi/util"]
+    local real_terminate = rawget(ffiutil, "terminateSubProcess")
+    ffiutil.terminateSubProcess = function() killed = killed + 1 end
+    local seen = watchWindows()
+    local resent = 0
+    local offer = newOffer({ resend = function() resent = resent + 1 end })
+    local first = startStream(TWO_PARTS(), { background = offer })
+    first.step(4)
+    first.button("background").callback()
+    local task = BackgroundTasks.rows()[1].task
+    TestRunner:assertEqual(task.sleep(), true, "something was on the wire")
+    TestRunner:assertEqual(killed, 1, "the child is terminated")
+    TestRunner:assertEqual(_G.KOAssistantStreaming, nil, "off the wire")
+    first.drain()
+    TestRunner:assertEqual(first.calls, 0, "no completion runs: the run is not over")
+    TestRunner:assertEqual(task.sleep(), false, "a second sleep finds nothing to stop")
+    TestRunner:assertTrue(offer:away(), "the run is still in the list")
+    -- Wi-Fi is back: the list calls the run's resend, which sends the request again
+    task.wake()
+    TestRunner:assertEqual(resent, 1, "the list's wake is the offer's resend")
+    local second = startStream(SSE_BODY, { background = offer })
+    TestRunner:assertEqual(seen.times("shown", second.dialog), 0, "the new request shows no window")
+    TestRunner:assertTrue(task.stop ~= nil and task.sleep ~= nil, "the task has the new request's controls")
+    TestRunner:assertEqual(_G.KOAssistantStreaming, true, "on the wire again")
+    second.drain()
+    seen.restore()
+    ffiutil.terminateSubProcess = real_terminate
+    TestRunner:assertEqual(second.calls, 1, "its end reaches the caller's completion")
+    TestRunner:assertEqual(second.content, "ok", "with the answer")
+    TestRunner:assertEqual(seen.times("closed", second.dialog), 1, "the window that was never shown is freed once")
+    TestRunner:assertEqual(_G.KOAssistantStreaming, nil, "off the wire at the end")
+    BackgroundTasks._reset()
+end)
+
+TestRunner:test("an answer that already reached its end is not thrown away by a sleep", function()
+    BackgroundTasks._reset()
+    local offer = newOffer()
+    -- the whole answer in one piece: after its [DONE] the stream only waits for a late marker
+    local run = startStream({ { text = chunk("All of it.") .. FINISH, delay = 0 } }, { background = offer })
+    run.button("background").callback()
+    run.step(2)
+    local task = BackgroundTasks.rows()[1].task
+    if run.calls == 0 then
+        TestRunner:assertEqual(task.sleep(), false, "nothing is killed while the finished answer waits out its drain")
+    end
+    run.drain()
+    TestRunner:assertEqual(run.calls, 1, "the answer arrives")
+    TestRunner:assertEqual(run.content, "All of it.", "whole")
+    BackgroundTasks._reset()
+end)
+
+-- One size for the words of a row (B930). The numbers are the words' widths in
+-- KOReader's button font on an e-reader's screen (1072 pixels wide), read in
+-- the app: Stop 89, Background 227, Autoscroll OFF ↓ 315, Show 105, an arrow 44.
+TestRunner:test("a row's widths: a word wider than its equal share gets its room, the others share the rest", function()
+    local widths = StreamHandler.rowWidths
+    -- Stop | Background | Autoscroll OFF ↓ and the two arrows, in 984 pixels:
+    -- equal shares are 196, and KOReader drew the two long words smaller
+    local w = widths({ 89, 227, 315 }, 2, 44, 984, 20)
+    TestRunner:assertEqual(w[1], nil, "Stop keeps a share")
+    TestRunner:assertEqual(tostring(w[2]) .. "," .. tostring(w[3]), "247,335", "the two long words: their width and a little air")
+    TestRunner:assertTrue(math.floor((984 - 247 - 335) / 3) >= 89, "and what is left holds Stop and the arrows at full size")
+    -- a quiz's row has Show too
+    w = widths({ 89, 227, 105, 315 }, 2, 44, 982, 20)
+    TestRunner:assertEqual(tostring(w[1]) .. "," .. tostring(w[2]) .. "," .. tostring(w[3]) .. "," .. tostring(w[4]),
+        "nil,247,125,335", "the same two, and Show: the share they leave (100) is narrower than its word")
+    TestRunner:assertTrue(math.floor((982 - 247 - 125 - 335) / 3) >= 89, "Stop and the arrows still at full size")
+    -- a row whose words all fit their equal shares is KOReader's own
+    TestRunner:assertEqual(widths({ 89, 227 }, 2, 44, 986, 20), nil, "Stop | Background and the arrows: nothing to do")
+    TestRunner:assertEqual(widths({ 89 }, 2, 44, 300, 20), nil, "a short row")
+    -- a word that fits the first share and not the share the wide ones leave
+    w = widths({ 150, 400, 190 }, 2, 44, 984, 20)
+    TestRunner:assertEqual(tostring(w[1]) .. "," .. tostring(w[2]) .. "," .. tostring(w[3]), "170,420,210",
+        "is widened too, as long as the arrows keep their room")
+    -- words that do not fit the row: nothing is set, KOReader fits each as before
+    TestRunner:assertEqual(widths({ 300, 400, 500 }, 2, 44, 984, 20), nil, "too wide for the row")
+    TestRunner:assertEqual(widths({ 89, 227, 315 }, 2, 44, 600, 20), nil, "a narrow screen: the arrows would be squeezed")
+    TestRunner:assertEqual(widths({ 500, 600 }, 0, 0, 984, 20), nil, "and a row of wide words alone")
+end)
+
+TestRunner:test("both waiting windows give their row its widths before the window is built, by every word a button shows", function()
+    local saved_button = package.loaded["ui/widget/button"]
+    local Size = require("ui/size")
+    -- KOReader's button, as far as its width is asked: a long word, the rest short
+    local measured = {}
+    package.loaded["ui/widget/button"] = { new = function(_self, o)
+        measured[#measured + 1] = o.text
+        local w = 20
+        if o.text == "Background" then w = 5000 end
+        if o.text == "Autoscroll OFF ↓" then w = 90 end
+        if o.text == "Autoscroll ON ↓" then w = 60 end
+        return { getSize = function() return { w = w } end }
+    end }
+    local ok, err = pcall(function()
+        -- no room for a word of 5000: nothing is set
+        StreamHandler.showToolStatusDialog({ settings = { large_stream_dialog = false },
+            on_stop = function() end, on_background = function() end, background_kind = "picture" })
+        for _idx, b in ipairs(last_dialog.buttons[1]) do
+            TestRunner:assertEqual(b.width, nil, "a row that cannot be helped is left to KOReader")
+        end
+        TestRunner:assertTrue(table.concat(measured, "|"):find("Stop|Background|△|▽", 1, true) ~= nil,
+            "the row's words and the two arrows the dialog adds are measured")
+        -- a stream's row: the Autoscroll button by the wider of its two words
+        local UIConstants = require("koassistant.ui.constants")
+        local width = UIConstants.CHAT_WIDTH({ compact = true })
+        local share = math.floor((width - 2 * Size.padding.default - Size.line.medium * 3) / 4)
+        package.loaded["ui/widget/button"] = { new = function(_self, o)
+            local w = 20
+            if o.text == "Autoscroll OFF ↓" then w = share + 30 end
+            if o.text == "Autoscroll ON ↓" then w = share - 30 end
+            return { getSize = function() return { w = w } end }
+        end }
+        local run = startStream(SSE_BODY, { large_stream_dialog = false, stream_auto_scroll = true })
+        TestRunner:assertEqual(run.button("scroll_control").text, "Autoscroll ON ↓", "the window starts on the shorter word")
+        TestRunner:assertEqual(run.button("scroll_control").width, share + 30 + 2 * Size.padding.default,
+            "and its button has the room of the longer one, which a tap shows")
+        TestRunner:assertEqual(run.button("close").width, nil, "Stop keeps a share")
+        run.drain()
+    end)
+    package.loaded["ui/widget/button"] = saved_button
+    if not ok then error(err, 0) end
+    -- with no button to measure with (this suite's stand-ins) a window is built as before
+    local plain = startStream(SSE_BODY)
+    TestRunner:assertEqual(plain.button("scroll_control").width, nil, "no measure, no widths, and the window stands")
+    plain.drain()
+    local root = debug.getinfo(1, "S").source:match("@?(.*)"):match("(.+)/tests/unit/[^/]+$") or "."
+    local f = assert(io.open(root .. "/koassistant/request/stream_handler.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    local _a, called = src:gsub("\n    evenRow%([%w_%[%]]+, width%)\n    %w+ = buildInChatFrame%(", "")
+    TestRunner:assertEqual(called, 2, "each window's row, right before its build")
+end)
+
+package.loaded["koassistant.ui.background_tasks"] = nil
+
 for _idx, k in ipairs(SAVED_KEYS) do package.loaded[k] = saved[k] end
 
 print(string.format("\n  test_stream_ratelimit_marker: %d passed, %d failed",

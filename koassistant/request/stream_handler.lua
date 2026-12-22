@@ -449,6 +449,27 @@ end
 --- waiting dots after its text (B709, #126): about a second
 StreamHandler.PAUSE_TICKS = 2
 
+-- Requests on the wire. _G.KOAssistantStreaming, which the update checker and
+-- the X-Ray's automatic starts wait out, was one flag that one stream window
+-- set and cleared. A run sent to the background and the next run in its
+-- window are two requests alive at once (B930), so the flag is a count: set
+-- while any holder is left.
+local wire_holds = 0
+
+--- Mark a request as on the wire until the function this returns is called
+--- (its second call does nothing).
+function StreamHandler.wireHold()
+    wire_holds = wire_holds + 1
+    _G.KOAssistantStreaming = true
+    local released = false
+    return function()
+        if released then return end
+        released = true
+        wire_holds = math.max(0, wire_holds - 1)
+        if wire_holds == 0 then _G.KOAssistantStreaming = nil end
+    end
+end
+
 --- Keep an expanded-mode stream dialog clear of the status bar and aligned with
 --- the viewer that replaces it. InputDialog centres itself in a CenterContainer
 --- sized to the whole screen and re-derives screen_height in its own init, so
@@ -501,6 +522,80 @@ local function ownRows(rows)
         out[i] = copy
     end
     return out
+end
+
+--- One size for the words of a row (B930), the arithmetic: KOReader gives a
+--- row's buttons equal shares, and a word wider than its share is drawn
+--- smaller, one size at a time, then on two lines. A button whose word is
+--- wider than its share gets what the word needs with a little air, and the
+--- others share the rest equally, as before.
+--- needs[i] = what button i's word needs; others = how many buttons the row
+--- gets besides (the scroll arrows the dialog adds), each needing other_need;
+--- available = the row's width for its buttons; air = the room a widened
+--- button gets beside its word.
+--- @return table|nil { [i] = width } for the widened buttons; nil where equal
+---   shares fit every word already, and where the words do not fit the row
+---   even so (KOReader then fits each word as it always did)
+function StreamHandler.rowWidths(needs, others, other_need, available, air)
+    local count = #needs + others
+    local wide, wide_count, taken = {}, 0, 0
+    local share
+    repeat
+        local grew = false
+        share = math.floor((available - taken) / (count - wide_count))
+        for i, need in ipairs(needs) do
+            if not wide[i] and need > share then
+                wide[i] = need + air
+                wide_count, taken, grew = wide_count + 1, taken + need + air, true
+            end
+        end
+    until not grew or count == wide_count
+    if wide_count == 0 or count == wide_count or share < other_need then return nil end
+    return wide
+end
+
+-- What a word needs as a button of a dialog's row: KOReader's own button,
+-- built as its button table builds one, with no width set. Nil where it
+-- cannot be measured: the look of a row must never cost the window.
+local function wordWidth(text)
+    local ok, width = pcall(function()
+        local button = require("ui/widget/button"):new{
+            text = text, bordersize = 0, margin = 0,
+            padding = Size.padding.buttontable, padding_h = Size.padding.button,
+        }
+        local w = button:getSize().w
+        if button.free then button:free() end
+        return w
+    end)
+    return ok and type(width) == "number" and width > 0 and width or nil
+end
+
+--- One size for the words of a window's button row (rowWidths): sets `width`
+--- on the entries whose words are wider than an equal share. With five
+--- buttons on an e-reader's screen "Stop" stood at full size beside a smaller
+--- "Background" and a two-line "Autoscroll OFF ↓".
+--- row = the window's first row as the InputDialog is handed it, before the
+--- dialog adds its two scroll arrows (counted here); an entry whose word
+--- changes while the window stands names every word it shows in `koa_words`.
+--- dialog_width = the InputDialog's width.
+local function evenRow(row, dialog_width)
+    local needs = {}
+    for i, entry in ipairs(row) do
+        local need = 0
+        for _idx, word in ipairs(entry.koa_words or { entry.text }) do
+            local w = wordWidth(word)
+            if not w then return end
+            need = math.max(need, w)
+        end
+        needs[i] = need
+    end
+    local up, down = wordWidth("△"), wordWidth("▽")
+    if not (up and down) then return end
+    -- (the dialog's button table is the dialog's width less its button
+    -- padding on each side, with a line between two buttons)
+    local available = dialog_width - 2 * Size.padding.default - Size.line.medium * (#row + 1)
+    local wide = StreamHandler.rowWidths(needs, 2, math.max(up, down), available, 2 * Size.padding.default)
+    for i, width in pairs(wide or {}) do row[i].width = width end
 end
 
 --- A stream window in the chat window's frame (B696): `build(text_height)`
@@ -614,6 +709,7 @@ function StreamHandler.showToolStatusDialog(opts)
             end,
         })
     end
+    evenRow(button_row, width)
     dialog = buildInChatFrame(function(text_height)
         return InputDialog:new{
             title = opts.title or _("AI is responding"),
@@ -791,7 +887,9 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                 tostring(pct), tostring(input_truncation.evaluated))
         end
         local InfoMessage = require("ui/widget/infomessage")
-        UIManager:show(InfoMessage:new{ text = text })  -- no timeout: tap to dismiss
+        -- no timeout: tap to dismiss. For a run in the background it comes
+        -- in the middle of reading: a page turn on its way does not take it
+        UIManager:show(InfoMessage:new{ text = text, flush_events_on_show = pause.detached or nil })
     end
     local interrupted_detail    -- Provider error that ended the stream early (not a token limit)
     -- Hidden streaming: accumulate data but show placeholder (for quiz etc.)
@@ -927,19 +1025,25 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         -- follow and were reading mid-response, the completion viewer lands there.
         -- Captured always, handed over only on the success path below.
         local read_pos_snippet, read_pos_occurrence
-        if captureReadPosition then
+        -- (a run in the background has no window whose place could be kept,
+        -- and must not hand one to whatever window opens next)
+        if captureReadPosition and not pause.detached then
             read_pos_snippet, read_pos_occurrence = captureReadPosition()
         end
         cleanup()
-        -- Clear streaming flag immediately (all exit paths)
-        _G.KOAssistantStreaming = nil
+        -- Off the wire immediately (all exit paths)
+        if pause.release then pause.release() end
 
         -- Cancel pending UI update if any
         if ui_update_task then
             UIManager:unschedule(ui_update_task)
             ui_update_task = nil
         end
-        UIManager:close(streamDialog)
+        -- (once: a window the Background button took away is closed already)
+        if not pause.closed then
+            pause.closed = true
+            UIManager:close(streamDialog)
+        end
 
         -- An error event that was a refused request's body (see the NDJSON
         -- branch): with the status marker the drain collected, it is reported
@@ -1214,6 +1318,52 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         finishStream()
     end
 
+    -- The window leaves and the stream goes on (B930, the Background button):
+    -- from here on nothing is drawn, and the end is told by the run's offer,
+    -- never by a window. The state rides the pause table, which the poll
+    -- loop's helpers hold already (that loop sits near LuaJIT's 60 upvalues).
+    local function detach()
+        if pause.detached then return end
+        pause.detached = true
+        if animation_task then
+            UIManager:unschedule(animation_task)
+            animation_task = nil
+        end
+        if pause.stop then
+            pause.stop()
+            pause.stop = nil
+        end
+        if ui_update_task then
+            UIManager:unschedule(ui_update_task)
+            ui_update_task = nil
+        end
+        if not pause.closed then
+            pause.closed = true
+            UIManager:close(streamDialog)
+        end
+    end
+
+    -- The device goes to sleep with its radio while the run is in the
+    -- background: this request can never complete. It is killed with no word
+    -- to anybody (no completion runs), and the list sends the run's request
+    -- again when Wi-Fi is back. An answer that already reached its end is
+    -- left to finish.
+    local function dropForSleep()
+        if stream_finished or completed then return false end
+        stream_finished = true
+        cleanup()
+        if pause.release then pause.release() end
+        if ui_update_task then
+            UIManager:unschedule(ui_update_task)
+            ui_update_task = nil
+        end
+        if not pause.closed then
+            pause.closed = true
+            UIManager:close(streamDialog)
+        end
+        return true
+    end
+
     -- Dialog size configuration (uses UIConstants for consistency): the chat
     -- window's own frame, whose inside is window_height tall (buildInChatFrame)
     local width, window_height, is_movable
@@ -1388,6 +1538,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- swaps the visible buffer in normal mode. In hidden mode the header must
     -- never blank -- the wipe showed as a flash until the next throttled repaint.
     local function clearStreamDisplay()
+        if pause.detached then return end
         if hidden_streaming and not hidden_output_visible then return end
         streamDialog._input_widget:setText("", true)
     end
@@ -1403,7 +1554,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
     -- Throttled UI update function - batches multiple chunks into single display refresh
     local function scheduleUIUpdate()
-        if pending_ui_update or completed then return end
+        if pending_ui_update or completed or pause.detached then return end
         pending_ui_update = true
         -- scheduleIn returns NOTHING (KOReader): the handle finishStream
         -- unschedules is the function itself, and a tick that still fires
@@ -1411,7 +1562,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         local function tick()
             pending_ui_update = false
             ui_update_task = nil
-            if not completed and not stream_finished and streamDialog and streamDialog._input_widget then
+            if not completed and not stream_finished and not pause.detached
+                    and streamDialog and streamDialog._input_widget then
                 local iw = streamDialog._input_widget
                 local keep_charpos, keep_top
                 if not auto_scroll_active and not iw.markdown_stream then
@@ -1567,6 +1719,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                 text = auto_scroll and _("Autoscroll ON ↓") or _("Autoscroll OFF ↓"),
                 id = "scroll_control",
                 callback = auto_scroll and turnOffAutoScroll or turnOnAutoScroll,
+                koa_words = { _("Autoscroll ON ↓"), _("Autoscroll OFF ↓") },   -- (evenRow)
             },
         }
     }
@@ -1597,6 +1750,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         table.insert(dialog_buttons[1], 2, {
             text = _("Show"),
             id = "hidden_toggle",
+            koa_words = { _("Show"), _("Hide") },   -- (evenRow)
             callback = function()
                 hidden_output_visible = not hidden_output_visible
                 local btn = streamDialog.button_table:getButtonById("hidden_toggle")
@@ -1622,6 +1776,32 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         })
     end
 
+    -- A run that saves its answer can be sent away (B930): THE Background
+    -- button, from the run's offer (settings.background), second in the row.
+    -- A tap adds the task and takes this window away (detach); a request of
+    -- the same run that starts later (sent again after a sleep, or at a limit
+    -- the provider stated) finds the run away and shows no window at all.
+    local offer = settings and settings.background
+    local background_controls
+    if offer then
+        background_controls = {
+            stop = _closeStreamDialog,
+            sleep = dropForSleep,
+            close = detach,
+            -- the long-press list hangs from the button itself
+            anchor = function()
+                local button = streamDialog and streamDialog.button_table
+                    and streamDialog.button_table:getButtonById("background")
+                return button and button.dimen
+            end,
+        }
+        if offer:open() then
+            table.insert(dialog_buttons[1], 2, offer:button(background_controls))
+        elseif offer:away() then
+            pause.detached = true
+        end
+    end
+
     -- Title: the action being run, else the generic state line. Capped so the
     -- title ends on a whole character with its ellipsis: the title bar shows
     -- one line (titleBarLikeChat) and would cut a longer one itself. The cap
@@ -1645,6 +1825,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
     -- The window in the chat window's frame, its title bar as that window's
     -- and with the close button (buildInChatFrame)
+    evenRow(dialog_buttons[1], width)
     streamDialog = buildInChatFrame(function(text_height)
         return InputDialog:new{
             title = stream_title,
@@ -1676,7 +1857,13 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         }
     end, window_height, markdown_stream and "markdown" or "plain", _closeStreamDialog)
     if large_dialog then clampDialogToChatRegion(streamDialog) end
-    UIManager:show(streamDialog)
+    if pause.detached then
+        -- built, never shown: the task takes this request's Stop and its
+        -- sleep rule in place of the dead request's
+        offer:attach(background_controls)
+    else
+        UIManager:show(streamDialog)
+    end
 
     -- Hook into scroll callbacks to auto-pause when user scrolls.
     -- Installed UNCONDITIONALLY (not only when the setting starts ON): the
@@ -1809,12 +1996,13 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         end
         return animation:getNextFrame()
     end
-    streamDialog._input_widget:setText(getWaitingText(), true)
+    if not pause.detached then streamDialog._input_widget:setText(getWaitingText(), true) end
     local function updateAnimation()
         -- A Stop before the first token, a failed subprocess start and a Stop
         -- during hidden streaming end the stream without `completed`: the tick
         -- used to repaint the closed dialog every 0.4 s until KOReader restarted
-        if completed or stream_finished then return end
+        -- (and a window the Background button took away has nothing to move)
+        if completed or stream_finished or pause.detached then return end
         if not first_content_received then
             streamDialog._input_widget:setText(getWaitingText(), true)
             UIManager:scheduleIn(Waiting.INTERVAL, updateAnimation)
@@ -1851,7 +2039,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- a "ui" refresh of the bar alone).
     local title_dots = self:createWaitingAnimation()
     pause.stop = Waiting.tick(function()
-        if completed or stream_finished then return false end
+        if completed or stream_finished or pause.detached then return false end
         if not first_content_received or hidden_streaming then return end
         local bar = streamDialog and streamDialog.title_bar
         if bar and bar.setTitle then
@@ -1873,17 +2061,21 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         end
     end)
 
-    -- Mark streaming as active (for update checker to defer popups)
-    _G.KOAssistantStreaming = true
+    -- Mark streaming as active (for update checker to defer popups): one
+    -- holder of the wire count, released at this stream's end
+    pause.release = StreamHandler.wireHold()
 
     -- Start the subprocess
     pid, parent_read_fd = ffiutil.runInSubProcess(backgroundQueryFunc, true)
 
     if not pid then
         logger.warn("Failed to start background query process.")
-        _G.KOAssistantStreaming = nil  -- Clear flag on subprocess failure
+        pause.release()  -- off the wire on subprocess failure
         cleanup()
-        UIManager:close(streamDialog)
+        if not pause.closed then
+            pause.closed = true
+            UIManager:close(streamDialog)
+        end
         if on_complete then on_complete(false, nil, _("Failed to start subprocess for request")) end
         return
     end

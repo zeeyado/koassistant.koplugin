@@ -19,6 +19,12 @@ A run with an engine of its own (an X-Ray's build, or its single update in
 the background) is a task too, from its start: the list follows that engine
 and never drives it (`own_engine`, a task's `report`).
 
+A request that saves its answer for the book carries an `offer` from where it
+is built to the windows it waits in (the stream window, the window of a whole
+answer): the offer gives each window its button, adds the task at the tap,
+hands a later request of the same run to that task, and is where the run's
+end is told (`offer`, and an offer's own functions).
+
 The list lives as long as KOReader runs: a run does not outlive it, and a
 finished result stays where its kind saves it (a picture in the gallery, an
 X-Ray with its book).
@@ -52,6 +58,10 @@ BackgroundTasks.RECONNECT_DELAY = 3
 --- after the kind's word stay at the list's own size on a 6 inch screen.
 BackgroundTasks.TITLE_BYTES = 60
 BackgroundTasks.ROW_TITLE_BYTES = 26
+--- The longest name of an action a row or a one-line notice shows, in bytes
+--- (a kind that speaks in the action's name: the name shares the row's room
+--- with the subject)
+BackgroundTasks.NAME_BYTES = 20
 
 --- The mark of the list's row in the panels
 BackgroundTasks.EMOJI = "\u{23F3}"
@@ -67,6 +77,8 @@ BackgroundTasks.WAYS = {
 -- Settings → Chat & Export → Background Tasks, `default` = that row's shipped
 -- choice where it is not the question; the rest is every word of the kind,
 -- once (`failed` and `paused` only for a kind the list itself sends again).
+-- Every function that takes a subject is also handed the task's name (the
+-- action that made the result), which only a kind of many actions uses.
 local KINDS = {
     picture = {
         setting = "background_ready_picture",
@@ -96,11 +108,47 @@ local KINDS = {
         row = function(title) return T(_("X-Ray: %1"), title) end,
         ready = function(title) return T(_("Your X-Ray is ready:\n\n%1"), title) end,
         notice = function() return _("Your X-Ray is ready (Background tasks).") end,
+        -- (a single request sent away from its stream window: the list sends
+        -- it again after a sleep, and it stops when its book is closed)
+        failed = function(title, message)
+            return T(_("The X-Ray made in the background (%1) could not be finished.\n\n%2"), title, message)
+        end,
         stop = function(title)
             return T(_("Stop building this X-Ray?\n\n%1\n\nWhat is already built is kept. The provider may still charge for the request on its way."), title)
         end,
+        paused = function(title)
+            return T(_("The X-Ray made in the background (%1) was stopped by the device's sleep more than once.\n\nIt was not sent again, since a provider may charge for every send. Resume it from Background tasks."), title)
+        end,
+        book_closed = function() return _("X-Ray stopped: its book was closed.") end,
+        already = function()
+            return _("This book's X-Ray is already being made in the background. It is listed under Background tasks.")
+        end,
         ways = function() return _("When an X-Ray is ready") end,
         dial = function(value) return T(_("X-Ray when ready: %1 ▾"), value) end,
+    },
+    -- Every other answer an action saves for the book (a recap, an analysis,
+    -- a quiz, a section's X-Ray, a reader's own action that saves a result):
+    -- what View Artifacts lists. It speaks in the action's name.
+    artifact = {
+        setting = "background_ready_artifact",
+        sent = function(name) return T(_("You will be told when %1 is ready."), name) end,
+        row = function(title, name) return T(_("%1: %2"), name, title) end,
+        ready = function(title, name) return T(_("%1 is ready:\n\n%2"), name, title) end,
+        notice = function(name) return T(_("%1 is ready (Background tasks)."), name) end,
+        failed = function(title, message, name)
+            return T(_("%1 (%2), made in the background, could not be finished.\n\n%3"), name, title, message)
+        end,
+        stop = function(title, name)
+            return T(_("Stop making this?\n\n%1: %2\n\nThe provider may still charge for it."), name, title)
+        end,
+        paused = function(title, name)
+            return T(_("%1 (%2), made in the background, was stopped by the device's sleep more than once.\n\nIt was not sent again, since a provider may charge for every send. Resume it from Background tasks."), name, title)
+        end,
+        already = function(name)
+            return T(_("%1 is already being made for this book in the background. It is listed under Background tasks."), name)
+        end,
+        ways = function() return _("When an artifact is ready") end,
+        dial = function(value) return T(_("Artifacts when ready: %1 ▾"), value) end,
     },
 }
 BackgroundTasks.KINDS = KINDS
@@ -160,8 +208,9 @@ local function cut(text, max_bytes)
         local last_space = head:match("^.*()%s")
         if last_space and last_space > #head / 2 then head = head:sub(1, last_space - 1) end
     end
-    -- no comma or space left hanging before the dots
-    return (head:gsub("[%s%p]+$", "")) .. "…"
+    -- no comma, space or opening bracket left hanging before the dots; a mark
+    -- that belongs to the word before it stays ("Up to 28%…", never "Up to 28…")
+    return (head:gsub("[%s%,%;%:%.%-%(%[%{%/%&%+%=]+$", "")) .. "…"
 end
 
 -- ---------------------------------------------------------------------------
@@ -219,8 +268,9 @@ end
 --- What a notice about a run that failed in the background says: it names
 --- the run before the failure's own message, since the reader is in the book
 --- by then and may have more than one on its way.
-function BackgroundTasks.failureText(kind, title, message)
-    return KINDS[kind].failed(cut(title, BackgroundTasks.TITLE_BYTES), message)
+--- @param name string|nil the action that made it (a kind of many actions)
+function BackgroundTasks.failureText(kind, title, message, name)
+    return KINDS[kind].failed(cut(title, BackgroundTasks.TITLE_BYTES), message, name)
 end
 
 -- ---------------------------------------------------------------------------
@@ -278,7 +328,12 @@ end
 ---     run stands through the task's `report` and gives `wake` for Resume,
 ---   quiet = true: no line that says it was sent (the run says its own),
 ---   page = function(): what a tap on the row's name shows while the run is
----     on its way, in place of the task's page (the run's own window) }
+---     on its way, in place of the task's page (the run's own window),
+---   name = the action that makes the result (a kind of many actions),
+---   view_text = the word for opening the result where it is not View (a
+---     quiz is started),
+---   book = the book's path, with ends_with_book = true: a run that stops
+---     when that book is closed (`bookClosed`) }
 --- @return table|nil the task, or nil when there is no room (said to the
 ---   reader: the run stays in its window)
 function BackgroundTasks.add(spec)
@@ -304,6 +359,10 @@ function BackgroundTasks.add(spec)
         key = spec.key,
         own_engine = spec.own_engine or nil,
         page = spec.page,
+        name = spec.name,
+        view_text = spec.view_text,
+        book = spec.book,
+        ends_with_book = spec.ends_with_book or nil,
         state = "running",
         sleeps = 0,
     }, Task)
@@ -317,7 +376,13 @@ end
 --- told (the line `add` says; a run with a window of its own that comes and
 --- goes says it at each tap on Background).
 function Task:sentAway()
-    toast(KINDS[self.kind].sent())
+    toast(KINDS[self.kind].sent(self:shortName()))
+end
+
+--- The action's name, short enough for a row or a one-line notice (nil for
+--- a kind that has one word for all its results).
+function Task:shortName()
+    return self.name and cut(self.name, BackgroundTasks.NAME_BYTES) or nil
 end
 
 --- A run with an engine of its own says where it stands: "running", or
@@ -362,7 +427,7 @@ end
 
 --- The same for the task's own subject.
 function Task:failureText(message)
-    return BackgroundTasks.failureText(self.kind, self.title, message)
+    return BackgroundTasks.failureText(self.kind, self.title, message, self.name)
 end
 
 -- The result stays in the list, unopened. `said` = one line that says so.
@@ -399,13 +464,13 @@ function Task:ready(result)
     refreshList()
     local spec = KINDS[self.kind]
     if BackgroundTasks.way(self.kind) == "notify" then
-        self:keep(spec.notice())
+        self:keep(spec.notice(self:shortName()))
         return
     end
     local task = self
     require("ui/uimanager"):show(require("ui/widget/confirmbox"):new{
-        text = spec.ready(self:shortTitle()),
-        ok_text = _("View"),
+        text = spec.ready(self:shortTitle(), self.name),
+        ok_text = self.view_text or _("View"),
         cancel_text = _("Later"),
         other_buttons_first = true,
         other_buttons = { { {
@@ -450,6 +515,229 @@ function BackgroundTasks.engineTasks(kind)
     return out
 end
 
+--- The key of an artifact's place: its book and the name it is saved under
+--- there (an action's id, a section's key). The one writer of that key: the
+--- run that makes the artifact and every door that opens or deletes it name
+--- it through here.
+function BackgroundTasks.artifactKey(file, name)
+    if not (file and name) then return nil end
+    return file .. "\0" .. name
+end
+
+--- Whether a run sent away from its window is on its way to this result (a
+--- kind and the key of its place): the same result is not made twice at
+--- once. A run with an engine of its own is that engine's to guard.
+function BackgroundTasks.onItsWay(kind, key)
+    if key == nil then return false end
+    for _idx, task in ipairs(tasks) do
+        if task.kind == kind and task.key == key and task.state ~= "ready" and not task.own_engine then
+            return true
+        end
+    end
+    return false
+end
+
+--- What a start the reader asked for says when it must wait for a request
+--- that is still on the wire (one request of that sort at a time): the list
+--- is named when the request is one of its runs.
+function BackgroundTasks.busyText()
+    for _idx, task in ipairs(tasks) do
+        if task.state == "running" and not task.own_engine then
+            return _("A request is still on its way in the background (Background tasks). Start this when it has finished.")
+        end
+    end
+    return _("Another request is still on its way. Start this when it has finished.")
+end
+
+-- The sentences `alreadyText` handed out (a few: one per kind and action)
+local already_said = {}
+
+--- What a second start of a result that is on its way is answered with.
+--- @param name string|nil the action (a kind of many actions)
+function BackgroundTasks.alreadyText(kind, name)
+    local spec = KINDS[kind]
+    local text = spec and spec.already and spec.already(name and cut(name, BackgroundTasks.NAME_BYTES) or nil) or nil
+    if text then already_said[text] = true end
+    return text
+end
+
+--- That answer, found at the end of what a run's completion was handed (a
+--- caller may have put its own words before it). It is no failed request:
+--- whoever shows it says the sentence as it is.
+--- @return string|nil the sentence
+function BackgroundTasks.alreadyIn(text)
+    if type(text) ~= "string" then return nil end
+    for said in pairs(already_said) do
+        if #text >= #said and text:sub(-#said) == said then return said end
+    end
+    return nil
+end
+
+--- A book was closed: the runs that end with their book (`ends_with_book`)
+--- stop, as their Stop does, and one line says so. What is ready stays.
+function BackgroundTasks.bookClosed(file)
+    if not file then return end
+    local said
+    for i = #tasks, 1, -1 do
+        local task = tasks[i]
+        if task.ends_with_book and task.book == file and task.state ~= "ready" then
+            local stop = task.stop
+            if stop then
+                local ok, err = pcall(stop)
+                if not ok then logger.warn("KOAssistant: stopping a background task at its book's close:", err) end
+            end
+            if task:listed() then task:leave() end
+            local spec = KINDS[task.kind]
+            said = said or (spec.book_closed and spec.book_closed())
+        end
+    end
+    -- Said once the close is over: a line shown from inside it would spend
+    -- its seconds while the book closes, before the screen is drawn again
+    if said then
+        require("ui/uimanager"):nextTick(function() toast(said) end)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- A request that may leave its waiting window
+-- ---------------------------------------------------------------------------
+
+local Offer = {}
+Offer.__index = Offer
+
+-- The completions whose only work is to show the run's answer (the input
+-- window's, a direct tap's). The list's View can stand in for one of those,
+-- and for no other: a caller that needs its completion (the next step of a
+-- chain, a run made for its text) does not mark it, and its runs get no
+-- Background button. Weak: a completion is kept by its run alone.
+local only_shows = setmetatable({}, { __mode = "k" })
+
+--- Mark a run's completion as one that only shows the answer.
+--- @return function the same function
+function BackgroundTasks.markOnlyShows(completion)
+    if type(completion) == "function" then only_shows[completion] = true end
+    return completion
+end
+
+--- Whether a completion was marked so.
+function BackgroundTasks.onlyShows(completion)
+    return type(completion) == "function" and only_shows[completion] == true
+end
+
+--- What a request that saves its answer carries from where it is built to
+--- the windows it waits in. One per run: a request sent again for the same
+--- run (after a sleep, at a stated limit) carries the same one.
+--- @param spec table {
+---   kind = a key of KINDS, title = the run's subject (the book),
+---   name = the action (a kind of many actions),
+---   key = what names the result at its own place,
+---   view_text = the word for opening it where it is not View,
+---   book = the book's path, ends_with_book = true: it stops with its book,
+---   resend = function(): send the request again, with no window }
+function BackgroundTasks.offer(spec)
+    return setmetatable({
+        kind = spec.kind, title = spec.title, name = spec.name, key = spec.key,
+        view_text = spec.view_text, book = spec.book, ends_with_book = spec.ends_with_book,
+        resend = spec.resend,
+        started = os.time(),
+    }, Offer)
+end
+
+--- The offer a request's config carries, or nil. It rides as a function (a
+--- table on a config is copied on the way to the router, a function is not).
+function BackgroundTasks.offerOf(config)
+    local carrier = type(config) == "table" and config._background
+    if type(carrier) ~= "function" then return nil end
+    local offer = carrier()
+    return getmetatable(offer) == Offer and offer or nil
+end
+
+--- What rides the config: `config._background = offer:carrier()`.
+function Offer:carrier()
+    local offer = self
+    return function() return offer end
+end
+
+--- Whether the run is in the background now: a request that starts then
+--- shows no window and hands its controls over (`attach`).
+function Offer:away()
+    return self.task ~= nil
+end
+
+--- Whether a window of this run shows the Background button: not once the
+--- run is away, nor after its end.
+function Offer:open()
+    return not self.task and not self.ended
+end
+
+--- The Background button for a window of this run.
+--- @param controls table {
+---   stop = function(): stop the request, as the window's Stop does,
+---   sleep = function(): the device sleeps; kill what is on the wire with no
+---     word to anybody and return true when something was killed,
+---   close = function(): take the window away and let the request go on,
+---   anchor = function(): the built button's dimen (optional) }
+function Offer:button(controls)
+    local offer = self
+    return BackgroundTasks.button({
+        kind = self.kind,
+        on_background = function() offer:send(controls) end,
+        anchor = controls.anchor,
+    })
+end
+
+--- Send the run to the background: the task first, then the window closes.
+--- With no room in the list the run stays in its window (said by `add`).
+--- @return table|nil the task
+function Offer:send(controls)
+    if self.task or self.ended then return self.task end
+    local offer = self
+    -- a finished result of the same place gives its row to the new run
+    BackgroundTasks.opened(self.kind, self.key)
+    local task = BackgroundTasks.add({
+        kind = self.kind, title = self.title, name = self.name, key = self.key,
+        started = self.started, view_text = self.view_text,
+        book = self.book, ends_with_book = self.ends_with_book,
+        stop = controls.stop, sleep = controls.sleep,
+        wake = self.resend and function() offer.resend() end or nil,
+    })
+    if not task then return nil end
+    self.task = task
+    if controls.close then controls.close() end
+    return task
+end
+
+--- A request that started while the run is away hands the task its own Stop
+--- and its own sleep rule (the earlier request's are dead).
+function Offer:attach(controls)
+    local task = self.task
+    if not task or not task:listed() or task.state == "ready" then return end
+    task.stop, task.sleep = controls.stop, controls.sleep
+end
+
+--- The run ended. For a run that stayed in its window this answers false and
+--- the caller ends it as such a run ends. For one that was sent away the
+--- reader is told here and nowhere else: a saved result through the task's
+--- `ready`, a failure in one message that names the run, a stop by nothing.
+--- @param result table { view = function(): open the saved result } |
+---   { message = why it could not be finished } | {} (stopped by the reader)
+--- @return boolean whether the run had been sent away
+function Offer:finish(result)
+    self.ended = true
+    local task = self.task
+    self.task = nil
+    if not task then return false end
+    if not task:listed() or task.state == "ready" then return true end
+    if result.view then
+        task:ready({ view = result.view, key = self.key })
+        return true
+    end
+    local text = result.message and task:failureText(result.message)
+    task:leave()
+    if text then unaskedMessage(text) end
+    return true
+end
+
 --- How many tasks are on their way, and how many are ready and unopened.
 function BackgroundTasks.counts()
     local running, ready = 0, 0
@@ -479,8 +767,8 @@ local ACTS = {
     waiting = { "resume", "stop" },
     running = { "stop" },
 }
-local function actText(act)
-    if act == "view" then return _("View") end
+local function actText(act, task)
+    if act == "view" then return task and task.view_text or _("View") end
     if act == "stop" then return _("Stop") end
     if act == "resume" then return _("Resume") end
     return _("Remove from the list")
@@ -489,18 +777,28 @@ end
 -- A row's words: the kind and the subject. A task a sleep stopped says so in
 -- the kind's place, and its subject gets the room that is left: words added
 -- after the subject made the row wider than its place, and KOReader drew it
--- smaller than the rows around it.
+-- smaller than the rows around it. A kind that speaks in the action's name
+-- shares the room between the name and the subject, and a stopped task of
+-- such a kind is named by its action.
 local function rowText(task)
     local spec = KINDS[task.kind]
+    local name = task:shortName()
     local lead
     if task.state == "waiting" then
         lead = _("Waiting for Wi-Fi: %1")
     elseif task.state == "paused" then
         lead = _("Stopped by sleep: %1")
     end
-    if not lead then return spec.row(task:shortTitle(BackgroundTasks.ROW_TITLE_BYTES)) end
-    local room = BackgroundTasks.ROW_TITLE_BYTES + #spec.row("") - #T(lead, "")
-    return T(lead, task:shortTitle(math.max(8, room)))
+    if not lead then
+        local room = BackgroundTasks.ROW_TITLE_BYTES
+        -- (the name and its colon take the place of the other kinds' own
+        -- word, which is seven to nine bytes with its colon)
+        if name then room = math.max(8, room + 7 - #name) end
+        return spec.row(task:shortTitle(room), name)
+    end
+    local own = name and 8 or #spec.row("")
+    local room = math.max(8, BackgroundTasks.ROW_TITLE_BYTES + own - #T(lead, ""))
+    return T(lead, name and cut(name, room) or task:shortTitle(room))
 end
 
 --- The list as data, oldest first: { task, text, state, acts = { ids }, verb
@@ -511,7 +809,7 @@ function BackgroundTasks.rows()
         local acts = ACTS[task.state] or {}
         out[#out + 1] = {
             task = task, text = rowText(task), state = task.state,
-            acts = acts, verb = actText(acts[1]),
+            acts = acts, verb = actText(acts[1], task),
         }
     end
     return out
@@ -564,7 +862,7 @@ local function runAct(task, act)
     elseif act == "stop" then
         -- a stopped run is paid work thrown away: asked first
         UIManager:show(require("ui/widget/confirmbox"):new{
-            text = KINDS[task.kind].stop(task:shortTitle()),
+            text = KINDS[task.kind].stop(task:shortTitle(), task.name),
             ok_text = _("Stop"),
             ok_callback = function()
                 if not task:listed() or task.state == "ready" then return end
@@ -595,7 +893,7 @@ local function showTask(task)
     local row = {}
     for _idx, act in ipairs(ACTS[task.state] or {}) do
         row[#row + 1] = {
-            text = actText(act),
+            text = actText(act, task),
             callback = function()
                 closeTaskPage()
                 runAct(task, act)
@@ -603,7 +901,8 @@ local function showTask(task)
         }
     end
     task_dialog = ButtonDialog:new{
-        title = KINDS[task.kind].row(task:shortTitle(4 * BackgroundTasks.TITLE_BYTES)) .. "\n\n" .. stateLine(task),
+        title = KINDS[task.kind].row(task:shortTitle(4 * BackgroundTasks.TITLE_BYTES), task.name)
+            .. "\n\n" .. stateLine(task),
         buttons = { row },
         tap_close_callback = function()
             task_dialog, task_shown = nil, nil
@@ -773,7 +1072,7 @@ function BackgroundTasks.onNetworkConnected()
         for _idx, task in ipairs(due) do
             if task.sleeps >= BackgroundTasks.MAX_SLEEP_STOPS or not task.wake then
                 task.state = "paused"
-                said[#said + 1] = KINDS[task.kind].paused(task:shortTitle())
+                said[#said + 1] = KINDS[task.kind].paused(task:shortTitle(), task.name)
             else
                 task.state = "running"
                 logger.dbg("KOAssistant: network back, a background task is sent again")

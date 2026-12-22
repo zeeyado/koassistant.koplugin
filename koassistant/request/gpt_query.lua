@@ -186,6 +186,10 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
     local PROTOCOL_NON_200 = BaseHandler.PROTOCOL_NON_200 or "X-NON-200-STATUS:"
 
     local loading_dialog
+    -- A run that saves its answer (B930) waits in a window with Stop and THE
+    -- Background button instead: the window, its ticker, and the hold on the
+    -- wire count while the run is in the background
+    local status, stop_status_tick, wire_release
     local poll_task = nil
     local pid, parent_read_fd = nil, nil
     local completed = false
@@ -224,18 +228,48 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
         end
     end
 
+    -- Whatever the wait shows, taken away, and the request off the wire count
+    local function closeWaits()
+        if loading_dialog then
+            UIManager:close(loading_dialog)
+            loading_dialog = nil
+        end
+        if stop_status_tick then
+            stop_status_tick()
+            stop_status_tick = nil
+        end
+        if status then
+            status.close()
+            status = nil
+        end
+        if wire_release then
+            wire_release()
+            wire_release = nil
+        end
+    end
+
     -- Handle completion
     local function finish(success_flag, content, err, reasoning, web_search_used, usage)
         if completed then return end
         completed = true
         cleanup()
-        if loading_dialog then
-            UIManager:close(loading_dialog)
-            loading_dialog = nil
-        end
+        closeWaits()
         if on_complete then
             on_complete(success_flag, content, err, reasoning, web_search_used, usage)
         end
+    end
+
+    -- The device goes to sleep with its radio while the run is in the
+    -- background (B930): this request can never complete. It is killed with no
+    -- word to anybody (no completion runs), and the list sends the run's
+    -- request again when Wi-Fi is back.
+    local function dropForSleep()
+        if completed then return false end
+        completed = true
+        user_cancelled = true  -- (cleanup ends the child only for a cancel)
+        cleanup()
+        closeWaits()
+        return true
     end
 
     -- Build loading message - use custom message or match showLoadingDialog format
@@ -295,14 +329,69 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
             user_cancelled = true
             finish(false, nil, _("Request cancelled by user."))
         end
-        loading_dialog = require("koassistant.ui.waiting").message{
-            text = loading_text,
-            corner = minimal_trap == true,
-            dismissable = true,
-            dismiss_callback = cancel,
-        }
-        UIManager:show(loading_dialog)
-        UIManager:forceRePaint()
+        -- A run that saves its answer carries an offer (B930): its wait is the
+        -- status window with Stop and Background, since a box that any tap
+        -- cancels has no place for a second button. A request of a run that is
+        -- in the background already (sent again after a sleep, or at a limit
+        -- the provider stated) shows nothing and hands the task its controls.
+        local offer = minimal_trap ~= true
+            and require("koassistant.ui.background_tasks").offerOf(config) or nil
+        if offer and offer:away() then
+            wire_release = require("koassistant.request.stream_handler").wireHold()
+            offer:attach({ stop = cancel, sleep = dropForSleep })
+        elseif offer and offer:open() then
+            local StreamHandler = require("koassistant.request.stream_handler")
+            local Waiting = require("koassistant.ui.waiting")
+            local f = config.features or {}
+            local dots, started = Waiting.dots(), os.time()
+            local function statusText()
+                return loading_text .. "\n" .. Waiting.line(os.time() - started, dots.getNextFrame())
+            end
+            local controls = {
+                stop = cancel,
+                sleep = dropForSleep,
+                -- the window leaves and the request goes on: on the wire
+                -- count from here to its end, as a stream is (the automatic
+                -- X-Ray and the update notice wait for it)
+                close = function()
+                    if stop_status_tick then
+                        stop_status_tick()
+                        stop_status_tick = nil
+                    end
+                    if status then
+                        status.close()
+                        status = nil
+                    end
+                    wire_release = wire_release or StreamHandler.wireHold()
+                end,
+            }
+            status = StreamHandler.showToolStatusDialog({
+                settings = {
+                    large_stream_dialog = false,
+                    response_font_size = f.markdown_font_size,
+                    enable_emoji_icons = f.enable_emoji_icons == true,
+                },
+                title = f.loading_action_name,
+                initial_text = statusText(),
+                on_stop = cancel,
+                on_background = function() offer:send(controls) end,
+                background_kind = offer.kind,
+            })
+            stop_status_tick = Waiting.tick(function()
+                if not status then return false end
+                status.setText(statusText())
+            end)
+            UIManager:forceRePaint()
+        else
+            loading_dialog = require("koassistant.ui.waiting").message{
+                text = loading_text,
+                corner = minimal_trap == true,
+                dismissable = true,
+                dismiss_callback = cancel,
+            }
+            UIManager:show(loading_dialog)
+            UIManager:forceRePaint()
+        end
     end
     -- Expose a cancel handle to the caller (a function survives ConfigHelper's table
     -- deep-copies by reference, unlike a table field).
@@ -1096,6 +1185,9 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             stream_markdown = require("koassistant.request.stream_markdown").applies(config.features),
             features = config.features,
             text_align = config.features and config.features.text_align,
+            -- A run that saves its answer can leave its window (B930): the
+            -- offer it carries gives the window its Background button
+            background = require("koassistant.ui.background_tasks").offerOf(config),
         }
 
         -- Streaming is async - show dialog and call on_complete when done

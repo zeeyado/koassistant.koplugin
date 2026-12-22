@@ -108,6 +108,14 @@ local ERROR_DIALOG_MAX_CHARS = 400
 ---        request minus the extras often succeeds; the drop is one-shot, the chat's
 ---        settings are untouched.
 local function showRequestError(err_text, retry_fn, timeout, drop_offer)
+    -- A run refused because its result is already being made in the background
+    -- (B930) is no failed request: its sentence is shown as it is, without the
+    -- caller's "Error: " before it and with nothing to try again
+    local already = require("koassistant.ui.background_tasks").alreadyIn(err_text)
+    if already then
+        UIManager:show(InfoMessage:new{ text = already })
+        return
+    end
     -- Overload/503 joins the persistent-dialog class (2026-08-15 device round: a
     -- high-demand 503 vanished as a toast with no retry button), but the drop row
     -- stays rate-limit-only — dropping web/tools does not heal an overloaded model.
@@ -3998,6 +4006,210 @@ local function buildConsolidatedMessage(prompt, context, data, system_prompt, do
     })
 end
 
+-- The book a run's per-book settings are read from and its answer is saved
+-- with, by the run's context (getPromptContext). One reader for the two sites
+-- of handlePredefinedPrompt that need it: the refusal of a second run of a
+-- result that is on its way, and the per-book values further down.
+-- A highlight always belongs to the open book, so ui.document.file wins there:
+-- book_metadata on the shared configuration can be stale from an earlier file-browser/
+-- book-level action on a DIFFERENT book (quick actions and the dictionary popup don't
+-- repopulate it), which would resolve every per-book setting against the wrong book's
+-- sidecar. Other contexts keep preferring book_metadata.file (file browser/artifact
+-- target); book-level entries repopulate it for their target before reaching here.
+local function runBookFile(context, features, ui)
+    if context == "highlight" then
+        -- A chat or an AI Wiki article about an X-Ray entry is a highlight
+        -- request whose "highlight" belongs to the entry's book, which need not
+        -- be the open one (a Book Hub's or a group's X-Ray beside another open
+        -- book): the request took the open book's domain, languages, research
+        -- mode and spoiler posture, and judged the nearby-text gate for it,
+        -- while its text came from the entry's book (the shared-state map,
+        -- 2026-11-12). The same for text selected inside a window (B829): the
+        -- run is the window's book's, or no book's for a general or a library
+        -- chat's window. Such a request names its book; any other highlight is
+        -- a passage of the open book.
+        return require("koassistant.books.book_settings").highlightRunBook(features, ui)
+    elseif context == "general" or context == "library" then
+        -- no book: a general or library action beside an open book took that
+        -- book's domain, background and research mode (B453)
+        return nil
+    end
+    return (features and features.book_metadata and features.book_metadata.file)
+        or (ui and ui.document and ui.document.file)
+end
+
+-- ---------------------------------------------------------------------------
+-- A run that saves its answer can leave its waiting window (B930)
+-- ---------------------------------------------------------------------------
+-- The list, the button and the telling are koassistant/ui/background_tasks.lua;
+-- here is what only the action runner knows: which run saves what and where,
+-- and how that result is opened again.
+
+-- A reader's own cancel, as it arrives: translated, or the stream's English
+local function isUserCancel(err)
+    return type(err) == "string"
+        and (err:find(_("Request cancelled by user."), 1, true) ~= nil
+            or err:find("Request cancelled by user.", 1, true) ~= nil)
+end
+
+-- The place a run saves its answer at, as Background tasks names it: the kind
+-- ("xray" for the book's own X-Ray, "artifact" for every other saved answer),
+-- the key of the place, and the section's scope for a run on a section. Nil
+-- for a run that saves nothing with a book. ONE reader of that rule, for the
+-- offer and for the refusal of a second run of the same result.
+local function savedResultPlace(action, features, cache_file, cache_enabled)
+    if not (action and cache_file) then return nil end
+    local scope = features and (features._section_scope or features._section_xray)
+    if not (type(scope) == "table" and scope.cache_key) then scope = nil end
+    if not (scope or cache_enabled or action.cache_as_xray
+            or action.cache_as_analyze or action.cache_as_summary) then
+        return nil
+    end
+    if action.cache_as_xray and not scope then return "xray", cache_file, nil end
+    -- (the analysis and the summary are listed, opened and deleted under the
+    -- name of the place other actions read them from)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local name = scope and scope.cache_key
+        or (action.cache_as_analyze and ActionCache.ANALYZE_CACHE_KEY)
+        or (action.cache_as_summary and ActionCache.SUMMARY_CACHE_KEY)
+        or action.id
+    if not name then return nil end
+    return "artifact", require("koassistant.ui.background_tasks").artifactKey(cache_file, name), scope
+end
+
+-- The result a run is about to make is on its way already, from a run the
+-- reader sent to the background: the same result is not made twice at once.
+-- Said through the run's own completion, as every refusal of the runner is.
+-- @return string|nil the refusal's text
+local function sameResultOnItsWay(action, features, cache_file)
+    local kind, key = savedResultPlace(action, features, cache_file,
+        action and action.use_response_caching and cache_file)
+    if not kind then return nil end
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    if not BackgroundTasks.onItsWay(kind, key) then return nil end
+    return BackgroundTasks.alreadyText(kind, kind == "artifact" and _(action.text or action.id) or nil)
+end
+
+-- Open what a run saved, by its place, wherever the reader is by then (the
+-- book closed, another one open, the file browser): through the one opener of
+-- saved results, as the lists of artifacts open it.
+-- place = { file, action, section = the scope or nil, section_xray, title, author }
+local function viewSavedResult(place)
+    local plugin = require("koassistant.ui.background_tasks").pluginInstance()
+    if not plugin then return end
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local action, file, scope = place.action, place.file, place.section
+    local entry
+    if scope then
+        entry = ActionCache.get(file, scope.cache_key)
+    elseif action.cache_as_xray then
+        entry = ActionCache.getXrayCache(file)
+    elseif action.use_response_caching and action.id then
+        entry = ActionCache.get(file, action.id)
+    elseif action.cache_as_analyze then
+        entry = ActionCache.getAnalyzeCache(file)
+    elseif action.cache_as_summary then
+        entry = ActionCache.getSummaryCache(file)
+    end
+    if not (entry and entry.result) then
+        UIManager:show(InfoMessage:new{ text = _("This result is no longer saved with its book."), timeout = 3 })
+        return
+    end
+    local opts = { file = file, book_title = place.title, book_author = place.author }
+    if scope then
+        opts.section_key, opts.section_label = scope.cache_key, scope.label
+    end
+    -- (a section's X-Ray is run as a copy of the action that no longer says
+    -- it is an X-Ray: the opener is told so)
+    plugin:viewCachedAction(place.section_xray and { cache_as_xray = true } or action, action.id, entry, opts)
+end
+
+-- Why a run that reached its end saved nothing, in a sentence
+local function notSavedReason(temp_config, history)
+    local why = temp_config._not_saved
+    if type(why) == "string" then
+        return T(_("Nothing was saved: %1."), why)
+    end
+    local messages = history and history.getMessages and history:getMessages() or {}
+    local last = messages[#messages]
+    local text = last and type(last.content) == "string" and last.content or ""
+    if why and require("koassistant.api.response_parser").isIncomplete(text) then
+        return _("The answer was cut off before its end, so nothing was saved.")
+    end
+    if why and text:match("%S") then
+        -- the model's own words (an X-Ray it declined to write)
+        return T(_("Nothing was saved. The model answered:\n\n%1"),
+            ScopeResolver.utf8Head(text, 400))
+    end
+    return _("The answer could not be saved.")
+end
+
+-- Whether a request's run is in the background now
+local function runIsAway(temp_config)
+    local offer = require("koassistant.ui.background_tasks").offerOf(temp_config)
+    return offer ~= nil and offer:away()
+end
+
+-- A run that saves its answer with a book, is waited for in a window, and
+-- whose caller only shows that answer (BackgroundTasks.markOnlyShows) gets an
+-- offer: it rides the request's config to the windows the run waits in, which
+-- show the Background button from it. The completion returned here stands
+-- before the caller's: for a run that was sent away it tells the reader
+-- through the task (ready with View, or one message that says why not), and
+-- the caller's completion, which would open a window in the middle of
+-- reading, is not called. Every other run gets its own completion back.
+local function offerBackground(on_complete, temp_config, action, features, cache_file, cache_enabled,
+        message_data, book_metadata)
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    if not BackgroundTasks.onlyShows(on_complete) then return on_complete end
+    local tf = temp_config.features or {}
+    if message_data._background_request or message_data._background_create or message_data._ladder_build
+            or tf._suppress_loading_dialog == true or tf._minimal_popup_eligible == true
+            or tf._corner_notice == true or temp_config._machine_answer then
+        return on_complete
+    end
+    local kind, key, scope = savedResultPlace(action, features, cache_file, cache_enabled)
+    if not kind then return on_complete end
+    local meta = message_data.book_metadata or book_metadata or {}
+    local title = meta.title or ""
+    if scope and scope.label then
+        title = title ~= "" and T(_("%1, %2"), scope.label, title) or scope.label
+    end
+    local place = {
+        file = cache_file, action = action, section = scope,
+        section_xray = scope ~= nil and features._section_xray ~= nil,
+        title = meta.title, author = meta.author,
+    }
+    local offer = BackgroundTasks.offer({
+        kind = kind, key = key, title = title,
+        name = kind == "artifact" and _(action.text or action.id) or nil,
+        view_text = action.interactive_quiz and _("Start") or nil,
+        book = cache_file, ends_with_book = kind == "xray" or nil,
+    })
+    temp_config._background = offer:carrier()
+    return function(history, config_or_err)
+        temp_config._background = nil
+        local result
+        if history then
+            if temp_config._result_saved and not temp_config._not_saved then
+                result = { view = function() viewSavedResult(place) end }
+            else
+                result = { message = notSavedReason(temp_config, history) }
+            end
+        elseif isUserCancel(config_or_err) then
+            result = {}
+        else
+            result = { message = config_or_err or _("Unknown error") }
+        end
+        if offer:finish(result) then
+            -- (what the caller's completion would have consumed)
+            if features then features._quiz_requested_count = nil end
+            return
+        end
+        return on_complete(history, config_or_err)
+    end
+end
+
 -- Forward declaration (assigned as function expression below)
 local handlePredefinedPrompt
 
@@ -4065,6 +4277,28 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             mfile and SafeDocSettings.resolve(mfile, ui) or nil, config.features) == "machine"
     end
 
+    -- B930: the result this run would save is on its way already, from a run
+    -- the reader sent to the background. Refused here, before anything is
+    -- asked for or read: after the funnel a reader would answer its question
+    -- for a run that then does not happen. The run's one-time keys go as the
+    -- funnel's own refusal drops them, and the headless mark with them (the
+    -- funnel takes it off a config that may be the shared one; an engine's or
+    -- a merge's other marks are on a copy of their own). The funnel's
+    -- continuation comes through here again.
+    if config and config.features and not prompt.local_handler then
+        local already = sameResultOnItsWay(prompt, config.features,
+            runBookFile(getPromptContext(config), config.features, ui))
+        if already then
+            dropDispatchTransients(config.features)
+            config.features._data_no_question = nil
+            if on_complete then
+                on_complete(nil, already)
+                return nil
+            end
+            return nil, already
+        end
+    end
+
     -- THE FUNNEL (B395 slice 2, data_access_picture.md 4.6): before anything is
     -- read or sent, every kind this run wants that is still on Ask is asked for,
     -- once, and a required kind on Never is a refusal with a door
@@ -4095,6 +4329,10 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- from an earlier one (a re-run from its window) must not bring them along
     temp_config._xray_nothing_built = nil
     temp_config._not_saved = nil
+    -- (and whether it was written to the book's results, and the offer of a
+    -- run that may leave its window: B930)
+    temp_config._result_saved = nil
+    temp_config._background = nil
     -- So does the mark of an answer no model wrote (a window's re-run copies
     -- its config: "With AI" after a machine translation). The job itself is
     -- set below on this request's own features and taken off by the router at
@@ -4501,34 +4739,8 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
 
     -- Resolve per-book DocSettings once here. Shared by the per-book language overrides
     -- (just below), the quiz overrides, the AI title/author override, the book-info level,
-    -- and research-mode resolution further down.
-    -- A highlight always belongs to the open book, so ui.document.file wins there:
-    -- book_metadata on the shared configuration can be stale from an earlier file-browser/
-    -- book-level action on a DIFFERENT book (quick actions and the dictionary popup don't
-    -- repopulate it), which would resolve every per-book setting against the wrong book's
-    -- sidecar. Other contexts keep preferring book_metadata.file (file browser/artifact
-    -- target); book-level entries repopulate it for their target before reaching here.
-    local per_book_file
-    if context == "highlight" then
-        -- A chat or an AI Wiki article about an X-Ray entry is a highlight
-        -- request whose "highlight" belongs to the entry's book, which need not
-        -- be the open one (a Book Hub's or a group's X-Ray beside another open
-        -- book): the request took the open book's domain, languages, research
-        -- mode and spoiler posture, and judged the nearby-text gate for it,
-        -- while its text came from the entry's book (the shared-state map,
-        -- 2026-11-12). The same for text selected inside a window (B829): the
-        -- run is the window's book's, or no book's for a general or a library
-        -- chat's window. Such a request names its book; any other highlight is
-        -- a passage of the open book.
-        per_book_file = require("koassistant.books.book_settings").highlightRunBook(config.features, ui)
-    elseif context == "general" or context == "library" then
-        -- no book: a general or library action beside an open book took that
-        -- book's domain, background and research mode (B453)
-        per_book_file = nil
-    else
-        per_book_file = (config.features and config.features.book_metadata and config.features.book_metadata.file)
-            or (ui and ui.document and ui.document.file)
-    end
+    -- and research-mode resolution further down. Which book: runBookFile.
+    local per_book_file = runBookFile(context, config.features, ui)
     local per_book_ds = nil
     if per_book_file then
         per_book_ds = SafeDocSettings.resolve(per_book_file, ui)
@@ -6127,6 +6339,13 @@ if prune_book_text then
         retry_args.run_variant = { provider = applied_run_model.provider, model = applied_run_model.model }
     end
 
+    -- B930: a run that saves its answer, in a window, for a caller that only
+    -- shows it, can leave that window. From here on the run's completion is
+    -- the one that knows about it (the retry above keeps the caller's own:
+    -- it is a new run, with an offer of its own).
+    on_complete = offerBackground(on_complete, temp_config, prompt, config.features, cache_file, cache_enabled,
+        message_data, book_metadata)
+
     -- Get response from AI with callback for async streaming
     local function handleResponse(success, answer, err, reasoning, web_search_used, usage)
         -- Token usage rides on message_data (a captured table; no new upvalue for the
@@ -6600,6 +6819,7 @@ if prune_book_text then
                       unavailable_data_text = unavailable_text }
                 )
                 if save_success then
+                    temp_config._result_saved = true
                     logger.dbg("KOAssistant: Saved response to cache for", original_action_id, "at", save_progress, "used_book_text=", book_text_was_provided, "used_highlights=", highlights_were_provided)
                 end
             elseif is_truncated and cache_enabled then
@@ -6744,11 +6964,15 @@ if prune_book_text then
                     end
                     local xray_success = ActionCache.setXrayCache(cache_file, cache_answer, progress, xray_metadata)
                     if xray_success then
+                        temp_config._result_saved = true
                         -- Post-update dedup ask (round 18): ATTENDED X-Ray
                         -- writes offer a duplicate review when the scan finds
                         -- pairs never offered before (background/ladder runs
                         -- stay silent — xray_producer gates them out)
-                        if xray_producer == "manual" and plugin and plugin.maybeOfferDedupAsk then
+                        -- (nor a run the reader sent to the background, B930:
+                        -- no window opens in the middle of reading)
+                        if xray_producer == "manual" and plugin and plugin.maybeOfferDedupAsk
+                                and not runIsAway(temp_config) then
                             local ask_file = cache_file
                             UIManager:scheduleIn(1, function()
                                 plugin:maybeOfferDedupAsk(ask_file)
@@ -6825,6 +7049,7 @@ if prune_book_text then
                     }
                     local section_success = ActionCache.set(cache_file, section_scope.cache_key, cache_answer, 1.0, section_metadata)
                     if section_success then
+                        temp_config._result_saved = true
                         logger.dbg("KOAssistant: Saved section artifact to", section_scope.cache_key)
                     end
                 end
@@ -6843,6 +7068,7 @@ if prune_book_text then
                     }
                     local analyze_success = ActionCache.setAnalyzeCache(cache_file, answer, 1.0, analyze_metadata)
                     if analyze_success then
+                        temp_config._result_saved = true
                         logger.dbg("KOAssistant: Saved document analysis to reusable cache, used_book_text=", book_text_was_provided)
                     end
                 end
@@ -6863,6 +7089,7 @@ if prune_book_text then
                     }
                     local summary_success = ActionCache.setSummaryCache(cache_file, answer, 1.0, summary_metadata)
                     if summary_success then
+                        temp_config._result_saved = true
                         logger.dbg("KOAssistant: Saved document summary to reusable cache with language:", summary_metadata.language, "used_book_text=", book_text_was_provided)
                     end
                 end
@@ -6928,7 +7155,9 @@ if prune_book_text then
                 and require("koassistant.xray.xray_parser").isJSON(cache_answer) then
                 local offer_meta = message_data.book_metadata or {}
                 local fold_mode = message_data._fold_after_create
-                local was_asked = message_data._precreate_fold_asked
+                -- (the note is for a reader at the window: a run in the
+                -- background leaves it out, B930)
+                local was_asked = message_data._precreate_fold_asked or runIsAway(temp_config)
                 UIManager:nextTick(function()
                     local XrayMerge = require("koassistant.xray.xray_merge")
                     if fold_mode then
@@ -6950,8 +7179,11 @@ if prune_book_text then
             -- re-run (extraction is local). The artifact was left untouched
             -- above. Unattended machinery (auto/ladder) keeps its own
             -- transient-retry path and must not pop dialogs mid-read.
+            -- A run the reader sent to the background (B930) is told
+            -- once, by its task, with the reason and no question.
             if xray_unusable and not (message_data._background_request
-                or message_data._background_create or message_data._ladder_build) then
+                or message_data._background_create or message_data._ladder_build)
+                and not runIsAway(temp_config) then
                 local ConfirmBox = require("ui/widget/confirmbox")
                 -- B362: the same request cuts off again at the same limit. An
                 -- update keeps its X-Ray's depth and categories, so only a smaller
@@ -7019,6 +7251,12 @@ if prune_book_text then
         -- that off on its copy of the action)
         local section_saved = config.features and (config.features._section_scope or config.features._section_xray)
         markOneShot(temp_config, cache_enabled or (type(section_saved) == "table" and section_saved.cache_key ~= nil))
+        -- A run that may leave its window (B930): what a sleep stopped while it
+        -- was in the background is sent again by this function
+        local background_offer = require("koassistant.ui.background_tasks").offerOf(temp_config)
+        if background_offer and not background_offer.resend then
+            background_offer.resend = function() sendQuery() end
+        end
         -- Highlights the place rule left out (B917): said once, as the
         -- request goes, never by a run nobody watches
         if (message_data._notes_left_out or 0) > 0 and not message_data._background_request then
@@ -8607,7 +8845,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 configuration.features._complete_analysis =
                     (update_opts and update_opts.complete_analysis) or nil
 
-                handlePredefinedPrompt(action_id, highlighted_text, ui_instance, configuration, nil, plugin, additional_input, onPromptComplete, book_metadata)
+                -- (this completion only shows the answer: a run that saves it
+                -- may leave its window, and the list's View stands in, B930)
+                handlePredefinedPrompt(action_id, highlighted_text, ui_instance, configuration, nil, plugin, additional_input,
+                    require("koassistant.ui.background_tasks").markOnlyShows(onPromptComplete), book_metadata)
             end)
         end
 
@@ -14713,6 +14954,9 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 retry_web_was_on and { web = true } or nil)
         end
     end
+    -- This completion only shows the answer: a run that saves it may leave
+    -- its window, and the list's View stands in for it (B930)
+    require("koassistant.ui.background_tasks").markOnlyShows(onComplete)
 
     -- Wiki artifact: intercept wiki action to cache as artifact (like X-Ray browser does)
     if action.id == "wiki" and highlighted_text and highlighted_text ~= "" and document_path then
@@ -15488,4 +15732,8 @@ return {
     rangeToPlace = rangeToPlace,
     -- Test seam (tests/unit/test_front_matter_flow.lua): what a headless run hands back
     _headlessResult = headlessResult,
+    -- B930: the sentence that refuses a second run of a result that is on its
+    -- way in the background, for a door that asks a question of its own before
+    -- the runner is reached (the scope popup's Run): the runner's own function
+    resultOnItsWay = sameResultOnItsWay,
 }

@@ -611,6 +611,14 @@ function ActionCache.clear(document_path, action_id)
     local cache = loadCache(document_path)
     if cache[action_id] then
         cache[action_id] = nil
+        -- A result made in the background that still waited to be opened
+        -- under Background tasks goes with it (its row's View would open
+        -- nothing)
+        local ok_bt, BackgroundTasks = pcall(require, "koassistant.ui.background_tasks")
+        if ok_bt and type(BackgroundTasks) == "table" and BackgroundTasks.opened and BackgroundTasks.artifactKey then
+            local key = BackgroundTasks.artifactKey(document_path, action_id)
+            if key then BackgroundTasks.opened("artifact", key) end
+        end
         return saveCache(document_path, cache)
     end
     return true -- Nothing to clear

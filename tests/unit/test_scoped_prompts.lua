@@ -299,7 +299,8 @@ TestRunner:test("both places that start such a run build the prompt through the 
         "the section-so-far run's prompt")
 
     -- The popup's "Up to current position" hands the position over with the run
-    assert(main_src:find("read_so_far = true, data_once = state.data_once,\n                    position = reading_progress.formatted })", 1, true),
+    -- (among the options of the run that pick starts: sectionPick's second return)
+    assert(main_src:find("read_so_far = true, data_once = state.data_once,\n                    position = reading_progress.formatted }\n", 1, true),
         "the popup passes the reading percentage")
 end)
 

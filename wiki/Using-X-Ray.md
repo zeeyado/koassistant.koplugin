@@ -78,7 +78,7 @@ Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…
 
 **Build:**
 
-- **In one request now**: one request, shown as it streams in. Large for long books, with no spoiler-safe versions in between.
+- **In one request now**: one request, shown as it streams in. Large for long books, with no spoiler-safe versions in between. The window it arrives in has a **Background** button: tap it and the X-Ray goes on behind the page as a row under [Background tasks](Chat-Windows#background-tasks), and you are told when it is ready; it stops if you close the book.
 - **In one request, in background**: the same single request in the background. It is a row under [Background tasks](Chat-Windows#background-tasks) while it runs, you are told there when it is ready, and the book must stay open.
 - **In checkpoints, now (N background steps)**: a set of [checkpoints](#checkpoints) built in bounded background steps while you keep reading.
 - **In checkpoints, as I read (automatic)**: turns [Automatic X-Ray](#automatic-x-ray) on for this book, which builds the checkpoints as you read. Offered for the whole book and for a section end; "up to my current position" is a snapshot, built now.

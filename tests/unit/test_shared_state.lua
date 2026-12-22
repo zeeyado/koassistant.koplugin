@@ -74,6 +74,19 @@ local function methodSource(main, name)
     return main:sub(a + 1, b + 4)
 end
 
+-- The action runner's reader of a run's book (the book its per-book settings
+-- are read from and its answer is saved with), cut from dialogs.lua, in the
+-- shape the request's per-book block calls it
+local function perBookFileOf(dialogs)
+    local a = dialogs:find("\nlocal function runBookFile(context, features, ui)\n", 1, true)
+    local b = a and dialogs:find("\nend\n", a, true)
+    TestRunner:assertTrue(a ~= nil and b ~= nil, "the reader of a run's book is where it was")
+    TestRunner:assertTrue(dialogs:find("\n    local per_book_file = runBookFile(context, config.features, ui)\n", 1, true) ~= nil,
+        "the request's per-book block asks it")
+    local runBookFile = assert(loadChunk(dialogs:sub(a + 1, b + 4) .. "\nreturn runBookFile", "runBookFile"))()
+    return function(context, ui, config) return runBookFile(context, config.features, ui) end
+end
+
 local OPEN_BOOK = "/books/Open.epub"
 local OTHER_BOOK = "/books/Other.epub"
 
@@ -256,11 +269,7 @@ end)
 -- ── An X-Ray entry's chat or wiki beside another open book ──────────────────
 TestRunner:test("an X-Ray entry's chat or wiki reads the entry's book's settings, not the open book's", function()
     local dialogs = read("koassistant/ui/dialogs.lua")
-    local a = dialogs:find("\n    local per_book_file\n", 1, true)
-    local b = a and dialogs:find("\n    local per_book_ds = nil", a, true)
-    TestRunner:assertTrue(a ~= nil and b ~= nil, "the request's per-book block is where it was")
-    local perBookFile = assert(loadChunk("return function(context, ui, config)\n" .. dialogs:sub(a, b)
-        .. "\nreturn per_book_file\nend", "per_book_file"))()
+    local perBookFile = perBookFileOf(dialogs)
     local ui = { document = { file = OPEN_BOOK } }
     local entry_chat = { features = { book_metadata = { file = OTHER_BOOK }, _xray_entry_book = OTHER_BOOK } }
     TestRunner:assertEqual(perBookFile("highlight", ui, entry_chat), OTHER_BOOK,
@@ -302,10 +311,7 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
 
     -- the request's per-book settings
     local dialogs = read("koassistant/ui/dialogs.lua")
-    local a = dialogs:find("\n    local per_book_file\n", 1, true)
-    local b = a and dialogs:find("\n    local per_book_ds = nil", a, true)
-    local perBookFile = assert(loadChunk("return function(context, ui, config)\n" .. dialogs:sub(a, b)
-        .. "\nreturn per_book_file\nend", "per_book_file"))()
+    local perBookFile = perBookFileOf(dialogs)
     TestRunner:assertEqual(perBookFile("highlight", ui, { features = { _xray_entry_book = OTHER_BOOK } }), OTHER_BOOK,
         "the window's book's domain, languages and Background")
     TestRunner:assertEqual(perBookFile("highlight", ui, { features = { _xray_entry_book = false } }), nil,
@@ -848,6 +854,263 @@ TestRunner:test("a run sent to the background in a book, then the book closed: i
     BackgroundTasks._reset()
     for _i, k in ipairs(KEYS) do package.loaded[k] = saved[k] end
     if not ok then error(err, 0) end
+end)
+
+-- ── A run sent to the background, then the next run in its window ───────────
+-- Two requests are alive at once from the moment a run leaves its window
+-- (B930). What they could share: the end of a run (each has its own offer, so
+-- the one in its window ends through its caller and the one that is away
+-- through its task), the place a result is saved at (the same result is not
+-- started twice), and the one flag that says a request is on the wire.
+TestRunner:test("a run sent to the background, then the next run in its window: each ends its own way, and the same result is not started twice", function()
+    local KEYS = { "ui/uimanager", "ui/widget/notification", "ui/widget/confirmbox", "ui/widget/infomessage",
+        "koassistant.ui.background_tasks", "koassistant.artifacts.action_cache",
+        "koassistant.request.scope_resolver", "koassistant.api.response_parser" }
+    local saved = {}
+    for _i, k in ipairs(KEYS) do saved[k] = package.loaded[k] end
+    local shown = {}
+    package.loaded["ui/uimanager"] = { show = function(_self, w) shown[#shown + 1] = w end, close = function() end,
+        scheduleIn = function() end, unschedule = function() end }
+    local function class(kind)
+        return { new = function(_self, o)
+            o = o or {}
+            o.kind = kind
+            return o
+        end }
+    end
+    package.loaded["ui/widget/notification"] = class("toast")
+    package.loaded["ui/widget/confirmbox"] = class("confirm")
+    package.loaded["ui/widget/infomessage"] = class("message")
+    package.loaded["koassistant.artifacts.action_cache"] = { ANALYZE_CACHE_KEY = "_analyze_cache",
+        SUMMARY_CACHE_KEY = "_summary_cache" }
+    package.loaded["koassistant.ui.background_tasks"] = nil
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    local real = BackgroundTasks.pluginInstance
+    BackgroundTasks.pluginInstance = function()
+        return { settings = { readSetting = function() return {} end } }
+    end
+
+    local ok, err = pcall(function()
+        -- the action runner's own lines for the offer, cut from the source
+        local src = read("koassistant/ui/dialogs.lua")
+        local from = assert(src:find("\nlocal function isUserCancel(err)", 1, true))
+        local to = assert(src:find("\n-- Forward declaration (assigned as function expression below)\nlocal handlePredefinedPrompt\n",
+            from, true))
+        local R = assert(load(table.concat({
+            'local _ = function(s) return s end',
+            'local T = require("ffi/util").template',
+            'local UIManager = require("ui/uimanager")',
+            'local InfoMessage = require("ui/widget/infomessage")',
+            'local ScopeResolver = require("koassistant.request.scope_resolver")',
+            src:sub(from, to),
+            'return { offerBackground = offerBackground, sameResultOnItsWay = sameResultOnItsWay }',
+        }, "\n")))()
+        local history = { getMessages = function() return { { role = "assistant", content = "An answer." } } end }
+        local function start(action)
+            local run = { ended = 0, temp_config = { features = {} }, features = {} }
+            local shows = BackgroundTasks.markOnlyShows(function() run.ended = run.ended + 1 end)
+            run.completion = R.offerBackground(shows, run.temp_config, action, run.features, OPEN_BOOK, OPEN_BOOK,
+                { book_metadata = { title = "Open" } }, nil)
+            run.offer = BackgroundTasks.offerOf(run.temp_config)
+            return run
+        end
+        local RECAP = { id = "recap", text = "Recap", use_response_caching = true }
+        local QUIZ = { id = "quiz", text = "Quiz", use_response_caching = true }
+        -- A: a recap is sent away from its window
+        local a = start(RECAP)
+        a.offer:send({ stop = function() end, close = function() end })
+        TestRunner:assertEqual(BackgroundTasks.label(), "Background tasks (1)", "A is in the list")
+        -- B: the next run, in its window
+        TestRunner:assertTrue(R.sameResultOnItsWay(RECAP, {}, OPEN_BOOK) ~= nil, "the same result is not started a second time")
+        TestRunner:assertEqual(R.sameResultOnItsWay(RECAP, {}, OTHER_BOOK), nil, "another book's is")
+        TestRunner:assertEqual(R.sameResultOnItsWay(QUIZ, {}, OPEN_BOOK), nil, "and another result of this book")
+        local b = start(QUIZ)
+        TestRunner:assertTrue(b.offer ~= a.offer, "B carries an offer of its own")
+        b.temp_config._result_saved = true
+        b.completion(history, b.temp_config)
+        TestRunner:assertEqual(b.ended, 1, "B, in its window, ends through its caller")
+        TestRunner:assertEqual(a.ended, 0, "A's caller is not called by B's end")
+        TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "running", "and A is still on its way")
+        TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "B never joined the list")
+        -- A's answer comes while the reader is elsewhere
+        a.temp_config._result_saved = true
+        a.completion(history, a.temp_config)
+        TestRunner:assertEqual(a.ended, 0, "A is told through its task, never by its caller's window")
+        TestRunner:assertEqual(shown[#shown].text, "Recap is ready:\n\nOpen", "the question names A")
+        TestRunner:assertEqual(R.sameResultOnItsWay(RECAP, {}, OPEN_BOOK), nil, "and its result can be made again")
+    end)
+    BackgroundTasks.pluginInstance = real
+    BackgroundTasks._reset()
+    for _i, k in ipairs(KEYS) do package.loaded[k] = saved[k] end
+    if not ok then error(err, 0) end
+end)
+
+-- A second start of a result that is on its way is refused (B930) before the
+-- dispatch consumes what its entry put on the source config for that one run:
+-- an Allow once the scope popup's question left there, a run option, the scope
+-- pick, the mark of a headless run. The refusal's own lines, cut from the
+-- action runner and run with its real helpers, then the next run on that book.
+TestRunner:test("a second start of a result that is on its way, refused before the data question: nothing of it reaches the next run", function()
+    local KEYS = { "ui/uimanager", "ui/widget/notification", "ui/widget/confirmbox", "ui/widget/infomessage",
+        "koassistant.ui.background_tasks", "koassistant.artifacts.action_cache" }
+    local saved = {}
+    for _i, k in ipairs(KEYS) do saved[k] = package.loaded[k] end
+    local function class()
+        return { new = function(_self, o) return o or {} end }
+    end
+    package.loaded["ui/uimanager"] = { show = function() end, close = function() end,
+        scheduleIn = function() end, unschedule = function() end }
+    package.loaded["ui/widget/notification"] = class()
+    package.loaded["ui/widget/confirmbox"] = class()
+    package.loaded["ui/widget/infomessage"] = class()
+    package.loaded["koassistant.artifacts.action_cache"] = { ANALYZE_CACHE_KEY = "_analyze_cache",
+        SUMMARY_CACHE_KEY = "_summary_cache" }
+    package.loaded["koassistant.ui.background_tasks"] = nil
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    local real = BackgroundTasks.pluginInstance
+    BackgroundTasks.pluginInstance = function()
+        return { settings = { readSetting = function() return {} end } }
+    end
+
+    local ok, err = pcall(function()
+        local src = read("koassistant/ui/dialogs.lua")
+        -- a function at the file's top level, from its first line to its closing end
+        local function top(head)
+            local a = assert(src:find("\n" .. head, 1, true), head)
+            local b = assert(src:find("\nend\n", a, true))
+            return src:sub(a + 1, b + 4)
+        end
+        local list = assert(src:find("\nlocal DISPATCH_TRANSIENTS = {", 1, true), "the transients list")
+        local drop_end = assert(src:find("\nend\n", assert(src:find("\nlocal function dropDispatchTransients(", list, true)), true))
+        local offer_from = assert(src:find("\nlocal function isUserCancel(err)", 1, true))
+        local offer_to = assert(src:find("\n-- Forward declaration (assigned as function expression below)\nlocal handlePredefinedPrompt\n",
+            offer_from, true))
+        local runner = assert(src:find("\nhandlePredefinedPrompt = function(", 1, true))
+        local refusal = assert(src:find("\n    -- B930: the result this run would save is on its way already", runner, true),
+            "the refusal")
+        local funnel = assert(src:find("\n    -- THE FUNNEL", runner, true), "the funnel")
+        TestRunner:assertTrue(refusal < funnel, "the refusal stands before the data question")
+        TestRunner:assertTrue(funnel < assert(src:find("DataAccess.askForDispatch(plugin, prompt, cf, ui, config, function()", runner, true)),
+            "which is asked in the funnel")
+        local start, offerBackground = chunkIn(table.concat({
+            'local UIManager = require("ui/uimanager")',
+            'local InfoMessage = require("ui/widget/infomessage")',
+            top("local function getPromptContext(config)"),
+            top("local function runBookFile(context, features, ui)"),
+            src:sub(list + 1, drop_end + 4),
+            src:sub(offer_from, offer_to),
+            'local function start(prompt, config, ui, on_complete)',
+            src:sub(refusal, funnel),
+            '    return "went on"',
+            'end',
+            'return start, offerBackground',
+        }, "\n"), "the refusal", setmetatable({
+            _ = function(s) return s end,
+            T = require("ffi/util").template,
+        }, { __index = _G }))()
+
+        local RECAP = { id = "recap", text = "Recap", use_response_caching = true }
+        -- what the entry of a book action leaves on the shared table for one run
+        local function entry(marks)
+            local features = beforeSearch(marks)
+            features.is_book_context = true
+            features.book_metadata = { file = OPEN_BOOK, title = "Open" }
+            features._run_variant = { model = "another-model" }
+            features._source_mode = "full_text"
+            features._data_no_question = true
+            return features
+        end
+        -- nothing is on its way: the start goes on to the funnel with everything it was handed
+        local marks = {}
+        local features = entry(marks)
+        local told = {}
+        local function completion(history, text) told[#told + 1] = { history = history, text = text } end
+        TestRunner:assertEqual(start(RECAP, { features = features }, {}, completion), "went on", "a first start goes on")
+        TestRunner:assertEqual(#told, 0)
+        TestRunner:assertTrue(nextRunMaySendText(features), "with its allowance, which the dispatch consumes")
+        TestRunner:assertEqual(features._source_mode, "full_text")
+        TestRunner:assertEqual(features._data_no_question, true, "and the headless mark, which the funnel takes off")
+        TestRunner:assertEqual(marks.cleared, nil)
+        -- A: a recap of this book is sent away from its window
+        local away = { features = {} }
+        offerBackground(BackgroundTasks.markOnlyShows(function() end), away, RECAP, {}, OPEN_BOOK, OPEN_BOOK,
+            { book_metadata = { title = "Open" } }, nil)
+        BackgroundTasks.offerOf(away):send({ stop = function() end, close = function() end })
+        TestRunner:assertEqual(BackgroundTasks.label(), "Background tasks (1)", "A is in the list")
+        -- B: the same recap is started again, from the same shared table
+        marks, told = {}, {}
+        features = entry(marks)
+        TestRunner:assertEqual(start(RECAP, { features = features }, {}, completion), nil, "the second start ends here")
+        TestRunner:assertEqual(#told, 1, "its caller is told once")
+        TestRunner:assertEqual(told[1].history, nil)
+        TestRunner:assertEqual(told[1].text,
+            "Recap is already being made for this book in the background. It is listed under Background tasks.")
+        TestRunner:assertEqual(BackgroundTasks.alreadyIn("Error: recap - " .. told[1].text), told[1].text,
+            "a sentence the window that shows it can tell from a failed request")
+        TestRunner:assertEqual(BackgroundTasks.alreadyIn("Error: 401 invalid x-api-key"), nil)
+        -- C: the next run about that book, on the same table
+        TestRunner:assertTrue(not nextRunMaySendText(features), "the refused run's Allow once is gone")
+        TestRunner:assertEqual(features._run_variant, nil, "as is its run option")
+        TestRunner:assertEqual(features._source_mode, nil, "its source pick")
+        TestRunner:assertEqual(features._highlight_section_scope, nil, "its scope")
+        TestRunner:assertEqual(features._data_no_question, nil, "and the mark that would let the next run skip the question")
+        TestRunner:assertEqual(marks.cleared, 1, "the mark in the window it was started from came off")
+        -- a start with no completion (a caller that takes the answer itself) is told the same way
+        local none, text = start(RECAP, { features = entry({}) }, {}, nil)
+        TestRunner:assertEqual(none, nil)
+        TestRunner:assertEqual(text, told[1].text)
+        -- another book's recap, a recap of no book and another result of this book go on
+        local other = entry({})
+        other.book_metadata = { file = OTHER_BOOK, title = "Other" }
+        TestRunner:assertEqual(start(RECAP, { features = other }, {}, completion), "went on", "another book's")
+        local general = entry({})
+        general.is_book_context, general.is_general_context = nil, true
+        TestRunner:assertEqual(start(RECAP, { features = general }, {}, completion), "went on", "a run about no book")
+        TestRunner:assertEqual(start({ id = "quiz", text = "Quiz", use_response_caching = true },
+            { features = entry({}) }, {}, completion), "went on", "another result of this book")
+        TestRunner:assertEqual(#told, 1, "none of them was refused")
+    end)
+    BackgroundTasks.pluginInstance = real
+    BackgroundTasks._reset()
+    for _i, k in ipairs(KEYS) do package.loaded[k] = saved[k] end
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a stream sent to the background, then a second stream that ends first: a request counts as on the wire until both have ended", function()
+    -- _G.KOAssistantStreaming was one flag a stream set and cleared: the first
+    -- of two streams to end cleared it for both, and the X-Ray's automatic
+    -- starts and the update popup, which wait it out, came in the middle of
+    -- the other. The stream handler's own lines for the count, cut and run.
+    local src = read("koassistant/request/stream_handler.lua")
+    local from = assert(src:find("\nlocal wire_holds = 0\n", 1, true), "the count")
+    local _s, to = src:find("\nfunction StreamHandler%.wireHold%(%)\n.-\nend\n", from)
+    assert(to, "its one writer")
+    local StreamHandler = assert(load("local StreamHandler = {}\n" .. src:sub(from, to) .. "return StreamHandler"))()
+    local before = _G.KOAssistantStreaming
+    _G.KOAssistantStreaming = nil
+    local ok, err = pcall(function()
+        local away = StreamHandler.wireHold()       -- A: sent to the background
+        local window = StreamHandler.wireHold()     -- B: the next stream, in its window
+        window()
+        TestRunner:assertEqual(_G.KOAssistantStreaming, true, "B ended: A is still on the wire")
+        window()
+        TestRunner:assertEqual(_G.KOAssistantStreaming, true, "an end counted twice takes nothing from A")
+        away()
+        TestRunner:assertEqual(_G.KOAssistantStreaming, nil, "both ended: nothing is on the wire")
+        local next_one = StreamHandler.wireHold()
+        TestRunner:assertEqual(_G.KOAssistantStreaming, true, "the next stream sets it again")
+        next_one()
+        TestRunner:assertEqual(_G.KOAssistantStreaming, nil)
+    end)
+    _G.KOAssistantStreaming = before
+    if not ok then error(err, 0) end
+    -- no other writer: the flag is set and cleared by the count alone
+    local writers = 0
+    for _idx, rel in ipairs({ "koassistant/request/stream_handler.lua", "koassistant/request/gpt_query.lua",
+            "koassistant/ui/dialogs.lua", "koassistant/tools/book_tool_runner.lua", "main.lua" }) do
+        for _hit in read(rel):gmatch("KOAssistantStreaming%s*=[^=]") do writers = writers + 1 end
+    end
+    TestRunner:assertEqual(writers, 2, "set and cleared in wireHold, nowhere else")
 end)
 
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))

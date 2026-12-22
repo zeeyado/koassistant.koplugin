@@ -26,6 +26,10 @@ end
 local plugin_dir = setupPaths()
 require("mock_koreader")
 local TestRunner = require("test_runner"):new()
+-- (the function under test asks the list of background tasks whether a text
+-- is one of its refusals: what this file loads of it is put back at its end)
+local BACKGROUND_TASKS = "koassistant.ui.background_tasks"
+local background_tasks_before = package.loaded[BACKGROUND_TASKS]
 
 local function source(rel)
     local f = assert(io.open(plugin_dir .. "/" .. rel, "r"))
@@ -137,6 +141,40 @@ TestRunner:test("without a retry even a refusal falls back to the notice, which 
     TestRunner:assertEqual(shown[1].timeout, nil)
 end)
 
+print("\n  [a run refused because its result is on its way is no failed request]")
+
+TestRunner:test("the sentence is shown as it is: no \"Error: \", no retry, until tapped", function()
+    local key = BACKGROUND_TASKS
+    local before = package.loaded[key]
+    package.loaded[key] = nil
+    local BackgroundTasks = require(key)
+    local sentence = BackgroundTasks.alreadyText("artifact", "Recap")
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(sentence,
+            "Recap is already being made for this book in the background. It is listed under Background tasks.")
+        -- a direct tap's completion, the input window's (the action's id before it), and with a retry on offer
+        for _idx, text in ipairs({ "Error: " .. sentence, "Error: recap - " .. sentence }) do
+            local show, shown = build()
+            show(text, retry, 2, { web = true })
+            TestRunner:assertEqual(#shown, 1)
+            TestRunner:assertEqual(shown[1].kind, "notice", text)
+            TestRunner:assertEqual(shown[1].text, sentence, "the sentence alone")
+            TestRunner:assertEqual(shown[1].timeout, nil, "it names where to look: it stays until tapped")
+        end
+        -- the X-Ray's sentence too
+        local xray = BackgroundTasks.alreadyText("xray")
+        local show, shown = build()
+        show("Error: " .. xray)
+        TestRunner:assertEqual(shown[1].text, xray)
+        -- a failed request that happens to quote other words is a failure as before
+        show, shown = build()
+        show("Error: 401 invalid x-api-key")
+        TestRunner:assertEqual(shown[1].text, "Error: 401 invalid x-api-key")
+    end)
+    package.loaded[key] = before
+    if not ok then error(err, 0) end
+end)
+
 print("\n  [every request-error toast goes through it]")
 
 TestRunner:test("no \"Error: \" notice is built by hand any more", function()
@@ -144,4 +182,5 @@ TestRunner:test("no \"Error: \" notice is built by hand any more", function()
         "an InfoMessage with a timeout beside showRequestError would vanish again")
 end)
 
+package.loaded[BACKGROUND_TASKS] = background_tasks_before
 return TestRunner:summary()
