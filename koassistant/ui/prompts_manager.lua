@@ -465,7 +465,10 @@ function PromptsManager:loadPrompts()
                         entry.model_tier = override.model_tier
                     end
                 end
-                if override.behavior_variant then entry.behavior_variant = override.behavior_variant end
+                -- false = "Global (use setting)" over a shipped behavior (B914)
+                if override.behavior_variant ~= nil then
+                    entry.behavior_variant = override.behavior_variant or nil
+                end
                 if override.behavior_override then entry.behavior_override = override.behavior_override end
                 -- "global" sentinel clears a built-in's pin (see action_service)
                 if override.reasoning_config ~= nil then
@@ -4566,8 +4569,23 @@ function PromptsManager:saveBuiltinOverride(prompt, state)
         override.model = state.model
         has_any = true
     end
-    if state.behavior_variant and state.behavior_variant ~= base.behavior_variant then
-        override.behavior_variant = state.behavior_variant
+    -- "Global (use setting)" over a built-in that ships a behavior of its own
+    -- (Translate, the dictionary actions): the picker clears the variant to
+    -- nil, and a nil written into a table is no entry, so the pick was dropped
+    -- and the action kept its shipped behavior behind a row that read Global
+    -- until the settings were opened again (B914). Stored as false, which both
+    -- readers of the override take as "no behavior of its own" (skip_domain's
+    -- false below is the same case). Never a word such as "global": a behavior
+    -- file of the reader's may have that name. With a text of the reader's own
+    -- nothing is needed: the text replaces the variant.
+    if state.behavior_variant then
+        if state.behavior_variant ~= base.behavior_variant then
+            override.behavior_variant = state.behavior_variant
+            has_any = true
+        end
+    elseif base.behavior_variant ~= nil
+            and not (state.behavior_override and state.behavior_override ~= "") then
+        override.behavior_variant = false
         has_any = true
     end
     if state.behavior_override and state.behavior_override ~= ""

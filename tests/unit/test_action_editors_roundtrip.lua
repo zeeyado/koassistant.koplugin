@@ -461,6 +461,143 @@ TestRunner:test("a built-in that uses the domain can be set to leave it out", fu
     local _unused = service
 end)
 
+-- A built-in that ships with a behavior of its own (B914). The Behavior picker
+-- clears the variant to nil for "Global (use setting)"; written as nil into the
+-- override it was no entry at all, so the action kept its shipped behavior and
+-- the row read the shipped one again the next time the editor was opened.
+local function behaviorRow()
+    for _idx, t in ipairs(ui:texts()) do
+        if tostring(t):find("Behavior: ", 1, true) then return t end
+    end
+    return nil
+end
+local function findBuiltin(pm, service, from_list, context, id)
+    local prompt
+    if from_list then
+        pm:loadPrompts()
+        for _j, p in ipairs(pm.prompts) do
+            if p.id == id and p.source == "builtin" then prompt = p end
+        end
+    else
+        service.actions_cache = nil
+        for _j, p in ipairs(service:getAllPrompts(context, true)) do
+            if p.id == id then prompt = p end
+        end
+    end
+    assert(prompt, "the built-in " .. id .. " is listed")
+    prompt.context = prompt.context or context
+    return prompt
+end
+-- the behavior a request for this action resolves to, by the request's own resolver
+local function resolvedSource(action)
+    local _text, source = require("koassistant.prompts.system_prompts").resolveBehavior({
+        behavior_variant = action.behavior_variant,
+        behavior_override = action.behavior_override,
+        global_variant = "standard",
+    })
+    return source
+end
+
+TestRunner:test("a built-in that ships its own behavior can be set to the global one, from either door, and set back", function()
+    local id, context = "translate", "highlight"
+    local shipped = Actions.getById(id)
+    TestRunner:assertTrue(shipped ~= nil and shipped.behavior_variant == "translator_direct",
+        "Translate ships with the translator's behavior")
+    for _idx, from_list in ipairs({ true, false }) do
+        local door = from_list and "from the list" or "from the hold menu"
+        reset()
+        local pm, service, data = world({})
+        local key = context .. ":" .. id
+
+        pm:showBuiltinSettingsEditor(findBuiltin(pm, service, from_list, context, id))
+        local shipped_row = tostring(behaviorRow())
+        TestRunner:assertTrue(shipped_row ~= "Behavior: Global" and shipped_row ~= "nil",
+            door .. ": the row shows the shipped behavior (" .. shipped_row .. ")")
+        TestRunner:assertEqual(resolvedSource(findBuiltin(pm, service, false, context, id)), "variant",
+            door .. ": as shipped a request takes the action's own behavior")
+        ui:tap(behaviorRow())
+        ui:tap((assert(hasButton("Global (use setting)"), "the picker's Global row")))
+        TestRunner:assertEqual(tostring(behaviorRow()), "Behavior: Global", door .. ": the row shows the pick")
+        ui:tap("Save")
+        local stored = data.builtin_action_overrides[key]
+        TestRunner:assertTrue(type(stored) == "table" and stored.behavior_variant == false,
+            door .. ": the pick is stored (" .. tostring(stored and stored.behavior_variant) .. ")")
+        local run_action = findBuiltin(pm, service, false, context, id)
+        TestRunner:assertTrue(run_action.behavior_variant == nil,
+            door .. ": the action a run gets has no behavior of its own (" .. tostring(run_action.behavior_variant) .. ")")
+        TestRunner:assertEqual(resolvedSource(run_action), "global", door .. ": and a request takes the global one")
+        TestRunner:assertTrue(findBuiltin(pm, service, true, context, id).behavior_variant == nil,
+            door .. ": the manager's list entry says the same")
+
+        -- opened again it shows the pick, and a Save with nothing changed keeps it
+        reset()
+        pm:showBuiltinSettingsEditor(findBuiltin(pm, service, from_list, context, id))
+        TestRunner:assertEqual(tostring(behaviorRow()), "Behavior: Global", door .. ": opened again, the row still shows the pick")
+        ui:tap("Save")
+        TestRunner:assertEqual(table.concat(diff({ behavior_variant = false }, data.builtin_action_overrides[key] or {}), "; "), "",
+            door .. ": a Save with nothing changed keeps the one stored value")
+
+        -- and back to the shipped behavior: nothing is stored, the action follows releases again
+        reset()
+        pm:showBuiltinSettingsEditor(findBuiltin(pm, service, from_list, context, id))
+        ui:tap(behaviorRow())
+        ui:tap((assert(hasButton(shipped_row:gsub("^Behavior: ", "") .. " ("), "the picker's row for the shipped behavior")))
+        TestRunner:assertEqual(tostring(behaviorRow()), shipped_row, door .. ": picked again, the row shows the shipped behavior")
+        ui:tap("Save")
+        TestRunner:assertTrue(data.builtin_action_overrides[key] == nil, door .. ": set back, nothing is stored")
+        TestRunner:assertEqual(findBuiltin(pm, service, false, context, id).behavior_variant, "translator_direct",
+            door .. ": and the action has its shipped behavior again")
+    end
+end)
+
+TestRunner:test("every built-in that ships its own behavior takes the Global pick", function()
+    local seen = 0
+    for _idx, context in ipairs({ "highlight", "book", "library", "general" }) do
+        for _j, a in ipairs(Actions.getForContext and Actions.getForContext(context) or {}) do
+            if a.id and a.behavior_variant ~= nil and not a.local_handler then
+                seen = seen + 1
+                reset()
+                local pm, service, data = world({})
+                local prompt = findBuiltin(pm, service, true, context, a.id)
+                pm:showBuiltinSettingsEditor(prompt)
+                ui:tap(behaviorRow())
+                ui:tap((assert(hasButton("Global (use setting)"), "the picker's Global row")))
+                ui:tap("Save")
+                local stored = data.builtin_action_overrides[prompt.context .. ":" .. a.id]
+                TestRunner:assertTrue(type(stored) == "table" and stored.behavior_variant == false,
+                    a.id .. " (ships " .. tostring(a.behavior_variant) .. "): the pick is stored")
+                TestRunner:assertEqual(resolvedSource(findBuiltin(pm, service, false, prompt.context, a.id)), "global",
+                    a.id .. ": a request takes the global behavior")
+            end
+        end
+    end
+    TestRunner:assertTrue(seen >= 5, "the built-ins that ship a behavior were found (" .. seen .. ")")
+end)
+
+TestRunner:test("a text of the reader's own over a shipped behavior, then Global: the text goes and the pick holds", function()
+    local id, context = "translate", "highlight"
+    reset()
+    local pm, service, data = world({}, { [context .. ":" .. id] = { behavior_override = "Answer as a patient tutor." } })
+    local action = findBuiltin(pm, service, false, context, id)
+    TestRunner:assertEqual(resolvedSource(action), "override", "the reader's own text decides while it is stored")
+    pm:showBuiltinSettingsEditor(findBuiltin(pm, service, true, context, id))
+    TestRunner:assertEqual(tostring(behaviorRow()), "Behavior: Custom", "the row reads Custom")
+    ui:tap("Save")
+    TestRunner:assertEqual(table.concat(diff({ behavior_override = "Answer as a patient tutor." },
+        data.builtin_action_overrides[context .. ":" .. id] or {}), "; "), "",
+        "a Save with nothing changed keeps the text alone (no stored pick beside it)")
+    reset()
+    pm:showBuiltinSettingsEditor(findBuiltin(pm, service, true, context, id))
+    ui:tap(behaviorRow())
+    ui:tap((assert(hasButton("Global (use setting)"), "the picker's Global row")))
+    ui:tap("Save")
+    local stored = data.builtin_action_overrides[context .. ":" .. id] or {}
+    TestRunner:assertTrue(stored.behavior_override == nil and stored.behavior_variant == false,
+        "the text is gone and Global is stored")
+    TestRunner:assertEqual(resolvedSource(findBuiltin(pm, service, false, context, id)), "global",
+        "a request takes the global behavior")
+end)
+
 -- ------------------------------------------------------------------ the guard
 TestRunner:test("no editor stores a record it built itself", function()
     local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/prompts_manager.lua", "r"))

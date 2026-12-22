@@ -175,8 +175,10 @@ function ActionService:loadActions()
                 if override then
                     action_data.has_override = true
                     -- Apply each override field
-                    if override.behavior_variant then
-                        action_data.behavior_variant = override.behavior_variant
+                    -- false = "Global (use setting)" picked over a behavior the
+                    -- built-in ships (B914): the action follows the global one
+                    if override.behavior_variant ~= nil then
+                        action_data.behavior_variant = override.behavior_variant or nil
                     end
                     if override.behavior_override then
                         action_data.behavior_override = override.behavior_override
