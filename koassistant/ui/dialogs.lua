@@ -1080,6 +1080,36 @@ local DISPATCH_TRANSIENTS = {
     -- (the headless runs' own marks, _background_*, _ladder_* and _merge_payload,
     -- are consumed too, but those runs never reach the question)
 }
+
+-- What a chat window adds to a run started from it: its chips, the model, the
+-- reasoning, the language and the Send book info picked for this chat, and
+-- whether something is attached. Read off the window at the tap (from_window,
+-- with the words typed beside the action) and put on the configuration a
+-- request is made from, for that one dispatch: the window's own when it runs
+-- the action itself, a scrubbed copy when a popup starts the run for it (part
+-- of the book, an X-Ray of the whole book: AskGPT:_executeBookLevelActionDirect;
+-- until B1003 such a run knew nothing of its window). A key the window left
+-- unset is cleared, so that no earlier chat's value stands in for it.
+local WINDOW_STATE = {
+    "_spoiler_free_active", "_web_search_active",
+    "_quick_answer_active", "_reasoning_override_active", "_model_override_active",
+    "_highlight_context_active", "_attachments_active",
+    "_session_quick_answer", "_session_reasoning", "_session_model",
+    "_session_web_touched", "_session_tools_touched",
+    "_session_book_info", "_session_language",
+}
+local function putWindowState(features, from_window)
+    if type(features) ~= "table" or type(from_window) ~= "table" then return end
+    for _idx, k in ipairs(WINDOW_STATE) do features[k] = from_window.state[k] end
+end
+-- The same keys as a dispatch finds them, before it consumes them: what a run's
+-- own Try again puts back (nothing set = a run with no window, and stays one).
+local function readWindowState(features)
+    local state = {}
+    for _idx, k in ipairs(WINDOW_STATE) do state[k] = features[k] end
+    return { state = state }
+end
+
 local function dropDispatchTransients(features)
     if type(features) ~= "table" then return end
     -- A run that will not happen (the question was cancelled or refused) was
@@ -4406,7 +4436,10 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- live state for dialog launches) and the run option (B345, set
     -- just-in-time by executeDirectAction / the input dialog, consumed from the
     -- copy by the bake). The list is DISPATCH_TRANSIENTS.entry, one copy.
+    -- (what a chat window put there is kept for this run's own Try again)
+    local from_window
     if config and config.features then
+        from_window = readWindowState(config.features)
         for _idx, k in ipairs(DISPATCH_TRANSIENTS.entry) do config.features[k] = nil end
     end
     -- The AI response language picked for the chat (B893) is the chat's: a
@@ -6394,6 +6427,9 @@ if prune_book_text then
     -- The run's data allowance (Allow once, B395) covers its retry: the source
     -- consumed it, the retry puts it back
     retry_args.data_once = temp_config.features and temp_config.features._data_once
+    -- So are its chat window's chips and picks: a book kept out of the first
+    -- request (Send book info off) was named in the second (B1003)
+    retry_args.from_window = from_window
     -- The model a run option applied (B345): the unusable-X-Ray retry runs on it
     -- again (X-Ray takes a run option's model only; the bake consumed the pick)
     local applied_run_model = temp_config.features and temp_config.features._run_model
@@ -7264,6 +7300,7 @@ if prune_book_text then
                         ok_text = _("Try again"),
                         ok_callback = function()
                             local src = retry_args[4]
+                            putWindowState(src and src.features, retry_args.from_window)
                             if retry_args.run_variant and src and src.features then
                                 src.features._run_variant = retry_args.run_variant
                             end
@@ -7484,7 +7521,8 @@ if prune_book_text then
                             local d = prog and tonumber(prog.decimal)
                             if d and d > 0.01 and d < 0.995 then target = d end
                         end
-                        plugin:_startXrayLadderBuild(target and { target = target } or nil)
+                        plugin:_startXrayLadderBuild({ target = target,
+                            book_info = from_window and from_window.state._session_book_info })
                     end,
                 }}
             end
@@ -7525,8 +7563,10 @@ if prune_book_text then
         local src = XrayMerge.seedSource(cache_file, config.features,
             temp_config and temp_config.provider, ui)
         -- the source itself is not Never (seedSource); its own carried names
-        -- from a Never book stay out (B395 slice 5)
-        local canon = src and XrayMerge.namingCanonBlock(src.parsed, src.title,
+        -- from a Never book stay out (B395 slice 5). Book info on None names
+        -- no book, the earlier volume included (B1003)
+        local canon = src and XrayMerge.namingCanonBlock(src.parsed,
+            message_data._book_info_level ~= "none" and src.title or nil,
             XrayMerge.neverSourceFiles(src.parsed, config.features, temp_config and temp_config.provider, ui))
         if not canon then return end
         local msgs = history:getMessages()
@@ -8724,6 +8764,52 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
         UIManager:close(input_dialog)
         if plugin then plugin.current_input_dialog = nil end
+        -- This window's part of the run (WINDOW_STATE), read once, now that the
+        -- window is closed; runAction and the popups' own runs take it from here
+        local cf = configuration.features
+        local from_window = { typed = additional_input, state = {
+            _spoiler_free_active = cf._spoiler_free_active,
+            -- The Web chip: actions with enable_web_search = nil follow it (as
+            -- they used to follow the then-persisted global); forced true/false
+            -- flags still win.
+            _web_search_active = session_web_search == true,
+            -- Quick controls (controls_parity_plan.md §10): the *_active
+            -- consumables carry the one-shot session overrides into the
+            -- dispatch. Model/reasoning follow the Web pattern (explicit action
+            -- pins win at bake); Quick Answer additionally needs the action's
+            -- opt-in (accept_quick_answer, gated at bake). The chip's state goes
+            -- on as on or off, never as nothing said (B912): the chip stores off
+            -- as nil, and handlePredefinedPrompt takes a run with all three
+            -- consumables absent for a tap with no window, which it seeds from
+            -- Quick Answer On by Default. A chip the reader turned off was
+            -- answered quick that way.
+            _quick_answer_active = cf._session_quick_answer == true,
+            _reasoning_override_active = cf._session_reasoning,
+            _model_override_active = cf._session_model,
+            -- Session context-mode override (Scope chip, highlight facet); the
+            -- pre-extracted selection window already rides
+            -- configuration.features._selection_context_window from the entry point
+            _highlight_context_active = cf._session_highlight_context,
+            -- Attach chip (attach_plan.md §4): a flag only (handlePredefinedPrompt
+            -- builds the block from the module staging list), no big string on
+            -- the flush-exposed features table
+            _attachments_active = require("koassistant.request.attachments").count() > 0 or nil,
+            -- (what the chat keeps for its replies)
+            _session_quick_answer = cf._session_quick_answer,
+            _session_reasoning = cf._session_reasoning,
+            _session_model = cf._session_model,
+            _session_web_touched = cf._session_web_touched,
+            _session_tools_touched = cf._session_tools_touched,
+            _session_book_info = cf._session_book_info,
+            _session_language = cf._session_language,
+        } }
+        -- The window's Send book info switch and its language end with it, as at
+        -- its two closers. Left on the shared table by a popup closed with no
+        -- run, or by a run a popup starts on its own copy, they were the next
+        -- window's, a saved result's chat's, a word lookup's (B1003)
+        local function endWindow()
+            cf._session_book_info, cf._session_language = nil, nil
+        end
         if run_variant and run_label and (action.use_response_caching or action.source_selection) then
             UIManager:show(require("ui/widget/notification"):new{
                 text = T(_("Runs once with %1"), run_label), timeout = 3,
@@ -8744,8 +8830,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             require("koassistant.ui.dialogs").executeDirectAction(
                 ui_instance, action, highlighted_text or "", configuration, plugin,
                 { document_path = document_path, typed = additional_input })
+            endWindow()
             return
         end
+        endWindow()
 
         local function runAction(update_opts)
             UIManager:scheduleIn(0.1, function()
@@ -8866,48 +8954,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end
                 end
 
-                -- Thread the session Web chip into this action dispatch: actions with
-                -- enable_web_search = nil follow the chip (as they used to follow the
-                -- then-persisted global); forced true/false flags still win. Set
-                -- just-in-time — handlePredefinedPrompt consumes it from this config
-                -- right after copying, so it can't go stale on the shared table.
+                -- The window's chips and picks, just in time: handlePredefinedPrompt
+                -- consumes them from this config right after copying, so they can't
+                -- go stale on the shared table (putWindowState)
                 configuration.features = configuration.features or {}
-                configuration.features._web_search_active = session_web_search == true
-                -- Quick controls (controls_parity_plan.md §10): same just-in-time
-                -- pattern — the *_active consumables carry the one-shot session
-                -- overrides into this action dispatch (handlePredefinedPrompt
-                -- consumes them from the source right after copying). Model/
-                -- reasoning follow the Web pattern (explicit action pins win at
-                -- bake); Quick Answer additionally needs the action's opt-in
-                -- (accept_quick_answer — gated at bake). The chip's state goes
-                -- on as on or off, never as nothing said (B912): the chip
-                -- stores off as nil, and handlePredefinedPrompt takes a run
-                -- with all three consumables absent for a tap with no window,
-                -- which it seeds from Quick Answer On by Default. A chip the
-                -- reader turned off was answered quick that way.
-                configuration.features._quick_answer_active =
-                    configuration.features._session_quick_answer == true
-                configuration.features._reasoning_override_active =
-                    configuration.features._session_reasoning
-                configuration.features._model_override_active =
-                    configuration.features._session_model
-                -- Session context-mode override (Scope chip, highlight facet): same
-                -- just-in-time pattern — set-or-clear at dispatch so direct entries
-                -- (highlight menu, gestures) never see a stale value; consumed in
-                -- handlePredefinedPrompt's ambient resolution.
-                configuration.features._highlight_context_active =
-                    configuration.features._session_highlight_context
-                -- (The pre-extracted selection window already rides
-                -- configuration.features._selection_context_window from the entry
-                -- point; handlePredefinedPrompt consumes it.)
-                -- Attach chip (attach_plan.md §4): dialog-launched actions consume
-                -- staged attachments too — same just-in-time-at-dispatch pattern as
-                -- the Web chip; direct entries (no dialog, no chip) never see this.
-                -- Flag only (consumed in handlePredefinedPrompt, which builds the
-                -- block from the module staging list) — no big string on the
-                -- flush-exposed features table.
-                configuration.features._attachments_active =
-                    require("koassistant.request.attachments").count() > 0 or nil
+                require("koassistant.ui.dialogs").putWindowState(configuration.features, from_window)
                 -- Run option (B345): same just-in-time set-or-clear
                 configuration.features._run_variant = run_variant
                 -- Generate (complete) from the cache popup (Analyze Notes): the
@@ -8930,6 +8981,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- too; a run on the book itself records its source here. Runtime
         -- self-require: a file-local ref would add an upvalue to showChatGPTDialog.
         local function sourceSpec()
+            -- (its question, and the search before the answer, come ahead of
+            -- runAction: they read the window's switch here; the dispatch, or
+            -- a Cancel, consumes it)
+            configuration.features._session_book_info = from_window.state._session_book_info
             return {
                 action = action, action_id = action_id, text = highlighted_text,
                 ui = ui_instance, plugin = plugin, config = configuration,
@@ -8970,6 +9025,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 for_highlight = is_hl or nil,
                 search_default = default ~= nil and default.search == true,
                 session_spoiler = session_spoiler_free,
+                run_variant = run_variant,
+                from_window = from_window,
                 on_execute = function(popup_state)
                     runActionWithSource(popup_state, is_hl)
                 end,
@@ -9164,20 +9221,16 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- Pre-flight: show View/Update popup for other cached actions (without source_selection)
         if action.use_response_caching and not action.source_selection
                 and plugin and plugin.showCacheActionPopup then
-            local cache_opts
+            -- The popup's own rows (the X-Ray form's, Focus on a section…,
+            -- Analyze Notes' complete ones) read the run option (B345) and
+            -- this window's part of the run from here
+            local cache_opts = { run_variant = run_variant, from_window = from_window }
             -- The dialog's own book: a highlight dialog's shared book_metadata
             -- can name an earlier book, and the popup now prefers opts.file (B387)
             if document_path then
-                cache_opts = {
-                    file = document_path,
-                    book_title = book_metadata and book_metadata.title,
-                    book_author = book_metadata and book_metadata.author,
-                }
-            end
-            -- The X-Ray popup's direct rows read the run option from here (B345)
-            if run_variant then
-                cache_opts = cache_opts or {}
-                cache_opts.run_variant = run_variant
+                cache_opts.file = document_path
+                cache_opts.book_title = book_metadata and book_metadata.title
+                cache_opts.book_author = book_metadata and book_metadata.author
             end
             plugin:showCacheActionPopup(action, action_id, runAction, cache_opts)
             return
@@ -15111,10 +15164,13 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- retrieval and the plain call) are covered. The selection-context window is a
     -- consume-once transient and the selection itself died with the popup, so stash it
     -- and put it back — otherwise a retried highlight action would silently lose its
-    -- ambient context. It is the only transient a direct entry consumes (attachments and
-    -- the quick-chip overrides are dialog-launch only).
+    -- ambient context. It is the only transient a direct entry consumes; a run its
+    -- chat window's popup started (a part of the book) consumes that window's chips
+    -- and picks too, put back the same way, and carries the words typed there (B1003).
     local sc_window = configuration and configuration.features
         and configuration.features._selection_context_window
+    local from_window = opts and opts.from_window
+    local typed_words = from_window and from_window.typed or nil
     -- A stripped retry re-enters this function recursively with the web-off session
     -- transient still set (it is consumed later, inside handlePredefinedPrompt) —
     -- stash it so the stripped state STICKS across further retries and this
@@ -15135,6 +15191,8 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         local ws = bookWebSearchOverride(configuration and configuration.features, ui)
         if run_web ~= nil then
             retry_web_was_on = run_web == true
+        elseif from_window and from_window.state._web_search_active ~= nil then
+            retry_web_was_on = from_window.state._web_search_active == true
         elseif ws ~= nil then
             retry_web_was_on = ws == true
         else
@@ -15144,6 +15202,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     end
     retryDirect = function(drop)
         if configuration and configuration.features then
+            putWindowState(configuration.features, from_window)
             configuration.features._selection_context_window = sc_window
             -- Web-off retry rides the session-layer transient: createTempConfig copies
             -- it into the request config and buildUnifiedRequestConfig bakes-and-
@@ -15236,6 +15295,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 for_highlight = true,
                 search_default = default ~= nil and default.search == true,
                 session_spoiler = run_features._spoiler_free_active,
+                run_variant = rv,
                 on_execute = withPick,
                 -- Closed with no run (its X, a tap outside, Back, a cancelled
                 -- question): what the door put on the configuration for this
@@ -15272,7 +15332,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                     configuration.features._run_variant = rv
                 end
                 handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil,
-                    plugin, nil, onComplete, book_metadata)
+                    plugin, typed_words, onComplete, book_metadata)
             end)
         return
     end
@@ -15296,7 +15356,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         machine_direct = require("koassistant.books.book_settings").resolveTranslateEngine(
             mfile and SafeDocSettings.resolve(mfile, ui) or nil, configuration.features) == "machine"
     end
-    handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil, plugin, nil, onComplete, book_metadata)
+    handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil, plugin, typed_words, onComplete, book_metadata)
 end
 
 --- What a headless run hands its caller, from handlePredefinedPrompt's
@@ -15756,6 +15816,8 @@ return {
     DISPATCH_TRANSIENTS = DISPATCH_TRANSIENTS,  -- the keys a dispatch consumes from its source config
     savedResultPlace = savedResultPlace,  -- where a run saves its answer, nil for one that saves none (B930)
     dropDispatchTransients = dropDispatchTransients,  -- the funnel's Cancel clears them as a dispatch would
+    WINDOW_STATE = WINDOW_STATE,  -- what a chat window adds to a run started from it
+    putWindowState = putWindowState,  -- and its one writer
     -- A passage's run with no source pick (B935): what it sends of the book,
     -- read by the dispatch and by the funnel's question; and the pages up to
     -- the reader's place, for the source popup's so-far scopes too

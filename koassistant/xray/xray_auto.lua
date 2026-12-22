@@ -418,7 +418,8 @@ function XrayAuto.recordLadderStop(file, info, build)
     goal = rungs and rungs[#rungs] or nil,
     goal_label = rungs and build.labels and build.labels[#rungs] or nil,
     one_shot = build and build.one_shot or nil,
-    to_position = build and build.to_position or nil }
+    to_position = build and build.to_position or nil,
+    book_info = build and build.book_info }
   changed()
 end
 
@@ -449,6 +450,7 @@ function XrayAuto.resumeOpts(stop)
     target_label = bounded and stop.goal_label or nil,
     one_shot = stop.one_shot or nil,
     to_position = stop.to_position or nil,
+    book_info = stop.book_info,
   }
 end
 
@@ -1036,6 +1038,11 @@ function XrayAuto.beginLadderBuild(file, rungs, labels, opts)
     -- The kinds the build's start was allowed once (B395): every rung it
     -- planned runs under them, never the automatic continuation
     data_once = (opts and opts.data_once) or nil,
+    -- The Send book info switch of the chat window it was started from, when
+    -- the reader touched it there (false = the book is not named): every rung
+    -- it planned keeps it, and so does its Resume (B1003); an automatic build
+    -- follows the book's own setting
+    book_info = opts and opts.book_info,
     -- Planned to the reader's position (no introduction step): a Resume
     -- re-plans it the same way (B389)
     to_position = (opts and opts.to_position) or nil,

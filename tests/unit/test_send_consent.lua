@@ -643,8 +643,29 @@ TestRunner:test("the source popup's Allow once rides into every scope's run and 
     local asker = src:sub(a, b)
     TestRunner:assertEqual(asker:find("local da_feats = configuration.features", 1, true), nil,
         "the question's features table is a copy, so its once-grant never lingers on the shared config")
-    TestRunner:assertEqual(asker:find("for k, v in pairs(configuration.features or {}) do da_feats[k] = v end", 1, true) ~= nil, true,
-        "the copy")
+    TestRunner:assertEqual(asker:find("local da_feats = runFeatures()", 1, true) ~= nil, true, "the copy")
+    -- the copy itself: the shared table with the window's part and the run option the popup was opened
+    -- with, so the question names the company the run goes to (B1003), and the shared table untouched
+    local popup = src:sub((src:find("\nfunction AskGPT:_showUnifiedActionPopup(", 1, true)))
+    local copy = assert(popup:match("\n  (local function runFeatures%(%)\n.-\n  end)\n"), "runFeatures")
+    local Dialogs = require("koassistant.ui.dialogs")
+    local GEMINI = { provider = "gemini", model = "gemini-x" }
+    local shared = { features = { is_book_context = true, _session_book_info = true, _run_variant = { quick = true } } }
+    local function run(opts)
+        return assert(load("local configuration, opts, require = ...\n" .. copy .. "\nreturn runFeatures()", "runFeatures"))(
+            shared, opts, function(name)
+                return name == "koassistant.ui.dialogs" and { putWindowState = Dialogs.putWindowState } or require(name)
+            end)
+    end
+    local f = run({ run_variant = GEMINI, from_window = { state = { _session_book_info = false } } })
+    TestRunner:assertEqual(f._run_variant, GEMINI, "the run option")
+    TestRunner:assertEqual(f._session_book_info, false, "the window's switch")
+    TestRunner:assertEqual(f.is_book_context, true, "over the shared settings")
+    f = run({})
+    TestRunner:assertEqual(f._run_variant, nil, "no option: none, whatever another run left on the shared table")
+    TestRunner:assertEqual(f._session_book_info, nil, "no window: none either")
+    TestRunner:assertEqual(shared.features._session_book_info, true, "the shared table is not written")
+    TestRunner:assertEqual(shared.features._run_variant.quick, true)
 end)
 
 -- ------------------------------------------------------------------- (f)

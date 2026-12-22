@@ -200,13 +200,13 @@ TestRunner:test("every section picker in main.lua carries on_cancel; the name in
     TestRunner:assertTrue(#missing == 0, "pickers without a way back at lines " .. table.concat(missing, ", "))
     TestRunner:assertTrue(not src:find("_showSectionPicker(action,\n", 1, true), "no picker opened with a bare option table")
     -- the range picker's first pick takes the popup's reopen; the X-Ray popup passes it
-    TestRunner:assertTrue(src:find("function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel)", 1, true) ~= nil)
-    local _s, ranges = src:gsub("self_ref:_showSectionRangePicker%(action, opts and opts%.run_variant, function%(%)\n%s*self_ref:_showXrayScopePopup%(action, action_id, on_update, cached_entry, opts%)\n%s*end%)", "")
+    TestRunner:assertTrue(src:find("function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel, from_window)", 1, true) ~= nil)
+    local _s, ranges = src:gsub("self_ref:_showSectionRangePicker%(action, opts and opts%.run_variant, function%(%)\n%s*self_ref:_showXrayScopePopup%(action, action_id, on_update, cached_entry, opts%)\n%s*end, opts and opts%.from_window%)", "")
     TestRunner:assertTrue(ranges == 2, "the X-Ray popup's two range rows, got " .. ranges)
     -- both name inputs run the way back from their Cancel
     TestRunner:assertTrue(src:find("if opts and opts.on_cancel then opts.on_cancel() end", 1, true) ~= nil, "the section name input")
-    TestRunner:assertTrue(src:find("function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel)", 1, true) ~= nil, "the section X-Ray name input")
-    TestRunner:assertTrue(src:find("self_ref:_showSectionXrayNameInput(action, entry, opts and opts.run_variant, opts and opts.on_cancel)", 1, true) ~= nil, "handed on by the picker's default landing")
+    TestRunner:assertTrue(src:find("function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel, from_window)", 1, true) ~= nil, "the section X-Ray name input")
+    TestRunner:assertTrue(src:find("self_ref:_showSectionXrayNameInput(action, entry, opts and opts.run_variant, opts and opts.on_cancel,\n        opts and opts.from_window)", 1, true) ~= nil, "handed on by the picker's default landing")
 end)
 
 TestRunner:suite("the merge picker hands its reopen to the shared confirms (B394 slice 1)")

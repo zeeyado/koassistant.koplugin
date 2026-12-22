@@ -74,6 +74,15 @@ local function methodSource(main, name)
     return main:sub(a + 1, b + 4)
 end
 
+-- What a chat window adds to a run started from it (dialogs.lua): the keys, and
+-- their one writer
+local function windowStateOf(dialogs)
+    local a = assert(dialogs:find("\nlocal WINDOW_STATE = {", 1, true), "WINDOW_STATE")
+    local b = assert(dialogs:find("\nend\n", a, true), "putWindowState's end")
+    return chunkIn(dialogs:sub(a + 1, b + 4) .. "\nreturn WINDOW_STATE, putWindowState", "the window's state",
+        setmetatable({}, { __index = _G }))()
+end
+
 -- The action runner's reader of a run's book (the book its per-book settings
 -- are read from and its answer is saved with), cut from dialogs.lua, in the
 -- shape the request's per-book block calls it
@@ -867,6 +876,101 @@ TestRunner:test("a run sent to the background in a book, then the book closed: i
     if not ok then error(err, 0) end
 end)
 
+-- ── A chat window's run on part of the book, then another run ──────────────
+-- The popup such a run comes from starts it on a scrubbed copy (B1003): the
+-- window's part (its chips, the picks for this chat, Send book info) goes back
+-- on after the scrub, and nothing of it is the next run's.
+TestRunner:test("a chat window's run on part of the book, then a run from the panel: the first is the window's, the second nobody's", function()
+    local KEYS, putWindowState = windowStateOf(read("koassistant/ui/dialogs.lua"))
+    local main = read("main.lua")
+    local shared = { provider = "anthropic", features = {} }
+    local AskGPT, got, got_opts = {}, nil, nil
+    local env = setmetatable({
+        configuration = shared,
+        buildBookMetadata = function(t, a, f) return { title = t, author = a, file = f } end,
+        bookContextString = function(bm) return bm.title end,
+        getRawDocProps = function() return nil end,
+        NetworkMgr = { runWhenConnected = function(_s, f) f() end },
+        Dialogs = { putWindowState = putWindowState,
+            executeDirectAction = function(_ui, _action, _text, config, _plugin, opts) got, got_opts = config, opts end },
+    }, { __index = _G })
+    for _i, name in ipairs({ "_scrubContextFeatures", "_whenOnlineFor", "_executeBookLevelActionDirect" }) do
+        chunkIn("local AskGPT = ...\n" .. methodSource(main, name), name, env)(AskGPT)
+    end
+    local plugin = setmetatable({
+        ui = { document = { file = OPEN_BOOK }, doc_props = { title = "Open" } },
+        updateConfigFromSettings = function() end,
+    }, { __index = AskGPT })
+    local ARGUMENTS = { id = "counterarguments", text = "Counterarguments" }
+    -- every key of the list, each with a value of its own (off is false, never nil)
+    local state = {}
+    for i, k in ipairs(KEYS) do state[k] = i % 2 == 0 and "value " .. i or false end
+    TestRunner:assertTrue(#KEYS >= 14 and state._session_book_info ~= nil and state._web_search_active ~= nil)
+    -- A: from the window, with the typed words
+    plugin:_executeBookLevelActionDirect(ARGUMENTS, "counterarguments",
+        { source_mode = "full_text", from_window = { typed = "why", state = state } })
+    for _i, k in ipairs(KEYS) do
+        TestRunner:assertEqual(got.features[k], state[k], "A: " .. k .. " is the window's")
+        TestRunner:assertEqual(shared.features[k], nil, k .. " never reaches the shared table")
+    end
+    TestRunner:assertEqual(got_opts and got_opts.from_window and got_opts.from_window.typed, "why", "and its words go on with it")
+    -- B: from the panel, another chat's values still on the shared table
+    for k, v in pairs(state) do shared.features[k] = v end
+    plugin:_executeBookLevelActionDirect(ARGUMENTS, "counterarguments", { source_mode = "full_text" })
+    TestRunner:assertEqual(got_opts and got_opts.from_window, nil, "no window")
+    TestRunner:assertEqual(got.features._session_book_info, nil, "B: the book's own Book info setting")
+    TestRunner:assertEqual(got.features._session_language, nil, "and language")
+    TestRunner:assertEqual(got.features._spoiler_free_active, nil, "and spoiler protection")
+    -- a window that left a key unset clears what an earlier chat had there
+    local f = { _session_book_info = false, _session_model = { provider = "x" }, kept = 1 }
+    putWindowState(f, { state = {} })
+    TestRunner:assertTrue(f._session_book_info == nil and f._session_model == nil and f.kept == 1, "unset clears, the rest stays")
+    putWindowState(f, nil)
+    TestRunner:assertEqual(f.kept, 1, "a run with no window: nothing is touched")
+end)
+
+TestRunner:test("Send book info off and a language picked in a chat window, its popup closed with no run: the next window starts on the settings", function()
+    -- the tap's own lines, cut from the source: what the window adds is read,
+    -- then the window's switch and language end with it
+    local src = read("koassistant/ui/dialogs.lua")
+    local a = assert(src:find("local from_window = { typed = additional_input, state = {", 1, true), "the tap")
+    local b = assert(src:find("if run_variant and run_label and (action.use_response_caching or action.source_selection) then", a, true))
+    local tap = chunkIn("local cf, additional_input, session_web_search = ...\n" .. src:sub(a, b - 1)
+        .. "\nreturn from_window, endWindow", "the tap", setmetatable({}, { __index = _G }))
+    local shared = { _session_book_info = false, _session_language = "German", enable_web_search = false }
+    local from_window, endWindow = tap(shared, "why", true)
+    TestRunner:assertEqual(from_window.state._session_book_info, false, "the run it starts has the switch")
+    TestRunner:assertEqual(from_window.state._session_language, "German")
+    TestRunner:assertEqual(from_window.state._web_search_active, true, "the Web chip")
+    TestRunner:assertEqual(from_window.typed, "why")
+    endWindow()
+    TestRunner:assertEqual(shared._session_book_info, nil, "and the shared table no longer holds it")
+    TestRunner:assertEqual(shared._session_language, nil)
+    TestRunner:assertEqual(shared.enable_web_search, false, "the settings stay")
+    -- called on both ways out of the tap: a local action's, and every other's before a popup can open
+    local rest = src:sub(b, assert(src:find("local function runAction(update_opts)", b, true)))
+    TestRunner:assertTrue(rest:find("endWindow()\n            return\n        end\n        endWindow()\n", 1, true) ~= nil,
+        "the local action's return, and before any popup or run")
+    -- the passage's question and its search come before runAction: they have the switch
+    local spec = assert(src:match("\n(        local function sourceSpec%(%)\n.-\n        end)\n"), "sourceSpec")
+    TestRunner:assertTrue(spec:find("configuration.features._session_book_info = from_window.state._session_book_info", 1, true) ~= nil)
+end)
+
+TestRunner:test("an X-Ray built behind the page takes its window's Send book info, never what a later window left", function()
+    local main = read("main.lua")
+    for name, from in pairs({ _fireXrayLadderRung = "build.book_info", _fireXrayAutoUpdate = "opts.book_info" }) do
+        local body = methodSource(main, name)
+        local copied = assert(body:find("for k, v in pairs((configuration or {}).features or {}) do config_copy.features[k] = v end", 1, true), name)
+        local set = body:find("config_copy.features._session_book_info = " .. from, copied, true)
+        TestRunner:assertTrue(set ~= nil and set < assert(body:find("Dialogs.executeActionForResult(", copied, true)),
+            name .. " sets it on its copy before the request")
+    end
+    -- every start the creation form makes hands it over: five builds and an update
+    local form = methodSource(main, "_showXrayCreationChooser")
+    local _s, n = form:gsub("book_info = window_book_info", "")
+    TestRunner:assertEqual(n, 5, "the form's starts behind the page")
+end)
+
 -- ── A run sent to the background, then the next run in its window ───────────
 -- The scope popup's Run in background (B930) is one run's choice: on the run's
 -- own copy, never on the shared table, and a stray there starts nothing
@@ -881,7 +985,8 @@ TestRunner:test("a run started in the background, then the next run about that b
         bookContextString = function(bm) return bm.title end,
         getRawDocProps = function() return nil end,
         NetworkMgr = { runWhenConnected = function(_s, f) f() end },
-        Dialogs = { executeDirectAction = function(_ui, _action, _text, config) got = config end },
+        Dialogs = { executeDirectAction = function(_ui, _action, _text, config) got = config end,
+            putWindowState = select(2, windowStateOf(read("koassistant/ui/dialogs.lua"))) },
     }, { __index = _G })
     for _i, name in ipairs({ "_scrubContextFeatures", "_whenOnlineFor", "_executeBookLevelActionDirect" }) do
         chunkIn("local AskGPT = ...\n" .. methodSource(main, name), name, env)(AskGPT)

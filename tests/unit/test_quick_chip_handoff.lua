@@ -8,8 +8,9 @@
 -- chip stores "off" as nil, so a chip turned off was handed on as nothing said
 -- and the default turned Quick on again.
 --
--- These tests run the hand-off itself: the tap's own lines and the direct-entry
--- block, both cut from dialogs.lua, then the real bake.
+-- These tests run the hand-off itself: the tap's own lines (what the window adds
+-- to the run, and its one writer) and the direct-entry block, cut from
+-- dialogs.lua, then the real bake.
 --
 -- Run: lua tests/unit/test_quick_chip_handoff.lua  (or lua tests/run_tests.lua --unit)
 
@@ -41,15 +42,20 @@ do
 end
 
 --- The lines between two marks of the source, as a function of `args`.
-local function cut(first, last, args, what)
+local function cut(first, last, args, what, tail)
     local a = assert(src:find(first, 1, true), what .. ": first line not found")
     local b = assert(src:find(last, a, true), what .. ": last line not found")
-    return assert(load("local " .. args .. " = ...\n" .. src:sub(a, b - 1), "=dialogs.lua (" .. what .. ")"))
+    return assert(load("local " .. args .. " = ...\n" .. src:sub(a, b - 1) .. (tail or ""), "=dialogs.lua (" .. what .. ")"))
 end
 
--- The input window's tap on an action: the three consumables it sets
-local tapLines = cut("configuration.features._quick_answer_active =\n",
-    "-- Session context-mode override (Scope chip, highlight facet)", "configuration", "the tap")
+-- The input window's tap on an action: its part of the run read off the window,
+-- then put on the configuration the request is made from
+local windowPart = cut("local from_window = { typed = additional_input, state = {",
+    "-- The window's Send book info switch and its language end with it", "cf, additional_input, session_web_search",
+    "the tap", "\nreturn from_window")
+local function tapLines(configuration)
+    Dialogs.putWindowState(configuration.features, windowPart(configuration.features, "", false))
+end
 -- handlePredefinedPrompt's block that tells a direct entry from a window's tap
 local entryBlock = cut("do\n        local tf = temp_config.features\n        if tf and tf._quick_answer_active == nil",
     "-- Minimal popup: consume its dispatch-scoped transients.", "temp_config, prompt, ui", "the direct-entry block")

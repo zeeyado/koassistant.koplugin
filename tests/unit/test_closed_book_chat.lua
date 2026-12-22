@@ -177,7 +177,7 @@ TestRunner:test("every completion opens the artifact where the request wrote it"
         .. cut(dialogs_src, "local file = (document_path\n%s*or %(ui_instance and ui_instance%.document and ui_instance%.document%.file%))\n%s*local cached = ",
             "the pre-flight read"), "pre-flight"))
     TestRunner:assertEqual(preflight(B, openUi(A)), B, "the dialog's book before the open one")
-    TestRunner:assertTrue(dialogs_src:find("cache_opts = {\n                    file = document_path,", 1, true),
+    TestRunner:assertTrue(dialogs_src:find("if document_path then\n                cache_opts.file = document_path\n", 1, true),
         "the cached-action popup gets the dialog's book")
 end)
 

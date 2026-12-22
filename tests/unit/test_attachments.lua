@@ -129,6 +129,8 @@ function T:runAll()
                 "cache_as_summary", "dictionary_view", "translate_view", "compact_view" }) do
             self:assert(Attachments.skippedBy({ [flag] = true }), flag)
         end
+        -- (a part of the book saved under a name of its own: B1003)
+        self:assert(Attachments.skippedBy({ id = "counterarguments", _section_scope = { cache_key = "k" } }), "a saved part")
         self:assert(not Attachments.skippedBy({ id = "explain" }), "a plain action takes them")
         self:assert(not Attachments.skippedBy(nil), "no action (a freeform Send) takes them")
     end)

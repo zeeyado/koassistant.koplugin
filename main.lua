@@ -9656,6 +9656,7 @@ function AskGPT:showCacheActionPopup(action, action_id, on_update, opts)
             on_select = function(entry)
               self_ref:_showSectionNameInput(action, action_id, entry, {
                 run_variant = opts and opts.run_variant or nil,
+                from_window = opts and opts.from_window or nil,
                 on_cancel = function() self_ref:showCacheActionPopup(action, action_id, on_update, opts) end,
               })
             end,
@@ -9807,6 +9808,7 @@ function AskGPT:showCacheActionPopup(action, action_id, on_update, opts)
           on_select = function(entry)
             self_ref:_showSectionNameInput(action, action_id, entry, {
               run_variant = opts and opts.run_variant or nil,
+              from_window = opts and opts.from_window or nil,
               on_cancel = function() self_ref:showCacheActionPopup(action, action_id, on_update, opts) end,
             })
           end,
@@ -9886,7 +9888,8 @@ function AskGPT:_showAnalyzeNotesScopePopup(action, action_id, on_update, cached
           on_update({ complete_analysis = true })
         else
           self_ref:_executeBookLevelActionDirect(action, action_id,
-            { complete_analysis = true, run_variant = opts and opts.run_variant })
+            { complete_analysis = true, run_variant = opts and opts.run_variant,
+              from_window = opts and opts.from_window })
         end
       end,
     }})
@@ -9957,7 +9960,8 @@ function AskGPT:_showAnalyzeNotesScopePopup(action, action_id, on_update, cached
           on_update({ complete_analysis = true })
         else
           self_ref:_executeBookLevelActionDirect(action, action_id,
-            { complete_analysis = true, run_variant = opts and opts.run_variant })
+            { complete_analysis = true, run_variant = opts and opts.run_variant,
+              from_window = opts and opts.from_window })
         end
       end,
     }})
@@ -9989,7 +9993,10 @@ end
 ---   (Dialogs.defaultSource's `search`, asked by the caller with the run's own
 ---   configuration: B974, one default for every door), on_cancel = function()
 ---   called when the popup ends with no run (its X, a tap outside, Back, a
----   cancelled or refused data question)
+---   cancelled or refused data question), run_variant = the long-press option
+---   of this run and from_window = the chat window's part of it (WINDOW_STATE
+---   in dialogs.lua), for the runs the popup starts itself (a part of the work,
+---   a summary made on the way)
 ---   state = { source = "full_text"|"summary"|"ai_knowledge",
 ---             scope = "full"|"section"|"read_so_far"|"chapter"|"chapter_so_far"|"from_section"|"range",
 ---             section_entry = table|nil, section_label = string|nil }
@@ -10028,7 +10035,18 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   -- trust for the provider the action really goes to, then the switch. A text
   -- source is offered unless the value is Never (B395 slice 2): on Ask the
   -- Run button asks the question for the chosen source.
-  local features = configuration and configuration.features or {}
+  -- Judged on what THIS run was started with (B1003): a model picked at a long
+  -- press or in the chat window sends it to that model's provider, which the
+  -- question names. A door with no window has none of a chat's picks, whatever
+  -- an earlier chat left on the shared table.
+  local function runFeatures()
+    local f = {}
+    for k, v in pairs(configuration and configuration.features or {}) do f[k] = v end
+    require("koassistant.ui.dialogs").putWindowState(f, opts.from_window or { state = {} })
+    f._run_variant = opts.run_variant
+    return f
+  end
+  local features = runFeatures()
   local text_extraction_enabled, text_never_layer
   do
     local Gates = require("koassistant.request.privacy_gates")
@@ -10855,6 +10873,10 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               local section_entry, section_label, section_opts = sectionPick()
               if section_entry then
                 section_opts.in_background = state.in_background
+                -- what the door started this run with: a long-press option and
+                -- the chat window's part (B1003; a run on the whole work takes
+                -- both in the caller's on_execute)
+                section_opts.run_variant, section_opts.from_window = opts.run_variant, opts.from_window
                 self_ref:_executeSectionAction(action, action_id, section_entry, section_label, section_opts)
               elseif state.scope == "full" and not opts.for_highlight then
                 -- Check for existing full-document cache and warn before replacing
@@ -10936,9 +10958,9 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                 self_ref:_generateSummaryAndContinue(function()
                   state.source = "summary"
                   continueWithAction()
-                end, scope, state.data_once, state.in_background)
+                end, scope, state.data_once, state.in_background, opts)
               elseif state.source == "summary" and not getSummaryAvailable() then
-                self_ref:_generateSummaryAndContinue(continueWithAction, nil, state.data_once, state.in_background)
+                self_ref:_generateSummaryAndContinue(continueWithAction, nil, state.data_once, state.in_background, opts)
               else
                 continueWithAction()
               end
@@ -10952,8 +10974,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             -- A private copy: the question's Allow once must ride state.data_once
             -- into the run's own config and never stay on the shared one (it did,
             -- and later runs passed the gate without a question; 2026-10-19)
-            local da_feats = {}
-            for k, v in pairs(configuration.features or {}) do da_feats[k] = v end
+            local da_feats = runFeatures()
             local da_amount
             if state.scope == "full" and not is_to_position then
               da_amount = _("the whole text of this book")
@@ -11094,7 +11115,11 @@ end
 --- @param data_once table|nil: the kinds the popup's question allowed once (B395)
 --- @param then_background boolean|nil: the action after it was started in the
 ---   background (B930): the reader waits for the summary alone, and is told so
-function AskGPT:_generateSummaryAndContinue(on_done, section_scope, data_once, then_background)
+--- @param run table|nil { run_variant, from_window } what the run it is made
+---   for was started with: a reader who keeps the book's name out of that run
+---   keeps it out of this request too (B1003). The model stays the usual one:
+---   the summary is the book's, for every later run
+function AskGPT:_generateSummaryAndContinue(on_done, section_scope, data_once, then_background, run)
   self:updateConfigFromSettings()
   local config_copy = {}
   for k, v in pairs(configuration or {}) do
@@ -11110,6 +11135,13 @@ function AskGPT:_generateSummaryAndContinue(on_done, section_scope, data_once, t
   if data_once then
     require("koassistant.request.privacy_gates").grantOnce(config_copy.features,
       self.ui and self.ui.document and self.ui.document.file, data_once)
+  end
+  if run then
+    local variant, window = run.run_variant, run.from_window
+    config_copy.features._session_book_info = window and window.state._session_book_info
+    if variant and variant.book_info then
+      config_copy.features._run_variant = { book_info = variant.book_info }
+    end
   end
 
   -- Section scope: propagate to config for text extraction scoping and cache saving
@@ -11328,6 +11360,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
             UIManager:close(dialog)
             self_ref:_showSectionPicker(action, {
               run_variant = opts and opts.run_variant or nil,
+              from_window = opts and opts.from_window or nil,
               on_cancel = function()
                 self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
               end,
@@ -11340,7 +11373,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
             UIManager:close(dialog)
             self_ref:_showSectionRangePicker(action, opts and opts.run_variant, function()
               self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
-            end)
+            end, opts and opts.from_window)
           end,
         }})
       end
@@ -11758,6 +11791,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
             UIManager:close(dialog)
             self_ref:_showSectionPicker(action, {
               run_variant = opts and opts.run_variant or nil,
+              from_window = opts and opts.from_window or nil,
               on_cancel = function()
                 self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
               end,
@@ -11770,7 +11804,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
             UIManager:close(dialog)
             self_ref:_showSectionRangePicker(action, opts and opts.run_variant, function()
               self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
-            end)
+            end, opts and opts.from_window)
           end,
         }})
       end
@@ -12315,7 +12349,8 @@ function AskGPT:_showSectionPicker(action, opts)
     if opts and opts.on_select then
       opts.on_select(entry)
     else
-      self_ref:_showSectionXrayNameInput(action, entry, opts and opts.run_variant, opts and opts.on_cancel)
+      self_ref:_showSectionXrayNameInput(action, entry, opts and opts.run_variant, opts and opts.on_cancel,
+        opts and opts.from_window)
     end
     return true
   end
@@ -12349,7 +12384,7 @@ end
 --- TOC picks → one synthetic entry spanning both (union span, composite label),
 --- which rides the normal name-input + generate path — one API call instead of
 --- build-per-chapter + merge. Picks may come in either order.
-function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel)
+function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel, from_window)
   local self_ref = self
   self:_showSectionPicker(action, {
     title = _("Section range: pick the first section"),
@@ -12360,7 +12395,7 @@ function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel)
         title = _("Section range: pick the last section"),
         on_cancel = function()
           -- Back one step: re-open the first pick, not abandon the flow
-          self_ref:_showSectionRangePicker(action, run_variant, on_cancel)
+          self_ref:_showSectionRangePicker(action, run_variant, on_cancel, from_window)
         end,
         on_select = function(second)
           local a, b = first, second
@@ -12376,7 +12411,7 @@ function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel)
               depth = math.min(a.depth or 1, b.depth or 1),
             }
           end
-          self_ref:_showSectionXrayNameInput(action, entry, run_variant, on_cancel)
+          self_ref:_showSectionXrayNameInput(action, entry, run_variant, on_cancel, from_window)
         end,
       })
     end,
@@ -12475,6 +12510,10 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
   local ButtonDialog = require("ui/widget/buttondialog")
   local XrayAuto = require("koassistant.xray.xray_auto")
   local self_ref = self
+  -- The Send book info switch of the chat window the form was opened from: a
+  -- build it starts keeps it for every step (B1003). "As I read" is the book's
+  -- standing state and follows the book's setting
+  local window_book_info = opts and opts.from_window and opts.from_window.state._session_book_info
   local doc = self.ui and self.ui.document
   if not doc then
     -- File-browser entry: no live document, so only the one-request paths exist
@@ -12485,7 +12524,8 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
         {{ text = _("The whole book"), callback = function()
           UIManager:close(fb_dialog)
           self_ref:_executeBookLevelActionDirect(action, action_id,
-            { full_document = true, run_variant = opts and opts.run_variant })
+            { full_document = true, run_variant = opts and opts.run_variant,
+              from_window = opts and opts.from_window })
         end }},
         {{ text = _("Up to my reading position"), callback = function()
           UIManager:close(fb_dialog)
@@ -12666,7 +12706,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
           self_ref:_enableXrayFollowForBook(decimal)
         end
       elseif cr.delivery == "checkpoints" then
-        local bo = { rebuild = rebuild_pick or nil }
+        local bo = { rebuild = rebuild_pick or nil, book_info = window_book_info }
         if cr.coverage == "position" then
           bo.target, bo.to_position = decimal, true
         elseif cr.coverage == "target" then
@@ -12678,7 +12718,8 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
           -- Position update in background: the plain background UPDATE of
           -- the installed artifact — the ladder one-shot plans from the
           -- rung top and no-ops when a rung is built ahead of the reader
-          self_ref:_fireXrayAutoUpdate({ manual = true, run_variant = opts and opts.run_variant })
+          self_ref:_fireXrayAutoUpdate({ manual = true, run_variant = opts and opts.run_variant,
+            book_info = window_book_info })
         else
           -- Item 50(a): whole-book/position single request through the
           -- silent one-step machinery (install + notification; cancel like
@@ -12687,7 +12728,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
             one_shot = true,
             rebuild = rebuild_pick or nil,
             target = cr.coverage == "position" and decimal or nil,
-            run_variant = opts and opts.run_variant,
+            run_variant = opts and opts.run_variant, book_info = window_book_info,
           })
         end
       else
@@ -12698,7 +12739,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
             -- foreground update against the void)
             self_ref:_startXrayLadderBuild({
               one_shot = true, rebuild = true, target = decimal,
-              run_variant = opts and opts.run_variant })
+              run_variant = opts and opts.run_variant, book_info = window_book_info })
           else
             on_update()
           end
@@ -12707,16 +12748,18 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
             -- Round 23: extending an incremental base to 100% is an UPDATE,
             -- not a fresh complete-track analysis
             self_ref:_executeBookLevelActionDirect(action, action_id,
-              { update_to_full = true, run_variant = opts and opts.run_variant })
+              { update_to_full = true, run_variant = opts and opts.run_variant,
+                from_window = opts and opts.from_window })
           else
             self_ref:_executeBookLevelActionDirect(action, action_id,
               { full_document = true, xray_rebuild = rebuild_pick or nil,
-                run_variant = opts and opts.run_variant })
+                run_variant = opts and opts.run_variant, from_window = opts and opts.from_window })
           end
         else
           self_ref:_startXrayLadderBuild({
             target = cr.target, target_label = cr.target_label, one_shot = true,
-            rebuild = rebuild_pick or nil, run_variant = opts and opts.run_variant })
+            rebuild = rebuild_pick or nil, run_variant = opts and opts.run_variant,
+            book_info = window_book_info })
         end
       end
     end
@@ -13617,7 +13660,7 @@ end
 --- Show name input for a Section X-Ray, then trigger generation.
 --- @param action table: The base xray action definition
 --- @param entry table: TOC entry { title, start_page, end_page, depth }
-function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel)
+function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel, from_window)
   local InputDialog = require("ui/widget/inputdialog")
   local ActionCache = require("koassistant.artifacts.action_cache")
   local Actions = require("koassistant.prompts.actions")
@@ -13678,7 +13721,7 @@ function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel)
                     text = _("Replace"),
                     callback = function()
                       UIManager:close(confirm_dialog)
-                      self_ref:_generateSectionXray(action, entry, label, cache_label, run_variant)
+                      self_ref:_generateSectionXray(action, entry, label, cache_label, run_variant, from_window)
                     end,
                   }},
                   {{
@@ -13691,7 +13734,7 @@ function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel)
               }
               UIManager:show(confirm_dialog)
             else
-              self_ref:_generateSectionXray(action, entry, label, cache_label, run_variant)
+              self_ref:_generateSectionXray(action, entry, label, cache_label, run_variant, from_window)
             end
           end,
         },
@@ -13756,7 +13799,7 @@ end
 --- @param entry table: TOC entry { title, start_page, end_page }
 --- @param label string: Display label for the section
 --- @param cache_label string: Sanitized label for cache key
-function AskGPT:_generateSectionXray(action, entry, label, cache_label, run_variant)
+function AskGPT:_generateSectionXray(action, entry, label, cache_label, run_variant, from_window)
   local Actions = require("koassistant.prompts.actions")
   local ActionCache = require("koassistant.artifacts.action_cache")
 
@@ -13779,7 +13822,7 @@ function AskGPT:_generateSectionXray(action, entry, label, cache_label, run_vari
   section_action._section_scope = scope
 
   self:_executeBookLevelActionDirect(section_action, "section_xray",
-    { section_xray = scope, run_variant = run_variant })
+    { section_xray = scope, run_variant = run_variant, from_window = from_window })
 end
 
 --- Execute a generic section action (non-X-Ray).
@@ -13865,8 +13908,10 @@ function AskGPT:_sectionRun(action, action_id, entry, label, opts)
   end
 
   local exec_opts = { section_scope = scope }
-  -- A run option from the entry popup (B345), and the popup's data allowance (B395)
+  -- A run option from the entry popup (B345), the chat window's part (B1003),
+  -- and the popup's data allowance (B395)
   exec_opts.run_variant = opts and opts.run_variant
+  exec_opts.from_window = opts and opts.from_window
   exec_opts.data_once = opts and opts.data_once
   -- (the popup's Run in background, B930)
   exec_opts.in_background = opts and opts.in_background
@@ -16329,6 +16374,8 @@ function AskGPT:_fireXrayAutoUpdate(opts)
   if opts.data_once then
     require("koassistant.request.privacy_gates").grantOnce(config_copy.features, file, opts.data_once)
   end
+  -- (as every step of a build: _fireXrayLadderRung)
+  config_copy.features._session_book_info = opts.book_info
   self:_asBookRun(config_copy.features)
   config_copy.features._background_request = true
   config_copy.features._is_book_level_action = true
@@ -16359,8 +16406,9 @@ function AskGPT:_fireXrayAutoUpdate(opts)
   run.killed_for_sleep = nil
   run.phase = start_line
   -- The reader's Allow once covers the run they started, a re-run after a
-  -- sleep included (as a build's covers its every step)
-  run.data_once = opts.data_once
+  -- sleep included (as a build's covers its every step), and so does their
+  -- window's Send book info switch
+  run.data_once, run.book_info = opts.data_once, opts.book_info
   if run.task then run.task:setPhase(start_line) end
   XrayAuto.beginFlight(file)
   -- No watchdog (retired 2026-08-05, maintainer): a kill is lossy — the
@@ -17290,8 +17338,10 @@ function AskGPT:_startXrayLadderBuild(build_opts)
                 to_position = build_opts and build_opts.to_position or nil,
                 -- a run option (B345) rides a one-shot build only; chains keep the default
                 run_variant = one_shot and build_opts and build_opts.run_variant or nil,
-                -- the start's allowance (B395) covers every rung
-                data_once = build_opts and build_opts.data_once or nil })
+                -- the start's allowance (B395) covers every rung, and so does
+                -- the Send book info switch of the window it came from
+                data_once = build_opts and build_opts.data_once or nil,
+                book_info = build_opts and build_opts.book_info })
             self_ref:_fireXrayLadderRung()
           end,
         }},
@@ -17485,6 +17535,9 @@ function AskGPT:_fireXrayLadderRung()
   if build.data_once then
     require("koassistant.request.privacy_gates").grantOnce(config_copy.features, file, build.data_once)
   end
+  -- So does what its chat window said about the book's name, and nothing a
+  -- later window left on the shared table stands in for it (B1003)
+  config_copy.features._session_book_info = build.book_info
   config_copy.features._ladder_target_ratio = target
   config_copy.features._ladder_base = base
   config_copy.features._ladder_intro = is_intro or nil
@@ -17628,6 +17681,7 @@ function AskGPT:_fireXrayLadderRung()
           self_ref:_startXrayLadderBuild({
             target = (goal and goal < 1.0 - 0.005) and goal or nil,
             target_label = cur.labels and cur.labels[#cur.rungs] or nil,
+            book_info = cur.book_info,
           })
           return
         end
@@ -18031,8 +18085,9 @@ function AskGPT:_resumeSleptXrayUpdate()
   -- and so does what the reader allowed this run once: it is the same run,
   -- sent again (were that no longer enough, the send asks as any send does)
   local run = self._xray_bg_update
-  local once = run and run.file == file and run.data_once or nil
-  self:_fireXrayAutoUpdate({ manual = true, run_variant = rv, data_once = once })
+  if not (run and run.file == file) then run = {} end
+  self:_fireXrayAutoUpdate({ manual = true, run_variant = rv, data_once = run.data_once,
+    book_info = run.book_info })
   -- Nothing may have started (Wi-Fi off again, nothing left to update): its
   -- row follows
   self:_scheduleXrayBuildTask()
@@ -18721,6 +18776,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
         callback = function()
           UIManager:close(dialog)
           self_ref:_showUnifiedActionPopup(action, action_id, {
+            run_variant = run_variant,
             on_execute = function(popup_state)
               self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = popup_state.source, run_variant = run_variant,
@@ -18792,6 +18848,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
           callback = function()
             UIManager:close(nc_dialog)
             self_ref:_showUnifiedActionPopup(action, action_id, {
+              run_variant = run_variant,
               on_execute = function(popup_state)
                 self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = popup_state.source, run_variant = run_variant,
@@ -18813,6 +18870,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
         UIManager:show(nc_dialog)
       else
         self:_showUnifiedActionPopup(action, action_id, {
+          run_variant = run_variant,
           on_execute = function(popup_state)
             self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = popup_state.source, run_variant = run_variant,
@@ -18837,6 +18895,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
   if action.source_selection then
     local self_ref = self
     self:_showUnifiedActionPopup(action, action_id, {
+      run_variant = run_variant,
       on_execute = function(popup_state)
         self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = popup_state.source, run_variant = run_variant,
@@ -18882,6 +18941,10 @@ function AskGPT:_executeBookLevelActionDirect(action, action_id, opts)
   if configuration and configuration.features then
     configuration.features._spoiler_scope_consent = nil
   end
+  -- A run started for a chat window (a part of the book, an X-Ray of the whole
+  -- book) is that window's: its chips and picks go back on after the scrub,
+  -- which takes every other chat's off (B1003)
+  Dialogs.putWindowState(config_copy.features, opts and opts.from_window)
   config_copy.features.is_book_context = true  -- Signal book context to getPromptContext()
   -- An allowance for this run (Allow once, B395) is only ever the one the
   -- popup's question handed over (opts.data_once, the kinds): a record left on
@@ -18959,7 +19022,8 @@ function AskGPT:_executeBookLevelActionDirect(action, action_id, opts)
       book_context,
       config_copy,
       self,
-      opts and opts.run_variant and { run_variant = opts.run_variant } or nil
+      opts and (opts.run_variant or opts.from_window)
+        and { run_variant = opts.run_variant, from_window = opts.from_window } or nil
     )
   end)
 end

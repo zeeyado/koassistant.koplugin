@@ -1514,7 +1514,8 @@ end
 --- name on the entry, the earlier name in "aliases" when the text supports the
 --- identification. Pure.
 --- @param source_parsed table Predecessor's parsed X-Ray
---- @param source_title string|nil
+--- @param source_title string|nil its title; nil when nothing may name the
+---   book (Book info on None: the earlier volume's title names the series)
 --- @return string|nil block Framed prompt block (nil when nothing to list)
 function XrayMerge.namingCanonBlock(source_parsed, source_title, exclude_files)
     if type(source_parsed) ~= "table" then return nil end
@@ -1557,9 +1558,9 @@ function XrayMerge.namingCanonBlock(source_parsed, source_title, exclude_files)
     for _idx, key in ipairs(order) do
         lines[#lines + 1] = key .. ": " .. table.concat(bucket[key], "; ")
     end
-    return "[Earlier book reference]\nThis book is part of the same series as \""
-        .. (source_title or "?")
-        .. "\", whose X-Ray already exists. The names below are an ALIAS BRIDGE, not naming "
+    return "[Earlier book reference]\nThis book is part of the same series as "
+        .. (source_title and ("\"" .. source_title .. "\"") or "another book")
+        .. ", whose X-Ray already exists. The names below are an ALIAS BRIDGE, not naming "
         .. "instructions. Name every entry the way THIS book names it — an entry's \"name\" "
         .. "must be a name this book's text actually uses. If one of your entries is clearly "
         .. "the same person, place or term as one below, add that earlier name to that "

@@ -171,11 +171,22 @@ function RunOptions.rememberPick(plugin, provider, model)
     plugin.settings:flush()
 end
 
+--- Whether this run is one on part of the work whose answer the book keeps
+--- (AskGPT:_sectionRun and _generateSectionXray: the copy of the action such a
+--- run uses has its caching flags off, and the place the answer goes to in its
+--- scope). A passage's own bound carries no such place.
+function RunOptions.savesPart(action)
+    local scope = type(action) == "table" and action._section_scope
+    return type(scope) == "table" and scope.cache_key ~= nil
+end
+
 --- Artifact actions take the model part of a run option only: their output is
 --- cached, parsed or merged, and their reasoning / Quick settings protect that.
+--- The same on part of the work, where it is saved too.
 function RunOptions.isModelOnly(action)
     if type(action) ~= "table" then return false end
     return action.use_response_caching == true
+        or RunOptions.savesPart(action)
         or action.cache_as_xray == true
         or action.cache_as_analyze == true
         or action.cache_as_summary == true

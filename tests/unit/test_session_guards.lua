@@ -222,8 +222,9 @@ TestRunner:test("a book-level run keeps the consent to read past the position ac
     local configuration = { features = { _spoiler_scope_consent = true, is_library_context = true } }
     local config_copy = { features = {} }
     for k, v in pairs(configuration.features) do config_copy.features[k] = v end
-    local env = setmetatable({ self = AskGPT, config_copy = config_copy, configuration = configuration },
-        { __index = _G })
+    local env = setmetatable({ self = AskGPT, config_copy = config_copy, configuration = configuration,
+        -- (what a chat window adds goes on after the scrub: test_shared_state)
+        Dialogs = { putWindowState = function() end } }, { __index = _G })
     local chunk = assert((loadstring or load)(runner:sub(a, b - 1), "consent", "t", env))
     if setfenv then setfenv(chunk, env) end
     chunk()

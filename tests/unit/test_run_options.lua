@@ -141,6 +141,13 @@ TestRunner:test("artifact actions take model buttons only", function()
         TestRunner:assertTrue(RunOptions.isModelOnly(a), a.id .. " is model-only")
     end
     TestRunner:assertFalse(RunOptions.isModelOnly(PROSE), "prose is not")
+    -- A part of the book saved under a name of its own: the run's copy of the
+    -- action has its caching flags off, and its answer is kept all the same
+    -- (B1003). A bound that names no place to save in is no such part
+    TestRunner:assertTrue(RunOptions.isModelOnly({ id = "counterarguments",
+        _section_scope = { start_page = 3, end_page = 9, cache_key = "_section:arguments:c1" } }), "a saved part")
+    TestRunner:assertFalse(RunOptions.isModelOnly({ id = "counterarguments",
+        _section_scope = { start_page = 1, end_page = 9 } }), "a part that is only read")
 end)
 
 TestRunner:test("Fast equal to what the action runs on, a missing tier, a keyless provider: hidden", function()

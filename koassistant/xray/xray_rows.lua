@@ -225,9 +225,12 @@ function XrayRows.versionRows(ctx)
                         text = _("Update in background (keep reading)"),
                         callback = function()
                             if retire then retire() end
-                            -- a run option from the popup (B345) rides along
+                            -- a run option from the popup (B345) rides along,
+                            -- and its chat window's Send book info switch
+                            local window = ctx.list_opts and ctx.list_opts.from_window
                             plugin:_fireXrayAutoUpdate({ manual = true,
-                                run_variant = ctx.list_opts and ctx.list_opts.run_variant })
+                                run_variant = ctx.list_opts and ctx.list_opts.run_variant,
+                                book_info = window and window.state._session_book_info })
                         end,
                     }}} or nil,
                 })

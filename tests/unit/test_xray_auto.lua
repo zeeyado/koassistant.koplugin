@@ -2158,6 +2158,16 @@ TestRunner:test("B389: a stop keeps its build's goal, and Resume re-plans that b
   opts = XrayAuto.resumeOpts(XrayAuto.lastLadderStop("/books/r.epub"))
   TestRunner:assertEqual(opts.one_shot, true, "one request again")
   TestRunner:assertEqual(opts.target, nil, "the whole book needs no target")
+  TestRunner:assertEqual(opts.book_info, nil, "nothing said about the book's name: the book's own setting")
+  -- A build started from a chat window with Send book info off (B1003): off is
+  -- `false`, which must reach the steps and the Resume as false, never as nil
+  XrayAuto.beginLadderBuild("/books/r.epub", { 0.1, 0.2 }, nil, { book_info = false })
+  b = XrayAuto.ladderBuild()
+  TestRunner:assertEqual(b.book_info, false, "the build keeps its window's switch")
+  XrayAuto.endLadderBuild()
+  XrayAuto.recordLadderStop("/books/r.epub", { step = 1, total = 2, kind = "cancelled" }, b)
+  opts = XrayAuto.resumeOpts(XrayAuto.lastLadderStop("/books/r.epub"))
+  TestRunner:assertEqual(opts.book_info, false, "and so does its Resume")
   -- No stop on record: continue to the end, as before
   TestRunner:assertEqual(next(XrayAuto.resumeOpts(nil)), nil, "no stop: plain continue")
 end)

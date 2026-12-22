@@ -1043,7 +1043,7 @@ TestRunner:test("the hand-off runs: an update a sleep stopped is sent again as t
     AskGPT:_resumeSleptXrayUpdate()
     TestRunner:assertEqual(#sent, 0, "nothing waits: nothing is sent")
 
-    AskGPT._xray_bg_update = { file = FILE, data_once = { "book_text" } }
+    AskGPT._xray_bg_update = { file = FILE, data_once = { "book_text" }, book_info = false }
     AskGPT._xray_update_after_sleep = FILE
     AskGPT._xray_update_after_sleep_variant = { provider = "other" }
     XrayAuto.beginFlight(FILE)
@@ -1057,6 +1057,7 @@ TestRunner:test("the hand-off runs: an update a sleep stopped is sent again as t
     TestRunner:assertTrue(sent[1].manual == true, "as the reader's own run")
     TestRunner:assertEqual(sent[1].run_variant.provider, "other", "with the run option it had")
     TestRunner:assertEqual(sent[1].data_once[1], "book_text", "and with what the reader allowed this run once")
+    TestRunner:assertEqual(sent[1].book_info, false, "and with its chat window's Send book info off (B1003)")
     TestRunner:assertTrue(sent[1].data_asked == nil,
         "not marked as asked: were the allowance no longer enough, the send asks")
     TestRunner:assertTrue(AskGPT._xray_update_after_sleep == nil and AskGPT._xray_update_after_sleep_variant == nil,
@@ -1066,14 +1067,15 @@ TestRunner:test("the hand-off runs: an update a sleep stopped is sent again as t
     TestRunner:assertEqual(#sent, 1, "one send for one wait")
 
     -- another book's record is not this run's allowance
-    AskGPT._xray_bg_update = { file = "/books/b.epub", data_once = { "book_text" } }
+    AskGPT._xray_bg_update = { file = "/books/b.epub", data_once = { "book_text" }, book_info = true }
     AskGPT._xray_update_after_sleep = FILE
     AskGPT:_resumeSleptXrayUpdate()
     TestRunner:assertTrue(sent[2] ~= nil and sent[2].data_once == nil, "another book's allowance is never carried")
+    TestRunner:assertTrue(sent[2].book_info == nil, "nor its window's switch")
 
     -- the send keeps the allowance on the run's record (source: the function is the request itself)
     local fire = mainFunction("_fireXrayAutoUpdate")
-    local kept = fire:find("run.data_once = opts.data_once", 1, true)
+    local kept = fire:find("run.data_once, run.book_info = opts.data_once, opts.book_info", 1, true)
     TestRunner:assertTrue(kept ~= nil and kept < fire:find("XrayAuto.beginFlight(file)", 1, true),
         "the record takes the run's allowance before the request starts")
     package.loaded["koassistant.xray.xray_auto"] = nil

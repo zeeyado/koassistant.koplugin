@@ -107,13 +107,14 @@ function Attachments.clear()
 end
 
 --- Whether an action takes no attachments (D12, B395 slice 5): one that
---- writes an artifact, and the dictionary and translate family, whose
---- answers are no chat about the attachment. Attachments ride a freeform
---- Send and plain actions only. Pure.
+--- writes an artifact (one on part of the work too), and the dictionary and
+--- translate family, whose answers are no chat about the attachment.
+--- Attachments ride a freeform Send and plain actions only. Pure.
 function Attachments.skippedBy(action)
     return type(action) == "table" and (action.use_response_caching or action.cache_as_xray
         or action.cache_as_analyze or action.cache_as_summary or action.dictionary_view
-        or action.translate_view or action.compact_view) and true or false
+        or action.translate_view or action.compact_view
+        or require("koassistant.request.run_options").savesPart(action)) and true or false
 end
 
 --- B525: an action that skips the staged attachments drops them, so they

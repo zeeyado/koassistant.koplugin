@@ -1148,6 +1148,18 @@ TestRunner:test("namingCanonBlock: identity handles only, canon categories only"
         "identity handles only — never content")
     TestRunner:assertTrue(XrayMerge.namingCanonBlock({ type = "fiction" }, "X") == nil,
         "nothing to list -> nil, no empty frame")
+    -- Book info on None names no book: the earlier volume's title would name
+    -- the series (B1003)
+    local unnamed = XrayMerge.namingCanonBlock(source, nil)
+    TestRunner:assertTrue(unnamed:find("part of the same series as another book, whose X-Ray already exists", 1, true) ~= nil,
+        "no title: another book")
+    TestRunner:assertTrue(unnamed:find("The Lamp", 1, true) == nil and unnamed:find("Mira Alvsund", 1, true) ~= nil,
+        "the names still ride")
+    local f = assert(io.open("koassistant/ui/dialogs.lua", "r"))
+    local dialogs = f:read("*a")
+    f:close()
+    TestRunner:assertTrue(dialogs:find("namingCanonBlock(src.parsed,\n            message_data._book_info_level ~= \"none\" and src.title or nil,", 1, true) ~= nil,
+        "the request hands the title over only where a book may be named")
 end)
 
 local MANUAL_WAKE_JSON = [[{
