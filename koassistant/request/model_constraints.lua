@@ -1296,14 +1296,6 @@ ModelConstraints.reasoning_profiles = {
           budget_map = { low = 8000, medium = 16000, high = 24000, max = 32000 },
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } },
           needs_temp_1 = true },
-        -- Opus 4.5: still served under its dated id (deprecated; Anthropic's list of
-        -- 2026-12-22 gives 2027-01-22 as its last day) and older than adaptive thinking,
-        -- which it refuses. The row is here so that the id stays LISTED and is never
-        -- read as an unlisted Claude (ModelConstraints.unlisted, which sends adaptive):
-        -- no controls, nothing sent, as before. It takes budget mode, which nothing
-        -- offers for a model on its way out.
-        { match = "claude-opus-4-5", axis = "none", default_state = "off",
-          can_disable = false, can_enable = false },
     },
     openai = {
         -- GPT-6 (probed 2026-09-28): REASONS BY DEFAULT, unlike 5.6 (unset effort spends
@@ -2145,6 +2137,18 @@ ModelConstraints.unlisted = {
     -- budget mode.
     anthropic = {
         family = "claude",
+        -- The family's ids from before adaptive thinking (Claude 4.5 and earlier;
+        -- Haiku 4.5 has a row above). They refuse what the entry sends, so they
+        -- are never given it and resolve as they always did: nothing sent about
+        -- thinking, the reader's temperature. Of these Anthropic still serves Opus
+        -- 4.5 alone, until 2027-01-22 (its list of 2026-12-22), and a pick of that
+        -- one goes out as its replacement (ModelLists._retired); a server of the
+        -- reader's own may serve any of them.
+        -- `older` = a generation, every id that goes on from the name with "-" or
+        -- "."; `older_ids` = one model, its id and its dated forms.
+        older = { "claude-1", "claude-2", "claude-3", "claude-instant" },
+        older_ids = { "claude-opus-4", "claude-sonnet-4", "claude-opus-4-0", "claude-sonnet-4-0",
+            "claude-opus-4-1", "claude-sonnet-4-5", "claude-opus-4-5" },
         capabilities = {
             adaptive_thinking = true,
             no_sampling_params = true,
@@ -2301,12 +2305,22 @@ end
 
 -- The provider's entry of ModelConstraints.unlisted when it stands for this
 -- model: an id of the provider's family that the plugin does not list. nil for
--- a listed model, for another family's id and for a provider with no entry.
+-- a listed model, for another family's id, for an id the entry names as older
+-- than what it assumes, and for a provider with no entry.
 local function unlistedDefault(provider, model)
     local entry = type(provider) == "string" and ModelConstraints.unlisted[provider]
     if not entry or type(model) ~= "string" then return nil end
     if not prefixMatch(model, entry.family) then return nil end
     if ModelConstraints.isListed(provider, model) then return nil end
+    for _idx, name in ipairs(entry.older or {}) do
+        local next_char = model:sub(#name + 1, #name + 1)
+        if model:sub(1, #name) == name and (next_char == "" or next_char == "-" or next_char == ".") then
+            return nil
+        end
+    end
+    for _idx, name in ipairs(entry.older_ids or {}) do
+        if isSnapshotOf(model, name) then return nil end
+    end
     return entry
 end
 
