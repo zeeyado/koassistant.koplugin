@@ -92,8 +92,6 @@ local function go(page)
     UIManager:forceRePaint()
 end
 local function extractor() return ContextExtractor:new(ui, { enable_book_text_extraction = true }) end
--- nothing stands before the book's first text: the engine's one letter then, as in every book
-local function reads(text, want) return squeeze(text) == want or (want == "" and #squeeze(text) <= 1) end
 
 -- ── From every page ─────────────────────────────────────────────────────────
 -- what: the pages at which it was not as it should be
@@ -113,9 +111,9 @@ for page = 1, total do
     expect("the reader's page and the share read", page, progress.current_page == page
         and progress.percent == math.floor(page / total * 100 + 0.5))
     expect("the page highlights are kept up to", page, ContextExtractor.lastPageOnScreen(ui) == page)
-    expect("the text up to the reader", page, reads(ex:getBookText({}).text, upto[page - 1]))
+    expect("the text up to the reader", page, squeeze(ex:getBookText({}).text) == upto[page - 1])
     expect("the same by a share of the book", page,
-        reads(ex:getBookTextRange(0, page / total, {}).text, page == total and whole or upto[page - 1]))
+        squeeze(ex:getBookTextRange(0, page / total, {}).text) == (page == total and whole or upto[page - 1]))
     expect("the whole book", page, squeeze(ex:getFullDocumentText({}).text) == whole)
     expect("a notebook entry's page", page, Notebook.getPageInfo(ui).page == page)
     expect("how far the book search reads", page, BookTools:new(ui, {}):getCurrentPage() == page)

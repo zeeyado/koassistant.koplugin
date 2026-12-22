@@ -47,7 +47,7 @@ Why it asks: extraction sends the book's content to the provider, raises token u
 
 **Quick check:** if a Recap or a context-aware highlight action answers from the book's title and author alone, the book's text was not allowed for that run. X-Ray shows the refusal with a button to the screen that holds the value.
 
-**A scanned PDF has no text to send.** A PDF made of page images (a scan without a text layer) gives no text even with Book text allowed: before an action sends, "No text could be extracted from this document" asks whether to send anyway, in which case the AI answers from its general knowledge, not the book. An X-Ray building checkpoints in the background stops instead. A selection on such a page has no text either: an action you tap there says "There is no text in this selection" and sends nothing, and Translate Page says the same of the page. A copy of the PDF run through an OCR tool has a text layer the plugin can read.
+**A scanned PDF has no text to send.** A PDF made of page images (a scan without a text layer) gives no text even with Book text allowed: before an action sends, "No text could be extracted from this document" asks whether to send anyway, in which case the AI answers from its general knowledge, not the book. (At the beginning of a book the same question says that there is no text before your position yet: the file is fine, read on.) An X-Ray building checkpoints in the background stops instead. A selection on such a page has no text either: an action you tap there says "There is no text in this selection" and sends nothing, and Translate Page says the same of the page. A copy of the PDF run through an OCR tool has a text layer the plugin can read.
 
 ## Emoji font setup
 

@@ -362,9 +362,16 @@ function ContextExtractor.rangeEndXPointer(document, end_page, total_pages)
     return nil
 end
 
+-- The text between two places of a reflowable document. From a place to itself there is
+-- none, where crengine answers with one letter: "the book up to here" on its first page,
+-- or a page with nothing on it (B1000).
+local function textBetween(document, from, to)
+    if not from or not to or from == to then return "" end
+    return document:getTextFromXPointers(from, to) or ""
+end
+
 --- The text of the raw pages first_page..last_page of a reflowable document, ""
---- when they hold none. (A range from a place to itself, as of a page with nothing
---- on it, is answered by crengine with one letter.)
+--- when they hold none.
 --- @param document table KOReader document object (CRE)
 --- @param first_page number raw page
 --- @param last_page number raw page
@@ -372,9 +379,8 @@ end
 --- @return string text
 function ContextExtractor.rangeText(document, first_page, last_page, total_pages)
     local from = ContextExtractor.startFrom(document, first_page)
-    local to = from and ContextExtractor.rangeEndXPointer(document, last_page, total_pages)
-    if not to or to == from then return "" end
-    return document:getTextFromXPointers(from, to) or ""
+    return textBetween(document, from,
+        from and ContextExtractor.rangeEndXPointer(document, last_page, total_pages))
 end
 
 --- A reflowable book read page by page: each page's text runs from its start to
@@ -422,7 +428,7 @@ function ContextExtractor.pageTexts(document)
             to = end_xp
         end
         if not to then return "" end
-        local ok, text = pcall(document.getTextFromXPointers, document, from, to)
+        local ok, text = pcall(textBetween, document, from, to)
         return (ok and type(text) == "string") and text or ""
     end
     return textOf, starts, total
@@ -717,7 +723,7 @@ function ContextExtractor:getBookText(options)
                 -- Return to current position
                 document:gotoXPointer(here)
                 -- Extract text between start and current
-                return document:getTextFromXPointers(start_xp, here) or ""
+                return textBetween(document, start_xp, here)
             end)
             restorePlace(self.ui.document, place)
             if success then
@@ -886,7 +892,7 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
                     and ContextExtractor.documentEndXPointer(document, total_pages)
                 if not end_xp then end_xp = topOf(to_page) end
 
-                return document:getTextFromXPointers(start_xp, end_xp) or ""
+                return textBetween(document, start_xp, end_xp)
             end)
             restorePlace(document, place)
             if success then
@@ -1037,7 +1043,7 @@ function ContextExtractor:getFullDocumentText(options)
                 local start_xp = document:getXPointer()
                 if start_xp == "" then start_xp = ContextExtractor.startFrom(document, 1) end
 
-                return document:getTextFromXPointers(start_xp, end_xp) or ""
+                return textBetween(document, start_xp, end_xp)
             end)
             restorePlace(document, place)
             if success then
@@ -1230,6 +1236,16 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
 
     logger.dbg("ContextExtractor:getPageRangeText - extracted", result.char_count, "chars from pages", start_page, "-", end_page)
     return result
+end
+
+--- A read up to the reader's place that came back empty: does nothing stand before it yet
+--- (the cover, the first page with text), or does the file hold no text at all (a scan)?
+--- The pages from the reader's own on tell; the share of the book read does not, page 2 of
+--- 60 is 3% (B1000). Local reading: nothing of it goes into the request.
+--- @return boolean true when text follows
+function ContextExtractor:textFollows()
+    local page = ContextExtractor.currentPage(self.ui)
+    return page ~= nil and self:getPageRangeText(page, page + 20).char_count > 0
 end
 
 --- Get text of the current visible page.
@@ -2021,10 +2037,10 @@ function ContextExtractor:extractForAction(action)
             if not book_text_result.disabled and self:isAvailable()
                     and (book_text_result.char_count or 0) == 0 then
                 data.book_text_extraction_empty = true
-                -- To-position extraction empty at the very START is expected
-                -- (nothing read yet), not evidence of a scanned file — the
-                -- pre-send ask words the two cases differently.
-                if self:getReadingProgress().percent < 1 then
+                -- At the START of a book that is expected (nothing read yet),
+                -- not evidence of a scanned file — the pre-send ask words the
+                -- two cases differently.
+                if self:textFollows() then
                     data.extraction_empty_at_start = true
                 end
             end
@@ -2054,11 +2070,11 @@ function ContextExtractor:extractForAction(action)
             if not full_doc_result.disabled and self:isAvailable()
                     and (full_doc_result.char_count or 0) == 0 then
                 data.full_document_extraction_empty = true
-                -- The text up to the reader's place at the book's very start:
+                -- The text up to the reader's place at the book's start:
                 -- nothing read yet, as in that block (a run with no source
                 -- pick that keeps to the place, Dialogs.defaultSource)
                 if action._section_scope and action._section_scope.to_place
-                        and self:getReadingProgress().percent < 1 then
+                        and self:textFollows() then
                     data.extraction_empty_at_start = true
                 end
             end

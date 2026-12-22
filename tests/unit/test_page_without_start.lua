@@ -48,9 +48,8 @@ local TOTAL = #CUTS
 -- the text before each page's top, and the text up to each page's end
 local BEFORE = { 0, 25, 51, 51, 84, #TEXT }
 local THROUGH = { 25, 51, 51, 84, #TEXT, #TEXT }
--- The book up to a page. Nothing stands before the first one: from the book's start to itself
--- the engine answers with the first letter, in every book.
-local function upTo(page) return TEXT:sub(1, math.max(1, BEFORE[page])) end
+-- The book up to a page: nothing stands before the first one (tests/unit/test_nothing_read_yet.lua)
+local function upTo(page) return TEXT:sub(1, BEFORE[page]) end
 
 local function reader(doc, page, on_view)
     doc.page = page

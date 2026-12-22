@@ -331,24 +331,29 @@ local function runMessageBuilderTests()
     -- book up to it (Dialogs.defaultSource): at the book's very start that
     -- is nothing, and the question before the send must not call it a scan
     TestRunner:test("the text up to the reader's place, empty at the book's start, is nothing read yet (B941)", function()
-        local function extracted(scope, progress, text)
-            local extractor = createMockExtractor({ enable_book_text_extraction = true },
-                { reading_progress = progress })
-            extractor.getPageRangeText = function() return { text = text, char_count = #text } end
+        -- the pages of a PDF, the reader on one of them
+        local function extracted(scope, pages, page)
+            local extractor = createMockExtractor({ enable_book_text_extraction = true })
+            extractor.ui = { document = { info = { has_pages = true, number_of_pages = #pages } },
+                view = { state = { page = page } } }
+            extractor.getPageRangeText = function(_self, first, last)
+                local text = table.concat(pages, "", first, math.min(last, #pages))
+                return { text = text, char_count = #text }
+            end
             return extractor:extractForAction({ use_book_text = true,
                 prompt = "{document_context_section}", _section_scope = scope })
         end
-        local at_start = { percent = 0, formatted = "0%", decimal = 0 }
-        local later = { percent = 30, formatted = "30%", decimal = 0.3 }
-        local data = extracted({ start_page = 1, end_page = 1, to_place = true }, at_start, "")
+        local book, scan = { "", "Chapter 1", "" }, { "", "", "" }
+        local data = extracted({ start_page = 1, end_page = 1, to_place = true }, book, 1)
         TestRunner:assertEquals(data.full_document_extraction_empty, true, "no text came")
-        TestRunner:assertEquals(data.extraction_empty_at_start, true, "and the reader is at the start")
-        data = extracted({ start_page = 1, end_page = 40, to_place = true }, later, "")
+        TestRunner:assertEquals(data.extraction_empty_at_start, true, "and the book's text comes next")
+        data = extracted({ start_page = 1, end_page = 2, to_place = true }, scan, 2)
         TestRunner:assertEquals(data.full_document_extraction_empty, true)
-        TestRunner:assertEquals(data.extraction_empty_at_start, nil, "later in the book: the scan's case")
-        data = extracted({ start_page = 1, end_page = 1, label = "Cover" }, at_start, "")
+        TestRunner:assertEquals(data.extraction_empty_at_start, nil, "none comes: the scan's case")
+        data = extracted({ start_page = 1, end_page = 1, label = "Cover" }, book, 1)
+        TestRunner:assertEquals(data.full_document_extraction_empty, true)
         TestRunner:assertEquals(data.extraction_empty_at_start, nil, "a section the reader chose: the scan's case")
-        data = extracted({ start_page = 1, end_page = 1, to_place = true }, at_start, "Chapter 1")
+        data = extracted({ start_page = 1, end_page = 2, to_place = true }, book, 2)
         TestRunner:assertEquals(data.full_document_extraction_empty, nil, "text there: nothing to ask")
         TestRunner:assertEquals(data.extraction_empty_at_start, nil)
     end)
