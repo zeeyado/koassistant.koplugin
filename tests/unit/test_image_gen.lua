@@ -4065,11 +4065,12 @@ local function runAll()
         TestRunner:assertEquals(r.body.input.aspect_ratio, "3:4", "Fit my screen: the nearest it takes")
         TestRunner:assertEquals(r.body.input.output_format, "png")
         TestRunner:assertEquals(r.body.input.num_outputs, 1, "one picture")
-        TestRunner:assertEquals(r.body.input.disable_safety_checker, nil, "never sent")
+        TestRunner:assertEquals(r.body.input.disable_safety_checker, true,
+            "the Content Filter setting as shipped (least strict): its safety checker off")
         TestRunner:assertEquals(r.body.prompt, nil, "everything goes under input")
         local count = 0
         for _k in pairs(req("black-forest-labs/flux-schnell", { image_gen_detail = "best" }).body.input) do count = count + 1 end
-        TestRunner:assertEquals(count, 4, "Schnell: the prompt, the ratio, the format, one picture; no Detail")
+        TestRunner:assertEquals(count, 5, "Schnell: the prompt, the ratio, the format, one picture, the checker off; no Detail")
         TestRunner:assertEquals(ImageGenerator.pictureFacts("replicate", "black-forest-labs/flux-schnell").detail, false)
         -- Detail as each entry maps it
         local function input(model, detail, shape, screen)
@@ -4106,6 +4107,63 @@ local function runAll()
         input("google/nano-banana-2.1", "best").resolution = "4K"
         TestRunner:assertEquals(ImageGenerator.replicateModel("google/nano-banana-2.1").input.output_format, "png")
         TestRunner:assertEquals(ImageGenerator.replicateModel("google/nano-banana-2.1").detail.best.resolution, "2K")
+    end)
+    TestRunner:test("Content Filter (B879): each provider is asked for its least strict filter, or for nothing", function()
+        local Constants = require("koassistant.core.constants")
+        TestRunner:assertEquals(Constants.leastStrictFilter(nil), true, "as shipped")
+        TestRunner:assertEquals(Constants.leastStrictFilter({}), true)
+        TestRunner:assertEquals(Constants.leastStrictFilter({ gemini_safety = "relaxed" }), true)
+        TestRunner:assertEquals(Constants.leastStrictFilter({ gemini_safety = "google" }), false, "Provider default")
+        local own = { gemini_safety = "google" }
+        local function body(provider, model, features)
+            return ImageGenerator.buildRequest(provider, model, "p", features or {}, SCREEN).body
+        end
+        -- OpenAI: its own field, on every listed model
+        for _idx, model in ipairs(require("koassistant.request.model_lists").getImageModels("openai")) do
+            TestRunner:assertEquals(body("openai", model).moderation, "low", model)
+            TestRunner:assertEquals(body("openai", model, own).moderation, nil, model .. ", Provider default: nothing sent")
+        end
+        -- Replicate: what each listed model's own inputs offer
+        local loosest = {
+            ["black-forest-labs/flux-schnell"] = { "disable_safety_checker", true },
+            ["black-forest-labs/flux-3.1-image"] = { "safety_tolerance", 4 },
+            ["black-forest-labs/flux-2-pro"] = { "safety_tolerance", 5 },
+            ["openai/gpt-image-2.6-flare"] = { "moderation", "low" },
+        }
+        local FILTER_INPUTS = { "disable_safety_checker", "safety_tolerance", "moderation" }
+        for _idx, m in ipairs(ReplicateModels) do
+            local input, plain = body("replicate", m.id).input, body("replicate", m.id, own).input
+            local want = loosest[m.id]
+            for _j, name in ipairs(FILTER_INPUTS) do
+                TestRunner:assertEquals(input[name], want and want[1] == name and want[2] or nil, m.id .. " " .. name)
+                TestRunner:assertEquals(plain[name], nil, m.id .. " " .. name .. ", Provider default: nothing sent")
+            end
+            -- nothing else differs between the two choices
+            local extra = 0
+            for k in pairs(input) do
+                if plain[k] == nil then extra = extra + 1 else TestRunner:assertEquals(input[k], plain[k], m.id .. " " .. k) end
+            end
+            TestRunner:assertEquals(extra, want and 1 or 0, m.id .. ": one filter input, or none")
+        end
+        -- a model nobody listed: nothing is known of its inputs
+        local typed = body("replicate", "prunaai/p-image").input
+        for _j, name in ipairs(FILTER_INPUTS) do TestRunner:assertEquals(typed[name], nil, "a typed model: " .. name) end
+        -- the entry's table is copied, never changed by a request
+        body("replicate", "black-forest-labs/flux-2-pro").input.safety_tolerance = 1
+        TestRunner:assertEquals(ImageGenerator.replicateModel("black-forest-labs/flux-2-pro").loosest.safety_tolerance, 5)
+        -- Gemini: its filter categories, as its chat requests carry them
+        TestRunner:assertEquals(#body("gemini", "gemini-nano-banana-3").safetySettings, 4)
+        TestRunner:assertEquals(body("gemini", "gemini-nano-banana-3", own).safetySettings, nil)
+        -- xAI and OpenRouter document no such field; a server the reader named is sent none
+        for _j, name in ipairs(FILTER_INPUTS) do
+            TestRunner:assertEquals(body("xai", "grok-imagine-image")[name], nil, "xAI " .. name)
+            TestRunner:assertEquals(body("openrouter", "openai/gpt-image-2.6-flare")[name], nil, "OpenRouter " .. name)
+        end
+        local open = { custom_providers = { { id = "custom_draw", name = "Draw",
+            base_url = "http://192.168.1.5:8080/v1/chat/completions" } }, image_gen_provider = "custom_draw" }
+        local served = ImageGenerator.buildRequest("custom_draw", nil, "p", open, SCREEN)
+        TestRunner:assert(served ~= nil, "the reader's own server builds a request")
+        TestRunner:assertEquals(served.body.moderation, nil, "nothing is known of a server the reader named")
     end)
     TestRunner:test("Replicate: a typed model gets the prompt and a conservative ratio; a bad ID builds nothing", function()
         local r = ImageGenerator.buildRequest("replicate", "prunaai/p-image", "p", { image_gen_detail = "best" }, SCREEN)
@@ -4398,6 +4456,158 @@ local function runAll()
             TestRunner:assertEquals(cap.saved.meta.provider, "replicate")
             TestRunner:assertEquals(cap.saved.meta.model, "black-forest-labs/flux-schnell")
             TestRunner:assertEquals(cap.saved.meta.provider_name, nil, "named by its id, as the four are")
+        end)
+    end)
+    -- What the two providers answered on 2026-12-22 to a filter field made
+    -- wrong on purpose (a value outside OpenAI's list; a tolerance above
+    -- FLUX 3.1 Image's range and a value outside GPT Image's list on
+    -- Replicate), and what Replicate answers to a request it takes
+    local OPENAI_FIELD = '{"error":{"message":"Invalid value: \'none\'. Supported values are: \'auto\' and \'low\'.",'
+        .. '"type":"invalid_request_error","param":"moderation","code":"invalid_value"}}'
+    local R8_RANGE = '{"detail":"- input.safety_tolerance: Must be less than or equal to 4\\n","status":422,'
+        .. '"title":"Input validation failed","invalid_fields":[{"type":"number_lte","field":"input.safety_tolerance",'
+        .. '"description":"Must be less than or equal to 4"}]}'
+    local R8_LIST = '{"detail":"- input.moderation: moderation must be one of the following: \\"auto\\", \\"low\\"\\n",'
+        .. '"status":422,"title":"Input validation failed","invalid_fields":[{"type":"enum","field":"input.moderation",'
+        .. '"description":"moderation must be one of the following: \\"auto\\", \\"low\\""}]}'
+    local R8_TAKEN = '{"id":"abc123","model":"black-forest-labs/flux-3.1-image","version":null,'
+        .. '"input":{"prompt":"p","safety_tolerance":4},"logs":"","output":null,"error":null,"status":"processing"}'
+    TestRunner:test("Content Filter (B879): a refusal of the filter's own field is no safety refusal, and the field is left out once", function()
+        local function request(provider, model, features)
+            return ImageGenerator.buildRequest(provider, model, "p", features or {}, SCREEN)
+        end
+        -- a wrong request that names its field is not the safety check, though it says "moderation"
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(400, OPENAI_FIELD), nil)
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(400,
+            '{"error":{"message":"Unknown parameter: \'moderation\'.","type":"invalid_request_error","param":"moderation","code":"unknown_parameter"}}'),
+            nil, "a model that does not take the field")
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(422, R8_LIST), nil, "Replicate's list of the inputs it will not take")
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(422, R8_RANGE), nil)
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(400,
+            '{"error":{"message":"The prompt was flagged by moderation.","param":"prompt"}}'), "picture",
+            "a refusal that names the prompt is still one")
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(400, MODERATION), "picture", "and so is the coded one")
+
+        -- OpenAI: the field goes, everything else stays, and only once
+        local r = request("openai", "gpt-image-2.6-flare")
+        TestRunner:assertEquals(table.concat(r.filter_fields, ","), "moderation")
+        local quality, size = r.body.quality, r.body.size
+        TestRunner:assertEquals(ImageGenerator.dropRefusedFilter(r, 400, MODERATION, 0), nil, "the safety check's refusal is not sent again")
+        TestRunner:assertEquals(ImageGenerator.dropRefusedFilter(r, 400,
+            '{"error":{"message":"Unknown parameter: \'size\'.","param":"size","code":"unknown_parameter"}}', 0), nil,
+            "another field's refusal stands")
+        TestRunner:assertEquals(ImageGenerator.dropRefusedFilter(r, 500, OPENAI_FIELD, 0), nil, "only a refused request")
+        TestRunner:assertEquals(ImageGenerator.dropRefusedFilter(r, 400, OPENAI_FIELD, 1), nil, "one second send, never a third")
+        TestRunner:assertEquals(r.body.moderation, "low", "nothing was taken out so far")
+        local again = ImageGenerator.dropRefusedFilter(r, 400, OPENAI_FIELD, 0)
+        TestRunner:assert(again == r.body, "the same body, to send again")
+        TestRunner:assertEquals(again.moderation, nil)
+        TestRunner:assertEquals(again.quality, quality)
+        TestRunner:assertEquals(again.size, size)
+        TestRunner:assertEquals(again.output_format, "jpeg")
+        TestRunner:assertEquals(again.prompt, "p")
+        r = request("openai", "gpt-image-2.6-flare")
+        TestRunner:assert(ImageGenerator.dropRefusedFilter(r, 400,
+            '{"error":{"message":"Unknown parameter: \'moderation\'.","type":"invalid_request_error","param":"moderation","code":"unknown_parameter"}}',
+            0) ~= nil, "a model that stopped taking the field")
+        -- Provider default sent no such field: nothing to leave out
+        r = request("openai", "gpt-image-2.6-flare", { gemini_safety = "google" })
+        TestRunner:assertEquals(r.filter_fields, nil)
+        TestRunner:assertEquals(ImageGenerator.dropRefusedFilter(r, 400, OPENAI_FIELD, 0), nil)
+
+        -- Replicate: the input goes from `input`, the rest of it stays
+        r = request("replicate", "black-forest-labs/flux-3.1-image")
+        TestRunner:assertEquals(table.concat(r.filter_fields, ","), "safety_tolerance")
+        local ratio = r.body.input.aspect_ratio
+        TestRunner:assertEquals(ImageGenerator.dropRefusedFilter(r, 201, R8_TAKEN, 0), nil,
+            "a request Replicate took, with the input in its answer")
+        TestRunner:assertEquals(ImageGenerator.dropRefusedFilter(r, 500, '{"detail":"An unexpected error ocurred"}', 0), nil,
+            "an error that names nothing")
+        TestRunner:assertEquals(ImageGenerator.dropRefusedFilter(r, 422,
+            '{"detail":"- input.aspect_ratio: aspect_ratio must be one of the following","status":422,"title":"Input validation failed",'
+            .. '"invalid_fields":[{"type":"enum","field":"input.aspect_ratio","description":"x"}]}', 0), nil,
+            "another input's refusal stands")
+        TestRunner:assertEquals(r.body.input.safety_tolerance, 4)
+        again = ImageGenerator.dropRefusedFilter(r, 422, R8_RANGE, 0)
+        TestRunner:assert(again == r.body, "the same body, to send again")
+        TestRunner:assertEquals(again.input.safety_tolerance, nil)
+        TestRunner:assertEquals(again.input.aspect_ratio, ratio)
+        TestRunner:assertEquals(again.input.prompt, "p")
+        r = request("replicate", "openai/gpt-image-2.6-flare")
+        TestRunner:assert(ImageGenerator.dropRefusedFilter(r, 422, R8_LIST, 0) ~= nil, "a value that left a model's list")
+        TestRunner:assertEquals(r.body.input.moderation, nil)
+        TestRunner:assertEquals(ImageGenerator.replicateModel("openai/gpt-image-2.6-flare").loosest.moderation, "low",
+            "the entry is not changed")
+        -- a request that carries no filter field has nothing to leave out
+        for _idx, pm in ipairs({ { "replicate", "google/nano-banana-2.1" }, { "replicate", "prunaai/p-image" },
+            { "xai", "grok-imagine-image" }, { "gemini", "gemini-nano-banana-3" },
+            { "openrouter", "openai/gpt-image-2.6-flare" } }) do
+            TestRunner:assertEquals(request(pm[1], pm[2]).filter_fields, nil, pm[1] .. " " .. pm[2])
+        end
+        -- a custom server's own three fields are looked for as before, and no other
+        TestRunner:assertEquals(ImageGenerator.refusedField(400, OPENAI_FIELD, { moderation = "low", size = "1024x1024" }), nil)
+    end)
+    TestRunner:test("Content Filter (B879): OpenAI refuses the field, the same request goes again without it and the picture is drawn", function()
+        local features = { image_gen_provider = "openai", image_gen_writer = false, api_keys = { openai = "sk-real-key" } }
+        local function run(respond, fn)
+            withApikeys({}, function()
+                withTransport({ respond = respond }, function(cap)
+                    ImageGenerator._generateImpl("The lamp began to turn.", { provider = "openai", features = features },
+                        mockSettings(features), nil, {})
+                    fn(cap)
+                end)
+            end)
+        end
+        run(function(n) if n == 1 then return 400, OPENAI_FIELD end return 200, PICTURE end, function(cap)
+            TestRunner:assertEquals(#cap.requests, 2, "asked again, in the child")
+            local first, second = cap.body(1), cap.body(2)
+            TestRunner:assertEquals(first.moderation, "low")
+            TestRunner:assertEquals(second.moderation, nil, "without the field it refused")
+            for _idx, k in ipairs({ "model", "prompt", "n", "size", "quality", "output_format" }) do
+                TestRunner:assertEquals(second[k], first[k], k .. " as it was")
+            end
+            TestRunner:assertEquals(cap.requests[2].url, cap.requests[1].url)
+            cap.step()
+            TestRunner:assert(cap.saved ~= nil, "the picture is drawn and saved")
+        end)
+        -- the control: the safety check's own refusal is asked once and shown
+        run(function() return 400, MODERATION end, function(cap)
+            TestRunner:assertEquals(#cap.requests, 1, "a refused picture is not sent again")
+            TestRunner:assertEquals(cap.body(1).moderation, "low")
+            cap.step()
+            TestRunner:assertEquals(cap.saved, nil)
+        end)
+        -- and a refusal of the field twice over is the reader's to see, not a loop
+        run(function() return 400, OPENAI_FIELD end, function(cap)
+            TestRunner:assertEquals(#cap.requests, 2, "one second send")
+            cap.step()
+            TestRunner:assertEquals(cap.saved, nil)
+        end)
+    end)
+    TestRunner:test("Content Filter (B879): Replicate refuses a model's filter input, the request goes again without it", function()
+        local features = r8Features({ image_gen_model_replicate = "black-forest-labs/flux-3.1-image", image_gen_writer = false })
+        withReplicate(features, { respond = function(n)
+            if n == 1 then return 422, R8_RANGE end
+            if n == 2 then return 201, prediction("succeeded", { output = { "https://replicate.delivery/xezq/out.png" } }) end
+            return 200, "PNGBYTES"
+        end }, function(cap)
+            TestRunner:assertEquals(#cap.requests, 2, "the start refused, and the start again")
+            local first, second = cap.body(1).input, cap.body(2).input
+            TestRunner:assertEquals(first.safety_tolerance, 4)
+            TestRunner:assertEquals(second.safety_tolerance, nil, "without the input it refused")
+            local kept = 0
+            for k, v in pairs(first) do
+                if k ~= "safety_tolerance" then
+                    kept = kept + 1
+                    TestRunner:assertEquals(second[k], v, k .. " as it was")
+                end
+            end
+            TestRunner:assert(kept >= 2, "the prompt and the ratio at least")
+            TestRunner:assertEquals(cap.requests[2].url, cap.requests[1].url)
+            TestRunner:assertEquals(cap.requests[2].headers.Prefer, "wait=60", "with the start's own headers")
+            cap.step()
+            cap.step()
+            TestRunner:assertEquals(cap.saved and cap.saved.bytes, "PNGBYTES", "the picture is drawn and saved")
         end)
     end)
     TestRunner:test("Replicate: a presigned link is fetched as it came, without the token, and never logged", function()

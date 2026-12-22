@@ -101,7 +101,7 @@ end)
 
 -- Parity audit F060 (2026-09-07): Google's default content filter blocks
 -- literary text; every request relaxes the four adjustable categories unless
--- the reader picked "Google default".
+-- the reader picked Provider default (Content Filter).
 TestRunner:test("safety settings ride every request by default", function()
     local result = GeminiHandler:buildRequestBody({ { role = "user", content = "hi" } },
         { model = "gemini-2.5-flash" })
@@ -112,7 +112,7 @@ TestRunner:test("safety settings ride every request by default", function()
     end
 end)
 
-TestRunner:test("Google default sends no safety settings", function()
+TestRunner:test("Provider default sends no safety settings", function()
     local result = GeminiHandler:buildRequestBody({ { role = "user", content = "hi" } },
         { model = "gemini-2.5-flash", features = { gemini_safety = "google" } })
     TestRunner:assertEqual(result.body.safetySettings, nil, "omitted")

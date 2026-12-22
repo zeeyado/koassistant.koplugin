@@ -10,13 +10,14 @@ local DebugUtils = require("koassistant.core.debug_utils")
 local GeminiHandler = BaseHandler:new()
 
 --- Google's default content filter blocks answers about violent or sexual
---- passages in books (finishReason SAFETY, no parts). Relaxed = the four
---- adjustable categories off for this plugin's requests; "google" sends
---- nothing (nil). Settings > Advanced > Provider Settings > Gemini Content
---- Filter, mirrored in the Gemini model menu (parity audit F060, 2026-09-07).
+--- passages in books (finishReason SAFETY, no parts). Least strict = the four
+--- adjustable categories off for this plugin's requests; Provider default
+--- sends nothing (nil). Settings > Advanced > Provider Settings > Content
+--- Filter, mirrored in the Gemini model menu (parity audit F060, 2026-09-07);
+--- the setting's one reader is Constants.leastStrictFilter.
 --- One copy: chat requests and image requests (koassistant/images) read it.
 function GeminiHandler.safetySettings(features)
-    if features and features.gemini_safety == "google" then return nil end
+    if not require("koassistant.core.constants").leastStrictFilter(features) then return nil end
     return {
         { category = "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold = "BLOCK_NONE" },
         { category = "HARM_CATEGORY_HATE_SPEECH", threshold = "BLOCK_NONE" },
@@ -74,7 +75,7 @@ function GeminiHandler:buildRequestBody(message_history, config)
         contents = {},
     }
 
-    -- The content filter per Gemini Content Filter (nil = Google's own)
+    -- The content filter per the Content Filter setting (nil = Google's own)
     request_body.safetySettings = GeminiHandler.safetySettings(config.features)
 
     -- Add system instruction from unified config (Gemini's native approach)

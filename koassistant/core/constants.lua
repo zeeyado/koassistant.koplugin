@@ -548,6 +548,19 @@ end
 -- the one resolver (BookSettings.resolveHighlightContext) both read this.
 Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE = "sentence"
 
+--- The Content Filter setting (Settings → Advanced → Provider Settings, and a
+--- door under Image Generation): whether a request asks its provider for the
+--- least strict content filter the provider offers. True as shipped; false
+--- when the reader chose Provider default, and then nothing about a filter is
+--- sent. THE one reader: a chat handler or an image request with such a
+--- setting asks here (Gemini's filter categories for answers and pictures,
+--- OpenAI's moderation for pictures, a Replicate model's tolerance or safety
+--- checker). The stored key is `gemini_safety`, with the values "relaxed" and
+--- "google", from when Gemini's was the only filter a request could loosen.
+function Constants.leastStrictFilter(features)
+    return not (type(features) == "table" and features.gemini_safety == "google")
+end
+
 --- The names of what a copy, a note or a saved file holds, one copy for every
 --- list that offers them (the settings' pickers, the long-press lists, the
 --- chat history's export). "qa" is the whole chat as it is shown: every

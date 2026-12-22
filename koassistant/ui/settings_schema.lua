@@ -110,6 +110,21 @@ local IMAGE_DETAIL_OPTIONS = {
     { value = "best", text = _("Best") },
 }
 
+-- The Content Filter setting (B879): one value with two doors, its row under
+-- Provider Settings and one under Image Generation; the Gemini model menu
+-- shows it too (main.lua). Constants.leastStrictFilter is its one reader. The
+-- stored values keep their first names ("relaxed", "google").
+local CONTENT_FILTER_OPTIONS = {
+    { value = "relaxed", text = _("Least strict (default)") },
+    { value = "google", text = _("Provider default") },
+}
+local CONTENT_FILTER_HELP = _("Some providers let a request loosen their content filter, which can block an answer about a violent or sexual passage in a book, or refuse a picture of one.\n\nLeast strict asks for the loosest filter each of them offers: Gemini's adjustable filters off (answers and pictures), OpenAI's low moderation (pictures), and on Replicate a model's highest tolerance, or its safety checker off. Provider default sends none of this. The other providers have no such setting.\n\nWhat a provider always blocks stays blocked. This setting shows under Provider Settings and under Image Generation: it is one setting.")
+local function contentFilterLabel(plugin)
+    local f = plugin.settings:readSetting("features") or {}
+    return T(_("Content Filter: %1"),
+        require("koassistant.core.constants").leastStrictFilter(f) and _("Least strict") or _("Provider default"))
+end
+
 -- Prompt writer's choices as the reference lists them; the row's own list
 -- names each one's model (ImageOptions.writerModelItems)
 local IMAGE_WRITER_MODEL_OPTIONS = {
@@ -3744,6 +3759,17 @@ local SettingsSchema = {
                             default = "draft",
                             options = IMAGE_DETAIL_OPTIONS,
                             enabled_func = function(plugin) return imageDetailApplies(plugin) end,
+                        },
+                        {
+                            -- A door to Provider Settings → Content Filter:
+                            -- the same value, choices and help text
+                            id = "image_content_filter",
+                            type = "radio",
+                            text_func = contentFilterLabel,
+                            help_text = CONTENT_FILTER_HELP,
+                            path = "features.gemini_safety",
+                            default = "relaxed",
+                            options = CONTENT_FILTER_OPTIONS,
                             separator = true,
                         },
                         -- The prompt writer (image round S5, ruling R5: on by
@@ -3890,21 +3916,16 @@ local SettingsSchema = {
                             },
                         },
                         {
+                            -- Every provider whose filter a request can loosen
+                            -- (B879); it was Gemini's alone, and named so,
+                            -- until v0.27. Its door: Image Generation
                             id = "gemini_safety",
                             type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local mode = f.gemini_safety or "relaxed"
-                                return T(_("Gemini Content Filter: %1"),
-                                    mode == "google" and _("Google default") or _("Relaxed for books"))
-                            end,
-                            help_text = _("Google's default content filter can block answers about violent or sexual passages in books. The reply then arrives empty, with the reason named.\n\nRelaxed turns the four adjustable filter categories off for this plugin's requests. Google default sends no filter setting."),
+                            text_func = contentFilterLabel,
+                            help_text = CONTENT_FILTER_HELP,
                             path = "features.gemini_safety",
                             default = "relaxed",
-                            options = {
-                                { value = "relaxed", text = _("Relaxed for books (default)") },
-                                { value = "google", text = _("Google default") },
-                            },
+                            options = CONTENT_FILTER_OPTIONS,
                         },
                         {
                             id = "qwen_region",

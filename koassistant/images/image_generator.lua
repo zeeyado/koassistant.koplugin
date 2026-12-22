@@ -741,6 +741,11 @@ local NEVER_REFUSALS = { [401] = true, [402] = true, [404] = true, [429] = true 
 --- prompt itself, where the provider says so (OpenAI's input stage: the
 --- passage's own words, which a plainer person does not change); nil = no
 --- safety refusal. The sentence is read by BaseHandler.errorSentence. Pure.
+--- A wrong request that names its field is never one, whatever its words:
+--- the Content Filter's own field is called `moderation` (B879), and a
+--- provider that will not take its value says so with that word (OpenAI: the
+--- error's `param`, any but the prompt; Replicate: its list of the inputs it
+--- will not take).
 function ImageGenerator.safetyRefusal(code, body)
     if NEVER_REFUSALS[tonumber(code) or 0] then return nil end
     local okj, parsed = pcall(json.decode, type(body) == "string" and body or "")
@@ -748,6 +753,8 @@ function ImageGenerator.safetyRefusal(code, body)
     local sentence, err = BaseHandler.errorSentence(parsed)
     local coded = type(err) == "table" and (REFUSAL_CODES[str(err.code) or ""] or REFUSAL_CODES[str(err.type) or ""])
     if not coded then
+        local param = type(err) == "table" and str(err.param) or nil
+        if (param and param ~= "prompt") or type(parsed.invalid_fields) == "table" then return nil end
         local text = (sentence or ""):lower()
         local worded = false
         for _idx, word in ipairs(REFUSAL_WORDS) do
@@ -768,18 +775,30 @@ local OPTIONAL_SET = { output_format = true, quality = true, size = true }
 --- that says it will not take `size`, `quality` or `output_format` while the
 --- request carried it. Read where the answer SAYS it, never in the whole
 --- body (a server may echo the request back): the error's `param`; a FastAPI
---- server's list of problems, each with its place in the body; else the
+--- server's list of problems, each with its place in the body; Replicate's
+--- list of the inputs it will not take ("input.safety_tolerance"); else the
 --- error's own sentence, where the field named first, as a word, is the one
 --- ("Argument not supported: size", "Unknown name \"output_format\": Cannot
 --- find field."). Never for a refusal by the safety check: a refused prompt
 --- is not sent again. Pure.
---- @param sent table the request body as it was sent
+--- @param sent table the request body as it was sent (for Replicate its
+---   `input`, where a model's fields are)
+--- @param fields table|nil the fields that may be left out, in the order
+---   they are looked for; default: the three optional ones of a custom
+---   server's request (the Content Filter's own: dropRefusedFilter)
 --- @return string|nil the field
-function ImageGenerator.refusedField(code, body, sent)
+function ImageGenerator.refusedField(code, body, sent, fields)
     code = tonumber(code)
     if code ~= 400 and code ~= 422 then return nil end
     if type(sent) ~= "table" or type(body) ~= "string" then return nil end
     if ImageGenerator.safetyRefusal(code, body) then return nil end
+    local optional = OPTIONAL_SET
+    if fields then
+        optional = {}
+        for _idx, field in ipairs(fields) do optional[field] = true end
+    else
+        fields = OPTIONAL_FIELDS
+    end
     local sentence
     local okj, parsed = pcall(json.decode, body)
     if okj and type(parsed) == "table" then
@@ -788,13 +807,21 @@ function ImageGenerator.refusedField(code, body, sent)
         -- the field the error itself names: that one, or (another field's) none
         local param = type(err) == "table" and str(err.param) or nil
         if param then
-            return (OPTIONAL_SET[param] and sent[param] ~= nil) and param or nil
+            return (optional[param] and sent[param] ~= nil) and param or nil
         end
         if type(parsed.detail) == "table" then
             for _idx, problem in ipairs(parsed.detail) do
                 local loc = type(problem) == "table" and type(problem.loc) == "table" and problem.loc or {}
                 local name = loc[#loc]
-                if type(name) == "string" and OPTIONAL_SET[name] and sent[name] ~= nil then return name end
+                if type(name) == "string" and optional[name] and sent[name] ~= nil then return name end
+            end
+            return nil
+        end
+        if type(parsed.invalid_fields) == "table" then
+            for _idx, problem in ipairs(parsed.invalid_fields) do
+                local name = type(problem) == "table" and str(problem.field) or nil
+                name = name and name:match("([^.]+)$")
+                if name and optional[name] and sent[name] ~= nil then return name end
             end
             return nil
         end
@@ -804,7 +831,7 @@ function ImageGenerator.refusedField(code, body, sent)
     end
     local text = (sentence or ""):lower()
     local first, first_at
-    for _idx, field in ipairs(OPTIONAL_FIELDS) do
+    for _idx, field in ipairs(fields) do
         if sent[field] ~= nil then
             local at = text:find("%f[%w_]" .. field .. "%f[^%w_]")
             if at and (not first_at or at < first_at) then first, first_at = field, at end
@@ -827,6 +854,29 @@ function ImageGenerator.dropRefused(body, code, answer, round)
     else
         body[field] = nil
     end
+    return body
+end
+
+--- The request body to send again after a provider refused the Content
+--- Filter's own field (B879): a 400 or 422 that names a field the setting
+--- added (OpenAI's `moderation`, a listed Replicate model's input) loses
+--- every such field, once, and the provider's own filter then judges the
+--- picture. A model's inputs can change between two model rounds (a
+--- tolerance range that ends lower, a value that left a list): without this
+--- every picture of that model would fail until the list is corrected. nil
+--- when the refusal names none of them (the answer then stands; Replicate
+--- answers 201 to a request it takes, with the input in it), and never for a
+--- refusal by the safety check. Changes the request's body in place and
+--- returns it.
+--- @param request table what buildRequest returned (its filter_fields)
+--- @param round number how many times the body was already sent again
+function ImageGenerator.dropRefusedFilter(request, code, answer, round)
+    local fields = type(request) == "table" and request.filter_fields
+    if type(fields) ~= "table" or type(request.body) ~= "table" or (round or 0) >= 1 then return nil end
+    local body = request.body
+    local holder = type(body.input) == "table" and body.input or body
+    if not ImageGenerator.refusedField(code, answer, holder, fields) then return nil end
+    for _idx, field in ipairs(fields) do holder[field] = nil end
     return body
 end
 
@@ -2368,9 +2418,11 @@ end
 --- (image_gen_shape, default Fit my screen; image_gen_detail, default Draft);
 --- `screen` = { w, h } is the screen Fit my screen fits. Pure;
 --- tests/inspect.lua --image and the audit's image probe build with it too.
---- @return table|nil { url, key_header, body, headers (extra, or nil) } (nil
----   for a provider with no image endpoint, and for a Replicate model id that
----   is not owner/name)
+--- @return table|nil { url, key_header, body, headers (extra, or nil),
+---   filter_fields (the fields the Content Filter setting added, or nil: one
+---   the provider refuses is left out of a second send, dropRefusedFilter) }
+---   (nil for a provider with no image endpoint, and for a Replicate model id
+---   that is not owner/name)
 function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     features = features or {}
     local endpoint = imageEndpoint(provider, features)
@@ -2378,6 +2430,13 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     local shape, detail = ImageGenerator.shapeAndDetail(features)
     local ratio = ImageGenerator.shapeRatio(shape, screen)
     local facts = ImageGenerator.pictureFacts(provider, model, features)
+    -- The Content Filter setting (B879): a provider that lets a request
+    -- loosen its filter is asked for the least strict one unless the reader
+    -- chose Provider default. OpenAI's `moderation`, a listed Replicate
+    -- model's own input and Gemini's filter categories are the ones there
+    -- are; xAI and OpenRouter document none, and nothing is known of a
+    -- server the reader named
+    local least_strict = require("koassistant.core.constants").leastStrictFilter(features)
     if provider == "openrouter" then
         -- Each model takes what its catalog entry lists: the nearest ratio,
         -- Detail as a quality and a resolution (1K, Best 2K, else the nearest
@@ -2416,10 +2475,22 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
         if ratio and facts.ratios then input.aspect_ratio = nearest(facts.ratios, ratio, ratioValue) end
         local mapped = listed and type(listed.detail) == "table" and listed.detail[detail]
         for k, v in pairs(type(mapped) == "table" and mapped or {}) do input[k] = v end
+        -- The Content Filter's inputs (the entry's `loosest`). A tolerance
+        -- above a model's range and a value that is not in a model's list
+        -- are refused with a 422 that names the input (seen 2026-12-22):
+        -- the request then goes again without them (dropRefusedFilter)
+        local loosest = least_strict and listed and listed.loosest
+        local filter_fields
+        for k, v in pairs(type(loosest) == "table" and loosest or {}) do
+            input[k] = v
+            filter_fields = filter_fields or {}
+            filter_fields[#filter_fields + 1] = k
+        end
         return {
             url = endpoint.url .. "/" .. model .. "/predictions",
             key_header = endpoint.key_header,
             body = { input = input },
+            filter_fields = filter_fields,
             -- held open until the picture is ready or the wait runs out (the
             -- fetch child then follows it), and ended by Replicate once the
             -- child would have given up on it
@@ -2427,9 +2498,9 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
         }
     end
     if endpoint.is_gemini then
-        -- generateContent with image output; model in the path. The Gemini
-        -- Content Filter setting applies here as it does to chat (a book
-        -- passage is refused by Google's default filter more often)
+        -- generateContent with image output; model in the path. The Content
+        -- Filter setting applies here as it does to chat (a book passage is
+        -- refused by Google's default filter more often)
         local image_config = {}
         if ratio then image_config.aspectRatio = nearest(facts.ratios, ratio, ratioValue) end
         if facts.detail then image_config.imageSize = (detail == "best") and "2K" or "1K" end
@@ -2457,6 +2528,7 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     -- response_format (b64_json is their default output); xAI rejects
     -- size/quality/style but honors response_format.
     local body = { model = model, prompt = prompt, n = 1 }
+    local filter_fields
     if endpoint.open then
         -- A server asked at the reader's word (a custom provider, B845 and
         -- PR #130; any other provider of theirs, B851): the images API's
@@ -2476,6 +2548,12 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
         -- JPEG: faster to make (OpenAI) and to show, and a fraction of the
         -- PNG's size on the device; a grayscale screen gains nothing from PNG
         body.output_format = "jpeg"
+        -- "low" = OpenAI's less restrictive filtering, "auto" its default
+        -- (every GPT image model takes the field)
+        if least_strict then
+            body.moderation = "low"
+            filter_fields = { "moderation" }
+        end
     else
         body.response_format = "b64_json"
         if provider == "xai" then
@@ -2486,7 +2564,7 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
             end
         end
     end
-    return { url = endpoint.url, key_header = endpoint.key_header, body = body }
+    return { url = endpoint.url, key_header = endpoint.key_header, body = body, filter_fields = filter_fields }
 end
 
 -- A Gemini answer without a picture, worded with its reason (B459): the
@@ -3613,12 +3691,19 @@ function ImageGenerator._run(st)
         logger.dbg("KOAssistant: image gen request:", provider, resolved_model or "(the server's model)",
             "prompt", #final_prompt, "bytes")
         -- An open server may refuse a field of the request (B845): the child
-        -- sends it again without the field the refusal names
+        -- sends it again without the field the refusal names. So may a
+        -- provider refuse the Content Filter's own field (B879): the child
+        -- sends the request again without it
         local resend
         if endpoint.open then
             local body = request.body
             resend = function(code, answer, round)
                 local again = ImageGenerator.dropRefused(body, code, answer, round)
+                return again and BaseHandler.encodeBody(again) or nil
+            end
+        elseif request.filter_fields then
+            resend = function(code, answer, round)
+                local again = ImageGenerator.dropRefusedFilter(request, code, answer, round)
                 return again and BaseHandler.encodeBody(again) or nil
             end
         end

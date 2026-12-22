@@ -3919,6 +3919,89 @@ function ModelAudit.openRouterDrift(model, entry)
     return out
 end
 
+-- The words an input that loosens or tightens a content filter is named or
+-- described with on Replicate's model pages
+local FILTER_WORDS = { "safety", "moderation", "tolerance", "nsfw" }
+
+--- A listed Replicate model's `loosest` inputs (replicate_models.lua: what
+--- the Content Filter setting sends) against the model's own page (pure):
+--- an input the page no longer has (Replicate ignores one), a value its
+--- range or enum does not allow (Replicate refuses one, and the plugin then
+--- sends the request again without the filter's inputs), a tolerance that is
+--- no longer the top of its range, and a filter input the entry does not set.
+--- @param entry table the listed model (id, loosest)
+--- @param page table the decoded answer of GET /v1/models/<owner>/<name>
+--- @return table lines, one per difference (empty = in step)
+function ModelAudit.replicateFilterDrift(entry, page)
+    local out = {}
+    local version = type(page) == "table" and type(page.latest_version) == "table" and page.latest_version or {}
+    local schema = type(version.openapi_schema) == "table" and version.openapi_schema or {}
+    local schemas = type(schema.components) == "table" and type(schema.components.schemas) == "table"
+        and schema.components.schemas or {}
+    local props = type(schemas.Input) == "table" and type(schemas.Input.properties) == "table"
+        and schemas.Input.properties or nil
+    if not props then return { "the page carries no input schema" } end
+    -- an enum sits on the property or behind a $ref of its allOf
+    local function enumOf(p)
+        if type(p.enum) == "table" then return p.enum end
+        for _i, part in ipairs(type(p.allOf) == "table" and p.allOf or {}) do
+            local name = type(part) == "table" and type(part["$ref"]) == "string" and part["$ref"]:match("([^/]+)$")
+            if name and type(schemas[name]) == "table" and type(schemas[name].enum) == "table" then
+                return schemas[name].enum
+            end
+        end
+        return nil
+    end
+    local loosest = type(entry) == "table" and type(entry.loosest) == "table" and entry.loosest or {}
+    local names = {}
+    for name in pairs(loosest) do names[#names + 1] = name end
+    table.sort(names)
+    for _i, name in ipairs(names) do
+        local value, p = loosest[name], props[name]
+        if type(p) ~= "table" then
+            out[#out + 1] = string.format("loosest.%s: the model has no such input now", name)
+        elseif type(value) == "boolean" then
+            if p.type ~= "boolean" then
+                out[#out + 1] = string.format("loosest.%s: a %s now, the plugin sends true or false", name, tostring(p.type))
+            end
+        elseif type(value) == "number" then
+            local top = tonumber(p.maximum)
+            if not top then
+                out[#out + 1] = string.format("loosest.%s: the page gives no top value now", name)
+            elseif value ~= top then
+                out[#out + 1] = string.format("loosest.%s: the plugin sends %s, the top of the range is %s", name,
+                    tostring(value), tostring(top))
+            end
+        else
+            local enum, listed = enumOf(p), false
+            for _j, v in ipairs(enum or {}) do
+                if v == value then listed = true end
+            end
+            if not listed then
+                out[#out + 1] = string.format("loosest.%s: \"%s\" is not among %s", name, tostring(value),
+                    enum and table.concat(enum, " ") or "(no list)")
+            end
+        end
+    end
+    local unset = {}
+    for name, p in pairs(props) do
+        if loosest[name] == nil and type(p) == "table" then
+            local text = (name .. " " .. tostring(p.description or "")):lower()
+            for _j, word in ipairs(FILTER_WORDS) do
+                if text:find(word, 1, true) then
+                    unset[#unset + 1] = name
+                    break
+                end
+            end
+        end
+    end
+    table.sort(unset)
+    for _i, name in ipairs(unset) do
+        out[#out + 1] = string.format("%s: a filter input the entry's loosest does not set", name)
+    end
+    return out
+end
+
 --- One image list against what its provider serves (pure).
 --- @return table { missing = {curated ids not served}, new = {served ids nobody
 ---   curated, skipped or retired}, retired_listed = {retired ids still listed},
@@ -4000,6 +4083,14 @@ local function runImageDiscovery(providers, apikeys, verbose)
                 if code == 200 then
                     there = there + 1
                     if verbose then printf("  %sserved      %s%s", C.dim, id, C.off) end
+                    -- what the Content Filter setting sends this model, against
+                    -- the model's own inputs as its page lists them today
+                    local okj, page = pcall(json.decode, body or "")
+                    local entry = require("koassistant.images.image_generator").replicateModel(id)
+                    for _k, line in ipairs(ModelAudit.replicateFilterDrift(entry, okj and page or nil)) do
+                        printf("  %sDRIFT       %s%s %s", C.yellow, id, C.off, line)
+                        problems = problems + 1
+                    end
                 elseif code == 404 then
                     printf("  %sNOT SERVED  %s%s (listed here)", C.red, id, C.off)
                     problems = problems + 1
@@ -4158,7 +4249,7 @@ local function runImageProbe(provider, model, api_key, shape, detail)
     -- What Shape and Detail became for this model
     local b, sent = request.body, {}
     local ic = type(b.generationConfig) == "table" and b.generationConfig.imageConfig or {}
-    for _i, k in ipairs({ "size", "quality", "output_format", "aspect_ratio", "resolution" }) do
+    for _i, k in ipairs({ "size", "quality", "output_format", "aspect_ratio", "resolution", "moderation" }) do
         if b[k] then table.insert(sent, k .. " " .. tostring(b[k])) end
     end
     for _i, k in ipairs({ "aspectRatio", "imageSize" }) do

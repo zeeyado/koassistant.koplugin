@@ -1010,6 +1010,57 @@ TestRunner:check("recent image models: unlisted arrivals within 30 days, newest 
 TestRunner:check("recent image models: nothing from an answer that is not a catalog",
     #ModelAudit.recentImageModels(nil, {}, inow, 30) == 0)
 
+-- Replicate: what the Content Filter setting sends a listed model, against
+-- the model's own page (B879). The pages are cut down to the fields read.
+local function replicatePage(properties, schemas)
+    schemas = schemas or {}
+    schemas.Input = { properties = properties }
+    return { latest_version = { openapi_schema = { components = { schemas = schemas } } } }
+end
+local tolerance = replicatePage({
+    prompt = { type = "string", description = "Text prompt" },
+    safety_tolerance = { type = "integer", minimum = 1, maximum = 5, default = 2,
+        description = "Safety tolerance, 1 is most strict and 5 is most permissive" } })
+TestRunner:check("filter drift: a tolerance at the top of its range is in step",
+    #ModelAudit.replicateFilterDrift({ loosest = { safety_tolerance = 5 } }, tolerance) == 0)
+local low = ModelAudit.replicateFilterDrift({ loosest = { safety_tolerance = 4 } }, tolerance)
+TestRunner:check("filter drift: a tolerance below the top is named with both values",
+    #low == 1 and low[1] == "loosest.safety_tolerance: the plugin sends 4, the top of the range is 5")
+local unset = ModelAudit.replicateFilterDrift({}, tolerance)
+TestRunner:check("filter drift: a filter input the entry does not set is named",
+    #unset == 1 and unset[1] == "safety_tolerance: a filter input the entry's loosest does not set")
+local checker = replicatePage({
+    disable_safety_checker = { type = "boolean", default = false,
+        description = "Disable safety checker for generated images." } })
+TestRunner:check("filter drift: a checker turned off is in step, by its name alone",
+    #ModelAudit.replicateFilterDrift({ loosest = { disable_safety_checker = true } }, checker) == 0)
+local gone = ModelAudit.replicateFilterDrift({ loosest = { disable_safety_checker = true } },
+    replicatePage({ prompt = { type = "string" } }))
+TestRunner:check("filter drift: an input the model no longer has",
+    #gone == 1 and gone[1] == "loosest.disable_safety_checker: the model has no such input now")
+-- an enum behind a $ref, as Replicate's pages carry it
+local moderated = replicatePage({
+    moderation = { allOf = { { ["$ref"] = "#/components/schemas/moderation" } }, default = "auto",
+        description = "Content moderation level" } },
+    { moderation = { type = "string", enum = { "auto", "low" } } })
+TestRunner:check("filter drift: a value the enum lists is in step",
+    #ModelAudit.replicateFilterDrift({ loosest = { moderation = "low" } }, moderated) == 0)
+local off_list = ModelAudit.replicateFilterDrift({ loosest = { moderation = "none" } }, moderated)
+TestRunner:check("filter drift: a value the enum does not list",
+    #off_list == 1 and off_list[1] == "loosest.moderation: \"none\" is not among auto low")
+TestRunner:check("filter drift: a model without a filter input, and an entry without one, say nothing",
+    #ModelAudit.replicateFilterDrift({}, replicatePage({ prompt = { type = "string" } })) == 0)
+TestRunner:check("filter drift: an answer that is no model page says so",
+    ModelAudit.replicateFilterDrift({ loosest = { moderation = "low" } }, nil)[1]
+        == "the page carries no input schema")
+-- every listed model's entry is plain data the check can read
+for _i, m in ipairs(require("koassistant.images.replicate_models")) do
+    for name, value in pairs(m.loosest or {}) do
+        TestRunner:check("filter drift: " .. m.id .. " loosest." .. name .. " is a boolean, a number or a string",
+            type(value) == "boolean" or type(value) == "number" or type(value) == "string")
+    end
+end
+
 -- The probe's pixel size (S2): PNG's IHDR, a JPEG's frame marker after an APP0
 local png = "\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\4\128\0\0\6\0rest"
 local pw, ph = ModelAudit.imageDimensions(png)

@@ -902,7 +902,7 @@ local RESPONSE_TRANSFORMERS = {
             if abnormal then
                 local msg = ResponseParser.stopError(abnormal)
                 if abnormal == "SAFETY" or abnormal == "PROHIBITED_CONTENT" or abnormal == "BLOCKLIST" then
-                    msg = msg .. " Google's content filter blocked the answer (Settings > Advanced > Provider Settings > Gemini Content Filter)."
+                    msg = msg .. " Google's content filter blocked the answer (Settings > Advanced > Provider Settings > Content Filter)."
                 end
                 return false, msg
             end

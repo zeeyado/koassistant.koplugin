@@ -15,11 +15,20 @@ Each entry:
   detail  optional: { draft = {...}, standard = {...}, best = {...} }, the
           inputs each Detail setting adds; without it the Detail row is
           grayed
+  loosest optional: the inputs that ask the model for its least strict
+          content filter (a tolerance's top value, a safety checker turned
+          off, OpenAI's low moderation), sent unless the Content Filter
+          setting says Provider default; a model whose schema has no such
+          input has none
 
 Source: each model's input schema as Replicate's API served it on
-2026-12-06 (GET /v1/models/<owner>/<name>; FLUX 3.1 Image's on 2026-12-08). A field the schema names is sent
-only with a value its enum lists; png wherever output_format offers it, so
-the picture's type does not change with the model's default.
+2026-12-06 (GET /v1/models/<owner>/<name>; FLUX 3.1 Image's on 2026-12-08;
+the filter inputs of all seven on 2026-12-22). A field the schema names is sent
+only with a value its enum or its range allows (Replicate refuses a value
+outside them, with a 422 that names the input or a 500 that says nothing:
+`lua tests/model_audit.lua --images replicate` compares each `loosest` with
+the schema); png wherever output_format offers it, so the picture's type
+does not change with the model's default.
 ]]
 
 return {
@@ -31,6 +40,7 @@ return {
         name = "FLUX Schnell",
         ratios = { "1:1", "16:9", "21:9", "3:2", "2:3", "4:5", "5:4", "3:4", "4:3", "9:16", "9:21" },
         input = { output_format = "png", num_outputs = 1 },
+        loosest = { disable_safety_checker = true },
     },
     {
         id = "google/nano-banana-2.1",
@@ -54,6 +64,7 @@ return {
         input = { output_format = "png" },
         detail = { draft = { mode = "fast", resolution = "1MP" }, standard = { mode = "quality", resolution = "1MP" },
             best = { mode = "quality", resolution = "2MP" } },
+        loosest = { safety_tolerance = 4 },   -- 0 (the strictest) to 4, its default 2
     },
     {
         id = "black-forest-labs/flux-2-pro",
@@ -61,6 +72,7 @@ return {
         ratios = { "1:1", "16:9", "3:2", "2:3", "4:5", "5:4", "9:16", "3:4", "4:3" },
         input = { output_format = "png" },
         detail = { draft = { resolution = "1 MP" }, standard = { resolution = "1 MP" }, best = { resolution = "2 MP" } },
+        loosest = { safety_tolerance = 5 },   -- 1 (the strictest) to 5, its default 2
     },
     {
         id = "bytedance/seedream-5-lite",
@@ -76,6 +88,7 @@ return {
         ratios = { "1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16" },
         input = { output_format = "png", number_of_images = 1 },
         detail = { draft = { quality = "low" }, standard = { quality = "medium" }, best = { quality = "high" } },
+        loosest = { moderation = "low" },   -- OpenAI's own field: auto (its default) or low
     },
     {
         id = "alibaba/qwen-image-3-pro",

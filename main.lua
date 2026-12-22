@@ -4612,8 +4612,8 @@ function AskGPT:buildModelMenu(simplified, provider_override)
       gemini = {
         { key = "gemini_safety", tpl = _("Content filter: %1"), default = "relaxed",
           options = {
-            { value = "relaxed", text = _("Relaxed for books (default)") },
-            { value = "google", text = _("Google default") },
+            { value = "relaxed", text = _("Least strict (default)") },
+            { value = "google", text = _("Provider default") },
           } },
       },
       qwen = {
