@@ -1096,6 +1096,11 @@ local DISTRIBUTION_EXCLUDED = {
     figures_data = true,
 }
 
+-- The kinds that say where things stand (and, in the last version of a work,
+-- how it ended): one block a version, with no name, and no entry among
+-- entries (no connections, no highlights, no pictures)
+local STATUS_KINDS = { current_state = true, current_position = true, conclusion = true }
+
 --- Show the top-level X-Ray category menu
 --- @param xray_data table Parsed JSON structure
 --- @param metadata table { title, progress, model, timestamp, book_file, enable_emoji }
@@ -3646,6 +3651,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         end
         -- A button with nothing for this entry keeps its place, greyed out:
         -- the arrows walk entries, and the row under the finger stays as it is
+        -- (where things stand is no entry and can never have these: no place)
         local empty = { connections = _("Connections"), highlights = _("Highlights"), pictures = _("Pictures") }
         local picked = {}
         for _idx, id in ipairs(picked_ids) do
@@ -3653,7 +3659,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             if button then
                 picked[#picked + 1] = { text = button.short or button.text, callback = button.callback }
                 shown[id] = true
-            elseif empty[id] then
+            elseif empty[id] and not STATUS_KINDS[category_key] then
                 picked[#picked + 1] = { text = empty[id], enabled = false }
             end
         end
@@ -3862,24 +3868,159 @@ end
 --- @param item_title string Display title for refreshing detail view
 --- @param source table|nil Navigation source for back-button chain
 --- @param nav_context table|nil Category navigation context (preserved for detail view)
---- Entity history through the stored versions (maintainer request 2026-08-17):
---- a mechanical, no-AI walk of ONE entity across every version on disk —
---- ladder rungs + archived ring versions + the installed artifact (a
---- promotion COPY, folded onto its source rung) — rendered oldest to newest
---- with unchanged spans collapsed. Under spoiler protection, versions past
---- max(position, installed coverage) stay concealed behind the standard
---- reveal confirm; a complete INSTALL stands the gate down (round-7 ruling).
---- @param item table The entity (from the hosting view)
---- @param category_key string Its category
---- @param reveal boolean|nil true = concealed versions shown (post-confirm)
-function XrayBrowser:showEntityHistory(item, category_key, reveal)
+
+--- An entry's history, one step at a time: how the entry read at each
+--- checkpoint of the book, with no AI in it. Three parts: the steps (pure),
+--- a step's words (pure), and the window that walks them.
+
+local function historyPercent(cov)
+    return string.format("%d%%", math.floor(cov * 100 + 0.5))
+end
+
+-- A step in a word or two, for the button that leads to it
+local function historyShort(step)
+    if step.intro then return _("Introduction") end
+    return historyPercent(step.complete and 1 or step.cov)
+end
+
+-- A step's heading: how far into the book the entry read so
+local function historyHead(step)
+    if step.intro then return _("Introduction") end
+    if step.complete then return _("The whole book") end
+    if step.chapter then
+        return T(_("Up to %1, end of %2"), historyPercent(step.cov), step.chapter)
+    end
+    return T(_("Up to %1"), historyPercent(step.cov))
+end
+
+--- The steps of an entry's history (pure). `rows` are the versions that carry
+--- the entry: { cov = how far that version reaches (0 to 1), ts, text = the
+--- entry as a page shows it, installed = it is the X-Ray the reader has now,
+--- intro = the introduction, complete, chapter = the chapter it ends with }.
+--- A step is a stretch of versions through which the text stayed the same,
+--- named by the last of them; `since` is where the text first read so. The
+--- X-Ray the reader has stands for the checkpoint it was copied from (it is
+--- that checkpoint with the reader's own changes). Under spoiler protection
+--- `gate` is how far the reader may see: no step reaches across it, so
+--- "unchanged" never says anything about what lies ahead, and the steps past
+--- it are `ahead`.
+--- @param rows table
+--- @param gate number|nil
+--- @return table steps
+--- @return number start the step to open on: the reader's own, else the last
+---   one before the gate; 0 when every step is ahead
+function XrayBrowser.historySteps(rows, gate)
+    local sorted = {}
+    for _idx, r in ipairs(rows or {}) do sorted[#sorted + 1] = r end
+    table.sort(sorted, function(a, b)
+        if a.cov ~= b.cov then return a.cov < b.cov end
+        local a_live, b_live = a.installed and 1 or 0, b.installed and 1 or 0
+        if a_live ~= b_live then return a_live < b_live end
+        return (a.ts or 0) < (b.ts or 0)
+    end)
+    local versions = {}
+    for _idx, r in ipairs(sorted) do
+        local prev = versions[#versions]
+        local live, rung
+        if prev and math.abs(prev.cov - r.cov) < 0.001 then
+            if r.installed and not prev.installed then
+                live, rung = r, prev
+            elseif prev.installed and not r.installed then
+                live, rung = prev, r
+            end
+        end
+        if live then
+            versions[#versions] = {
+                cov = live.cov, text = live.text, installed = true,
+                intro = live.intro or rung.intro, complete = live.complete or rung.complete,
+                chapter = live.chapter or rung.chapter,
+            }
+        else
+            versions[#versions + 1] = r
+        end
+    end
+    local steps = {}
+    for _idx, v in ipairs(versions) do
+        local ahead = gate ~= nil and v.cov > gate + 0.001
+        local step = steps[#steps]
+        if step and step.text == v.text and step.ahead == ahead then
+            step.cov, step.intro, step.complete, step.chapter = v.cov, v.intro, v.complete, v.chapter
+            step.installed = step.installed or v.installed
+        else
+            steps[#steps + 1] = {
+                cov = v.cov, intro = v.intro, complete = v.complete, chapter = v.chapter,
+                text = v.text, ahead = ahead, installed = v.installed,
+                since = (step and step.text == v.text and step.since) or { cov = v.cov, intro = v.intro },
+            }
+        end
+    end
+    local start = 0
+    for i, step in ipairs(steps) do
+        if step.installed then
+            start = i
+            break
+        end
+        if not step.ahead then start = i end
+    end
+    return steps, start
+end
+
+--- What one step's page says (pure): its text, and the two buttons that lead
+--- away from it. A button with nothing that way has no `to`.
+--- @param steps table from historySteps
+--- @param index number the step (0: the page that says every step is ahead)
+--- @param revealed boolean the reader has said yes to the steps ahead
+--- @return table { text, earlier = { text, to }, later = { text, to, asks } }
+function XrayBrowser.historyPage(steps, index, revealed)
+    local step = steps[index]
+    local lines = {}
+    if step then
+        lines[#lines + 1] = historyHead(step)
+        if step.ahead then
+            lines[#lines + 1] = "\u{26A0} " .. _("Beyond your reading position, may contain spoilers.")
+        elseif step.installed then
+            lines[#lines + 1] = _("Your X-Ray shows this now.")
+        end
+        local since = step.since
+        if since.intro and not step.intro then
+            lines[#lines + 1] = _("Unchanged since the introduction.")
+        elseif not since.intro and since.cov < step.cov - 0.001 then
+            lines[#lines + 1] = T(_("Unchanged since %1."), historyPercent(since.cov))
+        end
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = step.text
+    else
+        lines[#lines + 1] = _("Every version carrying this entry is beyond your reading position.")
+    end
+    local before, after = steps[index - 1], steps[index + 1]
+    local page = { text = table.concat(lines, "\n") }
+    if before then
+        page.earlier = { to = index - 1, text = "◀ " .. T(_("Earlier (%1)"), historyShort(before)) }
+    else
+        page.earlier = { text = "◀" }
+    end
+    if after and after.ahead and not revealed then
+        page.later = { to = index + 1, asks = true, text = _("Later (asks first)") .. " ▶" }
+    elseif after then
+        page.later = { to = index + 1, text = T(_("Later (%1)"), historyShort(after)) .. " ▶" }
+    else
+        page.later = { text = "▶" }
+    end
+    return page
+end
+
+--- The versions of this book's X-Ray that carry an entry: its checkpoints and
+--- the X-Ray the reader has now. The current lineage only: archived versions
+--- are superseded lineages and snapshots from before an operation, and stay
+--- under All versions. The entry is found by its name and its other names,
+--- so a version that knew it under another one still counts; where things
+--- stand is each version's own block of that kind.
+--- @return table rows for historySteps
+--- @return table|nil the X-Ray the reader has now
+function XrayBrowser:_historyRows(item, category_key)
     local ActionCache = require("koassistant.artifacts.action_cache")
-    local file = self.metadata and self.metadata.book_file
-    if not file then return end
-    local entry_name = XrayParser.getItemName(item, category_key)
-    -- Identity handles: name + aliases, so a renamed/bridged entity resolves
-    -- in versions that knew it under another handle
-    local names = { entry_name }
+    local file = self.metadata.book_file
+    local names = { XrayParser.getItemName(item, category_key) }
     if type(item.aliases) == "table" then
         for _idx, a in ipairs(item.aliases) do
             if type(a) == "string" and a ~= "" then names[#names + 1] = a end
@@ -3887,195 +4028,147 @@ function XrayBrowser:showEntityHistory(item, category_key, reveal)
     elseif type(item.aliases) == "string" and item.aliases ~= "" then
         names[#names + 1] = item.aliases
     end
-
-    -- Current lineage only: ladder rungs + the installed artifact. Ring
-    -- archives are superseded lineages / pre-op snapshots (device round
-    -- 2026-08-17: an old archived COMPLETE build sorted past the reader's
-    -- gate and the footer advertised it as a "later version") — they stay
-    -- reachable via All versions, never in this walk.
-    local versions = {}
-    for _idx, rung in ipairs(ActionCache.getXrayLadder(file)) do
-        versions[#versions + 1] = { src = rung, kind = "checkpoint" }
-    end
-    local live = ActionCache.getXrayCache(file)
-    if live and live.result then
-        versions[#versions + 1] = { src = live, kind = "installed" }
-    end
-
     local rows = {}
-    for _idx, v in ipairs(versions) do
-        local src = v.src
-        if type(src.result) == "string" then
-            local data = XrayParser.parse(src.result)
-            local found = data and XrayParser.findByIdentity(data, names, category_key)
-            if found then
-                local cov = tonumber(src.progress_decimal) or 0
-                if src.full_document then cov = 1 end
-                local aliases = {}
-                if type(found.aliases) == "table" then
-                    for _i, a in ipairs(found.aliases) do
-                        if type(a) == "string" then aliases[#aliases + 1] = a end
-                    end
-                elseif type(found.aliases) == "string" then
-                    aliases[1] = found.aliases
+    local function add(src, installed)
+        if type(src.result) ~= "string" then return end
+        local data = XrayParser.parse(src.result)
+        if not data then return end
+        local found, found_key, other_kind
+        if STATUS_KINDS[category_key] then
+            for _i, cat in ipairs(XrayParser.getCategories(data)) do
+                if STATUS_KINDS[cat.key] and type(cat.items) == "table" and type(cat.items[1]) == "table" then
+                    found, found_key = cat.items[1], cat.key
+                    -- (the last version has the conclusion in this place: say so)
+                    if cat.key ~= category_key then other_kind = cat.label end
+                    break
                 end
-                rows[#rows + 1] = {
-                    cov = cov,
-                    ts = tonumber(src.timestamp) or 0,
-                    kind = v.kind,
-                    complete = (src.full_document or cov >= 0.995) and true or nil,
-                    description = tostring(found.description or ""),
-                    aliases = table.concat(aliases, ", "),
-                }
             end
+        else
+            found, found_key = XrayParser.findByIdentity(data, names, category_key)
         end
+        if not found then return end
+        local cov = tonumber(src.progress_decimal) or 0
+        if src.full_document then cov = 1 end
+        local chapter = src.chapter_label
+        if type(chapter) ~= "string" or chapter == "" then chapter = nil end
+        -- The entry as its page words it, less what earlier books say of it:
+        -- those lines are put in when a version is installed, so they would
+        -- read as a change between a checkpoint and the reader's own X-Ray
+        local shown = {}
+        for k, v in pairs(found) do shown[k] = v end
+        shown.background = nil
+        local text = XrayParser.formatItemDetail(shown, found_key or category_key, { omit_connections = true })
+        text = text:gsub("%s+$", "")
+        if other_kind then text = other_kind .. "\n\n" .. text end
+        rows[#rows + 1] = {
+            cov = cov,
+            ts = tonumber(src.timestamp) or 0,
+            installed = installed or nil,
+            intro = src.intro and true or nil,
+            complete = (src.full_document or cov >= 0.995) and true or nil,
+            chapter = chapter,
+            text = text,
+        }
     end
+    for _idx, rung in ipairs(ActionCache.getXrayLadder(file)) do add(rung) end
+    local live = ActionCache.getXrayCache(file)
+    if live and live.result then add(live, true) end
+    return rows, live
+end
+
+--- How far into the book an entry's history may be shown without asking
+--- (a fraction), or nil when nothing is held back: under spoiler protection
+--- the reader's place or the X-Ray they have, whichever reaches further.
+function XrayBrowser:_historyGate(live)
+    local BookSettings = require("koassistant.books.book_settings")
+    local SafeDocSettings = require("koassistant.storage.doc_settings")
+    local ds = SafeDocSettings.resolve(self.metadata.book_file, self.ui)
+    local features = self.metadata.configuration and self.metadata.configuration.features
+    if not BookSettings.resolveSpoilerFree(ds, features) then return nil end
+    local g = 0
+    if live then
+        if live.full_document then g = 1 end
+        g = math.max(g, tonumber(live.progress_decimal) or 0)
+    end
+    local ui = self.ui
+    if ui and ui.document and ui.document.info
+        and (ui.document.info.number_of_pages or 0) > 0 then
+        -- Flow position, like the versions' coverage (B335)
+        g = math.max(g, require("koassistant.request.context_extractor")
+            .flowFraction(ui.document, getCurrentPage(ui) or 0))
+    elseif ds and ds.readSetting then
+        local pf = tonumber(ds:readSetting("percent_finished"))
+        if pf then g = math.max(g, pf) end
+    end
+    if g < 0.995 then return g end
+    return nil
+end
+
+--- An entry's history: the window. It opens on the entry as the reader's
+--- X-Ray shows it now; Earlier and Later walk the steps; the first step past
+--- the reader's place asks, once for the window.
+--- @param item table The entity (from the hosting view)
+--- @param category_key string Its category
+--- @param opts table|nil { name = what the window is titled with (an entry's
+---   name by default; where things stand has none: its page's title), back =
+---   the name on the button that closes the window (the entry's own page
+---   under it); without one it says Close }
+function XrayBrowser:showEntityHistory(item, category_key, opts)
+    if not (self.metadata and self.metadata.book_file) then return end
+    local rows, live = self:_historyRows(item, category_key)
     if #rows == 0 then
         UIManager:show(InfoMessage:new{
             text = _("No stored versions carry this entry."),
         })
         return
     end
-    table.sort(rows, function(a, b)
-        if a.cov ~= b.cov then return a.cov < b.cov end
-        return a.ts < b.ts
-    end)
-    -- Fold the installed copy onto its source rung (identical coverage+text
-    -- in either adjacency order); a diverged install keeps its own row
-    local folded = {}
-    for _idx, r in ipairs(rows) do
-        local prev = folded[#folded]
-        if prev and prev.cov == r.cov and prev.description == r.description
-            and (r.kind == "installed" or prev.kind == "installed") then
-            prev.installed = true
-            if prev.kind == "installed" then prev.kind = r.kind end
-        else
-            r.installed = r.kind == "installed" or nil
-            folded[#folded + 1] = r
-        end
+    local steps, start = XrayBrowser.historySteps(rows, self:_historyGate(live))
+    local title = T(_("History: %1"),
+        tostring((opts and opts.name) or XrayParser.getItemName(item, category_key)))
+    local back_text = _("Close")
+    if opts and type(opts.back) == "string" and opts.back ~= "" then
+        back_text = "← " .. require("koassistant.books.book_groups").shortName(opts.back)
     end
-    rows = folded
-
-    -- Spoiler gate at version granularity (mirrors _spoilerGate's resolution)
-    local gate
-    do
-        local BookSettings = require("koassistant.books.book_settings")
-        local SafeDocSettings = require("koassistant.storage.doc_settings")
-        local ds = SafeDocSettings.resolve(file, self.ui)
-        local features = self.metadata and self.metadata.configuration
-            and self.metadata.configuration.features
-        if BookSettings.resolveSpoilerFree(ds, features) then
-            local g = 0
-            if live then
-                if live.full_document then g = 1 end
-                g = math.max(g, tonumber(live.progress_decimal) or 0)
-            end
-            local ui = self.ui
-            if ui and ui.document and ui.document.info
-                and (ui.document.info.number_of_pages or 0) > 0 then
-                -- Flow position, like the versions' coverage (B335)
-                g = math.max(g, require("koassistant.request.context_extractor")
-                    .flowFraction(ui.document, getCurrentPage(ui) or 0))
-            elseif ds and ds.readSetting then
-                local pf = tonumber(ds:readSetting("percent_finished"))
-                if pf then g = math.max(g, pf) end
-            end
-            if g < 0.995 then gate = g end
-        end
-    end
-    local concealed = 0
-    if gate and not reveal then
-        local visible = {}
-        for _idx, r in ipairs(rows) do
-            if r.cov <= gate + 0.001 then
-                visible[#visible + 1] = r
-            else
-                concealed = concealed + 1
-            end
-        end
-        rows = visible
-    end
-
-    -- Collapse unchanged spans (description + aliases + kind identical)
-    local blocks = {}
-    for _idx, r in ipairs(rows) do
-        local prev = blocks[#blocks]
-        if prev and prev.description == r.description and prev.aliases == r.aliases
-            and prev.kind == r.kind then
-            prev.to_cov = r.cov
-            prev.installed = prev.installed or r.installed
-        else
-            blocks[#blocks + 1] = {
-                from_cov = r.cov, to_cov = r.cov, ts = r.ts, kind = r.kind,
-                complete = r.complete, installed = r.installed,
-                description = r.description, aliases = r.aliases,
-            }
-        end
-    end
-
-    local function pct(c) return string.format("%d%%", math.floor(c * 100 + 0.5)) end
-    local parts = {}
-    for _idx, b in ipairs(blocks) do
-        local head
-        if b.complete then
-            head = _("Complete")
-        elseif b.to_cov > b.from_cov then
-            head = T(_("To %1, unchanged through %2"), pct(b.from_cov), pct(b.to_cov))
-        else
-            head = T(_("To %1"), pct(b.from_cov))
-        end
-        if b.ts and b.ts > 0 then
-            head = head .. " · " .. os.date("%Y-%m-%d", b.ts)
-        end
-        if b.installed then
-            head = head .. " · " .. _("installed")
-        end
-        parts[#parts + 1] = "[" .. head .. "]"
-        if b.aliases ~= "" then
-            parts[#parts + 1] = T(_("Aliases: %1"), b.aliases)
-        end
-        parts[#parts + 1] = b.description
-        parts[#parts + 1] = ""
-    end
-    if #blocks == 0 and concealed > 0 then
-        parts[#parts + 1] = _("Every version carrying this entry is beyond your reading position.")
-        parts[#parts + 1] = ""
-    end
-    if concealed > 0 then
-        parts[#parts + 1] = T(_("%1 later version(s) concealed (spoiler protection)."), concealed)
-    end
-
-    local self_ref = self
+    local revealed = false
     local viewer
-    local button_row = {}
-    if concealed > 0 then
-        table.insert(button_row, {
-            text = _("Show later versions"),
+    local show
+    local function go(index)
+        UIManager:close(viewer)
+        show(index)
+    end
+    local function stepButton(side)
+        return {
+            text = side.text,
+            enabled = side.to ~= nil,
             callback = function()
+                if not side.asks then return go(side.to) end
                 local ConfirmBox = require("ui/widget/confirmbox")
                 UIManager:show(ConfirmBox:new{
                     text = _("The later versions are beyond your reading position and may contain spoilers.\n\nShow them?"),
                     ok_text = _("Show them"),
                     ok_callback = function()
-                        UIManager:close(viewer)
-                        self_ref:showEntityHistory(item, category_key, true)
+                        revealed = true
+                        go(side.to)
                     end,
                 })
             end,
-        })
+        }
     end
-    table.insert(button_row, {
-        text = _("Close"),
-        callback = function() UIManager:close(viewer) end,
-    })
-    viewer = TextViewer:new{
-        title = T(_("History: %1"), tostring(entry_name)),
-        text = table.concat(parts, "\n"),
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
-        buttons_table = { button_row },
-    }
-    UIManager:show(viewer)
+    show = function(index)
+        local page = XrayBrowser.historyPage(steps, index, revealed)
+        viewer = TextViewer:new{
+            title = title,
+            text = page.text,
+            width = Screen:getWidth(),
+            height = Screen:getHeight(),
+            buttons_table = {
+                { stepButton(page.earlier), stepButton(page.later) },
+                { { text = back_text, callback = function() UIManager:close(viewer) end } },
+            },
+        }
+        UIManager:show(viewer)
+    end
+    show(start)
 end
 
 --- Whether an entry can be illustrated (image round S8, D16): an entry of this
@@ -4313,7 +4406,11 @@ function XrayBrowser:_entryMenuRows(ctx)
                 short = _("History"),
                 callback = function()
                     close()
-                    self_ref:showEntityHistory(item, category_key)
+                    -- (where things stand has no name: its page's title;
+                    -- from the entry's page the window closes onto that page)
+                    local history_name = (STATUS_KINDS[category_key] and title) or entry_name
+                    self_ref:showEntityHistory(item, category_key,
+                        { name = history_name, back = not from_list and history_name or nil })
                 end,
             }})
         end

@@ -20,6 +20,9 @@
 --     back saying where it goes, a button with nothing for the entry greyed
 --     out), its connections as a popup over the page, More… with the page's
 --     settings under a double line, name buttons for a reader who asked
+--   * B943: an entry's history one step at a time (the steps and their
+--     words, the window that walks them, the question before the first step
+--     past the reader's place)
 --
 -- Run: lua tests/unit/test_flow_xray_entry.lua  (or lua tests/run_tests.lua --unit)
 
@@ -83,6 +86,10 @@ stub("ui/font", { getFace = function(_self, _name, size) return { size = size } 
 stub("ui/size", { padding = { default = 0, large = 0, fullscreen = 0, button = 0 }, margin = { default = 0 },
     line = { thick = 1, medium = 1 }, border = { default = 1 } })
 stub("ui/network/manager", { runWhenConnected = function(_self, fn) fn() end })
+-- The keys file is the machine's own: with no stand-in, the rows that need an
+-- image provider's key (Illustrate…) depend on where the suite runs. No keys
+-- here; a test that needs one brings it (withKeys).
+stub("apikeys", {})
 -- luasocket's mime is not in the shared mock; the image generator calls it
 -- only at response time
 if not package.loaded["mime"] then
@@ -1648,6 +1655,392 @@ TestRunner:test("the menu ends with the page's settings, X-Ray Settings… and Q
     plugin.onKOAssistantAISettings, plugin.showFeaturePanel = nil, nil
     plugin.showQuickSettingsPopup = saved_popup
     if not ok then error(err, 0) end
+end)
+
+print("")
+print("  [An entry's history, one step at a time (B943)]")
+
+-- A stored version's line for an entry, as the window is handed it
+local function hrow(cov, text, more)
+    local r = { cov = cov, ts = cov * 100, text = text }
+    for k, v in pairs(more or {}) do r[k] = v end
+    return r
+end
+-- The steps in words: text, where the step ends, since when the text read so
+local function stepsWords(steps)
+    local out = {}
+    for _idx, s in ipairs(steps) do
+        local words = { s.text, tostring(math.floor(s.cov * 100 + 0.5)),
+            s.since.intro and "intro" or tostring(math.floor(s.since.cov * 100 + 0.5)) }
+        if s.intro then words[#words + 1] = "is-intro" end
+        if s.complete then words[#words + 1] = "whole" end
+        if s.installed then words[#words + 1] = "now" end
+        if s.ahead then words[#words + 1] = "ahead" end
+        out[#out + 1] = table.concat(words, ":")
+    end
+    return table.concat(out, " | ")
+end
+-- Seven stored versions in no order: the introduction, two checkpoints with
+-- one text (the reader's X-Ray is a copy of the second), two with another,
+-- and the whole book
+local function sevenRows()
+    return {
+        hrow(0.6, "B"), hrow(0, "I", { intro = true }), hrow(1, "C", { complete = true }), hrow(0.4, "A"),
+        hrow(0.2, "A"), hrow(0.4, "A", { installed = true }), hrow(0.8, "B"),
+    }
+end
+
+TestRunner:test("the steps: versions with one text are one step, named by the last of them", function()
+    local rows = sevenRows()
+    local steps, start = XrayBrowser.historySteps(rows, nil)
+    TestRunner:assertEqual(stepsWords(steps), "I:0:intro:is-intro | A:40:20:now | B:80:60 | C:100:100:whole")
+    TestRunner:assertEqual(start, 2, "it opens on the reader's own X-Ray")
+    TestRunner:assertEqual(#rows, 7, "the rows are the caller's: left as they were")
+    TestRunner:assertEqual(rows[1].text .. rows[1].cov, "B0.6")
+end)
+
+TestRunner:test("the steps under protection: what lies past the reader's place is marked, and no step reaches across", function()
+    local steps, start = XrayBrowser.historySteps(sevenRows(), 0.45)
+    TestRunner:assertEqual(stepsWords(steps),
+        "I:0:intro:is-intro | A:40:20:now | B:80:60:ahead | C:100:100:whole:ahead")
+    TestRunner:assertEqual(start, 2)
+    -- a text that stays the same past the reader's place: its later part is a
+    -- step of its own (the first one says nothing about what lies ahead)
+    steps, start = XrayBrowser.historySteps({ hrow(0.2, "A"), hrow(0.4, "A"), hrow(0.4, "A", { installed = true }),
+        hrow(0.6, "A"), hrow(0.8, "B") }, 0.4)
+    TestRunner:assertEqual(stepsWords(steps), "A:40:20:now | A:60:20:ahead | B:80:80:ahead")
+    TestRunner:assertEqual(start, 1)
+    -- every version that knows the entry is ahead: no step to open on
+    steps, start = XrayBrowser.historySteps({ hrow(0.6, "B"), hrow(0.8, "B") }, 0.3)
+    TestRunner:assertEqual(stepsWords(steps), "B:80:60:ahead")
+    TestRunner:assertEqual(start, 0)
+    -- no X-Ray of the reader's own among them: the last step before the place
+    steps, start = XrayBrowser.historySteps({ hrow(0.1, "X"), hrow(0.2, "A"), hrow(0.6, "B") }, 0.3)
+    TestRunner:assertEqual(start, 2)
+end)
+
+TestRunner:test("the steps: the reader's X-Ray stands for the checkpoint it was copied from", function()
+    -- (its text differs once the reader changed it: one step, the reader's)
+    local steps = XrayBrowser.historySteps({ hrow(0.2, "A"), hrow(0.4, "A"),
+        hrow(0.4, "A, as the reader changed it", { installed = true }) }, nil)
+    TestRunner:assertEqual(stepsWords(steps), "A:20:20 | A, as the reader changed it:40:40:now")
+    -- whichever of the two sorts first
+    steps = XrayBrowser.historySteps({ hrow(0.4, "A", { chapter = "Chapter 5" }),
+        hrow(0.3999, "A, changed", { installed = true }) }, nil)
+    TestRunner:assertEqual(stepsWords(steps), "A, changed:40:40:now")
+    TestRunner:assertEqual(steps[1].chapter, "Chapter 5", "the checkpoint's chapter stays with it")
+    -- the introduction carried on unchanged: a step that ends later, since the introduction
+    steps = XrayBrowser.historySteps({ hrow(0, "P", { intro = true }), hrow(0.2, "P"),
+        hrow(0.2, "P", { installed = true }) }, nil)
+    TestRunner:assertEqual(stepsWords(steps), "P:20:intro:now")
+end)
+
+TestRunner:test("a step's page: where it ends, what it is to the reader, since when, and the two ways on", function()
+    local steps = XrayBrowser.historySteps(sevenRows(), 0.45)
+    local page = XrayBrowser.historyPage(steps, 2, false)
+    TestRunner:assertEqual(page.text, "Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.\n\nA")
+    TestRunner:assertEqual(page.earlier.text, "◀ Earlier (Introduction)")
+    TestRunner:assertEqual(page.earlier.to, 1)
+    TestRunner:assertEqual(page.later.text, "Later (asks first) ▶", "the next step is past the reader's place")
+    TestRunner:assertTrue(page.later.asks == true and page.later.to == 3)
+    -- once the reader said yes: the step's own place on the button
+    page = XrayBrowser.historyPage(steps, 2, true)
+    TestRunner:assertEqual(page.later.text, "Later (80%) ▶")
+    TestRunner:assertTrue(page.later.asks == nil)
+    -- a step past the reader's place says so
+    page = XrayBrowser.historyPage(steps, 3, true)
+    TestRunner:assertEqual(page.text,
+        "Up to 80%\n⚠ Beyond your reading position, may contain spoilers.\nUnchanged since 60%.\n\nB")
+    TestRunner:assertEqual(page.earlier.text, "◀ Earlier (40%)")
+    TestRunner:assertEqual(page.later.text, "Later (100%) ▶")
+    -- the two ends: a button with nothing that way has an arrow and leads nowhere
+    page = XrayBrowser.historyPage(steps, 4, true)
+    TestRunner:assertEqual(page.text, "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\nC")
+    TestRunner:assertTrue(page.later.text == "▶" and page.later.to == nil)
+    page = XrayBrowser.historyPage(steps, 1, false)
+    TestRunner:assertEqual(page.text, "Introduction\n\nI")
+    TestRunner:assertTrue(page.earlier.text == "◀" and page.earlier.to == nil)
+    TestRunner:assertEqual(page.later.text, "Later (40%) ▶", "a step before the reader's place asks nothing")
+end)
+
+TestRunner:test("a step's page: the chapter a checkpoint ends with, the introduction, and nothing yet", function()
+    local steps = XrayBrowser.historySteps({ hrow(0.4, "A", { chapter = "Chapter 5" }) }, nil)
+    TestRunner:assertEqual(XrayBrowser.historyPage(steps, 1, false).text, "Up to 40%, end of Chapter 5\n\nA")
+    steps = XrayBrowser.historySteps({ hrow(0, "P", { intro = true }), hrow(0.2, "P"),
+        hrow(0.2, "P", { installed = true }) }, 0.2)
+    TestRunner:assertEqual(XrayBrowser.historyPage(steps, 1, false).text,
+        "Up to 20%\nYour X-Ray shows this now.\nUnchanged since the introduction.\n\nP")
+    -- every step is past the reader's place: one sentence, and the way on asks
+    steps = XrayBrowser.historySteps({ hrow(0.6, "B") }, 0.3)
+    local page = XrayBrowser.historyPage(steps, 0, false)
+    TestRunner:assertEqual(page.text, "Every version carrying this entry is beyond your reading position.")
+    TestRunner:assertTrue(page.earlier.to == nil)
+    TestRunner:assertTrue(page.later.asks == true and page.later.to == 1)
+end)
+
+-- The entry's page in a book with checkpoints. `versions`: what each stored
+-- version says of Tamsin Vael ({ at, says, role, now = the X-Ray the reader
+-- has, whole, intro, chapter, gone = it does not know her, plain = without
+-- her line from an earlier book, status = where things stand there, ending =
+-- the conclusion it has in that place }); `place`: how far the reader has read.
+local function historyHarness(versions, place)
+    local saved_count, saved_rungs, saved_live = ActionCache.getXrayLadderCount, ActionCache.getXrayLadder,
+        ActionCache.getXrayCache
+    local saved_ds = SDS.resolve
+    local function stored(v)
+        local data = KoaMock.xray("Mock Series 3")
+        local people = data.characters
+        for i = #people, 1, -1 do
+            if people[i].name == "Tamsin Vael" then
+                if v.gone then
+                    table.remove(people, i)
+                else
+                    people[i].description = v.says
+                    if v.role then people[i].role = v.role end
+                    if v.plain then people[i].background = nil end
+                end
+            end
+        end
+        if v.status then data.current_state = { summary = v.status } end
+        if v.ending then
+            data.current_state = nil
+            data.conclusion = { summary = v.ending }
+        end
+        return { result = XrayParser.serialize(data), progress_decimal = v.at, full_document = v.whole,
+            intro = v.intro, chapter_label = v.chapter, timestamp = 1000 + math.floor((v.at or 0) * 100) }
+    end
+    local rungs, live = {}, nil
+    for _idx, v in ipairs(versions) do
+        if v.now then live = stored(v) else rungs[#rungs + 1] = stored(v) end
+    end
+    ActionCache.getXrayLadderCount = function() return #rungs end
+    ActionCache.getXrayLadder = function() return rungs end
+    ActionCache.getXrayCache = function() return live end
+    SDS.resolve = function()
+        return { readSetting = function(_self, key)
+            if key == "percent_finished" then return place end
+            return nil
+        end }
+    end
+    local ok, h = pcall(connectionsHarness)
+    local function putBack()
+        ActionCache.getXrayLadderCount, ActionCache.getXrayLadder, ActionCache.getXrayCache =
+            saved_count, saved_rungs, saved_live
+        SDS.resolve = saved_ds
+        features.spoiler_free_chat = nil
+    end
+    if not ok then
+        putBack()
+        error(h, 0)
+    end
+    local restore_page = h.restore
+    function h.restore()
+        restore_page()
+        putBack()
+    end
+    return h
+end
+-- A confirm answered with its OK, as KOReader runs it: the box goes, then the answer
+local function sayYes(confirm)
+    UIManager:close(confirm)
+    confirm.ok_callback()
+end
+local HER = "Tamsin Vael (Orchard warden)\n\n"
+local FIVE = {
+    { at = 0.1, says = "A stranger at the gate." },
+    { at = 0.2, says = "Tamsin Vael has come inland." },
+    { at = 0.4, says = "Tamsin Vael has come inland." },
+    { at = 0.4, says = "Tamsin Vael has come inland.", now = true },
+    { at = 0.6, says = "Tamsin Vael has left the orchard." },
+    { at = 1, whole = true, says = "Tamsin Vael is the Reeve." },
+}
+
+TestRunner:test("History on the page: the entry as the X-Ray shows it now, and a step either way", function()
+    local h = historyHarness(FIVE, 0.45)
+    run(h, function()
+        TestRunner:assertEqual(pageRows(h.page)[1], "Connections (3) | Appearances | History | Chat about this")
+        local windows = #ui.stack
+        ui:tap("History", h.page)
+        local win = ui:top()
+        TestRunner:assertEqual(win._widget, "ui/widget/textviewer")
+        TestRunner:assertEqual(win.title, "History: Tamsin Vael")
+        TestRunner:assertEqual(#ui.stack, windows + 1, "over the entry's page")
+        TestRunner:assertEqual(win.text, "Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.\n\n"
+            .. HER .. "Tamsin Vael has come inland.")
+        local rows = pageRows(win)
+        TestRunner:assertEqual(rows[1], "◀ Earlier (10%) | Later (asks first) ▶")
+        TestRunner:assertEqual(rows[2], "← Tamsin Vael", "the way back names the page under the window")
+        -- a step back: the window is drawn again in its place
+        ui:tap("◀ Earlier (10%)", win)
+        TestRunner:assertEqual(#ui.stack, windows + 1, "one window, not two")
+        TestRunner:assertTrue(ui:top() ~= win)
+        win = ui:top()
+        TestRunner:assertEqual(win.text, "Up to 10%\n\n" .. HER .. "A stranger at the gate.")
+        TestRunner:assertEqual(pageRows(win)[1], "◀ | Later (40%) ▶")
+        TestRunner:assertTrue(win.buttons_table[1][1].enabled == false, "nothing earlier: greyed, in its place")
+        TestRunner:assertTrue(win.buttons_table[1][2].enabled == true)
+        ui:tap("Later (40%) ▶", win)
+        win = ui:top()
+        TestRunner:assertEqual(pageRows(win)[1], "◀ Earlier (10%) | Later (asks first) ▶")
+        -- its own button closes it onto the entry's page
+        ui:tap("← Tamsin Vael", win)
+        TestRunner:assertTrue(ui:top() == h.page, "the entry's page")
+    end)
+end)
+
+TestRunner:test("History: the first step past the reader's place asks, once for the window", function()
+    local h = historyHarness(FIVE, 0.45)
+    run(h, function()
+        ui:tap("History", h.page)
+        local win = ui:top()
+        ui:tap("Later (asks first) ▶", win)
+        local confirm = ui:top()
+        TestRunner:assertEqual(confirm._widget, "ui/widget/confirmbox")
+        TestRunner:assertEqual(confirm.ok_text, "Show them")
+        TestRunner:assertTrue(tostring(confirm.text):find("beyond your reading position", 1, true) ~= nil,
+            tostring(confirm.text))
+        TestRunner:assertTrue(UIManager:isWidgetShown(win), "the step the reader is on stays under the question")
+        -- No: nothing moves
+        UIManager:close(confirm)
+        TestRunner:assertTrue(ui:top() == win)
+        TestRunner:assertEqual(pageRows(win)[1], "◀ Earlier (10%) | Later (asks first) ▶")
+        -- Yes: the step ahead, marked
+        ui:tap("Later (asks first) ▶", win)
+        sayYes(ui:top())
+        win = ui:top()
+        TestRunner:assertEqual(win.text, "Up to 60%\n⚠ Beyond your reading position, may contain spoilers.\n\n"
+            .. HER .. "Tamsin Vael has left the orchard.")
+        TestRunner:assertEqual(pageRows(win)[1], "◀ Earlier (40%) | Later (100%) ▶", "the next one asks no more")
+        ui:tap("Later (100%) ▶", win)
+        win = ui:top()
+        TestRunner:assertEqual(win.text, "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\n"
+            .. HER .. "Tamsin Vael is the Reeve.")
+        TestRunner:assertEqual(pageRows(win)[1], "◀ Earlier (60%) | ▶")
+        TestRunner:assertTrue(win.buttons_table[1][2].enabled == false)
+        -- back on the reader's own step, the way on says where it leads
+        ui:tap("◀ Earlier (60%)", win)
+        ui:tap("◀ Earlier (40%)", ui:top())
+        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | Later (60%) ▶")
+        -- a window opened anew asks again
+        ui:tap("← Tamsin Vael", ui:top())
+        ui:tap("History", h.page)
+        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | Later (asks first) ▶")
+    end)
+end)
+
+TestRunner:test("History without spoiler protection: nothing is marked and nothing asks", function()
+    local h = historyHarness(FIVE, 0.45)
+    run(h, function()
+        features.spoiler_free_chat = false
+        ui:tap("History", h.page)
+        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | Later (60%) ▶")
+        ui:tap("Later (60%) ▶", ui:top())
+        TestRunner:assertEqual(ui:top().text, "Up to 60%\n\n" .. HER .. "Tamsin Vael has left the orchard.")
+    end)
+end)
+
+TestRunner:test("History from a held row: the same window over the list, closed with Close", function()
+    local h = historyHarness(FIVE, 0.45)
+    run(h, function()
+        local b = h.b
+        b:_dismissDetail(h.page)
+        local held = listWith(b, "Tamsin Vael")
+        local windows = #ui.stack
+        ui:tap("History through checkpoints…", b:_showEntryMenu(held))
+        local win = ui:top()
+        TestRunner:assertEqual(win.title, "History: Tamsin Vael")
+        TestRunner:assertEqual(#ui.stack, windows + 1, "the menu went, the window is over the list")
+        TestRunner:assertEqual(pageRows(win)[2], "Close", "no entry page is under it")
+        ui:tap("Close", win)
+        TestRunner:assertEqual(#ui.stack, windows)
+    end)
+end)
+
+TestRunner:test("History: any part of the entry that changed is a step; an earlier book's line is none", function()
+    -- only her role differs between the two versions
+    local h = historyHarness({
+        { at = 0.2, says = "Tamsin Vael has come inland.", role = "A stranger" },
+        { at = 0.4, says = "Tamsin Vael has come inland.", now = true },
+    }, 0.45)
+    run(h, function()
+        ui:tap("History", h.page)
+        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (20%) | ▶")
+        ui:tap("◀ Earlier (20%)", ui:top())
+        TestRunner:assertEqual(ui:top().text, "Up to 20%\n\nTamsin Vael (A stranger)\n\nTamsin Vael has come inland.")
+    end)
+    -- the reader's X-Ray carries her line from volume 1, the checkpoint before does not
+    h = historyHarness({
+        { at = 0.2, says = "Tamsin Vael has come inland.", plain = true },
+        { at = 0.4, says = "Tamsin Vael has come inland.", now = true },
+    }, 0.45)
+    run(h, function()
+        TestRunner:assertTrue(type(h.tamsin.background) == "table" and #h.tamsin.background > 0, "the fixture's line")
+        ui:tap("History", h.page)
+        local win = ui:top()
+        TestRunner:assertEqual(win.text, "Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.\n\n"
+            .. HER .. "Tamsin Vael has come inland.")
+        TestRunner:assertEqual(pageRows(win)[1], "◀ | ▶", "one step: nothing changed in this book")
+    end)
+end)
+
+TestRunner:test("History: an entry no stored version knows, and one only later versions know", function()
+    local h = historyHarness({ { at = 0.2, gone = true }, { at = 0.4, gone = true, now = true } }, 0.45)
+    run(h, function()
+        local windows = #ui.stack
+        ui:tap("History", h.page)
+        TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
+        TestRunner:assertEqual(ui:top().text, "No stored versions carry this entry.")
+        TestRunner:assertEqual(#ui.stack, windows + 1, "a notice, no window")
+    end)
+    h = historyHarness({ { at = 0.2, gone = true, now = true }, { at = 0.6, says = "Tamsin Vael has left the orchard." } },
+        0.25)
+    run(h, function()
+        ui:tap("History", h.page)
+        local win = ui:top()
+        TestRunner:assertEqual(win.text, "Every version carrying this entry is beyond your reading position.")
+        TestRunner:assertEqual(pageRows(win)[1], "◀ | Later (asks first) ▶")
+        ui:tap("Later (asks first) ▶", win)
+        sayYes(ui:top())
+        TestRunner:assertEqual(ui:top().text, "Up to 60%\n⚠ Beyond your reading position, may contain spoilers.\n\n"
+            .. HER .. "Tamsin Vael has left the orchard.")
+    end)
+end)
+
+TestRunner:test("History of where things stand: the block of each version, the conclusion at the end", function()
+    local says = "Tamsin Vael has come inland."
+    local h = historyHarness({
+        { at = 0.2, says = says, status = "Tamsin arrives at Hollowmere." },
+        { at = 0.4, says = says, status = "The salt is rising.", now = true },
+        { at = 1, whole = true, says = says, ending = "The orchard holds." },
+    }, 0.45)
+    run(h, function()
+        local b = h.b
+        b:_dismissDetail(h.page)
+        -- the page as the browser's first page opens it
+        local status
+        for _idx, cat in ipairs(XrayParser.getCategories(b.xray_data)) do
+            if cat.key == "current_state" then status = cat end
+        end
+        b:showItemDetail(status.items[1], "current_state", status.label)
+        local page = ui:top()
+        TestRunner:assertEqual(pageRows(page)[1], "History | Chat about this",
+            "no place is kept for what this page can never have")
+        ui:tap("History", page)
+        local win = ui:top()
+        TestRunner:assertEqual(win.title, "History: Current State", "it has no name: its page's title")
+        TestRunner:assertEqual(win.text, "Up to 40%\nYour X-Ray shows this now.\n\nThe salt is rising.")
+        local rows = pageRows(win)
+        TestRunner:assertEqual(rows[1], "◀ Earlier (20%) | Later (asks first) ▶")
+        TestRunner:assertEqual(rows[2], "← Current State")
+        ui:tap("◀ Earlier (20%)", win)
+        TestRunner:assertEqual(ui:top().text, "Up to 20%\n\nTamsin arrives at Hollowmere.")
+        ui:tap("Later (40%) ▶", ui:top())
+        ui:tap("Later (asks first) ▶", ui:top())
+        sayYes(ui:top())
+        TestRunner:assertEqual(ui:top().text,
+            "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\nConclusion\n\nThe orchard holds.",
+            "the last version has its conclusion in that place, under its own word")
+    end)
 end)
 
 -- ------------------------------------------------------------------ cleanup
