@@ -58,9 +58,8 @@ end
 --- a reply with no text).
 local function history(content)
     return { getMessages = function()
-        return { { role = "user", content = "q" },
-            { role = "assistant", content = content, model_info = { model = "m" } } }
-    end }
+        return { { role = "user", content = "q" }, { role = "assistant", content = content } }
+    end, getModel = function() return "m" end }
 end
 
 -- The marks' names, from the lines that set them in the response handler
@@ -120,6 +119,21 @@ TestRunner:test("success: the reply, the old fields, and the very config the req
     TestRunner:assertEqual(meta.used_reasoning, false, "reasoning")
     TestRunner:assertEqual(meta.web_search_used, false, "web")
     TestRunner:assertTrue(meta.config == temp_config, "the config itself, so any mark arrives")
+end)
+
+-- (an AI Wiki entry's About showed "Model:" with nothing after it: the hand-off
+-- read the model off the message, where nothing ever puts one)
+TestRunner:test("success: the model is the one a real history keeps for its answer", function()
+    local real = require("koassistant.request.message_history"):new()
+    real:addUserMessage("Who is this?")
+    real:addAssistantMessage("A keeper of the east road.", "the-model-that-answered")
+    local text, meta = Dialogs._headlessResult(real, { features = {} })
+    TestRunner:assertEqual(text, "A keeper of the east road.")
+    TestRunner:assertEqual(meta.model, "the-model-that-answered")
+    local bare = require("koassistant.request.message_history"):new()
+    bare:addUserMessage("Who is this?")
+    bare:addAssistantMessage("A keeper.")
+    TestRunner:assertEqual(select(2, Dialogs._headlessResult(bare, {})).model, "", "none named: the readers' empty value")
 end)
 
 TestRunner:test("failures pass through unchanged", function()

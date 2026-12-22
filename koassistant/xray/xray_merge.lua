@@ -2068,8 +2068,8 @@ function XrayMerge.execute(opts)
                 if opts.on_done then opts.on_done(false, tostring(meta_or_err or "no response")) end
                 return
             end
-            -- model_info is unreliable on this seam (may be "" — pre-existing);
-            -- nil lets reconciliation fall back to the base's model
+            -- (the run's own model; "" when it named none, and nil lets
+            -- reconciliation fall back to the base's model)
             local model_name = type(meta_or_err) == "table"
                 and meta_or_err.model ~= "" and meta_or_err.model or nil
             local used_reasoning = type(meta_or_err) == "table"

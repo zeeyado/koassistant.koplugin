@@ -1440,6 +1440,9 @@ function ArtifactBrowser:_showWikiGroupPopup(wiki_entries, doc_path, AskGPT, doc
                     text = captured.data.result,
                     simple_view = true,
                     cache_type_name = _("AI Wiki"),
+                    -- Export and About this result…, as every saved result has them
+                    cache_metadata = ChatGPTViewer.wikiExport(captured.label, doc_title, doc_author, captured.data),
+                    _info_text = ChatGPTViewer.wikiInfo(AskGPT, captured.data),
                     on_delete = function()
                         ActionCache.clear(doc_path, captured.key)
                         UIManager:show(Notification:new{

@@ -1763,9 +1763,109 @@ function ChatGPTViewer.ownBookConfiguration(configuration, simple_view, artifact
   return own
 end
 
+--- The configuration of a window whose caller handed it none: a copy of the
+--- reader's settings as they are now (a copy: a window writes its own view
+--- into its configuration).
+-- @param plugin table|nil the plugin instance
+-- @return table|nil { features = ... }, nil when there are no settings to read
+function ChatGPTViewer.settingsConfiguration(plugin)
+  local stored = plugin and plugin.settings and plugin.settings.readSetting
+    and plugin.settings:readSetting("features")
+  if type(stored) ~= "table" then return nil end
+  local features = {}
+  for k, v in pairs(stored) do features[k] = v end
+  return { features = features }
+end
+
+--- The book a saved result's Open Doc opens: the result's own book, when it
+--- is a file on this device and no book is being read (KOReader's reader
+--- holds one book at a time). ONE rule for every kind of result: a result of
+--- the open book, one looked at while another book is read, and a pin of a
+--- general or library chat (its place is a key, no file) have no such button.
+-- @param file string|nil the window's _artifact_file
+-- @param book_open boolean|nil the caller's own word that a book is open
+-- @return string|nil the file to open
+function ChatGPTViewer.bookToOpen(file, book_open)
+  if book_open or type(file) ~= "string" or file == "" then return nil end
+  local ok, ReaderUI = pcall(require, "apps/reader/readerui")
+  if ok and type(ReaderUI) == "table" and ReaderUI.instance then return nil end
+  if require("libs/libkoreader-lfs").attributes(file, "mode") ~= "file" then return nil end
+  return file
+end
+
+--- What an export of an AI Wiki entry says of it (the window's
+--- `cache_metadata`). Every door to such an entry builds its window with this
+--- and with wikiInfo, so an entry has Export and About wherever it is opened.
+-- @param name string the entry's term
+-- @param book_title string|nil
+-- @param book_author string|nil
+-- @param entry table|nil the saved entry (its model and time)
+-- @return table
+function ChatGPTViewer.wikiExport(name, book_title, book_author, entry)
+  entry = type(entry) == "table" and entry or {}
+  return {
+    cache_type = "wiki",
+    scope_label = name,
+    book_title = book_title,
+    book_author = book_author,
+    model = entry.model,
+    timestamp = entry.timestamp,
+  }
+end
+
+--- An AI Wiki entry's Info text (About this result…), in the words every
+--- saved result's has: model, date, whether reasoning or a search was used.
+-- @param plugin table|nil the plugin instance
+-- @param entry table|nil the saved entry
+-- @return string|nil
+function ChatGPTViewer.wikiInfo(plugin, entry)
+  if type(entry) ~= "table" or not (plugin and plugin.cacheInfoText) then return nil end
+  local text = plugin.cacheInfoText(entry, nil, true)
+  return text ~= "" and text or nil
+end
+
+-- KOReader's own fields of a new window (InputContainer:_init), which a
+-- window built again does not take from the one before
+local BASE_FIELDS = { key_events = true, ges_events = true, touch_zone_dg = true,
+  _zones = true, _ordered_touch_zones = true }
+
+--- How a saved result's window is built again (a turned screen, Window Size,
+--- a changed list of buttons): from the fields its caller made it with, read
+--- at the start of init, before the window adds its own. Every kind of saved
+--- result gets it, so no caller writes a rebuild of its own; a chat window's
+--- is its caller's (`_recreate_func`, dialogs.lua), which also rebinds the chat.
+-- @param viewer table the window, at the start of its init
+-- @return function(state) shows the new window at the old one's place and view
+function ChatGPTViewer.rebuilderOf(viewer)
+  local made_with = {}
+  for k, v in pairs(viewer) do
+    if not BASE_FIELDS[k] then made_with[k] = v end
+  end
+  return function(state)
+    local again = {}
+    for k, v in pairs(made_with) do again[k] = v end
+    again._initial_place = state and state.place or nil
+    if state and state.render_markdown ~= nil then
+      again.render_markdown_override = state.render_markdown
+    end
+    UIManager:show(ChatGPTViewer:new(again))
+  end
+end
+
 function ChatGPTViewer:init()
+  -- A saved result's window can be built again from what it was made with
+  -- (rebuilderOf): read first, before this window adds anything of its own
+  if self.simple_view and not self._recreate_func then
+    self._recreate_func = ChatGPTViewer.rebuilderOf(self)
+  end
   if self.default_hold_callback == nil then
     self.default_hold_callback = function() self:holdClose() end
+  end
+  -- A window handed no configuration (a pinned answer, an AI Wiki entry from
+  -- View Artifacts) takes the reader's settings as they are: their text size,
+  -- alignment and view, where it used to fall back to the shipped ones
+  if self.configuration == nil then
+    self.configuration = ChatGPTViewer.settingsConfiguration(self._plugin)
   end
   self.configuration = ChatGPTViewer.ownBookConfiguration(self.configuration, self.simple_view, self._artifact_file)
   -- Window dimensions come from the shared constants, which honor the
@@ -2904,10 +3004,10 @@ function ChatGPTViewer:init()
     hold_callback = self.default_hold_callback,
   })
 
-  -- Simple view buttons - read-only viewer for cached analyses
-  -- Row 1: Copy, [Artifacts], Export, ⇱ (top), ⇲ (bottom)
-  -- Row 2: MD/Text, Info, [Update/Regenerate/Open Doc], [Delete], Close
-  -- Notebook mode replaces Row 2 middle with: Open in Reader, Edit
+  -- A saved result's window (simple_view): every button this kind of result
+  -- has, each with its id. Which of them stand on the row and in which order
+  -- is the reader's (window_buttons.lua, the list "result"; B744); the rest
+  -- are rows of More…. The two tables are only how the buttons are gathered.
   local simple_view_row1 = {
     {
       text = _("Copy"),
@@ -3008,6 +3108,7 @@ function ChatGPTViewer:init()
   if self.group_open then
     table.insert(simple_view_row1, {
       text = "\u{2192} " .. _("Group"),
+      id = "group_hub",
       callback = self.group_open,
       hold_callback = self.default_hold_callback,
     })
@@ -3029,17 +3130,16 @@ function ChatGPTViewer:init()
     })
   end
 
-  -- Open Doc button on Row 1 when it would coexist with Regenerate on Row 2
-  -- (avoids Row 2 overflow: → Chat, MD/TXT, Info, Regenerate, Open Doc, Delete, Close = 7 buttons)
-  local open_doc_on_row1 = not self._book_open and self._artifact_file and self.on_regenerate
-  if open_doc_on_row1 then
+  -- Open Doc: the result's own book, where there is one to open (bookToOpen)
+  local book_to_open = ChatGPTViewer.bookToOpen(self._artifact_file, self._book_open)
+  if book_to_open then
     table.insert(simple_view_row1, {
       text = _("Open Doc"),
       id = "open_book",
       callback = function()
         self:onClose()
         local ReaderUI = require("apps/reader/readerui")
-        ReaderUI:showReader(self._artifact_file)
+        ReaderUI:showReader(book_to_open)
       end,
       hold_callback = self.default_hold_callback,
     })
@@ -3245,26 +3345,17 @@ function ChatGPTViewer:init()
         callback = function()
           local ConfirmBox = require("ui/widget/confirmbox")
           UIManager:show(ConfirmBox:new{
-            text = T(_("Regenerate this %1?\n\nThe current %1 will be replaced."), self.cache_type_name or _("summary")),
+            -- (the question says what the button said: "Update to 45%",
+            -- "Redo"; a plain Regenerate keeps its own sentence)
+            text = self.regenerate_label and self.regenerate_label ~= _("Regenerate")
+              and T(_("%1?\n\nThe current %2 will be replaced."), regen_label, self.cache_type_name or _("summary"))
+              or T(_("Regenerate this %1?\n\nThe current %1 will be replaced."), self.cache_type_name or _("summary")),
             ok_text = regen_label,
             ok_callback = function()
               self:onClose()
               self.on_regenerate()
             end,
           })
-        end,
-        hold_callback = self.default_hold_callback,
-      })
-    end
-    if not self._book_open and self._artifact_file and not open_doc_on_row1 then
-      -- Book not open, no Regenerate: show Open Doc on Row 2
-      table.insert(simple_view_row2, {
-        text = _("Open Doc"),
-        id = "open_book",
-        callback = function()
-          self:onClose()
-          local ReaderUI = require("apps/reader/readerui")
-          ReaderUI:showReader(self._artifact_file)
         end,
         hold_callback = self.default_hold_callback,
       })
@@ -3322,14 +3413,12 @@ function ChatGPTViewer:init()
   end
   table.insert(simple_view_row2, {
     text = _("Close"),
+    id = "close",
     callback = function()
       self:onClose()
     end,
     hold_callback = self.default_hold_callback,
   })
-
-  -- Always use two rows (row 2 has MD/TXT toggle + Close at minimum)
-  local simple_view_buttons = { simple_view_row1, simple_view_row2 }
 
   local buttons = self.buttons_table or {}
   if self.add_default_buttons or not self.buttons_table then
@@ -3340,7 +3429,12 @@ function ChatGPTViewer:init()
       table.insert(buttons, minimal_button_row1)
       table.insert(buttons, minimal_button_row2)
     elseif self.simple_view then
-      for _idx, row in ipairs(simple_view_buttons) do
+      -- A saved result's window: the reader's picks on the row, the rest
+      -- under More… (window_buttons.lua, the list "result")
+      local defs = {}
+      for _j, def in ipairs(simple_view_row1) do table.insert(defs, def) end
+      for _j, def in ipairs(simple_view_row2) do table.insert(defs, def) end
+      for _idx, row in ipairs(require("koassistant.ui.window_buttons").rows(self, "result", defs)) do
         table.insert(buttons, row)
       end
     elseif self.translate_view then
@@ -6952,6 +7046,12 @@ function ChatGPTViewer:showToolTextViewer(title, text, export_basename, render_m
   elseif render_mode == "plain" then
     sub_config.features.render_markdown = false
   end
+  -- This window is a saved result's, whatever window it was opened from: a
+  -- dictionary or translate window's flags gave it that window's rows
+  for _idx, flag in ipairs({ "compact_view", "dictionary_view", "minimal_buttons",
+      "translate_view", "translate_hide_quote" }) do
+    sub_config.features[flag] = nil
+  end
 
   local book_title = sub_config.features.book_metadata
     and sub_config.features.book_metadata.title or nil
@@ -7166,6 +7266,40 @@ local function settleBelow(above)
 end
 ChatGPTViewer._windowsAbove, ChatGPTViewer._settleBelow = windowsAbove, settleBelow
 
+-- The windows under `widget`, top first, without the app itself (the reader
+-- or the file browser, which lays itself out when it turns the screen)
+local function windowsBelow(widget, app)
+  local stack = UIManager._window_stack
+  local below, seen = {}, false
+  for i = #(type(stack) == "table" and stack or {}), 1, -1 do
+    local w = stack[i].widget
+    if w == widget then
+      seen = true
+    elseif seen and w ~= app then
+      below[#below + 1] = w
+    end
+  end
+  return below
+end
+ChatGPTViewer._windowsBelow = windowsBelow
+
+--- Builds this window again for a change that is every window's (Window
+--- Size, the rows of buttons), and with it our own windows under it: one
+--- left as it was would show the old size or the old rows when this one
+--- closes. Top first, as a resize told to every window goes (the wait in
+--- _handleScreenChange counts the windows still under).
+-- @return boolean whether this window was built again
+function ChatGPTViewer:_rebuildWithThoseBelow()
+  local below = windowsBelow(self)
+  local rebuilt = self:_handleScreenChange(true)
+  for _i, w in ipairs(below) do
+    if type(w) == "table" and w._recreate_func and w._handleScreenChange then
+      w:_handleScreenChange(true)
+    end
+  end
+  return rebuilt
+end
+
 function ChatGPTViewer:_handleScreenChange(immediate)
   if not self._recreate_func then
     return false
@@ -7183,6 +7317,16 @@ function ChatGPTViewer:_handleScreenChange(immediate)
   -- button it hangs from moves)
   if self._row_buttons then require("koassistant.ui.window_buttons").closeMore(self) end
   local above = windowsAbove(self)
+  -- A window over another one that is built again too (Reasoning over its
+  -- chat) comes back after it: KOReader tells the top window first, and each
+  -- new window is shown on top, so without the wait the two changed places
+  local rebuilt_below = 0
+  for _i, entry in ipairs(type(UIManager._window_stack) == "table" and UIManager._window_stack or {}) do
+    if entry.widget == self then break end
+    if type(entry.widget) == "table" and entry.widget._recreate_func and entry.widget._handleScreenChange then
+      rebuilt_below = rebuilt_below + 1
+    end
+  end
 
   -- Close current viewer
   UIManager:close(self)
@@ -7198,10 +7342,10 @@ function ChatGPTViewer:_handleScreenChange(immediate)
     self._recreate_func(state)
     settleBelow(above)
   end
-  if immediate then
+  if immediate and rebuilt_below == 0 then
     UIManager:nextTick(recreate)
   else
-    UIManager:scheduleIn(0.2, recreate)
+    UIManager:scheduleIn((immediate and 0 or 0.2) + 0.05 * rebuilt_below, recreate)
   end
 
   return true
@@ -7216,15 +7360,35 @@ end
 -- stayed as it was and the window was rebuilt for nothing. An Android device
 -- turns its own surface and tells every window (onScreenResize below).
 function ChatGPTViewer:onSetRotationMode(rotation)
+  local below, w_before, h_before
   if self._recreate_func and rotation ~= nil and rotation ~= Screen:getRotationMode() then
     local ui = ChatGPTViewer.liveUI()
+    w_before, h_before = Screen:getWidth(), Screen:getHeight()
     if ui and ui.view and ui.view.onSetRotationMode then
+      below = windowsBelow(self, ui)
       ui.view:onSetRotationMode(rotation)
     elseif ui and ui.onSetRotationMode then
+      below = windowsBelow(self, ui)
       ui:onSetRotationMode(rotation)
     end
   end
-  return self:_handleScreenChange()
+  local handled = self:_handleScreenChange()
+  -- The turn was handed to this window alone, so the windows under it know
+  -- nothing of it: a list would keep the old screen's shape, a window of
+  -- ours its old size. They are told what a resize told to every window
+  -- tells them (top first, as that goes): the list lays itself out again,
+  -- our window is built again. Nothing to tell after a half turn: the
+  -- screen has the size it had.
+  if below and #below > 0 and (Screen:getWidth() ~= w_before or Screen:getHeight() ~= h_before) then
+    local Event = require("ui/event")
+    local size = Screen:getSize()
+    for _i, w in ipairs(below) do
+      if type(w) == "table" and w.handleEvent and UIManager:isWidgetShown(w) then
+        w:handleEvent(Event:new("ScreenResize", size))
+      end
+    end
+  end
+  return handled
 end
 
 -- Alternative handler for screen resize events (some KOReader builds use this)
@@ -7684,8 +7848,10 @@ end
 
 -- Toggle the GLOBAL window size (Display Settings > Window Size) from the gear.
 -- Sticky, not a per-window mode: the next chat, artifact, quiz and streaming
--- dialog all follow it. The live window is rebuilt where the construction site
--- wired _recreate_func (the chat viewers); elsewhere the change lands on the
+-- dialog all follow it. The live window is rebuilt where it can be: a chat
+-- window through the _recreate_func its construction site wired, a saved
+-- result's window through its own (rebuilderOf). A window with neither (a
+-- dictionary or translate window built without one) gets the change at the
 -- next open, which the notification says.
 function ChatGPTViewer:cycleWindowSize()
   local next_value = UIConstants.expandedWindows() and "standard" or "expanded"
@@ -7693,7 +7859,7 @@ function ChatGPTViewer:cycleWindowSize()
   -- Push it straight into the constants too: persistFeatureSetting's
   -- settings_callback path does not run updateConfigFromSettings.
   UIConstants.setExpandedWindows(next_value == "expanded")
-  local rebuilt = self:_handleScreenChange(true)
+  local rebuilt = self:_rebuildWithThoseBelow()
   UIManager:show(Notification:new{
     text = rebuilt and T(_("Window size: %1"), getWindowSizeDisplayName())
       or T(_("Window size: %1 (from the next window)"), getWindowSizeDisplayName()),

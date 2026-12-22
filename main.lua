@@ -6618,6 +6618,15 @@ function AskGPT:showChatWindowButtons(touchmenu_instance)
   end)
 end
 
+-- The buttons on a saved result's row (features.result_window_buttons): the
+-- same manager with the list of every kind of saved result's window
+function AskGPT:showArtifactWindowButtons(touchmenu_instance)
+  local prompts_manager = PromptsManager:new(self)
+  prompts_manager:showWindowButtonsManager("result", function()
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+  end)
+end
+
 -- Translate Settings' door to the same list: Translate's own place on it
 function AskGPT:toggleAutoNoteTranslate(touchmenu_instance)
   self:_toggleAutoNoteAction("translate")
@@ -8272,8 +8281,10 @@ end
 --- Build info popup text for artifact viewer (labeled lines for Info button popup).
 --- @param cached_entry table: Cache entry with progress_decimal, model, timestamp, etc.
 --- @param progress_str string|nil: Pre-formatted progress string (e.g., "45%")
+--- @param no_source boolean|nil: leave the Source line out (an AI Wiki entry is
+---   written from what the AI knows, whatever its stamps say of the book's text)
 --- @return string: Multi-line info text for InfoMessage popup
-local function buildInfoPopupText(cached_entry, progress_str)
+local function buildInfoPopupText(cached_entry, progress_str, no_source)
   local info_lines = {}
   if progress_str then
     local progress_label = progress_str
@@ -8283,8 +8294,10 @@ local function buildInfoPopupText(cached_entry, progress_str)
     end
     table.insert(info_lines, _("Progress:") .. " " .. progress_label)
   end
-  table.insert(info_lines, _("Source:") .. " " .. formatCacheSourceLabel(cached_entry.used_book_text, cached_entry.source_mode))
-  if cached_entry.model then
+  if not no_source then
+    table.insert(info_lines, _("Source:") .. " " .. formatCacheSourceLabel(cached_entry.used_book_text, cached_entry.source_mode))
+  end
+  if cached_entry.model and cached_entry.model ~= "" then
     table.insert(info_lines, _("Model:") .. " " .. cached_entry.model)
   end
   if cached_entry.timestamp then
@@ -8306,43 +8319,52 @@ local function buildInfoPopupText(cached_entry, progress_str)
     end
     table.insert(info_lines, _("Tokens:") .. " " .. tok)
   end
+  -- (a caution the result's last lines carry too: buildCautionLines)
+  if cached_entry.unavailable_data_text then
+    table.insert(info_lines, _("Made without:") .. " " .. cached_entry.unavailable_data_text)
+  end
   return table.concat(info_lines, "\n")
 end
 
---- Build inline indicator text for reasoning/web search usage (matching chat viewer style).
---- Respects show_reasoning_indicator and show_web_search_indicator settings.
---- @param cached_entry table: Cache entry with used_reasoning, web_search_used
---- @param config table|nil: Configuration with features settings
---- @return string|nil: Indicator text to prepend, or nil if no indicators
-local function buildInlineIndicators(cached_entry, config)
-  local indicators = {}
-  local features = config and config.features
-  -- Default to showing indicators (matching chat viewer defaults)
-  local show_reasoning = not features or features.show_reasoning_indicator ~= false
-  local show_web_search = not features or features.show_web_search_indicator ~= false
-  -- Combined single-line indicator (matching the chat viewer); no gear hint here —
-  -- artifact details live behind the Info button, not the gear
-  local usage = Constants.buildUsageIndicator({
-    reasoning = (show_reasoning and cached_entry.used_reasoning) or nil,
-    web_search = (show_web_search and cached_entry.web_search_used) or nil,
-  })
-  if usage then
-    table.insert(indicators, usage)
-  end
-  -- Source mode indicator (for source_selection actions with non-default source)
+--- The cautions about how a saved result was made, as lines for the END of
+--- its text (B927): nothing stands above a saved result's heading. One line
+--- each: made from the document's summary or from what the AI knows alone,
+--- and what it was made without. That reasoning or a web search was used is a
+--- fact about the result, no caution: About this result… says it
+--- (buildInfoPopupText), and the window shows no line for it.
+--- @param cached_entry table: Cache entry with source_mode, unavailable_data_text
+--- @return string|nil: Text to put after the result, or nil with nothing to say
+local function buildCautionLines(cached_entry)
+  local lines = {}
+  -- Source mode (for source_selection actions with a non-default source)
   if cached_entry.source_mode == "summary" then
-    table.insert(indicators, "*[" .. _("Based on document summary") .. "]*")
+    table.insert(lines, "*[" .. _("Based on document summary") .. "]*")
   elseif cached_entry.source_mode == "ai_knowledge" then
-    table.insert(indicators, "*[" .. _("Based on AI knowledge only") .. "]*")
+    table.insert(lines, "*[" .. _("Based on AI knowledge only") .. "]*")
   end
-  -- Show unavailable data notice (same format as chat viewer's MessageHistory)
+  -- What the run could not have (same words as the chat window's notice)
   if cached_entry.unavailable_data_text then
-    table.insert(indicators, "*" .. T(_("Response generated without: %1"), cached_entry.unavailable_data_text) .. "*")
+    table.insert(lines, "*" .. T(_("Response generated without: %1"), cached_entry.unavailable_data_text) .. "*")
   end
-  if #indicators > 0 then
-    return table.concat(indicators, "\n") .. "\n\n"
+  if #lines == 0 then
+    return nil
   end
-  return nil
+  -- (a blank line before each: Markdown joins lines that follow one another)
+  return "\n\n" .. table.concat(lines, "\n\n")
+end
+
+--- A saved result's Info text for a window built outside this file (an AI
+--- Wiki entry's): the same words every other kind's About shows.
+--- @param cached_entry table the saved entry
+--- @param progress_str string|nil
+--- @param no_source boolean|nil without the Source line and with no place in
+---   the book (an AI Wiki entry has none: it is stored at 0)
+--- @return string
+function AskGPT.cacheInfoText(cached_entry, progress_str, no_source)
+  if progress_str == nil and not no_source and cached_entry.progress_decimal and cached_entry.progress_decimal < 1.0 then
+    progress_str = math.floor(cached_entry.progress_decimal * 100 + 0.5) .. "%"
+  end
+  return buildInfoPopupText(cached_entry, progress_str, no_source)
 end
 
 --- What the X-Ray browser shows of ONE saved X-Ray, and sends by: its reach,
@@ -9325,12 +9347,12 @@ function AskGPT:showCacheViewer(cache_info)
   end
 
   -- Fallback: ChatGPTViewer for legacy markdown caches or non-xray caches
-  local inline_prefix = buildInlineIndicators(cache_info.data, configuration)
+  local caution_lines = buildCautionLines(cache_info.data)
   local xr_delete_choice = (on_delete and cache_info.key == "_xray_cache" and file)
       and require("koassistant.xray.xray_rows").deleteChoice(file) or nil
   local viewer = ChatGPTViewer:new{
     title = title,
-    text = inline_prefix and (inline_prefix .. cache_info.data.result) or cache_info.data.result,
+    text = caution_lines and (cache_info.data.result .. caution_lines) or cache_info.data.result,
     _cache_content = cache_info.data.result,
     simple_view = true,
     configuration = configuration,
@@ -15350,10 +15372,10 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
     end
   end
 
-  local inline_prefix = buildInlineIndicators(cached_entry, configuration)
+  local caution_lines = buildCautionLines(cached_entry)
   local viewer = ChatGPTViewer:new{
     title = title,
-    text = inline_prefix and (inline_prefix .. cached_entry.result) or cached_entry.result,
+    text = caution_lines and (cached_entry.result .. caution_lines) or cached_entry.result,
     _cache_content = cached_entry.result,
     simple_view = true,
     configuration = configuration,

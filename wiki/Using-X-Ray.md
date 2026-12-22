@@ -176,7 +176,7 @@ Current State and Current Position appear on an X-Ray that stops short of the en
 - **Carried from earlier books** (in a series; **Carried from group** outside a series): entries from the group's other books that this book has not reached yet. See [Series and book groups](#series-and-book-groups).
 - **Mentions**: the entries a chapter mentions.
 - **Search X-Ray**.
-- **Full View**: the whole X-Ray as a rendered document in the chat viewer, with export.
+- **Full View**: the whole X-Ray as one document in [an artifact window](Artifacts-and-Caching#the-artifact-window), with **Export** and **Delete** under **More…**.
 - **X-Ray chats**: the chats you started from this book's entries, with their count. A section X-Ray's own browser has the row too, so a book that has only section X-Rays still has a way to them; the list is the book's, whichever X-Ray an entry was opened from. In Chat History the same chats carry **X-Ray ·** before their title.
 - The book's other saved results: a single one under its own name, several under **Other Artifacts…**.
 
@@ -260,7 +260,7 @@ Each result is a row like a category page's: the name, a role beside it, and a l
 
 ### AI Wiki
 
-**AI Wiki** on an entry page or in the menu of its row (the same categories as Chapter Appearances) writes a Wikipedia-style article about the entry from the AI's own knowledge. Only the entry's name goes as the subject, with its X-Ray description as context to tell it apart, so a bare first name is understood as this book's figure without the description steering the article. Since the entry comes from the X-Ray, the article asks first for what the X-Ray was built from, as a chat about the entry does, and the saved article carries the same record. Articles are saved per entry and category with the book's other results; the button then reads **View AI Wiki**, and the viewer has **Delete** and **Regenerate**. AI Wiki articles also appear in the Artifact Browser, and deleting the main X-Ray deletes them.
+**AI Wiki** on an entry page or in the menu of its row (the same categories as Chapter Appearances) writes a Wikipedia-style article about the entry from the AI's own knowledge. Only the entry's name goes as the subject, with its X-Ray description as context to tell it apart, so a bare first name is understood as this book's figure without the description steering the article. Since the entry comes from the X-Ray, the article asks first for what the X-Ray was built from, as a chat about the entry does, and the saved article carries the same record. Articles are saved per entry and category with the book's other results; the button then reads **View AI Wiki**, and its window has **Regenerate** and, under **More…**, **Export** and **Delete**. AI Wiki articles also appear in the Artifact Browser, and deleting the main X-Ray deletes them.
 
 ### Selecting text in the browser
 
@@ -449,7 +449,7 @@ Every update or rebuild archives the version it replaces, so an X-Ray is never s
 
 **How many are kept.** Settings → Reading & Library → X-Ray → X-Ray Versions to Keep (default 5, range 0-20). The versions covering the least of the book are dropped first, the oldest first among equals. 0 stops archiving new versions; versions already archived stay until you delete them or the X-Ray itself. Checkpoints are stored separately and never trimmed by this.
 
-**Deleting the X-Ray.** ☰ → **Delete X-Ray**, or **Delete** in Full View. When it has archived versions, you choose: **Archive X-Ray (keep N versions)** keeps them reachable under "Archived X-Ray Versions" in View Artifacts, and **Delete X-Ray and N versions** removes them too. The book's AI Wiki entries (the ones made from highlighted text included) and the prepared checkpoints are deleted either way, and the book's Automatic X-Ray is turned off. The [Book Hub](Book-Settings-and-Book-Hub)'s ☰ menu → **Delete all artifacts…** deletes every saved result of the book at once. Deleting is also a way to start over, for example to change [tracks](#two-tracks-incremental-and-complete).
+**Deleting the X-Ray.** ☰ → **Delete X-Ray**, or **More… → Delete** in Full View. When it has archived versions, you choose: **Archive X-Ray (keep N versions)** keeps them reachable under "Archived X-Ray Versions" in View Artifacts, and **Delete X-Ray and N versions** removes them too. The book's AI Wiki entries (the ones made from highlighted text included) and the prepared checkpoints are deleted either way, and the book's Automatic X-Ray is turned off. The [Book Hub](Book-Settings-and-Book-Hub)'s ☰ menu → **Delete all artifacts…** deletes every saved result of the book at once. Deleting is also a way to start over, for example to change [tracks](#two-tracks-incremental-and-complete).
 
 ## Section X-Rays
 

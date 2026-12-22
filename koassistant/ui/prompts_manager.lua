@@ -7246,14 +7246,15 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
     local function two() return WindowButtons.rowCount(features()) == 2 end
     -- The ticked buttons, and which of them a window shows on its row now:
     -- measured on the last such window (nil before one was built), so that a
-    -- pick with no room says so on its line
-    local ticked, shown = {}, nil
+    -- pick with no room says so on its line. `had` = the buttons that window
+    -- has: a ticked one it lacks (Edit, seen from a recap) is not short of room
+    local ticked, shown, had = {}, nil, nil
     local function read()
         local f = features()
         local ids = WindowButtons.picked(list_name, f)
         ticked = {}
         for _idx, id in ipairs(ids) do ticked[id] = true end
-        shown = WindowButtons.onRow(list_name, f)
+        shown, had = WindowButtons.onRow(list_name, f)
         return ids
     end
     self:showButtonListManager({
@@ -7277,7 +7278,7 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
         save = function(ids) self_ref:_saveFeature(list.key, ids) end,
         words = function(id)
             local name, what = WindowButtons.words(id)
-            if shown and ticked[id] and not shown[id] then what = _("no room: under More…") end
+            if shown and ticked[id] and had[id] and not shown[id] then what = _("no room: under More…") end
             return name, what
         end,
         locked = { [WindowButtons.MORE] = _("More… stays: it holds every button that is not on the row.") },

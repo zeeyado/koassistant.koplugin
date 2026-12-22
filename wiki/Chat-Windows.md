@@ -6,10 +6,10 @@ Every answer opens in a window where you read it, reply, copy or save it, and ch
 
 - **Chat window**: chats and most actions. Its buttons are described [below](#the-chat-window).
 - **Dictionary windows** (the compact popup and the full-size window) and the **translate window**: they have their own button rows, described on [Dictionary and Translation](Dictionary-and-Translation). Their **→ Chat** button opens the answer in a full chat window.
-- **Artifact windows**: summaries, analyses, a book's About, AI Wiki entries, pinned answers, X-Ray versions and the like. Their buttons (→ Chat, Info, Regenerate, Delete and others) are on [Artifacts and Caching](Artifacts-and-Caching).
+- **Artifact windows**: summaries, analyses, a book's About, AI Wiki entries, pinned answers, X-Ray versions and the like. They have one row of buttons too, with the rest under **More…**: what each does is on [Artifacts and Caching](Artifacts-and-Caching#the-artifact-window).
 - **Minimal Popup**: a small popup for short answers, with no button row ([below](#minimal-popup)).
 
-The chat, dictionary, translate and artifact windows share the gear menu, the switch between Markdown and Plain Text (**MD ON / TXT ON**; in the chat window it is **More… → View** unless you put the button on the row), the long-press on **Close** and text selection. All of them but the compact dictionary popup follow the window size setting.
+The chat, dictionary, translate and artifact windows share the gear menu, the switch between Markdown and Plain Text (**MD ON / TXT ON**; in the chat and artifact windows it is **More… → View** unless you put the button on the row), the long-press on **Close** and text selection. All of them but the compact dictionary popup follow the window size setting.
 
 ## The chat window
 
@@ -47,6 +47,7 @@ A menu that one of these buttons opens (the Pin and Star rows, what to copy, the
 - **More… and Close:** More… cannot be taken off, since it holds every other button, but you can move it. Close can be taken off: the **×** in the corner closes the window too.
 - **Button Rows**, at the foot of the list and under **Settings → Menus & Buttons**: **One** (as shipped) or **Two**. With Two, and a list you have not arranged yourself, the window has the two rows of earlier versions: Reply, Copy, Save to Note, Notebook, Pin / ★ and #, then MD ON, Hide Quote, ⇱, ⇲, More… and Close.
 - **Reset to defaults** is in the list's ☰ menu. The setup is one for all chats, and a change made from a chat window shows in that window as soon as the list closes.
+- **Artifact windows** have a list of their own that works the same way, **Artifact Window Buttons** ([the artifact window](Artifacts-and-Caching#the-artifact-window)). **Button Rows** counts for both.
 
 Saving, tags, pinning and starring are explained on [Conversations, Notebooks and Export](Conversations-Notebooks-and-Export).
 
@@ -77,7 +78,7 @@ Tap the gear icon in the title bar:
 - **Export**, **Show Reasoning** and **Show Sources**, in dictionary and translate windows: see [Copy and export](#copy-and-export) and [Show Sources and Show Reasoning](#show-sources-and-show-reasoning). The chat window has the three as buttons, under **More…** as shipped.
 - **Show Debug** / **Hide Debug**: shows what was sent to the AI in this window and its replies only; the **Settings → Advanced → Show Debug in Chat** setting stays as it is. See [Advanced Configuration and Development](Advanced-Configuration-and-Development).
 
-Font size and alignment **persist across opens**, artifact and X-Ray windows included, so you only set them once. Artifact windows leave out Export, Show Reasoning and Show Sources: they have their own Export button.
+Font size and alignment **persist across opens**, artifact and X-Ray windows included, so you only set them once. The gear of an artifact window has no Export, Show Reasoning or Show Sources: **Export** is under its **More…**.
 
 ## Replying
 
@@ -281,14 +282,14 @@ In a highlight chat the window shows the text you highlighted above the conversa
 - **Standard** (default): 95% of the screen.
 - **Expanded**: only a hairline around them, keeping KOReader's status bar visible while a book is open. It fits more text but leaves less room to tap outside.
 
-Changed from the gear menu, it redraws the window you are in where it can, at the text you were reading; otherwise it applies from the next window, and the notice says so. The streaming window follows it while Large Stream Dialog is on.
+Changed from the gear menu, it redraws the window you are in where it can, at the text you were reading, and KOAssistant's windows under it; otherwise it applies from the next window, and the notice says so. The streaming window follows it while Large Stream Dialog is on.
 
 Some windows size themselves to their text:
 
 - **Translate and artifact windows** fit their text as laid out, up to the full height, without a band of empty space at the bottom.
 - **The compact dictionary popup** opens at 60% of the screen height and grows to fit a long answer, up to 80%. Window Size leaves it alone, so there is always room to tap outside it.
 
-**Rotation:** KOAssistant's windows follow the screen when you turn your device. The chat window is laid out again and keeps your place (it shows the text you were reading), its view mode and your reply draft; a compact popup stays compact, fitted to its text again. The chat's input box, the reply box, Save Chat and New Tag stay open, on top, with what you typed. Two windows wait: turned while an answer streams, the stream window keeps its shape until the answer ends (the chat window that follows fits the screen), and the minimal popup stays where it was (a tap outside closes it).
+**Rotation:** KOAssistant's windows follow the screen when you turn your device. Chat and artifact windows are laid out again and keep your place (they show the text you were reading) and their view mode, the chat window your reply draft too; a compact popup stays compact, fitted to its text again. The chat's input box, the reply box, Save Chat and New Tag stay open, on top, with what you typed. Two windows wait: turned while an answer streams, the stream window keeps its shape until the answer ends (the chat window that follows fits the screen), and the minimal popup stays where it was (a tap outside closes it).
 
 ## Selecting text in a window
 
@@ -370,7 +371,7 @@ An action run on words you selected in a window is given what it is given for a 
 
 ## Show Sources and Show Reasoning
 
-**The usage line.** Above an answer that used reasoning, web search or AI Book Tools (an action run with **Smart retrieval** too), one line in italics says so, for example *[Reasoning/Thinking and Web search were used. Tap More… to review details]*. Book lookups read "Book search (N lookups)", or "Book text read in full" when the AI was sent the whole text. Only the first such line in a chat carries the hint, which names **More…** in the chat window and the gear icon in a dictionary or translate window. Dictionary windows leave reasoning out of the line (Show Reasoning still has it), and artifact windows show the line too. Each part has its own switch, all on by default: **Settings → Advanced → Reasoning → Show Indicator in Chat**, **Settings → Advanced → Web Search → Show Indicator in Chat** and **Settings → Advanced → AI Book Tools: Show Indicator in Chat**.
+**The usage line.** Above an answer that used reasoning, web search or AI Book Tools (an action run with **Smart retrieval** too), one line in italics says so, for example *[Reasoning/Thinking and Web search were used. Tap More… to review details]*. Book lookups read "Book search (N lookups)", or "Book text read in full" when the AI was sent the whole text. Only the first such line in a chat carries the hint, which names **More…** in the chat window and the gear icon in a dictionary or translate window. Dictionary windows leave reasoning out of the line (Show Reasoning still has it). Artifact windows show no such line: **More… → About this result…** says it ([the artifact window](Artifacts-and-Caching#the-artifact-window)). Each part has its own switch, all on by default: **Settings → Advanced → Reasoning → Show Indicator in Chat**, **Settings → Advanced → Web Search → Show Indicator in Chat** and **Settings → Advanced → AI Book Tools: Show Indicator in Chat**.
 
 **Show Sources** (under **More…** in the chat window once the chat used web search or AI Book Tools; in a dictionary or translate window a row of the gear menu, grayed out until then) opens **Sources & Lookups**, which lists for each response:
 
@@ -381,14 +382,14 @@ The sources persist with the chat. Pre-search prose is preserved behind an inlin
 
 **Show Reasoning** (under **More…** in the chat window once the chat has reasoning; in a dictionary or translate window a row of the gear menu, grayed out until then) opens **AI Reasoning**: the model's reasoning for each response, in Plain Text to keep its line breaks. OpenAI does not expose reasoning content, so its entries only say that reasoning was requested (and at what effort). Chats from older versions may say reasoning was used but its content was not captured.
 
-Both viewers support text selection, **Copy**, **Export** (a `.txt` file in a folder you pick) and the **MD ON / TXT ON** toggle, like the main chat. Artifact windows have neither row; their **Info** button says whether reasoning or web search was used. How reasoning, web search and book lookups work is on [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
+Both windows support text selection and have an artifact window's row: **Copy**, **More…** (**Export**, a `.txt` file in a folder you pick, and the switch between Markdown and Plain Text) and **Close**. How reasoning, web search and book lookups work is on [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
 
 ## Copy and export
 
 - **Copy** (chat window) copies the chat in the form set by **Settings → Chat & Export Settings → Content Format → Copy Content**; long-press it to choose each time. Dictionary and translate windows follow their own Copy Content rows.
 - **Export** (under **More…** in the chat window, in the gear menu of a dictionary or translate window) writes the chat to a file: the content **Save to File Content** names, as Markdown or plain text per **Export Style** (both under **Settings → Chat & Export Settings → Content Format**), into the folder set by **Settings → Chat & Export Settings → Save Location**. It writes a file only; use Copy for the clipboard. The copy-or-save chooser belongs to the Chat History browser.
-- **Artifact windows** have their own **Copy** and **Export** buttons; both add a header with the artifact's details, and Export asks for a folder.
-- **The Sources and Reasoning viewers** export a `.txt` file to a folder you pick.
+- **Artifact windows** have **Copy** on their row and **Export** under **More…**; both add a header with the artifact's details, and Export asks for a folder.
+- **The Sources and Reasoning windows** export a `.txt` file to a folder you pick.
 
 Formats, file names and folders are explained on [Conversations, Notebooks and Export](Conversations-Notebooks-and-Export).
 

@@ -6158,10 +6158,13 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
         title = wiki_title,
         text = cached.result,
         simple_view = true,
-        -- the reader's text size and Markdown choice, as Full View has them:
-        -- a window handed none falls back to the shipped ones (B968)
+        -- the reader's text size and Markdown choice, as Full View has them
+        -- (B968)
         configuration = self.metadata.configuration,
         cache_type_name = _("AI Wiki"),
+        -- Export and About this result…, as every saved result has them
+        cache_metadata = ChatGPTViewer.wikiExport(item_name, self.metadata.title, self.metadata.book_author, cached),
+        _info_text = ChatGPTViewer.wikiInfo(self.metadata.plugin, cached),
         on_regenerate = function()
             self_ref:runWikiForItem(item, category_key, title, source, nav_context, opts)
         end,
@@ -6183,9 +6186,9 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
         _artifact_file = file,
         _artifact_key = wiki_key,
         _artifact_book_title = self.metadata.title,
-        _artifact_book_author = self.metadata.author,
+        _artifact_book_author = self.metadata.book_author,
         on_launch_chat = self.metadata.plugin and self.metadata.plugin._buildLaunchChatCallback
-            and self.metadata.plugin:_buildLaunchChatCallback(file, self.metadata.title, self.metadata.author, cached.result, _("AI Wiki"), { stamps = cached }) or nil,
+            and self.metadata.plugin:_buildLaunchChatCallback(file, self.metadata.title, self.metadata.book_author, cached.result, _("AI Wiki"), { stamps = cached }) or nil,
     }
     UIManager:show(wiki_viewer)
 end
@@ -9027,24 +9030,14 @@ function XrayBrowser:showFullView()
             and require("koassistant.xray.xray_rows").deleteChoice(self.metadata.book_file) or nil
     end
 
-    -- Combined inline usage indicator (matching chat viewer style AND its
-    -- show_*_indicator settings, which this view previously ignored)
-    local display_text = markdown
-    local ind_features = self.metadata.configuration and self.metadata.configuration.features
-    local usage = Constants.buildUsageIndicator({
-        reasoning = ((not ind_features or ind_features.show_reasoning_indicator ~= false)
-            and self.metadata.used_reasoning) or nil,
-        web_search = ((not ind_features or ind_features.show_web_search_indicator ~= false)
-            and self.metadata.web_search_used) or nil,
-    })
-    if usage then
-        display_text = usage .. "\n\n" .. markdown
-    end
+    -- Nothing stands above a saved result's heading (B927): that reasoning or
+    -- a web search was used is said by About this result… (the facts' Info
+    -- text), no longer by a line above the X-Ray
 
     -- Overlay on top of the menu — closing the viewer returns to the browser
     UIManager:show(ChatGPTViewer:new{
         title = title,
-        text = display_text,
+        text = markdown,
         _cache_content = markdown,
         simple_view = true,
         cache_metadata = self.metadata.cache_metadata,

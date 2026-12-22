@@ -1431,7 +1431,8 @@ TestRunner:test("an AI Wiki opened from a list leaves the list showing: no entry
     local saved_clear, saved_set, saved_get = ActionCache.clearWikiEntry, ActionCache.setWikiEntry, ActionCache.getWikiEntry
     local DataAccess = require("koassistant.ui.data_access")
     local saved_access = DataAccess.withAccess
-    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) o._widget = "wiki"; return o end }
+    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) o._widget = "wiki"; return o end,
+        wikiExport = function() return {} end, wikiInfo = function() end }
     package.loaded["koassistant.ui.dialogs"] = {
         executeActionForResult = function(_action, _text, _ui, _config, _plugin, _bm, done) done("A grafter.", {}) end,
     }
@@ -2495,15 +2496,39 @@ TestRunner:test("an AI Wiki's window is handed the reader's settings, as Full Vi
     local data, file = KoaMock.xray("Mock Series 3")
     local gil = entry(data, "characters", "Gil Rook")
     local had_viewer = package.loaded["koassistant.ui.chatgptviewer"]
-    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) return o end }
+    -- (the window's two helpers for an AI Wiki entry say what they were asked)
+    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) return o end,
+        wikiExport = function(name, title, author, entry)
+            return { name = name, title = title, author = author, entry = entry }
+        end,
+        wikiInfo = function(plugin, entry) return { plugin = plugin, entry = entry } end }
     local ok, err = pcall(function()
         local b = browser(data, file)
         ui.stack = {}
-        b:showWikiViewer(gil, "characters", { result = "A grafter." }, "Gil Rook")
+        local saved_entry = { result = "A grafter." }
+        local saved_author, chat_author = b.metadata.book_author, nil
+        b.metadata.book_author = "The Mock Author"
+        b.metadata.plugin._buildLaunchChatCallback = function(_p, _file, _title, author)
+            chat_author = author
+            return function() end
+        end
+        b:showWikiViewer(gil, "characters", saved_entry, "Gil Rook")
+        b.metadata.plugin._buildLaunchChatCallback, b.metadata.book_author = nil, saved_author
         local wiki = ui:top()
         TestRunner:assertEqual(wiki.text, "A grafter.")
         TestRunner:assertTrue(wiki.configuration ~= nil and wiki.configuration == b.metadata.configuration,
             "the text size and the Markdown choice come from the reader's settings")
+        -- Export and About this result…, as every saved result has them
+        TestRunner:assertEqual(wiki.cache_metadata.name, "Gil Rook", "the export names the entry")
+        TestRunner:assertEqual(wiki.cache_metadata.title, b.metadata.title, "and its book")
+        -- (the browser's facts hold the author as book_author: this window read
+        -- a field that is never there, so the author was missing everywhere)
+        TestRunner:assertEqual(wiki.cache_metadata.author, "The Mock Author", "with its author")
+        TestRunner:assertEqual(wiki._artifact_book_author, "The Mock Author")
+        TestRunner:assertEqual(chat_author, "The Mock Author", "and → Chat about the entry names them")
+        TestRunner:assertTrue(wiki.cache_metadata.entry == saved_entry and wiki._info_text.entry == saved_entry,
+            "both are made from the saved entry")
+        TestRunner:assertTrue(wiki._info_text.plugin == b.metadata.plugin)
         ui.stack = {}
         b:showFullView()
         TestRunner:assertTrue(ui:top().configuration == wiki.configuration, "the same table Full View hands its window")
@@ -2557,7 +2582,7 @@ local function mainCut()
     local src = fh:read("*all")
     fh:close()
     local h1 = assert(src:find("\nlocal function formatCacheSourceLabel(", 1, true), "the source label's function")
-    local h2 = assert(src:find("\n--- Build inline indicator text", h1, true), "the end of the Info text's function")
+    local h2 = assert(src:find("\n--- The cautions about how a saved result was made", h1, true), "the end of the Info text's function")
     local m1 = assert(src:find("\nfunction AskGPT:_xrayBrowserFacts(", 1, true), "main.lua has no AskGPT:_xrayBrowserFacts")
     local m2 = assert(src:find("\nend\n", m1, true))
     local AskGPT = assert(load(table.concat({

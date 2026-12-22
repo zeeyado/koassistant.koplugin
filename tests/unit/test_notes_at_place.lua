@@ -293,6 +293,15 @@ TestRunner:test("extractForAction: a book with no highlight at all still says no
     TestRunner:assertTrue(said:find("later pages", 1, true) == nil, said)
 end)
 
+TestRunner:test("extractForAction: an action that reads highlights alone names what it lacks once", function()
+    -- the highlights block and the notes block both met "none found" for the
+    -- highlights, and the notice above an answer named them twice
+    local ui = liveUi(1)
+    ui.annotation.annotations = {}
+    local data = extractor(ui, {}):extractForAction({ id = "recap_like", use_highlights = true, prompt = "{highlights}" })
+    TestRunner:assertEqual(table.concat(data._unavailable_data or {}, " | "), "highlights (none found)")
+end)
+
 TestRunner:test("extractForAction: a closed book is cut at its stored place, by the numbers its highlights carry", function()
     local list = marks()
     list[4].pageno = 20  -- (as KOReader stores it at the book's close)

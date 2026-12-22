@@ -570,6 +570,7 @@ function Export.formatCacheContent(content, metadata, style)
         summary = "Summary",
         analyze = "Analysis",
         pinned = "Pinned Artifact",
+        wiki = "AI Wiki",
     }
     local type_name = type_names[metadata.cache_type] or metadata.cache_type or "Cache"
 
@@ -693,6 +694,7 @@ function Export.getCacheFilename(book_title, cache_type, cache_timestamp)
         summary = "Summary",
         analyze = "Analysis",
         pinned = "Pinned Artifact",
+        wiki = "AI-Wiki",
     }
     local type_name = type_names[cache_type] or cache_type or "Cache"
 

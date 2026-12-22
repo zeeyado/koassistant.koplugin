@@ -2271,9 +2271,19 @@ function ContextExtractor:extractForAction(action)
         end
     end
 
-    -- Store unavailable data list for display in chat
+    -- Store unavailable data list for display in chat. The same words once:
+    -- an action that reads highlights met "none found" for them in the
+    -- highlights block and again in the notes block, and the notice named
+    -- them twice
     if #unavailable > 0 then
-        data._unavailable_data = unavailable
+        local said, once = {}, {}
+        for _idx, what in ipairs(unavailable) do
+            if not said[what] then
+                said[what] = true
+                once[#once + 1] = what
+            end
+        end
+        data._unavailable_data = once
     end
 
     return data

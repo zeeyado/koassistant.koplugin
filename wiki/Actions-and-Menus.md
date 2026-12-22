@@ -419,7 +419,8 @@ To give KOAssistant's panels and actions a gesture, use **Settings → Gestures*
 ### Window buttons
 
 - **Chat Window Buttons**: which buttons stand on the row under an answer in the chat window, and in which order. A list like the action lists: tap a button to tick it, hold a ticked one to move it, and the ☰ icon holds **Reset to defaults**. What is not ticked is a row of the window's **More…** menu. See [Chat Windows](Chat-Windows#your-own-row).
-- **Button Rows** (One): one row with every other button under More…, or two rows.
+- **Artifact Window Buttons**: the same for artifact windows: summaries, recaps, pinned answers, AI Wiki entries, an X-Ray's Full View, notebooks. One list for all of them; a button shows where the artifact has it. See [Artifacts and Caching](Artifacts-and-Caching#the-artifact-window).
+- **Button Rows** (One): one row with every other button under More…, or two rows, in the chat window and in artifact windows.
 
 **Restarts:** adding an action to the gesture menu and **Register gesture actions** need a KOReader restart, since they are registered when the plugin starts. Binding a gesture in **Settings → Gestures** does not while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
 

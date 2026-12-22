@@ -12673,6 +12673,8 @@ local function openXrayBrowserFromCache(ui, data, cached, config, plugin, book_m
         merged_from_books = cached.merged_from_books,
         merged_from = cached.merged_from,
         xray_categories = cached.xray_categories,
+        -- (Full View's About this result…, in the words a reopened X-Ray shows)
+        info_popup_text = plugin and plugin.cacheInfoText and plugin.cacheInfoText(cached) or nil,
         cache_metadata = {
             cache_type = "xray",
             book_title = book_title,
@@ -14662,6 +14664,9 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                             full_document = true,
                             used_reasoning = section_cache.used_reasoning,
                             web_search_used = section_cache.web_search_used,
+                            -- (Full View's About this result…, in the words a reopened X-Ray shows)
+                            info_popup_text = plugin and plugin.cacheInfoText
+                                and plugin.cacheInfoText(section_cache) or nil,
                             scope = {
                                 label = scope.label,
                                 start_page = scope.start_page,
@@ -14748,6 +14753,9 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                             merged_from_books = xray_cache.merged_from_books,
                             merged_from = xray_cache.merged_from,
                             xray_categories = xray_cache.xray_categories,
+                            -- (Full View's About this result…, in the words a reopened X-Ray shows)
+                            info_popup_text = plugin and plugin.cacheInfoText
+                                and plugin.cacheInfoText(xray_cache) or nil,
                             cache_metadata = {
                                 cache_type = "xray",
                                 book_title = book_title,
@@ -15009,6 +15017,11 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 simple_view = true,
                 cache_type_name = _("AI Wiki"),
                 configuration = configuration,
+                cache_metadata = ChatGPTViewer.wikiExport(normalized, book_metadata and book_metadata.title,
+                    book_metadata and book_metadata.author,
+                    ActionCache.getWikiEntry(document_path, wiki_category, normalized)),
+                _info_text = ChatGPTViewer.wikiInfo(plugin,
+                    ActionCache.getWikiEntry(document_path, wiki_category, normalized)),
                 on_regenerate = function()
                     askWikiAccess(function()
                     executeActionForResult(action, highlighted_text, ui, configuration, plugin, book_metadata,
@@ -15278,9 +15291,9 @@ local function headlessResult(history, temp_config_or_error)
     if not (last and last.content) then
         return nil, "No response received"
     end
-    local model_info = last.model_info
     return last.content, {
-        model = model_info and model_info.model or "",
+        -- (the history keeps the model that answered; a message names none)
+        model = history.getModel and history:getModel() or "",
         used_reasoning = last.reasoning ~= nil,
         web_search_used = last.web_search_used or false,
         provider = type(temp_config_or_error) == "table" and temp_config_or_error.provider or nil,

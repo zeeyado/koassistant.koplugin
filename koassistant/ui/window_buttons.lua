@@ -48,6 +48,25 @@ WindowButtons.LISTS = {
             "toggle_markdown", "toggle_highlight", "top", "bottom", "more", "close",
         },
     },
+    -- A saved result's window, every kind of it: an action's result, a pinned
+    -- answer, an AI Wiki entry, the X-Ray's Full View, a notebook, Reasoning
+    -- and Sources. A kind shows the buttons it has (a notebook has Edit and
+    -- Open in Reader where a result has Regenerate)
+    result = {
+        key = "result_window_buttons",
+        ids = {
+            "launch_chat", "copy_cache", "regenerate_cache", "edit_notebook", "open_reader",
+            "export_cache", "artifacts", "group_hub", "open_book", "delete_cache",
+            "", "info_cache",
+            "", "toggle_markdown", "top", "bottom",
+            "", "close", "more",
+        },
+        shipped = { "launch_chat", "copy_cache", "regenerate_cache", "edit_notebook", "open_reader", "more", "close" },
+        shipped_two = {
+            "launch_chat", "copy_cache", "regenerate_cache", "edit_notebook", "open_reader", "export_cache",
+            "artifacts", "toggle_markdown", "info_cache", "delete_cache", "more", "close",
+        },
+    },
 }
 
 --- A list's name, as its manager's title and its Settings row say it
@@ -55,6 +74,7 @@ WindowButtons.LISTS = {
 -- @return string
 function WindowButtons.listName(name)
     if name == "chat" then return _("Chat Window Buttons") end
+    if name == "result" then return _("Artifact Window Buttons") end
     return tostring(name)
 end
 
@@ -165,7 +185,7 @@ end
 -- @return string what it is for ("" when the name says it)
 function WindowButtons.words(id)
     if id == "ask_another_question" then return _("Reply"), _("write the next message") end
-    if id == "copy_chat" then return _("Copy"), "" end
+    if id == "copy_chat" or id == "copy_cache" then return _("Copy"), "" end
     if id == "save_to_note" then return _("Save to Note"), _("the answer as the passage's note") end
     if id == "save_to_notebook" then return _("Notebook"), _("add to this book's notebook") end
     if id == "more" then return _("More…"), _("every other button") end
@@ -173,13 +193,22 @@ function WindowButtons.words(id)
     if id == "pin_star" then return _("Pin") .. " / \u{2605}", _("pin the answer, star the chat") end
     if id == "tag_chat" then return "# " .. _("Tags"), "" end
     if id == "save_chat" then return _("Save") .. " / " .. _("Autosaved"), "" end
-    if id == "export_chat" then return _("Export"), "" end
+    if id == "export_chat" or id == "export_cache" then return _("Export"), "" end
     if id == "show_reasoning" then return _("Show Reasoning"), _("the model's thinking") end
     if id == "show_sources" then return _("Show Sources"), _("web sources, book lookups") end
     if id == "toggle_markdown" then return "MD ON / TXT ON", _("Markdown or plain text") end
     if id == "toggle_highlight" then return _("Hide Quote"), _("the selected words") end
     if id == "top" then return "\u{21F1}", _("first page") end
     if id == "bottom" then return "\u{21F2}", _("last page") end
+    if id == "launch_chat" then return _("→ Chat"), _("ask about this result") end
+    if id == "regenerate_cache" then return _("Regenerate"), _("or Update: make it again") end
+    if id == "edit_notebook" then return _("Edit"), _("a notebook") end
+    if id == "open_reader" then return _("Open in Reader"), _("a notebook") end
+    if id == "artifacts" then return _("Artifacts"), _("this book's other results") end
+    if id == "group_hub" then return "\u{2192} " .. _("Group"), _("the group's other books") end
+    if id == "open_book" then return _("Open Doc"), _("open the book") end
+    if id == "delete_cache" then return _("Delete"), "" end
+    if id == "info_cache" then return _("Info"), _("model, date, what it was made from") end
     return tostring(id), ""
 end
 
@@ -195,6 +224,7 @@ local MENU_WORDS = {
     bottom = function() return "\u{21F2} " .. _("Last page") end,
     show_reasoning = function() return _("Show Reasoning") end,
     show_sources = function() return _("Show Sources") end,
+    info_cache = function() return _("About this result…") end,
 }
 
 -- A button's label as its row shows it
@@ -345,12 +375,16 @@ end
 --- nil until one was built since the app started: nothing is estimated.
 -- @param name string a key of LISTS
 -- @param features table|nil the reader's settings
--- @return table|nil { [id] = true }
+-- @return table|nil { [id] = true } the buttons on that window's row
+-- @return table|nil { [id] = true } the buttons that window has (a kind of
+--   saved result lacks some: a recap has no Edit, a notebook no Regenerate)
 function WindowButtons.onRow(name, features)
     local last = seen[name]
     if not last then return nil end
     local _rows, on_row = laidOut(name, features, last.labels, last.width)
-    return on_row
+    local has = {}
+    for id in pairs(last.labels) do has[id] = true end
+    return on_row, has
 end
 
 --- Where a menu opened by one of a window's buttons hangs: from that button
@@ -474,7 +508,8 @@ function WindowButtons.arrange(window)
         if now() == before then return end
         local UIManager = require("ui/uimanager")
         if not UIManager:isWidgetShown(window) then return end
-        if not (window._handleScreenChange and window:_handleScreenChange(true)) then
+        -- (our own windows under this one with it: Button Rows is theirs too)
+        if not (window._rebuildWithThoseBelow and window:_rebuildWithThoseBelow()) then
             UIManager:show(require("ui/widget/notification"):new{
                 text = _("The buttons change from the next window."),
                 timeout = 2,

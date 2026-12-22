@@ -685,6 +685,43 @@ TestRunner:test("once a window was built the list counts what is on the row, and
         "ask_another_question copy_chat save_to_note pin_star more close")
 end)
 
+TestRunner:test("a saved result's list, seen from a recap: a ticked button that window lacks is not short of room", function()
+    noWindowYet()
+    -- a recap's window: no Edit and no Open in Reader, which are a notebook's
+    local w = { width = 420, button_padding = 0, render_markdown = true, configuration = { features = {} } }
+    local function def(id, text) return { id = id, text = text, callback = function() end } end
+    WindowButtons.rows(w, "result", { def("launch_chat", "> Chat"), def("copy_cache", "Copy"),
+        def("regenerate_cache", "Redo"), def("export_cache", "Export"), def("delete_cache", "Delete"),
+        def("info_cache", "Info"), def("toggle_markdown", "MD ON"), def("top", "<<"), def("bottom", ">>"),
+        def("close", "Close") })
+    local on_row, had = WindowButtons.onRow("result", {})
+    TestRunner:assertTrue(on_row.launch_chat and on_row.regenerate_cache and on_row.more and on_row.close)
+    TestRunner:assertTrue(not on_row.edit_notebook and not had.edit_notebook, "a recap has no Edit")
+    TestRunner:assertTrue(had.export_cache and not on_row.export_cache, "it has Export, under More…")
+    TestRunner:assertEqual(WindowButtons.onRow("chat", {}), nil, "each kind of window is measured on its own")
+    local pm, data = world()
+    pm:showWindowButtonsManager("result")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Artifact Window Buttons (5 on the row)",
+        "seven ticked, five of them this window's")
+    TestRunner:assertEqual(listRow(pm, "edit_notebook").text, "✓ [4] Edit")
+    TestRunner:assertEqual(listRow(pm, "edit_notebook").mandatory, "a notebook", "ticked and another kind's: its own words")
+    TestRunner:assertEqual(listRow(pm, "open_reader").mandatory, "a notebook")
+    TestRunner:assertEqual(listRow(pm, "info_cache").text, "  Info")
+    TestRunner:assertEqual(listRow(pm, "info_cache").mandatory, "model, date, what it was made from")
+    -- three more picks: the row holds seven of these short buttons, so the last has no room
+    listRow(pm, "export_cache").callback()
+    listRow(pm, "info_cache").callback()
+    listRow(pm, "delete_cache").callback()
+    TestRunner:assertEqual(table.concat(data.features.result_window_buttons, " "),
+        "launch_chat copy_cache regenerate_cache edit_notebook open_reader export_cache info_cache delete_cache more close")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Artifact Window Buttons (7 on the row)")
+    TestRunner:assertEqual(listRow(pm, "export_cache").mandatory, "", "on the row")
+    TestRunner:assertEqual(listRow(pm, "info_cache").mandatory, "model, date, what it was made from", "on the row")
+    TestRunner:assertEqual(listRow(pm, "delete_cache").mandatory, "no room: under More…")
+    TestRunner:assertEqual(listRow(pm, "edit_notebook").mandatory, "a notebook", "still not short of room: not this window's")
+    TestRunner:assertEqual(data.features.chat_window_buttons, nil, "the chat window's list is untouched")
+end)
+
 TestRunner:test("More… cannot be taken off: a tap says why and stores nothing", function()
     noWindowYet()
     local pm, data = world()
@@ -758,9 +795,9 @@ TestRunner:test("from a window: More…'s last row and a long press on More… o
     fresh()
     local w, rows, _ran, data = window()
     local rebuilt = 0
-    w._handleScreenChange = function(_self, now)
+    -- (the window's own way: itself, and our windows under it; test_screen_change.lua)
+    w._rebuildWithThoseBelow = function()
         rebuilt = rebuilt + 1
-        TestRunner:assertTrue(now == true, "at once: the screen is as it was")
         return true
     end
     ui.stack[#ui.stack + 1] = w   -- the window is on screen
@@ -791,7 +828,7 @@ TestRunner:test("from a window: More…'s last row and a long press on More… o
     pm.window_buttons_menu.close_callback()
     TestRunner:assertEqual(rebuilt, 1, "the open window shows the new row")
     -- a window that cannot build itself again says when the change shows
-    w._handleScreenChange = function() return false end
+    w._rebuildWithThoseBelow = function() return false end
     rows[1][5].hold_callback()
     managers[3].window_buttons_menu.item_table[2].callback()
     managers[3].window_buttons_menu.close_callback()
@@ -799,7 +836,7 @@ TestRunner:test("from a window: More…'s last row and a long press on More… o
     TestRunner:assertEqual(ui:top().text, "The buttons change from the next window.")
     -- and a window that was closed meanwhile is left alone
     fresh()
-    w._handleScreenChange = function() rebuilt = rebuilt + 1 return true end
+    w._rebuildWithThoseBelow = function() rebuilt = rebuilt + 1 return true end
     rows[1][5].hold_callback()
     managers[4].window_buttons_menu.item_table[3].callback()
     local shown = #ui.shown
@@ -822,7 +859,7 @@ end)
 print("")
 print("  [The doors and the window's own code]")
 
-TestRunner:test("Settings: two rows under Menus & Buttons, one key registered, the row count a plain setting", function()
+TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys registered, the row count a plain setting", function()
     local Schema = require("koassistant.ui.settings_schema")
     local function find(id, items)
         for _idx, item in ipairs(items or Schema.items) do
@@ -851,9 +888,16 @@ TestRunner:test("Settings: two rows under Menus & Buttons, one key registered, t
     TestRunner:assertEqual(rows.separator, true, "the group's last row")
     -- the group stands last on its screen, under its own heading
     local items = screen.items
+    -- (a list per kind of window: the chat window's, then a saved result's,
+    -- whose own cases are in test_result_window.lua)
     TestRunner:assertEqual(items[#items].id, "window_button_rows")
-    TestRunner:assertEqual(items[#items - 1].id, "chat_window_buttons")
-    TestRunner:assertEqual(items[#items - 2].type, "header")
+    TestRunner:assertEqual(items[#items - 1].id, "result_window_buttons")
+    TestRunner:assertEqual(items[#items - 2].id, "chat_window_buttons")
+    TestRunner:assertEqual(items[#items - 3].type, "header")
+    -- every list has its row: a new kind of window gets one with its list
+    for name, list in pairs(WindowButtons.LISTS) do
+        TestRunner:assertTrue(find(list.key, screen.items) ~= nil, "the list \"" .. name .. "\" has no row in Settings")
+    end
     local main = source("main.lua")
     TestRunner:assertTrue(main:find("function AskGPT:showChatWindowButtons(touchmenu_instance)", 1, true) ~= nil,
         "the row's method exists")

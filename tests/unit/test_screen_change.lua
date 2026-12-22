@@ -270,6 +270,202 @@ TestRunner:test("a turn handed to the chat window turns the screen through the a
     if not ok then error(err, 0) end
 end)
 
+-- ------------------------------------------------------------------ our windows under the one on top
+-- A saved result's window is built again as the chat window is (rebuilderOf),
+-- so two of our windows can stand over one another and both come back:
+-- Reasoning over its chat, an AI Wiki entry over the X-Ray's list.
+
+-- The window's own UIManager and screen (one Lua process runs the whole
+-- suite: another file's stand-in may be the one in the module cache)
+local function held(fn, wanted)
+    for i = 1, 60 do
+        local name, value = debug.getupvalue(fn, i)
+        if not name then return nil end
+        if name == wanted then return value end
+    end
+end
+
+-- A stack of windows and what the window's code does with it: `scheduled`
+-- holds each rebuild with its wait, `closed` the windows taken down
+local function withWindows(build, fn)
+    local UI = assert(held(ChatGPTViewer._handleScreenChange, "UIManager"), "the window's own UIManager")
+    local saved = { stack = UI._window_stack, schedule = rawget(UI, "scheduleIn"), tick = rawget(UI, "nextTick"),
+        close = rawget(UI, "close"), dirty = rawget(UI, "setDirty"), shown = rawget(UI, "isWidgetShown") }
+    local stack, scheduled = {}, {}
+    UI._window_stack = stack
+    UI.scheduleIn = function(_um, wait, run) scheduled[#scheduled + 1] = { wait = wait, run = run } end
+    UI.nextTick = function(_um, run) scheduled[#scheduled + 1] = { wait = "tick", run = run } end
+    UI.close = function(_um, w)
+        for i = #stack, 1, -1 do
+            if stack[i].widget == w then table.remove(stack, i) end
+        end
+    end
+    UI.setDirty = function() end
+    UI.isWidgetShown = function(_um, w)
+        for _i, entry in ipairs(stack) do
+            if entry.widget == w then return true end
+        end
+        return false
+    end
+    local function window(name, rebuildable)
+        local w = setmetatable({ name = name, captureState = function() return { name = name } end },
+            { __index = ChatGPTViewer })
+        if rebuildable then
+            w._recreate_func = function() stack[#stack + 1] = { widget = { name = name .. "2" } } end
+        end
+        return w
+    end
+    for _i, w in ipairs(build(window)) do stack[#stack + 1] = { widget = w } end
+    local ok, err = pcall(fn, stack, scheduled)
+    UI._window_stack, UI.scheduleIn, UI.nextTick = saved.stack, saved.schedule, saved.tick
+    UI.close, UI.setDirty, UI.isWidgetShown = saved.close, saved.dirty, saved.shown
+    if not ok then error(err, 0) end
+end
+-- The rebuilds in the order their waits run them
+local function runInOrder(scheduled)
+    local order = {}
+    for i, task in ipairs(scheduled) do order[i] = { at = task.wait == "tick" and 0 or task.wait, i = i, run = task.run } end
+    table.sort(order, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        return a.i < b.i
+    end)
+    for _i, task in ipairs(order) do task.run() end
+end
+
+TestRunner:test("two of our windows told of a resize: the one underneath comes back first, the top one over it", function()
+    local reader, chat, reasoning
+    withWindows(function(window)
+        reader, chat, reasoning = { name = "reader" }, window("chat", true), window("reasoning", true)
+        return { reader, chat, reasoning }
+    end, function(stack, scheduled)
+        -- KOReader tells the window on top first
+        TestRunner:assertEqual(reasoning:_handleScreenChange(), true)
+        TestRunner:assertEqual(chat:_handleScreenChange(), true)
+        TestRunner:assertEqual(#scheduled, 2)
+        TestRunner:assertTrue(scheduled[1].wait > scheduled[2].wait, "the top window waits for the one under it")
+        TestRunner:assertEqual(scheduled[2].wait, 0.2, "the usual wait for the screen's new size")
+        runInOrder(scheduled)
+        TestRunner:assertEqual(names(stack), "reader chat2 reasoning2", "in the order they stood")
+    end)
+    -- three deep: each waits for those under it
+    local a, b, c
+    withWindows(function(window)
+        a, b, c = window("a", true), window("b", true), window("c", true)
+        return { { name = "reader" }, a, { name = "list" }, b, c }
+    end, function(stack, scheduled)
+        c:_handleScreenChange()
+        b:_handleScreenChange()
+        a:_handleScreenChange()
+        runInOrder(scheduled)
+        TestRunner:assertEqual(names(stack), "reader a2 list b2 c2", "each where it stood, the list between them too")
+    end)
+    -- the control: with one wait for all, the two change places
+    withWindows(function(window)
+        reader, chat, reasoning = { name = "reader" }, window("chat", true), window("reasoning", true)
+        return { reader, chat, reasoning }
+    end, function(stack, scheduled)
+        reasoning:_handleScreenChange()
+        chat:_handleScreenChange()
+        for _i, task in ipairs(scheduled) do task.run() end
+        TestRunner:assertEqual(names(stack), "reader reasoning2 chat2", "as they were told: the chat over its Reasoning")
+    end)
+end)
+
+TestRunner:test("Window Size and a changed row of buttons: our windows under the one that asked follow", function()
+    local chat, reasoning, popup
+    withWindows(function(window)
+        chat, reasoning, popup = window("chat", true), window("reasoning", true), window("popup", false)
+        return { { name = "reader" }, chat, { name = "list" }, reasoning }
+    end, function(stack, scheduled)
+        TestRunner:assertEqual(reasoning:_rebuildWithThoseBelow(), true)
+        TestRunner:assertEqual(#scheduled, 2, "the window that asked, and ours under it; the list is KOReader's")
+        TestRunner:assertEqual(scheduled[2].wait, "tick", "at once: the screen is as it was")
+        TestRunner:assertTrue(scheduled[1].wait ~= "tick" and scheduled[1].wait < 0.2, "the top one a moment after")
+        runInOrder(scheduled)
+        TestRunner:assertEqual(names(stack), "reader chat2 list reasoning2", "each where it stood")
+    end)
+    -- a window that cannot be built again says so; ours under it still follow
+    withWindows(function(window)
+        chat, popup = window("chat", true), window("popup", false)
+        return { { name = "reader" }, chat, popup }
+    end, function(stack, scheduled)
+        TestRunner:assertEqual(popup:_rebuildWithThoseBelow(), false)
+        TestRunner:assertEqual(#scheduled, 1)
+        runInOrder(scheduled)
+        TestRunner:assertEqual(names(stack), "reader chat2 popup", "back under the window that stood over it")
+    end)
+    -- both doors use it
+    TestRunner:assertTrue(viewer_src:find("local rebuilt = self:_rebuildWithThoseBelow()", 1, true) ~= nil, "Window Size")
+    TestRunner:assertTrue(source("koassistant/ui/window_buttons.lua"):find("window:_rebuildWithThoseBelow()", 1, true) ~= nil,
+        "the list of a window's buttons")
+end)
+
+TestRunner:test("a sensor's turn reaches the window on top alone: it tells the windows under it", function()
+    local Screen = assert(held(ChatGPTViewer.onSetRotationMode, "Screen"), "the window reads the screen")
+    local saved = { mode = rawget(Screen, "getRotationMode"), w = rawget(Screen, "getWidth"),
+        h = rawget(Screen, "getHeight"), size = rawget(Screen, "getSize"), live = ChatGPTViewer.liveUI }
+    local EVENT = "ui/event"
+    local saved_event = package.loaded[EVENT]
+    package.loaded[EVENT] = { new = function(_cls, name, arg) return { name = name, arg = arg } end }
+    local mode, wide = 0, false
+    Screen.getRotationMode = function() return mode end
+    Screen.getWidth = function() return wide and 1448 or 1072 end
+    Screen.getHeight = function() return wide and 1072 or 1448 end
+    Screen.getSize = function() return { w = Screen.getWidth(), h = Screen.getHeight() } end
+    local told = {}
+    local function listener(name)
+        return { name = name, handleEvent = function(self, event)
+            told[#told + 1] = self.name .. " " .. event.name .. " " .. event.arg.w .. "x" .. event.arg.h
+        end }
+    end
+    local ok, err = pcall(function()
+        local app, list, chat, wiki
+        local function stackOf(window)
+            app, list = listener("reader"), listener("list")
+            chat, wiki = window("chat", true), window("wiki", true)
+            -- (our own window takes the resize as every window of ours does)
+            chat.handleEvent = function(self, event)
+                told[#told + 1] = "chat " .. event.name
+                return self:onScreenResize(event.arg)
+            end
+            ChatGPTViewer.liveUI = function()
+                app.view = { onSetRotationMode = function(_v, m)
+                    wide = (m % 2 == 1)
+                    mode = m
+                end }
+                return app
+            end
+            return { app, list, chat, wiki }
+        end
+        withWindows(stackOf, function(stack, scheduled)
+            TestRunner:assertEqual(wiki:onSetRotationMode(1), true)
+            TestRunner:assertEqual(table.concat(told, ", "), "chat ScreenResize, list ScreenResize 1448x1072",
+                "top first; the reader laid itself out when it turned the screen")
+            TestRunner:assertEqual(#scheduled, 2, "the window on top and ours under it are built again")
+            runInOrder(scheduled)
+            TestRunner:assertEqual(names(stack), "reader list chat2 wiki2")
+        end)
+        -- a half turn: the screen has the size it had, nobody under needs a word
+        told, mode, wide = {}, 0, false
+        withWindows(stackOf, function(_stack, scheduled)
+            wiki:onSetRotationMode(2)
+            TestRunner:assertEqual(#told, 0)
+            TestRunner:assertEqual(#scheduled, 1, "the window on top follows, as before")
+        end)
+        -- the mode the screen already has: nothing turned, nothing told
+        told = {}
+        withWindows(stackOf, function(_stack, scheduled)
+            wiki:onSetRotationMode(mode)
+            TestRunner:assertEqual(#told, 0)
+            TestRunner:assertEqual(#scheduled, 1)
+        end)
+    end)
+    Screen.getRotationMode, Screen.getWidth, Screen.getHeight, Screen.getSize = saved.mode, saved.w, saved.h, saved.size
+    ChatGPTViewer.liveUI = saved.live
+    package.loaded[EVENT] = saved_event
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("the names are KOReader's (where the app is installed)", function()
     local base = "/Applications/KOReader.app/Contents/koreader/frontend/"
     local function bundle(path)
@@ -293,6 +489,12 @@ TestRunner:test("the names are KOReader's (where the app is installed)", functio
     TestRunner:assertTrue(ui:find("self._window_stack", 1, true) ~= nil, "UIManager's window list")
     TestRunner:assertTrue(ui:find("function UIManager:broadcastEvent(event)", 1, true) ~= nil
         and ui:find("i = #self._window_stack", 1, true) ~= nil, "its broadcast starts over when the list changes")
+    TestRunner:assertTrue(ui:find("function UIManager:isWidgetShown(widget)", 1, true) ~= nil, "UIManager:isWidgetShown")
+    -- a list told of a resize lays itself out again, and a turn goes to the window on top alone
+    TestRunner:assertTrue(bundle("ui/widget/menu.lua"):find("function Menu:onScreenResize(dimen)", 1, true) ~= nil,
+        "Menu:onScreenResize")
+    TestRunner:assertTrue(bundle("device/input.lua"):find('return Event:new("SetRotationMode", rotation)', 1, true) ~= nil,
+        "the sensor's turn is an event for the main loop's sendEvent")
 end)
 
 return TestRunner:summary()

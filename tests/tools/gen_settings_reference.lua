@@ -122,6 +122,7 @@ Gen.DYNAMIC_LABELS = {
     xray_entry_lists = "Entry Lists: Roomy / Two Lines / Compact / Names Only",
     xray_entry_buttons = "Entry Page Buttons: 4",
     chat_window_buttons = "Chat Window Buttons: 6",
+    result_window_buttons = "Artifact Window Buttons: 7",
     window_button_rows = "Button Rows: One / Two",
     xray_entry_connections = "Entry Page Connections: One Button / Name Buttons",
     xray_appearances_rows = "Chapter Appearances Rows: KOReader ToC Settings / Compact",
