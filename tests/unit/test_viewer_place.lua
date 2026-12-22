@@ -254,6 +254,33 @@ TestRunner:test("a size toggle or a rotation: the state carries the place, the r
     if not ok then error(err, 0) end
 end)
 
+-- (the rebuilt window opened where the reader was, but its answer followed the
+-- question directly, so every page held other text than before: B994)
+TestRunner:test("a window that opened on its reply hands on that the reply has a page of its own, at the top too, and again and again", function()
+    local function pages(fields, at)
+        fields.scroll_text_w = htmlWidget({ "a question", "the lantern keeper counted the steps", "c" }, at)
+        return viewer(fields)
+    end
+    local place = pages({ scroll_to_last_question = true }, 2):captureState().place
+    TestRunner:assertTrue(place.reply_page == true and place.ratio ~= nil and type(place.words) == "table", "with the place")
+    place = pages({ scroll_to_last_question = true }, 1):captureState().place
+    TestRunner:assertTrue(place.reply_page == true and place.ratio == nil, "at its top, with no place")
+    TestRunner:assertTrue(pages({ _reply_page = true }, 2):captureState().place.reply_page == true, "and from the rebuilt window on")
+    TestRunner:assertEqual(pages({}, 2):captureState().place.reply_page, nil, "a window that opened at its top has no such page")
+    TestRunner:assertEqual(pages({}, 1):captureState().place, nil)
+    -- a rebuilt window that was at its top is left there
+    local w = htmlWidget({ "a question", "b", "c" }, 1)
+    local moved = false
+    w.scrollToRatio = function() moved = true end
+    local saved = UIManager.setDirty
+    UIManager.setDirty = function() end
+    local rebuilt = viewer({ scroll_text_w = w, _initial_place = { reply_page = true }, frame = { dimen = {} } })
+    local ok, err = pcall(rebuilt.onShow, rebuilt)
+    UIManager.setDirty = saved
+    if not ok then error(err, 0) end
+    TestRunner:assertTrue(moved == false and rebuilt._initial_place == nil, "the top stays the top")
+end)
+
 TestRunner:test("both recreate paths hand the state's place to the new window", function()
     local function read(rel)
         local f = assert(io.open(plugin_dir .. "/" .. rel, "r"))

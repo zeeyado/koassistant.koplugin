@@ -1563,9 +1563,13 @@ local function finishHtml(viewer, html_body, opts)
   html_body = require("koassistant.ui.list_numbers").resolve(html_body)
   html_body = addHtmlBidiAttributes(html_body,
     { use_starts_with_rtl = opts.ipa_fix, main = opts.main, text_align = viewer.text_align })
+  -- (a window built again opens where the reader was, not on the reply, and
+  -- the reply keeps the page it had: captureState)
+  local lands = viewer.scroll_to_last_question
+  if viewer._reply_page then lands = true end
   local reply_break
   html_body, reply_break = applyExchangePageBreaks(html_body, viewer.configuration,
-    opts.carry_anchor, opts.carry_occurrence, viewer.scroll_to_last_question)
+    opts.carry_anchor, opts.carry_occurrence, lands)
   return ScriptFonts.markRuns(html_body), reply_break
 end
 
@@ -1872,6 +1876,9 @@ function ChatGPTViewer:init()
   if self.default_hold_callback == nil then
     self.default_hold_callback = function() self:holdClose() end
   end
+  -- Built again from a window whose newest reply had a page of its own
+  -- (captureState; read before the text is laid out, kept for the next time)
+  self._reply_page = self._initial_place ~= nil and self._initial_place.reply_page == true
   -- A window handed no configuration (a pinned answer, an AI Wiki entry from
   -- View Artifacts) takes the reader's settings as they are: their text size,
   -- alignment and view, where it used to fall back to the shipped ones
@@ -4412,7 +4419,8 @@ function ChatGPTViewer:onShow()
     -- A window rebuilt for a rotation or a size toggle: where the reader was
     local place = self._initial_place
     self._initial_place = nil
-    self:restorePlace(place)
+    -- (no ratio: it was at its top)
+    if place.ratio then self:restorePlace(place) end
   elseif self._stream_carry_anchor then
     -- The carry exists only when the reader deliberately scrolled away
     -- during the stream, so it outranks the exchange landing (2026-09-07:
@@ -7381,13 +7389,21 @@ end
 
 -- Capture current viewer state for restoration after recreation
 function ChatGPTViewer:captureState()
+  -- where the reader is, for the rebuilt window (capturePlace; nil = the top),
+  -- and with it whether the newest reply starts a page of its own, as it does
+  -- in a window that opened on it: without that the reply followed the question
+  -- directly in the rebuilt window, and every page held other text
+  local place = self:capturePlace()
+  if self.scroll_to_last_question or self._reply_page then
+    place = place or {}
+    place.reply_page = true
+  end
   return {
     title = self.title,
     text = self.text,
     render_markdown = self.render_markdown,
     show_debug_in_chat = self.show_debug_in_chat,
-    -- where the reader is, for the rebuilt window (capturePlace; nil = the top)
-    place = self:capturePlace(),
+    place = place,
     configuration = self.configuration,
     original_history = self.original_history,
     original_highlighted_text = self.original_highlighted_text,

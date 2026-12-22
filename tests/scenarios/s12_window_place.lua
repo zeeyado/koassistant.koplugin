@@ -13,7 +13,10 @@ What a reader must see (the maintainer's device round of 2026-11-13):
 - switching the view between Markdown and plain text keeps the place (it
   started at the top);
 - a window rebuilt for a size toggle or a rotation opens where the reader was
-  (the ratio it carried landed a page or several lines off).
+  (the ratio it carried landed a page or several lines off);
+- and its newest reply keeps the page of its own it had: drawn again in the
+  same size, the window shows the very same page (its reply followed the
+  question directly there, so every page held other text; B994).
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local UIManager = require("ui/uimanager")
@@ -241,11 +244,62 @@ S.shot("md_other_size")
 -- 4. The top stays the top
 v.scroll_text_w:scrollToRatio(0)
 repaint()
-S.check(v:captureState().place == nil, "a window at its top has no place to carry")
+state = v:captureState()
+S.check(state.place ~= nil and state.place.reply_page == true and state.place.ratio == nil and state.place.words == nil,
+    "a window at its top has no place to carry, only that its reply has a page of its own")
 v:toggleMarkdown()
 repaint()
 s = shown(v)
 S.check(s.view == "txt" and s.at == 1, "and a view switch at the top stays at the top")
 close(v)
+v = open(h, { render_markdown_override = true, _initial_place = state.place })
+s = shown(v)
+S.check(s.view == "md" and s.at == 1, "rebuilt from there it opens at its top (" .. where(s) .. ")")
+close(v)
+
+-- 5. The newest reply keeps its page. One exchange: the question is short, and
+--    without the page of its own the reply follows it on the first page.
+local function same(a, b)
+    return a.at == b.at and a.of == b.of and a.all == b.all
+end
+for _idx, exchanges in ipairs({ 1, 3 }) do
+    local hk = chat(exchanges)
+    local name = exchanges .. (exchanges == 1 and " answer" or " answers")
+    v = open(hk, { render_markdown_override = true, scroll_to_last_question = true })
+    local first = shown(v)
+    S.check(first.top:find("Answer " .. exchanges .. " begins here", 1, true) ~= nil,
+        name .. ": the chat opens on its newest one (" .. where(first) .. ")")
+    state = v:captureState()
+    close(v)
+    v = open(hk, { render_markdown_override = true, _initial_place = state.place })
+    s = shown(v)
+    S.check(same(first, s), name .. ": drawn again, the window shows the same page (was " .. where(first)
+        .. ", now " .. where(s) .. ")")
+    if exchanges == 1 then S.shot("one_answer_again") end
+    -- a page further on, and the second time
+    v.scroll_text_w:scrollText(1)
+    repaint()
+    before = shown(v)
+    state = v:captureState()
+    close(v)
+    v = open(hk, { render_markdown_override = true, _initial_place = state.place })
+    s = shown(v)
+    S.check(same(before, s), name .. ": and drawn a second time, a page further on (was " .. where(before)
+        .. ", now " .. where(s) .. ")")
+    close(v)
+    -- a chat that opened at its top is laid out as it was, too
+    v = open(hk, { render_markdown_override = true })
+    v.scroll_text_w:scrollText(1)
+    repaint()
+    before = shown(v)
+    state = v:captureState()
+    close(v)
+    S.check(state.place.reply_page == nil, name .. ": a window that opened at its top says nothing of a page")
+    v = open(hk, { render_markdown_override = true, _initial_place = state.place })
+    s = shown(v)
+    S.check(same(before, s), name .. ": and shows the same page drawn again (was " .. where(before)
+        .. ", now " .. where(s) .. ")")
+    close(v)
+end
 
 S.finish()

@@ -113,8 +113,9 @@ end)
 
 TestRunner:test("the viewer hands its landing flag to the break", function()
     local src = read("koassistant/ui/chatgptviewer.lua")
-    TestRunner:assertTrue(src:find("opts.carry_anchor, opts.carry_occurrence, viewer.scroll_to_last_question)", 1, true) ~= nil,
-        "markdownHtml passes scroll_to_last_question")
+    TestRunner:assertTrue(src:find("local lands = viewer.scroll_to_last_question\n  if viewer._reply_page then lands = true end", 1, true) ~= nil
+        and src:find("opts.carry_anchor, opts.carry_occurrence, lands)", 1, true) ~= nil,
+        "markdownHtml passes scroll_to_last_question, and a window built again the page its reply had")
     TestRunner:assertTrue(src:find("\n.koa%-exchange%-break {") ~= nil,
         "the CSS rule serves the label paragraph and the carry's spacer div alike")
 end)
