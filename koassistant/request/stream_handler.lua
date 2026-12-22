@@ -540,19 +540,22 @@ StreamHandler._buildInChatFrame = buildInChatFrame   -- for tests
 ---                      initial_text = string, on_stop = function, on_skip = function,
 ---                      on_quick = function,
 ---                      on_background = function, background_kind = string,
+---                      on_hide = function, stop_text = string,
 ---                      title = string (optional; defaults to "AI is responding") }
 --- on_background (optional) adds the Background button beside Stop (the one
 --- every waiting window shows, koassistant/ui/background_tasks.lua): the caller
 --- closes this window and lets the work go on without it; background_kind names
---- the kind of result (the button's long-press shows how the reader is told).
+--- the kind of result (the button's long-press shows how the reader is told;
+--- without one a long-press does nothing).
 --- on_skip (optional) adds a "Skip lookups" button: stop gathering but continue the
 --- request with whatever was collected (vs Stop, which kills the whole request).
 --- on_quick (optional) adds a ⚡ button: abandon gathering and resend with quick posture
 --- (a plain fast answer, ignoring the book work — vs Skip, which answers with it).
---- on_hide (optional, with hide_text) adds a first button that only takes the window
---- away, for work that goes on without it (a checkpoint build): the title bar's X and
---- the Back key then do the same, and Stop (stop_text names it) is the one that ends
---- the work.
+--- on_hide (optional) is for work that goes on without this window and was never
+--- started in it (a checkpoint build): the title bar's X and the Back key then only
+--- take the window away, as its Background button does (on_background, the one button
+--- for that; never a second one with a word of its own), and Stop (stop_text names
+--- it) is the one that ends the work.
 --- @return table handle: { setText = fn(text), close = fn() } (close is idempotent)
 function StreamHandler.showToolStatusDialog(opts)
     opts = opts or {}
@@ -577,13 +580,6 @@ function StreamHandler.showToolStatusDialog(opts)
             callback = stop,
         },
     }
-    if opts.on_hide then
-        table.insert(button_row, 1, {
-            text = opts.hide_text or _("Close"),
-            id = "close",
-            callback = function() opts.on_hide() end,
-        })
-    end
     if opts.on_background then
         table.insert(button_row, require("koassistant.ui.background_tasks").button({
             kind = opts.background_kind, on_background = opts.on_background,
@@ -638,6 +634,15 @@ function StreamHandler.showToolStatusDialog(opts)
             buttons = ownRows({ button_row }),
         }
     end, window_height, "plain", opts.on_hide or stop)
+    if opts.on_hide then
+        -- No button is named "close" then (Stop is "stop"), and InputDialog
+        -- would close the window itself at the Back key, behind the caller's
+        -- back: the key does what the title bar's X does
+        dialog.onCloseDialog = function()
+            opts.on_hide()
+            return true
+        end
+    end
     if large_dialog then clampDialogToChatRegion(dialog) end
     UIManager:show(dialog)
 

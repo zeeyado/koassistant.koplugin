@@ -1784,7 +1784,27 @@ TestRunner:test("B897: the step runner's door and its failure path wait for the 
     .. "      XrayAuto.setAwaitingNetwork(false)", 1, true), "released when the connection is there")
   TestRunner:assertTrue(wait:find("local next_in = XrayAuto.nextNetworkPoll(live.net_looks)", 1, true), "the looks are counted")
   local _n, unscheduled = main:gsub("UIManager:unschedule%(self%._xray_net_watch%)", "")
-  TestRunner:assertEqual(unscheduled, 3, "a new wait, a cancel and a sleep stop the looking")
+  TestRunner:assertEqual(unscheduled, 4, "a new wait, a cancel, a sleep and the reader's Resume stop the looking")
+  -- The reader's Resume (the build's row under Background tasks) releases the
+  -- park only where the build's own looks would, and fires the same step
+  local resume = main:match("\nfunction AskGPT:_resumeParkedXrayBuild%(%)\n(.-)\nend\n")
+  TestRunner:assertTrue(resume, "the reader's Resume found")
+  TestRunner:assertTrue(resume:find("if not (live and live.awaiting_network and not live.cancel_requested) then return end", 1, true),
+    "only a parked build that was not cancelled")
+  TestRunner:assertTrue(resume:find("if XrayAuto.isInFlight() then return end", 1, true), "never beside a request on its way")
+  TestRunner:assertTrue(resume:find("XrayAuto.setAwaitingNetwork(false)", 1, true)
+    and resume:find("self:_fireXrayLadderRung()", 1, true), "released, and the step sent")
+  -- The reconnect's own send does not come on top: it sends only a build
+  -- that is still parked, and nothing beside a request on its way. Its
+  -- timer is left alone (it may also carry a single update's re-run).
+  TestRunner:assertTrue(not resume:find("_xray_reconnect_fire", 1, true), "the reconnect's timer is left alone")
+  local connected = main:match("\nfunction AskGPT:onNetworkConnected%(%)\n(.-)\nend\n")
+  TestRunner:assertTrue(connected, "the reconnect found")
+  local gate = connected:find("if not NetworkMgr:isWifiOn() or XrayAuto.isInFlight() then return end", 1, true)
+  local parked = connected:find("if live and live.awaiting_network and live.file == file then", 1, true)
+  TestRunner:assertTrue(gate and parked and gate < parked, "the reconnect sends only what still waits")
+  TestRunner:assertTrue(connected:find("elseif self_ref._xray_update_after_sleep == file then\n      self_ref:_resumeSleptXrayUpdate()", 1, true),
+    "and a single update's re-run goes through the one function its row's Resume calls")
 end)
 
 TestRunner:test("B898: a build has one place to say where it is, and its window is built on the shared parts (source guard)", function()
@@ -1826,14 +1846,24 @@ TestRunner:test("B898: a build has one place to say where it is, and its window 
     "the shared tick and waiting line")
   TestRunner:assertTrue(window:find("if not XrayAuto.ladderBuild() then\n      close()\n      return false", 1, true),
     "it closes itself when the build ends")
-  TestRunner:assertTrue(window:find("on_hide = close,", 1, true), "Keep reading only takes the window away")
+  -- The window goes away by the one Background button (never a word of its
+  -- own for it), and by the title bar's X and the Back key
+  TestRunner:assertTrue(window:find("on_hide = close,", 1, true), "the title bar's X and the Back key only take the window away")
+  TestRunner:assertTrue(window:find("on_background = function()\n      close()", 1, true), "and so does Background")
+  TestRunner:assertTrue(window:find('background_kind = not build.silent and "xray" or nil,', 1, true),
+    "whose long-press is the X-Ray's row, never for an automatic build")
+  TestRunner:assertTrue(not window:find("hide_text", 1, true) and not main:find('_("Keep reading")', 1, true),
+    "no second button for the same act")
   -- Both copies of the popup offer the way back to it
   local _n, rows = main:gsub("self:_xrayBuildWindowRow%(function%(%) UIManager:close%(dialog%) end%)", "")
   TestRunner:assertEqual(rows, 2, "both popups' rows")
-  -- The status window: with a hide button, Back and the title bar's X hide, and Stop keeps its own id
+  -- The status window: where the work goes on without it, Back and the title bar's X hide, and Stop keeps its own id
   local stream = src("koassistant/request/stream_handler.lua")
   TestRunner:assertTrue(stream:find('id = opts.on_hide and "stop" or "close",', 1, true), "Stop is not the Back key's button then")
   TestRunner:assertTrue(stream:find('end, window_height, "plain", opts.on_hide or stop)', 1, true), "nor the title bar's")
+  TestRunner:assertTrue(stream:find("dialog.onCloseDialog = function()\n            opts.on_hide()", 1, true),
+    "the Back key reaches the caller (no button is named close then)")
+  TestRunner:assertTrue(not stream:find("hide_text", 1, true), "the status window builds no hide button of its own")
 end)
 
 TestRunner:test("B929: the version a book that follows its reader shows (rungAtPosition)", function()

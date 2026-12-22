@@ -659,8 +659,6 @@ TestRunner:test("a finished result is no business of a sleep", function()
     TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "ready", "it waits to be opened")
 end)
 
-suite("The hand-offs (source)")
-
 local function source(rel)
     local f = assert(io.open(plugin_dir .. "/" .. rel, "r"))
     local text = f:read("*a")
@@ -674,6 +672,393 @@ local function mainFunction(name)
     local to = main:find("\nend\n", from, true)
     return main:sub(from, to)
 end
+-- The same with its closing line, to load and run
+local function mainFunctionWhole(name)
+    local main = source("main.lua")
+    local from = assert(main:find("\nfunction AskGPT:" .. name .. "(", 1, true), name)
+    local _start, to = main:find("\nend\n", from, true)
+    return main:sub(from, to)
+end
+
+suite("A run with an engine of its own (an X-Ray's build)")
+
+-- A build as the X-Ray engine's side hands it over: in the list from its
+-- start, never in a waiting window, with its own window as its page
+local function build(extra)
+    local spec = { kind = "xray", key = "/books/a.epub", title = "A Quiet Shore", own_engine = true, quiet = true,
+        calls = { stop = 0, wake = 0, page = 0 } }
+    spec.stop = function() spec.calls.stop = spec.calls.stop + 1 end
+    spec.wake = function() spec.calls.wake = spec.calls.wake + 1 end
+    spec.page = function() spec.calls.page = spec.calls.page + 1 end
+    for k, v in pairs(extra or {}) do spec[k] = v end
+    return spec, BackgroundTasks.add(spec)
+end
+
+TestRunner:test("an X-Ray tells with one line unless its row says Ask, and the row is the schema's", function()
+    fresh()
+    TestRunner:assertEqual(BackgroundTasks.way("xray", {}), "notify", "unset: one line")
+    TestRunner:assertEqual(BackgroundTasks.way("xray", { background_ready_xray = "ask" }), "ask")
+    TestRunner:assertEqual(BackgroundTasks.way("xray", { background_ready_xray = "notify" }), "notify")
+    TestRunner:assertEqual(BackgroundTasks.way("xray", { background_ready_xray = 1 }), "notify",
+        "a value nobody lists is the kind's default")
+    TestRunner:assertEqual(BackgroundTasks.way("picture", { background_ready_xray = "notify" }), "ask",
+        "each kind reads its own row")
+    local Schema = require("koassistant.ui.settings_schema")
+    local row = Schema:getItemById("background_ready_xray")
+    TestRunner:assertTrue(row ~= nil, "the X-Ray row")
+    TestRunner:assertEqual(row.path, "features." .. BackgroundTasks.KINDS.xray.setting, "one key")
+    TestRunner:assertEqual(row.default, BackgroundTasks.KINDS.xray.default, "the schema's default is the kind's")
+    TestRunner:assertTrue(row.options == BackgroundTasks.WAYS, "the module's two ways, typed once")
+    local screen = Schema:getItemById("background_tasks_settings")
+    TestRunner:assertTrue(screen.items[2] == row, "the second row of Background Tasks")
+end)
+
+TestRunner:test("a build joins the list without a word, is not counted, and its name shows its own window", function()
+    fresh()
+    local spec, task = build()
+    TestRunner:assertTrue(task ~= nil, "in the list")
+    TestRunner:assertEqual(count("toast"), 0, "no line of the list's: the build says its own")
+    local row = BackgroundTasks.rows()[1]
+    TestRunner:assertEqual(row.text .. " | " .. row.verb, "X-Ray: A Quiet Shore | Stop", "its row")
+    local _a, one = run("one")
+    local _b, two = run("two")
+    TestRunner:assertTrue(one ~= nil and two ~= nil, "two pictures still have room beside it")
+    local _c, three = run("three")
+    TestRunner:assertEqual(three, nil, "a third does not")
+    one:leave()
+    two:leave()
+    fresh()
+    for _i = 1, BackgroundTasks.MAX_RUNNING do run("picture") end
+    spec, task = build()
+    TestRunner:assertTrue(task ~= nil, "and a build joins a list that is full of other runs")
+    BackgroundTasks.show()
+    tap(last("dialog"), "X-Ray: A Quiet Shore")
+    TestRunner:assertEqual(spec.calls.page, 1, "a tap on its name shows the build's own window")
+    TestRunner:assertEqual(count("dialog"), 1, "and no page of the list's")
+end)
+
+TestRunner:test("the engine says where the build stands, and the list's sleep rule leaves it alone", function()
+    fresh()
+    local spec, task = build()
+    task:report("waiting")
+    local row = BackgroundTasks.rows()[1]
+    TestRunner:assertEqual(row.text .. " | " .. row.verb, "Waiting for Wi-Fi: A Quiet Shore | Resume", "it waits for the connection")
+    BackgroundTasks.onNetworkConnected()
+    TestRunner:assertEqual(#queue, 0, "Wi-Fi back: the list schedules no send for it")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "waiting", "and does not say it runs")
+    BackgroundTasks.onSuspend()
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "waiting", "a sleep changes nothing either")
+    BackgroundTasks.show()
+    tap(last("dialog"), "Resume")
+    TestRunner:assertEqual(wifi.asked, 1, "Resume brings the network up first")
+    TestRunner:assertEqual(spec.calls.wake, 1, "then wakes the engine, once")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "waiting", "which says itself when it runs again")
+    task:report("running")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].text, "X-Ray: A Quiet Shore", "as it does here")
+end)
+
+TestRunner:test("sent away from its window, a build says each time that the reader will be told", function()
+    fresh()
+    local _spec, task = build()
+    task:sentAway()
+    task:sentAway()
+    TestRunner:assertEqual(count("toast"), 2, "a line at each tap on Background")
+    TestRunner:assertEqual(last("toast").text, "You will be told when the X-Ray is ready.")
+end)
+
+TestRunner:test("a finished build: one line and a row with View; the question when the row says Ask", function()
+    fresh()
+    local opened = 0
+    local spec, task = build()
+    task:ready({ view = function() opened = opened + 1 end })
+    TestRunner:assertEqual(last("toast").text, "Your X-Ray is ready (Background tasks).", "one line that names the list")
+    TestRunner:assertEqual(last("confirm"), nil, "no question by default")
+    local row = BackgroundTasks.rows()[1]
+    TestRunner:assertEqual(row.text .. " | " .. row.verb, "X-Ray: A Quiet Shore | View", "it waits to be opened")
+    BackgroundTasks.show()
+    tap(last("dialog"), "X-Ray: A Quiet Shore")
+    TestRunner:assertEqual(spec.calls.page, 0, "the build's window is gone with the build")
+    TestRunner:assertTrue(last("dialog").title:find("Ready.", 1, true) ~= nil, "its name shows the list's own page now")
+    tap(last("dialog"), "View")
+    TestRunner:assertEqual(opened, 1, "View opens the X-Ray")
+    TestRunner:assertFalse(BackgroundTasks.any(), "and the row is gone")
+
+    fresh()
+    features.background_ready_xray = "ask"
+    local _spec2, asked = build()
+    asked:ready({ view = function() opened = opened + 1 end })
+    TestRunner:assertEqual(last("confirm").text, "Your X-Ray is ready:\n\nA Quiet Shore", "the question names the book")
+    last("confirm").cancel_callback()
+    BackgroundTasks.opened("xray", "/books/b.epub")
+    TestRunner:assertTrue(BackgroundTasks.any(), "another book's X-Ray opened: it stays")
+    BackgroundTasks.opened("xray", "/books/a.epub")
+    TestRunner:assertFalse(BackgroundTasks.any(), "its own X-Ray opened from any door: the row leaves (the key given at the start)")
+end)
+
+TestRunner:test("Stop from the list asks in the X-Ray's own words, and only a yes cancels the build", function()
+    fresh()
+    local spec = build()
+    BackgroundTasks.show()
+    tap(last("dialog"), "Stop")
+    local question = last("confirm")
+    TestRunner:assertTrue(question.text:find("Stop building this X-Ray?\n\nA Quiet Shore", 1, true) ~= nil, "the question")
+    TestRunner:assertTrue(question.text:find("What is already built is kept.", 1, true) ~= nil, "says what stays")
+    TestRunner:assertEqual(spec.calls.stop, 0, "nothing yet")
+    question.ok_callback()
+    TestRunner:assertEqual(spec.calls.stop, 1, "a yes cancels")
+    TestRunner:assertFalse(BackgroundTasks.any(), "and the row is gone")
+end)
+
+TestRunner:test("the hand-off runs: the build's row follows the X-Ray engine from its start to its end", function()
+    fresh()
+    local FILE = "/books/a.epub"
+    package.loaded["koassistant.xray.xray_auto"] = nil
+    local XrayAuto = require("koassistant.xray.xray_auto")
+    local saved_cache = package.loaded["koassistant.artifacts.action_cache"]
+    local live_xray = { result = "{}" }
+    package.loaded["koassistant.artifacts.action_cache"] = { getXrayCache = function(file) return file == FILE and live_xray or nil end }
+    -- the three functions as main.lua has them, on a plugin that records
+    local AskGPT = assert(load("local _ = function(s) return s end\nlocal AskGPT = {}\n"
+        .. mainFunctionWhole("_syncXrayBuildTask") .. mainFunctionWhole("_tellXrayBuildReady") .. "\nreturn AskGPT"))()
+    local calls = { cancel = 0, resume = 0, window = 0, viewer = {} }
+    local reader = setmetatable({
+        ui = { document = { file = FILE }, doc_props = { title = "A Quiet Shore", authors = "N. Adler\nR. Voss" } },
+        _cancelXrayLadderBuild = function() calls.cancel = calls.cancel + 1 end,
+        _resumeParkedXrayBuild = function() calls.resume = calls.resume + 1 end,
+        _showXrayBuildWindow = function() calls.window = calls.window + 1 end,
+        showCacheViewer = function(_self, info) calls.viewer[#calls.viewer + 1] = info end,
+    }, { __index = plugin })
+    BackgroundTasks.pluginInstance = function() return reader end
+
+    -- an automatic build is not listed
+    XrayAuto.beginLadderBuild(FILE, { 0.2, 0.4 }, {}, { silent = true })
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertFalse(BackgroundTasks.any(), "an automatic build has no row")
+    XrayAuto.endLadderBuild()
+    AskGPT:_syncXrayBuildTask()
+
+    -- a build the reader started: a row, no line of the list's
+    XrayAuto.beginLadderBuild(FILE, { 0.2, 0.4 }, {}, {})
+    AskGPT:_syncXrayBuildTask()
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "one row, however often the engine changes")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].text, "X-Ray: A Quiet Shore", "named by its book")
+    TestRunner:assertEqual(count("toast"), 0, "without a word")
+    BackgroundTasks.show()
+    tap(last("dialog"), "X-Ray: A Quiet Shore")
+    TestRunner:assertEqual(calls.window, 1, "its name brings the build's window back")
+
+    -- parked for the connection, resumed from the row, running again
+    XrayAuto.setAwaitingNetwork(true)
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "waiting", "a parked build waits")
+    BackgroundTasks.show()
+    tap(last("dialog"), "Resume")
+    TestRunner:assertEqual(calls.resume, 1, "Resume reaches the engine's own resume")
+    XrayAuto.setAwaitingNetwork(false)
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "running", "released: it runs")
+
+    -- it ends well: the task is handed the X-Ray, and View opens it as that book's
+    local ended = XrayAuto.ladderBuild()
+    XrayAuto.endLadderBuild()
+    AskGPT:_tellXrayBuildReady(ended, FILE)
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "ready", "a finished build stays, ready")
+    TestRunner:assertEqual(last("toast").text, "Your X-Ray is ready (Background tasks).", "told by the X-Ray's row")
+    BackgroundTasks.show()
+    tap(last("dialog"), "View")
+    local info = calls.viewer[1]
+    TestRunner:assertTrue(info ~= nil and info.key == "_xray_cache" and info.data == live_xray and info.file == FILE,
+        "View opens the book's live X-Ray")
+    TestRunner:assertEqual(tostring(info.book_title) .. " / " .. tostring(info.book_author), "A Quiet Shore / N. Adler, R. Voss",
+        "under the book's own names")
+    TestRunner:assertFalse(BackgroundTasks.any(), "and the row is gone")
+
+    -- a new build takes the place of a finished one that was never opened
+    XrayAuto.beginLadderBuild(FILE, { 0.2 }, {}, {})
+    AskGPT:_syncXrayBuildTask()
+    ended = XrayAuto.ladderBuild()
+    XrayAuto.endLadderBuild()
+    AskGPT:_tellXrayBuildReady(ended, FILE)
+    XrayAuto.beginLadderBuild(FILE, { 0.4 }, {}, {})
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "one row for the book")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "running", "the build on its way")
+
+    -- cancelled, stopped or its book closed: the row leaves with the build
+    XrayAuto.endLadderBuild()
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertFalse(BackgroundTasks.any(), "a build that ended with nothing to open leaves no row")
+
+    -- The single update of "Update in background": the same kind of row, from
+    -- the record main.lua keeps of it (self._xray_bg_update)
+    reader._cancelXrayBackgroundUpdate = function() calls.cancel_update = (calls.cancel_update or 0) + 1 end
+    reader._resumeSleptXrayUpdate = function() calls.resume_update = (calls.resume_update or 0) + 1 end
+    local toasts = count("toast")
+    local record = { file = FILE, started_at = os.time(), phase = "Updating X-Ray in background (20% → 40%)…" }
+    AskGPT._xray_bg_update = record
+    XrayAuto.beginFlight(FILE)
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "the update is a row")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].text .. " / " .. BackgroundTasks.rows()[1].state,
+        "X-Ray: A Quiet Shore / running", "named by its book, on its way")
+    TestRunner:assertEqual(count("toast"), toasts, "without a word of the list's (the update says its own line)")
+    BackgroundTasks.show()
+    tap(last("dialog"), "X-Ray: A Quiet Shore")
+    TestRunner:assertTrue(last("dialog").title:find("Updating X-Ray in background (20% → 40%)…", 1, true) ~= nil,
+        "its name shows the task's page with the update's line (it has no window)")
+    TestRunner:assertEqual(calls.window, 1, "never the build's window")
+    tap(last("dialog"), "Stop")
+    TestRunner:assertTrue(last("confirm").text:find("^Stop building this X%-Ray%?") ~= nil, "Stop asks first")
+    last("confirm").ok_callback()
+    TestRunner:assertEqual(calls.cancel_update, 1, "and reaches the update's own cancel")
+    TestRunner:assertFalse(BackgroundTasks.any(), "a stopped update leaves the list")
+    XrayAuto.cancelInFlight()
+    XrayAuto.consumeOutcomeFlags()
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertTrue(AskGPT._xray_bg_update == nil, "and its record is dropped once nothing runs or waits")
+
+    -- a sleep stops it: it waits from the kill on, before its callback has
+    -- named the re-run, and Resume reaches the one function the reconnect calls
+    record = { file = FILE, started_at = os.time(), phase = "Updating X-Ray in background (20% → 40%)…" }
+    AskGPT._xray_bg_update = record
+    XrayAuto.beginFlight(FILE)
+    XrayAuto.registerCancel(function() end)
+    AskGPT:_syncXrayBuildTask()
+    record.killed_for_sleep = true            -- onSuspend's mark
+    TestRunner:assertTrue(XrayAuto.cancelForSleep(), "the sleep kills the request")
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "waiting", "killed by the sleep: it waits")
+    record.killed_for_sleep = nil             -- the callback: was_slept
+    AskGPT._xray_update_after_sleep = FILE
+    XrayAuto.consumeOutcomeFlags()
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].text, "Waiting for Wi-Fi: A Quiet Shore", "and still waits for the reconnect")
+    BackgroundTasks.show()
+    tap(last("dialog"), "Resume")
+    TestRunner:assertEqual(calls.resume_update, 1, "Resume reaches the update's own re-run")
+    -- the re-run: the same row, on its way again
+    AskGPT._xray_update_after_sleep = nil
+    XrayAuto.beginFlight(FILE)
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "the re-run keeps its row")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "running", "on its way again")
+    -- it ends well: told through the task, View opens the X-Ray
+    XrayAuto.endFlight()
+    AskGPT:_tellXrayBuildReady(record, FILE)
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "ready", "a finished update stays, ready")
+    TestRunner:assertTrue(AskGPT._xray_bg_update == nil, "its record is over")
+    BackgroundTasks.show()
+    tap(last("dialog"), "View")
+    TestRunner:assertTrue(calls.viewer[2] ~= nil and calls.viewer[2].file == FILE, "View opens the book's X-Ray")
+    TestRunner:assertFalse(BackgroundTasks.any(), "and the row is gone")
+    -- a re-run that starts nothing (Wi-Fi off again, nothing left to update)
+    record = { file = FILE, started_at = os.time() }
+    AskGPT._xray_bg_update = record
+    AskGPT._xray_update_after_sleep = FILE
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "waiting", "a waiting update")
+    AskGPT._xray_update_after_sleep = nil     -- consumed by the re-run, which returned early
+    AskGPT:_syncXrayBuildTask()
+    TestRunner:assertFalse(BackgroundTasks.any(), "a re-run that starts nothing takes its row with it")
+
+    BackgroundTasks.pluginInstance = function() return plugin end
+    package.loaded["koassistant.artifacts.action_cache"] = saved_cache
+    package.loaded["koassistant.xray.xray_auto"] = nil
+end)
+
+TestRunner:test("the hand-off runs: an update a sleep stopped is sent again as the run the reader allowed", function()
+    fresh()
+    package.loaded["koassistant.xray.xray_auto"] = nil
+    local XrayAuto = require("koassistant.xray.xray_auto")
+    local FILE = "/books/a.epub"
+    -- the re-run as main.lua has it, on a plugin that records what it sends
+    local AskGPT = assert(load("local AskGPT = {}\n" .. mainFunctionWhole("_resumeSleptXrayUpdate") .. "\nreturn AskGPT"))()
+    local sent, synced = {}, 0
+    AskGPT.ui = { document = { file = FILE } }
+    AskGPT._fireXrayAutoUpdate = function(_self, opts) sent[#sent + 1] = opts end
+    AskGPT._scheduleXrayBuildTask = function() synced = synced + 1 end
+
+    AskGPT:_resumeSleptXrayUpdate()
+    TestRunner:assertEqual(#sent, 0, "nothing waits: nothing is sent")
+
+    AskGPT._xray_bg_update = { file = FILE, data_once = { "book_text" } }
+    AskGPT._xray_update_after_sleep = FILE
+    AskGPT._xray_update_after_sleep_variant = { provider = "other" }
+    XrayAuto.beginFlight(FILE)
+    AskGPT:_resumeSleptXrayUpdate()
+    TestRunner:assertEqual(#sent, 0, "something is on its way: not now")
+    TestRunner:assertEqual(AskGPT._xray_update_after_sleep, FILE, "and the wait is kept")
+    XrayAuto.endFlight()
+
+    AskGPT:_resumeSleptXrayUpdate()
+    TestRunner:assertEqual(#sent, 1, "sent again")
+    TestRunner:assertTrue(sent[1].manual == true, "as the reader's own run")
+    TestRunner:assertEqual(sent[1].run_variant.provider, "other", "with the run option it had")
+    TestRunner:assertEqual(sent[1].data_once[1], "book_text", "and with what the reader allowed this run once")
+    TestRunner:assertTrue(sent[1].data_asked == nil,
+        "not marked as asked: were the allowance no longer enough, the send asks")
+    TestRunner:assertTrue(AskGPT._xray_update_after_sleep == nil and AskGPT._xray_update_after_sleep_variant == nil,
+        "the wait is consumed")
+    TestRunner:assertEqual(synced, 1, "and the list is told to look again")
+    AskGPT:_resumeSleptXrayUpdate()
+    TestRunner:assertEqual(#sent, 1, "one send for one wait")
+
+    -- another book's record is not this run's allowance
+    AskGPT._xray_bg_update = { file = "/books/b.epub", data_once = { "book_text" } }
+    AskGPT._xray_update_after_sleep = FILE
+    AskGPT:_resumeSleptXrayUpdate()
+    TestRunner:assertTrue(sent[2] ~= nil and sent[2].data_once == nil, "another book's allowance is never carried")
+
+    -- the send keeps the allowance on the run's record (source: the function is the request itself)
+    local fire = mainFunction("_fireXrayAutoUpdate")
+    local kept = fire:find("run.data_once = opts.data_once", 1, true)
+    TestRunner:assertTrue(kept ~= nil and kept < fire:find("XrayAuto.beginFlight(file)", 1, true),
+        "the record takes the run's allowance before the request starts")
+    package.loaded["koassistant.xray.xray_auto"] = nil
+end)
+
+TestRunner:test("the hand-off runs: a deleted X-Ray's unopened row leaves the list", function()
+    fresh()
+    local FILE, OTHER = "/books/a.epub", "/books/b.epub"
+    local function finished(file)
+        local task = BackgroundTasks.add({ kind = "xray", key = file, title = file, own_engine = true, quiet = true })
+        task:ready({ view = function() end })
+    end
+    finished(FILE)
+    finished(OTHER)
+    -- the delete's own lines, cut from the source and run on that book
+    local body = source("koassistant/artifacts/action_cache.lua")
+        :match("\nfunction ActionCache%.deleteXray%(document_path, opts%)\n(.-)\nend\n")
+    TestRunner:assertTrue(body ~= nil, "the delete found")
+    local tail = body:match("\n(    local ok_bt, BackgroundTasks = pcall%(require, \"koassistant%.ui%.background_tasks\"%).-\n    end)\n")
+    TestRunner:assertTrue(tail ~= nil, "its lines for the list found")
+    assert(load("local document_path = ...\n" .. tail))(FILE)
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "the deleted X-Ray's row is gone")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].task.key, OTHER, "another book's X-Ray still waits")
+end)
+
+TestRunner:test("the X-Ray popup's row for an update on its way names it as the reader's own, and cancels it as the list's Stop does", function()
+    local main = source("main.lua")
+    -- Every unattended run is a build: a request in flight with no build is
+    -- the update the reader sent behind the page, never an automatic one
+    local flights = 0
+    for _hit in main:gmatch("XrayAuto%.beginFlight%(") do flights = flights + 1 end
+    TestRunner:assertEqual(flights, 2, "two runs can be in flight: a build's step and the reader's update")
+    TestRunner:assertTrue(mainFunction("_fireXrayAutoUpdate"):find(
+        "if not manual then return self:_fireXrayAutoCheckpoints(opts) end", 1, true) ~= nil,
+        "the single update is the reader's alone")
+    local row = main:match('text = _%("Updating X%-Ray in the background… %(tap to cancel%)"%),\n(.-)\n      }}%)')
+    TestRunner:assertTrue(row ~= nil, "the row says what runs")
+    TestRunner:assertTrue(row:find("self_ref:_cancelXrayBackgroundUpdate()", 1, true) ~= nil,
+        "and a tap cancels through the one function the list's Stop calls")
+    TestRunner:assertTrue(main:find('_("Auto-update in progress… (tap to cancel)")', 1, true) == nil,
+        "no row calls the reader's update automatic")
+end)
+
+suite("The hand-offs (source)")
 
 TestRunner:test("the plugin's sleep and reconnect handlers reach the list before their own early returns", function()
     local suspend = mainFunction("onSuspend")

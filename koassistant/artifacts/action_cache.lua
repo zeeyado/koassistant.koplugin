@@ -1008,6 +1008,12 @@ function ActionCache.deleteXray(document_path, opts)
         ActionCache.clearXrayCheckpoints(document_path)
     end
     notifyEdited(document_path)
+    -- A build's X-Ray that still waited to be opened under Background tasks
+    -- goes with it (its row's View would open nothing)
+    local ok_bt, BackgroundTasks = pcall(require, "koassistant.ui.background_tasks")
+    if ok_bt and type(BackgroundTasks) == "table" and BackgroundTasks.opened then
+        BackgroundTasks.opened("xray", document_path)
+    end
     return true
 end
 

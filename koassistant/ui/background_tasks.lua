@@ -15,8 +15,13 @@ One of each, for every kind of run:
   * the function that tells the reader (a task's `ready` and `failureText`),
   * what a sleep does to a run on its way (`onSuspend`, `onNetworkConnected`).
 
+A run with an engine of its own (an X-Ray's build, or its single update in
+the background) is a task too, from its start: the list follows that engine
+and never drives it (`own_engine`, a task's `report`).
+
 The list lives as long as KOReader runs: a run does not outlive it, and a
-finished result stays where its kind saves it (a picture in the gallery).
+finished result stays where its kind saves it (a picture in the gallery, an
+X-Ray with its book).
 
 @module koassistant.ui.background_tasks
 ]]
@@ -59,8 +64,9 @@ BackgroundTasks.WAYS = {
 }
 
 -- The kinds of result. `setting` = the features key of the kind's row on
--- Settings → Chat & Export → Background Tasks; the rest is every word of the
--- kind, once.
+-- Settings → Chat & Export → Background Tasks, `default` = that row's shipped
+-- choice where it is not the question; the rest is every word of the kind,
+-- once (`failed` and `paused` only for a kind the list itself sends again).
 local KINDS = {
     picture = {
         setting = "background_ready_picture",
@@ -79,6 +85,22 @@ local KINDS = {
         end,
         ways = function() return _("When a picture is ready") end,
         dial = function(value) return T(_("Pictures when ready: %1 ▾"), value) end,
+    },
+    -- An X-Ray, however it is built (in checkpoints, in one request, an
+    -- update): one line by default, since a build may end long after it was
+    -- started. Its words hold for each of those runs.
+    xray = {
+        setting = "background_ready_xray",
+        default = "notify",
+        sent = function() return _("You will be told when the X-Ray is ready.") end,
+        row = function(title) return T(_("X-Ray: %1"), title) end,
+        ready = function(title) return T(_("Your X-Ray is ready:\n\n%1"), title) end,
+        notice = function() return _("Your X-Ray is ready (Background tasks).") end,
+        stop = function(title)
+            return T(_("Stop building this X-Ray?\n\n%1\n\nWhat is already built is kept. The provider may still charge for the request on its way."), title)
+        end,
+        ways = function() return _("When an X-Ray is ready") end,
+        dial = function(value) return T(_("X-Ray when ready: %1 ▾"), value) end,
     },
 }
 BackgroundTasks.KINDS = KINDS
@@ -147,13 +169,15 @@ end
 -- ---------------------------------------------------------------------------
 
 --- How the reader is told that a result of this kind is ready: "ask" (the
---- question, the default) or "notify" (one line at the top of the page).
+--- question) or "notify" (one line at the top of the page). Unset, it is the
+--- kind's own default: the question, unless the kind says otherwise.
 --- @param kind string a key of KINDS
 --- @param features table|nil the settings to read (the live ones by default)
 function BackgroundTasks.way(kind, features)
     local spec = KINDS[kind]
     local value = spec and (features or liveFeatures())[spec.setting]
-    return value == "notify" and "notify" or "ask"
+    if value == "notify" or value == "ask" then return value end
+    return spec and spec.default or "ask"
 end
 
 --- Set a kind's way, as its settings row does.
@@ -224,25 +248,37 @@ end
 
 local refreshList
 
---- Whether one more run may go to the background.
+--- Whether one more run may go to the background. A run with an engine of
+--- its own is not counted: that engine keeps its own count (one X-Ray build
+--- at a time).
 function BackgroundTasks.hasRoom()
     local on_their_way = 0
     for _idx, task in ipairs(tasks) do
-        if task.state ~= "ready" then on_their_way = on_their_way + 1 end
+        if task.state ~= "ready" and not task.own_engine then on_their_way = on_their_way + 1 end
     end
     return on_their_way < BackgroundTasks.MAX_RUNNING
 end
 
---- Send a run to the background. The caller closes its window first.
+--- Send a run to the background. The caller adds the task first and closes
+--- its window after: a run the list has no room for stays in its window.
 --- @param spec table {
 ---   kind = a key of KINDS,
----   title = the run's subject (a picture's description),
+---   title = the run's subject (a picture's description, an X-Ray's book),
 ---   started = os.time() of the run's start,
 ---   phase = the waiting window's last line,
 ---   stop = function(): stop the run, as its window's Stop does,
 ---   sleep = function(): the device goes to sleep with its radio; stop what
 ---     is on the wire and return true when something was stopped (optional),
----   wake = function(): send what the sleep stopped again (with sleep) }
+---   wake = function(): send what the sleep stopped again (with sleep),
+---   key = what names the result at its own place, when it is known from the
+---     start (an X-Ray's book),
+---   own_engine = true: a run that was never in a waiting window and has an
+---     engine of its own (an X-Ray's checkpoint build). It is not counted,
+---     the list's sleep rule leaves it to that engine, which says where the
+---     run stands through the task's `report` and gives `wake` for Resume,
+---   quiet = true: no line that says it was sent (the run says its own),
+---   page = function(): what a tap on the row's name shows while the run is
+---     on its way, in place of the task's page (the run's own window) }
 --- @return table|nil the task, or nil when there is no room (said to the
 ---   reader: the run stays in its window)
 function BackgroundTasks.add(spec)
@@ -250,7 +286,7 @@ function BackgroundTasks.add(spec)
         logger.warn("KOAssistant: a background task of an unknown kind:", tostring(spec.kind))
         return nil
     end
-    if not BackgroundTasks.hasRoom() then
+    if not spec.own_engine and not BackgroundTasks.hasRoom() then
         require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
             text = T(_("%1 tasks are already running in the background, so this one stays in its window."),
                 BackgroundTasks.MAX_RUNNING),
@@ -265,13 +301,31 @@ function BackgroundTasks.add(spec)
         stop = spec.stop,
         sleep = spec.sleep,
         wake = spec.wake,
+        key = spec.key,
+        own_engine = spec.own_engine or nil,
+        page = spec.page,
         state = "running",
         sleeps = 0,
     }, Task)
     tasks[#tasks + 1] = task
-    toast(KINDS[task.kind].sent())
+    if not spec.quiet then task:sentAway() end
     refreshList()
     return task
+end
+
+--- Say that the run goes on without its window, and that the reader will be
+--- told (the line `add` says; a run with a window of its own that comes and
+--- goes says it at each tap on Background).
+function Task:sentAway()
+    toast(KINDS[self.kind].sent())
+end
+
+--- A run with an engine of its own says where it stands: "running", or
+--- "waiting" (for the connection: its row offers Resume, which calls `wake`).
+function Task:report(state)
+    if self.state == state or self.state == "ready" or not self:listed() then return end
+    self.state = state
+    refreshList()
 end
 
 --- The task's subject, short enough for a message.
@@ -302,7 +356,7 @@ function Task:leave()
         end
     end
     self.state = "gone"
-    self.stop, self.sleep, self.wake = nil, nil, nil
+    self.stop, self.sleep, self.wake, self.page = nil, nil, nil, nil
     refreshList()
 end
 
@@ -340,8 +394,8 @@ end
 function Task:ready(result)
     if not self:listed() then return end
     self.state = "ready"
-    self.view, self.key, self.kept = result.view, result.key, result.kept
-    self.stop, self.sleep, self.wake = nil, nil, nil
+    self.view, self.key, self.kept = result.view, result.key or self.key, result.kept
+    self.stop, self.sleep, self.wake, self.page = nil, nil, nil, nil
     refreshList()
     local spec = KINDS[self.kind]
     if BackgroundTasks.way(self.kind) == "notify" then
@@ -382,6 +436,18 @@ function BackgroundTasks.opened(kind, key)
         end
     end
     if changed then refreshList() end
+end
+
+--- The runs of a kind that have an engine of their own and are on their way:
+--- that engine takes out of the list (a task's `leave`) the ones it no longer
+--- runs.
+--- @return table tasks, a list of its own (leaving one does not disturb it)
+function BackgroundTasks.engineTasks(kind)
+    local out = {}
+    for _idx, task in ipairs(tasks) do
+        if task.own_engine and task.kind == kind and task.state ~= "ready" then out[#out + 1] = task end
+    end
+    return out
 end
 
 --- How many tasks are on their way, and how many are ready and unopened.
@@ -486,8 +552,12 @@ local function runAct(task, act)
         -- after the sleep: the network first
         require("ui/network/manager"):runWhenConnected(function()
             if (task.state ~= "paused" and task.state ~= "waiting") or not task.wake then return end
-            task.state = "running"
-            refreshList()
+            -- a run with an engine of its own says itself where it stands
+            -- once it was woken (it may have reasons not to go on)
+            if not task.own_engine then
+                task.state = "running"
+                refreshList()
+            end
             local ok, err = pcall(task.wake)
             if not ok then logger.warn("KOAssistant: resuming a background task:", err) end
         end)
@@ -571,7 +641,8 @@ function BackgroundTasks.show()
                 font_bold = false,
                 callback = function()
                     closeList()
-                    showTask(task)
+                    -- a run with a window of its own shows that window
+                    if task.page then task.page() else showTask(task) end
                 end,
             },
             {
@@ -682,10 +753,11 @@ end
 --- Wi-Fi is back: what the sleep stopped is sent again, a few seconds later
 --- and only with the radio on. A task the sleep stopped MAX_SLEEP_STOPS times
 --- is not sent again by itself: its row offers Resume, and the reader is told.
+--- A run with an engine of its own is left to that engine here as well.
 function BackgroundTasks.onNetworkConnected()
     local waiting = false
     for _idx, task in ipairs(tasks) do
-        if task.state == "waiting" then waiting = true end
+        if task.state == "waiting" and not task.own_engine then waiting = true end
     end
     if not waiting then return end
     local UIManager = require("ui/uimanager")
@@ -696,7 +768,7 @@ function BackgroundTasks.onNetworkConnected()
         if not require("ui/network/manager"):isWifiOn() then return end
         local due, said = {}, {}
         for _idx, task in ipairs(tasks) do
-            if task.state == "waiting" then due[#due + 1] = task end
+            if task.state == "waiting" and not task.own_engine then due[#due + 1] = task end
         end
         for _idx, task in ipairs(due) do
             if task.sleeps >= BackgroundTasks.MAX_SLEEP_STOPS or not task.wake then

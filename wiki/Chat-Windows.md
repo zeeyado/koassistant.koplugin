@@ -132,30 +132,31 @@ Dictionary and translate lookups have their own switches (**Settings → Diction
 
 ## Background tasks
 
-Some waits are long enough to go on reading. A waiting window that offers it has a **Background** button beside **Stop**: tap it and the window closes, the work goes on, and you are told when the result is ready. For now it is the window of a picture being made that has the button ([Image Generation](Image-Generation#generating-an-image)).
+Some waits are long enough to go on reading. A waiting window that offers it has a **Background** button beside **Stop**: tap it and the window closes, the work goes on, and you are told when the result is ready. For now two windows have the button: the one of a picture being made ([Image Generation](Image-Generation#generating-an-image)) and **Building the X-Ray**, the window of an X-Ray build you started ([Using X-Ray](Using-X-Ray#checkpoints)).
 
 **When the result is ready**, you are told in one of two ways:
 
-- **Ask** (the default): a question names the result. **View** opens it, **Later** keeps it for you (a tap outside the question does the same), and **Only notify from now on** keeps it and switches to the notice below.
+- **Ask**: a question names the result. **View** opens it, **Later** keeps it for you (a tap outside the question does the same), and **Only notify from now on** keeps it and switches to the notice below.
 - **Notify**: one line at the top of the page, and the result waits under Background tasks.
 
-Nothing opens by itself over your page. Change the way under **Settings → Chat & Export Settings → Background Tasks → Pictures**, or long-press the **Background** button: the same two choices hang from it.
+A picture asks unless you change it; an X-Ray notifies, since a build may end long after you started it. Nothing opens by itself over your page. Each kind has its own row under **Settings → Chat & Export Settings → Background Tasks** (**Pictures**, **X-Ray**), and a long-press on the **Background** button shows the same two choices for the window you are in.
 
 **The list.** While something runs in the background or waits to be opened, the Quick Actions panel and the Quick Settings panel show a **Background tasks (N)** row ([Quick Panels](Setup-Gestures-and-Panels#quick-panels)); Quick Settings also opens in the file browser, so the list is there after you close the book. It holds:
 
-- A row for each task: its name, and one button. **Stop** while it is on its way (it asks first, since the provider may still charge for a stopped picture), **View** once it is ready, **Resume** when a sleep stopped it (below). Tap the name for the task's own page: its whole description, the step it is at and how long it has been running.
-- **Remove finished from the list**, when something is ready: the list forgets the finished ones. Their results stay where they are saved (a picture in the gallery).
-- Under the line, **Pictures when ready**: the setting above.
+- A row for each task: its name, and one button. **Stop** while it is on its way (it asks first, since the provider may still charge for what was stopped), **View** once it is ready, **Resume** when it waits for Wi-Fi (below). Tap the name for the task's own page: its whole description, the step it is at and how long it has been running.
+- **An X-Ray you started behind the page** (a build in checkpoints, one request in the background, **Update in background**) is in the list from its start to its end, under its book's name. A build's name brings its window back, **Stop** cancels (the checkpoints already built are kept), and the finished X-Ray waits there with **View**. Automatic X-Ray updates are not listed: they stay silent unless **Notify on Background Activity** is on.
+- **Remove finished from the list**, when something is ready: the list forgets the finished ones. Their results stay where they are saved (a picture in the gallery, an X-Ray with its book).
+- Under the line, **Pictures when ready** and **X-Ray when ready**, for the kinds the list holds: the settings above.
 
-The row leaves the panels when the list is empty. A result you open at its own place (a picture from the gallery) leaves the list too.
+The row leaves the panels when the list is empty. A result you open at its own place (a picture from the gallery, an X-Ray from any of its doors) leaves the list too.
 
 **Good to know:**
 
-- **Two at once.** Two tasks at most are on their way in the background. For a third, a message says so and it stays in its window.
+- **Two at once.** Two tasks at most are on their way in the background. For a third, a message says so and it stays in its window. An X-Ray build is not counted: there is only ever one.
 - **If one fails**, the usual message appears, starting with which task it was. A picture the provider refuses asks what it always asks ([When a picture is refused](Image-Generation#when-a-picture-is-refused)), and a further try from there waits in its window again.
 - **Nothing is asked in the background.** What a request may send is asked before its waiting window opens.
 - **The list lasts as long as KOReader runs.** A finished result is already saved. A task still on its way when KOReader closes is lost.
-- **A device that sleeps.** On an e-reader that turns Wi-Fi off for its sleep, a request on its way can never finish. A task in the background is stopped then and sent again when Wi-Fi is back; in between its row starts with "Waiting for Wi-Fi". KOReader turns Wi-Fi back on after a sleep only when its own **Restore Wi-Fi connection on resume** is on, so the row has a **Resume** button: it connects and sends the task at once. A provider may charge for every send, so a task is sent again by itself only once: stopped by a sleep a second time, it waits for your **Resume**, and a message says so. A run you are waiting for in its own window is not sent again by itself.
+- **A device that sleeps.** On an e-reader that turns Wi-Fi off for its sleep, a request on its way can never finish. A task in the background is stopped then and sent again when Wi-Fi is back; in between its row starts with "Waiting for Wi-Fi". KOReader turns Wi-Fi back on after a sleep only when its own **Restore Wi-Fi connection on resume** is on, so the row has a **Resume** button: it connects and sends the task at once. A provider may charge for every send, so a task is sent again by itself only once: stopped by a sleep a second time, it waits for your **Resume**, and a message says so. A run you are waiting for in its own window is not sent again by itself. An X-Ray build keeps its own rule ([When a build stops](Using-X-Ray#when-a-build-stops)): it waits for the connection as often as it must and goes on from the step it was at, and **Resume** on its row brings the connection up and sends that step now.
 - **A reader that stops a few seconds after the last touch** (some Android e-readers): a task in the background goes on at your next page turn ([A wait stops until you touch the screen](Troubleshooting#a-wait-stops-until-you-touch-the-screen)).
 
 ## Minimal Popup

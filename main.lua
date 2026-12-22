@@ -239,10 +239,12 @@ function AskGPT:init()
   self:_installGroupSeedingHooks()
 
   -- Open windows showing the X-Ray engine's state (build progress, an update
-  -- in flight) redraw when it changes (_trackLiveWindow)
+  -- in flight) redraw when it changes (_trackLiveWindow), and the build's row
+  -- under Background tasks follows it (_syncXrayBuildTask)
   local live_self = self
   require("koassistant.xray.xray_auto").on_state_change = function()
     live_self:_scheduleLiveRedraw()
+    live_self:_scheduleXrayBuildTask()
   end
 
   -- Chat index validation deferred to first chat history browser open
@@ -8927,6 +8929,12 @@ function AskGPT:showCacheViewer(cache_info)
   local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
   local ActionCache = require("koassistant.artifacts.action_cache")
 
+  -- A book's X-Ray opened from any door no longer waits under Background tasks
+  if cache_info.key == "_xray_cache" and not cache_info.checkpoint then
+    local opened_file = cache_info.file or (self.ui and self.ui.document and self.ui.document.file)
+    if opened_file then require("koassistant.ui.background_tasks").opened("xray", opened_file) end
+  end
+
   -- An imported story guide (B840) is shown as its reader's place and
   -- settings are NOW: brought there before it is looked at, and the view read
   -- again (a caller may hold the one from before a setting changed, and the
@@ -11467,14 +11475,13 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       -- (device round 1 T8): another book's flight must not gray out this book's rows.
       -- Tap-to-cancel (watchdog retirement 2026-08-05): with no timer killing
       -- hung flights, the user is the judge of "too long" — parity with chains.
+      -- The one run this can be is the update the reader sent behind the page
+      -- (every unattended run is a build): the row says so
       table.insert(buttons, {{
-        text = _("Auto-update in progress… (tap to cancel)"),
+        text = _("Updating X-Ray in the background… (tap to cancel)"),
         callback = function()
           UIManager:close(dialog)
-          XrayAuto.cancelInFlight()
-          self_ref._file_dialog_row_cache = { file = nil, rows = nil }
-          self_ref:_refreshXrayAutoState()
-          UIManager:show(Notification:new{ text = _("Background update cancelled.") })
+          self_ref:_cancelXrayBackgroundUpdate()
         end,
       }})
     elseif vr.update then
@@ -16124,6 +16131,21 @@ function AskGPT:_fireXrayAutoUpdate(opts)
   local book_context = bookContextString(config_copy.features.book_metadata)
   config_copy.features.book_context = book_context
 
+  local start_line = T(_("Updating X-Ray in background (%1% → %2%)…"),
+    math.floor(cached_progress * 100 + 0.5), math.floor(decimal * 100 + 0.5))
+  -- A run the reader started behind the page: a row of Background tasks
+  -- (_syncXrayBuildTask), the same row when a sleep's re-run sends it again
+  local run = self._xray_bg_update
+  if not (run and run.file == file) then
+    run = { file = file, started_at = os.time() }
+    self._xray_bg_update = run
+  end
+  run.killed_for_sleep = nil
+  run.phase = start_line
+  -- The reader's Allow once covers the run they started, a re-run after a
+  -- sleep included (as a build's covers its every step)
+  run.data_once = opts.data_once
+  if run.task then run.task:setPhase(start_line) end
   XrayAuto.beginFlight(file)
   -- No watchdog (retired 2026-08-05, maintainer): a kill is lossy — the
   -- provider bills the request anyway — and slow is not stuck (local models
@@ -16134,15 +16156,13 @@ function AskGPT:_fireXrayAutoUpdate(opts)
 
   logger.dbg("KOAssistant: background X-Ray update firing, delta", decimal - cached_progress)
   -- Manual runs always notify: the user just asked for this
-  UIManager:show(Notification:new{
-    text = T(_("Updating X-Ray in background (%1% → %2%)…"),
-      math.floor(cached_progress * 100 + 0.5), math.floor(decimal * 100 + 0.5)),
-  })
+  UIManager:show(Notification:new{ text = start_line })
   Dialogs.executeActionForResult(action, book_context, self.ui, config_copy, self,
     config_copy.features.book_metadata,
     function(result, meta_or_err)
       XrayAuto.endFlight()
       local was_cancelled, was_discarded, was_slept = XrayAuto.consumeOutcomeFlags()
+      run.killed_for_sleep = nil
       if was_slept then
         -- The device slept mid-request (onSuspend): not a failure. The reader
         -- asked for this run, so it goes again once the network is back.
@@ -16160,9 +16180,15 @@ function AskGPT:_fireXrayAutoUpdate(opts)
         XrayAuto.recordSuccess(file)
         logger.dbg("KOAssistant: background X-Ray update completed (session total:",
           XrayAuto.sessionUpdateCount(), ")")
-        UIManager:show(Notification:new{
-          text = T(_("X-Ray updated to %1%"), math.floor(decimal * 100 + 0.5)),
-        })
+        if run.task and run.task:listed() then
+          -- Told through its row under Background tasks, the one way a
+          -- result sent away is told
+          self_ref:_tellXrayBuildReady(run, file)
+        else
+          UIManager:show(Notification:new{
+            text = T(_("X-Ray updated to %1%"), math.floor(decimal * 100 + 0.5)),
+          })
+        end
       else
         -- B362: an answer that saved nothing (cut off, the model's error
         -- answer, unreadable) is a failure, never "X-Ray updated". A cut is
@@ -17519,7 +17545,11 @@ function AskGPT:_fireXrayLadderRung()
             self_ref:_scheduleDedupAsk(file)
           end
         end
-        if not cur.silent or features.xray_auto_notify == true then
+        if cur.task and cur.task:listed() then
+          -- A build the reader started: told through its row under
+          -- Background tasks, the one way a result sent away is told
+          self_ref:_tellXrayBuildReady(cur, file)
+        elseif not cur.silent or features.xray_auto_notify == true then
           UIManager:show(Notification:new{
             text = installed_pct and T(_("X-Ray ready (covers to %1%)."), installed_pct)
               or cur.single_step and _("X-Ray ready.")
@@ -17573,10 +17603,11 @@ end
 --- B898: the running build's own window. Its last line moves
 --- (koassistant/ui/waiting.lua), which keeps awake a device that sleeps a
 --- few seconds after the last screen update, where a build behind the page
---- only moves at each page turn. "Keep reading" (the title bar's X, the
---- Back key) takes the window away and the build goes on behind the page;
---- the X-Ray popup's row brings it back; it closes itself when the build
---- ends. One at a time.
+--- only moves at each page turn. Background, the button every waiting window
+--- has (the title bar's X and the Back key do the same here), takes the
+--- window away and the build goes on behind the page; the build's row under
+--- Background tasks and the X-Ray popup's row bring it back; it closes itself
+--- when the build ends. One at a time.
 function AskGPT:_showXrayBuildWindow()
   if self._xray_build_window then return end
   local XrayAuto = require("koassistant.xray.xray_auto")
@@ -17608,13 +17639,20 @@ function AskGPT:_showXrayBuildWindow()
     initial_text = text(),
     -- Short: the row also holds the window's two scroll buttons, and KOReader
     -- wraps a longer label in a smaller font
-    hide_text = _("Keep reading"),
-    on_hide = close,
     stop_text = _("Cancel build"),
     on_stop = function()
       close()
       self_ref:_cancelXrayLadderBuild()
     end,
+    on_hide = close,
+    on_background = function()
+      close()
+      local live = XrayAuto.ladderBuild()
+      if live and live.task then live.task:sentAway() end
+    end,
+    -- The button's long-press is the X-Ray's row of Settings → Background
+    -- Tasks, which an automatic build does not follow: none there
+    background_kind = not build.silent and "xray" or nil,
   })
   self._xray_build_window = { close = close }
   stop_tick = Waiting.tick(function()
@@ -17637,6 +17675,172 @@ function AskGPT:_xrayBuildWindowRow(close_popup)
       self_ref:_showXrayBuildWindow()
     end,
   }}
+end
+
+--- An X-Ray run the reader started behind the page is a row of Background
+--- tasks from its start to its end (koassistant/ui/background_tasks.lua): a
+--- build (in checkpoints, or one request in the background), and the single
+--- update of "Update in background" (its record is self._xray_bg_update). The
+--- list follows the X-Ray engine and never drives it: after every change of
+--- the engine's state (its on_state_change slot; on the next tick, since that
+--- slot only schedules) _syncXrayBuildTask adds the run's task, says where the
+--- run stands (running, or waiting for the connection) and takes out the task
+--- of a run that ended with nothing to open (cancelled, stopped, failed, its
+--- book closed). A run that ends well hands its task the X-Ray itself
+--- (_tellXrayBuildReady). An automatic build is not listed: it tells nothing
+--- unless Notify on Background Activity is on.
+function AskGPT:_scheduleXrayBuildTask()
+  if self._xray_task_sync then return end
+  local self_ref = self
+  self._xray_task_sync = function()
+    self_ref._xray_task_sync = nil
+    self_ref:_syncXrayBuildTask()
+  end
+  UIManager:nextTick(self._xray_task_sync)
+end
+
+function AskGPT:_syncXrayBuildTask()
+  local XrayAuto = require("koassistant.xray.xray_auto")
+  local BackgroundTasks = require("koassistant.ui.background_tasks")
+  -- A run's own book: a run ends when its book closes, so every act of its
+  -- row finds that book's plugin instance or does nothing
+  local function reader(file)
+    local plugin = BackgroundTasks.pluginInstance()
+    return plugin and plugin.ui and plugin.ui.document and plugin.ui.document.file == file and plugin or nil
+  end
+  -- A run's task, added once. `run` = the build, or the record of a single
+  -- update; `acts` = the plugin's function for each thing its row can do
+  local function taskOf(run, acts)
+    if run.task then return run.task end
+    local file = run.file
+    local plugin = reader(file)
+    local props = plugin and plugin.ui.doc_props or {}
+    local authors = props.authors
+    if type(authors) == "string" and authors:find("\n") then authors = authors:gsub("\n", ", ") end
+    run.task_book = {
+      title = props.display_title or props.title or tostring(file):match("([^/]+)$") or tostring(file),
+      author = authors,
+    }
+    local function act(name)
+      if not name then return nil end
+      return function()
+        local p = reader(file)
+        if p then p[name](p) end
+      end
+    end
+    -- The X-Ray this run extends or replaces no longer waits to be opened
+    BackgroundTasks.opened("xray", file)
+    run.task = BackgroundTasks.add({
+      kind = "xray", key = file, title = run.task_book.title, started = run.started_at, phase = run.phase,
+      own_engine = true, quiet = true,
+      stop = act(acts.stop), wake = act(acts.wake), page = act(acts.page),
+    })
+    return run.task
+  end
+  local live = {}
+  local build = XrayAuto.ladderBuild()
+  if build and not build.silent then
+    local task = taskOf(build, { stop = "_cancelXrayLadderBuild", wake = "_resumeParkedXrayBuild",
+      page = "_showXrayBuildWindow" })
+    if task then
+      task:report(build.awaiting_network and "waiting" or "running")
+      live[task] = true
+    end
+  end
+  local update = self._xray_bg_update
+  if update then
+    -- A sleep stopped it: it waits from the kill on (its callback, which
+    -- names the re-run, may come only after the sleep)
+    local waits = update.killed_for_sleep or self._xray_update_after_sleep == update.file
+    if waits or (XrayAuto.isInFlight() and XrayAuto.inFlightFile() == update.file) then
+      local task = taskOf(update, { stop = "_cancelXrayBackgroundUpdate", wake = "_resumeSleptXrayUpdate" })
+      if task then
+        task:report(waits and "waiting" or "running")
+        live[task] = true
+      end
+    else
+      -- over: told (its task is ready), failed or cancelled
+      self._xray_bg_update = nil
+    end
+  end
+  for _idx, task in ipairs(BackgroundTasks.engineTasks("xray")) do
+    if not live[task] then task:leave() end
+  end
+end
+
+--- A build parked for the connection goes on now: the Resume of its row under
+--- Background tasks, which brings the connection up first. The same step the
+--- reconnect and the build's own looks for the connection fire, whichever
+--- comes first.
+function AskGPT:_resumeParkedXrayBuild()
+  local XrayAuto = require("koassistant.xray.xray_auto")
+  local live = XrayAuto.ladderBuild()
+  if not (live and live.awaiting_network and not live.cancel_requested) then return end
+  if not (self.ui and self.ui.document and self.ui.document.file == live.file) then return end
+  if XrayAuto.isInFlight() then return end
+  if self._xray_net_watch then
+    UIManager:unschedule(self._xray_net_watch)
+    self._xray_net_watch = nil
+  end
+  -- A reconnect's fire still on its way finds the step in flight and does
+  -- nothing (it stays: it may also carry a single update's re-run)
+  XrayAuto.setAwaitingNetwork(false)
+  logger.dbg("KOAssistant: the reader resumed the checkpoint build")
+  self:_fireXrayLadderRung()
+end
+
+--- Stop the single background update: the X-Ray popup's row while it is on
+--- its way, and the Stop of its row under Background tasks (a re-run a sleep
+--- left waiting is forgotten with it).
+function AskGPT:_cancelXrayBackgroundUpdate()
+  require("koassistant.xray.xray_auto").cancelInFlight()
+  self._xray_update_after_sleep = nil
+  self._xray_update_after_sleep_variant = nil
+  self._file_dialog_row_cache = { file = nil, rows = nil }
+  self:_refreshXrayAutoState()
+  UIManager:show(Notification:new{ text = _("Background update cancelled.") })
+end
+
+--- A single background update the device's sleep stopped runs again: at the
+--- reconnect, and at the Resume of its row under Background tasks (which
+--- brings the connection up first).
+function AskGPT:_resumeSleptXrayUpdate()
+  local file = self.ui and self.ui.document and self.ui.document.file
+  if not file or self._xray_update_after_sleep ~= file then return end
+  if require("koassistant.xray.xray_auto").isInFlight() then return end
+  self._xray_update_after_sleep = nil
+  -- the run option it ran with (B345) goes again with it
+  local rv = self._xray_update_after_sleep_variant
+  self._xray_update_after_sleep_variant = nil
+  -- and so does what the reader allowed this run once: it is the same run,
+  -- sent again (were that no longer enough, the send asks as any send does)
+  local run = self._xray_bg_update
+  local once = run and run.file == file and run.data_once or nil
+  self:_fireXrayAutoUpdate({ manual = true, run_variant = rv, data_once = once })
+  -- Nothing may have started (Wi-Fi off again, nothing left to update): its
+  -- row follows
+  self:_scheduleXrayBuildTask()
+end
+
+--- An X-Ray run the reader started behind the page ended well: its task
+--- tells them, by the X-Ray's row of Settings → Background Tasks (one line by
+--- default, or the question), and keeps the X-Ray under Background tasks
+--- until it is opened.
+--- @param build table the run that ended: the build, or a single update's
+---   record (its task and its book's names)
+--- @param file string its book
+function AskGPT:_tellXrayBuildReady(build, file)
+  local book = build.task_book or {}
+  build.task:ready({
+    key = file,
+    view = function()
+      local plugin = require("koassistant.ui.background_tasks").pluginInstance()
+      local cached = require("koassistant.artifacts.action_cache").getXrayCache(file)
+      if not (plugin and cached and cached.result) then return end
+      plugin:showCacheViewer({ name = _("X-Ray"), key = "_xray_cache", data = cached,
+        file = file, book_title = book.title, book_author = book.author })
+    end,
+  })
 end
 
 --- B897: the running build waits for the connection. It is parked as a sleep
@@ -17871,9 +18075,14 @@ function AskGPT:onSuspend()
   local XrayAuto = require("koassistant.xray.xray_auto")
   local build = XrayAuto.ladderBuild()
   local was_in_flight = XrayAuto.isInFlight()
+  local flight_file = XrayAuto.inFlightFile()
   local killed = XrayAuto.cancelForSleep()
   if killed then
     logger.dbg("KOAssistant: device sleeping, background X-Ray request stopped until the network is back")
+    -- A single update the reader started waits for the reconnect from here
+    -- on: its row under Background tasks says so (_syncXrayBuildTask)
+    local run = self._xray_bg_update
+    if run and not build and run.file == flight_file then run.killed_for_sleep = true end
   end
   -- In flight but nothing killed: the step is still being prepared (its
   -- large-request warning waits for the reader, nothing sent yet), so the
@@ -17928,10 +18137,7 @@ function AskGPT:onNetworkConnected()
       logger.dbg("KOAssistant: network back, resuming the checkpoint build")
       self_ref:_fireXrayLadderRung()
     elseif self_ref._xray_update_after_sleep == file then
-      self_ref._xray_update_after_sleep = nil
-      local rv = self_ref._xray_update_after_sleep_variant
-      self_ref._xray_update_after_sleep_variant = nil
-      self_ref:_fireXrayAutoUpdate({ manual = true, run_variant = rv })
+      self_ref:_resumeSleptXrayUpdate()
     end
   end
   self._xray_reconnect_fire = fire
@@ -17971,6 +18177,9 @@ function AskGPT:onCloseDocument()
     end
     XrayAuto.endLadderBuild()
   end
+  -- A single background update ends with its book too, a re-run that waited
+  -- for the connection included: its row leaves Background tasks
+  self._xray_bg_update = nil
   XrayAuto.cancelInFlight()
   -- Round 22 (D3): the cancel suppression is session-scoped — reopening the
   -- book starts fresh. A stop's pause stays (B362): the same step would fail again

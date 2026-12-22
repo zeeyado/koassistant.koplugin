@@ -710,6 +710,15 @@ local SettingsSchema = {
                             options = require("koassistant.ui.background_tasks").WAYS,
                             help_text = _("While a picture is being made, its window has a Background button beside Stop: tap it to go on reading. This row says how you are told when such a picture is ready.\n\nAsk: a question with View and Later. Later keeps the picture under Background tasks, a row the Quick Actions and Quick Settings panels show while something runs or waits there.\n\nNotify: one line at the top of the page, and the picture waits under Background tasks.\n\nThe same choice is behind a long-press on the Background button."),
                         },
+                        {
+                            id = "background_ready_xray",
+                            type = "dropdown",
+                            text = _("X-Ray"),
+                            path = "features.background_ready_xray",
+                            default = "notify",
+                            options = require("koassistant.ui.background_tasks").WAYS,
+                            help_text = _("An X-Ray you start behind the page (a build in checkpoints, one request in the background, Update in background) is a row under Background tasks while it runs, and a build's window, Building the X-Ray, has a Background button that sends the window away. This row says how you are told when the X-Ray is ready.\n\nNotify: one line at the top of the page, and the X-Ray waits under Background tasks until you open it.\n\nAsk: a question with View and Later.\n\nAutomatic X-Ray updates are not told this way: they follow Notify on Background Activity in the X-Ray settings.\n\nThe same choice is behind a long-press on the Background button."),
+                        },
                     },
                 },
                 -- Quick Answer preset (controls_parity_plan.md §2): what the ⚡ chip's
