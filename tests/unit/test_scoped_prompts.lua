@@ -248,6 +248,10 @@ TestRunner:test("a prompt without the fields keeps the line it always got", func
         .. custom.prompt, "a so-far run without a position falls back to the label and leaves the placeholder")
     local placed = Actions.scopedPrompt(custom, { kind = "so_far", position = "42%" })
     assert(placed:find("I am at 42%.", 1, true), "with a position, the prompt says it")
+    -- a scope that names no place (a run whose position may not go, B941)
+    TestRunner:assertEqual(Actions.scopedPrompt(custom, { kind = "so_far" }),
+        'This concerns "{title}"{author_clause} only up to the reader\'s current position.\n' .. BOUNDARY
+        .. custom.prompt, "no empty brackets")
 
     -- A built-in whose prompt the reader rewrote: the pairs find nothing, the line stays
     local rewritten = { id = "summarize_full_document", section_subject = true,

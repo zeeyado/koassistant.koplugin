@@ -1268,10 +1268,11 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
         local mode = require("koassistant.books.book_settings").resolveDictionaryContext(ok_ds and ds or nil, cf)
         nearby = mode ~= nil and mode ~= "none"
     end
-    -- A passage's run that names no source takes the default one at the
-    -- dispatch (B935, Dialogs.defaultSource): the book's text up to the
-    -- reader's place (the last line below), or the whole of it when the run
-    -- does not keep to the place
+    -- A run that names no source (a passage's, or one on the book itself)
+    -- takes the default one at the dispatch (B935, B941,
+    -- Dialogs.defaultSource): the book's text up to the reader's place (the
+    -- last line below), or the whole of it when the run does not keep to the
+    -- place
     local unpicked
     if sm == nil and prompt_text:find("{document_context", 1, true) then
         unpicked = require("koassistant.ui.dialogs").defaultSource(action, cf, ui,
@@ -1306,7 +1307,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     elseif cf._full_document_xray or cf._update_to_full_progress
             or prompt_text:find("{full_document", 1, true)
             or (sm ~= nil and sm ~= "ai_knowledge" and prompt_text:find("{document_context", 1, true))
-            or (unpicked and not unpicked.scope) then
+            or (unpicked and unpicked.source and not unpicked.scope) then
         amounts.book_text = _("the whole text of this book")
     else
         amounts.book_text = upToPlace()

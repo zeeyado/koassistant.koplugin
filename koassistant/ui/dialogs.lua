@@ -1113,22 +1113,35 @@ local function rangeToPlace(ui, start_page)
     }
 end
 
---- The book content a passage's run sends when nobody picked a source for it
---- (B935): a direct tap (the highlight menu, a gesture, a window's selection
---- menu), a copy of a built-in (a copy has no source popup) and a custom
---- action that uses the placeholder. Such a run reads the book's text for
+--- The book content a run sends when nobody picked a source for it (B935,
+--- B941): a passage's direct tap (the highlight menu, a gesture, a window's
+--- selection menu), a copy of a built-in (a copy has no source popup, a
+--- passage action's and a book action's alike) and a custom action that uses
+--- the placeholder. Such a run reads the book's text for
 --- {document_context_section}, and that section fills in by the source
 --- alone: with none it stayed empty, so the text was read, none of it was
 --- sent, and nothing told the model so. The answer is the source popup's own
 --- default: the book's text, up to the reader's place while the run keeps to
 --- it (BookSettings.notesStopAtPlace, the decision the highlights follow),
 --- the whole of it otherwise.
+--- A run on the book itself (a copy of Key Arguments) that keeps to the
+--- place also gets `so_far`, the scope its prompt is worded for
+--- (Actions.scopedPrompt, as the popup's "Up to current position" run is):
+--- the prompt speaks of the whole work, and such an action words its own
+--- spoiler reminder, so nothing else would say where the answer must stop.
+--- It names the position only where the position may go, and it comes with
+--- no `source` where the book's text may not go (the popup's "Up to current
+--- position" with AI knowledge).
+--- A run that saves its answer as the book's result for the whole work (an
+--- action of custom_actions.lua with `use_response_caching` and no
+--- `use_reading_progress`) is never cut at the place: what it saves is not
+--- a part's.
 --- nil = no default: the action reads no text for that section, the run is
---- not a passage's (a book-level run names its source in the popup), its
---- book is not the open one (the text is read from the open document), the
---- book's text is on Never or was declined for this run (nothing of the
---- book goes, and the prompt's own fallback sentence says so), or the run
---- keeps to a place that is not known.
+--- a general or a library one, its book is not the open one (the text is
+--- read from the open document), the run keeps to a place that is not
+--- known, or it is a passage's run and the book's text is on Never or was
+--- declined for it (nothing of the book goes, and the prompt's own fallback
+--- sentence says so).
 --- The funnel's question (DataAccess.askForDispatch) and the dispatch both
 --- ask here, so what the question names is what goes.
 --- @param action table the action as dispatched
@@ -1136,8 +1149,9 @@ end
 --- @param ui table|nil
 --- @param opts table|nil { provider = the provider the run goes to,
 ---   session = the chat's Spoiler chip for this run (nil = none) }
---- @return table|nil { source = "full_text", scope = { start_page, end_page,
----   to_place = true } | nil (the whole text) }
+--- @return table|nil { source = "full_text" | nil (no text goes), scope =
+---   { start_page, end_page, to_place = true } | nil (the whole text),
+---   so_far = { kind = "so_far", position = "42%"|nil } | nil }
 local function defaultSource(action, features, ui, opts)
     opts = opts or {}
     if type(action) ~= "table" or type(features) ~= "table" then return nil end
@@ -1145,22 +1159,42 @@ local function defaultSource(action, features, ui, opts)
             or not action.prompt:find("{document_context_section}", 1, true) then
         return nil
     end
-    if features.is_book_context or features.is_library_context or features.is_general_context then
-        return nil
-    end
+    if features.is_library_context or features.is_general_context then return nil end
     local open_file = ui and ui.document and ui.document.file
-    if not open_file or BookSettings.highlightRunBook(features, ui) ~= open_file then return nil end
+    if not open_file then return nil end
+    -- The run's book: a run on the book itself names it (the open one when
+    -- it names none), a passage's run is asked through highlightRunBook
+    local on_book = features.is_book_context and true or false
+    local run_book
+    if on_book then
+        run_book = (type(features.book_metadata) == "table" and features.book_metadata.file) or open_file
+    else
+        run_book = BookSettings.highlightRunBook(features, ui)
+    end
+    if run_book ~= open_file then return nil end
     local Gates = require("koassistant.request.privacy_gates")
-    if not Gates.usable("book_text", Gates.context(features, opts.provider, { path = open_file, ui = ui })) then
-        return nil
+    local gate = Gates.context(features, opts.provider, { path = open_file, ui = ui })
+    local whole_result = on_book and action.use_response_caching and not action.use_reading_progress
+    local keeps_to_place = not whole_result
+        and BookSettings.notesStopAtPlace(SafeDocSettings.resolve(open_file, ui), features,
+            { session = opts.session, context = on_book and "book" or "highlight" })
+    local so_far
+    if on_book and keeps_to_place then
+        so_far = { kind = "so_far" }
+        if Gates.allows("position", gate) then
+            local progress = require("koassistant.request.context_extractor"):new(ui):getReadingProgress()
+            so_far.position = type(progress) == "table" and progress.formatted or nil
+        end
+    end
+    if not Gates.usable("book_text", gate) then
+        return so_far and { so_far = so_far } or nil
     end
     local scope
-    if BookSettings.notesStopAtPlace(SafeDocSettings.resolve(open_file, ui), features,
-            { session = opts.session, context = "highlight" }) then
+    if keeps_to_place then
         scope = rangeToPlace(ui)
         if not scope then return nil end
     end
-    return { source = "full_text", scope = scope }
+    return { source = "full_text", scope = scope, so_far = so_far }
 end
 
 local function createTempConfig(prompt, base_config)
@@ -5026,12 +5060,15 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         config.features._forced_document_context = nil
         config.features._smart_retrieval_lookups = nil
     end
-    -- A passage's run that names no source (a direct tap, a copy of a
+    -- A run that names no source (a passage's direct tap, a copy of a
     -- built-in, a custom action with the placeholder) takes the source popup's
     -- default: the book's text, up to the reader's place while the run keeps
-    -- to it (B935, defaultSource; the funnel's question read the same answer).
-    -- Until then the text was read and the section it is for stayed empty.
-    if source_mode == nil and context == "highlight" then
+    -- to it (B935, B941, defaultSource; the funnel's question read the same
+    -- answer). Until then the text was read and the section it is for stayed
+    -- empty. (`highlight_section` is the range the extraction stops at, for a
+    -- run on the book too; a run on the book that keeps to the place is
+    -- worded as a run on the work so far.)
+    if source_mode == nil and (context == "highlight" or context == "book") then
         local tf = temp_config.features or {}
         local unpicked = require("koassistant.ui.dialogs").defaultSource(prompt, tf, ui, {
             provider = effectiveDispatchProvider(tf, prompt,
@@ -5039,8 +5076,21 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             session = tf._spoiler_free_active,
         })
         if unpicked then
-            source_mode = unpicked.source
-            highlight_section = highlight_section or unpicked.scope
+            if unpicked.source then
+                source_mode = unpicked.source
+                highlight_section = highlight_section or unpicked.scope
+            end
+            if unpicked.so_far then
+                if not prompt._is_copy then
+                    local original_prompt = prompt
+                    prompt = {}
+                    for k, v in pairs(original_prompt) do
+                        prompt[k] = v
+                    end
+                    prompt._is_copy = true
+                end
+                prompt.prompt = require("koassistant.prompts.actions").scopedPrompt(prompt, unpicked.so_far)
+            end
         end
     end
     -- Smart retrieval (D3): thread the standalone gather's lookup info to handleResponse

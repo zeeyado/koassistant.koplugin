@@ -3,6 +3,9 @@
 -- Connection, a copy of one of them, a custom action with the placeholder)
 -- read the book's text and sent none of it: the section fills in by the
 -- source alone, and with none it stayed empty.
+-- B941: the same for a run on the book itself, which only a copy or the
+-- reader's own action starts without a source (a copy of Key Arguments has
+-- no source popup).
 --
 -- One decision (Dialogs.defaultSource) and two readers that ask it: the
 -- dispatch, whose own block is cut from the source and run here, and the
@@ -79,6 +82,18 @@ local function liveUi(at, opts)
 end
 local EXPLAIN = assert(Actions.getById("explain_in_context"))
 local THEMATIC = assert(Actions.getById("thematic_connection"))
+-- A copy of Key Arguments as Duplicate makes it: the prompt and the data
+-- flags, no source popup
+local KEY_ARGUMENTS = assert(Actions.getById("key_arguments"))
+local COPY = { id = "ui_1", context = "book", text = "Key Arguments Copy", prompt = KEY_ARGUMENTS.prompt,
+    use_book_text = true, skip_spoiler = true }
+-- the features of a run on the open book itself
+local function onBook(extra)
+    local f = { is_book_context = true, book_metadata = { file = OPEN, title = "A Book" } }
+    for k, v in pairs(extra or {}) do f[k] = v end
+    return f
+end
+local SO_FAR_LEAD = "only up to the reader's current position"
 local function pick(action, features, ui, opts)
     opts = opts or {}
     opts.provider = opts.provider or "openai"
@@ -159,9 +174,92 @@ TestRunner:test("no default where nothing of the book may go", function()
     book_values = {}
 end)
 
-TestRunner:test("no default for a run that is no passage of the open book", function()
+TestRunner:test("a run on the book with no source: its text up to the place, worded as a run so far", function()
     book_values = {}
-    TestRunner:assertEqual(pick(EXPLAIN, { is_book_context = true }), nil, "a book-level run names its source in the popup")
+    for _idx, case in ipairs({
+        { name = "the text on Ask (as shipped)", features = onBook() },
+        { name = "the text on Allow", features = onBook({ enable_book_text_extraction = true }) },
+        { name = "a run that names no book: the open one", features = { is_book_context = true } },
+    }) do
+        local d = pick(COPY, case.features)
+        TestRunner:assertTrue(d ~= nil, case.name)
+        TestRunner:assertEqual(d.source, "full_text", case.name)
+        TestRunner:assertEqual(d.scope.start_page, 1, case.name)
+        TestRunner:assertEqual(d.scope.end_page, 10, case.name)
+        TestRunner:assertEqual(d.scope.to_place, true, case.name)
+        TestRunner:assertEqual(d.so_far and d.so_far.kind, "so_far", case.name)
+        TestRunner:assertEqual(d.so_far.position, "33%", case.name .. ": page 10 of 30")
+    end
+    -- the position may not go: the scope names no place
+    local d = pick(COPY, onBook({ enable_basic_stats = false }))
+    TestRunner:assertEqual(d.scope and d.scope.end_page, 10, "the text still stops at the place")
+    TestRunner:assertEqual(d.so_far and d.so_far.kind, "so_far")
+    TestRunner:assertEqual(d.so_far.position, nil, "no percent where the position is off")
+    -- a passage's run is about the passage: no wording of its own
+    TestRunner:assertEqual(pick(EXPLAIN, {}).so_far, nil, "a passage's run")
+end)
+
+TestRunner:test("a run on the book: the whole text where it does not keep to the place, nothing where nothing may go", function()
+    book_values = {}
+    local d = pick(COPY, onBook({ spoiler_free_chat = false }))
+    TestRunner:assertEqual(d and d.source, "full_text", "protection off for all books")
+    TestRunner:assertEqual(d.scope, nil, "no range: the whole text")
+    TestRunner:assertEqual(d.so_far, nil, "and the prompt as written")
+    d = pick(COPY, onBook(), nil, { session = false })
+    TestRunner:assertEqual(d.scope, nil, "the chat's Spoiler chip off")
+    -- a part the reader chose (a section run sets this) is never cut at the place
+    d = pick(COPY, onBook({ _full_document_xray = true }))
+    TestRunner:assertEqual(d.scope, nil, "a run on a chosen part")
+    TestRunner:assertEqual(d.so_far, nil)
+    -- nothing of the book may go: no source, and the run is still worded
+    -- for the place it keeps to (the popup's "Up to current position" with
+    -- AI knowledge); without protection there is nothing to say
+    for _idx, case in ipairs({
+        { name = "Never for all books", features = onBook({ enable_book_text_extraction = "never" }) },
+        { name = "declined for this run (Continue without)",
+            features = onBook({ _data_once = { book = OPEN, kinds = { book_text = false } } }) },
+        { name = "Never for this book", features = onBook({ enable_book_text_extraction = true }),
+            book = { [BookSettings.KEY_TEXT_EXTRACTION] = false } },
+    }) do
+        book_values = case.book or {}
+        d = pick(COPY, case.features)
+        TestRunner:assertTrue(d ~= nil, case.name)
+        TestRunner:assertEqual(d.source, nil, case.name .. ": no text goes")
+        TestRunner:assertEqual(d.scope, nil, case.name)
+        TestRunner:assertEqual(d.so_far and d.so_far.position, "33%", case.name .. ": worded for the place")
+        case.features.spoiler_free_chat = false
+        TestRunner:assertEqual(pick(COPY, case.features), nil, case.name .. ", protection off")
+    end
+    book_values = {}
+    -- a run that saves the book's result for the whole work (an action of
+    -- custom_actions.lua can) is never cut at the place: what it saves is
+    -- not a part's
+    local saved = { id = "config_8", context = "book", prompt = COPY.prompt, use_book_text = true,
+        use_response_caching = true }
+    d = pick(saved, onBook())
+    TestRunner:assertEqual(d and d.source, "full_text", "an action that saves the book's result")
+    TestRunner:assertEqual(d.scope, nil, "the whole text, under protection too")
+    TestRunner:assertEqual(d.so_far, nil, "and the prompt as written")
+    TestRunner:assertEqual(pick(saved, onBook({ enable_book_text_extraction = "never" })), nil,
+        "nothing to word where no text may go")
+    -- a saved result that follows the reader's position is a part's
+    local placed = { id = "config_9", context = "book", prompt = COPY.prompt, use_book_text = true,
+        use_response_caching = true, use_reading_progress = true }
+    d = pick(placed, onBook())
+    TestRunner:assertEqual(d.scope and d.scope.end_page, 10, "a result kept up to the position")
+    TestRunner:assertEqual(d.so_far and d.so_far.kind, "so_far")
+    -- the built-ins that read another placeholder keep their own way
+    TestRunner:assertEqual(pick(assert(Actions.getById("summarize_full_document")), onBook()), nil,
+        "Summary reads {full_document_section}")
+    TestRunner:assertEqual(pick(assert(Actions.getById("recap")), onBook()), nil, "Recap reads {book_text_section}")
+end)
+
+TestRunner:test("no default for a run that is not about the open book", function()
+    book_values = {}
+    TestRunner:assertEqual(pick(COPY, { is_book_context = true, book_metadata = { file = "/books/b.epub" } }), nil,
+        "a run on another book (the text is read from the open one)")
+    TestRunner:assertEqual(Dialogs.defaultSource(COPY, onBook(), nil, { provider = "openai" }), nil,
+        "a run on a closed book")
     TestRunner:assertEqual(pick(EXPLAIN, { is_general_context = true }), nil)
     TestRunner:assertEqual(pick(EXPLAIN, { is_library_context = true }), nil)
     TestRunner:assertEqual(pick(EXPLAIN, { _xray_entry_book = "/books/b.epub" }), nil, "another book's window")
@@ -185,12 +283,14 @@ end)
 
 local dialogs_src = read("koassistant/ui/dialogs.lua")
 local block = dialogs_src:match(
-    '\n(    if source_mode == nil and context == "highlight" then\n.-\n    end)\n    %-%- Smart retrieval %(D3%): thread')
+    '\n(    if source_mode == nil and %(context == "highlight" or context == "book"%) then\n.-\n    end)\n    %-%- Smart retrieval %(D3%): thread')
 local run_block
 if block then
     run_block = assert(load("local source_mode, highlight_section, context, prompt, temp_config, config, ui, "
-        .. "effectiveDispatchProvider = ...\n" .. block .. "\nreturn source_mode, highlight_section", "the dispatch's block"))
+        .. "effectiveDispatchProvider = ...\n" .. block .. "\nreturn source_mode, highlight_section, prompt", "the dispatch's block"))
 end
+-- @return the source, the range the extraction stops at, the action as the
+-- run goes on with it
 local function dispatch(source_mode, highlight_section, context, features, action)
     return run_block(source_mode, highlight_section, context, action or EXPLAIN,
         { provider = "openai", features = features or {} }, { features = {} }, liveUi(10),
@@ -215,8 +315,10 @@ TestRunner:test("the dispatch takes the default where no source was picked, and 
     TestRunner:assertEqual(scope, chosen, "and so does its part")
     source = dispatch("smart_retrieval", nil, "highlight")
     TestRunner:assertEqual(source, "smart_retrieval")
-    source = dispatch(nil, nil, "book", { is_book_context = true })
-    TestRunner:assertEqual(source, nil, "a book-level run")
+    local _src, _scope, went = dispatch(nil, nil, "highlight")
+    TestRunner:assertEqual(went, EXPLAIN, "a passage's prompt is not touched")
+    source = dispatch(nil, nil, "general", { is_general_context = true })
+    TestRunner:assertEqual(source, nil, "a general run")
     source = dispatch(nil, nil, "highlight", { enable_book_text_extraction = "never" })
     TestRunner:assertEqual(source, nil, "Never: nothing, and the prompt's fallback sentence says so")
     -- the block sits after the read of the source transients and before the
@@ -224,6 +326,59 @@ TestRunner:test("the dispatch takes the default where no source was picked, and 
     local at = dialogs_src:find(block, 1, true)
     TestRunner:assertTrue(at > dialogs_src:find("local source_mode = config.features and config.features._source_mode", 1, true))
     TestRunner:assertTrue(at < dialogs_src:find("        message_data._source_mode = source_mode", 1, true))
+end)
+
+TestRunner:test("the dispatch of a run on the book: the text to the place, and the prompt worded as a run so far", function()
+    book_values = {}
+    local source, scope, went = dispatch(nil, nil, "book", onBook(), COPY)
+    TestRunner:assertEqual(source, "full_text")
+    TestRunner:assertEqual(scope and scope.end_page, 10)
+    TestRunner:assertEqual(scope.to_place, true)
+    TestRunner:assertTrue(went ~= COPY, "the run goes on with a copy of the action")
+    TestRunner:assertEqual(COPY.prompt, KEY_ARGUMENTS.prompt, "the action itself is as it was")
+    TestRunner:assertEqual(went.prompt, Actions.scopedPrompt(COPY, { kind = "so_far", position = "33%" }),
+        "worded by the one function for a run on part of a work")
+    TestRunner:assertTrue(went.prompt:find(SO_FAR_LEAD .. " (33%).", 1, true) ~= nil, went.prompt:sub(1, 160))
+    -- what the model reads: the lead, the text with its label, no fallback sentence
+    local msg = MessageBuilder.build({ prompt = went, context = "book", data = {
+        book_metadata = { title = "A Book" }, _source_mode = source,
+        full_document = "THE BOOK SO FAR", full_document_label = CE.sectionTextLabel(scope) } })
+    TestRunner:assertTrue(msg:find(SO_FAR_LEAD, 1, true) ~= nil, msg:sub(1, 200))
+    TestRunner:assertTrue(msg:find("Text of the book up to the reader's current page:\nTHE BOOK SO FAR", 1, true) ~= nil, msg)
+    TestRunner:assertTrue(msg:find("No document text was provided", 1, true) == nil, "no fallback sentence beside the text")
+    -- before the fix: the text read, the section empty, and no sentence either
+    local before = MessageBuilder.build({ prompt = COPY, context = "book", data = {
+        book_metadata = { title = "A Book" }, full_document = "THE WHOLE BOOK" } })
+    TestRunner:assertTrue(before:find("THE WHOLE BOOK", 1, true) == nil and before:find("No document text", 1, true) == nil,
+        "the fault this guards: with no source the builder sends neither the text nor the sentence")
+
+    -- without protection: the whole text, the prompt as written
+    source, scope, went = dispatch(nil, nil, "book", onBook({ spoiler_free_chat = false }), COPY)
+    TestRunner:assertEqual(source, "full_text")
+    TestRunner:assertEqual(scope, nil, "the whole text")
+    TestRunner:assertEqual(went, COPY, "no copy, no other wording")
+    -- the popup's pick of a built-in stays as it is
+    source, scope, went = dispatch("ai_knowledge", nil, "book", onBook(), KEY_ARGUMENTS)
+    TestRunner:assertEqual(source, "ai_knowledge")
+    TestRunner:assertEqual(scope, nil)
+    TestRunner:assertEqual(went, KEY_ARGUMENTS)
+    -- Never: no text, the prompt's fallback sentence says so, and the run
+    -- is still worded for the place it keeps to
+    source, scope, went = dispatch(nil, nil, "book", onBook({ enable_book_text_extraction = "never" }), COPY)
+    TestRunner:assertEqual(source, nil)
+    TestRunner:assertEqual(scope, nil)
+    TestRunner:assertTrue(went.prompt:find(SO_FAR_LEAD .. " (33%).", 1, true) ~= nil, went.prompt:sub(1, 160))
+    msg = MessageBuilder.build({ prompt = went, context = "book", data = { book_metadata = { title = "A Book" } } })
+    TestRunner:assertTrue(msg:find(SO_FAR_LEAD, 1, true) ~= nil and msg:find("No document text was provided", 1, true) ~= nil,
+        "the lead and the fallback sentence")
+    source, scope, went = dispatch(nil, nil, "book",
+        onBook({ enable_book_text_extraction = "never", spoiler_free_chat = false }), COPY)
+    TestRunner:assertEqual(source, nil, "Never without protection: nothing")
+    TestRunner:assertEqual(went, COPY)
+    -- the position off: the wording names no place
+    source, scope, went = dispatch(nil, nil, "book", onBook({ enable_basic_stats = false }), COPY)
+    TestRunner:assertTrue(went.prompt:find(SO_FAR_LEAD .. ".\n", 1, true) ~= nil, went.prompt:sub(1, 160))
+    TestRunner:assertTrue(went.prompt:find("33%", 1, true) == nil, "no percent")
 end)
 
 TestRunner:test("with the default the prompt carries the text, labelled as the book up to the reader's page", function()
@@ -289,6 +444,33 @@ TestRunner:test("the question names the amount the dispatch will send, and the t
     -- allowed already: nothing to ask
     asked = question({ enable_book_text_extraction = true })
     TestRunner:assertEqual(asked, false)
+end)
+
+TestRunner:test("the question of a run on the book names the amount too", function()
+    book_values = {}
+    local asked, opts = question(onBook(), COPY)
+    TestRunner:assertEqual(asked, true, "the text is on Ask: asked")
+    TestRunner:assertTrue(tostring(opts.amounts.book_text):find("text from this book, up to your", 1, true) ~= nil,
+        tostring(opts.amounts.book_text))
+    TestRunner:assertFalse(textNeed(opts).required, "nobody picked the text: Continue without stays possible")
+    -- without protection the whole text goes, and the question says so (it
+    -- said "up to your position" for a run that read the whole book)
+    asked, opts = question(onBook({ spoiler_free_chat = false }), COPY)
+    TestRunner:assertEqual(asked, true)
+    TestRunner:assertEqual(opts.amounts.book_text, "the whole text of this book")
+    TestRunner:assertFalse(textNeed(opts).required)
+    -- an action that saves the book's result: the whole text, protected or not
+    asked, opts = question(onBook(), { id = "config_8", context = "book", prompt = COPY.prompt,
+        use_book_text = true, use_response_caching = true })
+    TestRunner:assertEqual(opts.amounts.book_text, "the whole text of this book")
+    -- the reader's own notes on Ask while the text is on Never: the answer
+    -- that words the run (no source) names no amount of text as whole
+    local NOTES = { id = "ui_2", context = "book", prompt = COPY.prompt .. "\n{highlights_section}",
+        use_book_text = true, use_highlights = true }
+    asked, opts = question(onBook({ enable_book_text_extraction = "never" }), NOTES)
+    TestRunner:assertEqual(asked, true, "the highlights are on Ask: asked")
+    TestRunner:assertEqual(textNeed(opts).state, "never", "the text is not asked for")
+    TestRunner:assertTrue(opts.amounts.book_text ~= "the whole text of this book", tostring(opts.amounts.book_text))
 end)
 
 -- ── the input window's Run reads the same range ──────────────────────────────

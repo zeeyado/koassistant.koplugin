@@ -2014,6 +2014,13 @@ function ContextExtractor:extractForAction(action)
             if not full_doc_result.disabled and self:isAvailable()
                     and (full_doc_result.char_count or 0) == 0 then
                 data.full_document_extraction_empty = true
+                -- The text up to the reader's place at the book's very start:
+                -- nothing read yet, as in that block (a run with no source
+                -- pick that keeps to the place, Dialogs.defaultSource)
+                if action._section_scope and action._section_scope.to_place
+                        and self:getReadingProgress().percent < 1 then
+                    data.extraction_empty_at_start = true
+                end
             end
         end
     end

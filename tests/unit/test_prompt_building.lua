@@ -327,6 +327,32 @@ local function runMessageBuilderTests()
         TestRunner:assertContains(whole, "Full document:\nThis is the full document text.", "no scope: unchanged")
     end)
 
+    -- A run with no source pick that keeps to the reader's place reads the
+    -- book up to it (Dialogs.defaultSource): at the book's very start that
+    -- is nothing, and the question before the send must not call it a scan
+    TestRunner:test("the text up to the reader's place, empty at the book's start, is nothing read yet (B941)", function()
+        local function extracted(scope, progress, text)
+            local extractor = createMockExtractor({ enable_book_text_extraction = true },
+                { reading_progress = progress })
+            extractor.getPageRangeText = function() return { text = text, char_count = #text } end
+            return extractor:extractForAction({ use_book_text = true,
+                prompt = "{document_context_section}", _section_scope = scope })
+        end
+        local at_start = { percent = 0, formatted = "0%", decimal = 0 }
+        local later = { percent = 30, formatted = "30%", decimal = 0.3 }
+        local data = extracted({ start_page = 1, end_page = 1, to_place = true }, at_start, "")
+        TestRunner:assertEquals(data.full_document_extraction_empty, true, "no text came")
+        TestRunner:assertEquals(data.extraction_empty_at_start, true, "and the reader is at the start")
+        data = extracted({ start_page = 1, end_page = 40, to_place = true }, later, "")
+        TestRunner:assertEquals(data.full_document_extraction_empty, true)
+        TestRunner:assertEquals(data.extraction_empty_at_start, nil, "later in the book: the scan's case")
+        data = extracted({ start_page = 1, end_page = 1, label = "Cover" }, at_start, "")
+        TestRunner:assertEquals(data.extraction_empty_at_start, nil, "a section the reader chose: the scan's case")
+        data = extracted({ start_page = 1, end_page = 1, to_place = true }, at_start, "Chapter 1")
+        TestRunner:assertEquals(data.full_document_extraction_empty, nil, "text there: nothing to ask")
+        TestRunner:assertEquals(data.extraction_empty_at_start, nil)
+    end)
+
     TestRunner:test("surrounding_context_section includes label when present", function()
         local result = MessageBuilder.build({
             prompt = { prompt = "{surrounding_context_section}" },

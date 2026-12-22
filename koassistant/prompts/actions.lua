@@ -2898,8 +2898,10 @@ function Actions.scopedPrompt(action, scope)
 
     local lead
     if scope.kind == "so_far" then
-        lead = string.format('This concerns %s only up to the reader\'s current position (%s).\n',
-            SCOPE_SUBJECT, tostring(scope.position or scope.label or "")) .. SCOPE_BOUNDARY
+        -- (a scope that names no place: a run whose position may not go, B941)
+        local at = tostring(scope.position or scope.label or "")
+        lead = string.format('This concerns %s only up to the reader\'s current position%s.\n',
+            SCOPE_SUBJECT, at ~= "" and (" (" .. at .. ")") or "") .. SCOPE_BOUNDARY
     elseif scope.kind == "section_so_far" then
         lead = string.format('This concerns the section "%s" of %s, and only up to the reader\'s current position (%s of the whole work).\n',
             tostring(scope.section or ""), SCOPE_SUBJECT, tostring(scope.position or "")) .. SCOPE_BOUNDARY
