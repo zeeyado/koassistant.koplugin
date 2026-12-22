@@ -4143,32 +4143,13 @@ function XrayBrowser:_historyRows(item, category_key)
     return rows, live
 end
 
---- How far into the book an entry's history may be shown without asking
---- (a fraction), or nil when nothing is held back: under spoiler protection
---- the reader's place or the X-Ray they have, whichever reaches further.
+--- How far into the book this X-Ray's versions may be shown without asking (a
+--- fraction), or nil when nothing is held back: XrayRows.versionGate, the rule
+--- the versions list asks before it opens one.
+--- @param live table|false|nil the X-Ray the reader has (nil: read from disk)
 function XrayBrowser:_historyGate(live)
-    local BookSettings = require("koassistant.books.book_settings")
-    local SafeDocSettings = require("koassistant.storage.doc_settings")
-    local ds = SafeDocSettings.resolve(self.metadata.book_file, self.ui)
     local features = self.metadata.configuration and self.metadata.configuration.features
-    if not BookSettings.resolveSpoilerFree(ds, features) then return nil end
-    local g = 0
-    if live then
-        if live.full_document then g = 1 end
-        g = math.max(g, tonumber(live.progress_decimal) or 0)
-    end
-    local ui = self.ui
-    if ui and ui.document and ui.document.info
-        and (ui.document.info.number_of_pages or 0) > 0 then
-        -- Flow position, like the versions' coverage (B335)
-        g = math.max(g, require("koassistant.request.context_extractor")
-            .flowFraction(ui.document, getCurrentPage(ui) or 0))
-    elseif ds and ds.readSetting then
-        local pf = tonumber(ds:readSetting("percent_finished"))
-        if pf then g = math.max(g, pf) end
-    end
-    if g < 0.995 then return g end
-    return nil
+    return (require("koassistant.xray.xray_rows").versionGate(self.metadata.book_file, self.ui, features, live))
 end
 
 --- An entry's history: the window. It opens on the entry as the reader's
@@ -4189,7 +4170,7 @@ function XrayBrowser:showEntityHistory(item, category_key, opts)
         })
         return
     end
-    local steps, start = XrayBrowser.historySteps(rows, self:_historyGate(live))
+    local steps, start = XrayBrowser.historySteps(rows, self:_historyGate(live or false))
     local title = T(_("History: %1"),
         tostring((opts and opts.name) or XrayParser.getItemName(item, category_key)))
     local back_text = _("Close")
@@ -4423,9 +4404,7 @@ function XrayBrowser:_entryMenuRows(ctx)
     end
     if searchable and wanted("wiki")
             and self.metadata.plugin and self.metadata.configuration and self.metadata.book_file then
-        local ActionCache = require("koassistant.artifacts.action_cache")
-        local wiki_cached = ActionCache.getWikiEntry(self.metadata.book_file, category_key,
-            item.name or item.term or "")
+        local wiki_cached = self:_entryWiki(category_key, item.name or item.term or "")
         table.insert(buttons, {{
             text = wiki_cached and _("View AI Wiki") or _("AI Wiki"),
             entry_button = "wiki",
@@ -6039,7 +6018,28 @@ function XrayBrowser:chatAboutItem(detail_text, entity)
     Dialogs.showChatGPTDialog(self.ui, detail_text, config, nil, self.metadata.plugin)
 end
 
---- Generate an AI Wiki entry for an X-Ray item
+--- Whether this view shows a version that reaches past what the reader may be
+--- shown without a question (they said yes to it when it opened).
+function XrayBrowser:_viewsVersionAhead()
+    local version = self.metadata.checkpoint and self.metadata.checkpoint_data
+    if not version then return false end
+    local gate = self:_historyGate()
+    return gate ~= nil and require("koassistant.xray.xray_rows").reachesPast(version, gate)
+end
+
+--- The AI Wiki an entry has: one made in this view of a version ahead, else
+--- the one saved with the book.
+function XrayBrowser:_entryWiki(category_key, item_name)
+    local here = self.metadata.version_wikis
+    return here and here[category_key .. ":" .. item_name]
+        or require("koassistant.artifacts.action_cache").getWikiEntry(self.metadata.book_file, category_key, item_name)
+end
+
+--- Generate an AI Wiki entry for an X-Ray item. It is saved with the book,
+--- under the entry's name; one made in the view of a version ahead of the
+--- reader stays with that view (B592): saved, it would be what the entry of
+--- their own X-Ray shows, written from pages they have not read, and it would
+--- take the place of the one they have.
 --- @param item table The X-Ray item
 --- @param category_key string The X-Ray category
 --- @param title string Display title for re-opening detail view
@@ -6059,6 +6059,7 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
     local item_name = item.name or item.term or ""
     local file = self.metadata.book_file
     if not file then return end
+    local ahead_view = self:_viewsVersionAhead() and self.metadata or nil
 
     -- Refresh config from settings (same pattern as chatAboutItem)
     if self.metadata.plugin and self.metadata.plugin.updateConfigFromSettings then
@@ -6109,8 +6110,16 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
                 metadata.used_book_text = xray_stamps.book_text
                 metadata.used_highlights = xray_stamps.highlights
                 metadata.used_annotations = xray_stamps.annotations
-                ActionCache.setWikiEntry(file, category_key, item_name, result, metadata)
-                local cached = ActionCache.getWikiEntry(file, category_key, item_name)
+                local cached
+                if ahead_view then
+                    cached = { result = result, timestamp = os.time(), not_saved = true }
+                    for k, v in pairs(metadata) do cached[k] = v end
+                    ahead_view.version_wikis = ahead_view.version_wikis or {}
+                    ahead_view.version_wikis[category_key .. ":" .. item_name] = cached
+                else
+                    ActionCache.setWikiEntry(file, category_key, item_name, result, metadata)
+                    cached = ActionCache.getWikiEntry(file, category_key, item_name)
+                end
                 -- Re-open item detail (fresh "View AI Wiki" button) with wiki on top
                 if not from_list then
                     self_ref:showItemDetail(item, category_key, title, source, nav_context)
@@ -6128,7 +6137,9 @@ end
 --- Show a cached wiki entry in a simple viewer with Delete/Regenerate
 --- @param item table The X-Ray item
 --- @param category_key string The X-Ray category
---- @param cached table The cached wiki entry from ActionCache
+--- @param cached table The wiki entry from ActionCache, or one that is not saved
+---   (`not_saved`, runWikiForItem): its title says so where the age of a saved
+---   one stands, and there is nothing to delete
 --- @param title string Display title for re-opening detail view
 --- @param source string|nil Source context for navigation
 --- @param nav_context table|nil Navigation context for back/forward
@@ -6144,7 +6155,9 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
 
     local wiki_key = ActionCache.WIKI_PREFIX .. category_key .. ":" .. item_name
     local wiki_title = T(_("AI Wiki: %1"), item_name)
-    if cached.timestamp then
+    if cached.not_saved then
+        wiki_title = wiki_title .. " · " .. _("not saved")
+    elseif cached.timestamp then
         local rel = Constants.formatRelativeTime(cached.timestamp)
         if rel ~= "" then
             wiki_title = wiki_title .. " · " .. rel
@@ -6165,7 +6178,7 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
             self_ref:runWikiForItem(item, category_key, title, source, nav_context, opts)
         end,
         regenerate_label = _("Regenerate"),
-        on_delete = function()
+        on_delete = not cached.not_saved and function()
             ActionCache.clearWikiEntry(file, category_key, item_name)
             if not from_list then
                 -- Close stale item detail viewer before re-opening with fresh button state
@@ -6176,7 +6189,7 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
                 text = _("AI Wiki deleted"),
                 timeout = 2,
             })
-        end,
+        end or nil,
         _book_open = self.ui and self.ui.document ~= nil,
         _plugin = self.metadata.plugin,
         _artifact_file = file,
@@ -6187,6 +6200,12 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
             and self.metadata.plugin:_buildLaunchChatCallback(file, self.metadata.title, self.metadata.book_author, cached.result, _("AI Wiki"), { stamps = cached }) or nil,
     }
     UIManager:show(wiki_viewer)
+    if cached.not_saved then
+        UIManager:show(Notification:new{
+            text = _("Not saved: made from a version ahead of your place."),
+            timeout = 4,
+        })
+    end
 end
 
 
@@ -9475,6 +9494,8 @@ function XrayBrowser:showOptions()
             -- — this view is retired by the install, so land on the live X-Ray
             -- exactly as the direct install from the list does
             reopen_live = true,
+            -- (View on that card: this version is being read already)
+            viewed = self.metadata.checkpoint_data,
         }
         -- Rung cards install (slice 2, 35 E3(ii)) or delete; intro rungs have
         -- no install (premise-only) so their row keeps the narrower promise

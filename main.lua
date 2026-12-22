@@ -14533,6 +14533,11 @@ function AskGPT:_showXrayCheckpointList(opts)
     end
   end
 
+  -- What reaches past the reader's place says so, an archived version as well
+  -- as a checkpoint, in a closed book too (its card asks before it opens, B592)
+  local XrayRows = require("koassistant.xray.xray_rows")
+  local place = XrayRows.readerReach(file, self.ui, self.settings:readSetting("features"))
+
   local self_ref = self
   local list_dialog
   local buttons = {}
@@ -14580,10 +14585,7 @@ function AskGPT:_showXrayCheckpointList(opts)
           - (tonumber(e.cp.progress_decimal) or -2)) < 1e-6
     if row_is_current then
       row_text = row_text .. " " .. _("(current)")
-    elseif e.is_rung and not e.cp.intro and current_progress
-        and (tonumber(e.cp.progress_decimal) or 0) > current_progress.decimal + 0.01 then
-      -- Slice 2 (35 E4): posture awareness at a glance — this checkpoint
-      -- reaches past the reader (its card offers install behind a confirm)
+    elseif XrayRows.reachesPast(e.cp, place) then
       row_text = row_text .. " " .. _("(ahead)")
     end
     if idx == mark_idx then
@@ -14732,6 +14734,43 @@ function AskGPT:_showXrayCheckpointList(opts)
   UIManager:show(list_dialog)
 end
 
+--- Open one version of a book's X-Ray, a checkpoint or an archived one,
+--- read-only: the View of both cards below. One that reaches past what the
+--- reader may be shown (XrayRows.versionGate) asks first, as its Install does
+--- (B592); Cancel and a tap outside come back to the card.
+--- @param version table
+--- @param file string the book
+--- @param opts table|nil the versions list's options; `viewed` = the version a
+---   browser was just showing (its own menu leads to the card)
+--- @param back function shows the card again
+function AskGPT:_viewXrayVersion(version, file, opts, back)
+  local function open()
+    -- Viewing opens another X-Ray browser (module-level state) — the
+    -- originating browser must close now, not when the list was opened
+    if opts and opts.close_browser then opts.close_browser() end
+    self:showCacheViewer({
+      name = _("X-Ray Version"),
+      key = "_xray_cache",
+      data = version,
+      file = file,
+      book_title = opts and opts.book_title,
+      book_author = opts and opts.book_author,
+      checkpoint = true,
+    })
+  end
+  if opts and opts.viewed == version then return open() end
+  local XrayRows = require("koassistant.xray.xray_rows")
+  local gate, place = XrayRows.versionGate(file, self.ui, self.settings:readSetting("features"))
+  if not gate or not XrayRows.reachesPast(version, gate) then return open() end
+  UIManager:show(require("ui/widget/confirmbox"):new{
+    text = T(_("This version covers the book further than you have read (%1%), so its entries may mention people and events you have not reached yet.\n\nView it?"),
+      math.floor(place * 100 + 0.5)),
+    ok_text = _("View it"),
+    ok_callback = open,
+    cancel_callback = back,
+  })
+end
+
 --- Options card for one ladder rung: view / install / delete — COPY semantics
 --- throughout (§5 decision 10). Round 24: per-rung delete added (maintainer);
 --- safe under the unified engine — a missing grid point is re-planned when it
@@ -14756,18 +14795,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
     text = _("View"),
     callback = function()
       UIManager:close(card)
-      -- Viewing opens another X-Ray browser (module-level state) — the
-      -- originating browser must close now, not when the list was opened
-      if opts and opts.close_browser then opts.close_browser() end
-      self_ref:showCacheViewer({
-        name = _("X-Ray Version"),
-        key = "_xray_cache",
-        data = rung,
-        file = file,
-        book_title = opts and opts.book_title,
-        book_author = opts and opts.book_author,
-        checkpoint = true,
-      })
+      self_ref:_viewXrayVersion(rung, file, opts, function() self_ref:_showXrayLadderRungOptions(rung, opts) end)
     end,
   }})
   if not rung.intro then
@@ -14782,23 +14810,17 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
       -- update would lose the race or clobber the result
       table.insert(buttons, {{ text = _("Install (auto-update in progress)"), enabled = false }})
     else
-      local pos
-      if self.ui and self.ui.document and self.ui.document.file == file then
-        local progress = require("koassistant.request.context_extractor"):new(self.ui):getReadingProgress()
-        pos = progress and tonumber(progress.decimal) or nil
-      end
+      local XrayRows = require("koassistant.xray.xray_rows")
+      local place, protected = XrayRows.readerReach(file, self.ui, self.settings:readSetting("features"))
       local p = tonumber(rung.progress_decimal) or 0
-      local ahead = (pos and p > pos + XrayAuto.LADDER_TOLERANCE) or false
       -- 50(f): posture of the OPEN book only — a card for another book keeps
-      -- the conservative track framing (pos is nil there anyway)
-      local posture = "track"
-      if self.ui and self.ui.document and self.ui.document.file == file then
-        posture = self:_xrayPosture()
-      end
-      -- Under FULL posture an ahead install is the posture's own behavior — no
+      -- the conservative track framing
+      local is_open = self.ui and self.ui.document and self.ui.document.file == file
+      local posture = is_open and self:_xrayPosture() or "track"
+      -- With protection off an ahead install is the posture's own behavior — no
       -- spoiler confirm. Installing BELOW the newest rung PINS the promotion
       -- hold (device round 5): the book follows the position from then on.
-      local spoiler_confirm = ahead and posture ~= "full"
+      local spoiler_confirm = protected and XrayRows.reachesPast(rung, place)
       local below_newest_full = false
       if posture == "full" then
         below_newest_full = (ActionCache.highestXrayLadderProgress(
@@ -14835,7 +14857,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
         text = _("Install as current X-Ray (free)"),
         callback = function()
           UIManager:close(card)
-          if spoiler_confirm or pos == nil or below_newest_full then
+          if spoiler_confirm or not is_open or below_newest_full then
             local generic_title = T(_("Install the checkpoint from %1 as your current X-Ray? Your current version stays in the version list."), label)
             if below_newest_full then
               generic_title = generic_title .. "\n"
@@ -14849,7 +14871,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
               -- installing as I reach them"
               title = spoiler_confirm
                 and T(_("Install the checkpoint from %1? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray popup can switch back to it."),
-                  label, math.floor(pos * 100 + 0.5))
+                  label, math.floor(place * 100 + 0.5))
                 or generic_title,
               buttons = {
                 {{
@@ -15022,16 +15044,7 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
     text = _("View"),
     callback = function()
       UIManager:close(options_dialog)
-      if opts and opts.close_browser then opts.close_browser() end
-      self_ref:showCacheViewer({
-        name = _("X-Ray Version"),
-        key = "_xray_cache",
-        data = cp,
-        file = file,
-        book_title = opts and opts.book_title,
-        book_author = opts and opts.book_author,
-        checkpoint = true,
-      })
+      self_ref:_viewXrayVersion(cp, file, opts, function() self_ref:_showXrayCheckpointOptions(cp, opts) end)
     end,
   }})
   if XrayAuto.isInFlight() then
@@ -15047,8 +15060,14 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
       callback = function()
         UIManager:close(options_dialog)
         local confirm_dialog
+        -- One that reaches past the reader's place says so, as a checkpoint's does
+        local XrayRows = require("koassistant.xray.xray_rows")
+        local place, protected = XrayRows.readerReach(file, self_ref.ui, self_ref.settings:readSetting("features"))
         confirm_dialog = ButtonDialog:new{
-          title = T(_("Install the version from %1 as your current X-Ray? Your current version stays in the version list."), label),
+          title = protected and XrayRows.reachesPast(cp, place)
+            and T(_("Install the version from %1 as your current X-Ray? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version stays in the version list."),
+              label, math.floor(place * 100 + 0.5))
+            or T(_("Install the version from %1 as your current X-Ray? Your current version stays in the version list."), label),
           buttons = {
             {{
               text = _("Install"),

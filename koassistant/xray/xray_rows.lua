@@ -27,6 +27,59 @@ local _ = require("koassistant.core.gettext")
 
 local XrayRows = {}
 
+--- How far a version of an X-Ray reaches (0..1): a checkpoint, an archived
+--- version or the installed one.
+function XrayRows.coverageOf(version)
+    if version.full_document then return 1 end
+    return tonumber(version.progress_decimal) or 0
+end
+
+--- Whether a version reaches past a place in the book. Half a percent is no
+--- difference, as for "View earlier version" and an install.
+function XrayRows.reachesPast(version, place)
+    return XrayRows.coverageOf(version)
+        > place + require("koassistant.xray.xray_auto").LADDER_TOLERANCE
+end
+
+--- How far the reader has read in a book, and whether spoiler protection holds
+--- for it. The page of the open book; of a closed one what KOReader keeps.
+--- @param file string
+--- @param ui table|nil the reader (whichever book it shows) or the file browser
+--- @param features table|nil the settings
+--- @return number place 0..1
+--- @return boolean protected
+function XrayRows.readerReach(file, ui, features)
+    local SafeDocSettings = require("koassistant.storage.doc_settings")
+    local ds = SafeDocSettings.resolve(file, ui)
+    local protected = require("koassistant.books.book_settings").resolveSpoilerFree(ds, features)
+    local doc = ui and ui.document
+    if doc and doc.info and (doc.info.number_of_pages or 0) > 0
+            and SafeDocSettings.samePath(doc.file, file) then
+        local ContextExtractor = require("koassistant.request.context_extractor")
+        -- A flow position, like a version's coverage (B335)
+        return ContextExtractor.flowFraction(doc, ContextExtractor.currentPage(ui) or 1), protected
+    end
+    return ds and tonumber(ds:readSetting("percent_finished")) or 0, protected
+end
+
+--- How far a version may reach and be shown without a question: the reader's
+--- place or the X-Ray they have, whichever reaches further; nil when nothing
+--- is held back. THE one rule (B592): a version's View, an entry's history, an
+--- AI Wiki made in a version's view.
+--- @param live table|false|nil the X-Ray the reader has (false: none; nil: read here)
+--- @return number|nil gate 0..1
+--- @return number place the reader's own place
+function XrayRows.versionGate(file, ui, features, live)
+    local place, protected = XrayRows.readerReach(file, ui, features)
+    if not protected then return nil, place end
+    if live == nil then
+        live = require("koassistant.artifacts.action_cache").getXrayCache(file)
+    end
+    local gate = math.max(place, live and XrayRows.coverageOf(live) or 0)
+    if gate >= 0.995 then return nil, place end
+    return gate, place
+end
+
 --- Version-row bundle for a live main X-Ray surface.
 --- ctx:
 ---   plugin (required)  AskGPT instance — owns every operation fired here

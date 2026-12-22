@@ -1484,6 +1484,89 @@ TestRunner:test("an AI Wiki opened from a list leaves the list showing: no entry
     if not ok then error(err, 0) end
 end)
 
+TestRunner:test("an AI Wiki made in a version ahead of the reader stays with that view (B592)", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local gil = entry(data, "characters", "Gil Rook")
+    local had_viewer = package.loaded["koassistant.ui.chatgptviewer"]
+    local had_dialogs = package.loaded["koassistant.ui.dialogs"]
+    local saved_clear, saved_set, saved_get = ActionCache.clearWikiEntry, ActionCache.setWikiEntry, ActionCache.getWikiEntry
+    local saved_live, saved_ds = ActionCache.getXrayCache, SDS.resolve
+    local DataAccess = require("koassistant.ui.data_access")
+    local saved_access = DataAccess.withAccess
+    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) o._widget = "wiki"; return o end,
+        wikiExport = function() return {} end, wikiInfo = function() end }
+    local n = 0
+    package.loaded["koassistant.ui.dialogs"] = {
+        executeActionForResult = function(_action, _text, _ui, _config, _plugin, _bm, done)
+            n = n + 1
+            done("Answer " .. n, { model = "mock-model" })
+        end,
+    }
+    -- what the book keeps: the entry's name to its AI Wiki
+    local book = {}
+    ActionCache.setWikiEntry = function(_f, _cat, name, result) book[name] = { result = result, timestamp = 5 } end
+    ActionCache.getWikiEntry = function(_f, _cat, name) return book[name] end
+    ActionCache.clearWikiEntry = function(_f, _cat, name) book[name] = nil end
+    ActionCache.getXrayCache = function() return { progress_decimal = 0.28, result = "{}" } end
+    SDS.resolve = function()
+        return { readSetting = function(_self, key) return key == "percent_finished" and 0.28 or nil end }
+    end
+    DataAccess.withAccess = function(_plugin, _action, _opts, run) run({}) end
+    -- the view of a version that reaches this far (nil: the reader's own X-Ray)
+    local function view(at)
+        local b = browser(data, file)
+        b.showItemDetail = function() end
+        if at then
+            b.metadata.checkpoint, b.metadata.checkpoint_data = true, { progress_decimal = at, timestamp = 9, result = "{}" }
+        end
+        return b
+    end
+    local function make(b)
+        ui.stack = {}
+        b:runWikiForItem(gil, "characters", "Gil Rook")
+        for i = #ui.stack, 1, -1 do
+            if ui.stack[i]._widget == "wiki" then return ui.stack[i] end
+        end
+    end
+    local function says() return tostring(ui:top().text) end
+    local ok, err = pcall(function()
+        -- a version ahead: nothing is saved with the book, the view has it
+        local ahead = view(0.67)
+        local win = make(ahead)
+        TestRunner:assertEqual(win.title, "AI Wiki: Gil Rook · not saved")
+        TestRunner:assertEqual(says(), "Not saved: made from a version ahead of your place.")
+        TestRunner:assertTrue(win.on_delete == nil and win.on_regenerate ~= nil, "nothing to delete, another one can be made")
+        TestRunner:assertTrue(next(book) == nil, "the book keeps nothing")
+        TestRunner:assertEqual((ahead:_entryWiki("characters", "Gil Rook") or {}).result, "Answer 1", "this view shows it again")
+        TestRunner:assertEqual((ahead:_entryWiki("characters", "Gil Rook") or {}).model, "mock-model")
+        TestRunner:assertTrue(view(0.67):_entryWiki("characters", "Gil Rook") == nil, "the version opened anew has none")
+        TestRunner:assertTrue(view():_entryWiki("characters", "Gil Rook") == nil, "nor has the reader's own X-Ray")
+        -- the reader's own, and a version they have read up to: saved as ever
+        win = make(view())
+        TestRunner:assertTrue(win.title:find("not saved", 1, true) == nil and win.on_delete ~= nil, win.title)
+        TestRunner:assertEqual(book["Gil Rook"].result, "Answer 2")
+        make(view(0.28))
+        TestRunner:assertEqual(book["Gil Rook"].result, "Answer 3")
+        -- a new one made in the version ahead leaves the saved one alone
+        ahead = view(0.67)
+        TestRunner:assertEqual(ahead:_entryWiki("characters", "Gil Rook").result, "Answer 3", "the saved one is shown there")
+        make(ahead)
+        TestRunner:assertEqual(book["Gil Rook"].result, "Answer 3")
+        TestRunner:assertEqual(ahead:_entryWiki("characters", "Gil Rook").result, "Answer 4")
+        -- without spoiler protection every version's is saved
+        features.spoiler_free_chat = false
+        make(view(0.67))
+        TestRunner:assertEqual(book["Gil Rook"].result, "Answer 5")
+    end)
+    features.spoiler_free_chat = nil
+    package.loaded["koassistant.ui.chatgptviewer"] = had_viewer
+    package.loaded["koassistant.ui.dialogs"] = had_dialogs
+    ActionCache.clearWikiEntry, ActionCache.setWikiEntry, ActionCache.getWikiEntry = saved_clear, saved_set, saved_get
+    ActionCache.getXrayCache, SDS.resolve = saved_live, saved_ds
+    DataAccess.withAccess = saved_access
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("Names and matching from a held row keeps the list: no entry page opens under the names screen", function()
     local h = namesHarness()
     local ok, err = pcall(function()
