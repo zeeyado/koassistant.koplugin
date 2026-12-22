@@ -293,7 +293,7 @@ The first model in each provider's list is its default. These tables are generat
 <!-- generated: defaults -->
 | Provider | Default | Also listed |
 |----------|---------|-------------|
-| **Anthropic** | `claude-sonnet-5-5` | `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5`, `claude-sonnet-5`, `claude-opus-5`, `claude-fable-5-1` |
+| **Anthropic** | `claude-sonnet-5-5` | `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-sonnet-5`, `claude-opus-5`, `claude-fable-5-1` |
 | **OpenAI** | `gpt-6.1-terra` | `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6-luna`, `gpt-5.6-terra`, `gpt-6.1-sol`, `gpt-6.2-astra`, `gpt-5.6-luna` |
 | **OpenAI Subscription** | `gpt-6-luna` | `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-5.6-luna` |
 | **DeepSeek** | `deepseek-flash` | `deepseek-v4-pro` |
@@ -301,8 +301,8 @@ The first model in each provider's list is its default. These tables are generat
 | **Groq** | `openai/gpt-oss-120b` | `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` |
 | **Mistral** | `mistral-large-4` | `mistral-large-latest`, `mistral-medium-latest`, `mistral-small-latest`, `ministral-14b-latest`, `ministral-8b-latest`, `ministral-3b-latest` |
 | **xAI** | `grok-4.7` | `grok-4.6`, `grok-4.5`, `grok-4.3`, `grok-4.20-0309-non-reasoning`, `grok-4.20-0309-reasoning` |
-| **OpenRouter** | `anthropic/claude-sonnet-5.5` | `anthropic/claude-opus-5.5`, `anthropic/claude-fable-5.2`, `anthropic/claude-haiku-5.5`, `anthropic/claude-sonnet-5`, `anthropic/claude-opus-5`, `anthropic/claude-fable-5.1`, `openai/gpt-6.1-terra`, `openai/gpt-6.2-sol` and 35 more |
-| **Perplexity** | `perplexity/sonar` | `openai/gpt-6-luna`, `openai/gpt-6.2-sol`, `openai/gpt-6.1-sol`, `openai/gpt-6.1-terra`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-haiku-5-5`, `google/gemini-3.8-flash`, `google/gemini-4-neon` and 1 more |
+| **OpenRouter** | `anthropic/claude-sonnet-5.5` | `anthropic/claude-opus-5.5`, `anthropic/claude-fable-5.2`, `anthropic/claude-haiku-5.5`, `anthropic/claude-sonnet-5.6`, `anthropic/claude-opus-5.6`, `anthropic/claude-sonnet-5`, `anthropic/claude-opus-5`, `anthropic/claude-fable-5.1` and 37 more |
+| **Perplexity** | `perplexity/sonar` | `openai/gpt-6-luna`, `openai/gpt-6.2-sol`, `openai/gpt-6.1-sol`, `openai/gpt-6.1-terra`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-sonnet-5-6`, `anthropic/claude-haiku-5-5`, `google/gemini-3.8-flash` and 2 more |
 | **Z.AI** | `glm-5.2` | `glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.1`, `glm-5`, `glm-5-turbo`, `glm-4.7` and 1 more |
 | **Cohere** | `command-a-plus-05-2026` | `command-a-reasoning-08-2025`, `command-r7b-12-2024` |
 | **Kimi** | `kimi-k3` | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` |
@@ -330,7 +330,7 @@ The community hosts ship short built-in lists (the first id is the default). Som
 | Provider | Built-in list |
 |----------|---------------|
 | **SambaNova** | `gpt-oss-120b`, `GLM-5.3`, `MiniMax-M3.1-Flash`, `gemma-4-31B-it` |
-| **Requesty** | `openai/gpt-6-luna`, `openai/gpt-5.5`, `openai/gpt-5.4`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-opus-5-5`, `anthropic/claude-fable-5.2`, `anthropic/claude-fable-5.1`, `anthropic/claude-sonnet-5` and 7 more |
+| **Requesty** | `openai/gpt-6-luna`, `openai/gpt-5.5`, `openai/gpt-5.4`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-opus-5-5`, `anthropic/claude-sonnet-5-6`, `anthropic/claude-opus-5-6`, `anthropic/claude-fable-5.2` and 9 more |
 | **Doubao** | `doubao-seed-2.0-pro-32k`, `doubao-seed-2.0-pro-256k`, `doubao-seed-2.0-lite`, `doubao-seed-2.0-code` |
 | **Cerebras** | `gpt-oss-120b`, `qwen-3.8-27b` |
 | **MiniMax** | `MiniMax-M3`, `MiniMax-M4`, `MiniMax-M3.1-Flash` |

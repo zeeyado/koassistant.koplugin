@@ -214,8 +214,8 @@ function AnthropicRequest:build(config)
                     end
                     -- Clamp top-of-ladder effort to "high" for models whose reasoning
                     -- profile doesn't list it. The UI offers the full Opus ladder
-                    -- (incl. xhigh/max) for every Anthropic model, so guard here: Opus 4.6+
-                    -- and Sonnet 5 support xhigh/max, Sonnet 4.6 does not.
+                    -- (incl. xhigh/max) for every Anthropic model, so guard here: Opus 4.7+
+                    -- and Sonnet 5 take both, Opus 4.6 and Sonnet 4.6 take max and no xhigh.
                     local eff = request_body.output_config.effort
                     if eff == "max" or eff == "xhigh" then
                         local profile = ModelConstraints.getReasoningProfile("anthropic", model)

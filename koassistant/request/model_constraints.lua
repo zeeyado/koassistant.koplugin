@@ -78,6 +78,8 @@ ModelConstraints.capabilities = {
         -- Models that support adaptive thinking (4.6+)
         -- New mode: thinking = {type = "adaptive"}, output_config = {effort = "..."}
         adaptive_thinking = {
+            "claude-sonnet-5-6",      -- Sonnet 5.6 (adaptive ON at API default, disable and "between_tools" REJECTED; battery 2026-12-22)
+            "claude-opus-5-6",        -- Opus 5.6 (adaptive ON at API default, disable REJECTED; battery 2026-12-22)
             "claude-sonnet-5-5",      -- Sonnet 5.5 (adaptive ON at API default, off = "between_tools")
             "claude-opus-5-5",        -- Opus 5.5 (adaptive ON at API default, disable REJECTED)
             "claude-fable-5-2",       -- Fable 5.2 (adaptive ON at API default, disable REJECTED; battery 2026-11-18)
@@ -96,6 +98,8 @@ ModelConstraints.capabilities = {
         -- (Opus 5: "temperature is deprecated for this model", verified 2026-07-25);
         -- the builder strips them.
         no_sampling_params = {
+            "claude-sonnet-5-6",      -- "temperature is deprecated for this model" (battery 2026-12-22)
+            "claude-opus-5-6",        -- the same sentence (battery 2026-12-22)
             "claude-sonnet-5-5",
             "claude-opus-5-5",
             "claude-fable-5-2",       -- "temperature is deprecated for this model" (battery 2026-11-18)
@@ -113,8 +117,10 @@ ModelConstraints.capabilities = {
         -- send tool_choice auto instead (anthropic_request.lua); a round that answers
         -- in prose is accepted by the runner. Under auto both called the tool and the
         -- two-round replay held. Sonnet 5.5 the same (probed 2026-09-29), and Fable 5.2
-        -- (battery 2026-11-18).
+        -- (battery 2026-11-18), and Sonnet 5.6 and Opus 5.6 (batteries 2026-12-22).
         no_forced_tool_choice = {
+            "claude-sonnet-5-6",
+            "claude-opus-5-6",
             "claude-sonnet-5-5",
             "claude-opus-5-5",
             "claude-fable-5-2",
@@ -279,6 +285,8 @@ ModelConstraints.capabilities = {
         no_forced_tool_choice = {
             "anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5", "anthropic/claude-fable-5.1",
             "anthropic/claude-fable-5.2",   -- battery 2026-11-18: "Provider returned error" on a forced call, auto calls the tool
+            "anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6",   -- batteries 2026-12-22: "This model does not
+                                                                          -- support forced tool use. Use automatic tool choice."
             "qwen/qwen3.8-",   -- Qwen backends refuse "required" (probed on 3.8-flash here and all four
                                -- 3.8 ids direct); "qwen/qwen3" grants their tools
         },
@@ -718,7 +726,12 @@ ModelConstraints._max_output_tokens = {
         ["claude-fable-5"] = 128000,     -- 128K (OpenRouter catalog 2026-08-06; matches 5-family)
         ["claude-opus-4-8"] = 128000,    -- 128K max output
         ["claude-haiku-5-5"] = 128000,   -- oversized-request error text (battery 2026-10-08); docs agree
-        ["claude-sonnet-4-6"] = 64000,
+        -- "max_tokens: 10000000 > 128000, which is the maximum allowed number of output
+        -- tokens for <model>" from each of the three (hand requests 2026-12-22; Sonnet 4.6
+        -- stood at 64000 here, the two Opus ids had no entry).
+        ["claude-opus-4-7"] = 128000,
+        ["claude-opus-4-6"] = 128000,
+        ["claude-sonnet-4-6"] = 128000,
         ["claude-haiku-4-5"] = 64000,
     },
     openai = {
@@ -1202,6 +1215,18 @@ ModelConstraints.reasoning_profiles = {
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } },
           needs_no_sampling = true },
+        -- Opus 5.6 (2026-12-21, $4/$20; battery 2026-12-22): the Opus 5.5 shape.
+        -- thinking.type:disabled is REJECTED ("Use thinking.type.adaptive and to minimize
+        -- thinking, set output_config.effort to low"), so off is the lowest effort. Effort
+        -- low..max accepted, budget mode rejected, 128K out, rejects sampling, refuses a
+        -- forced tool call. No thinking block on the battery's two bare prompts (adaptive
+        -- skips easy ones), one at effort high.
+        -- Listed BEFORE claude-opus-5 (disable accepted), which would prefix-match it.
+        { match = "claude-opus-5-6", axis = "adaptive_effort", default_state = "on",
+          can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { state = "on", option = "max" } },
+          needs_no_sampling = true },
         -- Opus 5.5 (2026-09-22, $4/$20, probed 2026-09-28): adaptive thinking ON at the API
         -- default like Opus 5, but thinking.type:disabled is REJECTED ("Use
         -- thinking.type.adaptive"), so minimal drops to the lowest effort. Full effort
@@ -1247,12 +1272,29 @@ ModelConstraints.reasoning_profiles = {
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } },
           needs_no_sampling = true },
-        -- Opus 4.6: adaptive, full effort ladder, requires temp=1.0 when on.
+        -- Opus 4.6: adaptive, low/medium/high/max, requires temp=1.0 when on. No xhigh
+        -- (it came with Opus 4.7): "This model does not support effort level 'xhigh'.
+        -- Supported levels: high, low, max, medium." (a hand request 2026-12-22; the row
+        -- had offered it, and Anthropic's own model list states the four).
         { match = "claude-opus-4-6", axis = "adaptive_effort", default_state = "off",
           can_disable = true, can_enable = true,
-          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          options = { "low", "medium", "high", "max" }, default_option = "high",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } },
           needs_temp_1 = true },
+        -- Sonnet 5.6 (2026-12-21, $2/$10; battery 2026-12-22): unlike Sonnet 5.5 it has NO
+        -- off. thinking.type:disabled and "between_tools" are both REJECTED (the same
+        -- sentence: "Use thinking.type.adaptive and to minimize thinking, set
+        -- output_config.effort to low"), so off is the lowest effort. A thinking block on
+        -- the bare request, effort low..max accepted, budget mode rejected, 128K out,
+        -- rejects sampling, refuses a forced tool call. An action's off, sent as low,
+        -- costs what Sonnet 5.5's real off costs (six short tasks each, 2026-12-22: 1.9 s
+        -- and 166 output tokens against 2.2 s and 167).
+        -- Listed BEFORE claude-sonnet-5 (disable accepted), which would prefix-match it.
+        { match = "claude-sonnet-5-6", axis = "adaptive_effort", default_state = "on",
+          can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { state = "on", option = "max" } },
+          needs_no_sampling = true },
         -- Sonnet 5.5 (2026-09-28, $2/$10, probed 2026-09-29): adaptive thinking ON at the
         -- API default like Sonnet 5, but it thinks on fewer prompts (none on the math and
         -- page-count probes, a silent thinking block on a number-theory one).
@@ -1274,11 +1316,13 @@ ModelConstraints.reasoning_profiles = {
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } },
           needs_no_sampling = true },
-        -- Sonnet 4.6: adaptive (preferred over legacy budget mode), low/medium/high.
+        -- Sonnet 4.6: adaptive (preferred over legacy budget mode), low/medium/high/max.
+        -- max is accepted and xhigh refused with Opus 4.6's sentence (hand requests
+        -- 2026-12-22; the row had stopped at high, Anthropic's own model list states max).
         { match = "claude-sonnet-4-6", axis = "adaptive_effort", default_state = "off",
           can_disable = true, can_enable = true,
-          options = { "low", "medium", "high" }, default_option = "high",
-          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } },
+          options = { "low", "medium", "high", "max" }, default_option = "high",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } },
           needs_temp_1 = true },
         -- Haiku 5.5 (2026-10-07, battery 2026-10-08): the Sonnet 5 / Opus 5 shape. Adaptive
         -- thinking ON at the API default (thinking block with nothing sent; default effort
@@ -1589,6 +1633,16 @@ ModelConstraints.reasoning_profiles = {
         { match = "anthropic/claude-opus-5.5", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
           stance_map = { minimal = { option = "low" }, maximum = { option = "max" } } },
+        -- Opus 5.6 and Sonnet 5.6 (batteries 2026-12-22): "Reasoning is mandatory for
+        -- this endpoint and cannot be disabled" for none and enabled=false; minimal..max
+        -- accepted, 128K out. The catch-all below sent enabled=false on Minimal and for
+        -- an action's off.
+        { match = "anthropic/claude-opus-5.6", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { option = "max" } } },
+        { match = "anthropic/claude-sonnet-5.6", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { option = "max" } } },
         { match = "anthropic/claude-fable-5.1", axis = "effort", default_state = "off", can_disable = true, can_enable = true,
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
@@ -1732,6 +1786,15 @@ ModelConstraints.reasoning_profiles = {
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
           stance_map = { minimal = { option = "low" }, maximum = { option = "max" } } },
         { match = "anthropic/claude-opus-5-5", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { option = "max" } } },
+        -- Sonnet 5.6 and Opus 5.6 mirror their OpenRouter rows (batteries there
+        -- 2026-12-22: enabled=false refused; unprobed here). Ids as Requesty's catalog
+        -- spells them (2026-12-22).
+        { match = "anthropic/claude-sonnet-5-6", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { option = "low" }, maximum = { option = "max" } } },
+        { match = "anthropic/claude-opus-5-6", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
           stance_map = { minimal = { option = "low" }, maximum = { option = "max" } } },
         { match = "anthropic/claude-fable-5.1", axis = "effort", default_state = "off", can_disable = true, can_enable = true,

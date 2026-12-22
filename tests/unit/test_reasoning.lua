@@ -921,9 +921,10 @@ TestRunner:test("Maximum on Opus 4.8 -> max effort, needs_no_sampling", function
     TestRunner:assertEqual(params.output_config.effort, "max", "output_config effort")
 end)
 
-TestRunner:test("Maximum on Sonnet 4.6 -> high effort (no max), needs_temp_1", function()
+TestRunner:test("Maximum on Sonnet 4.6 -> max effort, needs_temp_1", function()
+    -- max is accepted (a hand request 2026-12-22); the row stopped at high until then
     local d = ModelConstraints.resolveReasoning("anthropic", "claude-sonnet-4-6", { global_stance = "maximum" })
-    TestRunner:assertEqual(d.effort, "high", "high effort (sonnet has no max)")
+    TestRunner:assertEqual(d.effort, "max", "max effort")
     TestRunner:assertTrue(d.needs_temp_1, "needs_temp_1")
     TestRunner:assertFalse(d.needs_no_sampling, "sonnet keeps sampling params")
 end)
