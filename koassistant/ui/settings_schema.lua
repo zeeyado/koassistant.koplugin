@@ -4145,7 +4145,7 @@ local SettingsSchema = {
                         }
                         return T(_("Book Tools Lookup Effort: %1"), labels[effort] or effort)
                     end,
-                    help_text = _("How much searching AI Book Tools may do per question.\n\nQuick: up to 4 lookups in 2 rounds, fastest, for simple factual questions.\nStandard: up to 8 lookups in 4 rounds, a good balance.\nThorough: up to 16 lookups in 6 rounds, with a larger passage budget; slower and costlier, for questions that need evidence from many places in the book."),
+                    help_text = _("How much searching AI Book Tools may do per question.\n\nQuick: up to 4 lookups in 2 rounds, fastest, for simple factual questions.\nStandard: up to 8 lookups in 6 rounds, a good balance.\nThorough: up to 16 lookups in 10 rounds, with a larger passage budget; slower and costlier, for questions that need evidence from many places in the book."),
                     path = "features.tool_lookup_effort",
                     default = "standard",
                     options = {

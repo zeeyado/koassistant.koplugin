@@ -19,13 +19,30 @@ local BookToolRunner = {}
 -- effort's (B402).
 local EFFORT_BUDGETS = {
     quick    = { turns = 2, calls = 4,  bundle_chars = 32000 },
-    standard = { turns = 4, calls = 8,  bundle_chars = 32000 },
-    thorough = { turns = 6, calls = 16, bundle_chars = 48000 },
+    standard = { turns = 6, calls = 8,  bundle_chars = 32000 },
+    thorough = { turns = 10, calls = 16, bundle_chars = 48000 },
 }
+-- A search about a passage starts from this much of the text before it (characters).
+local RUN_UP_CHARS = 5000
 local function budgetFor(features)
     return EFFORT_BUDGETS[(features or {}).tool_lookup_effort] or EFFORT_BUDGETS.standard
 end
 BookToolRunner.budgetFor = budgetFor  -- exposed for unit tests
+
+-- What is left, said with every round's results: lookups AND rounds. Told the lookups alone
+-- the model planned for rounds it did not have, and its search was cut off in the middle
+-- (20 of 48 typed questions, B992).
+local function budgetLeft(budget, turns, calls)
+    local rounds = math.max(0, budget.turns - turns)
+    local left = string.format("%d of %d lookups and %d of %d rounds remaining",
+        math.max(0, budget.calls - calls), budget.calls, rounds, budget.turns)
+    if rounds == 1 then
+        left = left .. ". The next round is the last one: ask for everything you still need in it, "
+            .. "and read the pages the hits point to rather than only searching again."
+    end
+    return left
+end
+BookToolRunner._budgetLeft = budgetLeft  -- exposed for unit tests
 -- Diagnostic blocks (lookups trace, raw tool-result dump, token usage) are emitted only
 -- when features.tool_workflow_diagnostics is on (gated in finish()); off by default. The dump
 -- can contain raw book-text snippets, so it must never ship on for ordinary users.
@@ -53,7 +70,20 @@ local FINAL_NOTE_CURRENT = " Do not use or reveal any information about events o
 -- (streamed, web-search-capable) request with the gathered passages injected.
 local GATHER_INSTRUCTIONS = [[
 
-GATHER PHASE: Do not answer the user's question yet. Use the book tools (search_book, read_around, toc) to collect the passages needed to answer it; batch related lookups in one call. To find a chapter or essay by its title, call toc with title_contains rather than searching the text for the title. When you have gathered enough evidence — or if the question needs no book lookups — call the done tool. In this phase respond only with tool calls, never with prose. Every tool result carries a notes field stating what it could not search, list or read: read it before deciding you are done.]]
+GATHER PHASE: Do not answer the user's question yet. Use the book tools (search_book, read_around, toc) to collect the passages needed to answer it; batch related lookups in one call. To find a chapter or essay by its title, call toc with title_contains rather than searching the text for the title. A hit is one sentence: read around the hits that seem to answer before you are done, with enough pages to hold the whole scene or argument. When you have gathered enough evidence — or if the question needs no book lookups — call the done tool. In this phase respond only with tool calls, never with prose. Every tool result carries a notes field stating what it could not search, list or read: read it before deciding you are done.]]
+
+-- What the lookup round of an action is told beside the task (gatherForAction, B992). Told the
+-- action's name and the passage alone, every model looked up the passage's own sentences and
+-- read the reader's own page, and brought nothing the answer did not have.
+local PASSAGE_TASK = "The reader selected a passage in the text they are reading and asked for the task below. Another request writes the answer, from the passage and from what you collect now."
+local PASSAGE_KNOWN = "The passage and the text above are already handed to that request: do not search for the passage's own sentences, and do not read those pages again."
+local PASSAGE_ALONE = "The passage is already handed to that request: do not search for its own sentences. Read the page it stands on only when what is around it is needed."
+local PASSAGE_COLLECT = [[
+Collect what the passage rests on and what is above does not explain: the earlier scenes, events, people, objects, promises, terms or arguments it refers to, answers or follows from.
+- First settle what these are, and which parts of the contents they are likely to stand in.
+- Search for each by names and concrete words the text itself would use at that place, not by the wording of the passage. Give two or three wordings where it may have used another word (a synonym, a title, a nickname, a first name alone).
+- Read around the hits that tell of it: a hit's one sentence is not enough to explain from.
+- When nothing of that kind is missing, call done.]]
 
 local FUNCTION_DECLARATIONS = {
     {
@@ -237,6 +267,9 @@ local function appendScopeMessage(messages, scope)
         table.insert(lines, string.format("Readable page range: 1-%s", tostring(scope.end_page or "?")))
         table.insert(lines, string.format("Do not request or infer content after page %s.", tostring(scope.end_page or "?")))
     end
+    if scope.page_chars then
+        table.insert(lines, string.format("A page holds about %d characters on this screen.", scope.page_chars))
+    end
     -- The book's language decides the search language: an English question about a
     -- German book still needs German queries, and nothing else tells the model that.
     if scope.language then
@@ -265,6 +298,7 @@ local function scopeForMessage(tools, ui, features)
     local scope = tools:getScope()
     scope.language = BookSettings.resolveBookTextLanguage(ui and ui.doc_settings, features,
         tools:getBookLanguage())
+    scope.page_chars = tools:pageChars()
     return scope
 end
 
@@ -688,9 +722,11 @@ local function formatToolResultText(name, result)
             return table.concat(lines, "\n")
         else
             local range = result.range or {}
-            local lines = { string.format("read_around: pp. %s-%s",
-                tostring(range.start_page or "?"),
-                tostring(range.end_page or "?")) }
+            -- (a heading of its own: what the app read before the first lookup, readUpTo)
+            local lines = { result.heading and (result.heading .. ":")
+                or string.format("read_around: pp. %s-%s",
+                    tostring(range.start_page or "?"),
+                    tostring(range.end_page or "?")) }
             noteLines(lines, result.notes)
             table.insert(lines, "  " .. (result.text or ""))
             return table.concat(lines, "\n")
@@ -1556,8 +1592,7 @@ function BookToolRunner.run(params)
                         -- fields, so it never leaks to the user.
                         local last_result = executed[#executed].result
                         if type(last_result) == "table" then
-                            last_result.lookup_budget = string.format("%d of %d lookups remaining",
-                                math.max(0, budget.calls - tool_calls), budget.calls)
+                            last_result.lookup_budget = budgetLeft(budget, tool_turns, tool_calls)
                         end
                         -- Keep the gather conversation going in the provider's native wire shape.
                         ToolWire.appendToolTurn(provider, messages, answer.raw_assistant_turn, executed)
@@ -1625,8 +1660,7 @@ function BookToolRunner.run(params)
                         -- Budget-aware prompt: see the step_gather counterpart above.
                         local last_result = executed[#executed].result
                         if type(last_result) == "table" then
-                            last_result.lookup_budget = string.format("%d of %d lookups remaining",
-                                math.max(0, budget.calls - tool_calls), budget.calls)
+                            last_result.lookup_budget = budgetLeft(budget, tool_turns, tool_calls)
                         end
                         -- Serialize the model echo + tool results in the provider's native shape.
                         ToolWire.appendToolTurn(provider, messages, answer.raw_assistant_turn, executed)
@@ -1705,6 +1739,37 @@ function BookToolRunner.run(params)
     return step()
 end
 
+--- What an action asks, for the lookup round (B992): its own prompt, without what stands for
+--- material (that round gets none of it) and without the work's name (the answering request
+--- names it, as the reader's Book info allows). Model-facing, never translated.
+function BookToolRunner.actionTask(action)
+    action = action or {}
+    local name = "Task: " .. tostring(action.text or action.id or "action")
+    local prompt = type(action.prompt) == "string" and action.prompt or ""
+    prompt = prompt:gsub('From "{title}"{author_clause}%.?{doi_clause}', "")  -- the built-ins' own naming line
+        :gsub("{highlighted_text}", "the passage below")
+        :gsub("{title}", "the text"):gsub("{author}", "its author")
+        :gsub("{[%w_]+}", "")
+        :gsub("[ \t]+\n", "\n"):gsub("\n\n\n+", "\n\n")
+        :gsub("^%s+", ""):gsub("%s+$", "")
+    if prompt == "" then return name end
+    return name .. "\n\n" .. prompt
+end
+
+-- The lookup round's first message: the task, the passage, what leads up to it, and what to
+-- collect. A run with no passage (an action about the whole work) is told its task alone.
+local function gatherMessage(task, passage, run_up)
+    if type(passage) ~= "string" or passage == "" then return task end
+    local parts = { PASSAGE_TASK, "[Task]\n" .. task, "[The passage]\n" .. passage }
+    if run_up then
+        table.insert(parts, "[" .. run_up.heading .. "]\n" .. run_up.text)
+    end
+    table.insert(parts, "[What to collect]\n" .. (run_up and PASSAGE_KNOWN or PASSAGE_ALONE)
+        .. "\n" .. PASSAGE_COLLECT)
+    return table.concat(parts, "\n\n")
+end
+BookToolRunner._gatherMessage = gatherMessage  -- exposed for unit tests
+
 -- Standalone gather (D3 smart retrieval — tools_ux_plan.md §4): phase 1 ONLY, for
 -- predefined actions. Runs the done-terminated tool loop against a synthetic question
 -- and hands back the assembled bundle instead of dispatching a generate phase — the
@@ -1712,7 +1777,10 @@ end
 -- text. No chat history is involved; activation is the popup's explicit source choice,
 -- so posture/_tools_active play no role here (only sessionEligible, checked by the
 -- popup before offering the option).
--- params: { question, query_fn, config, ui, settings,
+-- What leads up to a passage is read by the app before the first round (BookTools:readUpTo):
+-- it goes into the question and ends the bundle; it is no lookup and is not counted.
+-- params: { question = what is asked (actionTask), passage = the selected text or nil,
+--           query_fn, config, ui, settings,
 --           on_complete(bundle|nil, info) } — bundle is a string ("" = zero-gather);
 --           nil bundle means the gather failed, with info = { cancelled = true } or
 --           { error = msg }. On success info = { tool_calls = N, trace = {...} }
@@ -1744,8 +1812,7 @@ function BookToolRunner.gatherForAction(params)
     local reading_scope = scope_override or resolveReadingScope(config, params.ui)
     local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope))
     local budget = budgetFor(features)
-    local messages = { { role = "user", content = params.question or "" } }
-    appendScopeMessage(messages, scopeForMessage(tools, params.ui, features))
+    local messages
     local trace = {}
     local tool_outputs = {}
     local tool_turns = 0
@@ -1784,9 +1851,15 @@ function BookToolRunner.gatherForAction(params)
         on_complete(bundle, info)
     end
 
+    -- What leads up to the passage stands last, next to the task, where it stands when the
+    -- text itself is sent; its room is kept from the start, whatever the lookups bring.
+    local run_up_text = ""
     local function deliver()
-        finish(buildGatherBundle(tool_outputs, budget.bundle_chars),
-            { tool_calls = tool_calls, trace = trace })
+        local bundle = buildGatherBundle(tool_outputs, budget.bundle_chars - #run_up_text)
+        if run_up_text ~= "" then
+            bundle = bundle == "" and run_up_text or bundle .. "\n\n" .. run_up_text
+        end
+        finish(bundle, { tool_calls = tool_calls, trace = trace })
     end
 
     -- The readable text fits the reader's size and the model: the action gets it in full,
@@ -1797,6 +1870,15 @@ function BookToolRunner.gatherForAction(params)
         finish(wholeTextBlock(whole), { tool_calls = 0, trace = { wholeTextTraceLine(whole) }, whole_text = true })
         return nil
     end
+
+    local run_up = params.passage and tools:readUpTo(params.passage, RUN_UP_CHARS) or nil
+    if run_up then
+        run_up_text = formatToolResultText("read_around", run_up)
+        table.insert(trace, string.format("read before the first lookup: pp. %d-%d, what leads up to the passage",
+            run_up.range.start_page, run_up.range.end_page))
+    end
+    messages = { { role = "user", content = gatherMessage(params.question or "", params.passage, run_up) } }
+    appendScopeMessage(messages, scopeForMessage(tools, params.ui, features))
 
     local step
     step = function()
@@ -1869,8 +1951,7 @@ function BookToolRunner.gatherForAction(params)
                         -- Budget-aware prompt: see the step_gather counterpart in run().
                         local last_result = executed[#executed].result
                         if type(last_result) == "table" then
-                            last_result.lookup_budget = string.format("%d of %d lookups remaining",
-                                math.max(0, budget.calls - tool_calls), budget.calls)
+                            last_result.lookup_budget = budgetLeft(budget, tool_turns, tool_calls)
                         end
                         ToolWire.appendToolTurn(provider, messages, answer.raw_assistant_turn, executed)
                     end

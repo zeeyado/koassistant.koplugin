@@ -727,7 +727,10 @@ local function smartRetrievalFrom(gather, shown)
         .. "\nreturn runSmartRetrieval"
     local widget = { new = function(_self, o) return o end }
     local env = setmetatable({
-        BookToolRunner = { gatherForAction = gather },
+        BookToolRunner = {
+            gatherForAction = gather,
+            actionTask = require("koassistant.tools.book_tool_runner").actionTask,
+        },
         queryChatGPT = function() end,
         UIManager = { show = function(_self, w) shown[#shown + 1] = w.text end },
         InfoMessage = widget,
@@ -791,13 +794,21 @@ end)
 TestRunner:test("a book search that ends well keeps the allowance for the run it was given to", function()
     local marks, shown, proceeded = {}, {}, 0
     local features = beforeSearch(marks)
-    local run = smartRetrievalFrom(function(params) params.on_complete("the passages", { tool_calls = 2 }) end, shown)
+    local asked
+    local run = smartRetrievalFrom(function(params)
+        asked = params
+        params.on_complete("the passages", { tool_calls = 2 })
+    end, shown)
     local at_dispatch
-    run({ text = "Explain" }, "explain", "a passage", {}, { features = features }, nil, function()
-        proceeded = proceeded + 1
-        at_dispatch = nextRunMaySendText(features)
-    end)
+    run({ text = "Explain", prompt = "Say what {highlighted_text} answers to." }, "explain", "a passage", {},
+        { features = features }, nil, function()
+            proceeded = proceeded + 1
+            at_dispatch = nextRunMaySendText(features)
+        end)
     TestRunner:assertEqual(proceeded, 1, "the action runs")
+    TestRunner:assertEqual(asked.question, "Task: Explain\n\nSay what the passage below answers to.",
+        "the search is told what the action asks (B992)")
+    TestRunner:assertEqual(asked.passage, "a passage", "and the passage")
     TestRunner:assertTrue(at_dispatch, "with its allowance, which the dispatch consumes")
     TestRunner:assertEqual(features._forced_document_context, "the passages")
     TestRunner:assertEqual(features._source_mode, "smart_retrieval")

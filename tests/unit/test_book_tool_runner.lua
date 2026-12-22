@@ -759,7 +759,7 @@ TestRunner:test("gather: budget exhaustion generates from what was gathered", fu
     local gen_messages
     local function query_fn(messages, _config, callback)
         calls = calls + 1
-        if calls <= 4 then  -- MAX_TOOL_TURNS rounds, never calls done
+        if calls <= 6 then  -- the standard budget's rounds, never calls done
             callback(true, searchCallAnswer("q" .. calls))
         else
             gen_messages = messages
@@ -773,7 +773,7 @@ TestRunner:test("gather: budget exhaustion generates from what was gathered", fu
         ui = makeUi(),
         on_complete = function() end,
     })
-    TestRunner:assertEqual(calls, 5, "4 gather rounds (MAX_TOOL_TURNS) + generate")
+    TestRunner:assertEqual(calls, 7, "6 gather rounds (the standard budget) + generate")
     local has_bundle, has_tool_turn = false, false
     for _i, m in ipairs(gen_messages) do
         if type(m.content) == "string" and m.content:find("Passages retrieved", 1, true) then
@@ -1126,7 +1126,8 @@ TestRunner:test("gather: the whole-text check stops extracting as soon as the bu
         on_complete = function() end,
     })
     TestRunner:assertEqual(calls, 2, "over budget: the rounds ran")
-    TestRunner:assertTrue(extracted <= 3, "three sampled pages decide it, pages extracted: " .. extracted)
+    -- (three more for how much a page holds, which the model is told)
+    TestRunner:assertTrue(extracted <= 6, "three sampled pages decide it, pages extracted: " .. extracted)
     -- A huge range: the same three samples, never a walk.
     extracted = 0
     ui.document.info.number_of_pages = 5000
@@ -1142,7 +1143,7 @@ TestRunner:test("gather: the whole-text check stops extracting as soon as the bu
         ui = ui,
         on_complete = function() end,
     })
-    TestRunner:assertTrue(extracted <= 3, "a 5,000-page range costs three samples, pages extracted: " .. extracted)
+    TestRunner:assertTrue(extracted <= 6, "a 5,000-page range costs three samples, pages extracted: " .. extracted)
 end)
 
 TestRunner:test("gatherForAction: a readable text that fits is returned whole", function()
@@ -1421,11 +1422,11 @@ TestRunner:test("budgetFor maps the effort dial; unknown/missing fall back to st
     TestRunner:assertEqual(q.calls, 4, "quick calls")
     TestRunner:assertEqual(q.bundle_chars, 32000, "quick bundle")
     local st = BookToolRunner.budgetFor({})
-    TestRunner:assertEqual(st.turns, 4, "standard turns (default)")
+    TestRunner:assertEqual(st.turns, 6, "standard turns (default)")
     TestRunner:assertEqual(st.calls, 8, "standard calls (default)")
     TestRunner:assertEqual(st.bundle_chars, 32000, "standard bundle")
     local th = BookToolRunner.budgetFor({ tool_lookup_effort = "thorough" })
-    TestRunner:assertEqual(th.turns, 6, "thorough turns")
+    TestRunner:assertEqual(th.turns, 10, "thorough turns")
     TestRunner:assertEqual(th.calls, 16, "thorough calls")
     TestRunner:assertEqual(th.bundle_chars, 48000, "thorough bundle")
     local bogus = BookToolRunner.budgetFor({ tool_lookup_effort = "extreme" })
@@ -1455,7 +1456,7 @@ TestRunner:test("gather instructions state the total lookup budget", function()
         on_complete = function() end,
     })
     TestRunner:assertTrue(
-        first_config.system.text:find("You may use at most 8 lookups in total, across at most 4 rounds.", 1, true) ~= nil,
+        first_config.system.text:find("You may use at most 8 lookups in total, across at most 6 rounds.", 1, true) ~= nil,
         "standard budget stated in the gather instructions")
 
     first_config = nil
@@ -1470,6 +1471,17 @@ TestRunner:test("gather instructions state the total lookup budget", function()
     TestRunner:assertTrue(
         first_config.system.text:find("You may use at most 4 lookups in total, across at most 2 rounds.", 1, true) ~= nil,
         "quick budget stated in the gather instructions")
+end)
+
+TestRunner:test("what is left of the budget: lookups and rounds, and that the next round is the last (B992)", function()
+    local budget = BookToolRunner.budgetFor({})
+    TestRunner:assertEqual(BookToolRunner._budgetLeft(budget, 2, 3), "5 of 8 lookups and 4 of 6 rounds remaining",
+        "both are told")
+    local last = BookToolRunner._budgetLeft(budget, 5, 6)
+    TestRunner:assertTrue(last:find("2 of 8 lookups and 1 of 6 rounds remaining. The next round is the last one", 1, true) == 1,
+        "the last round is announced: " .. last)
+    TestRunner:assertEqual(BookToolRunner._budgetLeft(budget, 6, 9), "0 of 8 lookups and 0 of 6 rounds remaining",
+        "never below nothing")
 end)
 
 TestRunner:test("the round's last tool result carries the remaining lookup budget", function()
@@ -1513,7 +1525,7 @@ TestRunner:test("the round's last tool result carries the remaining lookup budge
             end
         end
     end
-    TestRunner:assertEqual(budget_note, "7 of 8 lookups remaining",
+    TestRunner:assertEqual(budget_note, "7 of 8 lookups and 5 of 6 rounds remaining",
         "remaining budget rides the round's last tool result")
 end)
 
@@ -1592,6 +1604,89 @@ TestRunner:test("gatherForAction: search then done returns the bundle and call c
     TestRunner:assertTrue(first_config.system.text:find("GATHER PHASE", 1, true) ~= nil,
         "gather instructions used")
     TestRunner:assertEqual(first_config.tools.mode, "ANY", "gather rounds force a tool call")
+end)
+
+TestRunner:test("actionTask: the action's own prompt, without what stands for material or names the work (B992)", function()
+    TestRunner:assertEqual(BookToolRunner.actionTask({ text = "Explain in Context", prompt = [[Explain this passage in context.
+
+From "{title}"{author_clause}.{doi_clause}
+
+{highlighted_text}
+
+{document_context_section}
+
+Say what it answers to in "{title}" by {author}.   ]] }), [[Task: Explain in Context
+
+Explain this passage in context.
+
+the passage below
+
+Say what it answers to in "the text" by its author.]], "the task")
+    TestRunner:assertEqual(BookToolRunner.actionTask({ text = "Mine", prompt = "{highlighted_text_section}" }), "Task: Mine",
+        "a prompt that is material alone")
+    TestRunner:assertEqual(BookToolRunner.actionTask({ id = "x" }), "Task: x", "an action without a prompt")
+end)
+
+TestRunner:test("the lookup round of an action about a passage is told what to collect (B992)", function()
+    local message = BookToolRunner._gatherMessage("Task: X", "He gave it back.", {
+        heading = "The text that leads up to the passage", text = "Before it.",
+    })
+    local at = 0
+    for _idx, part in ipairs({ "[Task]\nTask: X", "[The passage]\nHe gave it back.",
+        "[The text that leads up to the passage]\nBefore it.", "[What to collect]", "do not read those pages again" }) do
+        local found = message:find(part, at + 1, true)
+        TestRunner:assertTrue(found ~= nil, "in this order: " .. part)
+        at = found or at
+    end
+    local alone = BookToolRunner._gatherMessage("Task: X", "He gave it back.", nil)
+    TestRunner:assertTrue(alone:find("leads up to", 1, true) == nil and alone:find("the text above", 1, true) == nil,
+        "nothing is said of a text it was not given")
+    TestRunner:assertEqual(BookToolRunner._gatherMessage("Task: X", nil, nil), "Task: X", "no passage: the task alone")
+end)
+
+TestRunner:test("gatherForAction: what leads up to the passage goes ahead of the lookups and ends the bundle (B992)", function()
+    local ui = makeUi()
+    ui.document.getPageText = function(_self, page)
+        return page == 1 and "Alice saw the white rabbit. Daisy was mentioned in a letter. The garden"
+            or "path curved behind the old house. She read the letter again."
+    end
+    local first_message
+    local calls = 0
+    local function query_fn(messages, _config, callback)
+        calls = calls + 1
+        if calls == 1 then
+            first_message = messages[1].content
+            callback(true, {
+                _tool_calls = true,
+                calls = { { name = "search_book", args = { query = "Daisy" } } },
+                raw_assistant_turn = { role = "model", parts = {
+                    { functionCall = { name = "search_book", args = { query = "Daisy" } } } } },
+            })
+        else
+            callback(true, {
+                _tool_calls = true,
+                calls = { { name = "done", args = {} } },
+                raw_assistant_turn = { role = "model", parts = {} },
+            })
+        end
+    end
+    local bundle, info
+    BookToolRunner.gatherForAction({
+        question = "Task: Explain in Context",
+        passage = "She read the letter again.",
+        query_fn = query_fn,
+        config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } },
+        ui = ui,
+        on_complete = function(b, i) bundle, info = b, i end,
+    })
+    local text = "Alice saw the white rabbit. Daisy was mentioned in a letter. The garden path curved behind the old house. "
+        .. "She read the letter again."
+    TestRunner:assertTrue(first_message:find(text, 1, true) ~= nil, "the first request holds the text before the passage")
+    TestRunner:assertTrue(bundle:sub(-#text) == text, "the bundle ends with it: " .. bundle)
+    local hit = bundle:find("Daisy was mentioned in a letter.", 1, true)
+    TestRunner:assertTrue(hit ~= nil and hit < #bundle - #text, "after what the lookups found")
+    TestRunner:assertEqual(info.tool_calls, 1, "it is no lookup")
+    TestRunner:assertTrue(info.trace[1]:find("read before the first lookup: pp. 1-2", 1, true) == 1, "and stands in the trace")
 end)
 
 TestRunner:test("gatherForAction: immediate done returns an empty bundle (zero-gather)", function()

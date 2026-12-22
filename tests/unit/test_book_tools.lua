@@ -215,13 +215,119 @@ TestRunner:test("hidden flows are honored and reported on search and toc", funct
     TestRunner:assertTrue(hasNote(toc.notes, "2 entries are in sections the reader has hidden"), "hidden entries counted")
 end)
 
-TestRunner:test("search snippets are concordance-sized", function()
+TestRunner:test("a hit is its whole sentence, and twelve words a side of a very long one (B992)", function()
+    local function words(from, to)
+        local out = {}
+        for i = from, to do out[#out + 1] = "word" .. i end
+        return table.concat(out, " ")
+    end
     local tools = makeToolsWithPages({
-        "One two three four five Daisy six seven eight nine ten eleven.",
+        "One two three four five Daisy six seven eight nine ten eleven. "
+            .. words(1, 30) .. " lantern " .. words(31, 60) .. ".",
     }, 1, {})
-    local result = tools:searchBook({ query = "Daisy" })
+    local result = tools:searchBook({ queries = { "Daisy", "lantern" } })
     TestRunner:assertTrue(result.ok, "search ok")
-    TestRunner:assertEqual(result.queries[1].results[1].snippet, "One two three four five Daisy six seven eight nine ten...", "concordance snippet")
+    TestRunner:assertEqual(result.queries[1].results[1].snippet,
+        "One two three four five Daisy six seven eight nine ten eleven.", "a sentence is shown whole")
+    TestRunner:assertEqual(result.queries[2].results[1].snippet,
+        "..." .. words(19, 30) .. " lantern " .. words(31, 42) .. "...", "a long one around the match")
+end)
+
+-- A reflowable book: one text whose pages are cut anywhere in it, inside a sentence and inside
+-- a word too ("|" marks the cuts).
+local PagedText = require("paged_text_doc")
+local function makeReflowable(marked, page, scope)
+    local cuts, plain, at = { 0 }, {}, 0
+    for piece in (marked .. "|"):gmatch("(.-)|") do
+        at = at + #piece
+        plain[#plain + 1] = piece
+        cuts[#cuts + 1] = at
+    end
+    cuts[#cuts] = nil  -- (the text's end is no page's start)
+    local doc = PagedText.new(table.concat(plain), cuts)
+    doc.page = page or #cuts
+    local ui = { document = doc, view = { state = { page = doc.page } } }
+    return BookTools:new(ui, { enable_book_text_extraction = true, reading_scope = scope or "full" })
+end
+
+local THIEF = "The door was shut. He pictured the thief with the |casket in his frozen hand. Nobody came. "
+    .. "|They held a lan|tern up. Then they left.| The end."
+
+TestRunner:test("a sentence cut by a page break is shown whole on both pages (B992)", function()
+    local whole = "He pictured the thief with the casket in his frozen hand."
+    local result = makeReflowable(THIEF):searchBook({ queries = { "pictured", "frozen hand", "door", "Nobody" } })
+    TestRunner:assertEqual(result.queries[1].results[1].page, 1, "found on the page it begins on")
+    TestRunner:assertEqual(result.queries[1].results[1].snippet, whole, "with its end")
+    TestRunner:assertEqual(result.queries[2].results[1].page, 2, "found on the page it ends on")
+    TestRunner:assertEqual(result.queries[2].results[1].snippet, whole, "with its beginning")
+    TestRunner:assertEqual(result.queries[3].results[1].snippet, "The door was shut.", "a sentence before it as it was")
+    TestRunner:assertEqual(result.queries[4].results[1].snippet, "Nobody came.", "a sentence after it as it was")
+    result = makeReflowable(THIEF):searchBook({ query = "held" })
+    TestRunner:assertEqual(result.queries[1].results[1].snippet, "They held a lantern up.",
+        "a page break inside a word leaves no gap in it")
+end)
+
+TestRunner:test("what stands past the reader's place completes no sentence (B992)", function()
+    local tools = makeReflowable(THIEF, 1, "current")
+    local hit = tools:searchBook({ query = "pictured" }).queries[1].results[1]
+    TestRunner:assertEqual(hit.snippet, "He pictured the thief with the", "the hit ends where the reader is")
+    TestRunner:assertEqual(tools:readAround({ page = 1 }).text,
+        "The door was shut. He pictured the thief with the", "and so does the reading")
+    TestRunner:assertEqual(tools:cutSentence(0), nil, "no page before the first")
+end)
+
+TestRunner:test("a page break at the end of a sentence, a heading or a line joins nothing (B992)", function()
+    local tools = makeReflowable("The door was shut. |Nobody came. A heading|\nThe chapter began.| Then it ended.")
+    TestRunner:assertEqual(tools:cutSentence(1), nil, "a sentence that ends with its page")
+    TestRunner:assertEqual(tools:cutSentence(2), nil, "a heading at a page's end")
+    TestRunner:assertEqual(tools:cutSentence(3), nil, "a paragraph's end")
+    TestRunner:assertEqual(tools:searchBook({ query = "heading" }).queries[1].results[1].snippet, "A heading", "the hit as it was")
+end)
+
+TestRunner:test("a page of a PDF ends with a whole word: its sentence is joined with a space (B992)", function()
+    local tools = makeToolsWithPages({ "He pictured the thief with the", "casket in his frozen hand. Nobody came." }, 2, {}, "full")
+    TestRunner:assertEqual(tools:searchBook({ query = "casket" }).queries[1].results[1].snippet,
+        "He pictured the thief with the casket in his frozen hand.", "the whole sentence")
+end)
+
+TestRunner:test("a reading begins and ends with whole sentences (B992)", function()
+    local tools = makeReflowable(THIEF)
+    local function read(page)
+        return tools:readAround({ page = page, before_pages = 0, after_pages = 0 }).text
+    end
+    TestRunner:assertEqual(read(1), "The door was shut. He pictured the thief with the casket in his frozen hand.",
+        "the end of its last sentence is read too")
+    TestRunner:assertEqual(read(2), "He pictured the thief with the casket in his frozen hand. Nobody came.",
+        "and the beginning of its first")
+    TestRunner:assertEqual(read(3), "They held a lantern up.", "a word cut by the page break is whole")
+    TestRunner:assertEqual(read(4), "They held a lantern up. Then they left.", "from its other side too")
+end)
+
+TestRunner:test("how much a page holds is told in hundreds of characters (B992)", function()
+    local page = string.rep("ab\195\169d ", 208)  -- 1,040 characters, 1,248 bytes
+    TestRunner:assertEqual(makeToolsWithPages({ page, page, page, page }, 4, {}):pageChars(), 1000, "characters, not bytes")
+    TestRunner:assertEqual(makeToolsWithPages({ "", "" }, 2, {}):pageChars(), nil, "nothing said of a book without text")
+end)
+
+TestRunner:test("what leads up to a passage: the text before it and the rest of its page (B992)", function()
+    local tools = makeReflowable(THIEF, 4, "current")
+    local run_up = tools:readUpTo("Then they left.", 5000)
+    TestRunner:assertEqual(run_up.text, "The door was shut. He pictured the thief with the casket in his frozen hand. "
+        .. "Nobody came. They held a lantern up. Then they left.", "the text as the book has it, nothing past the page")
+    TestRunner:assertEqual(run_up.range.start_page .. "-" .. run_up.range.end_page, "1-4", "the pages it is from")
+    TestRunner:assertTrue(run_up.heading:find("leads up to the passage", 1, true) ~= nil, "it says what it is")
+    -- so many characters before the passage, from a whole word on
+    TestRunner:assertEqual(tools:readUpTo("Then they left.", 30).text, "...They held a lantern up. Then they left.", "cut in front")
+    -- a passage that began on the page before is found there
+    TestRunner:assertEqual(tools:readUpTo("They held a lantern up. Then they left.", 30).text,
+        "...frozen hand. Nobody came. They held a lantern up. Then they left.", "by how it begins")
+end)
+
+TestRunner:test("nothing leads up to words that are not on the page (B992)", function()
+    local tools = makeReflowable(THIEF, 4, "current")
+    TestRunner:assertEqual(tools:readUpTo("a word of another window", 5000), nil, "words the book does not hold here")
+    TestRunner:assertEqual(tools:readUpTo("The door was shut.", 5000), nil, "a passage of an earlier page")
+    TestRunner:assertEqual(tools:readUpTo("", 5000), nil, "no passage")
 end)
 
 TestRunner:test("multi-query search returns one block per term", function()

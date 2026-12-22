@@ -7829,9 +7829,9 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
     config.features = config.features or {}
     config.features._source_mode = "smart_retrieval"
     BookToolRunner.gatherForAction({
-        -- Model-facing gather question (untranslated, like GATHER_INSTRUCTIONS)
-        question = "Task: " .. (action.text or action_id)
-            .. "\n\nSelected passage:\n" .. (highlighted_text or ""),
+        -- What the action asks, not its name alone (B992)
+        question = BookToolRunner.actionTask({ text = action.text or action_id, prompt = action.prompt }),
+        passage = highlighted_text,
         query_fn = queryChatGPT,
         config = config,
         ui = ui_instance,

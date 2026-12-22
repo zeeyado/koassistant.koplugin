@@ -33,9 +33,14 @@ BookTools._lowercase = lowercase
 local MAX_READ_PAGES = 5
 local MAX_READ_CHARS = 8000
 local MAX_READ_TARGETS = 4
+local MAX_RUN_UP_PAGES = 12        -- readUpTo: pages read back from a passage at the most
+local PASSAGE_HEAD_BYTES = 60      -- readUpTo: a passage is found by how it begins
 local MAX_SNIPPET_CHARS = 1200
-local MAX_SEARCH_EXCERPT_CHARS = 180
-local SEARCH_CONTEXT_WORDS = 5
+-- A hit is shown as its whole sentence, or, when that is longer than this, with so many
+-- words on each side of the match: a piece of a sentence says something else (at five words a
+-- vow to pay somebody back read as money owed, B992).
+local MAX_SEARCH_EXCERPT_CHARS = 280
+local SEARCH_CONTEXT_WORDS = 12
 local DEFAULT_TOC_SNIPPET_CHARS = 0
 local MAX_TOC_SNIPPET_CHARS = 800
 local MAX_TOC_ENTRIES = 120
@@ -47,7 +52,7 @@ local DEFAULT_MAX_HITS = 12
 local MAX_HITS_CEILING = 40
 local MAX_HITS_PER_PAGE = 2      -- phrase hits tie on score, so a plain top-N is "the first N pages"
 local MAX_PAGE_SUMMARY = 40
-local LITERAL_CONTEXT_BYTES = 70
+local LITERAL_CONTEXT_BYTES = 120
 local MAX_TOC_PATH_DEPTH = 16
 local PARTIAL_MIN_TOKENS = 3      -- partial coverage needs a query of at least this many words
 local PARTIAL_COVERAGE = 0.6      -- ... and this share of them in the sentence (3 -> 2, 5 -> 3)
@@ -383,6 +388,7 @@ local function wordMatches(word, query_tokens, case_sensitive)
 end
 
 local function concordanceExcerpt(sentence, query_tokens, case_sensitive)
+    if #sentence <= MAX_SEARCH_EXCERPT_CHARS then return sentence end
     local words = splitWords(sentence)
     if #words == 0 then return "" end
 
@@ -535,6 +541,39 @@ function BookTools:getSentences(page)
     local sentences = splitSentences(self:getPageText(page))
     self.sentence_cache[page] = sentences
     return sentences
+end
+
+--- The text of a run of neighbouring pages as the book has it: read in one piece, since a
+--- page may end inside a word. (A page of a PDF ends with a whole word.)
+function BookTools:getPagesText(first, last)
+    local ok, result = pcall(function()
+        return self.extractor:getPageRangeText(first, last, { max_chars = 20000 * (last - first + 1) })
+    end)
+    return ok and result and result.text or ""
+end
+
+--- The sentence the end of a page cuts in two, whole. The search and its readings go by
+--- pages, the book does not: half a sentence says something else than the sentence ("... a
+--- casket clutched in a frozen hand" was only what somebody pictured, B992).
+--- @return string|nil the whole sentence; nil when none goes on past the page, or past what
+---   may be read
+--- @return number|nil how much of it stands on `page` (bytes)
+function BookTools:cutSentence(page)
+    if page < 1 or page >= (self:getReadCeiling() or 0) then return nil end
+    local here = self:getSentences(page)
+    local last = here[#here]
+    if not last then return nil end
+    local both
+    if self.ui.document.info.has_pages then
+        both = self:getPageText(page) .. " " .. self:getPageText(page + 1)
+    else
+        both = self:getPagesText(page, page + 1)
+    end
+    local whole = splitSentences(both)[#here]
+    -- (a mark and no word more is the end of a line or a paragraph: the splitter's full stop)
+    if whole and whole:sub(1, #last) == last and whole:find("[%w\128-\255]", #last + 1) then
+        return whole, #last
+    end
 end
 
 -- The sentence as the rungs compare it (squeezed, case-folded), folded once per session:
@@ -726,6 +765,17 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, ceiling
     return pagesWithin(entry.pages, ceiling), notes, stats
 end
 
+--- About how many characters a page holds here, from the last three that may be read: pages
+--- are what the model asks for, and how much one is depends on the screen and the font.
+function BookTools:pageChars()
+    local last = self:getReadCeiling() or 0
+    if last < 1 then return nil end
+    local first = math.max(1, last - 2)
+    local _text, chars = squeeze(self:getPagesText(first, last)):gsub("[^\128-\191]", "")
+    local per_page = math.floor(chars / (last - first + 1) / 100 + 0.5) * 100
+    return per_page > 0 and per_page or nil
+end
+
 function BookTools:getScope()
     local total_pages = self:getTotalPages()
     local current_page = self:getCurrentPage() or total_pages
@@ -780,6 +830,52 @@ function BookTools:getRangeText(start_page, end_page, max_chars)
     })
     if not result then return "", false end
     return result.text or "", result.truncated == true
+end
+
+--- What leads up to a passage: max_chars of the text before it, the passage and the rest of
+--- its page, in read_around's shape. For a search about that passage (BookToolRunner's
+--- gatherForAction): any task about it starts from what stands right before it, and a model
+--- that has to ask for it spends its first round on it (B992).
+--- @return table|nil nil when the passage does not reach into the page on the screen (words
+---   of a window, a saved highlight opened from a list): nothing is known to lead up to it
+function BookTools:readUpTo(passage, max_chars)
+    local needle = squeeze(passage)
+    if needle == "" or not self:isAvailable() then return nil end
+    local last = math.min(ContextExtractor.lastPageOnScreen(self.ui) or 0, self:getReadCeiling())
+    if last < 1 then return nil end
+    local screen_top = math.min(last, self:getCurrentPage() or last)
+    -- By its first words alone: a passage may run on past the last page read
+    local head = ScopeResolver.utf8Head(needle, PASSAGE_HEAD_BYTES)
+    local text, first, at, on_screen = "", last, nil, 0
+    for page = last, math.max(1, last - MAX_RUN_UP_PAGES + 1), -1 do
+        first = page
+        text = squeeze(self:getPagesText(page, last))
+        if page >= screen_top then on_screen = #text end
+        -- The last place it stands at: a short one may stand on several of these pages
+        at = nil
+        local found = text:find(head, 1, true)
+        while found do
+            at = found
+            found = text:find(head, found + 1, true)
+        end
+        if at and at > max_chars then break end
+    end
+    if not at or at + #needle - 1 <= #text - on_screen then return nil end
+    if at > max_chars + 1 then
+        text = ScopeResolver.utf8Tail(text, #text - (at - max_chars) + 1)
+        -- (from a whole word on, in a text that has spaces)
+        local gap = text:find(" ", 1, true)
+        text = "..." .. ((gap and gap <= PASSAGE_HEAD_BYTES) and text:sub(gap + 1) or text)
+    end
+    text = excerpt(text, MAX_READ_CHARS)
+    return {
+        ok = true,
+        page = last,
+        range = { start_page = first, end_page = last },
+        chars = #text,
+        text = text,
+        heading = string.format("The text that leads up to the passage, and the rest of its page (pp. %d-%d)", first, last),
+    }
 end
 
 -- query_tokens = the query's CONTENT words (wordStats); stats carries the rarity weights.
@@ -908,6 +1004,14 @@ function BookTools:runQuery(query, current_page, case_sensitive, q_index, max_hi
         stats = self:scanWordStats(query_tokens, pages, case_sensitive, current_page)
     end
     local content_tokens = stats and stats.content or query_tokens
+    local function excerptOf(sentence)
+        if not literal then return concordanceExcerpt(sentence, content_tokens, case_sensitive) end
+        -- The literal place is in the normalized text (case folding can change byte
+        -- lengths), so the literal excerpt comes from that text.
+        local text = normalizeText(sentence, case_sensitive)
+        local at = text:find(normalized_query, 1, true)
+        return at and literalExcerpt(text, at, #normalized_query)
+    end
 
     for _page_idx, page in ipairs(pages) do
         local sentences = self:getSentences(page)
@@ -915,11 +1019,10 @@ function BookTools:runQuery(query, current_page, case_sensitive, q_index, max_hi
         local first_hit_id = nil
         local last_hit_id = nil
         for index, sentence in ipairs(sentences) do
-            local score, match_type, position, missing = 0, nil, nil, nil
+            local score, match_type, missing = 0, nil, nil
             local normalized_sentence = self:getNormalizedSentence(page, index, sentence, case_sensitive)
             if literal then
-                position = normalized_sentence:find(normalized_query, 1, true)
-                if position then
+                if normalized_sentence:find(normalized_query, 1, true) then
                     score, match_type = 100 + math.min(#normalized_query, 40), "phrase"
                 end
             else
@@ -935,10 +1038,7 @@ function BookTools:runQuery(query, current_page, case_sensitive, q_index, max_hi
                     score = score,
                     match_type = match_type,
                     missing = match_type == "partial" and missing or nil,
-                    -- The literal position is in the normalized text (case folding can change
-                    -- byte lengths), so the literal excerpt comes from that text.
-                    snippet = literal and literalExcerpt(normalized_sentence, position, #normalized_query)
-                        or concordanceExcerpt(sentence, content_tokens, case_sensitive),
+                    snippet = excerptOf(sentence),
                 }
                 table.insert(scored, hit)
                 self.last_hits[hit_id] = hit
@@ -965,6 +1065,12 @@ function BookTools:runQuery(query, current_page, case_sensitive, q_index, max_hi
     end)
 
     local shown = selectHits(scored, max_hits)
+    for _idx, hit in ipairs(shown) do
+        local whole
+        if hit.sentence_index == #self:getSentences(hit.page) then whole = self:cutSentence(hit.page) end
+        if not whole and hit.sentence_index == 1 then whole = self:cutSentence(hit.page - 1) end
+        hit.snippet = whole and excerptOf(whole) or hit.snippet
+    end
     local summary_shown = page_summary
     if #page_summary > MAX_PAGE_SUMMARY then
         summary_shown = {}
@@ -1089,6 +1195,14 @@ function BookTools:resolveReadTarget(args)
     -- folds line breaks and runs of spaces, which nearly every real page has.
     local raw, was_cut = self:getRangeText(start_page, end_page, MAX_READ_CHARS)
     local text = excerpt(raw, MAX_READ_CHARS)
+    if text ~= "" and not was_cut then
+        -- The rest of the sentences its first and last page break cut
+        local before, on_page = self:cutSentence(start_page - 1)
+        if before then before = before:sub(1, on_page + (before:sub(on_page + 1, on_page + 1) == " " and 1 or 0)) end
+        local after, up_to = self:cutSentence(end_page)
+        local whole = (before or "") .. text .. (after and after:sub(up_to + 1) or "")
+        if #whole <= MAX_READ_CHARS then text = whole end
+    end
     local result = {
         ok = true,
         hit_id = args.hit_id,
