@@ -6282,32 +6282,29 @@ if prune_book_text then
                         logger.dbg("KOAssistant: X-Ray JSON parsed successfully, rendered to markdown for display")
                     end
                 else
-                    -- Round 28 (#90): junk must never OVERWRITE a real X-Ray. With
-                    -- no previous X-Ray the legacy behavior stands (the raw text is
-                    -- cached and readable — some models produce usable prose);
-                    -- over an existing artifact the write is skipped instead.
-                    local prev = cache_file
-                        and require("koassistant.artifacts.action_cache").getXrayCache(cache_file)
-                    if prev and prev.result then
-                        xray_unusable = _("the response was not valid X-Ray data")
-                        cache_answer = nil
-                        -- Dump the offending response. Two rungs of a real
-                        -- ladder failed here on 2026-08-18 and the cause was
-                        -- unrecoverable afterwards: the run log keeps only a
-                        -- few KB of the response, so "not valid JSON" was the
-                        -- whole evidence. A parse failure is rare, so the
-                        -- bytes cost nothing in normal operation.
-                        logger.warn("KOAssistant: X-Ray response is not valid JSON - keeping existing X-Ray, skipping cache")
-                        logger.dbg("KOAssistant: X-Ray parse rejected because:",
-                            tostring(parse_err))
-                        logger.dbg("KOAssistant: unparseable X-Ray response, length",
-                            type(answer) == "string" and #answer or "n/a",
-                            "head:", type(answer) == "string" and answer:sub(1, 1200) or "n/a")
-                        logger.dbg("KOAssistant: unparseable X-Ray response, tail:",
-                            type(answer) == "string" and answer:sub(-1200) or "n/a")
-                    else
-                        logger.dbg("KOAssistant: X-Ray response is not valid JSON, using as-is")
-                    end
+                    -- An answer no repair can read never becomes the X-Ray. Over an
+                    -- existing one it would replace it with junk (round 28, #90).
+                    -- As a first build it was saved as it came and opened as a
+                    -- window of raw text under the X-Ray's title, and every later
+                    -- update had to build on that (B966): now it is shown with
+                    -- "X-Ray not saved" and its Try again, like the other answers
+                    -- that cannot become one.
+                    xray_unusable = _("the response was not valid X-Ray data")
+                    cache_answer = nil
+                    -- Dump the offending response. Two rungs of a real
+                    -- ladder failed here on 2026-08-18 and the cause was
+                    -- unrecoverable afterwards: the run log keeps only a
+                    -- few KB of the response, so "not valid JSON" was the
+                    -- whole evidence. A parse failure is rare, so the
+                    -- bytes cost nothing in normal operation.
+                    logger.warn("KOAssistant: X-Ray response is not valid JSON - nothing saved (an existing X-Ray stays)")
+                    logger.dbg("KOAssistant: X-Ray parse rejected because:",
+                        tostring(parse_err))
+                    logger.dbg("KOAssistant: unparseable X-Ray response, length",
+                        type(answer) == "string" and #answer or "n/a",
+                        "head:", type(answer) == "string" and answer:sub(1, 1200) or "n/a")
+                    logger.dbg("KOAssistant: unparseable X-Ray response, tail:",
+                        type(answer) == "string" and answer:sub(-1200) or "n/a")
                 end
                 -- B362: a cut-off answer is never saved (is_truncated below blocks
                 -- every write), but the parser's repair reads it as whole: name the

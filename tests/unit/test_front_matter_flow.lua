@@ -160,6 +160,39 @@ TestRunner:test("and the skip is what it does with it", function()
     TestRunner:assertTrue(main_src:find('if kind == "nothing_built" then return _(', 1, true), "and it has a label")
 end)
 
+print("\n  [a checkpoint step whose answer was refused as an X-Ray says so]")
+
+TestRunner:test("an answer no repair reads is refused, whether or not an X-Ray is there (B966)", function()
+    local branch = dialogs_src:match(
+        "%-%- An answer no repair can read never becomes the X%-Ray%.(.-)\n%s*end\n%s*%-%- B362")
+    TestRunner:assertTrue(branch ~= nil, "the branch is found")
+    TestRunner:assertTrue(branch:find('xray_unusable = _("the response was not valid X-Ray data")', 1, true) ~= nil
+        and branch:find("cache_answer = nil", 1, true) ~= nil, "it names the reason and saves nothing")
+    TestRunner:assertFalse(branch:find("getXrayCache", 1, true) ~= nil,
+        "without asking first whether the book has an X-Ray (a first build was saved as raw text)")
+    TestRunner:assertTrue(dialogs_src:find("temp_config._not_saved = xray_unusable or true", 1, true) ~= nil,
+        "and the reason rides the nothing-saved mark")
+end)
+
+TestRunner:test("the step reads that mark in the real hand-off and names the stop", function()
+    local read = readerFrom(main_src,
+        'or %(result and (type%(meta_or_err%) == "table" and type%(meta_or_err%.config%) == "table"\n'
+            .. '%s*and meta_or_err%.config%._not_saved and "[^"]+")%)',
+        "meta_or_err", "main.lua refused answer")
+    local _text, meta = Dialogs._headlessResult(history("Here is an overview in prose."),
+        { _not_saved = "the response was not valid X-Ray data" })
+    local stop = read(meta)
+    TestRunner:assertEqual(type(stop), "string", "a refused answer: the step has its own words for the stop")
+    local kind, transient = require("koassistant.xray.xray_auto").classifyStopReason(stop)
+    TestRunner:assertEqual(kind, "bad_json", "which the classifier reads as an unusable response")
+    TestRunner:assertFalse(transient, "never sent again by itself: the same request is paid again")
+    TestRunner:assertTrue(main_src:find('if kind == "bad_json" then return _("unusable response") end', 1, true) ~= nil,
+        "and the notice has a word for it")
+    local _t2, plain = Dialogs._headlessResult(history("{}"), {})
+    TestRunner:assertFalse(read(plain), "an answer that was saved: no such stop")
+    TestRunner:assertFalse(read("503 overloaded"), "an error string keeps its own words")
+end)
+
 print("\n  [an attended run shows the answer]")
 
 TestRunner:test("the attended completion reads the nothing-saved mark", function()

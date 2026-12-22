@@ -17266,6 +17266,11 @@ function AskGPT:_fireXrayLadderRung()
         local err_text = (nothing_built and "nothing to build from")
             or (cut and "answer cut off at the length limit")
             or (type(meta_or_err) == "string" and meta_or_err)
+            -- B966: an answer that was refused as an X-Ray (no repair reads
+            -- it, it ended early) is named, so the stop says "unusable
+            -- response"; "rung not written" is left for a save that failed
+            or (result and type(meta_or_err) == "table" and type(meta_or_err.config) == "table"
+              and meta_or_err.config._not_saved and "rung not saved: the answer was not usable as an X-Ray")
             or (result and "rung not written (response rejected or save failed)")
             or "rung not saved"
         -- Item 50 follow-up: declining the size warning is a clean user
