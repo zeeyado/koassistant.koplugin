@@ -274,6 +274,130 @@ TestRunner:test("the text-selection step: its probe, its place in the chain, the
     TestRunner:assertTrue(registry:find('"_selection_menu_decided"', 1, true) ~= nil)
 end)
 
+-- The update check on a version that lists no step of its own (B947), and the
+-- steps it asks beyond the listed ones (B946). The wizard's own functions run;
+-- the probes and the steps are stand-ins that say what was asked.
+local function updateCheck(features, configured, version)
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local saved = {}
+    for _i, name in ipairs({ "thisVersion", "probe", "stepProvider", "stepPrivacy", "stepLanguage", "stepIcons",
+        "stepMarks", "stepSelection", "stepGestures", "stepFinish" }) do
+        saved[name] = SetupWizard[name]
+    end
+    local asked = {}
+    SetupWizard.thisVersion = function() return version end
+    SetupWizard.probe = function(_plugin, name) return configured[name] == true end
+    for _i, key in ipairs({ "Provider", "Privacy", "Language", "Icons", "Marks", "Selection", "Gestures", "Finish" }) do
+        SetupWizard["step" .. key] = function(_plugin, ctx, next_step)
+            asked[#asked + 1] = key:lower() .. (ctx.force and " (forced)" or "")
+            if next_step then next_step() end
+        end
+    end
+    local plugin, stored = selectionPlugin(features)
+    return SetupWizard, plugin, stored, asked, function()
+        for name, fn in pairs(saved) do SetupWizard[name] = fn end
+    end
+end
+
+TestRunner:test("a version with no step of its own: the note names what the skipped release asked and what is not set, and Check now asks exactly that", function()
+    local ui = Recorder.install()
+    local SetupWizard, plugin, stored, asked, restore = updateCheck({ _wizard_version = "0.25.0" },
+        { provider = true, privacy = true, language = true, gestures = true }, "0.26.1")
+    TestRunner:assertEqual(SetupWizard.faceFor(true, true, "0.25.0", "0.26.1", SetupWizard.UPDATE_STEPS), "update")
+    SetupWizard.runUpdate(plugin)
+    local note = ui:top()
+    TestRunner:assertTrue(note ~= nil and note.title:find("KOAssistant was updated to v0.26.1.", 1, true) ~= nil, "the note names this version")
+    TestRunner:assertTrue(note.title:find("\u{2022} Text selection: KOAssistant's selection menu", 1, true) ~= nil,
+        "and the step of the release that was skipped: " .. note.title)
+    TestRunner:assertTrue(note.title:find("\u{2022} Icons: not set", 1, true) ~= nil
+        and note.title:find("\u{2022} Button marks: not set", 1, true) ~= nil, "and the steps this install has not set (B946)")
+    TestRunner:assertTrue(note.title:find("Language: not set", 1, true) == nil and note.title:find("Privacy: not set", 1, true) == nil
+        and note.title:find("Text selection: not set", 1, true) == nil, "a step that is set, or listed already, gets no such line")
+    TestRunner:assertTrue(note.title:find("\u{2014}", 1, true) == nil, "no em dash")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Check now | Later")
+    ui:tap("Check now")
+    TestRunner:assertEqual(stored.features._wizard_version, "0.26.1", "the stamp is this version")
+    TestRunner:assertEqual(table.concat(asked, " > "), "icons > marks > selection (forced) > finish",
+        "the listed step forced, the unset ones on their own probe, nothing else")
+    TestRunner:assertEqual(SetupWizard.faceFor(true, true, stored.features._wizard_version, "0.26.1", SetupWizard.UPDATE_STEPS), "none",
+        "and the note does not come again")
+    restore()
+    ui:restore()
+
+    -- Later stamps too, and asks nothing
+    ui = Recorder.install()
+    SetupWizard, plugin, stored, asked, restore = updateCheck({ _wizard_version = "0.25.0" }, { provider = true }, "0.26.1")
+    SetupWizard.runUpdate(plugin)
+    ui:tap("Later")
+    TestRunner:assertEqual(stored.features._wizard_version, "0.26.1")
+    TestRunner:assertEqual(#asked, 0)
+    restore()
+    ui:restore()
+
+    -- a reader two listed releases behind is asked both releases' steps
+    ui = Recorder.install()
+    SetupWizard, plugin, stored, asked, restore = updateCheck({ _wizard_version = "0.23.0" },
+        { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }, "0.26.1")
+    SetupWizard.runUpdate(plugin)
+    local both = ui:top().title
+    TestRunner:assertTrue(both:find("Privacy: every kind of data", 1, true) ~= nil and both:find("Emoji icons: a check", 1, true) ~= nil
+        and both:find("The panels' gestures:", 1, true) ~= nil and both:find("Text selection: KOAssistant's", 1, true) ~= nil,
+        "the note carries both releases' lines: " .. both)
+    TestRunner:assertTrue(both:find("not set", 1, true) == nil, "and nothing reads as not set")
+    ui:tap("Check now")
+    TestRunner:assertEqual(table.concat(asked, " > "),
+        "privacy (forced) > icons (forced) > selection (forced) > gestures (forced) > finish", "in the chain's order")
+    restore()
+    ui:restore()
+end)
+
+TestRunner:test("a check cut by the font's restart keeps its steps", function()
+    local ui = Recorder.install()
+    local UIManager = require("ui/uimanager")
+    local saved_tick = rawget(UIManager, "nextTick")
+    UIManager.nextTick = function(_um, fn) fn() end
+    local SetupWizard, plugin, stored, asked, restore = updateCheck(
+        { _wizard_version = "0.26.1", _wizard_resume = { update = true, mark_complete = true, steps = { "selection" } } },
+        { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }, "0.26.1")
+    TestRunner:assertTrue(SetupWizard.resumePending(plugin), "the start is taken")
+    TestRunner:assertEqual(stored.features._wizard_resume, nil, "the record is used once")
+    TestRunner:assertEqual(table.concat(asked, " > "), "selection (forced) > finish",
+        "the stamp is this version's already, so the steps come from the record, from the icons step on")
+    restore()
+    UIManager.nextTick = saved_tick
+    ui:restore()
+    local src = read("koassistant/ui/setup_wizard.lua")
+    TestRunner:assertTrue(src:find("steps = ctx.steps }", 1, true) ~= nil, "the record is written with the chain's steps")
+end)
+
+TestRunner:test("the icons question in an update check: Keep off is a stored answer, asked once", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local saved_state = SetupWizard.readFontState
+    SetupWizard.readFontState = function() return "missing" end
+    local ui = Recorder.install()
+    local plugin, stored = selectionPlugin({})
+    local went_on = 0
+    SetupWizard.stepIcons(plugin, { update = true, results = {} }, function() went_on = went_on + 1 end)
+    local box = ui:top()
+    TestRunner:assertTrue(box ~= nil and tostring(box.text):find("Emoji icons are off. Turn them on?", 1, true) ~= nil, "the question is shown")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Turn on | Keep off")
+    ui:tap("Keep off")
+    TestRunner:assertEqual(stored.features.enable_emoji_icons, false, "an explicit off: the probe reads it as decided")
+    TestRunner:assertEqual(stored.features.enable_emoji_panel_icons, nil, "the other two switches are not touched")
+    TestRunner:assertEqual(went_on, 1, "the check goes on, once")
+    ui:restore()
+    -- a reader who has the icons on is not asked this, and nothing is written over their switch
+    ui = Recorder.install()
+    local on_plugin, on_stored = selectionPlugin({ enable_emoji_panel_icons = true })
+    SetupWizard.readFontState = function() return "installed" end
+    SetupWizard.stepIcons(on_plugin, { update = true, results = {} }, function() went_on = went_on + 1 end)
+    TestRunner:assertEqual(ui:top(), nil, "icons on and the font there: no question")
+    TestRunner:assertEqual(on_stored.features.enable_emoji_icons, nil)
+    TestRunner:assertEqual(went_on, 2)
+    SetupWizard.readFontState = saved_state
+    ui:restore()
+end)
+
 TestRunner:test("the selection menu's switch is read at each selection: no restart, and KOReader's own when off", function()
     local src = read("main.lua")
     local s = assert(src:find("\nfunction AskGPT:patchTextSelectionHandlers()", 1, true))

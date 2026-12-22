@@ -314,9 +314,41 @@ TestRunner:test("faceFor: fresh, the update check once per listed release, else 
     TestRunner:assertEqual(SetupWizard.faceFor(true, false, nil, "0.24.0", steps), "update", "the old wizard's completion, no stamp")
     TestRunner:assertEqual(SetupWizard.faceFor(false, true, nil, "0.24.0", steps), "update", "a provider set up without any wizard")
     TestRunner:assertEqual(SetupWizard.faceFor(true, true, "0.24.0", "0.24.0-dev", steps), "none", "stamped: once per release")
-    TestRunner:assertEqual(SetupWizard.faceFor(true, true, "0.23.0", "0.25.0", steps), "none", "a release without update steps")
+    TestRunner:assertEqual(SetupWizard.faceFor(true, true, "0.23.0", "0.25.0", steps), "update",
+        "a release with no step of its own still asks what a skipped release asked (B947)")
+    TestRunner:assertEqual(SetupWizard.faceFor(true, true, "0.24.0", "0.25.0", steps), "none", "nothing listed since the last check")
     TestRunner:assertEqual(SetupWizard.faceFor(true, true, "0.23.0", "0.24.0", {}), "none", "no steps at all")
     TestRunner:assertEqual(#(SetupWizard.UPDATE_STEPS["0.24.0"] or {}), 3, "this release lists three steps")
+end)
+
+-- B947: the update check of v0.24.0 never reached a reader who went from
+-- v0.23 to v0.24.1 or v0.25.0, and a point release after v0.26.0 would have
+-- shown no note to everyone coming from v0.25.0: only the installed version's
+-- own entry was read.
+TestRunner:test("updateStepsFor: the steps of every listed release since the last check, up to this version", function()
+    local steps = {
+        ["0.24.0"] = { "privacy", "icons", "gestures" },
+        ["0.26.0"] = { "selection" },
+        ["0.28.0"] = { "icons", "marks" },
+    }
+    local function due(last, this)
+        return table.concat(SetupWizard.updateStepsFor(last, this, steps), ",")
+    end
+    TestRunner:assertEqual(due("0.25.0", "0.26.0"), "selection", "the release that lists the step")
+    TestRunner:assertEqual(due("0.25.0", "0.26.1"), "selection", "a point release asks what the skipped release asked")
+    TestRunner:assertEqual(due("0.25.0", "0.27.0-dev"), "selection", "as does a development version")
+    TestRunner:assertEqual(due("0.26.0", "0.26.1"), "", "asked already: not again")
+    TestRunner:assertEqual(due("0.26.0", "0.27.0"), "", "nothing listed since the last check")
+    TestRunner:assertEqual(due("0.23.0", "0.26.1"), "privacy,icons,gestures,selection", "two skipped releases, the older one's steps first")
+    TestRunner:assertEqual(due(nil, "0.26.1"), "privacy,icons,gestures,selection", "no stamp: every listed release up to this version")
+    TestRunner:assertEqual(due("not a version", "0.26.1"), "privacy,icons,gestures,selection", "a stamp that reads as no version counts as none")
+    TestRunner:assertEqual(due("0.23.0", "0.28.1"), "privacy,icons,gestures,selection,marks", "a step two releases list is asked once")
+    TestRunner:assertEqual(due("0.25.0", "0.27.0"), "selection", "a release newer than this version is not asked yet")
+    TestRunner:assertEqual(due("0.28.0", "0.26.0"), "", "an older version put back asks nothing")
+    TestRunner:assertEqual(due("0.25.0", "abc"), "", "this version unreadable: nothing")
+    TestRunner:assertEqual(#SetupWizard.updateStepsFor("0.25.0", "0.26.0", nil), 0, "no table at all")
+    TestRunner:assertEqual(table.concat(SetupWizard.updateStepsFor("0.25.0", "0.26.1", SetupWizard.UPDATE_STEPS), ","), "selection",
+        "the shipped table: v0.25.0 to a v0.26.1")
 end)
 
 TestRunner:test("iconsPlan: by the icons and the font", function()
