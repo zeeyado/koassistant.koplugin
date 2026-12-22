@@ -2310,6 +2310,128 @@ TestRunner:test("a closed book's menu offers the free switch to the complete ver
 end)
 
 print("")
+print("  [The browser's menu while a build runs or waits (B758)]")
+
+TestRunner:test("the open book's menu shows a running build with its cancel, and no form row beside it", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local XrayAuto = require("koassistant.xray.xray_auto")
+    local BookSettings = require("koassistant.books.book_settings")
+    local saved_cache, saved_rungs = ActionCache.getXrayCache, ActionCache.getXrayLadder
+    local saved_auto = BookSettings.resolveXrayAuto
+    local live = { result = "{}", progress_decimal = 0.4 }
+    local ladder, auto_on, calls = {}, false, {}
+    ActionCache.getXrayCache = function() return live end
+    ActionCache.getXrayLadder = function() return ladder end
+    BookSettings.resolveXrayAuto = function() return auto_on end
+    -- the book is open, and the plugin has the functions a row calls
+    plugin.ui = { document = { file = file, info = {}, getPageCount = function() return 300 end }, doc_settings = {} }
+    local added = { "_xrayAuthoringMode", "_cancelXrayLadderBuild", "_cancelXrayBackgroundUpdate", "_xrayBuildWindowRow",
+        "_xrayAutoPausedLabel", "_xrayStopReasonLabel", "_fireXrayAutoCheckpoints", "_startXrayLadderBuild", "_openBookDS" }
+    plugin._xrayAuthoringMode = function() return "extend", 0.4 end
+    plugin._cancelXrayLadderBuild = function() calls[#calls + 1] = "cancel build" end
+    plugin._cancelXrayBackgroundUpdate = function() calls[#calls + 1] = "cancel update" end
+    plugin._xrayBuildWindowRow = function(_self, close)
+        return {{ text = "Show build progress…", callback = function()
+            close()
+            calls[#calls + 1] = "window"
+        end }}
+    end
+    plugin._xrayAutoPausedLabel = function() return "Resume automatic building (paused)…" end
+    plugin._xrayStopReasonLabel = function() return nil end
+    plugin._fireXrayAutoCheckpoints = function(_self, opts)
+        calls[#calls + 1] = "automatic" .. (opts.explicit and " explicit" or "")
+    end
+    plugin._startXrayLadderBuild = function() calls[#calls + 1] = "resume" end
+    plugin._openBookDS = function() return { readSetting = function() return nil end } end
+    local function quiet()
+        XrayAuto.endLadderBuild()
+        XrayAuto.endFlight()
+        XrayAuto.clearAutoSuppression(file)
+    end
+    -- (the browser's list on screen, its menu over it; the open book's
+    -- browser has the update and the form)
+    local function menuOf()
+        local b = browser(data, file)
+        b.on_update = function() end
+        b.on_extend_rebuild = function() calls[#calls + 1] = "form" end
+        ui.stack = {}
+        UIManager:show(b.menu)
+        b:showOptions()
+        return ui:top(), table.concat(ui:texts(ui:top()), " | "), b
+    end
+    local RUNNING = "Building checkpoints: 1 of 2, to 60%… (tap to cancel)"
+    local ok, err = pcall(function()
+        quiet()
+        -- nothing runs: the form rows, and no row of a build
+        local menu, texts, b = menuOf()
+        TestRunner:assertTrue(ui:has("Extend…", menu) and ui:has("Rebuild…", menu), texts)
+        TestRunner:assertTrue(texts:find("tap to cancel", 1, true) == nil and texts:find("Resume", 1, true) == nil
+            and texts:find("Show build progress", 1, true) == nil, "nothing of a build: " .. texts)
+        -- a checkpoint build runs: its row first, the way back to its window, no form row
+        XrayAuto.beginLadderBuild(file, { 0.6, 0.8 })
+        menu, texts, b = menuOf()
+        TestRunner:assertEqual(ui:texts(menu)[1], RUNNING, "what runs stands first: " .. texts)
+        TestRunner:assertEqual(ui:texts(menu)[2], "Show build progress…")
+        TestRunner:assertTrue(not ui:has("Extend…", menu) and not ui:has("Rebuild…", menu),
+            "no form beside a running build: " .. texts)
+        ui:tap(RUNNING, menu)
+        TestRunner:assertEqual(table.concat(calls, ", "), "cancel build")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(menu), "the menu closed")
+        TestRunner:assertTrue(UIManager:isWidgetShown(b.menu), "the browser stays")
+        menu = menuOf()
+        ui:tap("Show build progress…", menu)
+        TestRunner:assertEqual(calls[#calls], "window")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(menu), "the menu makes room for the build's window")
+        -- the single update on its way: its cancel row, and the form stays (an update is no build)
+        quiet()
+        XrayAuto.beginFlight(file)
+        menu, texts = menuOf()
+        TestRunner:assertEqual(ui:texts(menu)[1], "Updating X-Ray in the background… (tap to cancel)", texts)
+        TestRunner:assertTrue(ui:has("Extend…", menu), texts)
+        ui:tap("Updating X-Ray in the background… (tap to cancel)", menu)
+        TestRunner:assertEqual(calls[#calls], "cancel update")
+        -- a build stopped by hand, with checkpoints built: Resume beside the form
+        quiet()
+        ladder = { { progress_decimal = 0.5 }, { progress_decimal = 0.6 } }
+        menu, texts, b = menuOf()
+        TestRunner:assertTrue(ui:has("Resume building checkpoints (from 60%)…", menu), texts)
+        TestRunner:assertTrue(ui:has("Extend…", menu) and ui:has("Rebuild…", menu), "the form beside it: " .. texts)
+        ui:tap("Resume building checkpoints (from 60%)…", menu)
+        TestRunner:assertEqual(calls[#calls], "resume")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu),
+            "a build started from the menu writes this X-Ray: the browser goes, as for Extend…")
+        -- a paused automatic build: its way back in Resume's place, the form still there
+        auto_on = true
+        XrayAuto.suppressAuto(file)
+        menu, texts, b = menuOf()
+        TestRunner:assertTrue(ui:has("Resume automatic building (paused)…", menu), texts)
+        TestRunner:assertTrue(texts:find("Resume building checkpoints", 1, true) == nil, "one way back, not two: " .. texts)
+        TestRunner:assertTrue(ui:has("Extend…", menu), texts)
+        ui:tap("Resume automatic building (paused)…", menu)
+        TestRunner:assertEqual(calls[#calls], "automatic explicit")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu), "and here too")
+        -- another book's browser (this one is not open): nothing of the open book's build
+        quiet()
+        auto_on = false
+        XrayAuto.beginLadderBuild("/b/another.epub", { 0.6, 0.8 })
+        plugin.ui.document.file = "/b/another.epub"
+        local closed = browser(data, file)
+        ui.stack = {}
+        UIManager:show(closed.menu)
+        closed:showOptions()
+        texts = table.concat(ui:texts(ui:top()), " | ")
+        TestRunner:assertTrue(texts:find("tap to cancel", 1, true) == nil and texts:find("Show build progress", 1, true) == nil
+            and texts:find("Resume", 1, true) == nil, "another book's build is not this menu's: " .. texts)
+    end)
+    quiet()
+    ActionCache.getXrayCache, ActionCache.getXrayLadder = saved_cache, saved_rungs
+    BookSettings.resolveXrayAuto = saved_auto
+    plugin.ui = nil
+    for _idx, name in ipairs(added) do plugin[name] = nil end
+    if not ok then error(err, 0) end
+end)
+
+print("")
 print("  [Full View, the AI Wiki's window and the line for another book (B967, B968)]")
 
 TestRunner:test("Full View's Delete asks whether the earlier versions are kept, as the menu's Delete does", function()

@@ -9138,11 +9138,28 @@ function XrayBrowser:showOptions()
     -- the free instant-install row and offered switch-back under the FULL
     -- posture). Live main views only, like every version surface here.
     local vr
+    -- The rows of a build that runs or waits (B758) come from the shared
+    -- module too (buildRows): the running build's cancel row and the way back
+    -- to its window, the single background update's cancel row, the paused
+    -- automatic build's way back and Resume, as the X-Ray popup places them
+    local br = {}
     local vr_browser_closed = false
     if not self.scope and not self.metadata.checkpoint
         and self.metadata.plugin and self.metadata.book_file then
         local VrCache = require("koassistant.artifacts.action_cache")
         local live = VrCache.getXrayCache(self.metadata.book_file)
+        br = require("koassistant.xray.xray_rows").buildRows({
+            plugin = self.metadata.plugin,
+            file = self.metadata.book_file,
+            installed = (live and live.result) and true or false,
+            align = "left",
+            pre = closeOptions,
+            -- A build started from here writes the X-Ray this browser
+            -- shows: it goes, as it does for the form rows below
+            retire = function()
+                if self_ref.menu then UIManager:close(self_ref.menu) end
+            end,
+        })
         if live and live.result then
             local cur
             if self.ui and self.ui.document
@@ -9185,6 +9202,11 @@ function XrayBrowser:showOptions()
             })
         end
     end
+    -- What runs now stands first, in the Update row's place (the shared
+    -- builder gives no Update row beside a build or an update on its way)
+    if br.running then table.insert(buttons, br.running) end
+    if br.window then table.insert(buttons, br.window) end
+    if br.updating then table.insert(buttons, br.updating) end
     if vr and self.on_update then
         if vr.update then table.insert(buttons, vr.update) end
         if vr.instant then table.insert(buttons, vr.instant) end
@@ -9193,7 +9215,17 @@ function XrayBrowser:showOptions()
     -- no open book, so it is offered for a closed one too, as the X-Ray
     -- button's popup offers it from the file browser (B758)
     if vr and vr.switch_complete then table.insert(buttons, vr.switch_complete) end
-    if self.on_update then
+    -- A build that waits: the paused automatic build's way back, else Resume
+    -- (the open book's alone: the builder gives neither for another book).
+    -- A cancel above leaves this browser open; these two close it
+    if br.paused then
+        table.insert(buttons, br.paused)
+    elseif br.resume then
+        table.insert(buttons, br.resume)
+    end
+    -- No form row beside a running build, as in the popup: its start would
+    -- only answer "An X-Ray task is already running."
+    if self.on_update and not br.building then
         -- The authoring form (extend / rebuild-from-scratch / checkpoints /
         -- background delivery) — mirrors the popup's entry for this state.
         -- Spacing slice: extend-mode books get the SPLIT row ([Extend…]

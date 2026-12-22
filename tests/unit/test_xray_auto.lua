@@ -1667,7 +1667,10 @@ TestRunner:test("B359: a paused automatic build keeps Extend and Rebuild in the 
   local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
   local main = f:read("*a")
   f:close()
-  local paused = main:find("      if c_auto_on and XrayAuto.isAutoSuppressed(sx_file) then\n", 1, true)
+  -- (the paused row and Resume are the shared builder's, xray_rows.lua
+  -- buildRows; the popup places them)
+  local paused = main:find("      if br.paused then\n        table.insert(buttons, br.paused)\n"
+    .. "      elseif br.resume then\n        table.insert(buttons, br.resume)\n      end\n", 1, true)
   -- The authoring rows sit at the paused branch's own level, after it closes
   local rows = main:find("\n      local a_mode, a_base = self:_xrayAuthoringMode(sx_file)\n", 1, true)
   TestRunner:assertTrue(paused and rows and paused < rows, "the authoring rows follow the paused branch, outside it")
@@ -1717,7 +1720,9 @@ TestRunner:test("B361: a rebuild plans the introduction like a create, which swa
     "the first saved part swaps, the intro included")
   -- With automatic building on nothing is resumed by hand: it builds on as you read
   -- (the rule itself: XrayAuto.manualResumeOffered, tested below)
-  TestRunner:assertTrue(main:find("elseif nc_xa.manualResumeOffered({ auto_on = nc_auto_on, rungs = nc_rungs,", 1, true),
+  -- (the row is the shared builder's since B758: koassistant/xray/xray_rows.lua buildRows)
+  TestRunner:assertTrue(src("koassistant/xray/xray_rows.lua"):find(
+    "if XrayAuto.manualResumeOffered({ auto_on = auto_on, rungs = rungs,", 1, true),
     "the Resume row waits for automatic building to be off")
 end)
 
@@ -1854,9 +1859,12 @@ TestRunner:test("B898: a build has one place to say where it is, and its window 
     "whose long-press is the X-Ray's row, never for an automatic build")
   TestRunner:assertTrue(not window:find("hide_text", 1, true) and not main:find('_("Keep reading")', 1, true),
     "no second button for the same act")
-  -- Both copies of the popup offer the way back to it
-  local _n, rows = main:gsub("self:_xrayBuildWindowRow%(function%(%) UIManager:close%(dialog%) end%)", "")
-  TestRunner:assertEqual(rows, 2, "both popups' rows")
+  -- Both copies of the popup offer the way back to it: the shared builder
+  -- takes the plugin's row (xray_rows.lua buildRows) and each copy places it
+  TestRunner:assertTrue(src("koassistant/xray/xray_rows.lua"):find("out.window = plugin:_xrayBuildWindowRow(pre)", 1, true),
+    "the builder's row is the plugin's own")
+  TestRunner:assertTrue(main:find("if nc_br.window then table.insert(buttons, nc_br.window) end", 1, true)
+    and main:find("if br.window then table.insert(buttons, br.window) end", 1, true), "both popups' rows")
   -- The status window: where the work goes on without it, Back and the title bar's X hide, and Stop keeps its own id
   local stream = src("koassistant/request/stream_handler.lua")
   TestRunner:assertTrue(stream:find('id = opts.on_hide and "stop" or "close",', 1, true), "Stop is not the Back key's button then")
@@ -1971,12 +1979,21 @@ TestRunner:test("B896: the Resume row is offered at once after a cancel, in both
   local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
   local main = f:read("*a")
   f:close()
-  local asks = 0
-  for _at in main:gmatch("manualResumeOffered%(") do asks = asks + 1 end
-  TestRunner:assertEqual(asks, 3, "the two popup copies and the cancel's notice")
-  TestRunner:assertTrue(not main:find("not nc_xa.isAutoSuppressed", 1, true)
+  -- (since B758 both copies, and the browser's menu, place the row of ONE
+  -- builder, koassistant/xray/xray_rows.lua buildRows)
+  local fr = assert(io.open(plugin_dir .. "/koassistant/xray/xray_rows.lua", "r"))
+  local rows_src = fr:read("*a")
+  fr:close()
+  local function asksIn(text)
+    local n = 0
+    for _at in text:gmatch("manualResumeOffered%(") do n = n + 1 end
+    return n
+  end
+  TestRunner:assertEqual(asksIn(rows_src), 1, "the builder's row")
+  TestRunner:assertEqual(asksIn(main), 1, "and the cancel's notice")
+  TestRunner:assertTrue(not rows_src:find("not XrayAuto.isAutoSuppressed", 1, true)
     and not main:find("not XrayAuto.isAutoSuppressed(sx_file)", 1, true),
-    "no copy hides the row behind the cancel's pause")
+    "nothing hides the row behind the cancel's pause")
   -- The cancel's notice names the popup's Resume only where the popup will hold one
   local cancel = main:match("function AskGPT:_cancelXrayLadderBuild%(%)(.-)\nend\n")
   TestRunner:assertTrue(cancel, "the cancel found")
@@ -2081,11 +2098,16 @@ TestRunner:test("B389: every Resume goes through resumeOpts, and every stop reco
   local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
   local main = f:read("*a")
   f:close()
-  -- The notice and both popup rows
+  -- The notice, and the ONE Resume row both popups and the browser's menu
+  -- place (koassistant/xray/xray_rows.lua buildRows, B758)
   TestRunner:assertTrue(main:find("local resume = XrayAuto.resumeOpts(XrayAuto.lastLadderStop(file))", 1, true),
     "the stop notice")
-  TestRunner:assertTrue(main:find("self_ref:_startXrayLadderBuild(nc_xa.resumeOpts(nc_stop))", 1, true), "the no-X-Ray popup row")
-  TestRunner:assertTrue(main:find("self_ref:_startXrayLadderBuild(XrayAuto.resumeOpts(sx_stop))", 1, true), "the X-Ray popup row")
+  local fr = assert(io.open(plugin_dir .. "/koassistant/xray/xray_rows.lua", "r"))
+  local rows_src = fr:read("*a")
+  fr:close()
+  TestRunner:assertTrue(rows_src:find("plugin:_startXrayLadderBuild(XrayAuto.resumeOpts(stop))", 1, true), "the Resume row")
+  local _starts, starts = rows_src:gsub("_startXrayLadderBuild%(", "")
+  TestRunner:assertEqual(starts, 1, "and no other start among the shared rows")
   TestRunner:assertFalse(main:find("_startXrayLadderBuild%([%w_%s%.]-and { rebuild = true } or nil%)"),
     "no Resume builds its own options")
   -- Every stop record passes the stopping build
@@ -2179,8 +2201,12 @@ TestRunner:test("B362: both failure stops pause, a close keeps a stop's pause, t
   TestRunner:assertTrue(main:find("          kind = kind,\n          rebuild = (cur.rebuild and not cur.rebuild_swapped) or nil }, cur)\n"
     .. "        self_ref:_pauseXrayAutoAfterStop(file, kind)", 1, true), "every classified stop")
   TestRunner:assertTrue(main:find("XrayAuto.liftPauseOnClose(self.ui.document.file)", 1, true), "the book close")
-  local _n, rows = main:gsub("self:_xrayAutoPausedLabel%(", "")
-  TestRunner:assertEqual(rows, 2, "both popups' paused rows")
+  -- (both popups' paused row is the shared builder's since B758)
+  local fr = assert(io.open(plugin_dir .. "/koassistant/xray/xray_rows.lua", "r"))
+  local rows_src = fr:read("*a")
+  fr:close()
+  TestRunner:assertTrue(rows_src:find("out.paused = row(plugin:_xrayAutoPausedLabel(file), function()", 1, true),
+    "the paused row takes its words from the one label")
   TestRunner:assertTrue(main:find('T(_("Resume automatic building (paused: %1)…"), why)', 1, true), "the reason")
 end)
 

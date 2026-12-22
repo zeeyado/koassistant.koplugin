@@ -11196,31 +11196,16 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
     -- Version ladder from nothing (§6 slice 1): build the full rung set up front —
     -- reading then promotes rungs in for free, and every position has a
     -- spoiler-correct version. Flowing docs only, like the background machinery.
-    local nc_xa = require("koassistant.xray.xray_auto")
-    local nc_build = nc_xa.ladderBuild()
-    if nc_build then
-      -- Name the step's target — "no idea what the scope is" when the start
-      -- toast was missed (device round 2)
-      local nc_step = nc_xa.currentLadderStep()
-      local nc_tgt = nc_step and tonumber(nc_step.target)
-        and math.floor(nc_step.target * 100 + 0.5) or nil
-      table.insert(buttons, {{
-        -- Parked by a sleep (onSuspend): nothing runs until Wi-Fi is back
-        text = nc_build.awaiting_network
-            and _("Waiting for Wi-Fi to continue the X-Ray build… (tap to cancel)")
-          or nc_build.single_step
-            and (nc_tgt and T(_("Generating X-Ray to %1% in the background… (tap to cancel)"), nc_tgt)
-              or _("Generating X-Ray in the background… (tap to cancel)"))
-          or (nc_tgt and T(_("Building checkpoints: %1 of %2, to %3%… (tap to cancel)"),
-              nc_build.step or nc_build.idx, nc_build.total, nc_tgt)
-            or T(_("Building checkpoints: %1 of %2… (tap to cancel)"),
-              nc_build.step or nc_build.idx, nc_build.total)),
-        callback = function()
-          UIManager:close(dialog)
-          self_ref:_cancelXrayLadderBuild()
-        end,
-      }})
-      table.insert(buttons, self:_xrayBuildWindowRow(function() UIManager:close(dialog) end))
+    -- The rows of a build that runs or waits come from the SHARED builder
+    -- (koassistant/xray/xray_rows.lua buildRows: one set of gates, labels and
+    -- taps with the popup of an installed X-Ray and the browser's ☰ menu)
+    local nc_br = require("koassistant.xray.xray_rows").buildRows({
+      plugin = self, file = sx_file,
+      pre = function() UIManager:close(dialog) end,
+    })
+    if nc_br.building then
+      if nc_br.running then table.insert(buttons, nc_br.running) end
+      if nc_br.window then table.insert(buttons, nc_br.window) end
     elseif self.ui and self.ui.document and self.ui.document.file
         and not (self.ui.document.info and self.ui.document.info.has_pages) then
       local nc_ac = require("koassistant.artifacts.action_cache")
@@ -11266,45 +11251,15 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       -- "paused" resume row — the in-session exit from the cancel suppression
       -- (covers the cancelled-before-anything-built case too, where no rungs
       -- exist and there was nothing to hang a Resume row on).
-      local nc_features = self.settings:readSetting("features") or {}
-      local nc_auto_on = self.ui.doc_settings and require("koassistant.books.book_settings")
-        .resolveXrayAuto(self.ui.doc_settings, nc_features)
-      if nc_auto_on and nc_xa.isAutoSuppressed(self.ui.document.file) then
-        local nc_file = self.ui.document.file
-        table.insert(buttons, {{
-          text = self:_xrayAutoPausedLabel(nc_file),
-          callback = function()
-            UIManager:close(dialog)
-            nc_xa.clearAutoSuppression(nc_file)
-            -- A cancelled PRE-SWAP rebuild resumes as a rebuild (2026-08-15
-            -- A5 — the cancel path records the stop now, and this row must
-            -- honor it like the checkpoint-resume row below)
-            local nc_stop = nc_xa.lastLadderStop(nc_file)
-            self_ref:_fireXrayAutoCheckpoints({ notify = true, explicit = true,
-              rebuild = (nc_stop and nc_stop.rebuild) or nil })
-          end,
-        }})
-      elseif nc_xa.manualResumeOffered({ auto_on = nc_auto_on, rungs = nc_rungs, highest = nc_highest,
-          stop = nc_xa.lastLadderStop(self.ui.document.file) }) then
-        -- B896: offered at once after a cancel too (a cancel's pause used to
-        -- hide the row until the book was opened again).
-        -- B361: automatic building builds on as the reader reads, so with it on
-        -- there is nothing to resume (checkpoints ahead and none installed is
-        -- its normal state after front matter; the row front-loaded the rest),
-        -- as in the popup with an installed X-Ray
-        local nc_stop = nc_xa.lastLadderStop(self.ui.document.file)
-        local nc_reason = nc_stop and self:_xrayStopReasonLabel(nc_stop.kind)
-        table.insert(buttons, {{
-          text = nc_reason
-            and T(_("Resume building checkpoints (%1 so far, stopped: %2)…"), nc_rungs, nc_reason)
-            or T(_("Resume building checkpoints (%1 so far)…"), nc_rungs),
-          callback = function()
-            UIManager:close(dialog)
-            -- The stopped build again: its goal, a PRE-SWAP rebuild as a
-            -- rebuild (2026-08-15, B389)
-            self_ref:_startXrayLadderBuild(nc_xa.resumeOpts(nc_stop))
-          end,
-        }})
+      -- (both from the shared builder: the paused row first, else Resume, which
+      -- XrayAuto.manualResumeOffered decides. B896: offered at once after a
+      -- cancel too. B361: never while automatic building is on, which builds
+      -- on as the reader reads: checkpoints ahead and none installed is its
+      -- normal state after front matter)
+      if nc_br.paused then
+        table.insert(buttons, nc_br.paused)
+      elseif nc_br.resume then
+        table.insert(buttons, nc_br.resume)
       end
     else
       -- Paged documents (PDF) AND closed-book entries: no ladder rows here,
@@ -11528,43 +11483,20 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       pre = function() UIManager:close(dialog) end,
     })
     local promotable, next_ahead = vr.promotable, vr.next_ahead
+    -- The rows of a build that runs or waits, and of the single update on its
+    -- way, come from the SHARED builder too (xray_rows.lua buildRows; the
+    -- browser's ☰ menu places the same rows). File-scoped (device round 1 T8):
+    -- another book's flight must not gray out this book's rows.
+    local br = require("koassistant.xray.xray_rows").buildRows({
+      plugin = self, file = sx_file, installed = true,
+      pre = function() UIManager:close(dialog) end,
+    })
     if ladder_building then
-      -- Name the step's target (round 2, same as the no-cache branch)
-      local lb_step = XrayAuto.currentLadderStep()
-      local lb_tgt = lb_step and tonumber(lb_step.target)
-        and math.floor(lb_step.target * 100 + 0.5) or nil
-      table.insert(buttons, {{
-        -- Parked by a sleep (onSuspend): nothing runs until Wi-Fi is back
-        text = ladder_building.awaiting_network
-            and _("Waiting for Wi-Fi to continue the X-Ray build… (tap to cancel)")
-          or ladder_building.single_step
-            and (lb_tgt and T(_("Generating X-Ray to %1% in the background… (tap to cancel)"), lb_tgt)
-              or _("Generating X-Ray in the background… (tap to cancel)"))
-          or (lb_tgt and T(_("Building checkpoints: %1 of %2, to %3%… (tap to cancel)"),
-              ladder_building.step or ladder_building.idx, ladder_building.total, lb_tgt)
-            or T(_("Building checkpoints: %1 of %2… (tap to cancel)"),
-              ladder_building.step or ladder_building.idx, ladder_building.total)),
-        callback = function()
-          UIManager:close(dialog)
-          self_ref:_cancelXrayLadderBuild()
-        end,
-      }})
-      table.insert(buttons, self:_xrayBuildWindowRow(function() UIManager:close(dialog) end))
-    elseif XrayAuto.isInFlight() and XrayAuto.inFlightFile() == sx_file then
-      -- A manual run while a background one is in flight is safe (completion guard),
-      -- just wasteful — surface the state instead of the Update button. File-scoped
-      -- (device round 1 T8): another book's flight must not gray out this book's rows.
-      -- Tap-to-cancel (watchdog retirement 2026-08-05): with no timer killing
-      -- hung flights, the user is the judge of "too long" — parity with chains.
-      -- The one run this can be is the update the reader sent behind the page
-      -- (every unattended run is a build): the row says so
-      table.insert(buttons, {{
-        text = _("Updating X-Ray in the background… (tap to cancel)"),
-        callback = function()
-          UIManager:close(dialog)
-          self_ref:_cancelXrayBackgroundUpdate()
-        end,
-      }})
+      if br.running then table.insert(buttons, br.running) end
+      if br.window then table.insert(buttons, br.window) end
+    elseif br.updating then
+      -- (it stands in the Update row's place)
+      table.insert(buttons, br.updating)
     elseif vr.update then
       table.insert(buttons, vr.update)
     end
@@ -11574,8 +11506,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       table.insert(buttons, vr.instant)
     end
     -- Free switch to a finished 1.0 rung + free exit from ahead-mode (both
-    -- from the shared builder; ladder_highest still feeds the resume gating)
-    local ladder_highest = ActionCache.highestXrayLadderProgress(ladder_rungs)
+    -- from the shared builder)
     if vr.switch_complete then
       table.insert(c_ver_rows, vr.switch_complete)
     end
@@ -11597,48 +11528,13 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
     -- genuinely paused MANUAL chain keeps its cheap top-level Resume.
     if doc and not ladder_building
         and self.ui and self.ui.document and self.ui.document.file == sx_file then
-      local c_flowing = not (doc.info and doc.info.has_pages)
-      local c_features = self.settings:readSetting("features") or {}
-      local c_auto_on = c_flowing and self.ui.doc_settings
-        and require("koassistant.books.book_settings")
-          .resolveXrayAuto(self.ui.doc_settings, c_features)
-      local ext_goal = self.ui.doc_settings and tonumber(self:_openBookDS():readSetting(
-        require("koassistant.books.book_settings").KEY_XRAY_GOAL)) or nil
-      if c_auto_on and XrayAuto.isAutoSuppressed(sx_file) then
-        table.insert(buttons, {{
-          text = self:_xrayAutoPausedLabel(sx_file),
-          callback = function()
-            UIManager:close(dialog)
-            XrayAuto.clearAutoSuppression(sx_file)
-            -- A cancelled PRE-SWAP rebuild resumes as a rebuild (2026-08-15 A5)
-            local sx_paused_stop = XrayAuto.lastLadderStop(sx_file)
-            self_ref:_fireXrayAutoCheckpoints({ notify = true, explicit = true,
-              rebuild = (sx_paused_stop and sx_paused_stop.rebuild) or nil })
-          end,
-        }})
-      else
-        -- B896: offered at once after a cancel too (XrayAuto.manualResumeOffered).
-        -- Item 40: CHAIN rungs only — a lone manual-fold point (slice 2) is a
-        -- kept version, not a paused build to resume.
-        if c_flowing and XrayAuto.manualResumeOffered({ auto_on = c_auto_on,
-            rungs = XrayAuto.chainRungCount(ladder_rungs), highest = ladder_highest, goal = ext_goal,
-            stop = XrayAuto.lastLadderStop(sx_file) }) then
-          local sx_stop = XrayAuto.lastLadderStop(sx_file)
-          local sx_reason = sx_stop and self:_xrayStopReasonLabel(sx_stop.kind)
-          table.insert(buttons, {{
-            text = sx_reason
-              and T(_("Resume building checkpoints (from %1%, stopped: %2)…"),
-                math.floor((ladder_highest or 0) * 100 + 0.5), sx_reason)
-              or T(_("Resume building checkpoints (from %1%)…"),
-                math.floor((ladder_highest or 0) * 100 + 0.5)),
-            callback = function()
-              UIManager:close(dialog)
-              -- The stopped build again: its goal, a PRE-SWAP rebuild as a
-              -- rebuild (2026-08-15, B389)
-              self_ref:_startXrayLadderBuild(XrayAuto.resumeOpts(sx_stop))
-            end,
-          }})
-        end
+      -- (the shared builder's rows: B896, offered at once after a cancel too;
+      -- item 40, CHAIN rungs only: a lone manual-fold point is a kept version,
+      -- not a paused build to resume)
+      if br.paused then
+        table.insert(buttons, br.paused)
+      elseif br.resume then
+        table.insert(buttons, br.resume)
       end
       -- B359: the authoring rows show beside a paused Resume too: a cancelled
       -- automatic build hid Extend and Rebuild for the rest of the session

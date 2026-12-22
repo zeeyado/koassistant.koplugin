@@ -270,6 +270,150 @@ function XrayRows.versionRows(ctx)
     return out
 end
 
+--- The rows of a build that runs or waits, for a surface that shows ONE
+--- book's X-Ray: the X-Ray popup (with and without an installed X-Ray) and
+--- the browser's ☰ menu (B758). ONE set of gates, labels and taps; the
+--- surfaces only place the rows. Every row is this book's own: a build or an
+--- update that runs for another book gives no row here (`building` still
+--- says so, for the surface's own gates).
+--- ctx:
+---   plugin (required)  AskGPT instance: it owns every operation fired here
+---   file               the book the surface is for
+---   installed          the surface shows an installed X-Ray. Resume then
+---                      counts the chain's own checkpoints, knows the book's
+---                      goal and says how far the build got ("from N%");
+---                      without one it says how many checkpoints wait
+---                      ("N so far")
+---   pre                fn: close the surface chrome (dialog / options popup)
+---   retire             fn|nil: retire the host view before a build is started
+---                      from it (its checkpoints replace the X-Ray the view
+---                      shows); a cancel and the build's window leave it
+---   align              "left" on list-style surfaces
+--- @return table
+---   building  a checkpoint build runs (one at a time, plugin-wide): the
+---             surfaces hide what cannot start beside it
+---   running   its row, a tap cancels it      window  brings its window back
+---   updating  the single background update on its way, a tap cancels it
+---   paused    the way back into a paused automatic build
+---   resume    Resume for a build stopped by hand (never beside `paused`)
+function XrayRows.buildRows(ctx)
+    local out = {}
+    local plugin, file = ctx.plugin, ctx.file
+    if not plugin then return out end
+    local XrayAuto = require("koassistant.xray.xray_auto")
+    local pre = ctx.pre or function() end
+    local retire = ctx.retire
+    local function row(text, callback)
+        return {{ text = text, align = ctx.align, callback = callback }}
+    end
+
+    local build = XrayAuto.ladderBuild()
+    out.building = build ~= nil
+    if not file then return out end
+    if build then
+        if build.file ~= file then return out end
+        -- The step's target is named: the start's notice may have been missed
+        local step = XrayAuto.currentLadderStep()
+        local target = step and tonumber(step.target)
+            and math.floor(step.target * 100 + 0.5) or nil
+        local at = build.step or build.idx
+        local text
+        if build.awaiting_network then
+            -- Parked by a sleep (onSuspend): nothing runs until Wi-Fi is back
+            text = _("Waiting for Wi-Fi to continue the X-Ray build… (tap to cancel)")
+        elseif build.single_step then
+            text = target and T(_("Generating X-Ray to %1% in the background… (tap to cancel)"), target)
+                or _("Generating X-Ray in the background… (tap to cancel)")
+        elseif target then
+            text = T(_("Building checkpoints: %1 of %2, to %3%… (tap to cancel)"), at, build.total, target)
+        else
+            text = T(_("Building checkpoints: %1 of %2… (tap to cancel)"), at, build.total)
+        end
+        out.running = row(text, function()
+            pre()
+            plugin:_cancelXrayLadderBuild()
+        end)
+        out.window = plugin:_xrayBuildWindowRow(pre)
+        out.window[1].align = ctx.align
+        return out
+    end
+
+    -- A manual run while a background one is in flight is safe (completion
+    -- guard), just wasteful: the state shows in place of the Update row. The
+    -- one run this can be is the update the reader sent behind the page
+    -- (every unattended run is a build), and the row says so. With no timer
+    -- killing a hung flight, the reader is the judge of "too long".
+    if XrayAuto.isInFlight() and XrayAuto.inFlightFile() == file then
+        out.updating = row(_("Updating X-Ray in the background… (tap to cancel)"), function()
+            pre()
+            plugin:_cancelXrayBackgroundUpdate()
+        end)
+    end
+
+    -- A pause and a Resume belong to the open book, and to a flowing one (a
+    -- build plans from the open document)
+    local doc = plugin.ui and plugin.ui.document
+    if not (doc and doc.file == file) or (doc.info and doc.info.has_pages) then
+        return out
+    end
+    local BookSettings = require("koassistant.books.book_settings")
+    local features = plugin.settings and plugin.settings:readSetting("features") or {}
+    local auto_on = plugin.ui.doc_settings
+        and BookSettings.resolveXrayAuto(plugin.ui.doc_settings, features)
+    if auto_on and XrayAuto.isAutoSuppressed(file) then
+        -- A cancelled or stopped AUTOMATIC build: the explicit way out of its
+        -- pause (it also covers a build cancelled before anything was built)
+        out.paused = row(plugin:_xrayAutoPausedLabel(file), function()
+            pre()
+            if retire then retire() end
+            XrayAuto.clearAutoSuppression(file)
+            -- A cancelled PRE-SWAP rebuild resumes as a rebuild
+            local stop = XrayAuto.lastLadderStop(file)
+            plugin:_fireXrayAutoCheckpoints({ notify = true, explicit = true,
+                rebuild = (stop and stop.rebuild) or nil })
+        end)
+        return out
+    end
+    -- Resume by hand: XrayAuto.manualResumeOffered is the rule (offered at
+    -- once after a cancel too, B896; never while automatic building is on,
+    -- which builds on as the reader reads, B361)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local ladder = ActionCache.getXrayLadder(file)
+    local highest = ActionCache.highestXrayLadderProgress(ladder)
+    local stop = XrayAuto.lastLadderStop(file)
+    local rungs, goal
+    if ctx.installed then
+        -- CHAIN checkpoints only: a lone point a manual update left is a kept
+        -- version, not a paused build to resume
+        rungs = XrayAuto.chainRungCount(ladder)
+        goal = plugin.ui.doc_settings
+            and tonumber(plugin:_openBookDS():readSetting(BookSettings.KEY_XRAY_GOAL)) or nil
+    else
+        rungs = #ladder
+    end
+    if XrayAuto.manualResumeOffered({ auto_on = auto_on, rungs = rungs,
+            highest = highest, goal = goal, stop = stop }) then
+        local reason = stop and plugin:_xrayStopReasonLabel(stop.kind)
+        local text
+        if ctx.installed then
+            local from = math.floor((highest or 0) * 100 + 0.5)
+            text = reason and T(_("Resume building checkpoints (from %1%, stopped: %2)…"), from, reason)
+                or T(_("Resume building checkpoints (from %1%)…"), from)
+        else
+            text = reason and T(_("Resume building checkpoints (%1 so far, stopped: %2)…"), rungs, reason)
+                or T(_("Resume building checkpoints (%1 so far)…"), rungs)
+        end
+        out.resume = row(text, function()
+            pre()
+            if retire then retire() end
+            -- The stopped build again: its goal, a PRE-SWAP rebuild as a
+            -- rebuild (B389)
+            plugin:_startXrayLadderBuild(XrayAuto.resumeOpts(stop))
+        end)
+    end
+    return out
+end
+
 --- Delete-with-versions choice content — ONE source for the browser
 --- hamburger's delete and the cache viewer's delete_options/delete_title
 --- (the viewer previously omitted the prepared-checkpoints line).

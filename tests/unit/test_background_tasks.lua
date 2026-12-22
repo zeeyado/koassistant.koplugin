@@ -1050,9 +1050,12 @@ TestRunner:test("the X-Ray popup's row for an update on its way names it as the 
     TestRunner:assertTrue(mainFunction("_fireXrayAutoUpdate"):find(
         "if not manual then return self:_fireXrayAutoCheckpoints(opts) end", 1, true) ~= nil,
         "the single update is the reader's alone")
-    local row = main:match('text = _%("Updating X%-Ray in the background… %(tap to cancel%)"%),\n(.-)\n      }}%)')
+    -- (the row is built once for the popup and the X-Ray browser's menu:
+    -- koassistant/xray/xray_rows.lua buildRows)
+    local row = source("koassistant/xray/xray_rows.lua"):match(
+        'out%.updating = row%(_%("Updating X%-Ray in the background… %(tap to cancel%)"%), function%(%)\n(.-)\n        end%)')
     TestRunner:assertTrue(row ~= nil, "the row says what runs")
-    TestRunner:assertTrue(row:find("self_ref:_cancelXrayBackgroundUpdate()", 1, true) ~= nil,
+    TestRunner:assertTrue(row:find("plugin:_cancelXrayBackgroundUpdate()", 1, true) ~= nil,
         "and a tap cancels through the one function the list's Stop calls")
     TestRunner:assertTrue(main:find('_("Auto-update in progress… (tap to cancel)")', 1, true) == nil,
         "no row calls the reader's update automatic")
