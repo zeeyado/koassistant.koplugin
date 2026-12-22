@@ -129,14 +129,18 @@ local function asciiLower(s)
     return (s:gsub("[A-Z]", function(c) return string.char(c:byte() + 32) end))
 end
 
--- What a row of `lines` lines shows of a text that starts at `s`: its first
--- sentence in one line; in more, the text as it runs on, cut where a row of
--- that many lines has long ended on any screen
+-- What a row of `lines` lines shows of a text that starts at `s`: the text
+-- as it runs on, cut where a row of that many lines has long ended on any
+-- screen (the row cuts it at its own end). It does not stop at the first
+-- sentence: one of two words ("… is now dead.") left the row saying nothing
+-- of who the entry is (B977). One line holds no line break.
 local RUN_ON_BYTES = 300
 local function shownText(s, lines)
-    if type(lines) ~= "number" or lines <= 1 then return XrayCard.firstSentence(s) end
     if type(s) ~= "string" then return "" end
     s = ((s:match("^%s*(.-)%s*$") or ""):gsub("\194\160", " "))
+    if type(lines) ~= "number" or lines <= 1 then
+        return capped((s:gsub("%s+", " ")), 220)
+    end
     return capped(s, 220 + RUN_ON_BYTES * (lines - 1))
 end
 
@@ -152,16 +156,16 @@ local function afterOwnName(line, name)
     return line
 end
 
---- The line under a name in the X-Ray browser's lists: the first sentence of
---- the entry's text. A sentence that opens with the entry's own name and a
---- space starts after it, the cut marked ("… has come inland to mind the
---- orchard."): the name stands right above the line, so read together they
---- are the sentence as written. Only the name as the entry spells it (the
---- capitals of A to Z aside: "The Warden inspects..." under "the Warden"),
---- and only before a space, so nothing is guessed about grammar and the rule
---- holds in any language. A row that shows two lines of it (the lists' Two
---- lines look) gets the text as it runs on past its first sentence, cut
---- where no such row shows more. Pure.
+--- The line under a name in the X-Ray browser's lists: the start of the
+--- entry's text, as it runs on past its first sentence, cut where no row
+--- shows more (a row of one line, or of two in the lists' Two lines look).
+--- A text that opens with the entry's own name and a space starts after it,
+--- the cut marked ("… has come inland to mind the orchard. She is new."):
+--- the name stands right above the line, so read together they are the
+--- text as written. Only the name as the entry spells it (the capitals of
+--- A to Z aside: "The Warden inspects..." under "the Warden"), and only
+--- before a space, so nothing is guessed about grammar and the rule holds
+--- in any language. Pure.
 --- @param item table The entry (or a carried entry)
 --- @param name string|nil The name the row shows
 --- @param lines number|nil The lines the row shows (default 1)
@@ -251,11 +255,11 @@ function XrayCard.matchLine(item, name, holds, lines)
                 local from = j
                 while from > 1 and starts[j] - starts[from - 1] <= MATCH_LEAD do from = from - 1 end
                 if from > 1 then
-                    return "… " .. shownText(more and rest:sub(starts[from]) or sentence:sub(starts[from]), lines)
+                    return "… " .. shownText(rest:sub(starts[from]), lines)
                 end
             end
-            -- In more than one line the text runs on from the sentence
-            local shown = shownText(more and rest or sentence, lines)
+            -- The text runs on from the sentence, as far as the row shows
+            local shown = shownText(rest, lines)
             if first then return afterOwnName(shown, name) end
             return shown
         end

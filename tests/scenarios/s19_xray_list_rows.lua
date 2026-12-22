@@ -192,7 +192,7 @@ end
 S.check(same_height, "every row of the page has the same height")
 
 local first = menu.item_group[1]
-S.check(words(first) == "Tamsin Vael|  ·  |Orchard warden|… has come inland to mind the sea-orchard.",
+S.check(words(first) == "Tamsin Vael|  ·  |Orchard warden|… has come inland to mind the sea-orchard. She distrusts the quiet.",
     "an entry's row: the name, its role beside it, its description after the name underneath (" .. words(first) .. ")")
 local t = drawn(first)
 S.check(t[1].bold == true and not t[3].bold and t[4].face.size < t[1].face.size,
@@ -221,7 +221,7 @@ S.check(is_heading, "the heading between this book's entries and the carried one
 S.check(header and header.dimen.h == cast_h, "in a row as high as the others")
 local carried, carried_page = rowOnAnyPage(menu, "Cass Merrow")
 S.note("the carried entry's row is on page", tostring(carried_page), "of", tostring(menu.page_num))
-S.check(carried and words(carried) == "Cass Merrow|  ·  |Tide clerk|Book 1|… records the tides and keeps Tamsin honest.",
+S.check(carried and words(carried) == "Cass Merrow|  ·  |Tide clerk|Book 1|… records the tides and keeps Tamsin honest. Dry-witted, always cold.",
     "a carried entry's row names its book at the row's end (" .. words(carried) .. ")")
 local book_word = carried and drawn(carried)[4]
 S.check(book_word and book_word.face.size < t[1].face.size
@@ -260,7 +260,7 @@ S.check(menu.perpage == cast_perpage and menu.item_dimen.h == cast_h,
     "the search's results, opened from the category page, are a page of described rows too (" .. menu.perpage
     .. " a page)")
 local hit = rowOf(menu, "Tamsin Vael")
-S.check(words(hit) == "Tamsin Vael|  ·  |Orchard warden|Cast|… has come inland to mind the sea-orchard.",
+S.check(words(hit) == "Tamsin Vael|  ·  |Orchard warden|Cast|… has come inland to mind the sea-orchard. She distrusts the quiet.",
     "a result's row: the name, its role, its kind at the row's end, its line underneath (" .. words(hit) .. ")")
 S.check(bothLines(hit), "both lines painted inside the row")
 local add = rowOf(menu, { "^Add \"Tamsin\" as an alias" })
@@ -322,7 +322,7 @@ S.tap("All")
 UIManager:forceRePaint()
 S.check(menu.perpage == cast_perpage, "its All page is described rows")
 local elias = rowOf(menu, "Elias Penrose")
-S.check(elias and words(elias) == "Elias Penrose|  ·  |Deckhand|Cast · Mock Series 2 - The Ferry|… poles the ferry through the shallows.",
+S.check(elias and words(elias) == "Elias Penrose|  ·  |Deckhand|Cast · Mock Series 2 - The Ferry|… poles the ferry through the shallows. The passengers call him the ferryman, though the title is Orrin's.",
     "each with its kind and the book it comes from at the row's end (" .. words(elias) .. ")")
 S.check(bothLines(elias), "and its line painted inside the row")
 S.tap("Elias Penrose")
@@ -357,7 +357,7 @@ S.check(across and across ~= XrayBrowser.menu and across.item_table
     and shownTitle(across):find("across", 1, true) ~= nil,
     "a lookup of a name two of this book's X-Rays hold lands on the list across them (" .. shownTitle(across) .. ")")
 hit = rowOf(across, "Tamsin Vael")
-S.check(words(hit) == "Tamsin Vael|  ·  |Orchard warden|Cast|… has come inland to mind the sea-orchard.",
+S.check(words(hit) == "Tamsin Vael|  ·  |Orchard warden|Cast|… has come inland to mind the sea-orchard. She distrusts the quiet.",
     "with the same row (" .. words(hit) .. ")")
 S.check(across.item_dimen.h >= ListRows.rowHeight(across.font_size, across.linesize) and bothLines(hit),
     "its page sized for two lines, both painted inside the row (" .. across.perpage .. " rows a page, each "
@@ -426,7 +426,7 @@ t = drawn(first)
 S.check(menu.list_rows_look == "compact" and compact_perpage > cast_perpage and compact_perpage < plain_perpage
     and compact_perpage >= plain_perpage - 3,
     "Compact: a few rows fewer than a page of names, more than a roomy page (" .. compact_perpage .. " a page)")
-S.check(words(first) == "Tamsin Vael|  ·  |Orchard warden|… has come inland to mind the sea-orchard."
+S.check(words(first) == "Tamsin Vael|  ·  |Orchard warden|… has come inland to mind the sea-orchard. She distrusts the quiet."
     and t[1].bold == true and t[1].face.size == t[3].face.size and bothLines(first),
     "its rows: the name in bold at the list's own size, the line below, both painted inside the row")
 S.closeAll()
@@ -474,7 +474,7 @@ S.tap({ "^Cast" })
 UIManager:forceRePaint()
 S.check(menu.perpage == cast_perpage and menu.item_group[1].entry.list_row ~= nil
     and menu.list_rows_look == "roomy"
-    and words(menu.item_group[1]) == "Tamsin Vael|  ·  |Orchard warden|… has come inland to mind the sea-orchard.",
+    and words(menu.item_group[1]) == "Tamsin Vael|  ·  |Orchard warden|… has come inland to mind the sea-orchard. She distrusts the quiet.",
     "changed back to Roomy, the rows are as a new install shows them")
 S.closeAll()
 

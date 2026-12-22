@@ -1586,8 +1586,9 @@ end
 --- browser's results page and its other X-Rays' results, the lookup's lists
 --- in dialogs.lua), so they read alike. With a line of description under
 --- each name: the name, a person's or a work's role beside it, `label` at
---- the row's end, and under them the entry's first sentence or, for an entry
---- found by its text, the sentence that holds the match. With names alone:
+--- the row's end, and under them the start of the entry's text or, for an
+--- entry found by its text, the text from the sentence that holds the match
+--- (XrayCard.listLine, matchLine: as far as the row shows). With names alone:
 --- the row of before, `label` in the right column and the name indented
 --- under a group's heading.
 --- @param r table { name, item, category_key, label, names_label,
@@ -3105,8 +3106,8 @@ function XrayBrowser:_categoryPage(category)
         })
         if described then
             -- The name in bold; a person's or a work's role beside it, an
-            -- event's chapter at the row's end; under them the first sentence
-            -- of the entry's text, worded when the row is drawn
+            -- event's chapter at the row's end; under them the start of the
+            -- entry's text, worded when the row is drawn
             row.list_row = {
                 beside = not is_event_category and secondary ~= "" and secondary or nil,
                 right = is_event_category and secondary ~= "" and secondary or nil,

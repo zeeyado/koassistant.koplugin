@@ -261,7 +261,7 @@ TestRunner:test("a category page: own entries, the header, then carried entries 
         "among bold names it is drawn as a heading: regular weight, low on its line")
     TestRunner:assertEqual(type(items[3].callback), "function", "a row that does nothing")
     -- The second line (the default): the role beside the name, where the
-    -- entry comes from at the row's end, its first sentence underneath
+    -- entry comes from at the row's end, the start of its text underneath
     TestRunner:assertEqual(items[1].list_row.beside, "Lead")
     TestRunner:assertEqual(items[1].list_row.right, nil, "this book's own row names no source")
     TestRunner:assertEqual(items[1].list_row.detail(), "This book's lead.")
@@ -374,7 +374,7 @@ TestRunner:test("an entry's own name at the start of its line is not said twice"
     data.characters[2].description = "Abel, her rival, waits."
     local b = browser(data)
     b:showCategoryItems(categoryOf(b, "characters"))
-    TestRunner:assertEqual(b.menu.item_table[1].list_row.detail(), "… leads the crossing.",
+    TestRunner:assertEqual(b.menu.item_table[1].list_row.detail(), "… leads the crossing. She is tired.",
         "the name stands right above: the line starts after it, the cut marked")
     TestRunner:assertEqual(b.menu.item_table[2].list_row.detail(), "Abel, her rival, waits.",
         "only before a space: nothing is guessed about a comma")
@@ -395,7 +395,7 @@ TestRunner:test("an event's chapter stands at the row's end, its significance un
     TestRunner:assertEqual(row.text, "The ford floods")
     TestRunner:assertEqual(row.list_row.beside, nil, "an event has no role")
     TestRunner:assertEqual(row.list_row.right, "Chapter 2")
-    TestRunner:assertEqual(row.list_row.detail(), "Nobody can cross.")
+    TestRunner:assertEqual(row.list_row.detail(), "Nobody can cross. The town waits.")
     TestRunner:assertEqual(b.menu.item_table[2].list_row.right, nil, "no chapter: nothing at the row's end")
     TestRunner:assertEqual(b.menu.item_table[2].list_row.detail(), "")
 end)
@@ -471,7 +471,8 @@ TestRunner:test("a result's row, described: the role beside, the label at the ro
     TestRunner:assertEqual(row.list_row.detail(), "He is Zora's rival at the fair.", "the sentence that holds the match")
     local by_name = XrayBrowser.resultRow({ name = "Abel", item = item, category_key = "characters",
         label = "Cast", match_field = "name", holds = holds }, true)
-    TestRunner:assertEqual(by_name.list_row.detail(), "… forges nails.", "found by its name: the line every list shows")
+    TestRunner:assertEqual(by_name.list_row.detail(), "… forges nails. He is Zora's rival at the fair.",
+        "found by its name: the line every list shows")
     local event = XrayBrowser.resultRow({ name = "The ford floods", category_key = "timeline", label = "Story Arc",
         item = { event = "The ford floods", chapter = "Chapter 2", significance = "Nobody can cross." } }, true)
     TestRunner:assertEqual(event.list_row.beside, nil, "an event's chapter is no role")
@@ -534,7 +535,7 @@ TestRunner:test("the search's results: this book's entries and the carried ones,
         TestRunner:assertEqual(b.menu.items_per_page, 11, "a described page: as many rows as two lines allow")
         TestRunner:assertEqual(b._lines_page, true)
         TestRunner:assertEqual(type(abel.callback), "function")
-        -- found by another name: the tag stays, the line is the entry's first sentence
+        -- found by another name: the tag stays, the line is the start of the entry's text
         data[XrayParser.DORMANT_KEY][1].aliases = { "the Mender" }
         local b2 = browser(data)
         local _title, by_alias = b2:_searchResultsPage("mender")
@@ -1243,14 +1244,22 @@ end)
 TestRunner:test("a result's line is worded for the lines its row shows", function()
     local item = { name = "Zora", description = "Zora leads the crossing. She counts the boats twice." }
     local row = XrayBrowser.resultRow({ name = "Zora", item = item, category_key = "characters", label = "Cast" }, true)
-    TestRunner:assertEqual(row.list_row.detail(), "… leads the crossing.")
-    TestRunner:assertEqual(row.list_row.detail(1), "… leads the crossing.")
+    TestRunner:assertEqual(row.list_row.detail(), "… leads the crossing. She counts the boats twice.")
+    TestRunner:assertEqual(row.list_row.detail(1), "… leads the crossing. She counts the boats twice.")
     TestRunner:assertEqual(row.list_row.detail(2), "… leads the crossing. She counts the boats twice.")
     local XrayParser = require("koassistant.xray.xray_parser")
     local found = XrayBrowser.resultRow({ name = "Zora", item = item, category_key = "characters", label = "Cast",
         match_field = "description", holds = XrayParser.searchMatcher("boats") }, true)
     TestRunner:assertEqual(found.list_row.detail(1), "She counts the boats twice.")
     TestRunner:assertEqual(found.list_row.detail(2), "She counts the boats twice.")
+    -- a long text: each count is handed what no row of that many lines shows past
+    local long = { name = "Zora", description = "Zora leads. " .. string.rep("She counts the boats twice. ", 30) }
+    local long_row = XrayBrowser.resultRow({ name = "Zora", item = long, category_key = "characters", label = "Cast" }, true)
+    TestRunner:assertEqual(#long_row.list_row.detail(1) <= 220 + #"… " + #"…", true, "one line: " .. #long_row.list_row.detail(1))
+    TestRunner:assertEqual(#long_row.list_row.detail(2) > #long_row.list_row.detail(1) + 200, true,
+        "two lines: " .. #long_row.list_row.detail(2))
+    TestRunner:assertEqual(long_row.list_row.detail(1):sub(1, #"… leads. She counts"), "… leads. She counts",
+        "and one line runs on past a first sentence of two words")
 end)
 
 TestRunner:test("a described list's page is counted in that list's own rows", function()

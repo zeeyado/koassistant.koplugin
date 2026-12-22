@@ -249,7 +249,7 @@ In a book group, an entry page also lists what the group's other X-Rays say abou
 
 **Search X-Ray** finds any entry across all categories by name, alias or description. When the book has more than one X-Ray, a row at the bottom extends the search: **Search this book's section X-Rays (N)** from the main X-Ray, **Search the main X-Ray** or **Search the main X-Ray and other sections (N)** from inside a section. Results are grouped by X-Ray. In a book group, the other books' hits are in the same list, under **From *Title***. **Add "…" as an alias…** sits at the top of the results (see [Look up in X-Ray](#look-up-in-x-ray)).
 
-Each result is a row like a category page's: the name, a role beside it, and a line of description underneath, with the entry's category at the end of the row (a carried entry's book instead: **Book 2**). An entry found by a word of its description is tagged **(desc.)**, and its line is the sentence that holds the word, starting a few words before it when the sentence is long. One found by another of its names is tagged **(alias)**. With Entry Lists on **Names only**, a result is its name with the category in the right column.
+Each result is a row like a category page's: the name, a role beside it, and a line of description underneath, with the entry's category at the end of the row (a carried entry's book instead: **Book 2**). An entry found by a word of its description is tagged **(desc.)**, and its line starts at the sentence that holds the word (a few words before the word when the sentence is long). One found by another of its names is tagged **(alias)**. With Entry Lists on **Names only**, a result is its name with the category in the right column.
 
 ### Chat about an entry
 
