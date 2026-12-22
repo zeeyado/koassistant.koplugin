@@ -385,6 +385,22 @@ function BookSettings.xrayPromotionHold(doc_settings)
     return (doc_settings and doc_settings:readSetting(BookSettings.KEY_XRAY_PROMOTION)) == "position"
 end
 
+--- The value of a book's "X-Ray updates" in words, for every row that shows
+--- it (Book Settings' X-Ray screen, the X-Ray Settings panel): what holds
+--- now. Under spoiler protection the X-Ray follows the reader's place
+--- whatever the pick, and the row says who decided; the pick itself is kept
+--- and shown in its picker (showXrayUpdatesPicker), whose title has the
+--- sentence. The words are short on purpose: a row wider than the panel is
+--- drawn in a smaller size than its neighbours. Pure.
+--- @return string
+function BookSettings.xrayUpdatesLabel(doc_settings, features)
+    doc_settings = BookStore.wrap(doc_settings)
+    if (BookSettings.resolveXrayPosture(doc_settings, features)) == "track" then
+        return _("Follow my position (protected)")
+    end
+    return BookSettings.xrayPromotionHold(doc_settings) and _("Follow my position") or _("Newest first")
+end
+
 --- What a reader is SHOWN of an X-Ray built in checkpoints (B717): the rows of
 --- the creation form build the same versions whatever the protection; the
 --- book's spoiler protection decides which one is installed. One short
@@ -1763,10 +1779,14 @@ end
 --- Page-based (PDF/DJVU) detection that works with or without an open document.
 --- Automatic X-Ray's machinery is flowing-only, so its row and picker label the
 --- setting as having no effect on such books — label, never gray (§5): the
---- stored value stays visible and editable.
+--- stored value stays visible and editable. The open document answers for
+--- itself alone: a screen about another book (the Book Hub's, a list's) is
+--- answered by that book's own format.
 local function isPageBased(ui, document_path)
-    if ui and ui.document and ui.document.info then
-        return ui.document.info.has_pages or false
+    local doc = ui and ui.document
+    if doc and doc.info and (not document_path
+            or require("koassistant.storage.doc_settings").samePath(doc.file, document_path)) then
+        return doc.info.has_pages or false
     end
     if document_path then
         local ok, DocumentRegistry = pcall(require, "document/documentregistry")
@@ -1775,6 +1795,7 @@ local function isPageBased(ui, document_path)
     end
     return false
 end
+BookSettings.isPageBased = isPageBased
 
 --- Quick AI Book Tools posture picker with a For-this-book ↔ Global target toggle
 -- (tools_ux_plan.md §3) — mirrors the Domain & Research picker. Shared entry point for
@@ -3939,6 +3960,68 @@ function BookSettings.showChatBehaviorConfig(opts)
     UIManager:show(dialog)
 end
 
+--- The picker of a book's "X-Ray updates": which built version the X-Ray
+--- shows as checkpoints are built, the newest or the one at the reader's
+--- place (the promotion hold as a first-class pick: mechanical only, prompts
+--- and build cadence untouched; book-only by design, the "default" row is its
+--- reset). ONE picker for Book Settings' X-Ray screen and the X-Ray Settings
+--- panel.
+--- @param opts table { plugin, ui, document_path (or doc_settings),
+---   on_close = after a pick, Cancel or a tap outside }
+function BookSettings.showXrayUpdatesPicker(opts)
+    opts = opts or {}
+    local plugin = opts.plugin
+    local doc_settings = opts.doc_settings or resolveDocSettings(opts.ui, opts.document_path)
+    if not doc_settings then return end
+    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
+    local function done()
+        if opts.on_close then opts.on_close() end
+    end
+    local function dot(active) return active and "● " or "○ " end
+    local hold = BookSettings.xrayPromotionHold(doc_settings)
+    local picker
+    local function pickHold(on)
+        if on then
+            doc_settings:saveSetting(BookSettings.KEY_XRAY_PROMOTION, "position")
+        else
+            doc_settings:delSetting(BookSettings.KEY_XRAY_PROMOTION)
+        end
+        doc_settings:flush()
+        if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
+        -- Let an open book's promotion re-evaluate now (safe no-op otherwise)
+        if plugin and plugin._scheduleXrayLadderPromotion then
+            plugin:_scheduleXrayLadderPromotion()
+        end
+        UIManager:close(picker)
+        done()
+    end
+    local xr_title = _("X-Ray updates (this book)")
+    if (BookSettings.resolveXrayPosture(doc_settings, features)) == "track" then
+        -- Research labelling rule applied here too: under spoiler
+        -- protection updates follow the position regardless — say so,
+        -- keep the stored pick editable.
+        xr_title = xr_title .. "\n"
+            .. _("Spoiler protection is on: updates follow your position regardless of this pick.")
+    end
+    picker = ButtonDialog:new{
+        title = xr_title,
+        buttons = {
+            {{ text = dot(not hold) .. _("Newest first (default: install checkpoints as they are built)"),
+                callback = function() pickHold(false) end }},
+            {{ text = dot(hold) .. _("Follow my reading position"),
+                callback = function() pickHold(true) end }},
+            {{ text = _("Cancel"), id = "close",
+                callback = function()
+                    UIManager:close(picker)
+                    done()
+                end }},
+        },
+        tap_close_callback = done,
+    }
+    UIManager:show(picker)
+    return picker
+end
+
 --- Per-book X-RAY dials — a sub-screen of Book Settings (consolidation P3,
 -- 2026-08-16): the Automatic X-Ray tri-state and the promotion hold move here
 -- from the root screen (Q1b), and the previously popup-only keys (coverage
@@ -4024,50 +4107,16 @@ function BookSettings.showXrayConfig(opts)
 
     -- §5 (51g): the promotion hold as a first-class pick — before this row it
     -- was only ever set as a side effect of an install choice, which the device
-    -- round found mysterious. Mechanical only: which built version installs;
-    -- prompts and build cadence untouched. Book-only by design (P3 deviation 5:
-    -- no global sibling — the "default" marker on the nil row is its reset).
+    -- round found mysterious. The value's words and the picker are the ones the
+    -- X-Ray Settings panel shows (xrayUpdatesLabel, showXrayUpdatesPicker).
     table.insert(buttons, {{ text = T(_("X-Ray updates: %1"),
-            BookSettings.xrayPromotionHold(doc_settings)
-                and _("Follow my position") or _("Newest first")),
+            BookSettings.xrayUpdatesLabel(doc_settings, features)),
         callback = function()
             closeDialog()
-            local hold = BookSettings.xrayPromotionHold(doc_settings)
-            local picker
-            local function pickHold(on)
-                if on then
-                    doc_settings:saveSetting(BookSettings.KEY_XRAY_PROMOTION, "position")
-                else
-                    doc_settings:delSetting(BookSettings.KEY_XRAY_PROMOTION)
-                end
-                doc_settings:flush()
-                syncConfig()
-                -- Let an open book's promotion re-evaluate now (safe no-op otherwise)
-                if plugin and plugin._scheduleXrayLadderPromotion then
-                    plugin:_scheduleXrayLadderPromotion()
-                end
-                UIManager:close(picker)
-                BookSettings.showXrayConfig(opts)
-            end
-            local xr_title = _("X-Ray updates (this book)")
-            if (BookSettings.resolveXrayPosture(doc_settings, features)) == "track" then
-                -- Research labelling rule applied here too: under spoiler
-                -- protection updates follow the position regardless — say so,
-                -- keep the stored pick editable.
-                xr_title = xr_title .. "\n"
-                    .. _("Spoiler protection is on: updates follow your position regardless of this pick.")
-            end
-            local rows = {
-                {{ text = dot(not hold) .. _("Newest first (default: install checkpoints as they are built)"),
-                    callback = function() pickHold(false) end }},
-                {{ text = dot(hold) .. _("Follow my reading position"),
-                    callback = function() pickHold(true) end }},
-                {{ text = _("Cancel"), id = "close",
-                    callback = function() UIManager:close(picker); BookSettings.showXrayConfig(opts) end }},
-            }
-            picker = ButtonDialog:new{ title = xr_title, buttons = rows,
-                tap_close_callback = function() BookSettings.showXrayConfig(opts) end }
-            UIManager:show(picker)
+            BookSettings.showXrayUpdatesPicker({
+                plugin = plugin, ui = ui, document_path = opts.document_path,
+                on_close = function() BookSettings.showXrayConfig(opts) end,
+            })
         end }})
 
     -- Coverage goal (creation-chooser rounds 21/23: a BOOK property bounding

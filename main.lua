@@ -6653,9 +6653,10 @@ function AskGPT:showFeaturePanel(screen_id, opts)
 end
 
 -- The X-Ray panel's own rows, around the Settings screen's (how the lists
--- look). First the two switches of the book the panel was opened for:
--- Automatic X-Ray (for the open, flowing book alone, as at its other doors)
--- and spoiler protection, each with its value and its own picker. Last the
+-- look). First the switches of the book the panel was opened for: Automatic
+-- X-Ray (for the open, flowing book alone, as at its other doors), spoiler
+-- protection, and X-Ray updates (which built version the X-Ray shows; not
+-- for a page-based book, open or not), each with its value and its own picker. Last the
 -- doors to what has a screen of its own: the marks and lookups, and the
 -- book's X-Ray screen (updates, checkpoints, what a new X-Ray contains).
 -- @param file string|nil the book (default: the open one)
@@ -6670,7 +6671,9 @@ function AskGPT:_xrayPanelRows(file, redraw, close)
   if not ds then return rows end
   local features = self.settings:readSetting("features") or {}
   local open_here = doc and doc.file and SafeDocSettings.samePath(doc.file, file)
-  if open_here and not (doc.info and doc.info.has_pages) then
+  -- (checkpoints, and so both rows about them, are a flowing book's)
+  local paged = BookSettings.isPageBased(self.ui, file)
+  if open_here and not paged then
     rows[#rows + 1] = { top = true, {
       text = T(_("Automatic X-Ray: %1"), BookSettings.xrayAutoLabel(ds, features)),
       callback = function()
@@ -6716,6 +6719,20 @@ function AskGPT:_xrayPanelRows(file, redraw, close)
       })
     end,
   } }
+  -- Which built version the X-Ray shows: the newest, or the one at the
+  -- reader's place (under spoiler protection that one whatever the pick, and
+  -- the row says so).
+  if not paged then
+    rows[#rows + 1] = { top = true, {
+      text = T(_("X-Ray updates: %1"), BookSettings.xrayUpdatesLabel(ds, features)),
+      callback = function()
+        close()
+        BookSettings.showXrayUpdatesPicker({
+          plugin = self_ref, ui = self_ref.ui, document_path = file, on_close = redraw,
+        })
+      end,
+    } }
+  end
   rows[#rows + 1] = { {
     text = _("Marking & lookup…"),
     callback = function()

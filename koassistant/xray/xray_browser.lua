@@ -3190,9 +3190,12 @@ end
 --- does the browser's own stack of pages. A row is the entry it leads to in
 --- bold and, under it, what ties the two (how that entry reads, when the
 --- X-Ray says no more than its name); a long press shows that line whole.
---- A tap opens the entry, the arrows of its page walking the connections:
---- from a page, with that page as its way back; from a list, back to the list.
---- @param conn_entries table Resolved, target-deduped connection entries
+--- The entry's own links come first; the entries that name it without being
+--- named by it follow under a heading, each with the link as THAT entry
+--- writes it. A tap opens the entry, the arrows of its page walking the
+--- connections: from a page, with that page as its way back; from a list,
+--- back to the list.
+--- @param conn_entries table The entry's connections (_connectionEntries)
 --- @param owner table|nil The page they belong to: { item, category_key,
 ---   title, source, nav_context, breadcrumb, viewer }; nil from a list
 --- @param owner_title string Name of the entity these belong to
@@ -3217,6 +3220,7 @@ function XrayBrowser:_showConnections(conn_entries, owner, owner_title, owner_ca
         labels[cat.key] = cat.label
     end
     local items = {}
+    local named_by = false
     for idx, entry in ipairs(conn_entries) do
         local label
         if owner_category and entry.category_key ~= owner_category then label = labels[entry.category_key] end
@@ -3224,10 +3228,32 @@ function XrayBrowser:_showConnections(conn_entries, owner, owner_title, owner_ca
         -- two is this list's content)
         local row = XrayBrowser.resultRow({ name = entry.name, item = entry.item,
             category_key = entry.category_key, label = label }, true)
-        if type(entry.relationship) == "string" and entry.relationship ~= "" then
-            row.list_row.detail = entry.relationship
+        if entry.reverse then
+            -- The entries that name this one and that it does not name
+            -- itself, under a heading of their own. What ties the two is in
+            -- the OTHER entry's words there: shown as that entry writes the
+            -- link ("<this entry> (her uncle)"), never bare under the other's
+            -- name, where it would read the wrong way round
+            if not named_by then
+                named_by = true
+                if #items > 0 then items[#items].separator = true end
+                local heading = XrayBrowser.headingRow(_("Entries that name this one"), true)
+                -- (KOReader's list closes a popup after a tap on any row it
+                -- can select: the heading is none)
+                heading.select_enabled = false
+                items[#items + 1] = heading
+            end
+            if type(entry.their_relationship) == "string" and entry.their_relationship ~= "" and owner_title then
+                local as_written = owner_title .. " (" .. entry.their_relationship .. ")"
+                row.list_row.detail = as_written
+                row.whole_line = as_written
+            end
+        else
+            if type(entry.relationship) == "string" and entry.relationship ~= "" then
+                row.list_row.detail = entry.relationship
+            end
+            if type(entry.raw) == "string" and entry.raw ~= entry.name then row.whole_line = entry.raw end
         end
-        if type(entry.raw) == "string" and entry.raw ~= entry.name then row.whole_line = entry.raw end
         row.callback = function()
             closePopup()
             if owner and owner.viewer then self_ref:_dismissDetail(owner.viewer) end
@@ -3263,6 +3289,33 @@ function XrayBrowser:_showConnections(conn_entries, owner, owner_title, owner_ca
     require("koassistant.ui.list_rows").fit(popup, XrayBrowser.listLook(features) or "roomy")
     UIManager:show(holder)
     return holder
+end
+
+--- An entry as the X-Ray holds it NOW. A change of an entry's names writes
+--- the X-Ray and reads it again (_commitDormantOp, reloadLiveMain), while the
+--- rows of the lists that are open, the arrows' lists and the ways back were
+--- built on the entries from before: handed one of those, the page showed
+--- the entry with the names it had (B940). An entry the data holds comes back
+--- itself; one from before the change comes back as the entry of its name
+--- (at `index` first: two events may share their words); one the data no
+--- longer names comes back as it is.
+--- @param item table
+--- @param category_key string
+--- @param index number|nil where the entry stood in its category's list
+--- @return table the entry
+function XrayBrowser:_currentEntry(item, category_key, index)
+    local list = self.xray_data and self.xray_data[category_key]
+    if type(item) ~= "table" or type(list) ~= "table" then return item end
+    for _idx, it in ipairs(list) do
+        if it == item then return item end
+    end
+    local name = XrayParser.getItemName(item, category_key)
+    local at = index and list[index]
+    if type(at) == "table" and XrayParser.getItemName(at, category_key) == name then return at end
+    for _idx, it in ipairs(list) do
+        if type(it) == "table" and XrayParser.getItemName(it, category_key) == name then return it end
+    end
+    return item
 end
 
 --- Show detail view for a single item (overlays as TextViewer)
@@ -3342,37 +3395,31 @@ function XrayBrowser:_firstLastLine(item, category_key, title)
     return XrayBrowser.firstLastText(at(lo), hi and at(hi) or nil, gate ~= nil)
 end
 
---- An entry's own connections, resolved: one row per TARGET (an update
---- restates a relationship by extending its annotation, so several strings
---- can name one entry; the button label is the bare name, so they showed as
---- identical buttons and the arrows walked one entry several times), never
---- the entry itself. The page's buttons, its list and the entry's menu read
---- this one list.
---- @return table { { item, category_key, name, button_text, relationship, raw }, ... }
-function XrayBrowser:_connectionEntries(item, category_key)
-    local entries = {}
-    if not self.xray_data then return entries end
-    local seen_target = {}
-    for _idx, name_str in ipairs(XrayParser.linkNamesOf(item, category_key) or {}) do
-        local resolved = type(name_str) == "string"
-            and XrayParser.resolveConnection(self.xray_data, name_str) or nil
-        if resolved and resolved.item ~= item          -- skip self-references
-            and not seen_target[resolved.item] then
-            seen_target[resolved.item] = true
-            entries[#entries + 1] = {
-                item = resolved.item,
-                category_key = resolved.category_key,
-                name = resolved.item.name or resolved.item.term
-                    or resolved.item.event or _("Details"),
-                button_text = resolved.name_portion,
-                -- The annotation is what tells two connections apart;
-                -- the button drops it for width, the list shows it in full
-                relationship = resolved.relationship,
-                raw = name_str,
-            }
-        end
+--- Every link of the X-Ray on screen, resolved once and kept while the data
+--- is the same table (XrayParser.linkIndex: an entry's page, its menu and its
+--- arrows ask for one entry's links each; resolved per entry they cost a pass
+--- over the whole X-Ray every time). A change of names in place drops it
+--- (_redrawDetail): a new name can be the one another entry's link is written with.
+function XrayBrowser:_linkIndex()
+    local kept = self._link_index
+    if not kept or kept.data ~= self.xray_data then
+        kept = { data = self.xray_data, index = XrayParser.linkIndex(self.xray_data) }
+        self._link_index = kept
     end
-    return entries
+    return kept.index
+end
+
+--- An entry's connections, resolved, from both sides (XrayParser.connectionsOf):
+--- its own links in their order, one row per TARGET and never the entry
+--- itself, then the entries that name it among THEIR links and that it does
+--- not name itself (`reverse = true`; `their_relationship` = what the OTHER
+--- entry says of this one, so a surface that shows it says whose words they
+--- are). The page's buttons, its list and the entry's menu read this one list.
+--- @return table { { item, category_key, name, button_text, relationship, raw,
+---   reverse, their_relationship }, ... }
+function XrayBrowser:_connectionEntries(item, category_key)
+    if not self.xray_data then return {} end
+    return XrayParser.connectionsOf(self.xray_data, item, category_key, self:_linkIndex())
 end
 
 --- The reader's highlights that mention an entry: every one of them (shown
@@ -3439,6 +3486,9 @@ function XrayBrowser:_entryChatText(item, category_key, hl_record)
 end
 
 function XrayBrowser:showItemDetail(item, category_key, title, source, nav_context)
+    -- (a row, an arrow or a way back may hand over the entry from before a
+    -- change of its names)
+    item = self:_currentEntry(item, category_key, nav_context and nav_context.items and nav_context.index)
     require("koassistant.core.logger").dbg("KOAssistant XrayBrowser: entity",
         (item and item.name) or "?", "in", tostring(category_key),
         "source=", tostring(source or "browse"))
@@ -4714,6 +4764,12 @@ end
 function XrayBrowser:_showEntryMenu(row)
     local ref = row and row.entry_ref
     if not ref or not self.menu then return end
+    -- (the row may be from before a change of the entry's names: B940)
+    local held = self:_currentEntry(ref.item, ref.category_key,
+        ref.nav_context and ref.nav_context.items and ref.nav_context.index)
+    if held ~= ref.item then
+        ref = { item = held, category_key = ref.category_key, title = ref.title, nav_context = ref.nav_context }
+    end
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
     local function close() UIManager:close(dialog) end
@@ -5596,29 +5652,32 @@ function XrayBrowser:_shownDetail()
     return nil
 end
 
+--- The entry's page closed by a flow that draws it again: through the page's
+--- own close, so the browser's place is the list's again before the new page
+--- takes it as the place to go back to (B944: closed past its close, the page
+--- left the entry as the browser's place, and the page drawn in its stead
+--- kept that for good). With no page on screen, nothing.
+function XrayBrowser:_closeShownDetail()
+    local shown = self:_shownDetail()
+    if shown then self:_dismissDetail(shown) end
+    self._detail_viewer = nil
+end
+
 --- The entry's page drawn again under the names screen after a change to the
 --- entry's names. With no page on screen (the names screen was opened from a
 --- list's row) none is opened: the reader stays on the list.
 function XrayBrowser:_redrawDetail(item, category_key, item_title, source, nav_context)
-    local shown = self:_shownDetail()
-    if not shown then return end
-    UIManager:close(shown)
-    self._detail_viewer = nil
+    self._link_index = nil
+    if not self:_shownDetail() then return end
+    self:_closeShownDetail()
     self:showItemDetail(item, category_key, item_title, source, nav_context)
 end
 
 --- After an edit that rewrote the X-Ray: the view read again, the entry page
 --- (when it is on screen) and the names screen shown for the entry as it is now.
 function XrayBrowser:_refreshNames(item, category_key, item_title, source, nav_context)
-    local item_name = XrayParser.getItemName(item, category_key)
     self:reloadLiveMain(self.metadata.book_file)
-    local fresh = item
-    for _idx, it in ipairs((self.xray_data and self.xray_data[category_key]) or {}) do
-        if XrayParser.getItemName(it, category_key) == item_name then
-            fresh = it
-            break
-        end
-    end
+    local fresh = self:_currentEntry(item, category_key)
     if self._dist_cache then self._dist_cache[tostring(item)] = nil end
     self:_redrawDetail(fresh, category_key, item_title, source, nav_context)
     self:editSearchTerms(fresh, category_key, item_title, source, nav_context)
@@ -5994,10 +6053,7 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
     Dialogs.executeActionForResult(wiki_action, item_name, self.ui, config, self.metadata.plugin, book_metadata,
         function(result, metadata)
             -- Close stale item detail viewer (buttons reflect pre-generation state)
-            if self_ref._detail_viewer then
-                UIManager:close(self_ref._detail_viewer)
-                self_ref._detail_viewer = nil
-            end
+            self_ref:_closeShownDetail()
             if result then
                 metadata = metadata or {}
                 metadata.used_book_text = xray_stamps.book_text
@@ -6057,10 +6113,7 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
             ActionCache.clearWikiEntry(file, category_key, item_name)
             if not from_list then
                 -- Close stale item detail viewer before re-opening with fresh button state
-                if self_ref._detail_viewer then
-                    UIManager:close(self_ref._detail_viewer)
-                    self_ref._detail_viewer = nil
-                end
+                self_ref:_closeShownDetail()
                 self_ref:showItemDetail(item, category_key, title, source, nav_context)
             end
             UIManager:show(Notification:new{
@@ -9115,13 +9168,15 @@ function XrayBrowser:showOptions()
             })
         end
     end
+    if vr and self.on_update then
+        if vr.update then table.insert(buttons, vr.update) end
+        if vr.instant then table.insert(buttons, vr.instant) end
+    end
+    -- The switch to a finished whole-book version is free and local: it needs
+    -- no open book, so it is offered for a closed one too, as the X-Ray
+    -- button's popup offers it from the file browser (B758)
+    if vr and vr.switch_complete then table.insert(buttons, vr.switch_complete) end
     if self.on_update then
-        if vr then
-            if vr.update then table.insert(buttons, vr.update) end
-            if vr.instant then table.insert(buttons, vr.instant) end
-            if vr.switch_complete then table.insert(buttons, vr.switch_complete) end
-        end
-
         -- The authoring form (extend / rebuild-from-scratch / checkpoints /
         -- background delivery) — mirrors the popup's entry for this state.
         -- Spacing slice: extend-mode books get the SPLIT row ([Extend…]

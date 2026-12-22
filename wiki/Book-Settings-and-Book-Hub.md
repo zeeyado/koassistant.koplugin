@@ -51,7 +51,7 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | Setting | Choices | Notes |
 |---|---|---|
 | **Automatic X-Ray** | Follow global / On / Off | one switch for background upkeep of this book's X-Ray. On covers the first build too, whatever the global setting, and confirms how many background requests it needs before starting; Off always wins. It has no effect on page-based books such as PDF and DjVu, and the row says so |
-| **X-Ray updates** | Newest first / Follow my position | whether checkpoint installs may run ahead of your position while spoiler protection is off; picking Follow my position also brings an X-Ray installed ahead back to your place |
+| **X-Ray updates** | Newest first / Follow my position | whether checkpoint installs may run ahead of your position while spoiler protection is off; picking Follow my position also brings an X-Ray installed ahead back to your place. While spoiler protection is on, the row reads **Follow my position (protected)** and your pick is kept for when it is off. The same row is in the [X-Ray Settings panel](Using-X-Ray#the-x-ray-settings-panel) |
 | **Build up to** | Whole book / To the end of a section… (open book) | how far the automatic build goes |
 | **New X-Ray preset** | Follow global / Who's who / Characters only / Characters and story / Reference / Everything / Light companion / Deep study | sets the categories, Current State and the depth in one tap; reads Custom when they match no preset |
 | **New X-Ray type** | Follow global / Auto / Fiction / Nonfiction / Academic | which schema future creates and rebuilds use; Auto lets the AI decide; updates keep the X-Ray's own type; a type unlike the open book's X-Ray offers a rebuild |

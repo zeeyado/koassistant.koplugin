@@ -1940,6 +1940,82 @@ local function tapRow(dialog, needle)
     error("no row holding " .. needle, 0)
 end
 
+TestRunner:test("a page-based book: the open one by its document, another one by its own format", function()
+    local DR = "document/documentregistry"
+    local saved = package.loaded[DR]
+    package.loaded[DR] = { getProvider = function(_self, file)
+        return { provider = file:find("%.pdf$") and "mupdf" or "crengine" }
+    end }
+    local ok, err = pcall(function()
+        local open_pdf = { document = { file = "/b/open.pdf", info = { has_pages = true } } }
+        local open_epub = { document = { file = "/b/open.epub", info = {} } }
+        TestRunner:assertEqual(BookSettings.isPageBased(open_pdf, "/b/open.pdf"), true)
+        TestRunner:assertEqual(BookSettings.isPageBased(open_pdf, nil), true, "no path: the open book")
+        TestRunner:assertEqual(BookSettings.isPageBased(open_epub, "/b/open.epub"), false)
+        -- a screen about another book than the open one (the Book Hub's, a list's)
+        TestRunner:assertEqual(BookSettings.isPageBased(open_pdf, "/b/other.epub"), false,
+            "never the open book's answer for another book")
+        TestRunner:assertEqual(BookSettings.isPageBased(open_epub, "/b/other.pdf"), true)
+        TestRunner:assertEqual(BookSettings.isPageBased(nil, "/b/other.pdf"), true, "with no book open")
+        TestRunner:assertEqual(BookSettings.isPageBased(nil, nil), false)
+    end)
+    package.loaded[DR] = saved
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("X-Ray updates: the row says what holds now, and one picker keeps the pick (B942)", function()
+    local HOLD = BookSettings.KEY_XRAY_PROMOTION
+    -- the row's value: the pick, or who decides in its place
+    local off = { spoiler_free_chat = false }
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({}), off), "Newest first")
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ [HOLD] = "position" }), off), "Follow my position")
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({}), {}), "Follow my position (protected)",
+        "protection is on unless switched off: it decides, and the row says so")
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ [HOLD] = "position" }), {}),
+        "Follow my position (protected)")
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ koassistant_book_spoiler_free = false }), {}),
+        "Newest first", "the book's own Off: the pick shows again")
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ koassistant_book_research_mode = true }), {}),
+        "Newest first", "research mode stands protection down")
+    -- the picker: one for Book Settings' X-Ray screen and the X-Ray Settings panel
+    local BD = package.loaded["ui/widget/buttondialog"]
+    local orig_new = BD.new
+    BD.new = function(_self, o) return o end
+    local ok, err = pcall(function()
+        local ds, closed, promoted = presetDs({}), 0, 0
+        local plugin = presetPlugin({ spoiler_free_chat = false })
+        plugin._scheduleXrayLadderPromotion = function() promoted = promoted + 1 end
+        local function open()
+            return BookSettings.showXrayUpdatesPicker({ doc_settings = ds, plugin = plugin,
+                on_close = function() closed = closed + 1 end })
+        end
+        local picker = open()
+        TestRunner:assertEqual(picker.title, "X-Ray updates (this book)", "no line about protection while it is off")
+        presetTrue(picker.buttons[1][1].text:find("\u{25CF} Newest first", 1, true) ~= nil, picker.buttons[1][1].text)
+        tapRow(picker, "Follow my reading position")
+        TestRunner:assertEqual(ds._data[HOLD], "position", "the pick is the book's")
+        TestRunner:assertEqual(closed, 1, "a pick tells the screen that opened the picker")
+        TestRunner:assertEqual(promoted, 1, "and an open book's X-Ray takes it now")
+        picker = open()
+        presetTrue(picker.buttons[2][1].text:find("\u{25CF} Follow my reading position", 1, true) ~= nil,
+            picker.buttons[2][1].text)
+        tapRow(picker, "Cancel")
+        TestRunner:assertEqual(closed, 2, "Cancel goes back too")
+        picker.tap_close_callback()
+        TestRunner:assertEqual(closed, 3, "and so does a tap outside")
+        TestRunner:assertEqual(ds._data[HOLD], "position", "neither changes the pick")
+        tapRow(open(), "Newest first")
+        TestRunner:assertEqual(ds._data[HOLD], nil, "the default is no stored value")
+        TestRunner:assertEqual(ds.deleted[#ds.deleted], HOLD)
+        -- under protection the title says that the pick waits
+        picker = BookSettings.showXrayUpdatesPicker({ doc_settings = ds, plugin = presetPlugin({}) })
+        presetTrue(picker.title:find("Spoiler protection is on: updates follow your position regardless of this pick.",
+            1, true) ~= nil, picker.title)
+    end)
+    BD.new = orig_new
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("every preset is recognized from its own values; anything else is Custom", function()
     for _i, p in ipairs(BookSettings.XRAY_PRESETS) do
         local found = BookSettings.xrayPresetFor(p.categories ~= "full" and p.categories or nil,

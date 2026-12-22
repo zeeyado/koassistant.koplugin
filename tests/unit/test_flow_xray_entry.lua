@@ -1024,11 +1024,20 @@ TestRunner:test("the page: the reader's buttons over the fixed row, and back say
         ActionCache.getXrayLadderCount = function() return 0 end
         TestRunner:assertEqual(pageRows(ui:top())[1], "Connections (3) | Appearances | History | Chat about this")
         b:_dismissDetail(ui:top())
-        -- an entry with no connections: the button keeps its place, greyed out
+        -- an entry with no links of its own that another entry names: that is
+        -- a connection too (B945)
         local gil = entry(b.xray_data, "characters", "Gil Rook")
         gil.connections = nil
         b:showItemDetail(gil, "characters", "Gil Rook", nil, h.nav)
         local first = ui:top().buttons_table[1][1]
+        TestRunner:assertEqual(first.text, "Connections (1)", "Tamsin Vael names him")
+        TestRunner:assertTrue(first.enabled ~= false, "and the button opens the list")
+        b:_dismissDetail(ui:top())
+        -- an entry with no connections either way: the button keeps its place, greyed out
+        local drowned = entry(b.xray_data, "characters", "The Drowned")
+        drowned.connections = nil
+        b:showItemDetail(drowned, "characters", "The Drowned", nil, h.nav)
+        first = ui:top().buttons_table[1][1]
         TestRunner:assertEqual(first.text, "Connections")
         TestRunner:assertEqual(first.enabled, false)
         TestRunner:assertEqual(pageRows(ui:top())[1], "Connections | Appearances | Chat about this")
@@ -1473,7 +1482,12 @@ TestRunner:test("Names and matching from a held row keeps the list: no entry pag
             self._detail_viewer = page
             UIManager:show(page)
         end
-        b._dismissDetail = function(_self, viewer) dismissed[#dismissed + 1] = viewer or false end
+        -- (closed as the browser closes it from a flow of its own: the page it
+        -- is handed, or nothing when no page is on screen)
+        b._dismissDetail = function(_self, viewer)
+            dismissed[#dismissed + 1] = viewer or false
+            if viewer then UIManager:close(viewer) end
+        end
         b._rebuildToDetail = function(_self, _cat, name) rebuilt[#rebuilt + 1] = name end
         local function page()
             for _idx, w in ipairs(ui.stack) do
@@ -1531,6 +1545,8 @@ TestRunner:test("Names and matching from a held row keeps the list: no entry pag
         TestRunner:assertEqual(opened, 2, "from the page: the page is opened again")
         TestRunner:assertTrue(page() ~= nil and page() ~= first and not UIManager:isWidgetShown(first),
             "the new page in place of the old one")
+        TestRunner:assertTrue(#dismissed == 1 and dismissed[1] == first,
+            "the old page goes through the page's own close, which puts the browser's place back (B944)")
         TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rook\"", "with the names screen over it")
 
         -- the page closed by the reader: the field still names it, and a
@@ -1546,11 +1562,13 @@ TestRunner:test("Names and matching from a held row keeps the list: no entry pag
 
         -- a rename from a list is handed no page to close, and ends as it
         -- does from the page: the browser rebuilt onto the renamed entry
+        local before = #dismissed
         ui:tap("Gil Rook · main name · any case (automatic)")
         ui:tap("Rename…")
         ui:type("Gil Rookwood")
         ui:tap("Rename")
-        TestRunner:assertTrue(#dismissed == 1 and dismissed[1] == false, "no page of an earlier visit is closed")
+        TestRunner:assertTrue(#dismissed == before + 1 and dismissed[#dismissed] == false,
+            "no page of an earlier visit is closed")
         TestRunner:assertEqual(rebuilt[1], "Gil Rookwood", "the browser shows the renamed entry")
         TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rookwood\"")
     end)
@@ -2041,6 +2059,254 @@ TestRunner:test("History of where things stand: the block of each version, the c
             "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\nConclusion\n\nThe orchard holds.",
             "the last version has its conclusion in that place, under its own word")
     end)
+end)
+
+print("")
+print("  [A page drawn again, and an entry after its names changed (B944, B940)]")
+
+TestRunner:test("a page drawn again in place: the browser's place is the list's when it closes (B944)", function()
+    local h = connectionsHarness()
+    run(h, function()
+        local b = h.b
+        -- the reader is on the category's list, and opens an entry from it
+        b:_dismissDetail(h.page)
+        local on_list = { category_key = "characters", category_label = "Cast" }
+        b.location = on_list
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        local first = ui:top()
+        TestRunner:assertEqual(b.location.item_name, "Tamsin Vael", "on the page the place is the entry")
+        -- the page is drawn again (a name added, a button unticked)
+        b:_redrawDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        local again = ui:top()
+        TestRunner:assertTrue(again ~= first and not UIManager:isWidgetShown(first), "a new page in its place")
+        TestRunner:assertEqual(b.location.item_name, "Tamsin Vael")
+        -- and closed by the reader: the list's place again, never the entry's
+        again:onClose()
+        TestRunner:assertTrue(b.location == on_list, "the place the first page was opened from")
+        -- the same close for the page under a new or a deleted AI Wiki
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        local page = ui:top()
+        b:_closeShownDetail()
+        TestRunner:assertTrue(not UIManager:isWidgetShown(page) and b._detail_viewer == nil, "the page is closed")
+        TestRunner:assertTrue(b.location == on_list, "through its own close")
+        -- with no page on screen: nothing to close, nothing opened
+        b:_closeShownDetail()
+        b:_redrawDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        TestRunner:assertEqual(ui:top(), nil, "a list stays a list")
+    end)
+    -- no flow of the browser closes the entry's page past its own close
+    local path = debug.getinfo(1, "S").source:match("@?(.*)"):gsub("tests/unit/[^/]+$", "")
+        .. "koassistant/xray/xray_browser.lua"
+    local fh = assert(io.open(path, "r"))
+    local src = fh:read("*a")
+    fh:close()
+    TestRunner:assertEqual(select(2, src:gsub("UIManager:close%(self[_ref]*%._detail_viewer%)", "")), 0,
+        "the page is closed with _closeShownDetail or _dismissDetail")
+end)
+
+TestRunner:test("an entry from before a change is found as the X-Ray holds it now (B940)", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local b = browser(data, file)
+    local gil = entry(data, "characters", "Gil Rook")
+    TestRunner:assertTrue(b:_currentEntry(gil, "characters") == gil, "an entry the X-Ray holds: itself")
+    -- the X-Ray read again after a change: the same names in new tables
+    b.xray_data = XrayParser.parse(XrayParser.serialize(data))
+    local now = entry(b.xray_data, "characters", "Gil Rook")
+    TestRunner:assertTrue(now ~= gil and b:_currentEntry(gil, "characters") == now, "the entry of its name")
+    -- two entries of one name (two events may share their words): the one where it stood
+    local events = b.xray_data.timeline
+    local first, second = events[1], events[2]
+    local key
+    for _idx, k in ipairs({ "event", "name", "title" }) do
+        if type(first[k]) == "string" then key = k end
+    end
+    TestRunner:assertTrue(key ~= nil, "the fixture's events have their words")
+    second[key] = first[key]
+    local old = { [key] = first[key] }
+    TestRunner:assertTrue(b:_currentEntry(old, "timeline", 2) == second, "the place it stood in its list first")
+    TestRunner:assertTrue(b:_currentEntry(old, "timeline") == first, "with no place: the first of that name")
+    TestRunner:assertTrue(b:_currentEntry(old, "timeline", 9) == first, "a place the list no longer has")
+    -- an entry the X-Ray no longer names, a category it does not have, nothing
+    local gone = { name = "Nobody At All" }
+    TestRunner:assertTrue(b:_currentEntry(gone, "characters") == gone, "as it is")
+    TestRunner:assertTrue(b:_currentEntry(gone, "no_such_category") == gone)
+    TestRunner:assertEqual(b:_currentEntry(nil, "characters"), nil)
+end)
+
+TestRunner:test("after a typed name is deleted, the same row opens and holds the entry as it is now (B940)", function()
+    local h = namesHarness()
+    local TextViewer = require("ui/widget/textviewer")
+    local saved_close = rawget(TextViewer, "onClose")
+    TextViewer.onClose = function(w)
+        UIManager:close(w)
+        if w.close_callback then w.close_callback() end
+    end
+    local ok, err = pcall(function()
+        local b = h.b
+        local function namesFrom(row)
+            ui.stack = {}
+            ui:tap("Names and matching…", b:_showEntryMenu(row))
+            return ui:top()
+        end
+        -- a rename, then the AI's other name as the main one: the typed name
+        -- stays as a name of the reader's
+        namesFrom(listWith(b, "Gil Rook"))
+        ui:tap("Gil Rook · main name · any case (automatic)")
+        ui:tap("Rename…")
+        ui:type("Gil Rookwood")
+        ui:tap("Rename")
+        ui:tap("the grafter · from the AI · matched")
+        ui:tap("Make it the main name")
+        TestRunner:assertEqual(ui:top().title, "Names of \"the grafter\"")
+        -- the list as the browser builds it after that (a rename builds it again)
+        local row = listWith(b, "the grafter")
+        local before = row.entry_ref.item
+        -- the typed name deleted: the X-Ray is written and read again, the list stays
+        ui:tap("Gil Rookwood · your name · any case (automatic)")
+        ui:tap("Delete")
+        TestRunner:assertTrue(entry(b.xray_data, "characters", "the grafter") ~= before,
+            "the X-Ray was read again: the row holds the entry from before")
+        TestRunner:assertTrue(table.concat(before.aliases or {}, "|"):find("Gil Rookwood", 1, true) ~= nil,
+            "which still lists the deleted name")
+        -- the same row held: the names as they are now
+        local names = namesFrom(row)
+        TestRunner:assertEqual(names.title, "Names of \"the grafter\"")
+        TestRunner:assertTrue(rowsOf(names):find("Gil Rookwood", 1, true) == nil, rowsOf(names))
+        TestRunner:assertTrue(ui:has("Gil Rook · the AI's name · any case (automatic)", names), rowsOf(names))
+        -- the same row tapped: the page of the entry as it is now
+        ui.stack = {}
+        b.showItemDetail, b._dismissDetail = nil, nil
+        row.callback()
+        local page = ui:top()
+        TestRunner:assertEqual(page._widget, "ui/widget/textviewer", "the entry's page")
+        TestRunner:assertTrue(page.text:find("Also known as: Gil Rook", 1, true) ~= nil, page.text)
+        TestRunner:assertTrue(page.text:find("Gil Rookwood", 1, true) == nil, "the deleted name is on no page: " .. page.text)
+    end)
+    TextViewer.onClose = saved_close
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+print("")
+print("  [Connections from both sides (B945)]")
+
+TestRunner:test("the connections of an entry: its own links, then the entries that name it, each in its own words", function()
+    local h = connectionsHarness()
+    run(h, function()
+        local b = h.b
+        b:_dismissDetail(h.page)
+        local data = b.xray_data
+        -- named by an entry she does not name, with what ties them; by a
+        -- place, bare; by one of her own links (no second row); by an event
+        -- (an event that names somebody is no entry about them)
+        entry(data, "characters", "The Drowned").connections = { "Tamsin Vael (hunts her through the orchard)" }
+        entry(data, "locations", "Hollowmere").references = { "Tamsin Vael" }
+        entry(data, "characters", "Gil Rook").connections = { "Tamsin Vael (his apprentice)" }
+        data.timeline[1].characters = { "Tamsin Vael" }
+        b._link_index = nil
+        local list = b:_connectionEntries(h.tamsin, "characters")
+        TestRunner:assertEqual(#list, 5, "three of her own, two from the other side")
+        TestRunner:assertTrue(list[1].links_back == true and list[1].their_relationship == "his apprentice",
+            "an entry of her own that names her back keeps one row")
+        TestRunner:assertTrue(list[4].reverse == true and list[5].reverse == true)
+        TestRunner:assertTrue(b:_linkIndex() == b:_linkIndex(), "the links are resolved once for the X-Ray on screen")
+        -- the page counts them, and so does its list
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        local page = ui:top()
+        TestRunner:assertEqual(pageRows(page)[1], "Connections (5) | Appearances | Chat about this")
+        ui:tap("Connections (5)", page)
+        local holder = ui:top()
+        local popup = holder[1]
+        TestRunner:assertEqual(popup.title, "Tamsin Vael: connections (5)")
+        local texts = {}
+        for _idx, row in ipairs(popup.item_table) do texts[#texts + 1] = row.text end
+        TestRunner:assertEqual(table.concat(texts, " | "),
+            "Gil Rook | Oswin Tarr | Jory | Entries that name this one | The Drowned | Hollowmere")
+        TestRunner:assertEqual(popup.item_table[3].separator, true, "a line closes her own links")
+        local heading = popup.item_table[4]
+        TestRunner:assertTrue(heading.list_row.heading == true and heading.select_enabled == false,
+            "a heading: a tap on it does nothing and leaves the list open")
+        -- what ties the two is in the OTHER entry's words there: shown as that entry writes it
+        local drowned = popup.item_table[5]
+        TestRunner:assertEqual(drowned.list_row.detail, "Tamsin Vael (hunts her through the orchard)")
+        TestRunner:assertEqual(popup.onMenuHold(popup, drowned), true)
+        TestRunner:assertEqual(ui:top().text, "Tamsin Vael (hunts her through the orchard)", "a long press: the line whole")
+        UIManager:close(ui:top())
+        -- a bare name: how that entry reads, and its category at the row's end
+        local place = popup.item_table[6]
+        TestRunner:assertEqual(type(place.list_row.detail), "function", "the entry's own line, worded when drawn")
+        TestRunner:assertEqual(place.list_row.right, "World")
+        TestRunner:assertEqual(place.whole_line, nil)
+        -- her own rows are as before
+        TestRunner:assertEqual(popup.item_table[1].list_row.detail, "taught her the knots")
+        -- a row from the other side opens that entry, the list its carousel, the page its way back
+        drowned.callback()
+        TestRunner:assertTrue(not UIManager:isWidgetShown(holder) and not UIManager:isWidgetShown(page))
+        local target = ui:top()
+        TestRunner:assertEqual(target.title, "(4/5) The Drowned")
+        TestRunner:assertEqual(target.buttons_table[#target.buttons_table][1].text, "← Tamsin Vael")
+        TestRunner:assertEqual(pageRows(target)[1], "Connections (1) | Appearances | Chat about this",
+            "and from there she is a link of its own")
+        -- a change of names in place drops the kept links; a new X-Ray has its own
+        local kept = b:_linkIndex()
+        b:_dismissDetail(target)
+        b:_redrawDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        TestRunner:assertTrue(b:_linkIndex() ~= kept, "resolved again after the names changed")
+        kept = b:_linkIndex()
+        b.xray_data = XrayParser.parse(XrayParser.serialize(data))
+        TestRunner:assertTrue(b:_linkIndex() ~= kept, "and for the X-Ray read again")
+    end)
+end)
+
+print("")
+print("  [The browser's menu for a closed book (B758)]")
+
+TestRunner:test("a closed book's menu offers the free switch to the complete version, and no paid row", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local saved_cache, saved_rungs = ActionCache.getXrayCache, ActionCache.getXrayLadder
+    local live = { result = "{}", progress_decimal = 0.4 }
+    ActionCache.getXrayCache = function() return live end
+    ActionCache.getXrayLadder = function()
+        return { { progress_decimal = 0.6 }, { progress_decimal = 1.0, full_document = true } }
+    end
+    local switched = {}
+    plugin._switchToCompleteXrayRung = function(_self, opts) switched[#switched + 1] = opts end
+    local SWITCH = "Switch to complete version (100%), instant"
+    -- (the browser's list on screen, its menu over it)
+    local function menuOf(b)
+        ui.stack = {}
+        UIManager:show(b.menu)
+        b:showOptions()
+        return ui:top(), table.concat(ui:texts(ui:top()), " | ")
+    end
+    local ok, err = pcall(function()
+        -- opened from the Book Hub or a list of results: no open book, so no update and no form
+        local b = browser(data, file)
+        local menu, texts = menuOf(b)
+        TestRunner:assertTrue(ui:has(SWITCH, menu), texts)
+        TestRunner:assertTrue(texts:find("Update X-Ray", 1, true) == nil and texts:find("Rebuild", 1, true) == nil
+            and texts:find("Extend", 1, true) == nil, "nothing that needs the book's text: " .. texts)
+        TestRunner:assertTrue(UIManager:isWidgetShown(b.menu), "the browser under its menu")
+        ui:tap(SWITCH, menu)
+        TestRunner:assertEqual(#switched, 1)
+        TestRunner:assertEqual(switched[1].file, file, "this book's X-Ray")
+        TestRunner:assertEqual(switched[1].reopen_live, true, "and the reader lands in the complete one")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(menu), "the menu closed")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu),
+            "and the browser, which showed the version before")
+        -- the open book's menu keeps its one row
+        b = browser(data, file)
+        b.on_update = function() end
+        menu, texts = menuOf(b)
+        TestRunner:assertEqual(select(2, texts:gsub("Switch to complete version", "")), 1, texts)
+        -- an X-Ray that is complete already has nothing to switch to
+        live = { result = "{}", progress_decimal = 1.0, full_document = true }
+        menu, texts = menuOf(browser(data, file))
+        TestRunner:assertTrue(not ui:has(SWITCH, menu), texts)
+    end)
+    ActionCache.getXrayCache, ActionCache.getXrayLadder = saved_cache, saved_rungs
+    plugin._switchToCompleteXrayRung = nil
+    if not ok then error(err, 0) end
 end)
 
 -- ------------------------------------------------------------------ cleanup

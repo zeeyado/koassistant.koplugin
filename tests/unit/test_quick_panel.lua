@@ -157,6 +157,100 @@ TestRunner:test("the X-Ray's panel: the caller's top rows stand first; one Setti
     TestRunner:assertEqual(autos, 1, "and so is this book's Automatic X-Ray")
 end)
 
+TestRunner:test("the X-Ray's panel: the book's own rows with their values, and none that does nothing for the book", function()
+    -- main.lua's builder of the panel's rows, cut from the source and run on
+    -- stand-ins for the book's settings
+    local main = read("main.lua")
+    local body = main:match("\nfunction AskGPT:_xrayPanelRows%(file, redraw, close%)\n(.-)\nend\n")
+    TestRunner:assertTrue(body ~= nil, "the panel's rows are one function of main.lua")
+    local build = assert((loadstring or load)(
+        "local _, T = ...\nreturn function(self, file, redraw, close)\n" .. body .. "\nend"))(
+        function(text) return text end, require("ffi/util").template)
+    local BS, SDS = "koassistant.books.book_settings", "koassistant.storage.doc_settings"
+    local saved_bs, saved_sds = package.loaded[BS], package.loaded[SDS]
+    local opened = {}
+    local function door(name)
+        return function(opts) opened[#opened + 1] = { name = name, opts = opts } end
+    end
+    local stored, protected = {}, true
+    package.loaded[BS] = {
+        KEY_SPOILER_FREE = "koassistant_book_spoiler_free",
+        xrayAutoLabel = function() return "Off" end,
+        -- (the book's own format, as Book Settings tells it: the open book
+        -- by its document, another one by its file)
+        isPageBased = function(_ui, file) return file:find("%.pdf$") ~= nil end,
+        resolveSpoilerPosture = function() return { protected = protected, reason = "global" } end,
+        xrayUpdatesLabel = function()
+            return protected and "Follow my position (protected)" or "Newest first"
+        end,
+        showXrayAutoPicker = door("auto"), showSpoilerFree = door("spoiler"),
+        showXrayUpdatesPicker = door("updates"), showXrayConfig = door("book"),
+    }
+    package.loaded[SDS] = {
+        resolve = function(file) return file and { readSetting = function(_self, key) return stored[key] end } or nil end,
+        samePath = function(a, b) return a == b end,
+    }
+    local ok, err = pcall(function()
+        local function panel(doc, file)
+            local redrawn, closes = 0, 0
+            local p = {
+                ui = doc and { document = doc } or nil,
+                settings = { readSetting = function() return {} end },
+            }
+            local rows = build(p, file, function() redrawn = redrawn + 1 end, function() closes = closes + 1 end)
+            local top, rest = {}, {}
+            for _i, row in ipairs(rows) do
+                local into = row.top and top or rest
+                into[#into + 1] = row[1].text
+            end
+            return rows, table.concat(top, " / "), table.concat(rest, " / "),
+                function() return redrawn, closes end
+        end
+        -- the open book, a flowing one: all three, then the doors
+        local rows, top, rest, counts = panel({ file = "/b/open.epub", info = {} }, nil)
+        TestRunner:assertEqual(top, "Automatic X-Ray: Off / Spoiler protection: Follow global (On)"
+            .. " / X-Ray updates: Follow my position (protected)")
+        TestRunner:assertEqual(rest, "Marking & lookup… / This Book's X-Ray…")
+        -- X-Ray updates: the panel closes, the book's picker opens, and every exit of it draws the panel again
+        rows[3][1].callback()
+        local last = opened[#opened]
+        TestRunner:assertEqual(last.name, "updates")
+        TestRunner:assertEqual(last.opts.document_path, "/b/open.epub", "the book the panel was opened for")
+        local redrawn, closes = counts()
+        TestRunner:assertTrue(closes == 1 and redrawn == 0, "the panel closed first")
+        last.opts.on_close()
+        TestRunner:assertEqual((counts()), 1, "back to the panel")
+        -- protection off: the pick itself
+        protected = false
+        local _r, top_off = panel({ file = "/b/open.epub", info = {} }, nil)
+        TestRunner:assertTrue(top_off:find("X-Ray updates: Newest first", 1, true) ~= nil, top_off)
+        protected = true
+        -- a book in pages, open or not: no checkpoints are built for it, so neither row about them
+        local _r2, top_paged = panel({ file = "/b/open.pdf", info = { has_pages = true } }, nil)
+        TestRunner:assertEqual(top_paged, "Spoiler protection: Follow global (On)")
+        local _r3, top_other_paged = panel({ file = "/b/open.epub", info = {} }, "/b/other.pdf")
+        TestRunner:assertEqual(top_other_paged, "Spoiler protection: Follow global (On)")
+        -- another book than the open one (the Book Hub, a list of results): no
+        -- Automatic X-Ray row (it needs the open book), the other two for that book
+        local rows_closed, top_closed = panel({ file = "/b/open.pdf", info = { has_pages = true } }, "/b/other.epub")
+        TestRunner:assertEqual(top_closed, "Spoiler protection: Follow global (On)"
+            .. " / X-Ray updates: Follow my position (protected)")
+        rows_closed[2][1].callback()
+        TestRunner:assertEqual(opened[#opened].opts.document_path, "/b/other.epub")
+        -- with no book at all: no rows
+        TestRunner:assertEqual(#build({ settings = { readSetting = function() return {} end } }, nil,
+            function() end, function() end), 0)
+    end)
+    package.loaded[BS], package.loaded[SDS] = saved_bs, saved_sds
+    if not ok then error(err, 0) end
+    -- one function words the value for the panel and for Book Settings' own screen
+    local _n, labels = main:gsub('BookSettings%.xrayUpdatesLabel%(', "")
+    TestRunner:assertEqual(labels, 1, "the panel's row")
+    local book = read("koassistant/books/book_settings.lua")
+    local _m, pickers = book:gsub('BookSettings%.showXrayUpdatesPicker%(', "")
+    TestRunner:assertEqual(pickers, 2, "the picker's definition and Book Settings' row: no second copy of it")
+end)
+
 TestRunner:test("each panel holds the rows the schema marks, in their groups, and stays short", function()
     local want = {
         translate_settings = "translate_engine translation_language"
