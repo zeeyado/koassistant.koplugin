@@ -5228,6 +5228,9 @@ function AskGPT:showRefusedSettings(provider, on_change)
     if learned.temperature == false then
       lines[#lines + 1] = "• " .. _("Takes no temperature")
     end
+    if learned.titles == false then
+      lines[#lines + 1] = "• " .. _("Shows its reasoning only once it is done")
+    end
   end
   if #models > SHOWN then
     lines[#lines + 1] = T(_("and %1 more"), #models - SHOWN)

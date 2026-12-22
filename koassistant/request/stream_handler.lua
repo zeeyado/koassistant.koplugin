@@ -2438,6 +2438,9 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
                             -- Handle reasoning content (displayed with header, saved separately)
                             if type(reasoning) == "string" and #reasoning > 0 then
+                                if settings and settings.reasoning_titles then
+                                    reasoning = self.titleLine(reasoning, #reasoning_buffer == 0)
+                                end
                                 table.insert(reasoning_buffer, require("koassistant.request.scope_resolver").joinSurrogates(reasoning))
 
                                 -- Update UI with reasoning
@@ -2836,6 +2839,18 @@ function StreamHandler.isSearchEvidence(event)
     if StreamHandler.hasCitation(event) then return true end
     local candidate = type(event) == "table" and type(event.candidates) == "table" and event.candidates[1]
     return type(candidate) == "table" and type(candidate.groundingMetadata) == "table"
+end
+
+--- One title of a model's reasoning (Anthropic's display "titles": short lines,
+--- each an event of its own that ends in a line break) as the window and the chat
+--- keep it: a blank line apart, or the Markdown view runs them together.
+--- @param piece string
+--- @param first boolean: nothing of the reasoning came before it
+--- @return string
+function StreamHandler.titleLine(piece, first)
+    local line = piece:gsub("%s+$", "")
+    if line == "" or first then return line end
+    return "\n\n" .. line
 end
 
 --- Extract content from SSE event based on provider format

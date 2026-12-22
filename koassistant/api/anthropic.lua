@@ -14,13 +14,14 @@ local AnthropicHandler = BaseHandler:new()
 --- This is used by the test inspector to see exactly what would be sent.
 --- @param message_history table: Array of message objects
 --- @param config table: Unified config from buildUnifiedRequestConfig
+--- @param streamed boolean|nil: The answer is asked for as a stream
 --- @return table: { body = table, headers = table, url = string }
-function AnthropicHandler:buildRequestBody(message_history, config)
+function AnthropicHandler:buildRequestBody(message_history, config, streamed)
     local defaults = Defaults.ProviderDefaults.anthropic
     local model = config.model or defaults.model
 
     -- Build request using AnthropicRequest with unified config
-    local request_body, adjustments = AnthropicRequest:build({
+    local request_body, adjustments, beta = AnthropicRequest:build({
         model = model,
         messages = message_history,
         system = config.system,  -- Unified format from buildUnifiedRequestConfig
@@ -29,12 +30,14 @@ function AnthropicHandler:buildRequestBody(message_history, config)
         features = config.features,  -- For web search global setting
         enable_web_search = config.enable_web_search,  -- Per-action override
         tools = config.tools,  -- Book-tool declarations from the tool runner ({ specs, mode })
+        stream = streamed,
     })
 
     local headers = {
         ["Content-Type"] = "application/json",
         ["x-api-key"] = config.api_key or "",
         ["anthropic-version"] = defaults.additional_parameters.anthropic_version,
+        ["anthropic-beta"] = beta,
     }
 
     local url = config.base_url or defaults.base_url
@@ -54,58 +57,39 @@ function AnthropicHandler:query(message_history, config)
         return "Error: Missing API key in configuration"
     end
 
-    local defaults = Defaults.ProviderDefaults.anthropic
-
-    -- Build request using AnthropicRequest with unified config
-    local request_body, adjustments = AnthropicRequest:build({
-        model = config.model or defaults.model,
-        messages = message_history,
-        system = config.system,  -- Unified format from buildUnifiedRequestConfig
-        api_params = config.api_params,
-        additional_parameters = config.additional_parameters,
-        features = config.features,  -- For web search global setting
-        enable_web_search = config.enable_web_search,  -- Per-action override
-        tools = config.tools,  -- Book-tool declarations from the tool runner ({ specs, mode })
-    })
-
     -- Check if streaming is enabled
     local use_streaming = config.features and config.features.enable_streaming ~= false
 
+    -- Use buildRequestBody to construct the request (single source of truth)
+    local built = self:buildRequestBody(message_history, config, use_streaming)
+    local request_body, headers, base_url = built.body, built.headers, built.url
+
     -- Debug: Print constraint adjustments and request body
     if config and config.features and config.features.debug then
-        ModelConstraints.logAdjustments("Anthropic", adjustments)
+        ModelConstraints.logAdjustments("Anthropic", built.adjustments)
         DebugUtils.print("Anthropic Request Body:", request_body, config)
         print("Streaming enabled:", use_streaming and "yes" or "no")
     end
 
-    local base_url = config.base_url or defaults.base_url
+    local requestBody = BaseHandler.encodeBody(request_body)
+    headers["Content-Length"] = tostring(#requestBody)
 
     -- If streaming is enabled, return the background request function
     if use_streaming then
-        request_body.stream = true
-        local requestBody = BaseHandler.encodeBody(request_body)
-        local headers = {
-            ["Content-Type"] = "application/json",
-            ["x-api-key"] = config.api_key,
-            ["anthropic-version"] = defaults.additional_parameters.anthropic_version,
-            ["Content-Length"] = tostring(#requestBody),
-            ["Accept"] = "text/event-stream",
-        }
+        headers["Accept"] = "text/event-stream"
 
         -- Return the background request function for streaming
         -- The caller (gpt_query.lua) will detect this and handle streaming
-        return self:backgroundRequest(base_url, headers, requestBody)
+        local stream_fn = self:backgroundRequest(base_url, headers, requestBody)
+        -- Reasoning asked for as titles: the stream shows them one per line, and
+        -- the router reads a refusal of them as theirs
+        if type(request_body.thinking) == "table" and request_body.thinking.display == "titles" then
+            return { _stream_fn = stream_fn, _titles = true }
+        end
+        return stream_fn
     end
 
     -- Non-streaming mode: use background request for non-blocking UI
-    local requestBody = BaseHandler.encodeBody(request_body)
-    local headers = {
-        ["Content-Type"] = "application/json",
-        ["x-api-key"] = config.api_key,
-        ["anthropic-version"] = defaults.additional_parameters.anthropic_version,
-        ["Content-Length"] = tostring(#requestBody),
-    }
-
     -- Return function and parser for gpt_query.lua to handle
     local response_parser = function(response)
         -- Debug: Print parsed response

@@ -127,6 +127,16 @@ ModelConstraints.capabilities = {
             "claude-fable-5-2",
             "claude-fable-5-1",
         },
+        -- Models whose summary of the reasoning arrives only when that reasoning is
+        -- over, in one piece ("No request setting makes it stream while Claude thinks",
+        -- Anthropic's docs). Measured 2026-12-22 on one question: nothing to show until
+        -- 6.9 s (Sonnet 5.6) and 6.3 s (Opus 5.6), then the summary and the answer's
+        -- first word at once, where Sonnet 5.5's summary flows from 2.3 s on.
+        -- ModelConstraints.thinkingDisplay decides what a request asks for instead.
+        late_thinking_summary = {
+            "claude-sonnet-5-6",
+            "claude-opus-5-6",
+        },
         -- Models that support extended thinking (manual budget_tokens mode)
         -- Deprecated in favor of adaptive; NOTE: NOT supported on Opus 4.7/4.8 or Sonnet 5 (would 400).
         extended_thinking = {
@@ -2201,7 +2211,9 @@ ModelConstraints.unlisted = {
     -- as well (all but Sonnet 5.5), and the same five refuse a forced tool call;
     -- since Opus 4.7 all refuse temperature. So: thinking stays on and "off"
     -- becomes the lowest effort, no forced tool call, no sampling parameters, no
-    -- budget mode.
+    -- budget mode. The two newest send their reasoning's summary only when it is
+    -- over, so a streamed answer shows titles while the model thinks, which every
+    -- Claude 4 model and later can send.
     anthropic = {
         family = "claude",
         -- The family's ids from before adaptive thinking (Claude 4.5 and earlier;
@@ -2221,6 +2233,7 @@ ModelConstraints.unlisted = {
             no_sampling_params = true,
             no_forced_tool_choice = true,
             extended_thinking = false,
+            late_thinking_summary = true,
         },
         profile = { match = "claude", unlisted = true,
             axis = "adaptive_effort", default_state = "on",
@@ -2506,6 +2519,40 @@ function ModelConstraints.supportsCapability(provider, model, capability)
     end
 
     return false
+end
+
+-- The name Anthropic gave the beta that `display = "titles"` needs. Anthropic
+-- refuses a request that names a beta it does not know (any more), so whatever
+-- sends it needs a way back: a refusal is answered once without it and kept for
+-- the model (parseSettingRefusal's "titles").
+ModelConstraints.THINKING_TITLES_BETA = "thinking-display-titles-2026-12-01"
+
+--- What a request to a Claude model on Anthropic's API asks to see of the
+--- reasoning (`thinking.display`), and the beta its header names for that.
+---   "summarized"  a summary; on most models it flows in while the model reasons
+---   "titles"      short lines while the model reasons, for a streamed answer of a
+---                 model whose summary comes only when the reasoning is over
+---                 (late_thinking_summary): the wait had nothing to show. One or
+---                 the other: a request cannot have both
+---   "omitted"     nothing, for such a model where off was asked for: it reasons at
+---                 its lowest level all the same, and the answer would wait for a
+---                 summary of it (Sonnet 5.6 on a short task, seven runs each,
+---                 2026-12-22: first word after 4.4 s with it, 3.0 s without)
+--- @param model string
+--- @param streamed boolean  the answer is asked for as a stream
+--- @param wants_off boolean  reasoning off was asked for (resolveReasoning's)
+--- @return string display
+--- @return string|nil beta
+function ModelConstraints.thinkingDisplay(model, streamed, wants_off)
+    if not ModelConstraints.supportsCapability("anthropic", model, "late_thinking_summary") then
+        return "summarized"
+    end
+    if wants_off then return "omitted" end
+    local learned = ModelOverrides.learned("anthropic", model)
+    if streamed and not (learned and learned.titles == false) then
+        return "titles", ModelConstraints.THINKING_TITLES_BETA
+    end
+    return "summarized"
 end
 
 --- Get all capabilities for a provider
@@ -2807,9 +2854,9 @@ end
 -- in a sentence that names the setting. The router answers such a refusal once
 -- (koassistant/request/gpt_query.lua): the lesson is kept for this exact model
 -- (ModelOverrides.learned) and the request goes out again as the lesson says.
--- Only four settings, all the plugin's own choice: reasoning off, a reasoning
--- level, a forced tool call, a temperature. Never the messages, the model, the
--- key or the tools an action needs.
+-- Only five settings, all the plugin's own choice: reasoning off, a reasoning
+-- level, a forced tool call, a temperature, and how the reasoning is shown
+-- (titles). Never the messages, the model, the key or the tools an action needs.
 
 local function listedIn(options, name)
     for _idx, option in ipairs(options) do
@@ -2935,10 +2982,11 @@ end
 --- @param carried table  what the request carried of the plugin's own choice:
 ---        { reasoning = "off"|"on"|nil, effort = string|nil, forced_tool = boolean,
 ---          temperature = false where none was sent,
+---          titles = true where it asked for its reasoning as titles,
 ---          provider, model = the ids it went out under (a name like
 ---          "x-reasoning" must not read as a word of the sentence) }
---- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature",
----        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature",
+--- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature"|"titles",
+---        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature"|"titles",
 ---        level = the refused level, supported = the levels named as taken }
 function ModelConstraints.parseSettingRefusal(err_text, carried)
     if type(err_text) ~= "string" or err_text == "" then return nil end
@@ -2964,6 +3012,13 @@ function ModelConstraints.parseSettingRefusal(err_text, carried)
                 from = a + 1
             end
         end
+    end
+    -- The titles (thinkingDisplay): the beta header that asks for them, or the
+    -- display word itself. Before everything below, whose words the sentence
+    -- shares ("thinking.adaptive.display: Input should be 'summarized', 'omitted'")
+    if carried.titles and (l:find("anthropic-beta", 1, true) or l:find("thinking-display", 1, true)
+            or (l:find("thinking", 1, true) and l:find("display", 1, true))) then
+        return { kind = "titles", setting = "titles" }
     end
     if not findAny(l, REFUSAL_WORDS) then return nil end
 
@@ -3041,6 +3096,8 @@ function ModelConstraints.learnFromRefusal(provider, model, refusal)
         lesson = { forced_tool = false }
     elseif refusal.setting == "temperature" then
         lesson = { temperature = false }
+    elseif refusal.setting == "titles" then
+        lesson = { titles = false }
     end
     if not lesson or not ModelOverrides.recordLearned(provider, model, lesson) then return nil end
     return lesson
@@ -4064,6 +4121,8 @@ function ModelConstraints.resolveReasoning(provider, model, layers)
             local stance = layers.global_stance or "default"
             if stance == "minimal" then
                 desired = profile.stance_map and profile.stance_map.minimal
+                -- as little as the model has, whatever that is on this one
+                decision.wants_off = desired ~= nil
             elseif stance == "maximum" then
                 desired = profile.stance_map and profile.stance_map.maximum
             end
@@ -4072,6 +4131,10 @@ function ModelConstraints.resolveReasoning(provider, model, layers)
     end
 
     decision.send_nothing = (desired == nil)
+    -- Off was asked for, whatever the model makes of it below: one that cannot
+    -- stop reasoning runs at its lowest level, and thinkingDisplay leaves out
+    -- the words nobody asked for
+    if desired and desired.state == "off" then decision.wants_off = true end
 
     -- 2. Resolve concrete state, clamped to capability.
     local state = (desired and desired.state) or profile.default_state
@@ -4201,6 +4264,7 @@ function ModelConstraints.healedApiParams(provider, model, api_params)
     local intent = old.mode == "off" and { force = "off" }
         or { force = "on", effort = old.effort, budget = old.budget }
     local decision = ModelConstraints.resolveReasoning(provider, model, { action_override = intent })
+    decision.wants_off = decision.wants_off or old.wants_off  -- (what was asked for stays asked for)
     if decision.mode == old.mode and decision.effort == old.effort
             and decision.budget == old.budget and decision.axis == old.axis then
         return nil

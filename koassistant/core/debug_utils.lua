@@ -195,8 +195,10 @@ function DebugUtils.extractUsage(response)
                     or (tbl(usage.input_tokens_details)
                         and num(usage.input_tokens_details.cached_tokens) or nil),
                 cache_creation = num(usage.cache_creation_input_tokens),
+                -- (OpenAI's Responses API, or Anthropic's word for the same)
                 reasoning_tokens = tbl(usage.output_tokens_details)
-                    and num(usage.output_tokens_details.reasoning_tokens) or nil,
+                    and (num(usage.output_tokens_details.reasoning_tokens)
+                        or num(usage.output_tokens_details.thinking_tokens)) or nil,
             }
         end
 

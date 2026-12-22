@@ -916,6 +916,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     local heal = {
         last = config,   -- the config the last dispatch was handed
         params = nil,    -- the parameters it went out with
+        titles = false,  -- it asked for its reasoning as titles (Anthropic)
         done = {},       -- kind of setting -> true
     }
     local function trySettingSelfHeal(err)
@@ -933,6 +934,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
                 and not ModelConstraints.supportsCapability(provider, dispatch_model, "no_forced_tool_choice"),
             -- a model already known to take none was sent none
             temperature = not ModelConstraints.supportsCapability(provider, dispatch_model, "no_sampling_params"),
+            titles = heal.titles,
         })
         if not refusal or heal.done[refusal.kind] then return false end
         if not ModelConstraints.learnFromRefusal(provider, dispatch_model, refusal) then return false end
@@ -1093,6 +1095,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
     local stream_reasoning_requested = nil
     local non_streaming_bg_fn = nil
     local response_parser = nil
+    heal.titles = type(result) == "table" and result._titles == true
 
     if type(result) == "function" then
         stream_fn = result
@@ -1161,6 +1164,8 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             -- streamed request learns in the "?" bucket the cap never reads.
             model = dispatch_model,
             prompt_chars = prompt_chars,
+            -- The reasoning arrives as titles, one line each
+            reasoning_titles = heal.titles,
             -- Round 27: the label/note round 26 added rode config.features but
             -- were never copied into stream_settings, so every hidden stream
             -- still announced itself as quiz generation on the device

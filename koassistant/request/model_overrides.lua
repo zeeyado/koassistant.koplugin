@@ -261,11 +261,12 @@ local STATED_FIELDS = {
 --   no_efforts               levels refused with no such list
 --   forced_tool = false      a forced tool call was refused
 --   temperature = false      a temperature was refused
+--   titles = false           reasoning shown as titles was refused (Anthropic's beta)
 --   at                       when the newest lesson was learned
 local LEARNED_FIELDS = {
     { "at", "number" }, { "can_disable", "boolean" }, { "reasoning_param", "boolean" },
     { "efforts", "list" }, { "no_efforts", "list" }, { "forced_tool", "boolean" },
-    { "temperature", "boolean" },
+    { "temperature", "boolean" }, { "titles", "boolean" },
 }
 
 -- One record of an entry as text: ` <key> = { ... },`, or "" when it holds

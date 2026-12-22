@@ -280,6 +280,42 @@ TestRunner:test("only a setting this request carried is read as refused", functi
     TestRunner:assertEqual(levels(r.supported), "low,medium,high", "its levels")
 end)
 
+-- Anthropic's refusals of titles (its live API, 2026-12-22): sent without the
+-- header, and with a name it does not know
+local TITLES_WORD = "thinking.adaptive.display: Input should be 'summarized', 'omitted'"
+local TITLES_HEADER = "Unexpected value(s) `thinking-display-titles-2026-12-01` for the `anthropic-beta` header. "
+    .. "Please consult our documentation at platform.claude.com/docs or try again without the header."
+
+TestRunner:test("titles refused: the word or the header, only where the request asked for them", function()
+    for name, text in pairs({
+        ["the word"] = TITLES_WORD,
+        ["the header"] = TITLES_HEADER,
+        ["the header, wrapped"] = "HTTP 400: " .. TITLES_HEADER .. "\n\nTip: something else",
+        ["an account that may not use it"] = "The beta feature thinking-display-titles-2026-12-01 is not available "
+            .. "for this organization.",
+    }) do
+        for reasoning, carried in pairs({
+            ["nothing said about reasoning"] = { titles = true },
+            ["a level"] = { titles = true, reasoning = "on", effort = "high" },
+            ["the lowest level"] = { titles = true, reasoning = "on", effort = "low" },
+        }) do
+            local refusal = read(text, carried)
+            TestRunner:assertEqual(refusal and refusal.setting, "titles", name .. ", " .. reasoning)
+            TestRunner:assertEqual(refusal and refusal.kind, "titles", name .. ", " .. reasoning .. ": a kind of its own")
+        end
+        local other = read(text, { reasoning = "on", effort = "high" })
+        TestRunner:assertTrue(other == nil or other.setting ~= "titles", name .. ": never of a request without them")
+    end
+    -- what else such a request can be refused for is still read as what it is
+    TestRunner:assertEqual(read(ANTHROPIC_TEMPERATURE, { titles = true }).setting, "temperature", "a temperature")
+    TestRunner:assertEqual(read(ANTHROPIC_LEVEL, { titles = true, reasoning = "on", effort = "xhigh" }).setting,
+        "effort", "a level")
+    for _idx, text in ipairs({ "HTTP 429: " .. TITLES_HEADER, "HTTP 401: " .. TITLES_WORD, "Overloaded",
+            "messages.3.content.0: `thinking` blocks in the latest assistant message cannot be modified." }) do
+        TestRunner:assertEqual(read(text, { titles = true }), nil, text)
+    end
+end)
+
 TestRunner:test("what must teach nothing", function()
     for _idx, carried in ipairs({ OFF, on("high"), on("low"), FORCED, {} }) do
         -- a size refusal is the other repair's
@@ -344,6 +380,7 @@ TestRunner:test("each refusal is kept as its lesson, in the file, per exact id",
             on("minimal")).no_efforts), "minimal", "a level refused with no list")
         TestRunner:assertEqual(learn("x does not support parameter reasoningEffort", OFF).reasoning_param, false,
             "the parameter refused")
+        TestRunner:assertEqual(learn(TITLES_WORD, { titles = true }).titles, false, "titles refused")
         TestRunner:assertEqual(ModelConstraints.learnFromRefusal("openrouter", "newlab/m1", nil), nil, "no refusal")
         TestRunner:assertEqual(ModelConstraints.learnFromRefusal("openrouter", nil,
             { setting = "temperature" }), nil, "no model")
@@ -355,6 +392,7 @@ TestRunner:test("each refusal is kept as its lesson, in the file, per exact id",
         TestRunner:assertEqual(back.forced_tool, false, "forced_tool")
         TestRunner:assertEqual(back.temperature, false, "temperature")
         TestRunner:assertEqual(back.reasoning_param, false, "reasoning_param")
+        TestRunner:assertEqual(back.titles, false, "titles")
         TestRunner:assertEqual(levels(back.efforts), "low,medium,high,max", "efforts")
         TestRunner:assertEqual(levels(back.no_efforts), "minimal", "no_efforts")
         TestRunner:assertTrue(type(back.at) == "number" and back.at > 0, "when it was learned")
@@ -643,6 +681,21 @@ TestRunner:test("Anthropic and OpenCode: the same on their own wires", function(
     end)
 end)
 
+TestRunner:test("what was asked for stays asked for when a lesson corrects the request", function()
+    -- a Claude baked with an action's off, whose lowest level a lesson moves
+    withLessons({ anthropic = { ["claude-sonnet-5-6"] = { efforts = { "medium", "high" } } } }, function()
+        local params = {}
+        params._reasoning = { axis = "adaptive_effort", mode = "on", effort = "low", wants_off = true }
+        ModelConstraints.applyReasoningParams("anthropic", params, params._reasoning)
+        local healed = ModelConstraints.healedApiParams("anthropic", "claude-sonnet-5-6", params)
+        TestRunner:assertEqual(healed and healed._reasoning.effort, "medium", "the nearest level it takes")
+        TestRunner:assertEqual(healed and healed._reasoning.wants_off, true, "still an off")
+        params._reasoning.wants_off = nil
+        healed = ModelConstraints.healedApiParams("anthropic", "claude-sonnet-5-6", params)
+        TestRunner:assertEqual(healed and healed._reasoning.wants_off, nil, "a level the reader picked is none")
+    end)
+end)
+
 TestRunner:test("a refused level, a refused parameter, and the answer's room", function()
     local function bakedOn(effort, max_tokens)
         local decision = ModelConstraints.resolveReasoning("openrouter", "newlab/m1",
@@ -866,10 +919,10 @@ local function newQuery(provider, model, config, size_repair_done)
         DISPATCH_SRC,
         "    sink(config)",
         "end",
-        "return dispatchRequest, trySettingSelfHeal",
+        "return dispatchRequest, trySettingSelfHeal, heal",
     }, "\n"), "the router's repair"))
     local logger = { warn = function() out.warnings = out.warnings + 1 end, dbg = function() end }
-    out.dispatch, out.refused = chunk(ModelConstraints, provider, model, logger,
+    out.dispatch, out.refused, out.heal = chunk(ModelConstraints, provider, model, logger,
         function(text) return text end, config, function(cfg) out.sent[#out.sent + 1] = cfg end,
         size_repair_done == true)
     return out
@@ -1031,6 +1084,44 @@ TestRunner:test("a run nobody watches says nothing, and the size repair's budget
             TestRunner:assertEqual(repaired.sent[1].api_params._reasoning.mode, "on", "beside the lesson")
         end)
     end)
+end)
+
+TestRunner:test("titles refused: sent again with the summary, kept, and nothing is said", function()
+    withStore(function()
+        withNotices(function(shown)
+            local function body(cfg)
+                local built = AnthropicHandler:buildRequestBody(MESSAGES, cfg, true)
+                return built.body.thinking or {}, built.headers["anthropic-beta"]
+            end
+            local cfg = baked("anthropic", "claude-sonnet-5-6", nil)
+            local query = newQuery("anthropic", "claude-sonnet-5-6", cfg)
+            query.dispatch(cfg)
+            local thinking, beta = body(query.sent[1])
+            TestRunner:assertEqual(thinking.display, "titles", "the premise: it asks for titles")
+            TestRunner:assertTrue(beta ~= nil, "with their header")
+            -- the router notes it where the handler answers (its own line, below)
+            query.heal.titles = true
+            TestRunner:assertEqual(query.refused("HTTP 400: " .. TITLES_HEADER), true, "the refusal is answered")
+            TestRunner:assertEqual(#query.sent, 2, "one more request")
+            thinking, beta = body(query.sent[2])
+            TestRunner:assertEqual(thinking.type, "adaptive", "it still reasons")
+            TestRunner:assertEqual(thinking.display, "summarized", "and asks for the summary")
+            TestRunner:assertEqual(beta, nil, "with no beta header")
+            TestRunner:assertEqual(#shown, 0, "nothing for the reader to know")
+            TestRunner:assertEqual(query.warnings, 1, "the log has its line")
+            TestRunner:assertEqual(ModelOverrides.learned("anthropic", "claude-sonnet-5-6").titles, false, "kept")
+            TestRunner:assertEqual(ModelOverrides.learned("anthropic", "claude-opus-5-6"), nil, "for this model alone")
+            TestRunner:assertEqual(query.refused("HTTP 400: " .. TITLES_HEADER), false, "once per query")
+            TestRunner:assertEqual(body(cfg).display, "summarized", "the next request is right the first time")
+            -- an action's off asks for nothing, lesson or not
+            local off_cfg = baked("anthropic", "claude-sonnet-5-6", Actions.highlight.eli5)
+            TestRunner:assertEqual(body(off_cfg).display, "omitted", "off stays without a summary")
+        end)
+    end)
+    -- where the router learns that a request asked for them, and hands it on
+    TestRunner:assertTrue(router_src:find('heal.titles = type(result) == "table" and result._titles == true', 1, true) ~= nil,
+        "the handler's word, taken at every dispatch")
+    TestRunner:assertTrue(router_src:find("reasoning_titles = heal.titles", 1, true) ~= nil, "and given to the stream")
 end)
 
 TestRunner:test("each notice is one short line in plain words", function()

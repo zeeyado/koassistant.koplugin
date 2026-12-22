@@ -151,6 +151,43 @@ TestRunner:test("handles multiple chunks", function()
     TestRunner:assertEqual(result, "Hello World", "multiple chunks")
 end)
 
+-- Anthropic's display "titles": the events of one answer as its live API sent them on
+-- 2026-12-22 (empty ones count the tokens; each title is an event that ends in a line break)
+TestRunner:suite("Anthropic titles")
+
+TestRunner:test("each title is a paragraph of its own, in the window and in the saved chat", function()
+    local buffer = {}
+    for _, thinking in ipairs({ "", "Working through the log's timing.\n", "", "Checking the lamp or the clock.\n",
+            "", "", "Weighing which one is wrong.\n", "" }) do
+        local content, reasoning = extractContentFromSSE({ type = "content_block_delta", index = 0,
+            delta = { type = "thinking_delta", thinking = thinking, estimated_tokens = 50 } })
+        TestRunner:assertNil(content, "no answer text")
+        -- the poll loop's own two steps (stream_handler.lua: "Handle reasoning content")
+        if type(reasoning) == "string" and #reasoning > 0 then
+            buffer[#buffer + 1] = StreamHandler.titleLine(reasoning, #buffer == 0)
+        end
+    end
+    TestRunner:assertEqual(#buffer, 3, "three titles, the empty events dropped")
+    TestRunner:assertEqual(table.concat(buffer), "Working through the log's timing.\n\n"
+        .. "Checking the lamp or the clock.\n\nWeighing which one is wrong.", "a blank line between them, none at the end")
+    TestRunner:assertEqual(StreamHandler.titleLine("\n", false), "", "a bare line break adds nothing")
+end)
+
+-- A model that cannot stop reasoning reasons a little where off was asked for, and
+-- shows none of it: the count is what says so (a result's own info, the debug line).
+TestRunner:test("the reasoning's tokens are counted, shown or not", function()
+    local DebugUtils = require("koassistant.core.debug_utils")
+    -- the closing event of Sonnet 5.6's live stream, display "omitted" (2026-12-22)
+    local usage = DebugUtils.extractUsage({ type = "message_delta", delta = { stop_reason = "end_turn" },
+        usage = { input_tokens = 4, cache_creation_input_tokens = 0, cache_read_input_tokens = 806,
+            output_tokens = 392, output_tokens_details = { thinking_tokens = 223 } } })
+    TestRunner:assertEqual(usage.reasoning_tokens, 223)
+    TestRunner:assertEqual(usage.output_tokens, 392, "a part of the answer's tokens, not beside them")
+    TestRunner:assertEqual(usage.total_tokens, 396, "and counted once")
+    TestRunner:assertNil(DebugUtils.extractUsage({ usage = { input_tokens = 4, output_tokens = 9 } }).reasoning_tokens,
+        "a model that did not reason")
+end)
+
 -- Test DeepSeek format (reasoning_content)
 -- Note: extractContentFromSSE returns (content, reasoning_content) - two values
 TestRunner:suite("DeepSeek format")

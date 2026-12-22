@@ -282,8 +282,9 @@ KOAssistant sends each model the settings it knows the model takes. What it know
 - **No reasoning setting at all:** none is sent.
 - **The required lookup of AI Book Tools** (each round of a book search normally requires the model to call a tool): the model is asked without the requirement and decides for itself whether to search.
 - **A temperature:** it is left out.
+- **The short lines the newest Claude models show while they reason** ([Viewing the reasoning](Reasoning-Web-Search-and-Book-Tools#what-each-model-can-do)): the summary of their reasoning is asked for instead, which comes when they are done.
 
-A short line at the top of the screen says what changed, once ("This model always reasons: Off now sends its lowest level."). Every later request to that model is right the first time, after a restart too. A request is sent again at most once for each of these settings; a second refusal of the same kind, and a refusal that names none of them, is shown as the provider wrote it.
+A short line at the top of the screen says what changed, once ("This model always reasons: Off now sends its lowest level."); the last one changes no answer and goes without a line. Every later request to that model is right the first time, after a restart too. A request is sent again at most once for each of these settings; a second refusal of the same kind, and a refusal that names none of them, is shown as the provider wrote it.
 
 What was learned stays on your device, is kept for the exact model id, and counts for the models on KOAssistant's own list too. Only your own `custom_models.lua` comes before it. To see it or undo it, open the provider's model menu (**Settings → Model**, then the provider): **Forget refused settings (N)...** is there while something is remembered. It lists each model with what it refused and asks before it forgets; after **Forget** the next request tries the settings again.
 
