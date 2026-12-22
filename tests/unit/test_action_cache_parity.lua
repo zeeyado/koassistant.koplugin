@@ -229,6 +229,26 @@ TestRunner:test("the saved page's position rides a checkpoint, a promotion, the 
     TestRunner:assertEqual(ActionCache.getXrayCache(DOC_PATH).progress_xpointer, XP, "a restore brings it back")
 end)
 
+TestRunner:test("a section saved with an empty position keeps its saved pages (B878)", function()
+    -- The engine gives a page with nothing on it an empty position, and reads that one as page 1
+    local doc = { info = { number_of_pages = 300 } }
+    function doc:getPageFromXPointer(xp) return tonumber(xp:match("^at (%d+)$")) or 1 end
+    local key = ActionCache.SECTION_XRAY_PREFIX .. "Nine"
+    local function pages(start_xp, end_xp)
+        assert(ActionCache.set(DOC_PATH, key, '{"x": 1}', 1.0, {
+            scope_label = "Nine", scope_start_page = 40, scope_end_page = 60, scope_page_summary = "saved: 40 to 60",
+            scope_start_xpointer = start_xp, scope_end_xpointer = end_xp,
+        }))
+        local data = ActionCache.get(DOC_PATH, key)
+        local from, to = ActionCache.getSectionPageRange(data, doc)
+        return from .. " to " .. to .. ", " .. ActionCache.reconvertPageSummary(data, doc)
+    end
+    TestRunner:assertEqual(pages("at 44", "at 67"), "44 to 66, pp 44–66", "both positions: this layout's pages")
+    TestRunner:assertEqual(pages("at 44", nil), "44 to 300, pp 44–300", "the last section runs to the end")
+    TestRunner:assertEqual(pages("at 44", ""), "40 to 60, saved: 40 to 60", "the page after it held nothing")
+    TestRunner:assertEqual(pages("", "at 67"), "40 to 60, saved: 40 to 60", "its first page held nothing")
+end)
+
 -- Cleanup
 os.execute(string.format("rm -rf %q", TMP_ROOT))
 

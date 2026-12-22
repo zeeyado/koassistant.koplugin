@@ -114,6 +114,7 @@ function Import.pagesNow(document, chapters)
                 local at = tonumber(document:getPageFromXPointer(xp))
                 if not at or at < 1 or at > total then return end
                 found = true
+                -- raw-place: the page of a position the book holds, so never an empty one
                 local start = document:getPageXPointer(at)
                 -- compareXPointers: 1 when its second place comes after its first
                 if start ~= xp and document:compareXPointers(start, xp) == 1 then at = at + 1 end

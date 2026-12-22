@@ -379,15 +379,14 @@ function XrayIndex.scan(document, forms, first, last)
         list[#list + 1] = (p - (lastp[f] or 0)) .. ":" .. table.concat(offs, ".")
         lastp[f] = p
     end
-    local xp = document:getPageXPointer(first)
+    local ContextExtractor = require("koassistant.request.context_extractor")
+    local xp = ContextExtractor.pageXPointer(document, first)
     for p = first, last do
-        local nxp
-        if p < total then
-            nxp = document:getPageXPointer(p + 1)
-        else
-            nxp = require("koassistant.request.context_extractor").documentEndXPointer(document, total)
-        end
-        text = (xp and nxp) and document:getTextFromXPointers(xp, nxp) or ""
+        local nxp = ContextExtractor.pageXPointer(document, p + 1)
+        -- (none after the last page, and none for a page with nothing on it, B878:
+        -- this page then reads on to the next start there is, or to the book's end)
+        local to = xp and (nxp or ContextExtractor.rangeEndXPointer(document, p, total))
+        text = to and to ~= xp and document:getTextFromXPointers(xp, to) or ""
         keep, starts = nil, nil
         xp = nxp
         if text ~= "" then
@@ -1095,9 +1094,16 @@ function XrayIndex.pageRun(document, first, last, margin)
     local total = document.info and document.info.number_of_pages or 0
     if total < 1 then return nil end
     margin = margin or 0
-    local range_s = document:getPageXPointer(first)
+    local ContextExtractor = require("koassistant.request.context_extractor")
+    -- The first of these pages with text on it, and the next text after them (B878:
+    -- a page with nothing on it has no start)
+    local range_s
+    for p = first, last do
+        range_s = ContextExtractor.pageXPointer(document, p)
+        if range_s then break end
+    end
     if not range_s then return nil end
-    local range_e = last < total and document:getPageXPointer(last + 1) or nil
+    local range_e = ContextExtractor.startFrom(document, last + 1)
     -- Back up to the page's first word (the walk's next-start from the page
     -- start would skip it), then the margin
     local start = range_s

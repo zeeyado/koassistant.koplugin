@@ -12656,13 +12656,7 @@ local function getProgressDecimal(ui)
     if not ui or not ui.document then return nil end
     local total_pages = ui.document.info and ui.document.info.number_of_pages or 0
     if total_pages == 0 then return nil end
-    local current_page
-    if ui.document.info.has_pages then
-        current_page = ui.view and ui.view.state and ui.view.state.page or 1
-    else
-        local xp = ui.document:getXPointer()
-        current_page = xp and ui.document:getPageFromXPointer(xp) or 1
-    end
+    local current_page = require("koassistant.request.context_extractor").currentPage(ui) or 1
     -- Flow-aware progress when hidden flows active
     if ui.document.hasHiddenFlows and ui.document:hasHiddenFlows() then
         local visible_at_or_before = 0

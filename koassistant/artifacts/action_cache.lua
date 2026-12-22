@@ -202,6 +202,13 @@ local function loadCache(document_path)
                 and entry.result:sub(-1) == "\n" then
                 entry.result = entry.result:sub(1, -2)
             end
+            -- A section saved while it began or ended at a page with nothing on it
+            -- got an empty position, which the engine reads as page 1 (B878): such
+            -- a section keeps its saved pages, as one saved before positions were
+            if type(entry) == "table"
+                and (entry.scope_start_xpointer == "" or entry.scope_end_xpointer == "") then
+                entry.scope_start_xpointer, entry.scope_end_xpointer = nil, nil
+            end
         end
         return cache
     else
@@ -2859,9 +2866,8 @@ local function getCurrentPageFromDoc(doc)
         end
         return nil
     end
-    local xp = doc.getXPointer and doc:getXPointer()
-    if xp and doc.getPageFromXPointer then
-        return doc:getPageFromXPointer(xp)
+    if doc.getXPointer and doc.getPageFromXPointer then
+        return require("koassistant.request.context_extractor").readerPage(doc)
     end
     return nil
 end

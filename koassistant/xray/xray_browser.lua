@@ -546,14 +546,7 @@ end
 --- @param ui table KOReader UI instance
 --- @return number current_page
 local function getCurrentPage(ui)
-    if ui.document.info.has_pages then
-        -- PDF/DJVU
-        return ui.view and ui.view.state and ui.view.state.page or 1
-    else
-        -- EPUB/reflowable
-        local xp = ui.document:getXPointer()
-        return xp and ui.document:getPageFromXPointer(xp) or 1
-    end
+    return require("koassistant.request.context_extractor").currentPage(ui) or 1
 end
 
 --- Get chapter boundaries from KOReader's TOC
@@ -765,30 +758,6 @@ local function getPageRangeChapter(ui)
     }, { has_toc = false, max_depth = 0 }
 end
 
---- Extract text from visible page ranges using XPointers (browser-local helper).
---- @param document table KOReader document object
---- @param ranges table Array of {start_page, end_page}
---- @param total_pages number Total pages in document
---- @return string text
-local function extractVisibleText(document, ranges, total_pages)
-    if #ranges == 0 then return "" end
-    local parts = {}
-    for _idx, r in ipairs(ranges) do
-        local start_xp = document:getPageXPointer(r.start_page)
-        -- a range reaching the last page ends at the document end (F242)
-        local end_xp = (r.end_page >= total_pages
-            and require("koassistant.request.context_extractor").documentEndXPointer(document, total_pages))
-            or document:getPageXPointer(math.min(r.end_page + 1, total_pages))
-        if start_xp and end_xp then
-            local text = document:getTextFromXPointers(start_xp, end_xp)
-            if text and text ~= "" then
-                table.insert(parts, text)
-            end
-        end
-    end
-    return table.concat(parts, "\n")
-end
-
 --- Extract text between page boundaries
 --- @param ui table KOReader UI instance
 --- @param chapter table {start_page, end_page}
@@ -850,15 +819,9 @@ local function extractChapterText(ui, chapter, max_chars)
                 -- Flow-aware: extract only visible pages within chapter range
                 local ranges = ContextExtractor.getVisiblePageRanges(document,
                     chapter.start_page, math.min(chapter.end_page, total_pages))
-                return extractVisibleText(document, ranges, total_pages)
+                return ContextExtractor.visibleText(document, ranges, total_pages)
             else
-                local start_xp = document:getPageXPointer(chapter.start_page)
-                local end_xp = (chapter.end_page >= total_pages
-                    and ContextExtractor.documentEndXPointer(document, total_pages))
-                    or document:getPageXPointer(math.min(chapter.end_page + 1, total_pages))
-                if start_xp and end_xp then
-                    return document:getTextFromXPointers(start_xp, end_xp)
-                end
+                return ContextExtractor.rangeText(document, chapter.start_page, chapter.end_page, total_pages)
             end
         end)
         if ok and result then
@@ -8013,13 +7976,10 @@ end
 --- Pure against the document, so a long list builds in a subprocess.
 local function indexMentionRows(document, pages, set, handles)
     local TextBoxWidget = require("ui/widget/textboxwidget")
-    local total = document.info.number_of_pages or 0
+    local ContextExtractor = require("koassistant.request.context_extractor")
     local rows = {}
     for _idx, p in ipairs(pages) do
-        local xp = document:getPageXPointer(p)
-        local nxp = p < total and document:getPageXPointer(p + 1)
-            or require("koassistant.request.context_extractor").documentEndXPointer(document, total)
-        local text = (xp and nxp) and document:getTextFromXPointers(xp, nxp) or ""
+        local text = ContextExtractor.rangeText(document, p, p)
         if text ~= "" then
             local pieces = XrayParser.textPieces(text)
             local norm, ranges = XrayParser.normalizePieces(pieces)
@@ -8292,13 +8252,13 @@ function XrayBrowser:_gotoMentionAndSearch(category_key, item_title, mention, te
     local ui = self.ui
     if not (ui and ui.document and ui.search) then return end
     -- Origin BEFORE anything moves: the return button jumps back here
-    local origin
-    if ui.document.info and ui.document.info.has_pages then
-        origin = { page = ui.view and ui.view.state and ui.view.state.page or 1 }
-    else
-        origin = { xp = (ui.rolling and ui.rolling.getLastProgress
-            and ui.rolling:getLastProgress()) or ui.document:getXPointer() }
+    local origin = {}
+    if not (ui.document.info and ui.document.info.has_pages) then
+        origin.xp = (ui.rolling and ui.rolling.getLastProgress
+            and ui.rolling:getLastProgress()) or ui.document:getXPointer()
     end
+    -- (a page with nothing on it has no position to come back to, B878)
+    if not origin.xp or origin.xp == "" then origin = { page = getCurrentPage(ui) } end
     -- A name-index row knows its page and its place there: walk the page
     -- for that occurrence's xpointer before anything moves
     local target_xp = (not mention.xp and mention.k) and self:_mentionXPointer(mention) or nil

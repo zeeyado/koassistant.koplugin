@@ -279,6 +279,73 @@ function S.book(part)
     error("no book matches " .. tostring(part))
 end
 
+--- A text as it stands in a page of a book
+function S.xml(s)
+    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+--- A book a scenario makes itself, for what the fixture's books do not have: <dir>/<name>.epub
+--- (dir under S.BOOKS), one file of the book per entry of `files` (the inside of its <body>, so
+--- each one starts a page); returns its path
+function S.makeEpub(dir, name, title, files)
+    local function run(cmd)
+        local ok = os.execute(cmd)
+        assert(ok == 0 or ok == true, "command failed: " .. cmd)
+    end
+    local build = RUN .. "/." .. S.NAME .. "_build"
+    local function write(path, lines)
+        local f = assert(io.open(build .. "/" .. path, "wb"), "cannot write " .. path)
+        f:write(type(lines) == "table" and table.concat(lines, "\n") or lines)
+        f:close()
+    end
+    run(string.format("rm -rf %q && mkdir -p %q %q %q", build, build .. "/META-INF", build .. "/OEBPS", dir))
+    write("mimetype", "application/epub+zip")
+    write("META-INF/container.xml", [[<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>
+]])
+    local manifest, spine = {}, {}
+    for i, html in ipairs(files) do
+        local id = string.format("part%02d", i)
+        write("OEBPS/" .. id .. ".xhtml", {
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<html xmlns="http://www.w3.org/1999/xhtml">',
+            "  <head><title>" .. S.xml(title) .. "</title></head>",
+            "  <body>",
+            html,
+            "  </body>",
+            "</html>",
+            "",
+        })
+        manifest[i] = string.format('    <item id="%s" href="%s.xhtml" media-type="application/xhtml+xml"/>', id, id)
+        spine[i] = string.format('    <itemref idref="%s"/>', id)
+    end
+    write("OEBPS/content.opf", {
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="2.0">',
+        '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
+        "    <dc:title>" .. S.xml(title) .. "</dc:title>",
+        "    <dc:creator>A. Fixture</dc:creator>",
+        '    <dc:identifier id="uid">koa-' .. S.NAME .. "-" .. name .. "</dc:identifier>",
+        "    <dc:language>en</dc:language>",
+        "  </metadata>",
+        "  <manifest>",
+        table.concat(manifest, "\n"),
+        "  </manifest>",
+        "  <spine>",
+        table.concat(spine, "\n"),
+        "  </spine>",
+        "</package>",
+        "",
+    })
+    local epub = dir .. "/" .. name .. ".epub"
+    run(string.format("cd %q && zip -X -q -0 %q mimetype && zip -X -q -9 -r %q META-INF OEBPS", build, epub, epub))
+    return epub
+end
+
 -- The KOA_BOOKS copy and its roles (koassistant shots books: koashots.lua in
 -- that folder, untracked, names the files; tracked files never name them)
 do

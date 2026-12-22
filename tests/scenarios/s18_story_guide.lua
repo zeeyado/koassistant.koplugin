@@ -67,10 +67,6 @@ local function writeFile(path, content)
     f:write(content)
     f:close()
 end
-local function run(cmd)
-    local ok = os.execute(cmd)
-    assert(ok == 0 or ok == true, "command failed: " .. cmd)
-end
 local function now()
     local s, us = util.gettime()
     return s + us / 1e6
@@ -100,71 +96,19 @@ S.check(#expected == guide.book.letters,
     "the text's letters as counted here are the fixture's own count (" .. #expected .. " and " .. guide.book.letters .. ")")
 
 -- ── The two books ───────────────────────────────────────────────────────────
-local function xml(s)
-    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
-end
+local xml = S.xml
 local function body(chapter)
     local parts = { "    <h2>" .. xml(chapter.title) .. "</h2>" }
     for _i, paragraph in ipairs(chapter.paragraphs) do parts[#parts + 1] = "    <p>" .. xml(paragraph) .. "</p>" end
     return table.concat(parts, "\n")
 end
-local function writeEpub(name, title, files)
-    local build = S.RUN .. "/.story_guide_build"
-    run(string.format("rm -rf %q && mkdir -p %q %q %q", build, build .. "/META-INF", build .. "/OEBPS", OUT))
-    writeFile(build .. "/mimetype", "application/epub+zip")
-    writeFile(build .. "/META-INF/container.xml", [[<?xml version="1.0" encoding="UTF-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-  <rootfiles>
-    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-  </rootfiles>
-</container>
-]])
-    local manifest, spine = {}, {}
-    for i, html in ipairs(files) do
-        local id = string.format("part%02d", i)
-        writeFile(build .. "/OEBPS/" .. id .. ".xhtml", table.concat({
-            '<?xml version="1.0" encoding="UTF-8"?>',
-            '<html xmlns="http://www.w3.org/1999/xhtml">',
-            "  <head><title>" .. xml(title) .. "</title></head>",
-            "  <body>",
-            html,
-            "  </body>",
-            "</html>",
-            "",
-        }, "\n"))
-        manifest[#manifest + 1] = string.format('    <item id="%s" href="%s.xhtml" media-type="application/xhtml+xml"/>', id, id)
-        spine[#spine + 1] = string.format('    <itemref idref="%s"/>', id)
-    end
-    writeFile(build .. "/OEBPS/content.opf", table.concat({
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="2.0">',
-        '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
-        "    <dc:title>" .. xml(title) .. "</dc:title>",
-        "    <dc:creator>A. Fixture</dc:creator>",
-        '    <dc:identifier id="uid">koa-story-guide-' .. name .. "</dc:identifier>",
-        "    <dc:language>en</dc:language>",
-        "  </metadata>",
-        "  <manifest>",
-        table.concat(manifest, "\n"),
-        "  </manifest>",
-        "  <spine>",
-        table.concat(spine, "\n"),
-        "  </spine>",
-        "</package>",
-        "",
-    }, "\n"))
-    local epub = OUT .. "/" .. name .. ".epub"
-    run(string.format("cd %q && zip -X -q -0 %q mimetype && zip -X -q -9 -r %q META-INF OEBPS", build, epub, epub))
-    return epub
-end
-
 local per_chapter, one_file = {}, {}
 for i, chapter in ipairs(chapters) do
     per_chapter[i] = body(chapter)
     one_file[#one_file + 1] = body(chapter)
 end
-local book_a = writeEpub("by_chapter", guide.book.title, per_chapter)
-local book_b = writeEpub("one_file", guide.book.title .. " (one file)", { table.concat(one_file, "\n") })
+local book_a = S.makeEpub(OUT, "by_chapter", guide.book.title, per_chapter)
+local book_b = S.makeEpub(OUT, "one_file", guide.book.title .. " (one file)", { table.concat(one_file, "\n") })
 
 -- ── Reading a book page by page ─────────────────────────────────────────────
 -- the letters of the open book by page, and the letters before every page

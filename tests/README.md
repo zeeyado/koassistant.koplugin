@@ -244,6 +244,7 @@ The 104 files, with what each one pins:
 - `test_dict_buttons.lua` - dictionary-popup button specs: ids, ordering, row groups, visibility gating
 - `test_dispatch_sizing.lua` - `ModelConstraints.dispatchModel` is the one model id a request is keyed under (includes a structural source scan)
 - `test_document_end_xpointer.lua` - `ContextExtractor.documentEndXPointer`: every range that reaches the last page ends at the document end, not at that page's start
+- `test_page_without_start.lua` - a page with nothing on it (a blank one between two parts, a MOBI's last page), which has no position in the engine: the reader's page, the text up to it, ranges, the text on the screen; and nobody asks the engine for a position without handling the empty answer
 - `test_doc_settings_resolver.lua` - SafeDocSettings: live-instance resolution and samePath alias handling (#72)
 - `test_doi_resolver.lua` - DOI matching, extraction from metadata and page text, resolution
 - `test_effective_props.lua` - `overlayCustomProps` plus the structural gate over every raw `doc_props` read
@@ -440,7 +441,7 @@ KOA_CAPS=/path/manifest.lua sh tests/scenarios/run.sh /path/to/a/scratch/folder 
 
 Each run makes a NEW folder under the one given (`run-<time>-<pid>/`): `home/` is a fresh KOReader home with this plugin linked into its `plugins/`, `Books/` the fixture with its groups written into that home, `shots/` the screenshots a scenario takes, one log per scenario. Nothing is deleted and nothing of a real KOReader home is read. `boot.lua` refuses to start unless the home sits inside the run folder, stands an empty table in for `apikeys.lua` before the plugin loads, blocks the network (LuaSocket, LuaSec, child processes, the plugin's request functions; a blocked call fails the scenario), turns KOReader's other plugins off and skips the update check. Needs the macOS app at `/Applications/KOReader.app`. The exit code is the number of scenarios that failed.
 
-A scenario is a short Lua file: `local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")`, then `S.features{...}` (the plugin's settings, before the book opens), `S.open("Mock Series 3")`, `S.chapter("Rented Quiet")`, `S.marks()` (the visible page's X-Ray marks with the words under each), `S.settle()` (every scheduled task now: debounces, the marks' deferred scan), `S.check(cond, "what it shows")`, `S.shot("name")`, `S.finish()`. `S.texts()` / `S.tap(text)` read and tap a dialog's buttons or a menu's rows; in a window built by hand (the picture popup, s06) they reach every button and checkbox in its widget tree, radio rows included (`S.buttons()` gives each one's `checked`).
+A scenario is a short Lua file: `local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")`, then `S.features{...}` (the plugin's settings, before the book opens), `S.open("Mock Series 3")`, `S.chapter("Rented Quiet")`, `S.marks()` (the visible page's X-Ray marks with the words under each), `S.settle()` (every scheduled task now: debounces, the marks' deferred scan), `S.check(cond, "what it shows")`, `S.shot("name")`, `S.finish()`. `S.texts()` / `S.tap(text)` read and tap a dialog's buttons or a menu's rows; in a window built by hand (the picture popup, s06) they reach every button and checkbox in its widget tree, radio rows included (`S.buttons()` gives each one's `checked`). `S.makeEpub(dir, name, title, files)` writes a book the fixture has no example of, one file per entry (s18, s23).
 
 #### Wiki screenshots: `tests/scenarios/wiki_shots.sh`
 
@@ -622,6 +623,7 @@ tests/
 │   ├── mock_koreader.lua      # KOReader module mocks
 │   ├── ui_recorder.lua        # Flow tests: records shown dialogs, taps their buttons
 │   ├── koamock.lua            # The mock_series fixture as parsed test data
+│   ├── paged_text_doc.lua     # A reflowable document made of one text and the places its pages start (blank pages too)
 │   ├── markdown_samples.lua   # Markdown of every shape an answer takes (the stream view's piece-by-piece conversion)
 │   ├── test_runner.lua        # Assertion/reporting harness every unit file uses
 │   ├── test_helpers.lua       # Integration-test helpers (sync HTTP instead of KOReader subprocesses)

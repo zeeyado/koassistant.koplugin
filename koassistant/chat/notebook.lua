@@ -375,17 +375,7 @@ function Notebook.getPageInfo(ui, expected_file)
         -- Get total pages
         info.total_pages = reader_ui.document.info and reader_ui.document.info.number_of_pages
 
-        -- Get page number (same pattern as context_extractor)
-        if reader_ui.document.info.has_pages then
-            -- PDF/page-based document
-            info.page = reader_ui.view and reader_ui.view.state and reader_ui.view.state.page
-        else
-            -- EPUB/flowing document
-            local xp = reader_ui.document:getXPointer()
-            if xp then
-                info.page = reader_ui.document:getPageFromXPointer(xp)
-            end
-        end
+        info.page = require("koassistant.request.context_extractor").currentPage(reader_ui)
 
         -- Get progress percentage
         if info.page and info.total_pages and info.total_pages > 0 then

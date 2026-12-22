@@ -10,12 +10,15 @@ same text with other cuts are the same book at two font sizes.
     local doc = Doc.new(text, cuts, { no_start = { [4] = true }, no_end = true })
 
   no_start[page]   that page has no start of its own (an empty pointer: measured on a MOBI's
-                   last page, which holds nothing)
+                   last page, which holds nothing, and on a blank page between two chapters);
+                   while the reader is on it the document's own position is empty too, and the
+                   page of an empty pointer is page 1, as measured
   no_end           the engine cannot tell where the book ends (a last page that is a picture)
   paged            a document with fixed pages (a PDF)
   file             the book's path (doc.file)
 
-doc.page is the page the reader is on.
+doc.page is the page the reader is on. A range from a place to itself is answered with one
+letter, as the engine does (measured; tests/scenarios/s23_page_without_start.lua).
 ]]
 
 local Doc = {}
@@ -52,7 +55,8 @@ function Doc.new(text, cuts, opts)
     function doc:getTextFromXPointers(a, b)
         self.calls.texts = self.calls.texts + 1
         local from, to = offset(a), offset(b)
-        if not from or not to or to <= from then return "" end
+        if not from or not to or to < from then return "" end
+        if to == from then return text:match("^.[\128-\191]*", from + 1) or "" end
         return text:sub(from + 1, to)
     end
     function doc:compareXPointers(a, b)
@@ -68,6 +72,7 @@ function Doc.new(text, cuts, opts)
     function doc:getPageFromXPointer(xp)
         local at = offset(xp)
         local found = 1
+        if not at then return found end
         for page = 1, total do
             if not no_start[page] and cuts[page] <= at then found = page end
         end
@@ -77,6 +82,7 @@ function Doc.new(text, cuts, opts)
     function doc:getXPointer() return self:getPageXPointer(self.page) end
     function doc:gotoXPointer(xp) self.page = self:getPageFromXPointer(xp) end
     function doc:gotoPage(page) self.page = page end
+    function doc:gotoPos(pos) if pos == 0 then self.page = 1 end end
     function doc:getTextFromPositions()
         if opts.no_end then return nil end
         local last = total

@@ -134,6 +134,7 @@ local function newMockDoc(paragraphs, page_starts)
     doc.calls = 0
     function doc:getPageXPointer(p)
         local s = page_starts[p]
+        if s == false then return "" end -- a page with nothing on it (B878, measured)
         return s and xp(by_path["/body/p[" .. s[1] .. "]/text()[1]"], s[2])
     end
     function doc:endXPointer() return xp(#nodes, #nodes[#nodes].chars) end
@@ -199,9 +200,11 @@ local function newMockDoc(paragraphs, page_starts)
     return doc
 end
 
-package.loaded["koassistant.request.context_extractor"] = {
-    documentEndXPointer = function(document) return document:endXPointer() end,
-}
+-- The pages are read through the extractor's own functions; only its question about the book's
+-- end (it measures the screen) is answered by the stand-in. Put back at this file's end.
+local ContextExtractor = require("koassistant.request.context_extractor")
+local document_end_before = ContextExtractor.documentEndXPointer
+ContextExtractor.documentEndXPointer = function(document) return document:endXPointer() end
 
 local PARAS = {
     "Albert Einstein was born in Ulm.",
@@ -496,6 +499,53 @@ TestRunner:test("an index written by the older matcher is read as missing (B339)
     f:close()
     TestRunner:eq(XrayIndex.load(doc.file), nil, "Arabic spans changed: the book is indexed again")
     XrayIndex.stop(true)
+end)
+
+-- A page with nothing on it (a blank one between two parts, the last page of most MOBI files)
+-- has no start in the engine; the page before it read as nothing (B878)
+TestRunner:suite("pages with nothing on them")
+-- paragraph 3 is page 2's: a blank page follows it, and another one ends the book
+local BLANK_PAGES = { { 1, 0 }, { 3, 0 }, false, { 4, 0 }, { 5, 0 }, { 6, 0 }, { 7, 0 }, false }
+local ON_BLANK = { 1, 2, 4, 5, 6, 7 } -- page p of PAGES is this page of BLANK_PAGES
+TestRunner:test("scan: the page before a blank one keeps its names, in the middle and at the end", function()
+    local blank_doc = newMockDoc(PARAS, BLANK_PAGES)
+    local with = { stamp = "S2", forms = XrayIndex.scan(blank_doc, FORMS, 1, #BLANK_PAGES) }
+    local found = 0
+    for _i, f in ipairs(FORMS) do
+        local a, b = XrayIndex.decode(LAYOUT, f), XrayIndex.decode(with, f)
+        local moved = {}
+        for i, p in ipairs(a.pages) do moved[i] = ON_BLANK[p] end
+        TestRunner:eq(table.concat(b.pages, ","), table.concat(moved, ","), f .. ": the same pages, moved by the blank ones")
+        for i, p in ipairs(a.pages) do
+            TestRunner:eq(table.concat(b.offs[moved[i]], ","), table.concat(a.offs[p], ","), f .. ": the same places on them")
+            if moved[i] == 2 or moved[i] == 7 then found = found + 1 end
+        end
+    end
+    TestRunner:ok(found >= 2, "the fixture has names on both pages before a blank one (" .. found .. ")")
+end)
+TestRunner:test("scan: a span that begins or ends on a blank page", function()
+    local blank_doc = newMockDoc(PARAS, BLANK_PAGES)
+    local part = { stamp = "S3", forms = XrayIndex.scan(blank_doc, { "einstein" }, 3, 8) }
+    TestRunner:eq(table.concat(XrayIndex.decode(part, "einstein").pages, ","), "6", "from a blank page on")
+    part = { stamp = "S4", forms = XrayIndex.scan(blank_doc, { "einstein" }, 2, 3) }
+    TestRunner:eq(table.concat(XrayIndex.decode(part, "einstein").pages, ","), "2", "up to a blank page")
+end)
+TestRunner:test("page words: the page before a blank one is walked, a blank page holds none", function()
+    local blank_doc = newMockDoc(PARAS, BLANK_PAGES)
+    for _i, case in ipairs({ { 2, 2 }, { 6, 7 } }) do
+        local function inside(d, p)
+            local out = {}
+            for _j, pc in ipairs(XrayIndex.pageWords(d, p, p, 0)) do
+                if pc.inside then out[#out + 1] = pc.text end
+            end
+            return table.concat(out, "|")
+        end
+        local plain = inside(doc, case[1])
+        TestRunner:ok(#plain > 5, "page " .. case[1] .. " has words: " .. plain)
+        TestRunner:eq(inside(blank_doc, case[2]), plain, "page " .. case[2] .. " before a blank page")
+    end
+    TestRunner:eq(XrayIndex.pageWords(blank_doc, 3, 3, 2), nil, "a blank page in the middle")
+    TestRunner:eq(XrayIndex.pageWords(blank_doc, 8, 8, 2), nil, "a blank last page")
 end)
 
 -- ── Page words ─────────────────────────────────────────────────────────
@@ -1114,6 +1164,7 @@ TestRunner:test("the hashed containment pass gives the pairwise pass's answer", 
     TestRunner:ok(hits >= 6, "the fixture holds contained names (" .. hits .. ")")
 end)
 
+ContextExtractor.documentEndXPointer = document_end_before
 os.execute('rm -rf "' .. SIDECAR .. '"')
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

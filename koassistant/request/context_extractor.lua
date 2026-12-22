@@ -39,9 +39,12 @@ ContextExtractor.__index = ContextExtractor
 -- was the extraction's end (a checkpoint ahead of the reader installed with
 -- spoiler protection on) or the book's start. The tag is saved with the
 -- position and put back with it.
+-- A page with nothing on it has no position (an empty pointer, B878), and going
+-- to an empty pointer is going to page 1: there the page itself is the place.
 local function savePlace(document)
     local place = {}
     pcall(function() place.xp = document:getXPointer() end)
+    if place.xp == "" then pcall(function() place.page = document:getCurrentPage() end) end
     if type(document._callCacheGetCurrentTag) == "function" then
         place.cached = true
         pcall(function() place.tag = document._callCacheGetCurrentTag() end)
@@ -50,7 +53,9 @@ local function savePlace(document)
 end
 local function restorePlace(document, place)
     if not (place and place.xp) then return end
-    pcall(function() document:gotoXPointer(place.xp) end)
+    pcall(function()
+        if place.page then document:gotoPage(place.page) else document:gotoXPointer(place.xp) end
+    end)
     if not place.cached then return end
     pcall(function()
         if place.tag ~= nil and type(document._callCacheSetCurrentTag) == "function" then
@@ -182,6 +187,50 @@ function ContextExtractor.pageXPointer(document, page)
     return nil
 end
 
+--- The first text from the top of a page on (B878): the page's own start, or,
+--- for a page with nothing on it (a blank one between two parts, the last page of
+--- most MOBI files: crengine gives it no start, an empty pointer), the start of the
+--- next page that has one. A range that begins or ends on an empty pointer reads
+--- as nothing at all. nil when no page from there on has a start.
+--- @param document table KOReader document object
+--- @param page number raw page
+--- @return string|nil xpointer
+function ContextExtractor.startFrom(document, page)
+    local total = document and document.info and tonumber(document.info.number_of_pages) or 0
+    for p = math.max(1, page), total do
+        local xp = ContextExtractor.pageXPointer(document, p)
+        if xp then return xp end
+    end
+    return nil
+end
+
+--- The page a reflowable document is on: the page of the position at the top of
+--- the view, and, on a page with nothing on it, the engine's own page (B878: the
+--- position is an empty pointer there, and the page of an empty pointer is
+--- page 1). nil without an answer.
+--- @param document table KOReader document object (CRE)
+--- @return number|nil raw page
+function ContextExtractor.readerPage(document)
+    local xp = document:getXPointer()
+    local page
+    if xp and xp ~= "" then page = document:getPageFromXPointer(xp) end
+    if not page and document.getCurrentPage then page = document:getCurrentPage() end
+    return page
+end
+
+--- The raw page the reader is on, in any open book: THE answer to that question
+--- (never the page of the document's position by hand, see readerPage; a
+--- reflowable book's view keeps no page while it scrolls).
+--- @param ui table|nil KOReader UI instance (ReaderUI)
+--- @return number|nil raw page
+function ContextExtractor.currentPage(ui)
+    local document = ui and ui.document
+    if not document then return nil end
+    local on_view = ui.view and ui.view.state and ui.view.state.page
+    if (document.info and document.info.has_pages) or not document.getXPointer then return on_view end
+    return ContextExtractor.readerPage(document) or on_view
+end
+
 --- A saved entry's page in this document's current layout (B503). The saved
 --- position finds it when there is one. A whole-book claim without one is the
 --- last page of any layout. An entry saved before positions were kept holds
@@ -294,14 +343,38 @@ function ContextExtractor.documentEndXPointer(document, total_pages)
     return end_xp
 end
 
---- Range end xpointer for pages start..end_page: the start of the next page, or
---- the document end when the range reaches the last page.
-local function rangeEndXPointer(document, end_page, total_pages)
-    if end_page >= total_pages then
-        local end_xp = ContextExtractor.documentEndXPointer(document, total_pages)
-        if end_xp then return end_xp end
+--- Where a range of pages that ends with `end_page` ends: at the next start there
+--- is (startFrom: the page after it may have none), or at the document's end.
+--- Where the engine cannot tell that end: at the last start there is, so that the
+--- last page's text alone is missing.
+--- @param document table KOReader document object (CRE)
+--- @param end_page number the range's last raw page
+--- @param total_pages number|nil Page count (defaults to document.info.number_of_pages)
+--- @return string|nil xpointer
+function ContextExtractor.rangeEndXPointer(document, end_page, total_pages)
+    local xp = ContextExtractor.startFrom(document, end_page + 1)
+        or ContextExtractor.documentEndXPointer(document, total_pages)
+    if xp then return xp end
+    for page = end_page, 1, -1 do
+        xp = ContextExtractor.pageXPointer(document, page)
+        if xp then return xp end
     end
-    return document:getPageXPointer(math.min(end_page + 1, total_pages))
+    return nil
+end
+
+--- The text of the raw pages first_page..last_page of a reflowable document, ""
+--- when they hold none. (A range from a place to itself, as of a page with nothing
+--- on it, is answered by crengine with one letter.)
+--- @param document table KOReader document object (CRE)
+--- @param first_page number raw page
+--- @param last_page number raw page
+--- @param total_pages number|nil Page count (defaults to document.info.number_of_pages)
+--- @return string text
+function ContextExtractor.rangeText(document, first_page, last_page, total_pages)
+    local from = ContextExtractor.startFrom(document, first_page)
+    local to = from and ContextExtractor.rangeEndXPointer(document, last_page, total_pages)
+    if not to or to == from then return "" end
+    return document:getTextFromXPointers(from, to) or ""
 end
 
 --- A reflowable book read page by page: each page's text runs from its start to
@@ -361,20 +434,14 @@ end
 --- @param total_pages number Total pages in document
 --- @return string text
 local function extractVisibleText(document, ranges, total_pages)
-    if #ranges == 0 then return "" end
     local parts = {}
     for _idx, r in ipairs(ranges) do
-        local start_xp = document:getPageXPointer(r.start_page)
-        local end_xp = rangeEndXPointer(document, r.end_page, total_pages)
-        if start_xp and end_xp then
-            local text = document:getTextFromXPointers(start_xp, end_xp)
-            if text and text ~= "" then
-                table.insert(parts, text)
-            end
-        end
+        local text = ContextExtractor.rangeText(document, r.start_page, r.end_page, total_pages)
+        if text ~= "" then table.insert(parts, text) end
     end
     return table.concat(parts, "\n")
 end
+ContextExtractor.visibleText = extractVisibleText
 
 --- Create a new ContextExtractor instance.
 -- @param ui KOReader UI instance (ReaderUI)
@@ -498,19 +565,7 @@ function ContextExtractor:getReadingProgress()
     if self.ui.document then
         local total_pages = self.ui.document.info and self.ui.document.info.number_of_pages
         if total_pages and total_pages > 0 then
-            local current_page
-            if self.ui.document.info.has_pages then
-                -- Page-based document (PDF)
-                current_page = self.ui.view and self.ui.view.state and self.ui.view.state.page or 1
-            else
-                -- Flowing document (EPUB) - get page from current position
-                local current_xp = self.ui.document:getXPointer()
-                if current_xp then
-                    current_page = self.ui.document:getPageFromXPointer(current_xp) or 1
-                else
-                    current_page = 1
-                end
-            end
+            local current_page = ContextExtractor.currentPage(self.ui) or 1
             -- Flow-aware progress: count only visible pages when hidden flows active
             if self.ui.document.hasHiddenFlows
                     and self.ui.document:hasHiddenFlows() then
@@ -630,9 +685,8 @@ function ContextExtractor:getBookText(options)
         if document.hasHiddenFlows and document:hasHiddenFlows() and total_pages > 0 then
             -- Flow-aware path: extract only visible (flow 0) pages
             local success, text = pcall(function()
-                local current_xp = document:getXPointer()
-                if not current_xp then return "" end
-                local current_page = document:getPageFromXPointer(current_xp) or total_pages
+                local current_page = ContextExtractor.readerPage(document)
+                if not current_page then return "" end
                 local ranges = ContextExtractor.getVisiblePageRanges(document, 1, current_page)
                 return extractVisibleText(document, ranges, total_pages)
             end)
@@ -647,18 +701,23 @@ function ContextExtractor:getBookText(options)
             -- gotoPos(0) would otherwise strand the reader at the book START (same
             -- position-safety rule as getBookTextRange; background fires depend on it).
             local place = savePlace(self.ui.document)
-            local restore_xp = place.xp
             local success, text = pcall(function()
-                if not restore_xp then
+                local here = place.xp
+                -- On a page with nothing on it what is read ends with the page before (B878)
+                if place.page then
+                    here = ContextExtractor.rangeEndXPointer(document, place.page - 1, total_pages)
+                end
+                if not here then
                     return ""
                 end
                 -- Jump to beginning to get start position
-                self.ui.document:gotoPos(0)
-                local start_xp = self.ui.document:getXPointer()
+                document:gotoPos(0)
+                local start_xp = document:getXPointer()
+                if start_xp == "" then start_xp = ContextExtractor.startFrom(document, 1) end
                 -- Return to current position
-                self.ui.document:gotoXPointer(restore_xp)
+                document:gotoXPointer(here)
                 -- Extract text between start and current
-                return self.ui.document:getTextFromXPointers(start_xp, restore_xp) or ""
+                return document:getTextFromXPointers(start_xp, here) or ""
             end)
             restorePlace(self.ui.document, place)
             if success then
@@ -813,16 +872,19 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
             -- silently persist it; background auto-update fires depend on this).
             local place = savePlace(document)
             local success, text = pcall(function()
-                document:gotoPage(from_page)
-                local start_xp = document:getXPointer()
+                -- The top of a page; one with nothing on it begins where the next text does (B878)
+                local function topOf(page)
+                    document:gotoPage(page)
+                    local xp = document:getXPointer()
+                    if xp == "" then xp = ContextExtractor.rangeEndXPointer(document, page - 1, total_pages) end
+                    return xp
+                end
+                local start_xp = topOf(from_page)
 
                 -- The last page has no "next page start" to bound on
                 local end_xp = to_page >= total_pages
                     and ContextExtractor.documentEndXPointer(document, total_pages)
-                if not end_xp then
-                    document:gotoPage(to_page)
-                    end_xp = document:getXPointer()
-                end
+                if not end_xp then end_xp = topOf(to_page) end
 
                 return document:getTextFromXPointers(start_xp, end_xp) or ""
             end)
@@ -969,15 +1031,11 @@ function ContextExtractor:getFullDocumentText(options)
             local success, text = pcall(function()
                 -- gotoPage(total_pages) + getXPointer() is the TOP of the last page,
                 -- which dropped the book's final page from every full extraction
-                local end_xp = ContextExtractor.documentEndXPointer(document, total_pages)
+                local end_xp = ContextExtractor.rangeEndXPointer(document, total_pages, total_pages)
 
                 document:gotoPos(0)
                 local start_xp = document:getXPointer()
-
-                if not end_xp then
-                    document:gotoPage(total_pages)
-                    end_xp = document:getXPointer()
-                end
+                if start_xp == "" then start_xp = ContextExtractor.startFrom(document, 1) end
 
                 return document:getTextFromXPointers(start_xp, end_xp) or ""
             end)
@@ -1113,14 +1171,7 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
             end
         else
             -- Standard: XPointer-based range extraction
-            local success, text = pcall(function()
-                local start_xp = document:getPageXPointer(start_page)
-                local end_xp = rangeEndXPointer(document, end_page, total_pages)
-                if start_xp and end_xp then
-                    return document:getTextFromXPointers(start_xp, end_xp) or ""
-                end
-                return ""
-            end)
+            local success, text = pcall(ContextExtractor.rangeText, document, start_page, end_page, total_pages)
             if success then
                 book_text = text
             else
@@ -1206,6 +1257,14 @@ function ContextExtractor:getVisiblePageText()
     if is_cre_document then
         -- EPUB/CRE: use screen positions for exact visible content
         local view_dimen = self.ui.view and self.ui.view.dimen
+        local here = document:getXPointer()
+        if here == "" then
+            -- Nothing on the page (B878). Asked by the screen's corners the engine
+            -- answers with the nearest word, the last one of the page before.
+            view_dimen = nil
+            page_text = ContextExtractor.rangeText(document, ContextExtractor.readerPage(document),
+                ContextExtractor.lastPageOnScreen(self.ui))
+        end
         if view_dimen then
             local pos0 = { x = 0, y = 0 }
             local pos1 = { x = view_dimen.w, y = view_dimen.h }
@@ -1217,9 +1276,8 @@ function ContextExtractor:getVisiblePageText()
 
         -- Fallback: try getTextFromXPointer
         if (not page_text or page_text == "") and document.getTextFromXPointer then
-            local xp = document:getXPointer()
-            if xp then
-                local success, text = pcall(document.getTextFromXPointer, document, xp)
+            if here and here ~= "" then
+                local success, text = pcall(document.getTextFromXPointer, document, here)
                 if success and text and text ~= "" then
                     page_text = text
                 end
@@ -1316,11 +1374,8 @@ function ContextExtractor.lastPageOnScreen(ui)
         page = ui.view and ui.view.state and ui.view.state.page
         if page and ui.view.page_scroll then page = page + 1 end
     else
-        local ok, xp = pcall(doc.getXPointer, doc)
-        if ok and xp then
-            local okp, found = pcall(doc.getPageFromXPointer, doc, xp)
-            if okp then page = found end
-        end
+        local ok, found = pcall(ContextExtractor.readerPage, doc)
+        page = ok and found or nil
         if page then
             if ui.view and ui.view.view_mode == "scroll" then
                 page = page + 1
@@ -1631,16 +1686,7 @@ function ContextExtractor:getReadingStats()
     -- Get current chapter title from TOC
     local success_chapter, chapter_info = pcall(function()
         if self.ui.toc then
-            local current_page
-            if self.ui.document.info.has_pages then
-                current_page = self.ui.view and self.ui.view.state and self.ui.view.state.page
-            else
-                local current_xp = self.ui.document:getXPointer()
-                if current_xp then
-                    current_page = self.ui.document:getPageFromXPointer(current_xp)
-                end
-            end
-
+            local current_page = ContextExtractor.currentPage(self.ui)
             if current_page then
                 local title = self.ui.toc:getTocTitleByPage(current_page)
                 if title and title ~= "" then
@@ -1674,13 +1720,7 @@ function ContextExtractor:getReadingStats()
     local success_count, chapters = pcall(function()
         if self.ui.toc and self.ui.toc.toc then
             local toc = self.ui.toc.toc
-            local current_page
-            if self.ui.document.info.has_pages then
-                current_page = self.ui.view and self.ui.view.state and self.ui.view.state.page or 1
-            else
-                local current_xp = self.ui.document:getXPointer()
-                current_page = current_xp and self.ui.document:getPageFromXPointer(current_xp) or 1
-            end
+            local current_page = ContextExtractor.currentPage(self.ui) or 1
 
             local count = 0
             for _idx, entry in ipairs(toc) do

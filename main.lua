@@ -13714,9 +13714,11 @@ function AskGPT:_buildSectionScope(entry, label, cache_label, prefix)
   end
   local start_xp, end_xp
   if self.ui.document.getPageXPointer then
-    start_xp = self.ui.document:getPageXPointer(entry.start_page)
+    -- (a page with nothing on it has no start: the next one that has, B878)
+    local ContextExtractor = require("koassistant.request.context_extractor")
+    start_xp = ContextExtractor.startFrom(self.ui.document, entry.start_page)
     if entry.end_page < visible_total then
-      end_xp = self.ui.document:getPageXPointer(entry.end_page + 1)
+      end_xp = ContextExtractor.startFrom(self.ui.document, entry.end_page + 1)
     end
   end
 

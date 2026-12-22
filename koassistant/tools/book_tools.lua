@@ -475,14 +475,7 @@ function BookTools:getCurrentPage()
     local document = self.ui and self.ui.document
     if not document then return nil end
 
-    local page = self.ui.view and self.ui.view.state and self.ui.view.state.page
-    if not page and document.getXPointer and document.getPageFromXPointer then
-        local xp = safeCall(function() return document:getXPointer() end)
-        if xp then
-            page = safeCall(function() return document:getPageFromXPointer(xp) end)
-        end
-    end
-    page = tonumber(page)
+    local page = tonumber(safeCall(function() return ContextExtractor.currentPage(self.ui) end))
 
     local total_pages = self:getTotalPages()
     if total_pages <= 0 then return page end
@@ -763,6 +756,7 @@ function BookTools:getPageText(page, max_chars)
         if self._empty_pages_logged <= 4 then
             if self._empty_pages_logged == 1 then self:logDocumentState("first empty page") end
             local document = self.ui.document
+            -- raw-place: the engine's own answers, for the debug log
             local okx, xp = pcall(function() return document:getPageXPointer(page) end)
             local okn, xn = pcall(function() return document:getPageXPointer(page + 1) end)
             logger.dbg("BookTools diag empty page", page,
