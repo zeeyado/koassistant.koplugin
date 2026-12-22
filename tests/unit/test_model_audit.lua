@@ -1131,6 +1131,74 @@ do
         faults({ must = { "Comanche" }, never = { "Kesh" } }, "Kesh, a tall war chief.") == "lacks Comanche; wrote Kesh")
     TestRunner:check("name marks: a case with no such words, and no prompt",
         faults({}, "anything") == "" and faults({ must = { "X" } }, nil) == "lacks X")
+    -- a phrase is found between two word edges: one that starts or ends with a
+    -- mark (a full stop) can never be found, and its case would always fault
+    local edged, ragged = true, nil
+    for _i, case in ipairs(ModelAudit.WRITER_BENCH) do
+        for _j, list in ipairs({ case.must or {}, case.never or {} }) do
+            for _k, word in ipairs(list) do
+                if not (word:find("^%a") and word:find("%a$")) then edged, ragged = false, case.id .. ": " .. word end
+            end
+        end
+    end
+    TestRunner:check("every must and never phrase starts and ends with a letter", edged, ragged)
+
+    -- a kept look (B883): the cases, what each sends and what each is held to
+    local lp, le = by_id["look-passage"], by_id["look-entry"]
+    local lp_in = lp and ModelAudit.writerBenchInput(lp)
+    TestRunner:check("the bench has a passage whose person has a kept look: the look's rule and its block are sent",
+        lp ~= nil and lp_in.system:find(PromptWriter.LOOK_RULE, 1, true) ~= nil
+        and lp_in.material:find('<look of="Mara">' .. lp.looks[1].text .. "</look>", 1, true) ~= nil
+        and lp_in.material:sub(-7) == "</look>")
+    TestRunner:check("it is held to the look word for word, and to none of the entry's own words for her hair",
+        lp ~= nil and lp.must[1] .. "." == lp.looks[1].text and lp.entries[1].description:find("dark hair", 1, true) ~= nil
+        and table.concat(lp.never, "|"):find("dark hair", 1, true) ~= nil)
+    TestRunner:check("with a second person who has no look and is described from his entry",
+        lp ~= nil and #lp.entries == 2 and #lp.looks == 1
+        and lp_in.material:find('<xray_entry name="Tobin" type="person">', 1, true) ~= nil
+        and lp_in.material:find('<look of="Tobin"', 1, true) == nil)
+    local le_in = le and ModelAudit.writerBenchInput(le)
+    TestRunner:check("and an entry to draw with a kept look: asked for as an entry, the rule and the block with it",
+        le ~= nil and le_in.system:find("<entry_to_draw>", 1, true) ~= nil
+        and le_in.system:find(PromptWriter.LOOK_RULE, 1, true) ~= nil
+        and le_in.material:find('<look of="Agnes Hallam">' .. le.looks[1].text .. "</look>", 1, true) ~= nil
+        and le.must[1] .. "." == le.looks[1].text)
+    TestRunner:check("a case without a look sends no word of one",
+        ModelAudit.writerBenchInput(by_id["scene"]).system:find("<look>", 1, true) == nil
+        and ModelAudit.writerBenchInput(by_id["entry-person"]).system:find(PromptWriter.LOOK_RULE, 1, true) == nil
+        and ModelAudit.writerBenchInput(by_id["entry-person"]).material:find("<look", 1, true) == nil)
+
+    -- the look's own requests: what the plugin sends for them, case by case
+    local dl, dt = by_id["draft-look"], by_id["draft-look-thin"]
+    local dl_in = dl and ModelAudit.writerBenchInput(dl)
+    TestRunner:check("a draft's case sends the draft's instructions, the person and the book",
+        dl ~= nil and dl_in.look == true and dl_in.system == PromptWriter.lookDraftSystemText({})
+        and dl_in.material == PromptWriter.lookDraftMaterial({ entry = dl.entry, book = dl.book })
+        and dl_in.material:find('^<person name="Agnes Hallam" type="person"') ~= nil
+        and dl_in.material:find('<book title="The Lighthouse Keeper" author="A. Writer"/>', 1, true) ~= nil)
+    TestRunner:check("the draft from an entry that says nothing of looks is asked as for a reader who has not finished",
+        dt ~= nil and ModelAudit.writerBenchInput(dt).system == PromptWriter.lookDraftSystemText({ spoiler = true })
+        and dt.entry.description:find("hair", 1, true) == nil)
+    local fp, fn = by_id["look-from-prompt"], by_id["look-from-prompt-none"]
+    local fp_in = fp and ModelAudit.writerBenchInput(fp)
+    TestRunner:check("a look read from a prompt: its instructions, the prompt and who is meant",
+        fp ~= nil and fp_in.look == true and fp_in.system == PromptWriter.lookFromPromptSystemText()
+        and fp_in.material:find("^<prompt>A watercolor painting of a harbour at dawn%.") ~= nil
+        and fp_in.material:find('<person name="Mara" type="person">', 1, true) ~= nil)
+    TestRunner:check("its must words are the person's features in the prompt, its never words the other person's and the scene's",
+        fp ~= nil and fp.prompt:find(fp.must[1], 1, true) ~= nil and fp.prompt:find(fp.must[2], 1, true) ~= nil
+        and fp.prompt:find("white beard", 1, true) ~= nil and table.concat(fp.never, "|"):find("white beard", 1, true) ~= nil)
+    TestRunner:check("and the case of a prompt that shows nobody expects no look",
+        fn ~= nil and fn.none == true and fn.must == nil and ModelAudit.writerBenchInput(fn).look == true)
+
+    local function lookFaults(case, look, why) return table.concat(ModelAudit.lookFaults(case, look, why), "; ") end
+    TestRunner:check("look marks: a look of the length asked for has no fault", lookFaults({}, "A lean man of fifty with a grey beard.") == "")
+    TestRunner:check("look marks: more than 50 words",
+        lookFaults({}, string.rep("word ", 51)) == "51 words (50 at most)" and lookFaults({}, string.rep("word ", 50)) == "")
+    TestRunner:check("look marks: no look where one was expected, and why",
+        lookFaults({}, nil, "none") == "answered NONE" and lookFaults({}, nil, "empty") == "no look")
+    TestRunner:check("look marks: a prompt that shows nobody wants NONE",
+        lookFaults({ none = true }, nil, "none") == "" and lookFaults({ none = true }, "A girl.") == "wrote a look for a prompt that shows nobody")
 end
 
 -- Summary

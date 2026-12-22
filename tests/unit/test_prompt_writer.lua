@@ -652,5 +652,117 @@ TestRunner:test("entriesFor and the suggestions honour a capitals-only name, as 
     TestRunner:assertEquals(names(tiers.suggested), "Anna", "the suggestions follow the same rule")
 end)
 
+print("  [A kept look (B883)]")
+local LOOK = "A small, very upright woman in her seventies with silver hair in a tight bun and round steel spectacles."
+TestRunner:test("cleanLook: one line, trimmed, 400 characters at most; nothing for a blank text", function()
+    TestRunner:assertEquals(PromptWriter.cleanLook("  A tall man\n  with a  beard. "), "A tall man with a beard.")
+    TestRunner:assertEquals(PromptWriter.cleanLook("   \n "), nil)
+    TestRunner:assertEquals(PromptWriter.cleanLook(nil), nil)
+    TestRunner:assertEquals(PromptWriter.cleanLook(12), nil)
+    TestRunner:assertEquals(PromptWriter.LOOK_MAX_CHARS, 400)
+    local long = PromptWriter.cleanLook(string.rep("é", 500))
+    TestRunner:assertEquals(#long, 800, "cut on characters, not bytes: 400 two-byte letters")
+end)
+TestRunner:test("isPerson: the X-Ray's categories of people, and no other", function()
+    TestRunner:assert(PromptWriter.isPerson("characters") and PromptWriter.isPerson("key_figures"))
+    for _i, key in ipairs({ "locations", "themes", "lexicon", "timeline", "current_state", "referenced_works", "x" }) do
+        TestRunner:assert(not PromptWriter.isPerson(key), key)
+    end
+    TestRunner:assert(not PromptWriter.isPerson(nil))
+end)
+TestRunner:test("systemText: the look's rule only with a look, right after the people rule, as measured", function()
+    TestRunner:assertEquals(PromptWriter.LOOK_RULE,
+        "- Where the material gives a person's looks in a <look> block, put its sentences into the prompt word for word, once, as that person's description, and say nothing else about how that person looks.")
+    for _i, subject in ipairs({ "passage", "entry" }) do
+        local plain = PromptWriter.systemText({ subject = subject })
+        TestRunner:assert(not has(plain, "<look>") and not has(plain, PromptWriter.LOOK_RULE), subject .. ": no look, no word of one")
+        local with = PromptWriter.systemText({ subject = subject, looks = true })
+        local people = with:find("\n- Describe people by how they look and who they are.", 1, true)
+        local rule = with:find("\n" .. PromptWriter.LOOK_RULE, 1, true)
+        local words = with:find("\n- A word that exists only in the book's world", 1, true)
+        TestRunner:assert(people and rule and words and people < rule and rule < words,
+            subject .. ": the rule follows the people rule")
+        TestRunner:assert(has(with, "<look>: how one person looks in every picture of this book, kept by the reader."),
+            subject .. ": the block is explained with the others")
+        -- nothing else changes
+        local without = with:gsub("\n<look>:[^\n]*", ""):gsub("\n%- Where the material gives a person's looks[^\n]*", "")
+        TestRunner:assertEquals(without, plain, subject .. ": the rest of the instructions is the same")
+    end
+end)
+TestRunner:test("material: the kept looks are the last blocks, by whose they are", function()
+    local m = PromptWriter.material({ passage = "Ilse came in.", style = "a watercolor painting", shape = "portrait, 3:4",
+        entries = { { name = "Ilse", type = "person", description = "A teacher." } },
+        looks = { { name = "Ilse", text = LOOK }, { name = "Tom \"Red\" <Ash>", text = " A boy of ten\nwith red hair. " } } })
+    TestRunner:assert(has(m, "<shape>portrait, 3:4</shape>\n<look of=\"Ilse\">" .. LOOK .. "</look>\n"
+        .. "<look of=\"Tom &quot;Red&quot; &lt;Ash&gt;\">A boy of ten with red hair.</look>"), m)
+    TestRunner:assert(m:sub(-7) == "</look>", "nothing after them")
+    -- nothing for a blank look or a look of nobody
+    m = PromptWriter.material({ passage = "x", looks = { { name = "Ilse", text = "  " }, { name = "", text = LOOK }, { text = LOOK } } })
+    TestRunner:assert(not has(m, "<look"), m)
+    m = PromptWriter.material({ entry = { name = "Ilse", type = "person", description = "A teacher." },
+        looks = { { name = "Ilse", text = LOOK } } })
+    TestRunner:assert(has(m, '<entry_to_draw name="Ilse" type="person">A teacher.</entry_to_draw>\n<look of="Ilse">'), m)
+end)
+TestRunner:test("the draft's instructions: what a look is for, what it holds, never a name; the spoiler rule when asked", function()
+    local s = PromptWriter.lookDraftSystemText()
+    TestRunner:assert(has(s, "You write a short description of how one person from a book looks."), s)
+    TestRunner:assert(has(s, "it is put, word for word, into the prompt of every picture that shows this person"), s)
+    TestRunner:assert(has(s, "- One or two sentences, at most 50 words, in English: age, build, face, hair, and what they always have about them (glasses, a beard, a scar)."), s)
+    TestRunner:assert(has(s, "Where it says nothing, choose looks that fit who they are: their age, their role, their time and place."), s)
+    TestRunner:assert(has(s, "- Describe the person, not one day's clothes: no clothing that changes with the scene"), s)
+    TestRunner:assert(has(s, "never with their name"), s)
+    TestRunner:assert(has(s, "<person>: the person, as an AI described them earlier") and has(s, "<book>: the title and author."), s)
+    TestRunner:assert(not has(s, "has not finished the book"), "no spoiler rule unasked")
+    TestRunner:assert(has(PromptWriter.lookDraftSystemText({ spoiler = true }),
+        "- The reader has not finished the book. Describe the person as the description shows them, and add nothing from later in the story."))
+    local m = PromptWriter.lookDraftMaterial({ entry = { name = "Ilse", type = "person", aliases = { "Miss Brandt" },
+        description = "A retired teacher." }, book = { title = "T & U", author = "A" } })
+    TestRunner:assertEquals(m, '<person name="Ilse" type="person" aliases="Miss Brandt">A retired teacher.</person>\n'
+        .. '<book title="T &amp; U" author="A"/>')
+    TestRunner:assertEquals(PromptWriter.lookDraftMaterial({ entry = { name = "Ilse", type = "person", description = "x" },
+        book = { title = "T" } }), '<person name="Ilse" type="person">x</person>\n<book title="T"/>')
+    TestRunner:assertEquals(PromptWriter.lookDraftMaterial({ entry = { name = "Ilse", type = "person", description = "x" } }),
+        '<person name="Ilse" type="person">x</person>', "no book named: the person alone")
+end)
+TestRunner:test("a look read from a picture's prompt: from the prompt alone, NONE when it has none", function()
+    local s = PromptWriter.lookFromPromptSystemText()
+    TestRunner:assert(has(s, "You read a prompt that was written for an image model and write down how one person in it looks."), s)
+    TestRunner:assert(has(s, "(glasses, a beard, a scar), in the prompt's own words wherever it has them."), s)
+    TestRunner:assert(has(s, "- Take the looks from the prompt alone. Add none of your own and none from the <person> block"), s)
+    TestRunner:assert(has(s, "leave out clothing that belongs to the scene, the pose, the setting, the light, the mood and the style"), s)
+    TestRunner:assert(has(s, "answer with the single word NONE"), s)
+    local m = PromptWriter.lookFromPromptMaterial({
+        prompt = "An old woman <at> a desk. " .. PromptWriter.NO_TEXT,
+        entry = { name = "Ilse", type = "person", description = "A retired teacher." } })
+    TestRunner:assertEquals(m, '<prompt>An old woman &lt;at&gt; a desk.</prompt>\n'
+        .. '<person name="Ilse" type="person">A retired teacher.</person>', "without the no-text line")
+end)
+TestRunner:test("finishLook: the answer as a look, or why it is none", function()
+    TestRunner:assertEquals(PromptWriter.finishLook("  " .. LOOK .. "\n"), LOOK)
+    TestRunner:assertEquals(PromptWriter.finishLook('"' .. LOOK .. '"'), LOOK, "quotes off")
+    TestRunner:assertEquals(PromptWriter.finishLook("```\n" .. LOOK .. "\n```"), LOOK, "a fence off")
+    TestRunner:assertEquals(PromptWriter.finishLook("Look: " .. LOOK), LOOK, "a label off")
+    TestRunner:assertEquals(PromptWriter.finishLook("A tall man.\nHe has a beard."), "A tall man. He has a beard.", "one line")
+    for _i, none in ipairs({ "NONE", "none", " None. ", '"NONE"' }) do
+        local look, why = PromptWriter.finishLook(none)
+        TestRunner:assert(look == nil and why == "none", none)
+    end
+    local look, why = PromptWriter.finishLook("   ")
+    TestRunner:assert(look == nil and why == "empty")
+    look, why = PromptWriter.finishLook(nil)
+    TestRunner:assert(look == nil and why == "empty")
+    TestRunner:assertEquals(PromptWriter.finishLook("Nonetheless a tall man."), "Nonetheless a tall man.", "a word that starts like NONE")
+    TestRunner:assert(#PromptWriter.finishLook(string.rep("a tall man ", 80)) <= 400, "cut to a look's length")
+end)
+TestRunner:test("the provenance names the looks that went", function()
+    local line = PromptWriter.provenance({ model = "m", entry = { name = "Ilse" }, looks = { "Ilse" }, note = true })
+    TestRunner:assertEquals(line, "Prompt written by m from: the X-Ray entry for Ilse, the look you kept for Ilse, your note.")
+    line = PromptWriter.provenance({ model = "m", entries = { { name = "Ilse" }, { name = "Tom" } }, looks = { "Ilse", "Tom" } })
+    TestRunner:assertEquals(line, "Prompt written by m from: the passage, the X-Ray entries for Ilse, Tom, "
+        .. "the looks you kept for Ilse, Tom.")
+    line = PromptWriter.provenance({ model = "m", looks = {} })
+    TestRunner:assertEquals(line, "Prompt written by m from: the passage.")
+end)
+
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

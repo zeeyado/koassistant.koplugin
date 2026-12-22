@@ -96,6 +96,7 @@ Image models draw what a prompt describes, and a passage from the middle of a bo
 - your note, when you add one (it is followed),
 - the text around the passage, up to 1,000 characters on each side (the side after it cut the way chat's context is),
 - the entries of this book's X-Ray on the popup's list, up to five, its carried entries included: at first the ones the passage or your note names (so naming a character in the note helps a passage that only says "she"), then as you change it, with their descriptions as of the X-Ray you have installed (so nothing from further ahead than it), found by the same matching the X-Ray marks use,
+- [the look you kept](#a-persons-look-in-every-picture) for a person among those entries, which the writer puts into the prompt word for word,
 - the book's title and author, as far as Book info allows,
 - the book's Background (Book Settings), and
 - the Style and the Layout (or [the book's own](#a-books-own-style-and-layout)) and the Shape below; on a black-and-white screen it is also told the picture is for e-ink (clear shapes, strong contrast).
@@ -122,7 +123,29 @@ The plainer description is offered once for a picture, and each provider once; w
 
 ## Illustrate from X-Ray
 
-An entry of a book's X-Ray can be drawn too: open the entry (from the X-Ray browser, or by tapping a marked name and its card), then **More… → Illustrate…**. It opens the same popup as Generate Image, with **Add a note…** for this picture (no X-Ray entries to pick: the entry is the subject), then **Illustrate** at the foot. The entry's description is the subject, with the book's title and author, its Background, the Style, the Layout and the Shape; an abstract entry (an idea, an argument) gets a scene that carries it, a person is drawn as a portrait with the face seen (the person, not what the entry tells they did), and a person or a thing stands on a plain background unless the description says where it is (a place named in your note gives it one). An entry seldom says how someone looks; where it does not, the look is the models' guess, so say it in your note when it matters ("a long grey beard, a blue pointed hat"). It works for every entry of the book's own installed X-Ray, not for carried entries, other books' entries, upcoming entries or section X-Rays, and only while an image provider is available. The description is your stored data: it is sent only where the kinds the X-Ray was made from are allowed (book text, and your highlights and notes if it used them).
+An entry of a book's X-Ray can be drawn too: open the entry (from the X-Ray browser, or by tapping a marked name and its card), then **More… → Illustrate…**. It opens the same popup as Generate Image, with **Add a note…** for this picture (no X-Ray entries to pick: the entry is the subject), then **Illustrate** at the foot. The entry's description is the subject, with the book's title and author, its Background, the Style, the Layout and the Shape; an abstract entry (an idea, an argument) gets a scene that carries it, a person is drawn as a portrait with the face seen (the person, not what the entry tells they did), and a person or a thing stands on a plain background unless the description says where it is (a place named in your note gives it one). An entry seldom says how someone looks; where it does not, the look is the models' guess, so say it in your note when it matters ("a long grey beard, a blue pointed hat"), or keep [a look for that person](#a-persons-look-in-every-picture), which every picture of them then uses. It works for every entry of the book's own installed X-Ray, not for carried entries, other books' entries, upcoming entries or section X-Rays, and only while an image provider is available. The description is your stored data: it is sent only where the kinds the X-Ray was made from are allowed (book text, and your highlights and notes if it used them).
+
+## A person's look in every picture
+
+An X-Ray entry tells who someone is and seldom how they look, so the same person comes out with another face in each picture. You can keep a look for a person: a sentence or two on how they look, used in every picture of this book that shows them.
+
+Open the person's entry in the book's X-Ray (Cast, or Key Figures in a nonfiction book), then **More… → Look in pictures…**, under **Edit this entry**; a long press on the person's row in a list has it too. The row is there for the people of the book's own installed X-Ray, where **Illustrate…** is offered. Its box holds the look in your own words, up to 400 characters, and there are three ways to fill it:
+
+- **Type it**: face, hair, build, age, and what the person always has about them (glasses, a beard, a scar). Clothes are better left to the scene: a coat you keep is worn in every picture, whatever the weather.
+- **Draft from the book**: the prompt writer's model writes a look from the entry as it stands at your place in the book (one text request). The draft takes the box's text, for you to change. Where the entry says nothing of how the person looks, the model chooses looks that fit their age, their role and their time and place, so read it as a proposal.
+- **Keep this look for …** on a picture you like: in [the gallery](#the-gallery), hold the picture. The row is there when the picture shows a person of the book's X-Ray (with several, it asks whose look). The prompt writer's model reads that person's looks out of the picture's prompt (one text request) and the box opens with them; when the prompt says nothing of how they look, a message says so.
+
+Nothing is kept until you tap **Save**. **Remove** takes a kept look away, and so does saving the box empty.
+
+What uses it:
+
+- **With the prompt writer on**, the look goes to the writer with the rest of the material, and the writer is told to put your sentences into the prompt word for word as that person's description, and to say nothing else about their looks. That holds for **Illustrate…** on the person, and for **Generate Image** on a passage, for each person on the popup's **X-Ray entries** list: take a person off that list and their look stays out of the picture.
+- **With Passage as is**, Illustrate… adds the look to its prompt as a line ("How this person looks: …"). A passage's picture reads no entry then, and uses no look.
+- The popup says it in one grey line while it applies, "Uses the look you kept for Anna. Tap to change.", and a tap opens the look. The caption of a picture whose prompt the writer wrote names the look it used.
+
+The look sets the words of the prompt, not the picture: an image model draws the same words a little differently each time, and two models draw them differently. It is kept for one book (a series' next volume has its own) and for people only, not for places or things, nor for carried entries, other books' entries or section X-Rays.
+
+The look is your own text, kept with the book: it moves with the book and is part of a backup. An X-Ray update, a rebuild, a newer checkpoint or deleting the X-Ray never changes it, and a renamed entry keeps it. The row says where you kept it, "Look in pictures (kept at 28%)…", which is how far the book's X-Ray had reached, so a look from early in the book is easy to spot once the person has changed. It is sent only together with the entry's description: to the provider that writes the prompt, and from there in the prompt to the one that draws. **Draft from the book** and **Keep this look for …** ask first, as a draw does, before the entry's description (and the picture's prompt) goes to the prompt writer's provider, and a Never refuses them ([Privacy and Data](Privacy-and-Data)).
 
 ## Choosing the provider and model
 
@@ -188,6 +211,7 @@ The images show as thumbnails, newest first, nine to a page (eight with the read
   - **Regenerate and replace** does the same and deletes the old image once the new one is saved.
   - **Edit prompt…** opens the prompt in an editor, which says once more how it will be drawn; **Regenerate** there draws your edited text as you wrote it, beside the old image.
   - **Image settings…** opens the settings part of Generate Image's popup (Style, Layout, Shape, Detail, the provider and the model), with **Regenerate** and **Regenerate and replace**. Those two draw with the settings shown there, whatever **Draw** says; closing it comes back here.
+  - **Keep this look for …** (when the picture shows a person of its book's X-Ray) reads how that person looks out of the picture's prompt and opens it as [their look in every picture](#a-persons-look-in-every-picture), kept once you save it.
   - **Delete image…** deletes it after a confirmation.
 
   Pictures keep their Shape and Detail from version 0.26.0 on. An older picture shows neither, and drawn as it was made it takes those two from your settings (the provider, the model and the look are its own). **As it was made** is not offered when the provider that drew the picture has no key any more, nor for a picture drawn by a server of yours (a custom provider, or one picked under **Another provider…**) that is no longer your **Provider**: **Draw** then starts on **With the settings now**.

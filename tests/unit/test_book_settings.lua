@@ -1403,7 +1403,14 @@ TestRunner:test("xraySmallModelWarning: the form's own call, the model the X-Ray
         "the creation form builds its warning from it")
     truthy(src:find("tapLine(model_warning.line, function()", 1, true) ~= nil,
         "as a grey line of the form that takes a tap")
-    truthy(src:find("fgcolor = Blitbuffer.COLOR_DARK_GRAY,\n        },\n      }\n      line.ges_events = { TapLine = {", 1, true) ~= nil,
+    -- every such line is built one way, by the one helper (the picture popup's
+    -- kept-look line too): grey text with a tap of its own
+    truthy(src:find('table.insert(vgroup, require("koassistant.ui.tap_line").new{', 1, true) ~= nil,
+        "the form's lines come from the shared helper")
+    local lh = assert(io.open("koassistant/ui/tap_line.lua", "r"))
+    local line_src = lh:read("*a")
+    lh:close()
+    truthy(line_src:find("fgcolor = Blitbuffer.COLOR_DARK_GRAY,\n        },\n    }\n    line.ges_events = { TapLine = {", 1, true) ~= nil,
         "the line is grey text with a tap of its own")
     truthy(not src:find("about_row", 1, true) and not src:find('"\226\154\160 " ..', 1, true),
         "and no button of the dials carries help or a warning")

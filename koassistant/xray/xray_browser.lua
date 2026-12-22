@@ -4318,6 +4318,8 @@ function XrayBrowser:_illustrate(item, category_key)
             note = true,
             book = file,
             ui = ui,
+            -- the entry drawn: its kept look is said in the popup (B883)
+            subject = { data = self.xray_data, item = item, category_key = category_key },
             state = state,
             actions = {
                 { text = _("Illustrate"), callback = function()
@@ -4586,6 +4588,27 @@ function XrayBrowser:_entryMenuRows(ctx)
             callback = function()
                 close()
                 self_ref:editSearchTerms(item, category_key, title, source, nav_context)
+            end,
+        }})
+    end
+    -- Look in pictures… (B883): how this person looks in every picture of
+    -- the book, in the reader's own words (typed, or drafted on a tap and
+    -- changed), kept with the book and never touched by an X-Ray update. For
+    -- a person where Illustrate… is offered; with a kept look the row says
+    -- where it was kept.
+    if named and require("koassistant.images.prompt_writer").isPerson(category_key)
+            and self:_canIllustrate(item, category_key) then
+        local ImageOptions = require("koassistant.images.image_options")
+        local book_file = self.metadata.book_file
+        table.insert(buttons, {{
+            text = ImageOptions.lookLabel(require("koassistant.images.image_generator").lookOf(
+                book_file, self.ui, self.xray_data, item, category_key)),
+            callback = function()
+                close()
+                ImageOptions.showLook(self_ref.metadata.plugin, {
+                    file = book_file, ui = self_ref.ui, data = self_ref.xray_data,
+                    item = item, category_key = category_key,
+                })
             end,
         }})
     end

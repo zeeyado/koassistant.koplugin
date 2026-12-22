@@ -12871,24 +12871,13 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       fgcolor = Blitbuffer.COLOR_DARK_GRAY,
     })
     -- A grey line that takes a tap: never a button among the dials (the
-    -- maintainer, 2026-11-20), and one way to build both of them
+    -- maintainer, 2026-11-20), and one way to build every one of them
+    -- (koassistant/ui/tap_line.lua)
     local function tapLine(text, on_tap)
-      local line = require("ui/widget/container/inputcontainer"):new{
-        TextBoxWidget:new{
-          text = text, face = info_face, width = content_width,
-          fgcolor = Blitbuffer.COLOR_DARK_GRAY,
-        },
-      }
-      line.ges_events = { TapLine = { GestureRange:new{
-        ges = "tap",
-        range = function() return line.dimen or Geom:new{ w = 0, h = 0 } end,
-      } } }
-      function line:onTapLine()
-        on_tap()
-        return true
-      end
       table.insert(vgroup, VerticalSpan:new{ width = Size.padding.small })
-      table.insert(vgroup, line)
+      table.insert(vgroup, require("koassistant.ui.tap_line").new{
+        text = text, face = info_face, width = content_width, on_tap = on_tap,
+      })
     end
     -- The two checkpoint rows build the same versions whatever the book's
     -- spoiler protection; which one the reader is SHOWN depends on it (B717).

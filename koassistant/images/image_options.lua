@@ -547,6 +547,184 @@ function ImageOptions.askStyle(o)
     dialog:onShowKeyboard()
 end
 
+-- A kept look's place in whole percent, nil when it was not recorded
+local function keptPercent(look)
+    local at = type(look) == "table" and tonumber(look.at) or nil
+    return at and math.floor(at * 100 + 0.5) or nil
+end
+
+--- The row that opens an entry's look (B883), in the entry's menu: with a
+--- kept look, where it was kept (how far the book's X-Ray had reached), so
+--- that an old one is seen at a glance. Pure.
+function ImageOptions.lookLabel(look)
+    if type(look) ~= "table" then return _("Look in pictures…") end
+    local pct = keptPercent(look)
+    if not pct then return _("Look in pictures (kept)…") end
+    return T(_("Look in pictures (kept at %1%)…"), pct)
+end
+
+--- The words above the look's box: what a look is, what works, and for a
+--- kept one where it was kept. Pure.
+function ImageOptions.lookHint(look)
+    local hint = _("How this person looks in every picture of this book: face, hair, build, age. Clothes are better left to the scene.")
+    local pct = keptPercent(look)
+    if pct then hint = hint .. "\n" .. T(_("Kept when the book's X-Ray reached %1%."), pct) end
+    return hint
+end
+
+--- The picture popup's line for the kept looks a picture will use (B883): it
+--- says whose, and a tap opens them. One line of the popup's text budget,
+--- ending as the X-Ray form's line does: two people by name, more by their
+--- number. Pure.
+--- @param names table the people's names, one at least
+function ImageOptions.keptLine(names)
+    if #names == 1 then
+        return T(_("Uses the look you kept for %1. Tap to change."), shown(names[1]))
+    end
+    if #names == 2 then
+        return T(_("Uses the looks you kept for %1 and %2. Tap to change."), shown(names[1]), shown(names[2]))
+    end
+    return T(_("Uses the looks you kept for %1 people. Tap to change."), #names)
+end
+
+--- The people whose kept look a picture will use (B883), as the run reads
+--- them (ImageGenerator.looksFor): the entry to draw (spec.subject), or with
+--- the prompt writer on the people on the picture's list of entries
+--- (state.picked, in spec.xray). Each { name, item, category_key, data }.
+function ImageOptions.keptLooks(spec, state, features)
+    local out = {}
+    if type(spec.book) ~= "string" then return out end
+    local ImageGenerator = require("koassistant.images.image_generator")
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local looks = ImageGenerator.readLooks(spec.book, spec.ui)
+    if not next(looks) then return out end
+    local function add(data, item, category_key)
+        if not (item and PromptWriter.isPerson(category_key)) then return end
+        local names, others, main = ImageGenerator.entryNames(data, item, category_key)
+        if ImageGenerator.findLook(looks, names, others, main) then
+            out[#out + 1] = { name = require("koassistant.xray.xray_parser").getItemName(item, category_key),
+                item = item, category_key = category_key, data = data }
+        end
+    end
+    local subject = spec.subject
+    if type(subject) == "table" then
+        add(subject.data, subject.item, subject.category_key)
+    elseif type(spec.xray) == "table" and features.image_gen_writer ~= false then
+        for _idx, name in ipairs(type(state.picked) == "table" and state.picked or {}) do
+            add(spec.xray, ImageGenerator.entryNamed(spec.xray, name))
+        end
+    end
+    return out
+end
+
+--- The box of one person's look in pictures (B883): the reader's own words,
+--- typed, or drafted by AI on a tap of Draft from the book and changed
+--- before anything is kept. o = { file (the book), ui, data (its parsed
+--- X-Ray), item, category_key (the person's entry), text (what the box opens
+--- with in place of the kept look: a draft, a look read from a picture),
+--- on_close() (after Save, Remove or Cancel) }. Save keeps the text (an
+--- emptied box removes the look); Remove asks nothing more: the box showed
+--- what goes. The box stays open under a draft's question and request, so
+--- no way out of them (a declined Wi-Fi, a Cancel, a Stop, a failure) loses
+--- what it holds; the draft takes its text's place when it comes.
+function ImageOptions.showLook(plugin, o)
+    o = o or {}
+    local UIManager = require("ui/uimanager")
+    local InputDialog = require("ui/widget/inputdialog")
+    local Screen = require("device").screen
+    local ImageGenerator = require("koassistant.images.image_generator")
+    local name = require("koassistant.xray.xray_parser").getItemName(o.item, o.category_key) or ""
+    local kept = ImageGenerator.lookOf(o.file, o.ui, o.data, o.item, o.category_key)
+    local dialog
+    local closed = false
+    local function close()
+        closed = true
+        UIManager:close(dialog)
+    end
+    local function done()
+        if o.on_close then o.on_close() end
+    end
+    local function save(text)
+        -- how far the book's X-Ray has reached: where this look is kept
+        local xray = require("koassistant.artifacts.action_cache").parsedXrayFor(o.file)
+        ImageGenerator.keepLook(o.file, o.ui, o.data, o.item, o.category_key, text,
+            xray and xray.entry and xray.entry.progress_decimal)
+    end
+    local last = {
+        {
+            text = _("Cancel"),
+            id = "close",
+            callback = function()
+                close()
+                done()
+            end,
+        },
+    }
+    if kept then
+        last[#last + 1] = {
+            text = _("Remove"),
+            callback = function()
+                close()
+                save(nil)
+                done()
+            end,
+        }
+    end
+    last[#last + 1] = {
+        text = _("Save"),
+        is_enter_default = true,
+        callback = function()
+            local text = dialog:getInputText()
+            close()
+            -- an emptied box of a person with no look is a Cancel
+            if kept or (type(text) == "string" and text:match("%S")) then save(text) end
+            done()
+        end,
+    }
+    dialog = InputDialog:new{
+        title = T(_("Look in pictures: %1"), name),
+        description = ImageOptions.lookHint(kept),
+        input = type(o.text) == "string" and o.text or (kept and kept.text) or "",
+        input_hint = _("For example: a small, very upright woman in her seventies with silver hair in a tight bun and round steel spectacles"),
+        allow_newline = true,
+        -- only text_height sizes an InputDialog
+        text_height = Screen:scaleBySize(96),
+        buttons = {
+            { {
+                text = _("Draft from the book"),
+                callback = function()
+                    -- the keyboard out of the question's and the request's
+                    -- way, and back after them only where it was up (a
+                    -- reader with keys has none on screen)
+                    local keyboard = dialog:isKeyboardVisible()
+                    if keyboard then dialog:onCloseKeyboard() end
+                    ImageGenerator.askLook({
+                        plugin = plugin, ui = o.ui, file = o.file, item = o.item, category_key = o.category_key,
+                        on_done = function(text)
+                            if closed then
+                                -- the box went while the network was awaited:
+                                -- the draft the reader asked for is shown all the same
+                                ImageOptions.showLook(plugin, { file = o.file, ui = o.ui, data = o.data, item = o.item,
+                                    category_key = o.category_key, text = text, on_close = o.on_close })
+                                return
+                            end
+                            dialog:setInputText(text, nil, false)
+                            if keyboard then dialog:onShowKeyboard() end
+                        end,
+                        on_stop = function()
+                            if keyboard and not closed then dialog:onShowKeyboard() end
+                        end,
+                    })
+                end,
+            } },
+            last,
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+    return dialog
+end
+
 --- The note's button: Add a note…, or the note's first words. Pure.
 function ImageOptions.noteLabel(note)
     if not (type(note) == "string" and note:match("%S")) then return _("Add a note…") end
@@ -625,6 +803,8 @@ end
 
 --- The popup's rows in order, without widgets. Each:
 ---   { id, gap = true|nil, kind = "buttons", items = { { id, text, enabled, callback } } }
+---   { id, kind = "line", text, callback } (a grey line that takes a tap:
+---   the kept looks this picture will use)
 --- Rows of buttons draw as one table; gap starts another below a space. A
 --- callback changes a setting or the picture's state and then calls rebuild;
 --- one that opens a picker leaves the popup open under it.
@@ -634,7 +814,9 @@ end
 --- no picks), book (the picture's book, by its path: the Style button then
 --- shows the style in effect for that book and opens the For this book /
 --- Global picker; nil = a picture without a book), ui (the reader's, for the
---- book's settings), state = { note, picked, from_note } (the picture's own) }.
+--- book's settings), subject (Illustrate: { data, item, category_key } = the
+--- X-Ray entry the picture draws, for its kept look), state = { note, picked,
+--- from_note } (the picture's own) }.
 function ImageOptions.rows(plugin, spec, rebuild)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
@@ -707,6 +889,40 @@ function ImageOptions.rows(plugin, spec, rebuild)
     end
     if #mine > 0 then
         rows[#rows + 1] = { id = "picture", kind = "buttons", items = mine }
+    end
+    -- The looks the reader kept for the people this picture draws (B883): a
+    -- standing choice made on their entries, so one grey line says it, only
+    -- while it applies, and a tap opens the look (several: whose first)
+    local kept = ImageOptions.keptLooks(spec, state, features)
+    if #kept > 0 then
+        local names = {}
+        for _idx, k in ipairs(kept) do names[#names + 1] = k.name end
+        local function open(k)
+            ImageOptions.showLook(plugin, { file = spec.book, ui = spec.ui, data = k.data, item = k.item,
+                category_key = k.category_key, on_close = rebuild })
+        end
+        rows[#rows + 1] = {
+            id = "kept_look",
+            kind = "line",
+            text = ImageOptions.keptLine(names),
+            callback = function()
+                if #kept == 1 then
+                    open(kept[1])
+                    return
+                end
+                local UIManager = require("ui/uimanager")
+                local dialog
+                local buttons = {}
+                for _idx, k in ipairs(kept) do
+                    buttons[#buttons + 1] = { { text = k.name, callback = function()
+                        UIManager:close(dialog)
+                        open(k)
+                    end } }
+                end
+                dialog = require("ui/widget/buttondialog"):new{ title = _("Look in pictures"), buttons = buttons }
+                UIManager:show(dialog)
+            end,
+        }
     end
 
     -- How the prompt is made (where a prompt is written) on a row of its
@@ -881,6 +1097,7 @@ function ImageOptions.show(plugin, spec)
     local Blitbuffer = require("ffi/blitbuffer")
     local ButtonTable = require("ui/widget/buttontable")
     local CenterContainer = require("ui/widget/container/centercontainer")
+    local Font = require("ui/font")
     local FrameContainer = require("ui/widget/container/framecontainer")
     local Geom = require("ui/geometry")
     local GestureRange = require("ui/gesturerange")
@@ -939,6 +1156,15 @@ function ImageOptions.show(plugin, spec)
                             callback = it.callback, font_size = 16, font_bold = false }
                     end
                     pending[#pending + 1] = line
+                elseif row.kind == "line" then
+                    -- a grey line that takes a tap, under the table above it
+                    -- (the X-Ray form's lines, built by the same helper)
+                    flush()
+                    table.insert(vgroup, VerticalSpan:new{ width = Size.padding.small })
+                    table.insert(vgroup, require("koassistant.ui.tap_line").new{
+                        text = row.text, face = Font:getFace("cfont", 16), width = width,
+                        on_tap = row.callback,
+                    })
                 end
             end
             flush()

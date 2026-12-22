@@ -1059,6 +1059,177 @@ function ImageGenerator.entryNames(data, item, category_key)
     return names, others, main
 end
 
+-- ---------------------------------------------------------------------------
+-- Kept looks (B883): how a person of a book's X-Ray looks in pictures, in the
+-- reader's own words, put word for word into every prompt that draws that
+-- person. Per book, in the book's own settings file (LOOKS_KEY): { [the
+-- entry's name in lower case] = { name, text, at, time } }, `at` = how far
+-- the book's X-Ray reached when the look was kept. Empty until the reader
+-- keeps one; an X-Ray's update, rebuild, checkpoint or delete never touches
+-- it. Read and written here alone.
+-- ---------------------------------------------------------------------------
+
+ImageGenerator.LOOKS_KEY = "koassistant_picture_looks"
+
+local function looksSettings(file, ui)
+    -- a book that is gone has no looks, and nothing is written beside a file
+    -- that is not there (bookStyle's rule)
+    if not ImageGenerator.bookThere(file) then return nil end
+    return require("koassistant.storage.doc_settings").resolve(file, ui)
+end
+
+--- A book's kept looks, by the entry's name in lower case. A table of the
+--- caller's own (its looks are the store's: read, never changed); empty when
+--- the book has none.
+function ImageGenerator.readLooks(file, ui)
+    local out = {}
+    -- (a picture is never lost to a book's settings that cannot be read:
+    -- bookStyle's rule)
+    local ok, all = pcall(function()
+        local ds = looksSettings(file, ui)
+        return ds and ds:readSetting(ImageGenerator.LOOKS_KEY)
+    end)
+    if not ok then
+        logger.warn("KOAssistant: the book's kept looks could not be read:", all)
+        return out
+    end
+    if type(all) ~= "table" then return out end
+    local cleanLook = require("koassistant.images.prompt_writer").cleanLook
+    for key, look in pairs(all) do
+        if type(key) == "string" and type(look) == "table" and cleanLook(look.text) then out[key] = look end
+    end
+    return out
+end
+
+--- One entry's look among a book's looks, found by the entry's names as its
+--- pictures are (picturesOf: a rename or a merge keeps it): under its own
+--- name first, under one of its other names only when no other entry is
+--- called that. Pure.
+--- @param looks table readLooks' answer
+--- @param names table lowercased name -> true (the entry's name and aliases)
+--- @param others table|nil lowercased name -> true (the other entries' names)
+--- @param main string|nil the entry's own name, lowercased
+--- @return table|nil look, string|nil the name it is kept under
+function ImageGenerator.findLook(looks, names, others, main)
+    if type(looks) ~= "table" or type(names) ~= "table" then return nil end
+    if main and looks[main] then return looks[main], main end
+    local keys = {}
+    for low in pairs(names) do
+        if low ~= main and looks[low] and not (others and others[low]) then keys[#keys + 1] = low end
+    end
+    table.sort(keys)
+    if keys[1] then return looks[keys[1]], keys[1] end
+    return nil
+end
+
+--- The kept look of an entry of a parsed X-Ray ({ name, text, at, time }), nil
+--- when it has none or is no person.
+function ImageGenerator.lookOf(file, ui, data, item, category_key)
+    if not require("koassistant.images.prompt_writer").isPerson(category_key) then return nil end
+    local names, others, main = ImageGenerator.entryNames(data, item, category_key)
+    return (ImageGenerator.findLook(ImageGenerator.readLooks(file, ui), names, others, main))
+end
+
+--- Keep a look for an entry, or remove the one it has (text nil or blank).
+--- The look it had under one of its other names goes either way: a kept look
+--- follows its entry's rename. at = how far the book's X-Ray reached (0 to 1).
+--- @return boolean whether the book's settings were written
+function ImageGenerator.keepLook(file, ui, data, item, category_key, text, at)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local ds = looksSettings(file, ui)
+    if not ds or not PromptWriter.isPerson(category_key) then return false end
+    local names, others, main = ImageGenerator.entryNames(data, item, category_key)
+    if not main then return false end
+    local all = ImageGenerator.readLooks(file, ui)
+    local _look, old = ImageGenerator.findLook(all, names, others, main)
+    if old then all[old] = nil end
+    text = PromptWriter.cleanLook(text)
+    if text then
+        at = tonumber(at)
+        all[main] = {
+            name = require("koassistant.xray.xray_parser").getItemName(item, category_key),
+            text = text,
+            at = at and at >= 0 and at <= 1 and at or nil,
+            time = os.time(),
+        }
+    end
+    if next(all) then
+        ds:saveSetting(ImageGenerator.LOOKS_KEY, all)
+    else
+        ds:delSetting(ImageGenerator.LOOKS_KEY)
+    end
+    if ds.flush then ds:flush() end
+    return true
+end
+
+--- An X-Ray's own entry by a name (never a carried row: that one is another
+--- book's): the item and its category, nil when there is none. The entry
+--- called that; where two are (a person and a place), the person. Failing
+--- that, the one entry that has it among its other names (a picture recorded
+--- under a name its entry has since changed). Pure.
+function ImageGenerator.entryNamed(data, name)
+    local low = type(name) == "string" and name ~= "" and name:lower() or nil
+    if not low or type(data) ~= "table" then return nil end
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local isPerson = require("koassistant.images.prompt_writer").isPerson
+    local found, found_key, by_alias, alias_key, alias_hits = nil, nil, nil, nil, 0
+    for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
+        for _j, item in ipairs(cat.items or {}) do
+            if type(item) == "table" and not item._carried then
+                local n = XrayParser.getItemName(item, cat.key)
+                if type(n) == "string" and n:lower() == low then
+                    if isPerson(cat.key) then return item, cat.key end
+                    if not found then found, found_key = item, cat.key end
+                else
+                    for _k, a in ipairs(type(item.aliases) == "table" and item.aliases or {}) do
+                        if type(a) == "string" and a:lower() == low then
+                            alias_hits = alias_hits + 1
+                            by_alias, alias_key = item, cat.key
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if found then return found, found_key end
+    if alias_hits == 1 then return by_alias, alias_key end
+    return nil
+end
+
+--- The kept looks a run's material carries: of the entry to draw and of the
+--- entries the prompt writer reads, for the people among them that are this
+--- book's own entries (a carried entry is another book's). Each once, in the
+--- order given. Pure but for reading the book's looks.
+--- @param data table the X-Ray the entries come from (pictureXray's)
+--- @param entry table|nil the entry to draw (PromptWriter.entryMaterial)
+--- @param entries table|nil the entries the writer reads
+--- @return table { { name, text }, ... }
+function ImageGenerator.looksFor(file, ui, data, entry, entries)
+    local out = {}
+    local list = {}
+    if type(entry) == "table" then list[#list + 1] = entry end
+    for _idx, e in ipairs(type(entries) == "table" and entries or {}) do list[#list + 1] = e end
+    if #list == 0 or type(data) ~= "table" then return out end
+    local looks
+    local seen = {}
+    for _idx, e in ipairs(list) do
+        if type(e) == "table" and e.type == "person" and not e.carried and type(e.name) == "string"
+                and not seen[e.name:lower()] then
+            seen[e.name:lower()] = true
+            local item, category_key = ImageGenerator.entryNamed(data, e.name)
+            if item then
+                looks = looks or ImageGenerator.readLooks(file, ui)
+                if not next(looks) then return out end
+                local names, others, main = ImageGenerator.entryNames(data, item, category_key)
+                local look = ImageGenerator.findLook(looks, names, others, main)
+                if look then out[#out + 1] = { name = e.name, text = look.text } end
+            end
+        end
+    end
+    return out
+end
+
 -- The frame's label for the text around the passage (buildPrompt), and the
 -- words that open an X-Ray entry's frame (buildEntryPrompt): a prompt
 -- recorded before S7 carries those kinds when it carries these
@@ -1992,8 +2163,9 @@ function ImageGenerator.recordedStyle(entry)
 end
 
 --- The framed prompt for an X-Ray entry (Illustrate from X-Ray with the
---- writer off, or its fallback): the entry's name and description, the title
---- and author per the Book info level, the style and the note. Pure.
+--- writer off, or its fallback): the entry's name and description, the look
+--- the reader kept for it (opts.look), the title and author per the Book
+--- info level, the style and the note. Pure.
 function ImageGenerator.buildEntryPrompt(entry, opts, features)
     features = features or {}
     entry = entry or {}
@@ -2002,6 +2174,9 @@ function ImageGenerator.buildEntryPrompt(entry, opts, features)
         .. FRAME_ENTRY .. " Do not render any text, titles, or captions in the image." }
     local desc = type(entry.description) == "string" and entry.description ~= "" and (": " .. entry.description) or ""
     parts[#parts + 1] = "To illustrate: " .. (entry.name or "") .. desc
+    -- the look the reader kept for this person (B883), as it stands
+    local look = require("koassistant.images.prompt_writer").cleanLook(opts and opts.look)
+    if look then parts[#parts + 1] = "How this person looks: " .. look end
     local meta = (features.image_gen_frame_identity ~= false) and opts and opts.book_metadata or nil
     local level = opts and opts.book_info_level or "basic"
     if level ~= "none" and meta and type(meta.title) == "string" and meta.title ~= "" then
@@ -3222,11 +3397,16 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     -- The run's own features: an Allow once lands here, never on the shared
     -- config; the book's own style rides on them
     local run_features = ImageGenerator.withBookStyle(features, path, opts.ui)
+    -- The looks the reader kept for the people the material describes (B883):
+    -- the entry to draw, and the entries the writer reads. A look goes only
+    -- with its entry's description (the run decides, by the same settings).
+    local looks = xray and ImageGenerator.looksFor(path, opts.ui, picture_data, opts.entry,
+        writer_on and entries or nil) or {}
     local st = {
         provider = provider, description = description, config_table = config_table, settings = settings,
         book_info = book_info, opts = opts, features = run_features, writer_on = writer_on,
         writer_provider = writer_provider, writer_model = writer_model, recipients = recipients,
-        entries = entries, stored = stored, window = window, path = path, about = about,
+        entries = entries, stored = stored, window = window, path = path, about = about, looks = looks,
     }
     if #kinds == 0 then
         ImageGenerator._run(st)
@@ -3330,6 +3510,10 @@ function ImageGenerator._run(st)
         end
     end
     local entries = stored_ok and st.entries or {}
+    -- A kept look goes where its entry's description goes, and nowhere else
+    local looks = (stored_ok and st.stored) and st.looks or {}
+    local look_names = {}
+    for _idx, look in ipairs(looks) do look_names[#look_names + 1] = look.name end
 
     -- The kinds the prompt carries, recorded with the picture (S7); a prompt
     -- drawn again keeps its source's
@@ -3347,6 +3531,8 @@ function ImageGenerator._run(st)
         book_metadata = opts.book_metadata, after_limit = opts.after_limit,
         book_info_level = opts.book_info_level, note = opts.note,
         window = around_ok and st.window or nil,
+        -- the entry to draw is the first whose look was read (looksFor)
+        look = opts.entry and looks[1] and looks[1].name == opts.entry.name and looks[1].text or nil,
     }
     local function framedPrompt()
         if opts.entry then
@@ -3939,16 +4125,18 @@ function ImageGenerator._run(st)
         background = background,
         style = style_now,
         shape = PromptWriter.shapeLine(shape, ImageGenerator.shapeRatio(shape, screen), grayscale),
+        looks = looks,
     })
     askWriter(st.writer_provider, st.writer_model,
         PromptWriter.systemText({ subject = opts.entry and "entry" or "passage", spoiler = opts.spoiler,
-            style_rule = PromptWriter.styleRule(features) }),
+            style_rule = PromptWriter.styleRule(features), looks = #looks > 0 }),
         material, _("Writing the prompt with %1 / %2…"),
         function(prompt, failure, writer_model)
             if prompt then
                 draw(prompt, PromptWriter.provenance({
                     model = writer_model, entry = opts.entry, around = around ~= nil, entries = entries,
                     book = book_said, background = background ~= nil, note = note ~= nil, left_out = left_out,
+                    looks = look_names,
                 }), nil, kindsSent(true), true, style_now)
                 return
             end
@@ -3959,6 +4147,223 @@ function ImageGenerator._run(st)
                     or T(_("The prompt writer failed (%1); drawing from the passage as framed."), why),
                 kindsSent(false), false, style_now)
         end)
+end
+
+-- A book's title and author as a look request names them: by the pictures'
+-- own identity switch and the Book info level, as the prompt writer's
+-- material names them
+local function lookBook(file, ui, features)
+    if features.image_gen_frame_identity == false then return nil end
+    local SafeDocSettings = require("koassistant.storage.doc_settings")
+    local BookSettings = require("koassistant.books.book_settings")
+    local ds = SafeDocSettings.resolve(file, ui)
+    local level = BookSettings.resolveBookInfoLevel(ds, features)
+    if level == "none" then return nil end
+    local props = SafeDocSettings.effectiveProps(ds and ds:readSetting("doc_props"), file, ui, { no_open = true }) or {}
+    local author = type(props.authors) == "string" and props.authors:gsub("\n", ", ") or ""
+    local meta = BookSettings.applyMetadataOverride({ title = props.title, author = author }, ds) or {}
+    if not (type(meta.title) == "string" and meta.title ~= "") then return nil end
+    local with_author = level ~= "title" and type(meta.author) == "string" and meta.author ~= ""
+    return { title = meta.title, author = with_author and meta.author or nil }
+end
+
+--- A look written by the prompt writer's model (B883), on the reader's tap
+--- alone: drafted from the person's X-Ray entry (Draft from the book), or,
+--- with spec.prompt, pulled out of the prompt of a picture that shows the
+--- person (Keep this look…). One request to the Prompt writer setting's
+--- model, whatever writes the pictures' prompts; nothing is kept here, the
+--- answer goes to spec.on_done for the reader to see, change and save.
+--- What it sends is stored material: the entry's description (the kinds its
+--- X-Ray was built from) and, for a picture, what that picture's prompt
+--- carries (spec.prompt_kinds, promptKinds), asked for the writer's provider
+--- and required, as Illustrate asks for the entry it draws.
+--- spec = { plugin, ui, file (the book), item, category_key (the entry),
+--- prompt, prompt_kinds, on_done(text), on_stop() (the reader cancelled the
+--- question, stopped the request, or it failed after its notice: the caller
+--- puts back what it showed) }.
+function ImageGenerator.askLook(spec)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local Gates = require("koassistant.request.privacy_gates")
+    local plugin, file, ui = spec.plugin, spec.file, spec.ui
+    local function stopped()
+        if spec.on_stop then spec.on_stop() end
+    end
+    if not (plugin and plugin.settings and plugin.configuration and type(file) == "string") then
+        showNotice(_("Image generation is not available here."))
+        stopped()
+        return
+    end
+    if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
+    local configuration, settings = plugin.configuration, plugin.settings
+    local shared = configuration.features or {}
+    -- the request's own features: an Allow once lands here, never on the
+    -- shared config
+    local features = {}
+    for k, v in pairs(shared) do features[k] = v end
+    local provider, model = PromptWriter.target(features,
+        configuration.provider or require("koassistant.core.config_helper").mainProvider(features))
+    local entry = PromptWriter.entryMaterial(spec.item, spec.category_key)
+    if not (provider and entry and entry.name ~= "") then
+        showNotice(_("No AI provider is set up to write the look."))
+        stopped()
+        return
+    end
+    local from_picture = type(spec.prompt) == "string" and spec.prompt:match("%S") ~= nil
+    -- The entry's description is stored material whatever happens: no stamps
+    -- known reads as made from the book's text (the legacy rule)
+    local xray = require("koassistant.artifacts.action_cache").parsedXrayFor(file)
+    local stamped = Gates.stampedKinds((xray and xray.entry) or {})
+    local wanted = {}
+    for _idx, kind in ipairs({ "book_text", "highlights", "annotations" }) do
+        if stamped[kind] then wanted[kind] = true end
+    end
+    local amounts = {
+        book_text = _("this entry's description from the book's X-Ray (made from its text)"),
+        highlights = _("X-Ray descriptions made with your highlights"),
+        annotations = _("X-Ray descriptions made with your notes on highlights"),
+    }
+    if from_picture then
+        for _idx, kind in ipairs(type(spec.prompt_kinds) == "table" and spec.prompt_kinds or {}) do
+            wanted[kind] = true
+        end
+        amounts = ImageGenerator.promptAmounts()
+        amounts.book_text = _("this picture's prompt and this entry's description from the book's X-Ray (made from the book's text)")
+    end
+    local kinds = {}
+    for _idx, kind in ipairs({ "nearby_text", "book_text", "highlights", "annotations" }) do
+        if wanted[kind] then kinds[#kinds + 1] = kind end
+    end
+    local provider_name = ImageGenerator.providerName(provider, plugin)
+
+    local function send()
+        -- every kind allowed for the provider, read again at the send
+        local book_values = Gates.bookOverrides(file, ui)
+        for _idx, kind in ipairs(kinds) do
+            if not Gates.allows(kind, { features = features, provider = provider, book = book_values,
+                    once = Gates.onceFor(features, file) }) then
+                showNotice(_("This entry's description can't be sent: its X-Ray was made from data your privacy settings keep from this provider."))
+                stopped()
+                return
+            end
+        end
+        local system, material
+        if from_picture then
+            system = PromptWriter.lookFromPromptSystemText()
+            material = PromptWriter.lookFromPromptMaterial({ prompt = spec.prompt, entry = entry })
+        else
+            local BookSettings = require("koassistant.books.book_settings")
+            local ds = require("koassistant.storage.doc_settings").resolve(file, ui)
+            system = PromptWriter.lookDraftSystemText({ spoiler = BookSettings.resolveSpoilerFree(ds, features) or false })
+            material = PromptWriter.lookDraftMaterial({ entry = entry, book = lookBook(file, ui, features) })
+        end
+        local cfg, model_id = ImageGenerator.writerConfig(configuration, provider, model, system)
+        -- One waiting window with a Stop, at the chat window's pace (B709)
+        local Waiting = require("koassistant.ui.waiting")
+        local dots = Waiting.dots()
+        local start_ts = os.time()
+        local phase = T(from_picture and _("Reading the look from the prompt with %1 / %2…")
+            or _("Drafting the look with %1 / %2…"), provider_name, model_id or "?")
+        local function statusText()
+            return phase .. "\n\n" .. Waiting.line(os.time() - start_ts, dots.getNextFrame())
+        end
+        local cancelled, settled = false, false
+        local cancel_request, status, stop_tick
+        local function closeStatus()
+            if stop_tick then
+                stop_tick()
+                stop_tick = nil
+            end
+            if status then
+                status.close()
+                status = nil
+            end
+        end
+        status = require("koassistant.request.stream_handler").showToolStatusDialog({
+            settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size },
+            title = _("Look in pictures"),
+            initial_text = statusText(),
+            on_stop = function()
+                if settled then return end
+                cancelled = true
+                closeStatus()
+                if cancel_request then pcall(cancel_request) end
+                stopped()
+            end,
+        })
+        stop_tick = Waiting.tick(function()
+            if status then status.setText(statusText()) end
+        end)
+        cfg._register_cancel = function(fn) cancel_request = fn end
+        logger.dbg("KOAssistant: look request:", provider, model_id, "material", #material, "bytes")
+        local history = require("koassistant.request.message_history"):new()
+        history:addUserMessage(material)
+        cfg.conversation_id = history.conversation_id
+        local function settle(look, failure)
+            if settled then return end
+            settled = true
+            closeStatus()
+            if cancelled then return end
+            if look then
+                spec.on_done(look)
+                return
+            end
+            if failure == "none" then
+                showNotice(T(_("This picture's prompt does not say how %1 looks."), entry.name))
+            else
+                logger.warn("KOAssistant: look request failed:", tostring(failure))
+                showNotice(T(_("The look could not be written (%1)."), PromptWriter.failureText(failure)))
+            end
+            stopped()
+        end
+        -- the answer runs from the request's own callback: a fault in it must
+        -- not take the app down, nor leave the waiting window up
+        local function guarded(fn)
+            return function(...)
+                local ok, err = pcall(fn, ...)
+                if not ok then
+                    closeStatus()
+                    logger.err("KOAssistant: look request callback error:", err)
+                    showNotice(T(_("Image generation error:\n\n%1"), tostring(err)))
+                    -- the box the reader typed in comes back
+                    pcall(stopped)
+                end
+            end
+        end
+        local ok_query, query_err = pcall(require("koassistant.request.gpt_query").query, history:getMessages(), cfg,
+            guarded(function(success, answer, err)
+                if success and type(answer) == "string" and not answer:match("^Error:") then
+                    settle(PromptWriter.finishLook(answer))
+                else
+                    local msg = err or answer
+                    settle(nil, type(msg) == "string" and msg:gsub("%s+", " "):sub(1, 120) or nil)
+                end
+            end), settings)
+        if not ok_query then guarded(settle)(nil, tostring(query_err):sub(1, 120)) end
+    end
+
+    -- (the send runs from a dialog's or the network's callback: a fault in it
+    -- is said, and the box the reader typed in comes back)
+    local function sendGuarded()
+        local ok, err = pcall(send)
+        if not ok then
+            logger.err("KOAssistant: look request error:", err)
+            showNotice(T(_("Image generation error:\n\n%1"), tostring(err)))
+            pcall(stopped)
+        end
+    end
+    require("ui/network/manager"):runWhenConnected(function()
+        if #kinds == 0 then
+            sendGuarded()
+            return
+        end
+        require("koassistant.ui.data_access").withAccess(plugin, nil, {
+            features = features, kinds = kinds, providers = { provider }, required = true,
+            path = file, ui = ui,
+            action_name = _("Look in pictures"),
+            provider_name = provider_name, amounts = amounts,
+            on_cancel = stopped, on_refused = stopped,
+        }, sendGuarded)
+    end)
 end
 
 --- The request config for the prompt writer: a copy of the configuration on

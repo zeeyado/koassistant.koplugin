@@ -207,6 +207,28 @@ local function readerFor(book_file)
     return nil
 end
 
+--- The people a picture shows whose look can be kept from it (B883): the
+--- people of its book's own X-Ray among the entries on its record, while the
+--- book is on the device. Each { name, item, category_key, data }.
+function ImageBrowser.lookPeople(entry)
+    local out = {}
+    local file = type(entry) == "table" and type(entry.book_file) == "string" and entry.book_file or nil
+    if not (file and type(entry.entries) == "table" and ImageGenerator.bookThere(file)) then return out end
+    local xray = require("koassistant.artifacts.action_cache").parsedXrayFor(file)
+    if not xray then return out end
+    local isPerson = require("koassistant.images.prompt_writer").isPerson
+    local seen = {}
+    for _idx, name in ipairs(entry.entries) do
+        local item, category_key = ImageGenerator.entryNamed(xray.data, name)
+        if item and isPerson(category_key) and not seen[item] then
+            seen[item] = true
+            out[#out + 1] = { name = require("koassistant.xray.xray_parser").getItemName(item, category_key),
+                item = item, category_key = category_key, data = xray.data }
+        end
+    end
+    return out
+end
+
 --- The prompt in an editor; on_ok(text) draws it. way_text = how it will be
 --- drawn, in the words of the hold view's dial (the editor covers the dial).
 local function editPrompt(prompt, way_text, on_ok)
@@ -446,6 +468,52 @@ local function showSet(set, on_close)
                 { text = _("Delete image…"), callback = function() confirmDelete(item, tv) end },
             },
         }
+        -- Keep this look… (B883): how a person of the book looks in this
+        -- picture, read from its prompt by the prompt writer's model on this
+        -- tap and shown in the look's box; nothing is kept before its Save.
+        -- The box and the request open over this window.
+        local people = ImageBrowser.lookPeople(entry)
+        if #people > 0 then
+            local function keep(person)
+                local plugin = pluginInstance()
+                if not (plugin and plugin.settings) then
+                    UIManager:show(InfoMessage:new{ text = _("Image generation is not available here.") })
+                    return
+                end
+                local file, reader = entry.book_file, readerFor(entry.book_file)
+                ImageGenerator.askLook({
+                    plugin = plugin, ui = reader, file = file,
+                    item = person.item, category_key = person.category_key,
+                    prompt = entry.prompt, prompt_kinds = ImageGenerator.promptKinds(entry),
+                    on_done = function(text)
+                        require("koassistant.images.image_options").showLook(plugin, {
+                            file = file, ui = reader, data = person.data, item = person.item,
+                            category_key = person.category_key, text = text,
+                        })
+                    end,
+                })
+            end
+            table.insert(buttons, #buttons, { {
+                text = #people == 1 and T(_("Keep this look for %1…"), people[1].name) or _("Keep this look…"),
+                callback = function()
+                    if #people == 1 then
+                        keep(people[1])
+                        return
+                    end
+                    local ButtonDialog = require("ui/widget/buttondialog")
+                    local dialog
+                    local rows = {}
+                    for _idx, person in ipairs(people) do
+                        rows[#rows + 1] = { { text = person.name, callback = function()
+                            UIManager:close(dialog)
+                            keep(person)
+                        end } }
+                    end
+                    dialog = ButtonDialog:new{ title = _("Whose look?"), buttons = rows }
+                    UIManager:show(dialog)
+                end,
+            } })
+        end
         if dial then table.insert(buttons, 1, { dial }) end
         tv = TextViewer:new{
             title = item.display,

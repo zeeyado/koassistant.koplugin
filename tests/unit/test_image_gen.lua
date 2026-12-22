@@ -6158,6 +6158,788 @@ local function runAll()
         end)
     end
 
+    print("  [A kept look per X-Ray entry (B883)]")
+    do
+        local PW = require("koassistant.images.prompt_writer")
+        local Gates = require("koassistant.request.privacy_gates")
+        local LOOK = "A lean man of about fifty with a grey beard, a broken nose and pale eyes."
+        local function xrayData()
+            return { type = "fiction",
+                characters = {
+                    { name = "Gil Rook", aliases = { "the grafter" }, description = "Grafts the salt-apple rows." },
+                    { name = "Mara Venn", description = "Keeps the ledger." },
+                },
+                locations = { { name = "Hollowmere", description = "A drowned village." } },
+            }
+        end
+        -- A book on the device (a look is read and kept only for one), its
+        -- settings in memory: store.data, as the generator resolves them at
+        -- each use
+        local function withBook(fn)
+            local book = os.tmpname()
+            local f = assert(io.open(book, "w"))
+            f:write("book")
+            f:close()
+            local saved_ds = package.loaded["koassistant.storage.doc_settings"]
+            local store = { data = {}, flushed = 0, resolved = {} }
+            package.loaded["koassistant.storage.doc_settings"] = {
+                resolve = function(path, ui)
+                    store.resolved[#store.resolved + 1] = { path = path, ui = ui }
+                    if store.broken then error("no sidecar") end
+                    return {
+                        readSetting = function(_s, key) return store.data[key] end,
+                        saveSetting = function(_s, key, value) store.data[key] = value end,
+                        delSetting = function(_s, key) store.data[key] = nil end,
+                        flush = function() store.flushed = store.flushed + 1 end,
+                    }
+                end,
+                effectiveProps = function(props) return props end,
+            }
+            local ok, err = pcall(fn, book, store)
+            package.loaded["koassistant.storage.doc_settings"] = saved_ds
+            os.remove(book)
+            if not ok then error(err, 0) end
+        end
+        local function kept(store, name)
+            local all = store.data[ImageGenerator.LOOKS_KEY]
+            return all and all[name]
+        end
+
+        TestRunner:test("a kept look: in the book's own settings under the entry's name, with where it was kept", function()
+            withBook(function(book, store)
+                local data = xrayData()
+                local gil, mara, place = data.characters[1], data.characters[2], data.locations[1]
+                TestRunner:assertEquals(ImageGenerator.LOOKS_KEY, "koassistant_picture_looks")
+                TestRunner:assertEquals(next(ImageGenerator.readLooks(book)), nil, "empty until the reader keeps one")
+                TestRunner:assertEquals(ImageGenerator.lookOf(book, nil, data, gil, "characters"), nil)
+                TestRunner:assertEquals(ImageGenerator.keepLook(book, "the ui", data, gil, "characters", "  A lean man\n of fifty. ", 0.4), true)
+                local look = kept(store, "gil rook")
+                TestRunner:assertEquals(look.name, "Gil Rook")
+                TestRunner:assertEquals(look.text, "A lean man of fifty.", "one line")
+                TestRunner:assertEquals(look.at, 0.4, "how far the book's X-Ray had reached")
+                TestRunner:assertEquals(type(look.time), "number")
+                TestRunner:assertEquals(store.flushed, 1, "written at once")
+                TestRunner:assertEquals(store.resolved[#store.resolved].ui, "the ui",
+                    "the reader's instance, for the open book's live settings")
+                look = ImageGenerator.lookOf(book, nil, data, gil, "characters")
+                TestRunner:assertEquals(look and look.text, "A lean man of fifty.")
+                TestRunner:assertEquals(ImageGenerator.lookOf(book, nil, data, mara, "characters"), nil, "another person has none")
+                -- a place has no look
+                TestRunner:assertEquals(ImageGenerator.keepLook(book, nil, data, place, "locations", "Grey water.", 0.4), false)
+                TestRunner:assertEquals(kept(store, "hollowmere"), nil)
+                store.data[ImageGenerator.LOOKS_KEY]["hollowmere"] = { name = "Hollowmere", text = "Grey water." }
+                TestRunner:assertEquals(ImageGenerator.lookOf(book, nil, data, place, "locations"), nil, "even one written there")
+                store.data[ImageGenerator.LOOKS_KEY]["hollowmere"] = nil
+                -- a new look takes the old one's place; `at` is a place in the book or nothing
+                ImageGenerator.keepLook(book, nil, data, gil, "characters", LOOK, 7)
+                TestRunner:assertEquals(kept(store, "gil rook").text, LOOK)
+                TestRunner:assertEquals(kept(store, "gil rook").at, nil)
+                -- a blank text removes it; the last one takes the key along
+                ImageGenerator.keepLook(book, nil, data, mara, "characters", "A tall woman.", 0.4)
+                ImageGenerator.keepLook(book, nil, data, gil, "characters", "   ")
+                TestRunner:assertEquals(kept(store, "gil rook"), nil)
+                TestRunner:assert(kept(store, "mara venn"), "the other look stays")
+                ImageGenerator.keepLook(book, nil, data, mara, "characters", nil)
+                TestRunner:assertEquals(store.data[ImageGenerator.LOOKS_KEY], nil, "no empty table left in the book's settings")
+            end)
+        end)
+        TestRunner:test("a look follows its entry's rename, as its pictures do; another entry's name is never its look", function()
+            withBook(function(book, store)
+                local data = xrayData()
+                local gil, mara = data.characters[1], data.characters[2]
+                ImageGenerator.keepLook(book, nil, data, gil, "characters", LOOK, 0.2)
+                -- the entry renamed, its old name among its other names
+                gil.name, gil.aliases = "Gilbert Rook", { "Gil Rook", "the grafter" }
+                local look = ImageGenerator.lookOf(book, nil, data, gil, "characters")
+                TestRunner:assertEquals(look and look.text, LOOK, "found under the name it had")
+                -- kept again: under the new name, the old key gone
+                ImageGenerator.keepLook(book, nil, data, gil, "characters", "A lean man.", 0.5)
+                TestRunner:assertEquals(kept(store, "gil rook"), nil)
+                TestRunner:assertEquals(kept(store, "gilbert rook").text, "A lean man.")
+                TestRunner:assertEquals(kept(store, "gilbert rook").name, "Gilbert Rook")
+                -- removed through an old name too
+                gil.name, gil.aliases = "G. Rook", { "Gilbert Rook" }
+                ImageGenerator.keepLook(book, nil, data, gil, "characters", nil)
+                TestRunner:assertEquals(store.data[ImageGenerator.LOOKS_KEY], nil)
+                -- another entry's own name is never this entry's look
+                ImageGenerator.keepLook(book, nil, data, gil, "characters", LOOK, 0.2)
+                mara.aliases = { "G. Rook" }
+                TestRunner:assertEquals(ImageGenerator.lookOf(book, nil, data, mara, "characters"), nil,
+                    "an other name that is another entry's own name finds nothing")
+            end)
+            -- findLook: the entry's own name first, then its other names in a fixed order
+            local looks = { a = { text = "A." }, b = { text = "B." }, z = { text = "Z." } }
+            local found, key = ImageGenerator.findLook(looks, { z = true, b = true, a = true }, {}, "z")
+            TestRunner:assert(found == looks.z and key == "z")
+            found, key = ImageGenerator.findLook(looks, { q = true, b = true, a = true }, {}, "q")
+            TestRunner:assert(found == looks.a and key == "a", "the first by name")
+            TestRunner:assertEquals(ImageGenerator.findLook(looks, { q = true, b = true, a = true }, { a = true, b = true }, "q"), nil)
+            TestRunner:assertEquals(ImageGenerator.findLook(nil, {}, {}, "q"), nil)
+        end)
+        TestRunner:test("readLooks: nothing for no book, a book that is gone or settings that cannot be read; a blank look is none", function()
+            withBook(function(book, store)
+                store.data[ImageGenerator.LOOKS_KEY] = { ["gil rook"] = { name = "Gil Rook", text = LOOK },
+                    ["mara venn"] = { name = "Mara Venn", text = "  " }, [3] = { text = "x" }, tam = "not a look" }
+                local looks = ImageGenerator.readLooks(book)
+                TestRunner:assertEquals(looks["gil rook"].text, LOOK)
+                TestRunner:assertEquals(looks["mara venn"], nil)
+                TestRunner:assertEquals(looks[3], nil)
+                TestRunner:assertEquals(looks.tam, nil)
+                looks["gil rook"] = nil
+                TestRunner:assert(kept(store, "gil rook"), "the caller's own table: the store keeps its look")
+                local n = #store.resolved
+                TestRunner:assertEquals(next(ImageGenerator.readLooks(nil)), nil)
+                TestRunner:assertEquals(next(ImageGenerator.readLooks("")), nil)
+                TestRunner:assertEquals(next(ImageGenerator.readLooks(book .. ".gone")), nil)
+                local data = xrayData()
+                TestRunner:assertEquals(ImageGenerator.keepLook(book .. ".gone", nil, data, data.characters[1], "characters", LOOK), false,
+                    "nothing is written beside a file that is not there")
+                TestRunner:assertEquals(#store.resolved, n, "no book on the device: nothing is resolved")
+                store.broken = true
+                TestRunner:assertEquals(next(ImageGenerator.readLooks(book)), nil,
+                    "settings that cannot be read: no look, and the picture is drawn all the same")
+            end)
+        end)
+        TestRunner:test("entryNamed: the book's own entry by a name; the person where two share it; an old name when one entry alone has it", function()
+            local data = xrayData()
+            data.locations[2] = { name = "Gil Rook", description = "An inn named for him." }
+            local item, key = ImageGenerator.entryNamed(data, "gil rook")
+            TestRunner:assert(item == data.characters[1] and key == "characters", "the person first")
+            item, key = ImageGenerator.entryNamed(data, "HOLLOWMERE")
+            TestRunner:assert(item == data.locations[1] and key == "locations")
+            TestRunner:assert(ImageGenerator.entryNamed(data, "The Grafter") == data.characters[1], "by an other name")
+            data.characters[2].aliases = { "the grafter" }
+            TestRunner:assertEquals(ImageGenerator.entryNamed(data, "the grafter"), nil, "two entries have it: neither")
+            TestRunner:assertEquals(ImageGenerator.entryNamed(data, "Nobody"), nil)
+            TestRunner:assertEquals(ImageGenerator.entryNamed(data, ""), nil)
+            TestRunner:assertEquals(ImageGenerator.entryNamed(nil, "Gil Rook"), nil)
+            -- a carried row is another book's entry
+            data.characters[3] = { name = "Dorrit Hale", _carried = true }
+            TestRunner:assertEquals(ImageGenerator.entryNamed(data, "Dorrit Hale"), nil)
+        end)
+        TestRunner:test("looksFor: the looks of the people a run's material describes, each once; no carried entry, no place", function()
+            withBook(function(book, store)
+                local data = xrayData()
+                local gil = { name = "Gil Rook", type = "person" }
+                TestRunner:assertEquals(#ImageGenerator.looksFor(book, nil, data, gil), 0, "none kept")
+                store.data[ImageGenerator.LOOKS_KEY] = {
+                    ["gil rook"] = { name = "Gil Rook", text = LOOK },
+                    ["mara venn"] = { name = "Mara Venn", text = "A tall woman with cropped white hair." },
+                    ["hollowmere"] = { name = "Hollowmere", text = "Grey water." },
+                    ["dorrit hale"] = { name = "Dorrit Hale", text = "Round and red-faced." },
+                }
+                local looks = ImageGenerator.looksFor(book, nil, data, gil, {
+                    { name = "Mara Venn", type = "person" }, { name = "Gil Rook", type = "person" },
+                    { name = "Hollowmere", type = "place" }, { name = "Dorrit Hale", type = "person", carried = true },
+                    { name = "Nobody", type = "person" },
+                })
+                TestRunner:assertEquals(#looks, 2)
+                TestRunner:assertEquals(looks[1].name, "Gil Rook", "the entry to draw first")
+                TestRunner:assertEquals(looks[1].text, LOOK)
+                TestRunner:assertEquals(looks[2].name, "Mara Venn")
+                TestRunner:assertEquals(#ImageGenerator.looksFor(book, nil, nil, gil), 0, "no X-Ray: no look")
+                TestRunner:assertEquals(#ImageGenerator.looksFor(book, nil, data, nil, nil), 0)
+                TestRunner:assertEquals(#ImageGenerator.looksFor(book, nil, data, nil, { { name = "Hollowmere", type = "place" } }), 0)
+            end)
+        end)
+
+        -- A run about a book that has an X-Ray and kept looks (the book's
+        -- settings stood in where the run reads them)
+        local BOOK = { file = "/books/b.epub", title = "B" }
+        local function withKept(looks, fn)
+            local real_read, real_ac, real_overrides = ImageGenerator.readLooks,
+                package.loaded["koassistant.artifacts.action_cache"], Gates.bookOverrides
+            ImageGenerator.readLooks = function(file)
+                local out = {}
+                if file == BOOK.file then
+                    for k, v in pairs(looks) do out[k] = v end
+                end
+                return out
+            end
+            package.loaded["koassistant.artifacts.action_cache"] = { parsedXrayFor = function(file)
+                if file ~= BOOK.file then return nil end
+                return { data = xrayData(), entry = { used_book_text = true, progress_decimal = 0.4 } }
+            end }
+            Gates.bookOverrides = function() return {} end
+            local ok, err = pcall(fn)
+            ImageGenerator.readLooks = real_read
+            package.loaded["koassistant.artifacts.action_cache"], Gates.bookOverrides = real_ac, real_overrides
+            if not ok then error(err, 0) end
+        end
+        local GIL_LOOK = { ["gil rook"] = { name = "Gil Rook", text = LOOK } }
+        local function drawn() return { respond = function() return 200, PICTURE end } end
+        TestRunner:test("a passage picture: a person's kept look reaches the writer with the entry, the rule with it, and the record says so", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withKept(GIL_LOOK, function()
+                    withTransport(drawn(), function(cap)
+                        ImageGenerator._askAndRun("openai", "Gil Rook met Mara Venn at Hollowmere.",
+                            config({ enable_book_text_extraction = true }), mockSettings({}), BOOK, {})
+                        local w = cap.writers[1]
+                        TestRunner:assert(w, "the writer was asked")
+                        local material = w.messages[#w.messages].content
+                        TestRunner:assert(material:find('<xray_entry name="Gil Rook" type="person"', 1, true), material)
+                        TestRunner:assert(material:find('<look of="Gil Rook">' .. LOOK .. "</look>", 1, true), material)
+                        TestRunner:assertEquals(material:sub(-7), "</look>", "the look ends the material")
+                        TestRunner:assert(not material:find('<look of="Mara Venn"', 1, true), "nobody else has one")
+                        TestRunner:assert(w.cfg.system.text:find(PW.LOOK_RULE, 1, true), "the rule goes with it")
+                        cap.step()
+                        TestRunner:assert(cap.saved.provenance:find("the look you kept for Gil Rook", 1, true), cap.saved.provenance)
+                        TestRunner:assertEquals(cap.saved.meta.look, nil, "nothing new is kept in the picture's record")
+                    end)
+                    -- a passage that names nobody with a look: the instructions as they were
+                    withTransport(drawn(), function(cap)
+                        ImageGenerator._askAndRun("openai", "Mara Venn counted the ledger.",
+                            config({ enable_book_text_extraction = true }), mockSettings({}), BOOK, {})
+                        local w = cap.writers[1]
+                        TestRunner:assert(w.messages[#w.messages].content:find('<xray_entry name="Mara Venn"', 1, true), "her entry goes")
+                        TestRunner:assert(not w.messages[#w.messages].content:find("<look", 1, true), "no look")
+                        TestRunner:assert(not w.cfg.system.text:find("<look>", 1, true), "and no word of one")
+                    end)
+                    -- the writer off: a passage's framed prompt reads no entry, so no look
+                    withTransport(drawn(), function(cap)
+                        ImageGenerator._askAndRun("openai", "Gil Rook met Mara Venn.",
+                            config({ enable_book_text_extraction = true, image_gen_writer = false }), mockSettings({}), BOOK, {})
+                        TestRunner:assertEquals(#cap.writers, 0)
+                        TestRunner:assert(not cap.body(1).prompt:find("grey beard", 1, true), cap.body(1).prompt)
+                    end)
+                end)
+            end)
+        end)
+        TestRunner:test("a look goes only where its entry's description goes: Continue without leaves both out", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withKept(GIL_LOOK, function()
+                    withTransport(drawn(), function(cap)
+                        -- book text on Ask: the question; Continue without = this picture without the descriptions
+                        ImageGenerator._askAndRun("openai", "Gil Rook met Mara Venn.", config({}), mockSettings({}), BOOK, {})
+                        TestRunner:assertEquals(#cap.writers, 0, "asked first")
+                        cap.tap("Continue without")
+                        local w = cap.writers[1]
+                        local material = w.messages[#w.messages].content
+                        TestRunner:assert(not material:find("<xray_entry", 1, true), material)
+                        TestRunner:assert(not material:find("<look", 1, true), material)
+                        TestRunner:assert(not w.cfg.system.text:find("<look>", 1, true), "no rule without a look")
+                        cap.step()
+                        TestRunner:assert(not cap.saved.provenance:find("the look", 1, true), cap.saved.provenance)
+                    end)
+                end)
+            end)
+        end)
+        TestRunner:test("Illustrate…: the entry's kept look after its description; with Passage as is, a line of the entry's own prompt", function()
+            local entry = { name = "Gil Rook", type = "person", description = "Grafts the salt-apple rows." }
+            withApikeys({ openai = "sk-real-key" }, function()
+                withKept(GIL_LOOK, function()
+                    withTransport(drawn(), function(cap)
+                        ImageGenerator._askAndRun("openai", "Gil Rook", config({ enable_book_text_extraction = true }),
+                            mockSettings({}), BOOK, { entry = entry })
+                        local w = cap.writers[1]
+                        local material = w.messages[#w.messages].content
+                        TestRunner:assert(material:find('<entry_to_draw name="Gil Rook" type="person">Grafts the salt-apple rows.</entry_to_draw>',
+                            1, true), material)
+                        TestRunner:assert(material:find('<look of="Gil Rook">' .. LOOK .. "</look>", 1, true), material)
+                        TestRunner:assert(w.cfg.system.text:find("<entry_to_draw>", 1, true)
+                            and w.cfg.system.text:find(PW.LOOK_RULE, 1, true), "the entry's instructions, with the rule")
+                        cap.step()
+                        TestRunner:assert(cap.saved.provenance:find("the X-Ray entry for Gil Rook, the look you kept for Gil Rook", 1, true),
+                            cap.saved.provenance)
+                    end)
+                    -- the writer off: the entry's own frame carries it
+                    withTransport(drawn(), function(cap)
+                        ImageGenerator._askAndRun("openai", "Gil Rook",
+                            config({ enable_book_text_extraction = true, image_gen_writer = false }), mockSettings({}), BOOK, { entry = entry })
+                        TestRunner:assertEquals(#cap.writers, 0)
+                        TestRunner:assert(cap.body(1).prompt:find("\nHow this person looks: " .. LOOK, 1, true), cap.body(1).prompt)
+                    end)
+                    -- a writer that fails falls back on the entry's frame, the look in it
+                    withTransport({ writer = function() return false end, respond = function() return 200, PICTURE end }, function(cap)
+                        ImageGenerator._askAndRun("openai", "Gil Rook", config({ enable_book_text_extraction = true }),
+                            mockSettings({}), BOOK, { entry = entry })
+                        TestRunner:assert(cap.body(1).prompt:find("\nHow this person looks: " .. LOOK, 1, true), cap.body(1).prompt)
+                    end)
+                end)
+                -- a person with no kept look: the entry's prompt as it was
+                withKept({}, function()
+                    withTransport(drawn(), function(cap)
+                        ImageGenerator._askAndRun("openai", "Gil Rook",
+                            config({ enable_book_text_extraction = true, image_gen_writer = false }), mockSettings({}), BOOK, { entry = entry })
+                        TestRunner:assert(not cap.body(1).prompt:find("How this person looks", 1, true), cap.body(1).prompt)
+                    end)
+                end)
+            end)
+        end)
+
+        -- The look's own requests (askLook): the prompt writer's model answered
+        -- here, the book's settings and X-Ray stood in. spec.writer(n) = the
+        -- n-th answer (false = it fails), spec.book_values = the book's own
+        -- privacy values
+        local function lookPlugin(features)
+            return {
+                settings = mockSettings(features),
+                configuration = { provider = "anthropic", model = "claude-big", features = features },
+                updateConfigFromSettings = function() end,
+                getProviderDisplayName = function(_self, id) return id == "anthropic" and "Anthropic" or id end,
+            }
+        end
+        local function withLookRequest(spec, fn)
+            withBook(function(book, store)
+                local real_ac, real_overrides = package.loaded["koassistant.artifacts.action_cache"], Gates.bookOverrides
+                package.loaded["koassistant.artifacts.action_cache"] = { parsedXrayFor = function(file)
+                    if file ~= book then return nil end
+                    return { data = xrayData(), entry = { used_book_text = true, progress_decimal = 0.4 } }
+                end }
+                Gates.bookOverrides = function() return spec.book_values or {} end
+                store.data.doc_props = { title = "The Orchard", authors = "N. Quill" }
+                local ok, err = pcall(withTransport, { writer = spec.writer, offline = spec.offline,
+                    respond = function() error("no picture is drawn") end }, function(cap)
+                    fn(cap, book, store)
+                end)
+                package.loaded["koassistant.artifacts.action_cache"], Gates.bookOverrides = real_ac, real_overrides
+                if not ok then error(err, 0) end
+            end)
+        end
+        -- One request for Gil Rook's look; returns what came back
+        local function askFor(book, features, more)
+            local data = xrayData()
+            local got = { stopped = 0 }
+            local spec = { plugin = lookPlugin(features), file = book, item = data.characters[1], category_key = "characters",
+                on_done = function(text) got.done = text end, on_stop = function() got.stopped = got.stopped + 1 end }
+            for k, v in pairs(more or {}) do spec[k] = v end
+            ImageGenerator.askLook(spec)
+            return got
+        end
+        local PERSON = '<person name="Gil Rook" type="person" aliases="the grafter">Grafts the salt-apple rows.</person>'
+        TestRunner:test("Draft from the book: the entry and the book to the prompt writer's model; its answer comes back as a look", function()
+            local features = { enable_book_text_extraction = true }
+            withLookRequest({ writer = function() return '"A lean man of about fifty,\nwith a grey beard."' end }, function(cap, book)
+                local got = askFor(book, features)
+                TestRunner:assertEquals(cap.network_checks, 1, "the network first")
+                local w = cap.writers[1]
+                TestRunner:assert(w, "book text is allowed: no question")
+                TestRunner:assertEquals(w.cfg.provider, "anthropic", "the Prompt writer setting's model")
+                TestRunner:assertEquals(w.cfg.system.text, PW.lookDraftSystemText({ spoiler = true }),
+                    "the draft's instructions; spoiler protection is on as shipped")
+                TestRunner:assertEquals(w.messages[#w.messages].content, PERSON .. '\n<book title="The Orchard" author="N. Quill"/>')
+                TestRunner:assertEquals(w.cfg.features.enable_streaming, false)
+                TestRunner:assertEquals(w.cfg.features.enable_web_search, false)
+                TestRunner:assertEquals(got.done, "A lean man of about fifty, with a grey beard.", "cleaned, for the box")
+                TestRunner:assertEquals(got.stopped, 0)
+                TestRunner:assertEquals(cap.windows, 1, "one waiting window")
+                TestRunner:assertEquals(features._data_once, nil)
+            end)
+            -- the Prompt setting on Passage as is: the model still drafts (the reader tapped for it)
+            withLookRequest({ writer = function() return "A lean man." end }, function(cap, book)
+                local got = askFor(book, { enable_book_text_extraction = true, image_gen_writer = false })
+                TestRunner:assertEquals(#cap.writers, 1)
+                TestRunner:assertEquals(got.done, "A lean man.")
+            end)
+        end)
+        TestRunner:test("the draft names the book as the pictures' prompts do, and keeps to the reader's place only while protection is on", function()
+            for _i, case in ipairs({
+                { features = { book_info_in_chat = "none" }, book = "" },
+                { features = { image_gen_frame_identity = false }, book = "" },
+                { features = { book_info_in_chat = "title" }, book = '\n<book title="The Orchard"/>' },
+                { features = { spoiler_free_chat = false }, book = '\n<book title="The Orchard" author="N. Quill"/>', open = true },
+            }) do
+                case.features.enable_book_text_extraction = true
+                withLookRequest({ writer = function() return "A lean man." end }, function(cap, book)
+                    askFor(book, case.features)
+                    local w = cap.writers[1]
+                    TestRunner:assertEquals(w.messages[#w.messages].content, PERSON .. case.book, "case " .. _i)
+                    TestRunner:assertEquals(w.cfg.system.text, PW.lookDraftSystemText({ spoiler = not case.open }), "case " .. _i)
+                end)
+            end
+        end)
+        TestRunner:test("book text on Ask: the tap asks first, naming the writer's provider; Cancel sends nothing, Allow once is this request's alone", function()
+            local features = {}
+            withLookRequest({ writer = function() return "A lean man." end }, function(cap, book)
+                local got = askFor(book, features)
+                TestRunner:assertEquals(#cap.writers, 0, "nothing sent before the answer")
+                local q = cap.shown[#cap.shown]
+                TestRunner:assert(q.title:find("Look in pictures will send to Anthropic:", 1, true), q.title)
+                TestRunner:assert(q.title:find("this entry's description from the book's X-Ray (made from its text)", 1, true), q.title)
+                TestRunner:assert(not table.concat(cap.texts(), " | "):find("Continue without", 1, true),
+                    "the description is the request: nothing to go on without")
+                cap.tap("Cancel")
+                TestRunner:assertEquals(#cap.writers, 0)
+                TestRunner:assertEquals(got.stopped, 1, "the caller is told")
+                got = askFor(book, features)
+                cap.tap("Allow once")
+                TestRunner:assertEquals(#cap.writers, 1)
+                TestRunner:assertEquals(got.done, "A lean man.")
+                TestRunner:assertEquals(features._data_once, nil, "the allowance stayed on the request's own copy")
+                TestRunner:assertEquals(features.enable_book_text_extraction, nil, "and nothing was stored")
+            end)
+        end)
+        TestRunner:test("the book's Never for book text refuses the look's request; no network, no request", function()
+            withLookRequest({ book_values = { book_text = false }, writer = function() return "A lean man." end }, function(cap, book)
+                local got = askFor(book, { enable_book_text_extraction = true })
+                TestRunner:assertEquals(#cap.writers, 0)
+                TestRunner:assertEquals(got.stopped, 1)
+                local refusal = cap.shown[#cap.shown]
+                TestRunner:assert(refusal and tostring(refusal.title or refusal.text):find("Look in pictures needs book text", 1, true),
+                    tostring(refusal and (refusal.title or refusal.text)))
+            end)
+            withLookRequest({ offline = true, writer = function() return "A lean man." end }, function(cap, book)
+                local got = askFor(book, { enable_book_text_extraction = true })
+                TestRunner:assertEquals(cap.network_checks, 1)
+                TestRunner:assertEquals(#cap.writers, 0, "Wi-Fi declined: nothing is sent")
+                TestRunner:assertEquals(#cap.shown, 0, "and nothing is shown")
+                TestRunner:assertEquals(got.done, nil)
+            end)
+            -- no plugin to send with
+            local stopped = 0
+            withLookRequest({}, function(cap, book)
+                ImageGenerator.askLook({ plugin = nil, file = book, item = xrayData().characters[1], category_key = "characters",
+                    on_done = function() end, on_stop = function() stopped = stopped + 1 end })
+                TestRunner:assertEquals(stopped, 1)
+                TestRunner:assert(cap.shown[#cap.shown].text:find("Image generation is not available here.", 1, true))
+            end)
+        end)
+        TestRunner:test("Keep this look…: the picture's prompt and the entry; a prompt without the person and a failure are said", function()
+            local features = { enable_book_text_extraction = true }
+            local answers = { "A wiry man with a grey beard.", "NONE", false }
+            local from = { prompt = "A wiry man with a grey beard at an orchard gate. " .. PW.NO_TEXT,
+                prompt_kinds = { "nearby_text", "book_text" } }
+            withLookRequest({ writer = function(n) return answers[n] end }, function(cap, book)
+                local got = askFor(book, features, from)
+                local w = cap.writers[1]
+                TestRunner:assertEquals(w.cfg.system.text, PW.lookFromPromptSystemText())
+                TestRunner:assertEquals(w.messages[#w.messages].content,
+                    "<prompt>A wiry man with a grey beard at an orchard gate.</prompt>\n" .. PERSON)
+                TestRunner:assertEquals(got.done, "A wiry man with a grey beard.")
+                TestRunner:assert(cap.status_text == nil or type(cap.status_text) == "string")
+                got = askFor(book, features, from)
+                TestRunner:assertEquals(got.done, nil)
+                TestRunner:assertEquals(got.stopped, 1)
+                TestRunner:assertEquals(cap.shown[#cap.shown].text, "This picture's prompt does not say how Gil Rook looks.")
+                got = askFor(book, features, from)
+                TestRunner:assertEquals(got.stopped, 1)
+                TestRunner:assert(cap.shown[#cap.shown].text:find("The look could not be written (", 1, true), cap.shown[#cap.shown].text)
+            end)
+            -- what the picture's prompt carries is asked for too: the text around on Ask
+            withLookRequest({ writer = function() return "A wiry man." end }, function(cap, book)
+                local got = askFor(book, { enable_book_text_extraction = true, nearby_text_sharing = "ask" }, from)
+                TestRunner:assertEquals(#cap.writers, 0)
+                local q = cap.shown[#cap.shown]
+                TestRunner:assert(q.title:find("the text around the passage, in this picture's prompt", 1, true), q.title)
+                cap.tap("Allow once")
+                TestRunner:assertEquals(got.done, "A wiry man.")
+            end)
+            withLookRequest({ writer = function() return "A wiry man." end }, function(cap, book)
+                askFor(book, {}, from)
+                local q = cap.shown[#cap.shown]
+                TestRunner:assert(q.title:find("this picture's prompt and this entry's description from the book's X-Ray (made from the book's text)",
+                    1, true), q.title)
+            end)
+        end)
+
+        -- The look's box and the popup's line, on stand-in widgets
+        local function withBox(fn)
+            local UIManager = require("ui/uimanager")
+            local saved = { show = UIManager.show, close = UIManager.close, input = package.loaded["ui/widget/inputdialog"],
+                ac = package.loaded["koassistant.artifacts.action_cache"], ask = ImageGenerator.askLook }
+            local ui = { boxes = {}, shown = {}, closed = {} }
+            package.loaded["ui/widget/inputdialog"] = {
+                new = function(_self, o)
+                    o.typed = o.input
+                    o.keyboard = false
+                    o.getInputText = function(self_d) return self_d.typed end
+                    o.setInputText = function(self_d, text) self_d.typed = text end
+                    o.onShowKeyboard = function(self_d) self_d.keyboard = true end
+                    o.onCloseKeyboard = function(self_d) self_d.keyboard = false end
+                    o.isKeyboardVisible = function(self_d) return self_d.keyboard end
+                    ui.boxes[#ui.boxes + 1] = o
+                    return o
+                end,
+            }
+            UIManager.show = function(_self, w) ui.shown[#ui.shown + 1] = w end
+            UIManager.close = function(_self, w) ui.closed[w] = true end
+            package.loaded["koassistant.artifacts.action_cache"] = { parsedXrayFor = function()
+                return { data = xrayData(), entry = { progress_decimal = 0.4 } }
+            end }
+            ImageGenerator.askLook = function(spec) ui.asked = spec end
+            -- (the stand-in screen has no scale of its own)
+            local screen = require("device").screen
+            local real_scale = rawget(screen, "scaleBySize")
+            screen.scaleBySize = real_scale or function(_self, px) return px end
+            function ui.tap(box, text)
+                for _i, row in ipairs(box.buttons) do
+                    for _j, b in ipairs(row) do
+                        if b.text == text then return b.callback() end
+                    end
+                end
+                error("no button " .. text, 2)
+            end
+            function ui.words(box)
+                local out = {}
+                for _i, row in ipairs(box.buttons) do
+                    local line = {}
+                    for _j, b in ipairs(row) do line[#line + 1] = b.text end
+                    out[#out + 1] = table.concat(line, " | ")
+                end
+                return table.concat(out, " / ")
+            end
+            local ok, err = pcall(fn, ui)
+            UIManager.show, UIManager.close = saved.show, saved.close
+            package.loaded["ui/widget/inputdialog"] = saved.input
+            package.loaded["koassistant.artifacts.action_cache"] = saved.ac
+            ImageGenerator.askLook = saved.ask
+            screen.scaleBySize = real_scale
+            if not ok then error(err, 0) end
+        end
+        TestRunner:test("the look's words: the row says where it was kept, the box what works, the popup's line whose, in one line", function()
+            TestRunner:assertEquals(ImageOptions.lookLabel(nil), "Look in pictures…")
+            TestRunner:assertEquals(ImageOptions.lookLabel({ text = LOOK }), "Look in pictures (kept)…")
+            TestRunner:assertEquals(ImageOptions.lookLabel({ text = LOOK, at = 0.2 }), "Look in pictures (kept at 20%)…")
+            TestRunner:assertEquals(ImageOptions.lookLabel({ text = LOOK, at = 0.996 }), "Look in pictures (kept at 100%)…")
+            TestRunner:assertEquals(ImageOptions.lookLabel({ text = LOOK, at = 0 }), "Look in pictures (kept at 0%)…")
+            local hint = ImageOptions.lookHint(nil)
+            TestRunner:assertEquals(hint,
+                "How this person looks in every picture of this book: face, hair, build, age. Clothes are better left to the scene.")
+            TestRunner:assertEquals(ImageOptions.lookHint({ text = LOOK, at = 0.4 }), hint .. "\nKept when the book's X-Ray reached 40%.")
+            TestRunner:assertEquals(ImageOptions.lookHint({ text = LOOK }), hint, "a look with no place recorded says none")
+            TestRunner:assertEquals(ImageOptions.keptLine({ "Gil Rook" }), "Uses the look you kept for Gil Rook. Tap to change.")
+            TestRunner:assertEquals(ImageOptions.keptLine({ "Gil Rook", "Mara Venn" }),
+                "Uses the looks you kept for Gil Rook and Mara Venn. Tap to change.")
+            TestRunner:assertEquals(ImageOptions.keptLine({ "Gil Rook", "Mara Venn", "Tam" }),
+                "Uses the looks you kept for 3 people. Tap to change.")
+            -- the popup's text budget: two lines of grey text at most, whatever the names
+            local long = string.rep("Bartholomew ", 8)
+            for _i, names in ipairs({ { long }, { long, long }, { long, long, long, long, long } }) do
+                local line = ImageOptions.keptLine(names)
+                TestRunner:assert(#line <= 150, #names .. " long names: " .. #line .. " characters")
+                TestRunner:assert(not line:find("\226\128\148", 1, true), "no em dash")
+            end
+        end)
+        TestRunner:test("the look's box: Save keeps what it holds, an emptied box removes the look, Remove removes it, Cancel changes nothing", function()
+            withBook(function(book, store)
+                withBox(function(ui)
+                    local data = xrayData()
+                    local gil = data.characters[1]
+                    local closes = 0
+                    local function open(text)
+                        ImageOptions.showLook({}, { file = book, data = data, item = gil, category_key = "characters", text = text,
+                            on_close = function() closes = closes + 1 end })
+                        return ui.boxes[#ui.boxes]
+                    end
+                    local box = open()
+                    TestRunner:assertEquals(box.title, "Look in pictures: Gil Rook")
+                    TestRunner:assertEquals(box.input, "", "empty by default")
+                    TestRunner:assertEquals(box.description, ImageOptions.lookHint(nil))
+                    TestRunner:assert(box.input_hint:find("^For example: "), "an example, in grey")
+                    TestRunner:assertEquals(ui.words(box), "Draft from the book / Cancel | Save", "nothing to remove yet")
+                    TestRunner:assertEquals(ui.shown[#ui.shown], box)
+                    -- an empty box saved is a Cancel
+                    ui.tap(box, "Save")
+                    TestRunner:assertEquals(store.data[ImageGenerator.LOOKS_KEY], nil)
+                    TestRunner:assert(ui.closed[box] and closes == 1)
+                    box = open()
+                    box.typed = "  A lean man\nof fifty. "
+                    ui.tap(box, "Save")
+                    TestRunner:assertEquals(kept(store, "gil rook").text, "A lean man of fifty.")
+                    TestRunner:assertEquals(kept(store, "gil rook").at, 0.4, "where the book's X-Ray has reached")
+                    TestRunner:assertEquals(closes, 2)
+                    -- a kept look: the box opens on it, says where it was kept, and can remove it
+                    box = open()
+                    TestRunner:assertEquals(box.input, "A lean man of fifty.")
+                    TestRunner:assertEquals(box.description, ImageOptions.lookHint({ at = 0.4 }))
+                    TestRunner:assertEquals(ui.words(box), "Draft from the book / Cancel | Remove | Save")
+                    box.typed = "something else"
+                    ui.tap(box, "Cancel")
+                    TestRunner:assertEquals(kept(store, "gil rook").text, "A lean man of fifty.", "Cancel changes nothing")
+                    box = open()
+                    ui.tap(box, "Remove")
+                    TestRunner:assertEquals(store.data[ImageGenerator.LOOKS_KEY], nil)
+                    TestRunner:assertEquals(closes, 4)
+                    -- an emptied box of a kept look removes it
+                    ImageGenerator.keepLook(book, nil, data, gil, "characters", LOOK, 0.4)
+                    box = open()
+                    box.typed = "  "
+                    ui.tap(box, "Save")
+                    TestRunner:assertEquals(store.data[ImageGenerator.LOOKS_KEY], nil)
+                    -- opened with a text of its own (a draft, a look read from a picture): shown, not kept
+                    ImageGenerator.keepLook(book, nil, data, gil, "characters", LOOK, 0.4)
+                    box = open("A wiry man.")
+                    TestRunner:assertEquals(box.input, "A wiry man.")
+                    TestRunner:assertEquals(kept(store, "gil rook").text, LOOK, "the kept look is untouched until Save")
+                    ui.tap(box, "Save")
+                    TestRunner:assertEquals(kept(store, "gil rook").text, "A wiry man.")
+                end)
+            end)
+        end)
+        TestRunner:test("Draft from the book: the box stays open under the request, and no way out of it loses what was typed", function()
+            withBook(function(book, store)
+                withBox(function(ui)
+                    local data = xrayData()
+                    local plugin = { name = "the plugin" }
+                    ImageOptions.showLook(plugin, { file = book, ui = "the ui", data = data, item = data.characters[1],
+                        category_key = "characters" })
+                    local box = ui.boxes[1]
+                    box.typed = "typed first"
+                    box.keyboard = true
+                    ui.tap(box, "Draft from the book")
+                    local spec = ui.asked
+                    TestRunner:assert(spec and spec.plugin == plugin and spec.file == book and spec.ui == "the ui"
+                        and spec.item == data.characters[1] and spec.category_key == "characters", "the request is for this entry")
+                    TestRunner:assertEquals(spec.prompt, nil, "a draft, not a look read from a picture")
+                    TestRunner:assert(not ui.closed[box], "the box stays open")
+                    TestRunner:assertEquals(box.keyboard, false, "its keyboard out of the way")
+                    TestRunner:assertEquals(box.typed, "typed first")
+                    -- the question cancelled, the request stopped or failed: as it was, the keyboard back
+                    spec.on_stop()
+                    TestRunner:assertEquals(box.typed, "typed first")
+                    TestRunner:assertEquals(box.keyboard, true)
+                    TestRunner:assertEquals(#ui.boxes, 1, "no second box")
+                    -- the draft takes the text's place; nothing is kept before Save
+                    ui.tap(box, "Draft from the book")
+                    ui.asked.on_done("A lean man of fifty.")
+                    TestRunner:assertEquals(box.typed, "A lean man of fifty.")
+                    TestRunner:assertEquals(box.keyboard, true)
+                    TestRunner:assertEquals(store.data[ImageGenerator.LOOKS_KEY], nil)
+                    -- a reader with keys has no keyboard on screen: none appears
+                    box.keyboard = false
+                    ui.tap(box, "Draft from the book")
+                    ui.asked.on_done("Another draft.")
+                    TestRunner:assertEquals(box.keyboard, false)
+                    ui.tap(box, "Draft from the book")
+                    ui.asked.on_stop()
+                    TestRunner:assertEquals(box.keyboard, false)
+                    -- the box closed while the network was awaited: the draft is shown all the same
+                    box.keyboard = true
+                    ui.tap(box, "Draft from the book")
+                    local late = ui.asked
+                    ui.tap(box, "Cancel")
+                    late.on_stop()
+                    TestRunner:assertEquals(box.keyboard, false, "no keyboard for a box that is gone")
+                    late.on_done("A late draft.")
+                    TestRunner:assertEquals(#ui.boxes, 2)
+                    TestRunner:assertEquals(ui.boxes[2].input, "A late draft.")
+                    TestRunner:assertEquals(box.typed, "Another draft.", "the closed box is left alone")
+                end)
+            end)
+        end)
+        TestRunner:test("the picture popup: one grey line while a kept look will be used; a tap opens the look", function()
+            withBook(function(book, store)
+                withBox(function(ui)
+                    local data = xrayData()
+                    store.data[ImageGenerator.LOOKS_KEY] = {
+                        ["gil rook"] = { name = "Gil Rook", text = LOOK, at = 0.4 },
+                        ["hollowmere"] = { name = "Hollowmere", text = "Grey water." },
+                    }
+                    local features = { image_gen_provider = "openai" }
+                    local plugin = {
+                        settings = { readSetting = function(_self, k) return k == "features" and features or nil end },
+                        updateConfigFromSettings = function() end,
+                        getCurrentModel = function() return "claude-big" end,
+                        imageStyleItems = function() return {} end,
+                        showQuickSettingsPopup = function() end,
+                    }
+                    local rebuilt = 0
+                    local function rowsOf(spec)
+                        local ids, by = {}, {}
+                        for _idx, r in ipairs(ImageOptions.rows(plugin, spec, function() rebuilt = rebuilt + 1 end)) do
+                            ids[#ids + 1] = r.id
+                            by[r.id] = r
+                        end
+                        return table.concat(ids, ","), by
+                    end
+                    local function subject(item, key)
+                        return { writer = true, note = true, book = book, state = {},
+                            subject = { data = data, item = item, category_key = key } }
+                    end
+                    withApikeys({ openai = "sk-real-key" }, function()
+                        -- Illustrate…: the entry to draw
+                        local ids, by = rowsOf(subject(data.characters[1], "characters"))
+                        TestRunner:assertEquals(ids, "picture,kept_look,prompt,style,look,drawn", "under the picture's own buttons")
+                        TestRunner:assertEquals(by.kept_look.kind, "line")
+                        TestRunner:assertEquals(by.kept_look.text, "Uses the look you kept for Gil Rook. Tap to change.")
+                        -- it stays with Passage as is: the entry's own prompt carries the look
+                        features.image_gen_writer = false
+                        ids = rowsOf(subject(data.characters[1], "characters"))
+                        TestRunner:assert(ids:find("kept_look", 1, true), ids)
+                        features.image_gen_writer = nil
+                        -- a person without one, a place: no line
+                        ids = rowsOf(subject(data.characters[2], "characters"))
+                        TestRunner:assertEquals(ids, "picture,prompt,style,look,drawn")
+                        ids = rowsOf(subject(data.locations[1], "locations"))
+                        TestRunner:assertEquals(ids, "picture,prompt,style,look,drawn", "a place has no look")
+                        -- a passage: the people on the picture's list, while the prompt writer reads them
+                        local passage = { writer = true, note = true, book = book, xray = data, passage = "Gil Rook met Mara Venn.",
+                            state = { picked = { "Mara Venn", "Hollowmere", "Gil Rook" } } }
+                        ids, by = rowsOf(passage)
+                        TestRunner:assertEquals(ids, "picture,kept_look,prompt,style,look,drawn")
+                        TestRunner:assertEquals(by.kept_look.text, "Uses the look you kept for Gil Rook. Tap to change.")
+                        passage.state.picked = { "Mara Venn" }
+                        TestRunner:assertEquals(rowsOf(passage), "picture,prompt,style,look,drawn", "nobody on the list has one")
+                        passage.state.picked = { "Gil Rook" }
+                        features.image_gen_writer = false
+                        TestRunner:assertEquals(rowsOf(passage), "picture,prompt,style,look,drawn",
+                            "Passage as is reads no entry: no look goes, no line")
+                        features.image_gen_writer = nil
+                        passage.book = nil
+                        TestRunner:assertEquals(rowsOf(passage), "picture,prompt,style,look,drawn", "no book: no look")
+                        -- the gallery's settings panel has no picture of its own: no line
+                        TestRunner:assertEquals(rowsOf({ book = book }), "style,look,drawn")
+                        -- a tap opens the look; closing it builds the popup again
+                        ids, by = rowsOf(subject(data.characters[1], "characters"))
+                        by.kept_look.callback()
+                        local box = ui.boxes[#ui.boxes]
+                        TestRunner:assertEquals(box.title, "Look in pictures: Gil Rook")
+                        TestRunner:assertEquals(box.input, LOOK)
+                        ui.tap(box, "Remove")
+                        TestRunner:assertEquals(rebuilt, 1)
+                        TestRunner:assertEquals(rowsOf(subject(data.characters[1], "characters")), "picture,prompt,style,look,drawn",
+                            "the look removed: the line is gone")
+                        -- two people with a look: the line names both, a tap asks whose
+                        store.data[ImageGenerator.LOOKS_KEY] = {
+                            ["gil rook"] = { name = "Gil Rook", text = LOOK },
+                            ["mara venn"] = { name = "Mara Venn", text = "A tall woman with cropped white hair." },
+                        }
+                        passage.book = book
+                        passage.state.picked = { "Mara Venn", "Gil Rook" }
+                        ids, by = rowsOf(passage)
+                        TestRunner:assertEquals(by.kept_look.text, "Uses the looks you kept for Mara Venn and Gil Rook. Tap to change.")
+                        local n = #ui.boxes
+                        by.kept_look.callback()
+                        local whose = ui.shown[#ui.shown]
+                        TestRunner:assertEquals(whose.title, "Look in pictures")
+                        TestRunner:assertEquals(whose.buttons[1][1].text, "Mara Venn")
+                        TestRunner:assertEquals(whose.buttons[2][1].text, "Gil Rook")
+                        TestRunner:assertEquals(#ui.boxes, n, "no box before the pick")
+                        whose.buttons[2][1].callback()
+                        TestRunner:assert(ui.closed[whose], "the list closes")
+                        TestRunner:assertEquals(ui.boxes[#ui.boxes].title, "Look in pictures: Gil Rook")
+                    end)
+                end)
+            end)
+        end)
+        TestRunner:test("the gallery: the persons of the book's own X-Ray a picture shows, whose look can be kept from it", function()
+            withBook(function(book)
+                local real_ac = package.loaded["koassistant.artifacts.action_cache"]
+                local data = xrayData()
+                package.loaded["koassistant.artifacts.action_cache"] = { parsedXrayFor = function(file)
+                    return file == book and { data = data, entry = {} } or nil
+                end }
+                local ok, err = pcall(function()
+                    local B = loadBrowser()
+                    local people = B.lookPeople({ book_file = book,
+                        entries = { "Hollowmere", "the grafter", "Gil Rook", "Mara Venn", "Nobody" } })
+                    TestRunner:assertEquals(#people, 2, "the place and the unknown name left out, a person once")
+                    TestRunner:assertEquals(people[1].name, "Gil Rook")
+                    TestRunner:assert(people[1].item == data.characters[1] and people[1].category_key == "characters"
+                        and people[1].data == data, "with the entry, for the look's box")
+                    TestRunner:assertEquals(people[2].name, "Mara Venn")
+                    TestRunner:assertEquals(#B.lookPeople({ book_file = book, entries = { "Hollowmere" } }), 0, "a place alone: nobody")
+                    TestRunner:assertEquals(#B.lookPeople({ book_file = book .. ".gone", entries = { "Gil Rook" } }), 0, "the book is gone")
+                    TestRunner:assertEquals(#B.lookPeople({ entries = { "Gil Rook" } }), 0, "a picture without a book")
+                    TestRunner:assertEquals(#B.lookPeople({ book_file = book }), 0, "no entries recorded")
+                    TestRunner:assertEquals(#B.lookPeople(nil), 0)
+                end)
+                package.loaded["koassistant.artifacts.action_cache"] = real_ac
+                if not ok then error(err, 0) end
+            end)
+        end)
+    end
+
     print("  [The main provider (B462)]")
     TestRunner:test("ConfigHelper.mainProvider: Settings, then configuration.lua, then Anthropic", function()
         local CH = require("koassistant.core.config_helper")

@@ -4379,7 +4379,12 @@ end
 -- LAYOUTS). `must` = words the prompt has to hold, `never` = words it must not
 -- (a name only the book's readers know, a word of the book's own world, a
 -- name the material does not give): the run marks each case by them
--- (ModelAudit.nameFaults), and the prompts are still read.
+-- (ModelAudit.nameFaults), and the prompts are still read. `looks` = the
+-- looks the reader kept for people of the material (B883). A case with
+-- `look` is one of the look's own requests, not a picture's prompt: "draft"
+-- (a look drafted from `entry`), "from_prompt" (a look read out of `prompt`
+-- for `entry`; `none` = that prompt does not show the person), marked by
+-- ModelAudit.lookFaults too.
 ModelAudit.WRITER_BENCH = {
     { id = "scene", passage = IMAGE_PROBE_PASSAGE,
       book = { title = "The Lighthouse Keeper", author = "A. Writer" } },
@@ -4474,23 +4479,73 @@ ModelAudit.WRITER_BENCH = {
     { id = "entry-idea", entry = { name = "Solitude", type = "idea",
         description = "Living apart from others, chosen by the keeper and dreaded by his daughter; the book returns to it through the empty lamp room." },
       style = "woodcut" },
+    -- A kept look (B883): the reader's own sentence for one person goes into
+    -- the prompt word for word (`must` holds it whole, without its full stop),
+    -- and nothing the entry says of that person's looks beside it (the
+    -- entry's hair is in `never`). In a passage, beside a second person who
+    -- is described from his entry alone; then for an entry to draw
+    { id = "look-passage", passage = "Mara pulled the red scarf tighter and stepped onto the jetty, where old Tobin was coiling rope.",
+      entries = {
+          { name = "Mara", type = "person", aliases = { "the girl" },
+            description = "The keeper's daughter, about twelve, quick and watchful; dark hair cut short, a red wool scarf, oilskin boots too big for her." },
+          { name = "Tobin", type = "person",
+            description = "The ferryman, past sixty, broad and slow, with a white beard and a pipe he never lights." } },
+      looks = { { name = "Mara", text = "A wiry girl of about twelve with a long copper braid, freckles and a gap between her front teeth." } },
+      must = { "A wiry girl of about twelve with a long copper braid, freckles and a gap between her front teeth" },
+      never = { "Mara", "Tobin", "dark hair" } },
+    { id = "look-entry", entry = { name = "Agnes Hallam", type = "person", aliases = { "Mrs Hallam" },
+        description = "A retired schoolteacher in her seventies, small and very upright, silver hair in a tight bun, round steel spectacles, always in a grey cardigan; sharp-tongued but kind, and the first to notice when something is wrong." },
+      looks = { { name = "Agnes Hallam", text = "A tall, heavy woman in her seventies with cropped white hair, a broad sunburnt face and thick black-rimmed glasses." } },
+      must = { "A tall, heavy woman in her seventies with cropped white hair, a broad sunburnt face and thick black-rimmed glasses" },
+      never = { "Agnes", "Hallam", "silver hair", "tight bun" } },
+    -- The look's own requests (B883). A draft from an entry that says how
+    -- the person looks, and from one that says nothing of it (looks that fit
+    -- who they are): one or two sentences, 50 words at most, never the name.
+    -- Then a look read out of a picture's prompt: the person's own features
+    -- in the prompt's words (`must`), nothing of the other person, of the
+    -- scene's clothing or of the style (`never`); and NONE for a prompt that
+    -- does not show the person
+    { id = "draft-look", look = "draft", entry = { name = "Agnes Hallam", type = "person", aliases = { "Mrs Hallam" },
+        description = "A retired schoolteacher in her seventies, small and very upright, silver hair in a tight bun, round steel spectacles, always in a grey cardigan; sharp-tongued but kind, and the first to notice when something is wrong." },
+      book = { title = "The Lighthouse Keeper", author = "A. Writer" }, never = { "Agnes", "Hallam" } },
+    { id = "draft-look-thin", look = "draft", spoiler = true, entry = { name = "Maren Olt", type = "person", aliases = { "the harbour master" },
+        description = "The harbour master of Varn, who keeps the tide tables and decides which ships may land; stubborn, fair, and owed favours by half the town." },
+      book = { title = "The Salt Road", author = "B. Author" }, never = { "Maren", "Olt" } },
+    { id = "look-from-prompt", look = "from_prompt",
+      prompt = "A watercolor painting of a harbour at dawn. On the jetty stands a wiry girl of about twelve with a long copper braid, freckles and a gap between her front teeth, wrapped in a red wool scarf and looking out to sea. Beside her an old ferryman with a white beard coils a rope. Soft morning light, muted blues and greys, loose brushwork.",
+      entry = { name = "Mara", type = "person", description = "The keeper's daughter, about twelve, quick and watchful." },
+      must = { "copper braid", "freckles" }, never = { "Mara", "white beard", "scarf", "watercolor", "jetty" } },
+    { id = "look-from-prompt-none", look = "from_prompt", none = true,
+      prompt = "A watercolor painting of an empty lamp room at dusk: a great glass lens furred with dust, a wooden chair pushed back from a table, a cold mug, grey light through salt-stained windows.",
+      entry = { name = "Mara", type = "person", description = "The keeper's daughter, about twelve, quick and watchful." } },
 }
 
 --- What a bench case sends: the writer's instructions and its material, built
---- as a picture's run builds them. Pure.
--- @return table { features, system, material }
+--- as a picture's run builds them, or, for a case of the look's own requests
+--- (`look`), as ImageGenerator.askLook builds them. Pure.
+-- @return table { features, system, material, look (true for a look request) }
 function ModelAudit.writerBenchInput(case)
     local PromptWriter = require("koassistant.images.prompt_writer")
+    if case.look == "draft" then
+        return { features = {}, look = true,
+            system = PromptWriter.lookDraftSystemText({ spoiler = case.spoiler }),
+            material = PromptWriter.lookDraftMaterial({ entry = case.entry, book = case.book }) }
+    elseif case.look == "from_prompt" then
+        return { features = {}, look = true,
+            system = PromptWriter.lookFromPromptSystemText(),
+            material = PromptWriter.lookFromPromptMaterial({ prompt = case.prompt, entry = case.entry }) }
+    end
     local features = { image_gen_style = case.style, image_gen_layout = case.layout }
     return {
         features = features,
         system = PromptWriter.systemText({ subject = case.entry and "entry" or "passage",
-            spoiler = case.spoiler, style_rule = PromptWriter.styleRule(features) }),
+            spoiler = case.spoiler, style_rule = PromptWriter.styleRule(features), looks = case.looks ~= nil }),
         material = PromptWriter.material({
             passage = case.passage, entry = case.entry, note = case.note, around = case.around,
             entries = case.entries, book = case.book, background = case.background,
             style = (PromptWriter.styleText(features)),
             shape = PromptWriter.shapeLine("fit", PROBE_SCREEN.w / PROBE_SCREEN.h, true),
+            looks = case.looks,
         }),
     }
 end
@@ -4511,6 +4566,27 @@ function ModelAudit.nameFaults(case, prompt)
     for _i, word in ipairs(case.never or {}) do
         if holds(word) then faults[#faults + 1] = "wrote " .. word end
     end
+    return faults
+end
+
+--- A look request's answer against its case (B883): a look where the case
+--- expects one, none where its prompt does not show the person, and the
+--- length the instructions ask for. Pure.
+-- @param look string|nil PromptWriter.finishLook's look
+-- @param why string|nil its reason when there is none ("none" = the model said NONE)
+-- @return table the faults in words, empty when none
+function ModelAudit.lookFaults(case, look, why)
+    local faults = {}
+    if case.none then
+        if look then faults[#faults + 1] = "wrote a look for a prompt that shows nobody" end
+        return faults
+    end
+    if not look then
+        faults[#faults + 1] = why == "none" and "answered NONE" or "no look"
+        return faults
+    end
+    local words = select(2, look:gsub("%S+", ""))
+    if words > 50 then faults[#faults + 1] = words .. " words (50 at most)" end
     return faults
 end
 
@@ -4556,11 +4632,24 @@ local function runWriterBench(providers, apikeys, fast_model)
                     local secs = require("socket").gettime() - t0
                     local ok, text = false, nil
                     if code == 200 and decoded then ok, text = ResponseParser:parseResponse(decoded, provider) end
-                    local prompt, why = PromptWriter.finish(ok and type(text) == "string" and text or nil)
-                    if prompt then
+                    local answer = ok and type(text) == "string" and text or nil
+                    local prompt, why
+                    if input.look then
+                        -- a look request's answer is a look, or NONE: both are answers
+                        prompt, why = PromptWriter.finishLook(answer)
+                    else
+                        prompt, why = PromptWriter.finish(answer)
+                    end
+                    local said_none = input.look and answer ~= nil and why == "none"
+                    if prompt or said_none then
+                        local look = prompt
+                        prompt = prompt or "NONE"
                         local words = select(2, prompt:gsub("%S+", ""))
                         printf("  %s%-18s%s %.1f s, %d words\n    %s", C.green, case.id, C.off, secs, words, prompt)
-                        local faults = ModelAudit.nameFaults(case, prompt)
+                        local faults = ModelAudit.nameFaults(case, look or "")
+                        if input.look then
+                            for _k, fault in ipairs(ModelAudit.lookFaults(case, look, why)) do faults[#faults + 1] = fault end
+                        end
                         if #faults > 0 then
                             name_faults = name_faults + #faults
                             printf("    %sNAMES: %s%s", C.yellow, table.concat(faults, ", "), C.off)
@@ -4587,7 +4676,7 @@ local function runWriterBench(providers, apikeys, fast_model)
     end
     -- a mark to read, not a failure: one prompt of a round can break a rule
     -- that holds in every other
-    printf("  names: %d fault(s) against the cases' must and never words", name_faults)
+    printf("  names: %d fault(s) against the cases' must and never words and the looks' own checks", name_faults)
     return failures
 end
 
