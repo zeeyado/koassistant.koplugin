@@ -28,7 +28,8 @@ back at the end):
  10. The history: a step's page, the way to the earlier one, the page key at
      the end of the text to the later one.
  11. The names of other entries in a page's text: underlined where the page
-     first names each, an Arabic one too, and in a list. A tap on one, or just
+     first names each, an Arabic one too, a person by the first name alone, and
+     in a list. A tap on one, or just
      beside it, opens its card over the page, in each of the reader's three
      styles; a tap further off is the page's. A tap outside the card leaves
      the page as it was; one on it opens the entry's page, and ← leads back to
@@ -64,7 +65,7 @@ local PEOPLE = {
         .. '"Kept the harbor lantern and read the tide ledgers.", "file": "' .. V1 .. '"}]}',
     '{"name": "Gil Rook", "role": "Grafter", "description": "' .. paragraphs("Gil Rook", 24) .. '"}',
     '{"name": "Sorrel Dane", "role": "Carter", "description": "Sorrel Dane drives the supply cart.\\n\\nTamsin Vael’s'
-        .. ' first friend here, she brings سلمى her post, and Tamsin Vael pays."}',
+        .. ' first friend here, she brings سلمى her post, and Tamsin Vael pays. She keeps a graft for Gil too."}',
     '{"name": "سلمى", "role": "حارسة البستان", "description": "جاءت سلمى إلى الوادي بعد أحد عشر عاماً في الميناء."}',
 }
 local function xray(people, state)
@@ -481,9 +482,9 @@ do
     w = openEntry("Sorrel Dane")
     local said = linkWords(w)
     S.note("the names that are links: " .. said .. "; boxes: " .. #links(w))
-    S.check(said == "Tamsin Vael | سلمى",
-        "the page's text names two others: each a link once, the Arabic one too (" .. said .. ")")
-    S.check(tight(shown(w)):find(tight("Tamsin Vael’s first friend here, she brings سلمى her post, and Tamsin Vael pays."), 1, true) ~= nil,
+    S.check(said == "Tamsin Vael | سلمى | Gil",
+        "the page's text names three others: each a link once, the Arabic one and a first name alone too (" .. said .. ")")
+    S.check(tight(shown(w)):find(tight("Tamsin Vael’s first friend here, she brings سلمى her post, and Tamsin Vael pays. She keeps a graft for Gil too."), 1, true) ~= nil,
         "and the text reads as it did (" .. shown(w):sub(-90) .. ")")
     UIManager:forceRePaint()
     for _idx, l in ipairs(links(w)) do

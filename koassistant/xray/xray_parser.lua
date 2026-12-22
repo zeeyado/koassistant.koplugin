@@ -3875,6 +3875,93 @@ function XrayParser.finePieces(text)
     return pieces
 end
 
+-- Words after which a capitalized word is not somebody's own name: an
+-- article ("the Rook lands", "les Rook", "The Captain"), and the words that
+-- name a person after another one ("Ibn Rook", "Abu Rook")
+local NO_NAME_AFTER = {}
+for word in ("the le la les el los las il lo gli ibn bin bint abu abi umm banu"):gmatch("%a+") do
+    NO_NAME_AFTER[word] = true
+end
+
+local short_names_memo = setmetatable({}, { __mode = "k" })
+
+--- A person's first and last name, by which a text calls them without the
+--- X-Ray listing it ("Gil" and "Rook" for "Mr. Gil Rook"): of the entry's own
+--- name and of its other names. Of a description there are none ("The
+--- Captain", "Gil's father"), nor a last name after a small word ("Gil of
+--- Rook": the place's name).
+--- @param item table a person's entry
+--- @param set table its matchTermSet (what the answer is kept under)
+--- @param firsts boolean first names count, as in a novel. In nonfiction the
+---   people are called by their last names, and among them are groups, whose
+---   first word is a word like any other ("Northern League")
+--- @return table [folded word] = { word = as written, first = the first name
+---   of the entry's own name, doubt = names nobody by itself: a first name in
+---   nonfiction, a word of a bracketed part (it tells entries apart) }
+local function shortNames(item, set, firsts)
+    local out = short_names_memo[set]
+    if out then return out end
+    out = {}
+    local function add(word, own_first, doubt)
+        if #word <= 2 or not startsUpper(word) or XrayParser.allCaps(word) then return end
+        local form = trimSpaces(XrayParser.matchNormalize(word))
+        local had = out[form]
+        if had then
+            had.first, had.doubt = had.first or own_first, had.doubt and doubt
+        else
+            out[form] = { word = word, first = own_first, doubt = doubt }
+        end
+    end
+    local function read(name, own, bracket)
+        local words, names = {}, {}
+        for word in name:gmatch("%S+") do words[#words + 1] = word end
+        if #words < 2 and not bracket or NO_NAME_AFTER[foldCase(words[1] or "")] then return end
+        for i, word in ipairs(words) do
+            if XrayParser.matchNormalize(word):find("'s?$") then return end
+            -- (a title or an initial with its period is no name)
+            if not word:find("%.$") then
+                names[#names + 1] = { word = word:gsub("^%p+", ""):gsub("%p+$", ""), at = i }
+            end
+        end
+        local first, last = names[1], names[#names]
+        if not first then return end
+        if first ~= last or bracket then add(first.word, own and firsts, bracket or not firsts) end
+        local before = (words[last.at - 1] or ""):gsub("^%p+", "")
+        if startsUpper(before) and not NO_NAME_AFTER[foldCase(before)] then add(last.word, false, bracket) end
+    end
+    local function readAll(name, own)
+        if type(name) ~= "string" then return end
+        read(name:gsub("%s*%(.-%)%s*", " "), own)
+        for inner in name:gmatch("%((.-)%)") do read(inner, false, true) end
+    end
+    if not item._name_off then readAll(getItemSearchName(item), true) end
+    for _idx, alias in ipairs(ensure_array(item.aliases) or {}) do readAll(alias) end
+    short_names_memo[set] = out
+    return out
+end
+
+--- How a text writes the capitalized word at [s, e]: nil when it is part of
+--- more there (another capitalized word beside it, a hyphen, an article:
+--- "Miss Rook", "Gil Tarr", "the Rook lands"), else by itself, "first" in
+--- its sentence, where a capital proves nothing, or "inside" it.
+local function standsAlone(text, s, e)
+    local before, after = text:sub(math.max(1, s - 60), s - 1), text:sub(e + 1, e + 40)
+    if before:find("[%w\128-\255]%-$") or after:find("^%-[%w\128-\255]") then return nil end
+    if startsUpper(after:match("^%s+%p*(%S+)") or "") then return nil end
+    local prev = before:match("(%S+)%s+$")
+    if prev then
+        prev = prev:gsub("^%p+", "")
+        if NO_NAME_AFTER[foldCase(prev)] then return nil end
+        if startsUpper(prev) then
+            local title = prev:match("^(.-)%.$")
+            if title and (#title == 1 or XrayParser.ABBREVIATIONS[foldCase(title)]) then return nil end
+            -- (a comma or a sentence's end between them parts the two)
+            if isWordCharAt(prev, #prev, true) then return nil end
+        end
+    end
+    return XrayParser.startsSentence(before) and "first" or "inside"
+end
+
 --- Finds the entries of an X-Ray that a page of text names, each where the
 --- page first names it: an entry's page shows those names as links. Names
 --- match as in the book (the one matcher, with the reader's own names and
@@ -3884,6 +3971,12 @@ end
 --- name it is, else for the one the page's entry is connected with, else not
 --- at all: "Anne" is another name of one Anne and part of the full name of
 --- the other, and a link to the wrong one is worse than none.
+--- A person is found by the first or last name alone too (shortNames), where
+--- the text writes it by itself (standsAlone) and the X-Ray does so inside a
+--- sentence somewhere. It means the only one who has it, else the one whose
+--- own first name it is, else nobody. A connection does not decide here: of
+--- two people with one first name the page's entry is as often connected with
+--- the other one (measured: docs/xray_panel_plan.md).
 --- @param data table Parsed X-Ray data
 --- @param text string the whole page as text: only the entries it names are
 ---   looked for in its lines
@@ -3898,24 +3991,82 @@ function XrayParser.nameFinder(data, text, opts)
     local own = opts and opts.own
     local linked = opts and opts.linked or {}
     local hay = XrayParser.matchNormalize(text)
+    local words = {}
+    for _idx, piece in ipairs(XrayParser.finePieces(hay)) do words[piece.text] = true end
+    -- German writes every noun with a capital ("im Alter"), so there one
+    -- marks no name: its texts, told by their small words, are left at the
+    -- names listed
+    local german = words["und"] or words["eine"] or words["ein"] or words["ist"]
+    local categories = XrayParser.getCategories(data)
     local named, capitals, others = {}, false, false
-    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
+    local bearers = {} -- (words of the page: who has it as first or last name)
+    for _idx, cat in ipairs(categories) do
         if not TEXT_MATCH_EXCLUDED[cat.key] then
+            local people = not german and (cat.key == "characters" or cat.key == "key_figures")
+            local function entryOf(item, set)
+                return { item = item, set = set, category_key = cat.key, category_label = cat.label }
+            end
             for _idx2, item in ipairs(cat.items) do
                 local set = XrayParser.matchTermSet(item)
                 for _idx3, form in ipairs(set and set.all or {}) do
                     if hay:find(form, 1, true) then
-                        named[#named + 1] = { item = item, set = set, category_key = cat.key,
-                            category_label = cat.label }
+                        named[#named + 1] = entryOf(item, set)
                         capitals = capitals or set.caps ~= nil
                         others = others or item ~= own
                         break
                     end
                 end
+                for form, short in pairs(people and set and shortNames(item, set, cat.key == "characters") or {}) do
+                    if words[form] or form:find("%p") and hay:find(form, 1, true) then
+                        bearers[form] = bearers[form] or {}
+                        table.insert(bearers[form], { who = entryOf(item, set), short = short })
+                    end
+                end
             end
         end
     end
-    if not others then return nil end
+
+    -- Whom a first or last name alone means (nil: no telling, or an entry
+    -- lists it and the names above decide)
+    local function bearerOf(form, list)
+        local first
+        for _idx, b in ipairs(list) do
+            if b.who.item == own then return nil end
+            if b.short.first then first = first == nil and b or false end
+        end
+        for _idx, who in ipairs(named) do
+            if who.set.source[form] then return nil end
+        end
+        if #list == 1 then return not list[1].short.doubt and list[1] or nil end
+        return first or nil
+    end
+    -- Whether the X-Ray writes a word as a name: with its capital inside a
+    -- sentence, on this page or in another entry ("Will he come?" says nothing)
+    local function writtenAsName(word)
+        local function inside(t)
+            for _idx, sp in ipairs(t:find(word, 1, true) and XrayParser._collectMatchSpans(t, word) or {}) do
+                if standsAlone(t, sp[1], sp[2]) == "inside" then return true end
+            end
+        end
+        if inside(text) then return true end
+        for _idx, cat in ipairs(categories) do
+            for _idx2, item in ipairs(cat.items) do
+                for _key, value in pairs(type(item) == "table" and item or {}) do
+                    if type(value) == "string" and inside(value) then return true end
+                end
+            end
+        end
+        return false
+    end
+    local alone = {} -- (the words found by themselves, with whom each means)
+    for form, list in pairs(bearers) do
+        local b = bearerOf(form, list)
+        if b and writtenAsName(b.short.word) then
+            alone[#alone + 1] = { who = b.who, set = { all = { form }, caps = { [form] = 1 } } }
+        end
+    end
+    if not others and #alone == 0 then return nil end
+    capitals = capitals or #alone > 0
 
     -- Whether a form is part of the full name of the page's own entry or of
     -- one it is connected with
@@ -3961,6 +4112,14 @@ function XrayParser.nameFinder(data, text, opts)
                 found[#found + 1] = o
             end
         end
+        for _idx, a in ipairs(alone) do
+            for _idx2, o in ipairs(XrayParser.occurrencesIn(norm, a.set, nil, keep)) do
+                if standsAlone(keep, o[1], o[2]) then
+                    o.who, o.alone = a.who, true
+                    found[#found + 1] = o
+                end
+            end
+        end
         table.sort(found, function(a, b)
             if a[1] ~= b[1] then return a[1] < b[1] end
             return a[2] > b[2]
@@ -3978,7 +4137,7 @@ function XrayParser.nameFinder(data, text, opts)
             if f and s > taken then
                 local first, last = pieces[f].at, pieces[l].at + #pieces[l].text - 1
                 local name = line:sub(first, last)
-                local o = meant(sharing, name)
+                local o = sharing[1].alone and sharing[1] or meant(sharing, name)
                 if o and not done[o.who.item] then
                     done[o.who.item] = true
                     out[#out + 1] = { s = first, e = last, name = name, item = o.who.item,

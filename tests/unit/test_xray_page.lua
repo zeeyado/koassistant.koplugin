@@ -9,8 +9,9 @@
 --   * the page as text, for Plain Text and for a chat about words selected
 --   * one block for each other book of the group, never two
 --   * the names of other entries in its running text are links: which entry a
---     name means (or none, when there is no telling), each one once, to the
---     letter; none where a tap on a link does nothing
+--     name means (or none, when there is no telling), a person's first or last
+--     name alone too, each one once, to the letter; none where a tap on a link
+--     does nothing
 --   * the window: its text's ends lead to the page before and after, its
 --     keys, its gear, the mouse wheel, a turned screen
 -- What a screen shows of it: tests/scenarios/s28_xray_pages.lua.
@@ -250,6 +251,108 @@ TestRunner:test("a name that can mean two entries: whose own name it is, else th
     eq(named(data, { "Anne left." }, { own = anne }), "", "or of the page's own entry")
     eq(named(data, { "Anne left." }, { own = gil, linked = { [anne] = true, [loom] = true } }), "1:Anne>Mrs. Loom")
     TestRunner:assertTrue(bird ~= nil)
+end)
+
+-- A novel's X-Ray that lists its people by their full names only
+local function weir()
+    return { characters = {
+        { name = "Mira Fenn", description = "Rows by night, for Osric mostly." },
+        { name = "Osric Dunmere", description = "Keeps the weir with Mira, against Tarr." },
+        { name = "Mr. Hollis Tarr", aliases = { "Captain Tarr" }, description = "Buys boats from Dunmere." },
+    }, locations = {
+        { name = "Ashford Mill", description = "Burnt down." },
+    } }
+end
+
+TestRunner:test("a person by the first or the last name alone, where the text writes it by itself", function()
+    local data = weir()
+    local mill = data.locations[1]
+    local function says(line, opts) return named(data, { line }, opts or { own = mill }) end
+    eq(says("It was Osric's; later Mira’s, and Tarr burnt it."),
+        "1:Osric>Osric Dunmere | 1:Mira>Mira Fenn | 1:Tarr>Mr. Hollis Tarr")
+    eq(says("Once Osric Dunmere’s. Dunmere sold it, and Osric wept."), "1:Osric Dunmere>Osric Dunmere", "each once")
+    -- a sentence's first word has its capital anyway: a name when the X-Ray
+    -- writes it so inside a sentence, on this page or in another entry
+    eq(says("Osric's sister lives there."), "1:Osric>Osric Dunmere")
+    eq(says("Hollis's sister lives there."), nil)
+    eq(says("Hollis's sister lives there, near Hollis."), "1:Hollis>Mr. Hollis Tarr")
+    -- part of more: somebody else's name, a family's, a thing of theirs
+    for _idx, line in ipairs({ "Sold to Miss Dunmere.", "Sold to Osric Vale.", "Sold by the Dunmere boys.", "By Dunmere-Vale.",
+        "Sold to Mrs. Tarr.", "Sold to J. Tarr.", "A mira, an osric.", "Among the Miras." }) do
+        eq(says(line) or "", "", line)
+    end
+    eq(says("From Vale. Tarr bought it, (Osric) said: “Mira…”"), "1:Tarr>Mr. Hollis Tarr | 1:Osric>Osric Dunmere | 1:Mira>Mira Fenn")
+    -- the page's own person is none, and a place's name is never cut short
+    eq(says("He and Mira of Ashford.", { own = data.characters[2] }), "1:Mira>Mira Fenn")
+    eq(says("Osric keeps it, and Dunmere sells it.", { own = data.characters[2] }), nil)
+end)
+
+TestRunner:test("a first name two people have: whose own it is, else nobody; no connection decides it", function()
+    local data = weir()
+    local mill = data.locations[1]
+    local mira, osric = data.characters[1], data.characters[2]
+    local function says(line, opts) return named(data, { line }, opts or { own = mill }) or "" end
+    -- the daughter has it as another name only
+    data.characters[4] = { name = "Mrs. Tarr", aliases = { "Mira Tarr" }, description = "Her daughter." }
+    eq(says("The ghost of Mira."), "1:Mira>Mira Fenn")
+    eq(says("The ghost of Mira.", { own = mill, linked = { [data.characters[4]] = true } }), "1:Mira>Mira Fenn",
+        "also where the page's entry is connected with the other one")
+    eq(says("The ghost of Mira.", { own = data.characters[4] }), "", "nor on the page of the other one")
+    -- both have it as their own
+    data.characters[4].name = "Mira Tarr"
+    eq(says("The ghost of Mira."), "")
+    eq(says("The ghost of Mira.", { own = mill, linked = { [mira] = true } }), "")
+    -- a last name of several is a family's
+    eq(says("It passed to Tarr."), "")
+    -- a bracketed part tells entries apart: it names nobody and takes no name away
+    data.characters[4] = { name = "The clerk (Dane)", description = "." }
+    data.characters[5] = { name = "Widow (Osric Hale)", description = "." }
+    eq(says("With a Dane, a Hale and Osric."), "1:Osric>Osric Dunmere")
+    eq(says("It passed to Dunmere.", { own = mill }), "1:Dunmere>Osric Dunmere")
+    data.characters[5].name = "Widow (Ann Dunmere)"
+    eq(says("It passed to Dunmere."), "", "but it leaves a last name in doubt")
+    -- a word an entry lists as its name is that entry's, as before
+    data.characters[5] = { name = "Osric", description = "A mule." }
+    eq(says("With Osric."), "1:Osric>Osric")
+    TestRunner:assertTrue(osric ~= nil)
+end)
+
+TestRunner:test("no first or last name in a description, after a small word, in capitals, or where the reader switched it off", function()
+    local mill = { name = "Ashford Mill", description = "." }
+    local function says(name, line, off)
+        local data = { characters = { { name = name, description = "." } }, locations = { mill } }
+        data.characters[1]._name_off = off
+        return named(data, { line }, { own = mill }) or ""
+    end
+    eq(says("The Harbour Clerk", "It fell to Harbour and Clerk."), "")
+    eq(says("Osric's Father", "It fell to Osric and Father."), "")
+    eq(says("Mira of Ashdown", "It fell to Mira of Ashdown."), "1:Mira of Ashdown>Mira of Ashdown")
+    eq(says("Mira of Ashdown", "It fell to Ashdown and Mira."), "1:Mira>Mira of Ashdown", "a place's name is no last name")
+    eq(says("Ibn Tarr", "It fell to Tarr."), "")
+    eq(says("Gil abu Tarr", "It fell to Tarr."), "")
+    eq(says("Mira VIII", "In part VIII of it."), "")
+    eq(says("Mira Fenn", "It fell to Mira."), "1:Mira>Mira Fenn")
+    eq(says("Mira Fenn", "It fell to Mira.", true), "")
+    -- a name with a hyphen, and one with an accent, are whole words
+    eq(says("Anne-Lise Bégin", "It fell to Anne-Lise."), "1:Anne-Lise>Anne-Lise Bégin")
+    eq(says("Lise Bégin", "It fell to Zoé-Lise and Bégin."), "1:Bégin>Lise Bégin")
+end)
+
+TestRunner:test("nonfiction: last names alone, for a group's first word is a word like any other", function()
+    local data = { key_figures = {
+        { name = "Hollis Tarr", description = "." }, { name = "Northern League", description = "." },
+        { name = "Lord Vale", description = "." }, { name = "Vale Moran", description = "." },
+    }, locations = { { name = "Ashford Mill", description = "." } } }
+    local own = { own = data.locations[1] }
+    eq(named(data, { "By Northern law, says Tarr." }, own), "1:Tarr>Hollis Tarr")
+    eq(named(data, { "By a law, says Hollis, or Vale." }, own), nil, "and a first name leaves a last name in doubt")
+end)
+
+TestRunner:test("German writes every noun with a capital: there names are links as listed only", function()
+    local data = { characters = { { name = "Alter Diener", aliases = { "Osric" }, description = "." },
+        { name = "Mira Fenn", description = "." } }, locations = { { name = "Mühle", description = "." } } }
+    eq(named(data, { "Im Alter von 16 Jahren kam Mira, und Osric blieb." }, { own = data.locations[1] }), "1:Osric>Alter Diener")
+    eq(named(data, { "Eine Frau, die im Alter kam: Mira Fenn." }, { own = data.locations[1] }), "1:Mira Fenn>Mira Fenn")
 end)
 
 TestRunner:test("the reader's own rules for a name hold: switched off, capitals only", function()
