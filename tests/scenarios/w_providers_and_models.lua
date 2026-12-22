@@ -17,7 +17,7 @@ S.features({
         default_model = "local-model", api_key_required = false,
     } },
     favorite_models = { { provider = "anthropic", model = "claude-opus-5-5" } },
-    tier_overrides = { anthropic = { fast = "claude-sonnet-5" } },
+    tier_overrides = { anthropic = { fast = "claude-sonnet-5-5" } },
     ollama_endpoints = { list = { { url = "http://192.168.1.30:11434", name = "Desk PC" } } },
 })
 W.fileKeys({ anthropic = "sk-ant-api03-wikishotfile00000000000000000000000000000000000000000",
