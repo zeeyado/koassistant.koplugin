@@ -15198,13 +15198,6 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
             ui = self.ui,
             plugin = self,
             document_path = file,
-            on_save_notebook = file and function(text)
-              local Notebook = require("koassistant.chat.notebook")
-              local notebook_path = Notebook.getPath(file)
-              if notebook_path then
-                Notebook.append(notebook_path, "\n---\n\n" .. text .. "\n")
-              end
-            end,
             on_save_state = file and function(state)
               local ActionCache = require("koassistant.artifacts.action_cache")
               ActionCache.updateField(file, cache_key, "quiz_state", state)

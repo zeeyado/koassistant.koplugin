@@ -564,26 +564,23 @@ function Notebook.formatSnippet(text, page_info, timestamp)
     return "\n---\n\n" .. header .. "\n\n" .. text .. "\n"
 end
 
---- Append a raw text snippet to a book's notebook (auto-creates the notebook)
---- Storage-layer entry shared by the highlight-menu button and all selection popups;
---- UI feedback belongs to callers (ChatGPTViewer.appendSnippetToNotebook).
+--- Add a finished entry to a book's notebook: THE way a passage or a quiz's
+--- results get there (never Notebook.append on a path of the caller's own:
+--- in vault mode that name can be another book's file). A book without a
+--- notebook gets one first, and the list of notebooks is kept fresh.
 --- @param document_path string|nil The document file path (nil/general/library → error)
---- @param text string The snippet text
---- @param opts table|nil Options: page_info (reader origin), timestamp (tests)
+--- @param entry string The formatted entry
 --- @return boolean success
 --- @return string|nil error User-displayable error message if failed
-function Notebook.appendSnippet(document_path, text, opts)
-    if not text or text == "" then
-        return false, _("No text selected")
-    end
+function Notebook.addEntry(document_path, entry)
     local notebook_path = Notebook.getPath(document_path)
     if not notebook_path then
         return false, Notebook.getPathError(document_path)
     end
     -- Auto-create notebook if needed (writes proper header/frontmatter).
     -- create/append return raw internal error strings — wrap them in a localized
-    -- frame here so every appendSnippet error is user-displayable (getPathError
-    -- messages above are already localized).
+    -- frame here so every error is user-displayable (getPathError messages
+    -- above are already localized).
     if not Notebook.exists(document_path) then
         local ok, err = Notebook.create(document_path)
         if not ok then
@@ -593,7 +590,6 @@ function Notebook.appendSnippet(document_path, text, opts)
         notebook_path = Notebook.getPath(document_path)
         if not notebook_path then return false, Notebook.getPathError(document_path) end
     end
-    local entry = Notebook.formatSnippet(text, opts and opts.page_info, opts and opts.timestamp)
     local ok, err = Notebook.append(notebook_path, entry)
     if not ok then
         return false, T(_("Failed to save to notebook: %1"), err or "unknown")
@@ -607,6 +603,22 @@ function Notebook.appendSnippet(document_path, text, opts)
         G_reader_settings:flush()
     end
     return true, nil
+end
+
+--- Append a raw text snippet to a book's notebook (auto-creates the notebook)
+--- Storage-layer entry shared by the highlight-menu button and all selection popups;
+--- UI feedback belongs to callers (ChatGPTViewer.appendSnippetToNotebook).
+--- @param document_path string|nil The document file path (nil/general/library → error)
+--- @param text string The snippet text
+--- @param opts table|nil Options: page_info (reader origin), timestamp (tests)
+--- @return boolean success
+--- @return string|nil error User-displayable error message if failed
+function Notebook.appendSnippet(document_path, text, opts)
+    if not text or text == "" then
+        return false, _("No text selected")
+    end
+    return Notebook.addEntry(document_path,
+        Notebook.formatSnippet(text, opts and opts.page_info, opts and opts.timestamp))
 end
 
 --- Save chat to notebook (convenience function)

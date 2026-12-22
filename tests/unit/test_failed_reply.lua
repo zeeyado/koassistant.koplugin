@@ -7,8 +7,7 @@
 -- as a first request's is.
 --
 -- Driven through the plugin's real code with the dialogs recorded
--- (tests/lib/ui_recorder.lua). The whole path, stream and retry included, runs
--- in the real app: live l177 and l178.
+-- (tests/lib/ui_recorder.lua).
 --
 -- Run: lua tests/unit/test_failed_reply.lua  (or lua tests/run_tests.lua --unit)
 

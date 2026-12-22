@@ -14868,13 +14868,6 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                             ui = ui,
                             plugin = plugin,
                             document_path = quiz_file,
-                            on_save_notebook = quiz_file and function(text)
-                                local Notebook = require("koassistant.chat.notebook")
-                                local notebook_path = Notebook.getPath(quiz_file)
-                                if notebook_path then
-                                    Notebook.append(notebook_path, "\n---\n\n" .. text .. "\n")
-                                end
-                            end,
                             on_save_state = quiz_file and function(state)
                                 local ActionCache = require("koassistant.artifacts.action_cache")
                                 ActionCache.updateField(quiz_file, quiz_cache_key, "quiz_state", state)

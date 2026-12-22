@@ -46,7 +46,7 @@ end
 
 local QuizViewer = InputContainer:extend{
     quiz_data = nil,      -- parsed quiz data from QuizParser
-    opts = nil,           -- { title, chapter, book_author, on_save_notebook, on_save_state }
+    opts = nil,           -- { title, chapter, book_author, ui, plugin, document_path, on_save_state }
     width = nil,
     height = nil,
 
@@ -846,19 +846,24 @@ function QuizViewer:_exportResults()
     end
 end
 
---- Save quiz results to notebook
+--- Save quiz results to the notebook of the quiz's book, and say what happened
 function QuizViewer:_saveToNotebook()
-    local text = self:_buildResultText()
-    if self.opts and self.opts.on_save_notebook then
-        self.opts.on_save_notebook(text)
+    local path = self.opts and self.opts.document_path
+    if not path then
+        UIManager:show(InfoMessage:new{
+            text = _("Notebook not available for this book."),
+        })
+        return
+    end
+    local ok, err = require("koassistant.chat.notebook").addEntry(path,
+        "\n---\n\n" .. self:_buildResultText() .. "\n")
+    if ok then
         UIManager:show(InfoMessage:new{
             text = _("Quiz results saved to notebook."),
             timeout = 2,
         })
     else
-        UIManager:show(InfoMessage:new{
-            text = _("Notebook not available for this book."),
-        })
+        UIManager:show(InfoMessage:new{ text = err or _("Failed to save to notebook") })
     end
 end
 
