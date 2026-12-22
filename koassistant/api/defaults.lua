@@ -12,7 +12,7 @@ local function getDefaultModel(provider)
     -- This is intentional duplication for reliability (don't remove!)
     -- Primary source of truth remains: koassistant/request/model_lists.lua
     local fallbacks = {
-        anthropic = "claude-sonnet-5-5",
+        anthropic = "claude-sonnet-5-6",
         openai = "gpt-5.5",
         deepseek = "deepseek-flash",
         gemini = "gemini-4-hydrogen",
@@ -20,7 +20,7 @@ local function getDefaultModel(provider)
         groq = "openai/gpt-oss-120b",
         mistral = "mistral-large-latest",
         xai = "grok-4.7",
-        openrouter = "anthropic/claude-sonnet-5.5",
+        openrouter = "anthropic/claude-sonnet-5.6",
         bedrock = "deepseek.v3.2",
         requesty = "openai/gpt-4o-mini",
         opencode = "deepseek-v4.1-flash",

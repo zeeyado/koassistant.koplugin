@@ -33,7 +33,7 @@ return {
         -- Per-model overrides are keyed "provider/model". Usually set this in the UI instead.
         reasoning_prefs = {
             stance = "default",
-            -- models = { ["anthropic/claude-opus-5-5"] = { state = "on", effort = "high" } },
+            -- models = { ["anthropic/claude-opus-5-6"] = { state = "on", effort = "high" } },
         },
     },
 }

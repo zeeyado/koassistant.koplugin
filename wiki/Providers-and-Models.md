@@ -118,7 +118,7 @@ The credits arrive each billing month, are spent before any credits you bought, 
 
 ## Choosing a provider and model
 
-**Settings → Model** is one row for both: it reads "Model: claude-sonnet-5-5 (Anthropic)", or whatever you use. Tap it for the provider and model menu (33 built-in providers plus your custom ones). The Provider and Model buttons of the Quick Settings panel open shorter versions of the same lists ([Setup, Gestures and Panels](Setup-Gestures-and-Panels)).
+**Settings → Model** is one row for both: it reads "Model: claude-sonnet-5-6 (Anthropic)", or whatever you use. Tap it for the provider and model menu (33 built-in providers plus your custom ones). The Provider and Model buttons of the Quick Settings panel open shorter versions of the same lists ([Setup, Gestures and Panels](Setup-Gestures-and-Panels)).
 
 ### The provider list
 
@@ -293,7 +293,7 @@ The first model in each provider's list is its default. These tables are generat
 <!-- generated: defaults -->
 | Provider | Default | Also listed |
 |----------|---------|-------------|
-| **Anthropic** | `claude-sonnet-5-5` | `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-sonnet-5`, `claude-opus-5`, `claude-fable-5-1` |
+| **Anthropic** | `claude-sonnet-5-6` | `claude-opus-5-6`, `claude-fable-5-2`, `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-1` |
 | **OpenAI** | `gpt-6.1-terra` | `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6-luna`, `gpt-5.6-terra`, `gpt-6.1-sol`, `gpt-6.2-astra`, `gpt-5.6-luna` |
 | **OpenAI Subscription** | `gpt-6-luna` | `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-5.6-luna` |
 | **DeepSeek** | `deepseek-flash` | `deepseek-v4-pro` |
@@ -301,8 +301,8 @@ The first model in each provider's list is its default. These tables are generat
 | **Groq** | `openai/gpt-oss-120b` | `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` |
 | **Mistral** | `mistral-large-4` | `mistral-large-latest`, `mistral-medium-latest`, `mistral-small-latest`, `ministral-14b-latest`, `ministral-8b-latest`, `ministral-3b-latest` |
 | **xAI** | `grok-4.7` | `grok-4.6`, `grok-4.5`, `grok-4.3`, `grok-4.20-0309-non-reasoning`, `grok-4.20-0309-reasoning` |
-| **OpenRouter** | `anthropic/claude-sonnet-5.5` | `anthropic/claude-opus-5.5`, `anthropic/claude-fable-5.2`, `anthropic/claude-haiku-5.5`, `anthropic/claude-sonnet-5.6`, `anthropic/claude-opus-5.6`, `anthropic/claude-sonnet-5`, `anthropic/claude-opus-5`, `anthropic/claude-fable-5.1` and 37 more |
-| **Perplexity** | `perplexity/sonar` | `openai/gpt-6-luna`, `openai/gpt-6.2-sol`, `openai/gpt-6.1-sol`, `openai/gpt-6.1-terra`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-sonnet-5-6`, `anthropic/claude-haiku-5-5`, `google/gemini-3.8-flash` and 2 more |
+| **OpenRouter** | `anthropic/claude-sonnet-5.6` | `anthropic/claude-opus-5.6`, `anthropic/claude-fable-5.2`, `anthropic/claude-haiku-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-opus-5.5`, `anthropic/claude-fable-5.1`, `openai/gpt-6.1-terra`, `openai/gpt-6.2-sol` and 35 more |
+| **Perplexity** | `perplexity/sonar` | `openai/gpt-6-luna`, `openai/gpt-6.2-sol`, `openai/gpt-6.1-sol`, `openai/gpt-6.1-terra`, `anthropic/claude-sonnet-5-6`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-haiku-5-5`, `google/gemini-3.8-flash` and 2 more |
 | **Z.AI** | `glm-5.2` | `glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.1`, `glm-5`, `glm-5-turbo`, `glm-4.7` and 1 more |
 | **Cohere** | `command-a-plus-05-2026` | `command-a-reasoning-08-2025`, `command-r7b-12-2024` |
 | **Kimi** | `kimi-k3` | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` |
@@ -330,7 +330,7 @@ The community hosts ship short built-in lists (the first id is the default). Som
 | Provider | Built-in list |
 |----------|---------------|
 | **SambaNova** | `gpt-oss-120b`, `GLM-5.3`, `MiniMax-M3.1-Flash`, `gemma-4-31B-it` |
-| **Requesty** | `openai/gpt-6-luna`, `openai/gpt-5.5`, `openai/gpt-5.4`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-opus-5-5`, `anthropic/claude-sonnet-5-6`, `anthropic/claude-opus-5-6`, `anthropic/claude-fable-5.2` and 9 more |
+| **Requesty** | `openai/gpt-6-luna`, `openai/gpt-5.5`, `openai/gpt-5.4`, `anthropic/claude-sonnet-5-6`, `anthropic/claude-opus-5-6`, `anthropic/claude-fable-5.2`, `anthropic/claude-haiku-5-5`, `anthropic/claude-sonnet-5-5` and 5 more |
 | **Doubao** | `doubao-seed-2.0-pro-32k`, `doubao-seed-2.0-pro-256k`, `doubao-seed-2.0-lite`, `doubao-seed-2.0-code` |
 | **Cerebras** | `gpt-oss-120b`, `qwen-3.8-27b` |
 | **MiniMax** | `MiniMax-M3`, `MiniMax-M4`, `MiniMax-M3.1-Flash` |
@@ -344,11 +344,11 @@ The community hosts ship short built-in lists (the first id is the default). Som
 | **Amazon Bedrock** | `deepseek.v3.2`, `openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `amazon.nova-pro-v1:0`, `amazon.nova-2-lite-v1:0`, `amazon.nova-micro-v1:0`, `global.anthropic.claude-sonnet-5`, `global.anthropic.claude-sonnet-4-6` and 11 more |
 <!-- /generated: community -->
 
-> **Note:** OpenRouter, Requesty, Together, Fireworks and SambaNova use provider-prefixed or vendor-specific model IDs (`anthropic/claude-sonnet-5` on OpenRouter, `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Together); see the provider's own catalog for exact strings, or use **Fetch models from provider...**. The routers spell the same model differently: `anthropic/claude-sonnet-5.5` and `x-ai/grok-4.3` on OpenRouter, `anthropic/claude-sonnet-5-5` and `xai/grok-4.3` on Requesty. Fireworks ids live under `accounts/fireworks/models/` and write a version's dots as "p" (`glm-5p3` is GLM-5.3).
+> **Note:** OpenRouter, Requesty, Together, Fireworks and SambaNova use provider-prefixed or vendor-specific model IDs (`anthropic/claude-sonnet-5.6` on OpenRouter, `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Together); see the provider's own catalog for exact strings, or use **Fetch models from provider...**. The routers spell the same model differently: `anthropic/claude-sonnet-5.6` and `x-ai/grok-4.3` on OpenRouter, `anthropic/claude-sonnet-5-6` and `xai/grok-4.3` on Requesty. Fireworks ids live under `accounts/fireworks/models/` and write a version's dots as "p" (`glm-5p3` is GLM-5.3).
 
 ### When a default changes
 
-- **A model you picked stays**, also after it leaves the list, as long as the provider still serves it. Claude Haiku 4.5, Sonnet 4.6 and Opus 4.8, and GPT-5.6 Sol, GPT-5.5 and the three GPT-5.4 models on the OpenAI API left the picker in v0.24.0 and keep working if you picked them.
+- **A model you picked stays**, also after it leaves the list, as long as the provider still serves it. Claude Haiku 4.5, Sonnet 4.6 and Opus 4.8, and GPT-5.6 Sol, GPT-5.5 and the three GPT-5.4 models on the OpenAI API left the picker in v0.24.0, Claude Sonnet 5 and Opus 5 in v0.27.0; they keep working if you picked them.
 - **If you never picked a model** for a provider, you move to its new default at the next start, with a one-time note.
 - **A model the provider no longer serves** moves to its replacement even if you picked it, with a one-time note, and tiered actions use models that answer. A favorite, a model pinned to an action or a tier, or a preferred default that still names it is sent as the replacement too. Examples: Perplexity's old Sonar ids (to `perplexity/sonar`), the OpenAI Subscription's GPT-5.4 models, `gpt-5.5` and `gpt-5.6-terra`, Mistral's Magistral and Codestral, and models retired on NVIDIA, Groq (Compound, Compound Mini), Fireworks, Together, OpenCode Zen and OpenCode Go.
 
@@ -388,7 +388,7 @@ The built-in picks, generated from the plugin's tier table when the page is publ
 <!-- generated: tiers -->
 | Provider | Frontier | Flagship | Standard | Fast | Ultrafast |
 |----------|----------|----------|----------|------|-----------|
-| **Anthropic** | `claude-fable-5-2` | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` | `claude-haiku-5-5` |
+| **Anthropic** | `claude-fable-5-2` | `claude-opus-5-6` | `claude-sonnet-5-6` | `claude-haiku-5-5` | `claude-haiku-5-5` |
 | **OpenAI** | `gpt-6.3-astra` | `gpt-6.2-sol` | `gpt-6.1-terra` | `gpt-6-luna` | `gpt-6-luna` |
 | **OpenAI Subscription** | `gpt-6-astra` | `gpt-6.1-sol` | `gpt-6-luna` | `gpt-6-luna` | `gpt-6-luna` |
 | **DeepSeek** |  | `deepseek-v4-pro` | `deepseek-flash` | `deepseek-flash` | `deepseek-flash` |
@@ -431,7 +431,7 @@ Set the Qwen and Kimi regions to the platform that issued your key; Fetch models
 What KOAssistant does differently per provider, mostly on its own. When the current model accepts only one temperature or none, **Settings → Advanced → Temperature** says so ("fixed by this model" or "ignored by this model").
 
 - **Amazon Bedrock:** the Converse API with a Bedrock API key as the bearer (not an AWS access key); answers arrive whole (no streaming yet); the reasoning settings do not reach it; consecutive messages of one role are folded into one turn, which Converse requires; Fetch models reads the control plane of the region set.
-- **Anthropic:** temperature capped at 1.0; adaptive or extended thinking forces it to exactly 1.0. Claude Opus 4.7, 4.8, 5 and 5.5, Sonnet 5 and 5.5, Fable 5, 5.1 and 5.2 and Haiku 5.5 reject all sampling parameters (temperature is stripped entirely). Sonnet 5.5 cannot switch thinking fully off, so Off sends Anthropic's lowest setting, which does not think on ordinary questions. Sonnet 5.5, Opus 5.5 and Fable 5.1 and 5.2 refuse a forced tool call, so AI Book Tools asks them without the force (here and through OpenRouter). Prompt caching is automatic and gives up to 90% savings on repeated context ([Artifacts and Caching](Artifacts-and-Caching#prompt-caching)).
+- **Anthropic:** temperature capped at 1.0; adaptive or extended thinking forces it to exactly 1.0. Claude Opus 4.7, 4.8, 5, 5.5 and 5.6, Sonnet 5, 5.5 and 5.6, Fable 5, 5.1 and 5.2 and Haiku 5.5 reject all sampling parameters (temperature is stripped entirely). Sonnet 5.5 cannot switch thinking fully off, so Off sends Anthropic's lowest setting, which does not think on ordinary questions. Sonnet and Opus 5.6 and 5.5 and Fable 5.1 and 5.2 refuse a forced tool call, so AI Book Tools asks them without the force (here and through OpenRouter). Prompt caching is automatic and gives up to 90% savings on repeated context ([Artifacts and Caching](Artifacts-and-Caching#prompt-caching)).
 - **OpenAI:** GPT-5.x and GPT-6 models accept only temperature 1.0; newer models use `max_completion_tokens`. **Native web search** rides the Responses API (`/v1/responses`) for capable models; Chat Completions has no native search, so a web-search request on an unsupported model simply runs without it. GPT-6 models reason by default.
 - **Gemini:** uses the "model" role instead of "assistant"; thinking uses the camelCase REST format: 2.5 models use `thinkingBudget` (0 = off, -1 = dynamic, 128-24576 = specific), 3.x models and the Gemini 4 models (Carbon, Neon, Hydrogen) use `thinkingLevel` and get no temperature (Google deprecated sampling parameters for Gemini 3, and Gemini 4 ignores them). Web search uses Google Search grounding (on free keys web search does not work, nor do AI Book Tools with 3.x models: [Free tiers](#free-tiers)). Streaming may arrive in larger chunks than with other providers (cosmetic). Google's content filter is relaxed for book passages by default (**Settings → Advanced → Provider Settings → Gemini Content Filter**).
 - **Ollama:** local only; NDJSON streaming (not SSE). For a server on another machine, add it with the **Server** row of Ollama's model menu ([Ollama](#ollama)), or set the endpoint in `configuration.lua`.
@@ -449,7 +449,7 @@ What KOAssistant does differently per provider, mostly on its own. When the curr
 - **Doubao:** Volcano Engine may require a date-suffixed snapshot or endpoint id; check the exact string in its console.
 - **OpenCode Zen and OpenCode Go:** both send the conversation header OpenCode requires (`x-opencode-session`, carrying the chat's id). One account key works for both, entered under `opencode` and `opencode_go`. GPT, Claude and Gemini ids use other OpenCode endpoints and are not supported yet. Qwen 3.8 Flash, and on Go also Qwen 3.8 Max and 3.7 Plus, refuse a forced tool call while they reason, so AI Book Tools asks them without the force.
 - **Perplexity:** runs on Perplexity's Agent API. Perplexity serves its own Sonar model and other companies' models (GPT, Claude, Gemini, Grok and more) on one key; the model list holds a few of them, with `perplexity/sonar` as the default, and **Fetch models** lists the rest. Web search is on by default here. With web search on, the model answers inside Perplexity's `fast` search preset, so it searches and cites its sources, as picking a model in Perplexity's own app does; with web search off it answers without a search. The answer's sources list only what it cites; **Show Sources** lists everything found. A setting that still names an old Sonar model (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`) moves to `perplexity/sonar`, with a one-time note. Perplexity's research presets (`low`, `medium`, `high`, which pick their own model) are not in the list but still work if typed in as a custom model; a preset always searches, so with web search off the request goes to `perplexity/sonar` without a search instead. Web search is reported as used only when results came back. Two Grok models (`xai/grok-4.20-reasoning` and `xai/grok-4.20-multi-agent`) refuse the preset's settings, so they answer on their own and search only when they decide to. **Test provider...** is not offered; **Settings → Advanced → Test Connection** checks it.
-- **Models that cannot turn reasoning off:** Minimal and the Quick chip give them their lowest level instead. Among them: GPT-6.3 Astra, GPT-6.2 Sol and Astra, GPT-6.1 Sol and GPT-6 Astra, Claude Opus 5.5, Fable 5 and Fable 5.2, the Gemini 4 models, Gemini 3.8 Flash, 3.6 Flash and 3.1 Pro, GLM-5.3, GLM-5.4 and Grok 4.5 to 4.7; through Fireworks, GLM-5.3; through OpenRouter, Claude Sonnet 5.5, Opus 5.5, Fable 5 and Fable 5.2, GPT-6.3 Astra, GPT-6.2 Sol and Astra, the Gemini 4 models, Grok 4.6, Qwen3.8 Max and gpt-oss; through Requesty, Claude Fable 5, Sonnet 5.5 and Opus 5.5. Reasoning from models that end their thinking with a bare `</think>` (Qwen3 Thinking, DeepSeek R1 on some hosts) goes to the reasoning view, not the answer. Per-model details: [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
+- **Models that cannot turn reasoning off:** Minimal and the Quick chip give them their lowest level instead. Among them: GPT-6.3 Astra, GPT-6.2 Sol and Astra, GPT-6.1 Sol and GPT-6 Astra, Claude Sonnet 5.6, Opus 5.6, Opus 5.5, Fable 5 and Fable 5.2, the Gemini 4 models, Gemini 3.8 Flash, 3.6 Flash and 3.1 Pro, GLM-5.3, GLM-5.4 and Grok 4.5 to 4.7; through Fireworks, GLM-5.3; through OpenRouter, Claude Sonnet and Opus 5.6 and 5.5, Fable 5 and Fable 5.2, GPT-6.3 Astra, GPT-6.2 Sol and Astra, the Gemini 4 models, Grok 4.6, Qwen3.8 Max and gpt-oss; through Requesty, Claude Fable 5 and Sonnet and Opus 5.6 and 5.5. Reasoning from models that end their thinking with a bare `</think>` (Qwen3 Thinking, DeepSeek R1 on some hosts) goes to the reasoning view, not the answer. Per-model details: [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
 
 ## Meta-providers
 
@@ -467,7 +467,7 @@ What KOAssistant does differently per provider, mostly on its own. When the curr
 
 **Troubleshooting OpenRouter:**
 - If streaming appears choppy or unusual, it's likely the backend provider's characteristic, not a KOAssistant bug.
-- Try a different underlying model (switch from `x-ai/grok-4.3` to `anthropic/claude-sonnet-5`, for example).
+- Try a different underlying model (switch from `x-ai/grok-4.3` to `anthropic/claude-sonnet-5.6`, for example).
 - If web search causes trouble with a model, turn it off for that chat (the Web chip).
 - Perplexity models through OpenRouter work but may stream differently.
 

@@ -155,13 +155,13 @@ print("== getModelForTier ==")
 -- Direct hits
 TestRunner.assert(ModelLists.getModelForTier("anthropic", "frontier", false) == "claude-fable-5-2",
     "anthropic frontier = claude-fable-5-2")
-TestRunner.assert(ModelLists.getModelForTier("anthropic", "flagship", false) == "claude-opus-5-5",
-    "anthropic flagship = claude-opus-5-5")
+TestRunner.assert(ModelLists.getModelForTier("anthropic", "flagship", false) == "claude-opus-5-6",
+    "anthropic flagship = claude-opus-5-6")
 TestRunner.assert(ModelLists.getModelForTier("openai", "frontier", false) == "gpt-6.3-astra",
     "openai frontier = gpt-6.3-astra")
 
 -- Legacy "reasoning" request resolves to the flagship entry, never frontier
-TestRunner.assert(ModelLists.getModelForTier("anthropic", "reasoning", true) == "claude-opus-5-5",
+TestRunner.assert(ModelLists.getModelForTier("anthropic", "reasoning", true) == "claude-opus-5-6",
     "reasoning alias resolves to flagship model")
 
 -- Fallback only DESCENDS: providers without frontier fall to flagship...
@@ -196,7 +196,7 @@ TestRunner.assert(ModelLists.getModelForTier("custom_lm_studio", "ultrafast", tr
     "ultrafast is the floor — no upward fallback")
 TestRunner.assert(ModelLists.getModelForTier("anthropic", "ultrafast", false) == "claude-haiku-x",
     "user tier overrides curated entry")
-TestRunner.assert(ModelLists.getModelForTier("anthropic", "flagship", false) == "claude-opus-5-5",
+TestRunner.assert(ModelLists.getModelForTier("anthropic", "flagship", false) == "claude-opus-5-6",
     "unrelated curated tiers unaffected by user override")
 TestRunner.assert(ModelOverrides.tierOverride("anthropic", "flagship") == nil,
     "tierOverride returns nil where the user has no opinion")
@@ -267,7 +267,7 @@ print("== GUI tier placements (tier GUI, features.tier_overrides) ==")
 ModelOverrides.setGuiTiers({ anthropic = { ultrafast = "claude-haiku-gui" } })
 TestRunner.assert(ModelLists.getModelForTier("anthropic", "ultrafast", false) == "claude-haiku-gui",
     "GUI placement overrides curated entry")
-TestRunner.assert(ModelLists.getModelForTier("anthropic", "flagship", false) == "claude-opus-5-5",
+TestRunner.assert(ModelLists.getModelForTier("anthropic", "flagship", false) == "claude-opus-5-6",
     "unrelated tiers unaffected by GUI placement")
 
 -- GUI layer beats the custom_models.lua file layer on the same slot
