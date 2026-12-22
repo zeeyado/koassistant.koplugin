@@ -310,6 +310,9 @@ local function buildToolConfig(config, mode, reading_scope)
     tool_config.features.enable_streaming = false
     tool_config.features.enable_web_search = false
     tool_config.enable_web_search = false
+    -- The rounds read the open book for the window they are waited for in: no
+    -- Background button there (B930). The answer itself has it (startGenerate).
+    tool_config._background = nil
 
     if mode == "final" then
         -- Final pass: the message history still contains tool turns, and providers reject
@@ -1411,7 +1414,8 @@ function BookToolRunner.run(params)
     -- Gather phase 2: a NORMAL request (streaming and web search per the user's settings)
     -- built from the ORIGINAL history — no tool turns to replay, so no tools declaration —
     -- with the gathered passages injected as a context block before the user's question.
-    local function startGenerate()
+    local startGenerate
+    startGenerate = function()
         closeStatus()
         local gen_messages = copyMessages(params.messages)
         local bundle = buildGatherBundle(tool_outputs, budget.bundle_chars)
@@ -1483,6 +1487,10 @@ function BookToolRunner.run(params)
         end
         local gen_config = ConfigHelper:deepCopy(config)
         gen_config.tools = nil
+        -- An answer waited for in the background and stopped by a sleep is
+        -- asked for again with what was found: no second search (B930)
+        local offer = require("koassistant.ui.background_tasks").offerOf(config)
+        if offer then offer.resend = startGenerate end
         return query_fn(gen_messages, gen_config, function(success, answer, err, reasoning, web_search_used, usage)
             if completed then return end
             token_usage = mergeUsage(token_usage, usage)

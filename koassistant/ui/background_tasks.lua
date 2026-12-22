@@ -19,15 +19,16 @@ A run with an engine of its own (an X-Ray's build, or its single update in
 the background) is a task too, from its start: the list follows that engine
 and never drives it (`own_engine`, a task's `report`).
 
-A request that saves its answer for the book carries an `offer` from where it
-is built to the windows it waits in (the stream window, the window of a whole
-answer): the offer gives each window its button, adds the task at the tap,
-hands a later request of the same run to that task, and is where the run's
-end is told (`offer`, and an offer's own functions).
+A request that saves its answer for the book, or answers a chat, carries an
+`offer` from where it is built to the windows it waits in (the stream window,
+the window of a whole answer): the offer gives each window its button, adds
+the task at the tap, hands a later request of the same run to that task, and
+is where the run's end is told (`offer`, and an offer's own functions).
 
 The list lives as long as KOReader runs: a run does not outlive it, and a
 finished result stays where its kind saves it (a picture in the gallery, an
-X-Ray with its book).
+X-Ray with its book). A chat that the reader's settings do not save by itself
+is the exception: it is in the list alone until it is opened (`unsaved`).
 
 @module koassistant.ui.background_tasks
 ]]
@@ -39,9 +40,14 @@ local T = require("ffi/util").template
 local BackgroundTasks = {}
 
 --- How many runs may be on their way in the background at once. Each holds a
---- child process and, at its end, its result in memory, and an e-reader has
---- room for few. A run that waits in its own window is not counted.
-BackgroundTasks.MAX_RUNNING = 2
+--- child process: about 27 MB of memory, and no work to speak of (a page
+--- turns as fast beside six of them as beside none; measured in KOReader's
+--- Linux release). FEW_RUNNING always have room; more only while at least
+--- SPARE_MEMORY bytes can still be used, by KOReader's own count. A run that
+--- waits in its own window is not counted.
+BackgroundTasks.MAX_RUNNING = 4
+BackgroundTasks.FEW_RUNNING = 2
+BackgroundTasks.SPARE_MEMORY = 100 * 1024 * 1024
 
 --- A run a sleep stopped is sent again by itself when Wi-Fi is back, and the
 --- provider may charge for the stopped request as well. Stopped this many
@@ -76,9 +82,15 @@ BackgroundTasks.WAYS = {
 -- The kinds of result. `setting` = the features key of the kind's row on
 -- Settings → Chat & Export → Background Tasks, `default` = that row's shipped
 -- choice where it is not the question; the rest is every word of the kind,
--- once (`failed` and `paused` only for a kind the list itself sends again).
+-- once (`failed` and `paused` only for a kind the list itself sends again;
+-- `sleep_stops` in place of MAX_SLEEP_STOPS where it is another number).
 -- Every function that takes a subject is also handed the task's name (the
--- action that made the result), which only a kind of many actions uses.
+-- action that made the result), which only a kind of many actions uses
+-- (`withAction`: the two in one, for a kind whose results may have no action).
+local function withAction(title, name)
+    if name and not (title and title:match("%S")) then return name end
+    return name and T(_("%1: %2"), name, title) or title
+end
 local KINDS = {
     picture = {
         setting = "background_ready_picture",
@@ -150,6 +162,39 @@ local KINDS = {
         ways = function() return _("When an artifact is ready") end,
         dial = function(value) return T(_("Artifacts when ready: %1 ▾"), value) end,
     },
+    -- An answer in a chat: the first one (a typed question, an action whose
+    -- answer is a chat) and every reply. Named by its action when it has one.
+    -- The words do not say "ready to read in Chat History": whether it is
+    -- saved there is the reader's Auto-save setting (`unsaved`).
+    chat = {
+        setting = "background_ready_chat",
+        -- Not sent again by itself after a sleep: a second send may be paid
+        -- for as well, and that is ruled for the other kinds alone
+        sleep_stops = 1,
+        sent = function() return _("You will be told when the answer is ready.") end,
+        row = function(title, name) return withAction(title, name or _("Chat")) end,
+        ready = function(title, name)
+            return T(_("Your answer is ready:\n\n%1"), withAction(title, name))
+        end,
+        notice = function() return _("Your answer is ready (Background tasks).") end,
+        failed = function(title, message, name)
+            return T(_("The answer made in the background (%1) could not be finished.\n\n%2"),
+                withAction(title, name), message)
+        end,
+        stop = function(title, name)
+            return T(_("Stop this answer?\n\n%1\n\nThe provider may still charge for it."),
+                withAction(title, name))
+        end,
+        paused = function(title, name)
+            return T(_("The answer made in the background (%1) was stopped by the device's sleep.\n\nIt was not sent again, since a provider may charge for every send. Resume it from Background tasks."),
+                withAction(title, name))
+        end,
+        already = function()
+            return _("This chat has an answer on its way, or one you have not opened yet, under Background tasks. Open it from there to go on.")
+        end,
+        ways = function() return _("When a chat answer is ready") end,
+        dial = function(value) return T(_("Chats when ready: %1 ▾"), value) end,
+    },
 }
 BackgroundTasks.KINDS = KINDS
 
@@ -196,6 +241,18 @@ local function unaskedMessage(text)
     require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
         text = text, flush_events_on_show = true,
     })
+end
+
+-- What Later is answered with: where the result waits, and until when
+local function keptText(task)
+    return task.unsaved and _("Kept under Background tasks until KOReader closes.")
+        or _("Kept under Background tasks.")
+end
+
+-- Whether the next send of a task a sleep stopped is the reader's (Resume)
+-- and no longer the list's: the kind's own number of stops, or the shared one
+local function resumeOnly(task)
+    return task.sleeps >= (KINDS[task.kind].sleep_stops or BackgroundTasks.MAX_SLEEP_STOPS)
 end
 
 -- A subject on one line, within max_bytes: cut on a whole character, and on
@@ -282,24 +339,15 @@ end
 --- hold shows the two ways the reader can be told, hanging from the button.
 --- @param spec table { kind = a key of KINDS, on_background = function,
 ---   anchor = function(): the built button's dimen (optional),
----   text = its words where there is no window yet to send away (optional),
----   why_not = a sentence: the button is greyed, and a hold says it (optional) }
+---   text = its words where there is no window yet to send away (optional) }
 --- @return table a button for a ButtonTable row
 function BackgroundTasks.button(spec)
-    local button = {
+    return {
         text = spec.text or _("Background"),
         id = "background",
         callback = function() spec.on_background() end,
         hold_callback = function() BackgroundTasks.showWays(spec.kind, nil, spec.anchor) end,
     }
-    if spec.why_not then
-        button.enabled = false
-        button.allow_hold_when_disabled = true
-        button.hold_callback = function()
-            require("ui/uimanager"):show(require("ui/widget/infomessage"):new{ text = spec.why_not })
-        end
-    end
-    return button
 end
 
 -- ---------------------------------------------------------------------------
@@ -311,22 +359,29 @@ local refreshList
 --- Whether one more run may go to the background. A run with an engine of
 --- its own is not counted: that engine keeps its own count (one X-Ray build
 --- at a time).
+--- @return boolean, number how many are on their way
 function BackgroundTasks.hasRoom()
-    local on_their_way = 0
+    local running = 0
     for _idx, task in ipairs(tasks) do
-        if task.state ~= "ready" and not task.own_engine then on_their_way = on_their_way + 1 end
+        if task.state ~= "ready" and not task.own_engine then running = running + 1 end
     end
-    return on_their_way < BackgroundTasks.MAX_RUNNING
+    if running < BackgroundTasks.FEW_RUNNING then return true, running end
+    if running >= BackgroundTasks.MAX_RUNNING then return false, running end
+    -- (nil where KOReader cannot tell: a computer)
+    local util = require("util")
+    local free = util.calcFreeMem and util.calcFreeMem()
+    return type(free) ~= "number" or free >= BackgroundTasks.SPARE_MEMORY, running
 end
 
 --- Whether a run can be started behind the page now. A full list is said
 --- before anything is asked or sent: nothing has started, and the reader can
 --- still wait for the run in its window (Run).
 function BackgroundTasks.canStart()
-    if BackgroundTasks.hasRoom() then return true end
+    local room, running = BackgroundTasks.hasRoom()
+    if room then return true end
     require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
         text = T(_("%1 tasks are already running in the background. Start this one when one of them has finished, or tap Run and wait for it in its window."),
-            BackgroundTasks.MAX_RUNNING),
+            running),
     })
     return false
 end
@@ -354,6 +409,10 @@ end
 ---   name = the action that makes the result (a kind of many actions),
 ---   view_text = the word for opening the result where it is not View (a
 ---     quiz is started),
+---   back = { view = function(), unsaved = boolean }: the window the run was
+---     started from holds something of the reader's (a chat, and the question
+---     typed into it): how it is opened again when the run brings nothing
+---     (`noAnswer`), and whether what it holds is in the list alone,
 ---   book = the book's path, with ends_with_book = true: a run that stops
 ---     when that book is closed (`bookClosed`) }
 --- @return table|nil the task, or nil when there is no room (said to the
@@ -363,10 +422,10 @@ function BackgroundTasks.add(spec)
         logger.warn("KOAssistant: a background task of an unknown kind:", tostring(spec.kind))
         return nil
     end
-    if not spec.own_engine and not BackgroundTasks.hasRoom() then
+    local room, running = BackgroundTasks.hasRoom()
+    if not spec.own_engine and not room then
         require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
-            text = T(_("%1 tasks are already running in the background, so this one stays in its window."),
-                BackgroundTasks.MAX_RUNNING),
+            text = T(_("%1 tasks are already running in the background, so this one stays in its window."), running),
         })
         return nil
     end
@@ -383,6 +442,7 @@ function BackgroundTasks.add(spec)
         page = spec.page,
         name = spec.name,
         view_text = spec.view_text,
+        back = spec.back,
         book = spec.book,
         ends_with_book = spec.ends_with_book or nil,
         state = "running",
@@ -443,7 +503,7 @@ function Task:leave()
         end
     end
     self.state = "gone"
-    self.stop, self.sleep, self.wake, self.page = nil, nil, nil, nil
+    self.stop, self.sleep, self.wake, self.page, self.back = nil, nil, nil, nil, nil
     refreshList()
 end
 
@@ -477,12 +537,14 @@ end
 --- @param result table {
 ---   view = function(): open the result,
 ---   key = what names the result at its own place (a picture's file name),
----   kept = function(): the result was not opened now (optional) }
+---   kept = function(): the result was not opened now (optional),
+---   unsaved = true: the result is in this list alone, until it is opened }
 function Task:ready(result)
     if not self:listed() then return end
     self.state = "ready"
     self.view, self.key, self.kept = result.view, result.key or self.key, result.kept
-    self.stop, self.sleep, self.wake, self.page = nil, nil, nil, nil
+    self.unsaved = result.unsaved or nil
+    self.stop, self.sleep, self.wake, self.page, self.back = nil, nil, nil, nil, nil
     refreshList()
     local spec = KINDS[self.kind]
     if BackgroundTasks.way(self.kind) == "notify" then
@@ -506,7 +568,31 @@ function Task:ready(result)
         -- way must not answer it (a tap outside is Later)
         flush_events_on_show = true,
         ok_callback = function() task:open() end,
-        cancel_callback = function() task:keep(_("Kept under Background tasks.")) end,
+        cancel_callback = function() task:keep(keptText(task)) end,
+    })
+end
+
+--- The run ended with nothing to show, and the window it was started from
+--- holds something of the reader's (`back`): the task stays in the list, and
+--- View opens that window again. A failure is said, with that window one tap
+--- away; a stop is the reader's own and says nothing.
+--- @param message string|nil why it could not be finished
+function Task:noAnswer(message)
+    if not self:listed() or self.state == "ready" then return end
+    local text = message and self:failureText(message)
+    self.state, self.unanswered = "ready", true
+    self.view, self.unsaved = self.back.view, self.back.unsaved or nil
+    self.stop, self.sleep, self.wake, self.page, self.back = nil, nil, nil, nil, nil
+    refreshList()
+    if not text then return end
+    local task = self
+    require("ui/uimanager"):show(require("ui/widget/confirmbox"):new{
+        text = text .. "\n\n" .. _("The chat and what you typed are kept."),
+        ok_text = _("Open chat"),
+        cancel_text = _("Later"),
+        flush_events_on_show = true,
+        ok_callback = function() task:open() end,
+        cancel_callback = function() task:keep(keptText(task)) end,
     })
 end
 
@@ -557,6 +643,38 @@ function BackgroundTasks.onItsWay(kind, key)
         end
     end
     return false
+end
+
+-- The task of a result's place, whatever its state (a chat has one at most)
+local function taskAt(kind, key)
+    if key == nil then return nil end
+    for _idx, task in ipairs(tasks) do
+        if task.kind == kind and task.key == key then return task end
+    end
+    return nil
+end
+
+--- Whether the list holds a run of this place, on its way or ended and not
+--- opened yet. A chat goes on from there: a reply sent beside it would leave
+--- the conversation in two halves, and the store keeps one.
+function BackgroundTasks.holds(kind, key)
+    return taskAt(kind, key) ~= nil
+end
+
+--- A result is about to be opened at its own place (a chat, in Chat History).
+--- One that is saved there leaves the list, as `opened` says. One that is
+--- not (a chat with an answer that is in the list alone, or a question that
+--- got none) is opened from the list in its stead.
+--- @return boolean whether it was opened here
+function BackgroundTasks.openHere(kind, key)
+    local task = taskAt(kind, key)
+    if not task or task.state ~= "ready" then return false end
+    if not (task.unsaved or task.unanswered) then
+        BackgroundTasks.opened(kind, key)
+        return false
+    end
+    task:open()
+    return true
 end
 
 --- What a start the reader asked for says when it must wait for a request
@@ -656,6 +774,10 @@ end
 ---   view_text = the word for opening it where it is not View,
 ---   book = the book's path, ends_with_book = true: it stops with its book,
 ---   resend = function(): send the request again, with no window,
+---   on_sent = function(): the run just left its window (what else of it is
+---     on screen goes too: the chat a reply was typed in, a selection's mark),
+---   back = as in `add`: the window it was started from, for a run that
+---     brings nothing,
 ---   start_away = true: the reader started it in the background, so it leaves
 ---     as its first request goes out and no window of it is shown }
 function BackgroundTasks.offer(spec)
@@ -663,6 +785,7 @@ function BackgroundTasks.offer(spec)
         kind = spec.kind, title = spec.title, name = spec.name, key = spec.key,
         view_text = spec.view_text, book = spec.book, ends_with_book = spec.ends_with_book,
         resend = spec.resend, start_away = spec.start_away or nil,
+        on_sent = spec.on_sent, back = spec.back,
         started = os.time(),
     }, Offer)
 end
@@ -720,7 +843,7 @@ function Offer:send(controls)
     BackgroundTasks.opened(self.kind, self.key)
     local task = BackgroundTasks.add({
         kind = self.kind, title = self.title, name = self.name, key = self.key,
-        started = self.started, view_text = self.view_text,
+        started = self.started, view_text = self.view_text, back = self.back,
         book = self.book, ends_with_book = self.ends_with_book,
         stop = controls.stop, sleep = controls.sleep,
         wake = self.resend and function() offer.resend() end or nil,
@@ -728,6 +851,7 @@ function Offer:send(controls)
     if not task then return nil end
     self.task = task
     if controls.close then controls.close() end
+    if self.on_sent then self.on_sent() end
     return task
 end
 
@@ -746,7 +870,7 @@ end
 --- and its own sleep rule (the earlier request's are dead).
 function Offer:attach(controls)
     local task = self.task
-    if task and task.state == "gone" then
+    if task and (task.state == "gone" or task.unanswered) then
         -- stopped in the list before its request went out: that request
         -- stops too, or it would be paid for with nobody told
         if controls.stop then require("ui/uimanager"):nextTick(controls.stop) end
@@ -758,9 +882,11 @@ end
 
 --- The run ended. For a run that stayed in its window this answers false and
 --- the caller ends it as such a run ends. For one that was sent away the
---- reader is told here and nowhere else: a saved result through the task's
---- `ready`, a failure in one message that names the run, a stop by nothing.
---- @param result table { view = function(): open the saved result } |
+--- reader is told here and nowhere else: a result through the task's `ready`,
+--- a failure in one message that names the run, a stop by nothing. A run with
+--- a window to go back to (`back`) stays in the list when it brings nothing.
+--- @param result table { view = function(): open the result, unsaved = true:
+---   it is nowhere else than here } |
 ---   { message = why it could not be finished } | {} (stopped by the reader)
 --- @return boolean whether the run had been sent away
 function Offer:finish(result)
@@ -770,7 +896,11 @@ function Offer:finish(result)
     if not task then return false end
     if not task:listed() or task.state == "ready" then return true end
     if result.view then
-        task:ready({ view = result.view, key = self.key })
+        task:ready({ view = result.view, key = self.key, unsaved = result.unsaved })
+        return true
+    end
+    if task.back then
+        task:noAnswer(result.message)
         return true
     end
     local text = result.message and task:failureText(result.message)
@@ -825,10 +955,12 @@ local function rowText(task)
     local spec = KINDS[task.kind]
     local name = task:shortName()
     local lead
-    if task.state == "waiting" then
-        lead = _("Waiting for Wi-Fi: %1")
-    elseif task.state == "paused" then
+    if task.unanswered then
+        lead = _("No answer: %1")
+    elseif task.state == "paused" or (task.state == "waiting" and resumeOnly(task)) then
         lead = _("Stopped by sleep: %1")
+    elseif task.state == "waiting" then
+        lead = _("Waiting for Wi-Fi: %1")
     end
     if not lead then
         local room = BackgroundTasks.ROW_TITLE_BYTES
@@ -859,12 +991,19 @@ end
 -- What a task's page says under its subject
 local function stateLine(task)
     local minutes = math.floor(math.max(0, os.time() - task.started) / 60)
-    if task.state == "ready" then return _("Ready.") end
+    if task.unanswered then
+        return _("No answer came. What you typed is in the chat's reply box.")
+            .. (task.unsaved and "\n" .. _("The chat is not saved: it is gone when KOReader closes.") or "")
+    end
+    if task.state == "ready" then
+        return task.unsaved and _("Ready. It is not saved: it is gone when KOReader closes.") or _("Ready.")
+    end
+    if task.state == "paused" or (task.state == "waiting" and resumeOnly(task)) then
+        return task.sleeps > 1 and _("Stopped by the device's sleep more than once. Resume sends it again.")
+            or _("Stopped by the device's sleep. Resume sends it again.")
+    end
     if task.state == "waiting" then
         return _("Stopped by the device's sleep. It is sent again when Wi-Fi is back. Resume connects and sends it now.")
-    end
-    if task.state == "paused" then
-        return _("Stopped by the device's sleep more than once. Resume sends it again.")
     end
     local phase = type(task.phase) == "string" and task.phase:match("%S") and task.phase or nil
     local since = minutes < 1 and _("Started less than a minute ago.")
@@ -879,13 +1018,36 @@ local function closeList()
     end
 end
 
+-- Take finished tasks out of the list. A saved result stays where it is
+-- saved; one that is in the list alone is gone with its row: asked first.
+local function removeFinished(list, after)
+    local unsaved = 0
+    for _idx, task in ipairs(list) do
+        if task.unsaved then unsaved = unsaved + 1 end
+    end
+    local function go()
+        for _idx, task in ipairs(list) do
+            if task:listed() then task:leave() end
+        end
+        if after then after() end
+    end
+    if unsaved == 0 then return go() end
+    require("ui/uimanager"):show(require("ui/widget/confirmbox"):new{
+        text = unsaved == 1 and _("This chat is not saved, and it is gone once it is removed.\n\nTo keep it, open it and save it there.")
+            or T(_("%1 chats here are not saved, and they are gone once they are removed.\n\nTo keep one, open it and save it there."), unsaved),
+        ok_text = _("Remove"),
+        ok_callback = go,
+        cancel_callback = after,
+    })
+end
+
 local function runAct(task, act)
     local UIManager = require("ui/uimanager")
     if not task:listed() then return end
     if act == "view" then
         task:open()
     elseif act == "remove" then
-        task:leave()
+        removeFinished({ task })
     elseif act == "resume" then
         -- the row may have stood for hours, and Wi-Fi may still be off
         -- after the sleep: the network first
@@ -912,7 +1074,10 @@ local function runAct(task, act)
                     local ok, err = pcall(stop)
                     if not ok then logger.warn("KOAssistant: stopping a background task:", err) end
                 end
-                if task:listed() then task:leave() end
+                -- (the stopped request's own end may have settled it; a run a
+                -- sleep stopped before has no request left to say anything)
+                if not task:listed() or task.state == "ready" then return end
+                if task.back then task:noAnswer() else task:leave() end
             end,
         })
     end
@@ -1000,14 +1165,14 @@ function BackgroundTasks.show()
             text = _("Remove finished from the list"),
             callback = function()
                 closeList()
-                for i = #tasks, 1, -1 do
-                    if tasks[i].state == "ready" then
-                        tasks[i].state = "gone"
-                        table.remove(tasks, i)
-                    end
+                local finished = {}
+                for _idx, task in ipairs(tasks) do
+                    if task.state == "ready" then finished[#finished + 1] = task end
                 end
                 -- what is still on its way stays in view
-                if #tasks > 0 then BackgroundTasks.show() end
+                removeFinished(finished, function()
+                    if #tasks > 0 then BackgroundTasks.show() end
+                end)
             end,
         } }
     end
@@ -1091,8 +1256,9 @@ function BackgroundTasks.onSuspend()
 end
 
 --- Wi-Fi is back: what the sleep stopped is sent again, a few seconds later
---- and only with the radio on. A task the sleep stopped MAX_SLEEP_STOPS times
---- is not sent again by itself: its row offers Resume, and the reader is told.
+--- and only with the radio on. A task the sleep stopped as often as its kind
+--- allows (`resumeOnly`) is not sent again by itself: its row offers Resume,
+--- and the reader is told.
 --- A run with an engine of its own is left to that engine here as well.
 function BackgroundTasks.onNetworkConnected()
     local waiting = false
@@ -1114,7 +1280,7 @@ function BackgroundTasks.onNetworkConnected()
             if task.state == "waiting" and not task.own_engine then due[#due + 1] = task end
         end
         for _idx, task in ipairs(due) do
-            if task.sleeps >= BackgroundTasks.MAX_SLEEP_STOPS or not task.wake then
+            if resumeOnly(task) or not task.wake then
                 task.state = "paused"
                 said[#said + 1] = KINDS[task.kind].paused(task:shortTitle(), task.name)
             else

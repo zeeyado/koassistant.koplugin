@@ -2280,110 +2280,15 @@ local function createSaveDialog(document_path, history, chat_history_manager, is
                         
                         -- Now handle the save operation with error protection
                         local success, result = pcall(function()
-                            -- Check if this chat already has an ID (continuation of existing chat)
-                            local metadata = {}
-                            if history.chat_id then
-                                metadata.id = history.chat_id
-                            end
-
-                            -- Add book metadata if available
-                            if book_metadata then
-                                metadata.book_title = book_metadata.title
-                                metadata.book_author = book_metadata.author
-                                logger.dbg("KOAssistant: Saving chat with metadata - title: " .. (book_metadata.title or "nil") .. ", author: " .. (book_metadata.author or "nil"))
-                            else
-                                logger.dbg("KOAssistant: No book metadata available for save")
-                            end
-
-                            -- Add launch context if available (for general chats launched from a book)
-                            if launch_context then
-                                metadata.launch_context = launch_context
-                                logger.dbg("KOAssistant: Saving chat with launch context - from: " .. (launch_context.title or "nil"))
-                            end
-
-                            -- Store highlighted text for display toggle in continued chats
-                            if highlighted_text and highlighted_text ~= "" then
-                                metadata.original_highlighted_text = highlighted_text
-                            end
-
-                            -- Group stamp (item 48(a)): label group-launched library chats
-                            do
-                                local cf = config and config.features
-                                local gl = cf and cf.is_library_context and cf._group_launch
-                                if gl then
-                                    metadata.group_launch = { id = gl.id, name = gl.name }
-                                end
-                            end
-
-                            -- Check storage version and route to appropriate method
-                            -- v2: DocSettings-based storage
-                            -- Build complete chat_data structure (matching old saveChat format)
-                            local chat_id = metadata.id or history.conversation_id or chat_history_manager:generateChatId()
-
-                            -- Preserve existing tags and starred when updating an existing chat
-                            local existing_tags = {}
-                            local existing_starred
-                            if metadata.id then
-                                local existing = chat_history_manager:getChatById(document_path, metadata.id)
-                                if existing then
-                                    existing_tags = existing.tags or {}
-                                    existing_starred = existing.starred
-                                end
-                            end
-
-                            local chat_data = {
-                                id = chat_id,
-                                title = chat_title or "Conversation",
-                                document_path = document_path,
-                                timestamp = os.time(),
-                                messages = history:getMessages(),
-                                model = history:getModel(),
-                                metadata = metadata,
-                                book_title = metadata.book_title,
-                                book_author = metadata.book_author,
-                                prompt_action = history.prompt_action,
-                                action_id = history.action_id,
-                                launched_from = history.launched_from,
-                                launch_context = metadata.launch_context,
-                                domain = metadata.domain,
-                                tags = existing_tags,
-                                starred = existing_starred,
-                                original_highlighted_text = metadata.original_highlighted_text,
-                                -- Store system prompt metadata for debug display
-                                system_metadata = config and config.system,
-                                -- Per-chat control state — resume reactivates it (parity §8c)
-                                control_state = chat_history_manager.captureControlState(config),
-                                -- the kinds the context carried and the provider that answered (B395 slice 5)
-                                data_kinds = history.data_kinds,
-                                provider = history.provider or config.provider,
-                                -- Store cache continuation info (for "Updated from X% cache" notice)
-                                used_cache = history.used_cache,
-                                cached_progress = history.cached_progress,
-                                cache_action_id = history.cache_action_id,
-                                -- Store book text truncation info
-                                book_text_truncated = history.book_text_truncated,
-                                book_text_coverage_start = history.book_text_coverage_start,
-                                book_text_coverage_end = history.book_text_coverage_end,
-                                -- Store unavailable data info
-                                unavailable_data = history.unavailable_data,
-                            }
-
-                            if document_path == "__GENERAL_CHATS__" then
-                                return chat_history_manager:saveGeneralChat(chat_data)
-                            elseif document_path == "__LIBRARY_CHATS__" then
-                                return chat_history_manager:saveLibraryChat(chat_data)
-                            else
-                                return chat_history_manager:saveChatToDocSettings(ui, chat_data)
-                            end
+                            return chat_history_manager:saveConversation(history, {
+                                path = document_path, config = config, title = chat_title, ui = ui,
+                                book_metadata = book_metadata, launch_context = launch_context,
+                                highlighted_text = highlighted_text,
+                            })
                         end)
                         
                         -- Show appropriate message
                         if success and result then
-                            -- Store the chat ID in history for future saves
-                            if not history.chat_id then
-                                history.chat_id = result
-                            end
-
                             -- Mark as saved and update button on active viewer
                             local active_viewer = _G.ActiveChatViewer
                             if active_viewer then
@@ -2680,7 +2585,25 @@ end
 -- function invokes it; every caller's replies run through the internal onAskQuestion below,
 -- which does its own addUserMessage/queryWith (and failure rollback). The callers' closures
 -- keep the rollback logic anyway so they are correct if ever wired up.
-local function showResponseDialog(title, history, highlightedText, addMessage, temp_config, document_path, plugin, book_metadata, launch_context, ui_instance)
+-- @param later table|nil a chat whose answer waited in Background tasks, opened
+-- from there (background_chat.lua's `open`; B930): { reply = boolean, window =
+-- the window its reply was sent from }. It stands over whatever window is
+-- open, and it is saved and told already.
+local function showResponseDialog(title, history, highlightedText, addMessage, temp_config, document_path, plugin, book_metadata, launch_context, ui_instance, later)
+    -- The chat as this window is built from it: what its saves write, and what
+    -- the background list opens again
+    local BackgroundChat = require("koassistant.chat.background_chat")
+    local this_chat = {
+        title = title, history = history, text = highlightedText, config = temp_config,
+        document_path = document_path, plugin = plugin, book_metadata = book_metadata,
+        launch_context = launch_context, ui = ui_instance,
+    }
+    -- An answer the reader sent to the background waits in the list instead
+    if not later and BackgroundChat.arrived(this_chat) then return end
+    -- How the reader had the window a reply was sent from (it left the screen
+    -- with the reply)
+    local was = later and later.window or {}
+
     -- For compact view (dictionary lookups), force debug OFF regardless of global setting
     -- Create a config copy for createResultText with debug disabled
     local config_for_text = temp_config or CONFIGURATION
@@ -2699,7 +2622,9 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         config_for_text.features.show_debug_in_chat = false
     end
     local result_text = history:createResultText(highlightedText, config_for_text)
-    local model_info = history:getModel() or ConfigHelper:getModelInfo(temp_config)
+    -- (a reply is answered by the model the chat goes on with, B806)
+    local model_info = (later and later.reply and ConfigHelper:getModelInfo(temp_config))
+        or history:getModel() or ConfigHelper:getModelInfo(temp_config)
 
     -- Initialize chat history manager
     local chat_history_manager = ChatHistoryManager:new()
@@ -2720,6 +2645,9 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
     -- the bare page, and the reader's place in that chat was gone. (The mark
     -- stays on the request's own copy: the dispatch consumes the caller's.)
     if view_features._non_document_selection == true then is_utility_view = true end
+    -- So does a chat opened from Background tasks: another chat may be open,
+    -- and what is typed or not saved there must not go with it
+    if later then is_utility_view = true end
     local restore_active_viewer = nil
     if _G.ActiveChatViewer then
         if is_utility_view then
@@ -2825,6 +2753,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
     local show_debug = false
     if not use_compact_view and not use_dictionary_view and not use_translate_view then
         show_debug = temp_config and temp_config.features and temp_config.features.show_debug_in_chat or false
+        if was.show_debug_in_chat ~= nil then show_debug = was.show_debug_in_chat end
     end
 
     -- Get selection data for "Save to Note" feature (only for highlight context)
@@ -2914,7 +2843,11 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         -- (B561, 2026-11-06): a long question or highlight puts the answer on
         -- page 2, and the reader came for the answer (the question is one
         -- step back). The landing is a no-op when the reply is on page 1.
-        scroll_to_last_question = ChatGPTViewer.startsOnReply(history, temp_config and temp_config.features),
+        scroll_to_last_question = ChatGPTViewer.startsOnReply(history, temp_config and temp_config.features,
+            later and later.reply),
+        render_markdown_override = was.render_markdown,
+        session_web_search_override = was.session_web_search_override,
+        session_tools_override = was.session_tools_override,
         -- Set BOTH property names for compatibility:
         -- original_history: used by toggleDebugDisplay, toggleHighlightVisibility, etc.
         -- _message_history: used by expandToFullView for text regeneration
@@ -2969,6 +2902,12 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             -- Use the viewer's configuration (which may have been updated by expand)
             -- This is critical for compact→full view transition to work correctly
             local cfg = viewer.configuration or temp_config or CONFIGURATION
+
+            -- An answer of this chat waits in Background tasks: it goes on from there
+            if not access_ok and not BackgroundChat.mayReply(history, pin_star_path) then
+                viewer.reply_draft = question
+                return
+            end
 
             -- Reply-time Quick overrides (parity §8c, "live parts"): the chat's
             -- cfg can share identity with the module config (freeform chats
@@ -3152,9 +3091,15 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             local D = require("koassistant.ui.dialogs")
             local send_cfg = without and D.withoutExtras(cfg, without) or cfg
             history:addUserMessage(question, false)
-            BookToolRunner.queryWith(queryChatGPT,
-                require("koassistant.ui.data_access").sendableMessages(history:getMessages(), cfg.features),
-                send_cfg, function(success, answer, err, reasoning, web_search_used)
+            this_chat.config = cfg
+            -- The window that shows this chat now (a turned screen builds it again)
+            local function shownWindow()
+                local active = _G.ActiveChatViewer
+                if active and active.original_history == history then return active end
+                return viewer
+            end
+            local sent
+            local function answered(success, answer, err, reasoning, web_search_used)
                 if success and answer and answer ~= "" then
                     history:addAssistantMessage(answer, ConfigHelper:getModelInfo(send_cfg), reasoning, ConfigHelper:buildDebugInfo(send_cfg), web_search_used)
                     -- the provider that answered is now this one (B806: what
@@ -3163,12 +3108,10 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                         history.provider = cfg.provider or cfg.default_provider or history.provider
                     end
 
-                    -- Determine if auto-save should apply:
-                    -- auto_save_all_chats = always, OR auto_save_chats + chat already saved once
-                    local should_auto_save = cfg.features and (
-                        cfg.features.auto_save_all_chats ~= false or
-                        (cfg.features.auto_save_chats ~= false and cfg.features.chat_saved)
-                    )
+                    -- Sent to the background: the chat waits in the list (B930)
+                    if BackgroundChat.arrived(this_chat, sent) then return end
+
+                    local should_auto_save = ChatHistoryManager.savesByItself(cfg.features, true)
 
                     -- Clear expanded_from_skip BEFORE recreating viewer, so new viewer
                     -- renders "Autosaved" (disabled) once auto-save will handle it
@@ -3193,157 +3136,33 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     end
 
                     -- Auto-save after each follow-up message if enabled
-                    if should_auto_save then
-                        local is_general_context = cfg.features.is_general_context or false
-                        local suggested_title = history:getSuggestedTitle()
-
-                        local metadata = {}
-                        if history.chat_id then
-                            metadata.id = history.chat_id
-                        end
-                        if book_metadata then
-                            metadata.book_title = book_metadata.title
-                            metadata.book_author = book_metadata.author
-                        end
-                        if launch_context then
-                            metadata.launch_context = launch_context
-                        end
-                        if history.domain then
-                            metadata.domain = history.domain
-                        end
-                        -- Store highlighted text for display toggle in continued chats
-                        if highlightedText and highlightedText ~= "" then
-                            metadata.original_highlighted_text = highlightedText
-                        end
-                        -- Store books_info for library context
-                        if cfg.features.is_library_context and cfg.features.books_info then
-                            metadata.books_info = cfg.features.books_info
-                        end
-                        -- Group stamp (item 48(a)): label group-launched library chats
-                        local gl = cfg.features.is_library_context and cfg.features._group_launch
-                        if gl then
-                            metadata.group_launch = { id = gl.id, name = gl.name }
-                        end
-
-                        -- Determine save path: check for action storage_key override
-                        local storage_key = cfg.features and cfg.features.storage_key
-                        local save_path
-                        local should_save = true
-                        local is_library = cfg.features.is_library_context or false
-
-                        if storage_key == "__SKIP__" then
-                            -- Don't save this chat
-                            should_save = false
-                            logger.dbg("KOAssistant: Skipping auto-save due to storage_key = __SKIP__")
-                        elseif storage_key then
-                            -- Use custom storage location
-                            save_path = storage_key
-                        else
-                            -- Default: document path, general chats, or library chats
-                            save_path = document_path
-                                or (is_general_context and "__GENERAL_CHATS__")
-                                or (is_library and "__LIBRARY_CHATS__")
-                                or nil
-                        end
-
-                        if not should_save then
-                            -- Skip saving, but still consider it successful
-                            logger.dbg("KOAssistant: Chat not saved (storage_key = __SKIP__)")
-                        else
-                            local save_result
-                            -- Check storage version and route to appropriate method
-                            -- v2: DocSettings-based storage
-                            local chat_id = metadata.id or history.chat_id or history.conversation_id or chat_history_manager:generateChatId()
-
-                            -- Preserve existing tags, starred, and title when updating an existing chat
-                            local existing_tags = {}
-                            local existing_starred
-                            local existing_title = suggested_title
-                            local effective_chat_id = metadata.id or history.chat_id
-                            if effective_chat_id and save_path then
-                                local existing = chat_history_manager:getChatById(save_path, effective_chat_id)
-                                if existing then
-                                    existing_tags = existing.tags or {}
-                                    existing_starred = existing.starred
-                                    existing_title = existing.title or suggested_title
-                                end
-                            end
-
-                            local chat_data = {
-                                id = chat_id,
-                                title = existing_title or "Conversation",
-                                document_path = save_path,
-                                timestamp = os.time(),
-                                messages = history:getMessages(),
-                                model = history:getModel(),
-                                metadata = metadata,
-                                book_title = metadata.book_title,
-                                book_author = metadata.book_author,
-                                prompt_action = history.prompt_action,
-                                action_id = history.action_id,
-                                launched_from = history.launched_from,
-                                launch_context = metadata.launch_context,
-                                domain = metadata.domain,
-                                tags = existing_tags,
-                                starred = existing_starred,
-                                original_highlighted_text = metadata.original_highlighted_text,
-                                -- Store system prompt metadata for debug display
-                                system_metadata = cfg.system,
-                                -- Per-chat control state — resume reactivates it (parity §8c)
-                                control_state = chat_history_manager.captureControlState(cfg),
-                                -- the kinds the context carried and the provider that answered (B395 slice 5)
-                                data_kinds = history.data_kinds,
-                                provider = history.provider or cfg.provider,
-                                -- Store cache continuation info (for "Updated from X% cache" notice)
-                                used_cache = history.used_cache,
-                                cached_progress = history.cached_progress,
-                                cache_action_id = history.cache_action_id,
-                                -- Store book text truncation info
-                                book_text_truncated = history.book_text_truncated,
-                                book_text_coverage_start = history.book_text_coverage_start,
-                                book_text_coverage_end = history.book_text_coverage_end,
-                                -- Store unavailable data info
-                                unavailable_data = history.unavailable_data,
-                            }
-
-                            if save_path == "__GENERAL_CHATS__" then
-                                save_result = chat_history_manager:saveGeneralChat(chat_data)
-                            elseif save_path == "__LIBRARY_CHATS__" then
-                                save_result = chat_history_manager:saveLibraryChat(chat_data)
-                            else
-                                save_result = chat_history_manager:saveChatToDocSettings(ui_instance, chat_data)
-                            end
-
-                            if save_result and save_result ~= false then
-                                -- Store the chat ID in history for future saves (prevents duplicates)
-                                if not history.chat_id then
-                                    history.chat_id = save_result
-                                end
-                                -- Mark chat as saved so auto_save_chats applies to future replies
-                                if cfg.features then
-                                    cfg.features.chat_saved = true
-                                end
-                                logger.dbg("KOAssistant: Auto-saved chat after follow-up with id: " .. tostring(save_result))
-                            else
-                                logger.warn("KOAssistant: Failed to auto-save chat after follow-up")
-                            end
-                        end
-                    end
+                    chat_history_manager:autoSave(this_chat, true)
                 else
                     -- Roll the unanswered question back out of the history so it can't
                     -- silently ride into the next request (cancelled/failed replies).
                     -- It goes back into the reply box, beside the reason (B618).
                     history:removeLastUserMessage()
                     closeLoadingDialog()
-                    D.showReplyError(function()
-                        local active = _G.ActiveChatViewer
-                        if active and active.original_history == history then return active end
-                        return viewer
-                    end, question, err, D.retryOffer(send_cfg, ui_instance), function(window, dropped)
+                    if BackgroundChat.failed(history, err) then return end
+                    D.showReplyError(shownWindow, question, err, D.retryOffer(send_cfg, ui_instance), function(window, dropped)
                         window.onAskQuestion(window, question, true, dropped or without)
                     end)
                 end
-            end, plugin, ui_instance)
+            end
+            -- The reply may leave its waiting window, and this one with it (B930)
+            local function send(live_plugin, live_ui)
+                BookToolRunner.queryWith(queryChatGPT,
+                    require("koassistant.ui.data_access").sendableMessages(history:getMessages(), cfg.features),
+                    send_cfg, answered, live_plugin, live_ui)
+            end
+            sent = BackgroundChat.offerReply({
+                config = send_cfg, history = history, question = question, window = shownWindow,
+                resend = function() send(BackgroundChat.nowOpen(this_chat, send_cfg)) end,
+                reopen = function(draft)
+                    BackgroundChat.open(this_chat, { reply = true, window = sent.window, draft = draft })
+                end,
+            })
+            send(plugin, ui_instance)
 
             -- For non-streaming, the callback was already called, viewer will be updated
         end,
@@ -3358,32 +3177,6 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                 -- Save directly without dialog:
                 -- - expanded-from-skip: document path is known from expand
                 -- - chat already has ID: was saved before, just update it
-                local suggested_title = history:getSuggestedTitle()
-                local metadata = {}
-                if history.chat_id then
-                    metadata.id = history.chat_id
-                end
-                if book_metadata then
-                    metadata.book_title = book_metadata.title
-                    metadata.book_author = book_metadata.author
-                end
-                if launch_context then
-                    metadata.launch_context = launch_context
-                end
-                if history.domain then
-                    metadata.domain = history.domain
-                end
-                if highlightedText and highlightedText ~= "" then
-                    metadata.original_highlighted_text = highlightedText
-                end
-                -- Group stamp (item 48(a)): label group-launched library chats
-                do
-                    local tf = temp_config and temp_config.features
-                    local gl = tf and tf.is_library_context and tf._group_launch
-                    if gl then
-                        metadata.group_launch = { id = gl.id, name = gl.name }
-                    end
-                end
                 -- Library chats have no document_path; route them to the library store, not general
                 -- (audit C1: without this, Save duplicated the chat into general storage and
                 --  getChatById searched the wrong store, dropping tags/title continuity).
@@ -3391,76 +3184,14 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                 local save_path = document_path
                     or (is_library_context and "__LIBRARY_CHATS__")
                     or "__GENERAL_CHATS__"
-                -- Get config from viewer for system metadata
-                local viewer_config = viewer and viewer.configuration
                 local success, save_result = pcall(function()
-                    -- Check storage version and route to appropriate method
-                    -- v2: DocSettings-based storage
-                    local chat_id = metadata.id or history.chat_id or history.conversation_id or chat_history_manager:generateChatId()
-
-                    -- Preserve existing tags, starred, and title when updating an existing chat
-                    local existing_tags = {}
-                    local existing_starred
-                    local existing_title = suggested_title
-                    local effective_chat_id = metadata.id or history.chat_id
-                    if effective_chat_id then
-                        local existing = chat_history_manager:getChatById(save_path, effective_chat_id)
-                        if existing then
-                            existing_tags = existing.tags or {}
-                            existing_starred = existing.starred
-                            existing_title = existing.title or suggested_title
-                        end
-                    end
-
-                    local chat_data = {
-                        id = chat_id,
-                        title = existing_title or "Conversation",
-                        document_path = save_path,
-                        timestamp = os.time(),
-                        messages = history:getMessages(),
-                        model = history:getModel(),
-                        metadata = metadata,
-                        book_title = metadata.book_title,
-                        book_author = metadata.book_author,
-                        prompt_action = history.prompt_action,
-                        action_id = history.action_id,
-                        launched_from = history.launched_from,
-                        launch_context = metadata.launch_context,
-                        domain = metadata.domain,
-                        tags = existing_tags,
-                        starred = existing_starred,
-                        original_highlighted_text = metadata.original_highlighted_text,
-                        -- Store system prompt metadata for debug display
-                        system_metadata = viewer_config and viewer_config.system,
-                        -- Per-chat control state — resume reactivates it (parity §8c)
-                        control_state = chat_history_manager.captureControlState(viewer_config),
-                        -- the kinds the context carried and the provider that answered (B395 slice 5)
-                        data_kinds = history.data_kinds,
-                        provider = history.provider or viewer_config.provider,
-                        -- Store cache continuation info (for "Updated from X% cache" notice)
-                        used_cache = history.used_cache,
-                        cached_progress = history.cached_progress,
-                        cache_action_id = history.cache_action_id,
-                        -- Store book text truncation info
-                        book_text_truncated = history.book_text_truncated,
-                        book_text_coverage_start = history.book_text_coverage_start,
-                        book_text_coverage_end = history.book_text_coverage_end,
-                        -- Store unavailable data info
-                        unavailable_data = history.unavailable_data,
-                    }
-
-                    if save_path == "__GENERAL_CHATS__" then
-                        return chat_history_manager:saveGeneralChat(chat_data)
-                    elseif save_path == "__LIBRARY_CHATS__" then
-                        return chat_history_manager:saveLibraryChat(chat_data)
-                    else
-                        return chat_history_manager:saveChatToDocSettings(ui_instance, chat_data)
-                    end
+                    return chat_history_manager:saveConversation(history, {
+                        path = save_path, config = viewer and viewer.configuration or temp_config, ui = ui_instance,
+                        book_metadata = book_metadata, launch_context = launch_context,
+                        highlighted_text = highlightedText,
+                    })
                 end)
                 if success and save_result then
-                    if not history.chat_id then
-                        history.chat_id = save_result
-                    end
                     -- Mark as saved so auto_save_chats applies to future replies
                     if viewer_features then
                         viewer_features.chat_saved = true
@@ -3770,7 +3501,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
     -- The popup's content is this viewer's own drawing of the answer
     -- (answerWidget): what the window would show, in the popup's frame.
     local mp_f = temp_config and temp_config.features
-    local use_minimal_popup = mp_f and mp_f._minimal_popup_eligible == true
+    local use_minimal_popup = not later and mp_f and mp_f._minimal_popup_eligible == true
         and not mp_f.is_full_page_translate
     -- Text selected in a window (B819): this answer's alone. It leaves the
     -- config here, so that nothing run later from this chat's window stands
@@ -3808,9 +3539,11 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
     -- An answer kept as a note automatically (Saved Answers & Anki: Auto-save
     -- Answers as Notes): the actions the reader ticked, read now (the popup's
     -- own switch writes the same list). Saved before the answer is shown, so the popup's
-    -- mark arrives ticked; a cut-off answer is not kept unasked.
+    -- mark arrives ticked; a cut-off answer is not kept unasked. One that
+    -- waited in the background is kept when it is opened, while its book is
+    -- the open one; a reply never is.
     local kept_note, auto_switch
-    local note_action = mp_f and mp_f._note_action
+    local note_action = mp_f and not (later and later.reply) and mp_f._note_action
     if note_action and plugin and plugin.settings and chatgpt_viewer:canKeepNote() then
         local function autoOn()
             local gf = plugin.settings:readSetting("features") or {}
@@ -3858,10 +3591,11 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
     end
     if not popup_shown then
         -- the full window takes the answer: no mark is left on the page under
-        -- it, or in the window the text was selected in
+        -- it, or in the window the text was selected in (a chat opened from
+        -- Background tasks has none: a mark there is another run's)
         if window_selection and type(window_selection.clear) == "function" then
             window_selection.clear()
-        else
+        elseif not later then
             require("koassistant.ui.selection_mark").clear()
         end
         -- Set global reference
@@ -3878,143 +3612,10 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         end
     end
 
-    -- Auto-save if enabled
-    if temp_config and temp_config.features and temp_config.features.auto_save_all_chats ~= false then
-        -- Schedule auto-save to run after viewer is displayed
-        UIManager:scheduleIn(0.1, function()
-            local is_general_context = temp_config.features.is_general_context or false
-            local suggested_title = history:getSuggestedTitle()
-
-            -- Create metadata for saving
-            local metadata = {}
-            if history.chat_id then
-                metadata.id = history.chat_id
-            end
-            if book_metadata then
-                metadata.book_title = book_metadata.title
-                metadata.book_author = book_metadata.author
-            end
-            if launch_context then
-                metadata.launch_context = launch_context
-            end
-            if history.domain then
-                metadata.domain = history.domain
-            end
-            -- Store highlighted text for display toggle in continued chats
-            if highlightedText and highlightedText ~= "" then
-                metadata.original_highlighted_text = highlightedText
-            end
-            -- Store books_info for library context
-            if temp_config.features.is_library_context and temp_config.features.books_info then
-                metadata.books_info = temp_config.features.books_info
-            end
-            -- Group stamp (item 48(a)): label group-launched library chats
-            local gl = temp_config.features.is_library_context and temp_config.features._group_launch
-            if gl then
-                metadata.group_launch = { id = gl.id, name = gl.name }
-            end
-
-            -- Determine save path: check for action storage_key override
-            local storage_key = temp_config.features and temp_config.features.storage_key
-            local save_path
-            local should_save = true
-            local is_library = temp_config.features.is_library_context or false
-
-            if storage_key == "__SKIP__" then
-                -- Don't save this chat
-                should_save = false
-                logger.dbg("KOAssistant: Skipping auto-save due to storage_key = __SKIP__")
-            elseif storage_key then
-                -- Use custom storage location
-                save_path = storage_key
-            else
-                -- Default: document path, general chats, or library chats
-                save_path = document_path
-                    or (is_general_context and "__GENERAL_CHATS__")
-                    or (is_library and "__LIBRARY_CHATS__")
-                    or nil
-            end
-
-            if should_save then
-                local result
-                -- Check storage version and route to appropriate method
-                -- v2: DocSettings-based storage
-                local chat_id = metadata.id or history.chat_id or history.conversation_id or chat_history_manager:generateChatId()
-
-                -- Preserve existing tags, starred, and title when updating an existing chat
-                local existing_tags = {}
-                local existing_starred
-                local existing_title = suggested_title
-                local effective_chat_id = metadata.id or history.chat_id
-                if effective_chat_id and save_path then
-                    local existing = chat_history_manager:getChatById(save_path, effective_chat_id)
-                    if existing then
-                        existing_tags = existing.tags or {}
-                        existing_starred = existing.starred
-                        existing_title = existing.title or suggested_title
-                    end
-                end
-
-                local chat_data = {
-                    id = chat_id,
-                    title = existing_title or "Conversation",
-                    document_path = save_path,
-                    timestamp = os.time(),
-                    messages = history:getMessages(),
-                    model = history:getModel(),
-                    metadata = metadata,
-                    book_title = metadata.book_title,
-                    book_author = metadata.book_author,
-                    prompt_action = history.prompt_action,
-                    action_id = history.action_id,
-                    launched_from = history.launched_from,
-                    launch_context = metadata.launch_context,
-                    domain = metadata.domain,
-                    tags = existing_tags,
-                    starred = existing_starred,
-                    original_highlighted_text = metadata.original_highlighted_text,
-                    -- Store system prompt metadata for debug display
-                    system_metadata = temp_config.system,
-                    -- Per-chat control state — resume reactivates it (parity §8c)
-                    control_state = chat_history_manager.captureControlState(temp_config),
-                    -- the kinds the context carried and the provider that answered (B395 slice 5)
-                    data_kinds = history.data_kinds,
-                    provider = history.provider or temp_config.provider,
-                    -- Store cache continuation info (for "Updated from X% cache" notice)
-                    used_cache = history.used_cache,
-                    cached_progress = history.cached_progress,
-                    cache_action_id = history.cache_action_id,
-                    -- Store book text truncation info
-                    book_text_truncated = history.book_text_truncated,
-                    book_text_coverage_start = history.book_text_coverage_start,
-                    book_text_coverage_end = history.book_text_coverage_end,
-                    -- Store unavailable data info
-                    unavailable_data = history.unavailable_data,
-                }
-
-                if save_path == "__GENERAL_CHATS__" then
-                    result = chat_history_manager:saveGeneralChat(chat_data)
-                elseif save_path == "__LIBRARY_CHATS__" then
-                    result = chat_history_manager:saveLibraryChat(chat_data)
-                else
-                    result = chat_history_manager:saveChatToDocSettings(ui_instance, chat_data)
-                end
-
-                if result and result ~= false then
-                    -- Store the chat ID in history for future saves (prevents duplicates)
-                    if not history.chat_id then
-                        history.chat_id = result
-                    end
-                    -- Mark as saved so auto_save_chats applies to future replies
-                    temp_config.features.chat_saved = true
-                    logger.dbg("KOAssistant: Auto-saved chat with id: " .. tostring(result) .. ", title: " .. suggested_title)
-                else
-                    logger.warn("KOAssistant: Failed to auto-save chat")
-                end
-            else
-                logger.dbg("KOAssistant: Chat not saved (storage_key = __SKIP__)")
-            end
-        end)
+    -- Auto-save if enabled, once the window is on screen (a chat that waited in
+    -- the background was saved when its answer came)
+    if not later and ChatHistoryManager.savesByItself(temp_config and temp_config.features) then
+        UIManager:scheduleIn(0.1, function() chat_history_manager:autoSave(this_chat) end)
     end
 end
 
@@ -4070,11 +3671,12 @@ local function runBookFile(context, features, ui)
 end
 
 -- ---------------------------------------------------------------------------
--- A run that saves its answer can leave its waiting window (B930)
+-- An action's run can leave its waiting window (B930)
 -- ---------------------------------------------------------------------------
 -- The list, the button and the telling are koassistant/ui/background_tasks.lua;
 -- here is what only the action runner knows: which run saves what and where,
--- and how that result is opened again.
+-- how that result is opened again, and which run is a chat's (the rest of a
+-- chat is background_chat.lua's).
 
 -- A reader's own cancel, as it arrives: translated, or the stream's English
 local function isUserCancel(err)
@@ -4188,9 +3790,14 @@ end
 -- before the caller's: for a run that was sent away it tells the reader
 -- through the task (ready with View, or one message that says why not), and
 -- the caller's completion, which would open a window in the middle of
--- reading, is not called. Every other run gets its own completion back.
+-- reading, is not called. An action whose answer is a chat gets a chat's offer
+-- the same way (background_chat.lua). Every other run gets its own completion
+-- back: one whose answer comes in the Minimal Popup or in a dictionary-shaped
+-- window, which is there in seconds, and one a caller needs the text of.
+-- @param chat table { history, config, document_path, plugin, book_metadata }
+-- @param typed string|nil what was typed along with the action
 local function offerBackground(on_complete, temp_config, action, features, cache_file, cache_enabled,
-        message_data, book_metadata)
+        message_data, book_metadata, chat, typed)
     local BackgroundTasks = require("koassistant.ui.background_tasks")
     local tf = temp_config.features or {}
     -- The scope popup's Run in background: this run's alone, never a re-run's
@@ -4204,7 +3811,18 @@ local function offerBackground(on_complete, temp_config, action, features, cache
         return on_complete
     end
     local kind, key, scope = savedResultPlace(action, features, cache_file, cache_enabled)
-    if not kind then return on_complete end
+    if not kind then
+        -- (a run on a part of the work that has no place with the book, a
+        -- Recap from a picked section, is a copy of its action that saves
+        -- nothing: its answer is a chat)
+        local saves = action.use_response_caching or action.cache_as_xray or action.cache_as_analyze
+            or action.cache_as_summary or action.interactive_quiz
+        if saves or not chat or tf.compact_view or tf.dictionary_view or tf.minimal_buttons then
+            return on_complete
+        end
+        return (require("koassistant.chat.background_chat").offerRun(on_complete, chat,
+            { start_away = start_away, typed = typed }))
+    end
     local meta = message_data.book_metadata or book_metadata or {}
     local title = meta.title or ""
     if scope and scope.label then
@@ -4720,9 +4338,12 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         temp_config.features = temp_config.features or {}
         temp_config.features._window_selection = nil
         local popup_run = false
-        -- (the view on and the action on the popup's list: Constants' one rule)
+        -- (the view on and the action on the popup's list: Constants' one rule;
+        -- and not started with Run in background: that answer comes back
+        -- through Background tasks, and opens in its window)
         if prompt.id and prompt.context == "highlight"
                 and not (temp_config.features and temp_config.features.is_full_page_translate)
+                and temp_config.features._start_in_background ~= true
                 and require("koassistant.core.constants").answersInPopup(f, prompt.id) then
             -- Dict-window guard, dispatch side: launched FROM an open dictionary
             -- window (KOA buttons on DictQuickLookup — it stays up during the
@@ -6437,12 +6058,13 @@ if prune_book_text then
         retry_args.run_variant = { provider = applied_run_model.provider, model = applied_run_model.model }
     end
 
-    -- B930: a run that saves its answer, in a window, for a caller that only
-    -- shows it, can leave that window. From here on the run's completion is
+    -- B930: a run that is waited for in a window, for a caller that only shows
+    -- its answer, can leave that window. From here on the run's completion is
     -- the one that knows about it (the retry above keeps the caller's own:
     -- it is a new run, with an offer of its own).
     on_complete = offerBackground(on_complete, temp_config, prompt, config.features, cache_file, cache_enabled,
-        message_data, book_metadata)
+        message_data, book_metadata, { history = history, config = temp_config, document_path = per_book_file,
+            plugin = plugin, book_metadata = message_data.book_metadata or book_metadata }, additional_input)
 
     -- Get response from AI with callback for async streaming
     local function handleResponse(success, answer, err, reasoning, web_search_used, usage)
@@ -7351,10 +6973,14 @@ if prune_book_text then
         local section_saved = config.features and (config.features._section_scope or config.features._section_xray)
         markOneShot(temp_config, cache_enabled or (type(section_saved) == "table" and section_saved.cache_key ~= nil))
         -- A run that may leave its window (B930): what a sleep stopped while it
-        -- was in the background is sent again by this function
+        -- was in the background is sent again by this function, a chat's with
+        -- the plugin and the reader that are there by then
         local background_offer = require("koassistant.ui.background_tasks").offerOf(temp_config)
         if background_offer and not background_offer.resend then
-            background_offer.resend = function() sendQuery() end
+            background_offer.resend = function()
+                if background_offer.now_open then plugin, ui = background_offer.now_open() end
+                sendQuery()
+            end
         end
         -- Highlights the place rule left out (B917): said once, as the
         -- request goes, never by a run nobody watches
@@ -7954,12 +7580,15 @@ end
 ---   book = the run's book (the popup's Allow once is recorded for it),
 ---   run_variant = a run option (B345), run = function() that starts the
 ---   request on spec.config }
---- @param pick table { source, scope, section_entry, data_once }
+--- @param pick table { source, scope, section_entry, data_once,
+---   in_background = the popup's Run in background: the answer's request
+---   leaves for the background, once the search (if any) is through }
 local function runWithSource(spec, pick)
     local config = spec.config
     config.features = config.features or {}
     local features = config.features
     features._source_mode = pick.source
+    features._start_in_background = pick.in_background or nil
     -- The popup's question allowed these kinds once (B395): on the run's
     -- config, read by the gather and consumed at the dispatch; merged with
     -- what a chat allowed: grantOnce replaces only another book's record
@@ -11624,6 +11253,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- silently re-adding the extras. Success paths keep using
                     -- `configuration` — the chat's own settings are untouched.
                     local send_cfg = configuration
+                    -- (a chat about text selected in a general or a library
+                    -- chat's window is that store's: B829)
+                    local chat_store = document_path or (configuration.features._xray_entry_book == false
+                        and configuration.document_path or nil)
+                    -- Each attempt goes out through here, with its own offer to
+                    -- leave its window (B930)
+                    local sendNow
 
                     -- Callback to handle response (for both streaming and non-streaming)
                     local function onResponseReady(success, answer, err, reasoning, web_search_used)
@@ -11652,14 +11288,14 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             end
 
                             closeLoadingDialog()
-                            -- (a chat about text selected in a general or a library
-                            -- chat's window is that store's: B829)
                             showResponseDialog(_("Chat"), history, highlighted_text, addMessage, configuration,
-                                document_path or (configuration.features._xray_entry_book == false
-                                    and configuration.document_path or nil),
-                                plugin, book_metadata, launch_context, ui_instance)
+                                chat_store, plugin, book_metadata, launch_context, ui_instance)
                         else
                             closeLoadingDialog()
+                            if require("koassistant.chat.background_chat").failed(history, err,
+                                    has_user_question and question or nil) then
+                                return
+                            end
                             -- Input safety net S2: on a failure OR a user cancel, point at
                             -- the gear recovery so the typed input is obviously recoverable
                             -- rather than gone (maintainer 2026-07-21: show on cancel too).
@@ -11685,14 +11321,22 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             local offer = D.retryOffer(send_cfg, ui_instance)
                             showRequestError(err_text, function(drop)
                                 if drop then send_cfg = D.withoutExtras(send_cfg, offer) end
-                                BookToolRunner.queryWith(queryChatGPT, history:getMessages(),
-                                    send_cfg, onResponseReady, plugin, ui_instance)
+                                sendNow()
                             end, recoverable and 6 or 3, offer)
                         end
                     end
 
                     -- Get initial response with callback
-                    local result = BookToolRunner.queryWith(queryChatGPT, history:getMessages(), configuration, onResponseReady, plugin, ui_instance)
+                    sendNow = function()
+                        require("koassistant.chat.background_chat").send({
+                            history = history, config = configuration, document_path = chat_store,
+                            plugin = plugin, book_metadata = book_metadata, ui = ui_instance,
+                        }, send_cfg, function(live_plugin, live_ui)
+                            BookToolRunner.queryWith(queryChatGPT, history:getMessages(), send_cfg,
+                                onResponseReady, live_plugin, live_ui)
+                        end)
+                    end
+                    sendNow()
                     -- If not streaming, callback was already invoked
                 end
                 local function dispatchSend()
@@ -14698,6 +14342,11 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- Whether this run is a machine translation (B785; assigned at the dispatch
     -- below): one that fails offers the AI model beside trying again
     local machine_direct = false
+    -- A chat that is not the open book's records what is on screen when it is
+    -- started: another book, or the file browser. Read here, at the start: an
+    -- answer that waits in the background comes when the reader may be in
+    -- another book by then (B930)
+    local launched_from = require("koassistant.ui.window_chat").launchContext(document_path)
 
     -- Callback for when response is ready
     local function onComplete(history, temp_config_or_error)
@@ -14983,12 +14632,9 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 end
                 return nil
             end
-            -- (a run of no book's: the window and the saved chat are that store's.
-            -- A chat that is not the open book's records what was on screen
-            -- when it was started: another book, or the file browser)
+            -- (a run of no book's: the window and the saved chat are that store's)
             showResponseDialog(action.text, history, highlighted_text, addMessage, temp_config,
-                document_path or no_book_store, plugin, book_metadata,
-                require("koassistant.ui.window_chat").launchContext(document_path), ui)
+                document_path or no_book_store, plugin, book_metadata, launched_from, ui)
         else
             -- no answer: the selection's mark has nothing left to stand for
             -- (the page's, or the one in the window the text was selected in)
@@ -15712,6 +15358,9 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     -- web/tools-off retry rebases it onto its stripped copy so retries stay
     -- stripped and a further failure offers no second drop row.
     local send_cfg = configuration
+    -- Each attempt goes out through here, with its own offer to leave its
+    -- window (B930)
+    local sendNow
     local function onResponseReady(success, answer, err, reasoning, web_search_used)
         if success and answer then
             -- Add user's visible question and AI response
@@ -15736,7 +15385,7 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
             end
 
             showResponseDialog(title, history, nil, addMessage, configuration, document_path, plugin, book_metadata, nil, ui)
-        else
+        elseif not require("koassistant.chat.background_chat").failed(history, err, user_question) then
             -- Rate-limit retry: the history/config are already built, so re-issuing is
             -- literally the same call. Nothing was appended to the history on failure.
             -- The "without …" row re-issues on a copy with web search and/or book tools
@@ -15745,13 +15394,21 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
             local offer = retryOffer(send_cfg, ui)
             showRequestError(_("Error: ") .. (err or "Unknown error"), function(drop)
                 if drop then send_cfg = withoutExtras(send_cfg, offer) end
-                BookToolRunner.queryWith(queryChatGPT, history:getMessages(), send_cfg,
-                    onResponseReady, plugin, ui)
+                sendNow()
             end, nil, offer)
         end
     end
 
-    BookToolRunner.queryWith(queryChatGPT, history:getMessages(), configuration, onResponseReady, plugin, ui)
+    sendNow = function()
+        require("koassistant.chat.background_chat").send({
+            history = history, config = configuration, document_path = document_path,
+            plugin = plugin, book_metadata = book_metadata, ui = ui,
+        }, send_cfg, function(live_plugin, live_ui)
+            BookToolRunner.queryWith(queryChatGPT, history:getMessages(), send_cfg,
+                onResponseReady, live_plugin, live_ui)
+        end)
+    end
+    sendNow()
 end
 
 return {
@@ -15780,6 +15437,10 @@ return {
     -- the reopened chat's reply (chat_history_dialog.lua) and a runtime
     -- self-require in the input dialog's Send
     showReplyError = showReplyError,
+    isUserCancel = isUserCancel,
+    -- A chat whose answer came while the reader read on is shown later, from
+    -- the background list (koassistant/chat/background_chat.lua)
+    showResponseDialog = showResponseDialog,
     retryOffer = retryOffer,
     withoutExtras = withoutExtras,
     -- Exported for the chat window's model row (B806) and for the reply send's

@@ -209,7 +209,152 @@ function ChatHistoryManager.captureControlState(config)
     return cs
 end
 
+--- Save a conversation as it stands now, whoever holds it: its window, a
+--- window of a chat reopened from the history, or the background list, where
+--- no window is open (B930). THE one builder of a chat's record. A store
+--- replaces a record whole, so a field that one save leaves out is lost for
+--- the chat (B822: a continued chat lost where it was started).
+--- The tags, the star and the title come from the saved record when there is
+--- one: they are changed there while the chat's window is open.
+--- @param history table MessageHistory; takes the chat's id at its first save
+--- @param spec table {
+---   path = the store: a book's path, "__GENERAL_CHATS__", "__LIBRARY_CHATS__",
+---   config = the chat's configuration as it is now,
+---   title = a title the reader typed (optional),
+---   ui = ReaderUI: the live settings of an open book (optional),
+---   book_metadata = { title, author }, launch_context, highlighted_text: what
+---     a chat made in this session was started with,
+---   from = the saved record a chat was reopened from: everything the
+---     conversation does not say for itself stays as that record has it }
+--- @return string|boolean the chat's id, false when it was not written
+function ChatHistoryManager:saveConversation(history, spec)
+    local config = spec.config or {}
+    local features = config.features or {}
+    local from = spec.from
+    local saved_id = history.chat_id or (from and from.id)
+    local id = saved_id or history.conversation_id or self:generateChatId()
+    local saved = saved_id and spec.path and self:getChatById(spec.path, saved_id) or nil
+    -- A chat that was deleted while its answer was on the way in the
+    -- background is not written back by itself
+    if saved_id and not saved and require("koassistant.chat.background_chat").isAway(history) then
+        logger.dbg("KOAssistant: Chat not saved, it is no longer in its store")
+        return false
+    end
 
+    local record = {}
+    if from then
+        for k, v in pairs(from) do record[k] = v end
+        record.provider = config.provider or config.default_provider or from.provider
+    else
+        local meta = spec.book_metadata or {}
+        local highlighted = spec.highlighted_text
+        if highlighted == "" then highlighted = nil end
+        local library = features.is_library_context
+        local group = library and features._group_launch
+        record.book_title, record.book_author = meta.title, meta.author
+        record.launch_context = spec.launch_context
+        record.domain = history.domain
+        record.original_highlighted_text = highlighted
+        record.metadata = {
+            id = saved_id,
+            book_title = meta.title, book_author = meta.author,
+            launch_context = spec.launch_context,
+            domain = history.domain,
+            original_highlighted_text = highlighted,
+            -- a library chat's books, and the group it was started from
+            books_info = library and features.books_info or nil,
+            group_launch = group and { id = group.id, name = group.name } or nil,
+        }
+        -- the system prompt, for the debug view
+        record.system_metadata = config.system
+        -- the kinds of the reader's data the context carried, and the
+        -- provider that answered (B395 slice 5)
+        record.data_kinds = history.data_kinds
+        record.provider = history.provider or config.provider
+        -- the "Updated from X% cache" notice, what was cut from the book's
+        -- text, what could not be had
+        record.used_cache = history.used_cache
+        record.cached_progress = history.cached_progress
+        record.cache_action_id = history.cache_action_id
+        record.book_text_truncated = history.book_text_truncated
+        record.book_text_coverage_start = history.book_text_coverage_start
+        record.book_text_coverage_end = history.book_text_coverage_end
+        record.unavailable_data = history.unavailable_data
+    end
+    record.id = id
+    record.document_path = spec.path
+    record.title = spec.title or (saved and saved.title) or record.title
+        or history:getSuggestedTitle() or "Conversation"
+    record.tags = saved and saved.tags or record.tags or {}
+    record.starred = saved and saved.starred
+    record.timestamp = os.time()
+    record.messages = history:getMessages()
+    record.model = history:getModel()
+    record.prompt_action = history.prompt_action
+    -- where the chat was started (an X-Ray entry, a saved result: the X-Ray
+    -- chats row lists by it, B822) and the action that started it
+    record.action_id = record.action_id or history.action_id
+    record.launched_from = record.launched_from or history.launched_from
+    -- the chat's own controls, as they are now: resuming it brings them back
+    record.control_state = ChatHistoryManager.captureControlState(config)
+
+    local result
+    if spec.path == "__GENERAL_CHATS__" then
+        result = self:saveGeneralChat(record)
+    elseif spec.path == "__LIBRARY_CHATS__" then
+        result = self:saveLibraryChat(record)
+    else
+        result = self:saveChatToDocSettings(spec.ui, record)
+    end
+    if result and not history.chat_id then history.chat_id = result end
+    return result
+end
+
+--- Whether an answer is saved without being asked: every one with Auto-save
+--- All Chats on; a reply also with Auto-save Continued Chats on, in a chat
+--- that was saved before.
+--- @param features table the chat's own
+--- @param is_reply boolean
+function ChatHistoryManager.savesByItself(features, is_reply)
+    if not features then return false end
+    if features.auto_save_all_chats ~= false then return true end
+    return is_reply == true and features.auto_save_chats ~= false and features.chat_saved == true
+end
+
+--- The save nobody taps for, after an answer: THE one rule whether it happens
+--- and where the chat goes. An action can name a store for its chats, or say
+--- that they are not kept (`storage_key`, "__SKIP__": a translation, a word
+--- looked up).
+--- @param chat table what a chat's window is built from: { history, config,
+---   document_path, book_metadata, launch_context, text = the passage, ui }
+--- @param is_reply boolean
+--- @return string|nil the chat's id, nil when it was not saved
+function ChatHistoryManager:autoSave(chat, is_reply)
+    local history, config = chat.history, chat.config or {}
+    local features = config.features
+    if not ChatHistoryManager.savesByItself(features, is_reply) then return nil end
+    local path = features.storage_key
+    if path == "__SKIP__" then
+        logger.dbg("KOAssistant: Chat not saved (storage_key = __SKIP__)")
+        return nil
+    end
+    path = path or chat.document_path
+        or (features.is_general_context and "__GENERAL_CHATS__")
+        or (features.is_library_context and "__LIBRARY_CHATS__") or nil
+    local id = self:saveConversation(history, {
+        path = path, config = config, ui = chat.ui,
+        book_metadata = chat.book_metadata, launch_context = chat.launch_context,
+        highlighted_text = chat.text,
+    })
+    if not id then
+        logger.warn("KOAssistant: Failed to auto-save chat")
+        return nil
+    end
+    -- Auto-save Continued Chats takes it from here
+    features.chat_saved = true
+    logger.dbg("KOAssistant: Auto-saved chat with id: " .. tostring(id))
+    return id
+end
 
 -- Load a chat from file
 function ChatHistoryManager:loadChat(chat_path)
@@ -260,9 +405,16 @@ function ChatHistoryManager:getChatById(document_path, chat_id)
     end
 end
 
+-- Deleted chats leave Background tasks too, where one may wait with an answer
+-- that was not opened yet (B930)
+local function leaveBackground(chat_id)
+    require("koassistant.ui.background_tasks").opened("chat", chat_id)
+end
+
 -- Delete a chat
 function ChatHistoryManager:deleteChat(document_path, chat_id)
     if not document_path or not chat_id then return false end
+    leaveBackground(chat_id)
 
     -- Route to v2 or v1 storage
     -- v2: DocSettings-based storage
@@ -287,6 +439,7 @@ function ChatHistoryManager:deleteAllChatsForDocument(document_path)
             local settings = LuaSettings:open(self.GENERAL_CHAT_FILE)
             settings:saveSetting("chats", {})
             settings:flush()
+            for _idx, chat in ipairs(chats) do leaveBackground(chat.id) end
         end
         logger.info("Deleted " .. count .. " general chats")
         return count
@@ -297,6 +450,7 @@ function ChatHistoryManager:deleteAllChatsForDocument(document_path)
             local settings = LuaSettings:open(self.LIBRARY_CHAT_FILE)
             settings:saveSetting("chats", {})
             settings:flush()
+            for _idx, chat in ipairs(chats) do leaveBackground(chat.id) end
         end
         logger.info("Deleted " .. count .. " library chats")
         return count
@@ -314,6 +468,7 @@ function ChatHistoryManager:deleteAllChatsForDocument(document_path)
             end
             -- Update chat index
             self:updateChatIndex(document_path, "delete", nil, {})
+            for id in pairs(chats) do leaveBackground(id) end
         end
         logger.info("Deleted " .. count .. " chats for document: " .. document_path)
         return count

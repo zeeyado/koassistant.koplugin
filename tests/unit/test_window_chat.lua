@@ -1044,7 +1044,8 @@ TestRunner:test("the wiring: the request, the input window's Send, its chip and 
     TestRunner:assertTrue(mb:find("local has_context = data.book_title or data.request_prefix", 1, true) ~= nil)
     -- where a chat was started when that is not over its own book
     TestRunner:assertTrue(dialogs:find('launch_context = require("koassistant.ui.window_chat").launchContext(document_path)', 1, true) ~= nil)
-    TestRunner:assertTrue(dialogs:find('require("koassistant.ui.window_chat").launchContext(document_path), ui)', 1, true) ~= nil)
+    -- (an action's run reads it as it starts: another book may be open when its answer arrives)
+    TestRunner:assertTrue(dialogs:find('local launched_from = require("koassistant.ui.window_chat").launchContext(document_path)', 1, true) ~= nil)
 end)
 
 -- The kind says what the CONTENT is where the one who shows it knows: the

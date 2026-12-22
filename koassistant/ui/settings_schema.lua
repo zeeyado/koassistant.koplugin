@@ -728,6 +728,15 @@ local SettingsSchema = {
                             options = require("koassistant.ui.background_tasks").WAYS,
                             help_text = _("While an action writes an answer that is saved with the book (a recap, an analysis, a quiz, a section's X-Ray, an action of your own that saves its result: what View Artifacts lists), its window has a Background button beside Stop: tap it to go on reading. The popup where you pick an action's scope and source also has Run in background, which starts the action without a window. This row says how you are told when the answer is ready.\n\nAsk: a question with View and Later. Later keeps it under Background tasks.\n\nNotify: one line at the top of the page, and it waits under Background tasks until you open it.\n\nSuch a run goes on when you close its book, and is saved with that book.\n\nA book's own X-Ray has its row above.\n\nThe same choice is behind a long-press on the Background button and on Run in background."),
                         },
+                        {
+                            id = "background_ready_chat",
+                            type = "dropdown",
+                            text = _("Chats"),
+                            path = "features.background_ready_chat",
+                            default = "ask",
+                            options = require("koassistant.ui.background_tasks").WAYS,
+                            help_text = _("While a chat's answer is being written (a question you type, a reply, an action that answers in a chat), its window has a Background button beside Stop: tap it to go on reading. The popup where you pick an action's scope and source also has Run in background, which starts the action without a window. This row says how you are told when the answer is ready.\n\nAsk: a question with View and Later. Later keeps the chat under Background tasks.\n\nNotify: one line at the top of the page, and the chat waits under Background tasks until you open it.\n\nThe answer is saved the way your Auto-save settings say. With Auto-save All Chats off it waits unsaved: open it before you close KOReader, or it is gone.\n\nAnswers that come in the Minimal Popup or in a dictionary window have no such button.\n\nThe same choice is behind a long-press on the Background button and on Run in background."),
+                        },
                     },
                 },
                 -- Quick Answer preset (controls_parity_plan.md §2): what the ⚡ chip's

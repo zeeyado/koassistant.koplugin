@@ -210,8 +210,8 @@ TestRunner:test("where a chat opens is ONE rule: a new chat, a saved one, a repl
     TestRunner:assertEqual(starts(nil, {}, true), false)
     -- the three places that open a chat window ask it, and none has a rule of its own
     local dialogs, saved = read("koassistant/ui/dialogs.lua"), read("koassistant/chat/chat_history_dialog.lua")
-    TestRunner:assertTrue(dialogs:find("scroll_to_last_question = ChatGPTViewer.startsOnReply(history, temp_config and temp_config.features),", 1, true) ~= nil,
-        "the first answer")
+    TestRunner:assertTrue(dialogs:find("scroll_to_last_question = ChatGPTViewer.startsOnReply(history, temp_config and temp_config.features,\n"
+        .. "            later and later.reply),", 1, true) ~= nil, "the first answer, and a chat opened from Background tasks at its new reply")
     TestRunner:assertTrue(dialogs:find("local to_last_question = ChatGPTViewer.startsOnReply(history, nil, true)", 1, true) ~= nil,
         "a reply in a new chat")
     TestRunner:assertTrue(saved:find("scroll_to_last_question = state == nil and ChatGPTViewer.startsOnReply(history,\n"

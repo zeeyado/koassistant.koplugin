@@ -186,7 +186,7 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
     local PROTOCOL_NON_200 = BaseHandler.PROTOCOL_NON_200 or "X-NON-200-STATUS:"
 
     local loading_dialog
-    -- A run that saves its answer (B930) waits in a window with Stop and THE
+    -- A request that may leave its window (B930) waits in one with Stop and THE
     -- Background button instead: the window, its ticker, and the hold on the
     -- wire count while the run is in the background
     local status, stop_status_tick, wire_release
@@ -329,7 +329,7 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
             user_cancelled = true
             finish(false, nil, _("Request cancelled by user."))
         end
-        -- A run that saves its answer carries an offer (B930): its wait is the
+        -- A request that may leave its window carries an offer (B930): its wait is the
         -- status window with Stop and Background, since a box that any tap
         -- cancels has no place for a second button. A request of a run that is
         -- in the background already (sent again after a sleep, or at a limit
@@ -1190,8 +1190,8 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             stream_markdown = require("koassistant.request.stream_markdown").applies(config.features),
             features = config.features,
             text_align = config.features and config.features.text_align,
-            -- A run that saves its answer can leave its window (B930): the
-            -- offer it carries gives the window its Background button
+            -- A request that may leave its window (B930): the offer it
+            -- carries gives the window its Background button
             background = require("koassistant.ui.background_tasks").offerOf(config),
         }
 

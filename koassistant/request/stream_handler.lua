@@ -1778,8 +1778,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         })
     end
 
-    -- A run that saves its answer can be sent away (B930): THE Background
-    -- button, from the run's offer (settings.background), second in the row.
+    -- A request that may leave its window (B930): THE Background button, from
+    -- the run's offer (settings.background), second in the row.
     -- A tap adds the task and takes this window away (detach); a request of
     -- the same run that starts later (sent again after a sleep, or at a limit
     -- the provider stated) finds the run away and shows no window at all.

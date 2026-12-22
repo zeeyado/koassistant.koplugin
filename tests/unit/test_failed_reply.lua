@@ -166,7 +166,9 @@ TestRunner:test("both replies hand a failure to it, and neither builds a notice 
         f:close()
         local body = src:match("onAskQuestion = function(%(.-)\n%s*save_callback = function%(%)")
         TestRunner:assertTrue(body, rel .. " has the reply send")
-        TestRunner:assertTrue(body:find("showReplyError(function()", 1, true), rel .. " hands it over")
+        TestRunner:assertTrue(body:find("D.showReplyError(shownWindow, question, err,", 1, true), rel .. " hands it over")
+        TestRunner:assertTrue(body:find("BackgroundChat.failed(history, err)", 1, true),
+            rel .. " asks the background list first: a reply sent away has no window to say it in")
         TestRunner:assertTrue(body:find("true, dropped or without)", 1, true), rel .. " sends the same question again, asked once")
         TestRunner:assertFalse(src:find("Failed to get response", 1, true), rel .. ": the two-second notice is gone")
     end

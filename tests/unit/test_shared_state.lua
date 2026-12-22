@@ -354,8 +354,10 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
     TestRunner:assertTrue(dialogs:find("if not no_book_store and ui and ui.document and (not forced_path or ui.document.file == forced_path) then",
         1, true) ~= nil)
     -- (with what was on screen when it was started, where that is not its own book)
-    TestRunner:assertTrue(dialogs:find("document_path or no_book_store, plugin, book_metadata,\n"
-        .. '                require("koassistant.ui.window_chat").launchContext(document_path), ui)', 1, true) ~= nil)
+    TestRunner:assertTrue(dialogs:find("document_path or no_book_store, plugin, book_metadata, launched_from, ui)", 1, true) ~= nil)
+    local starts = assert(dialogs:find('\n    local launched_from = require("koassistant.ui.window_chat").launchContext(document_path)\n', 1, true))
+    TestRunner:assertTrue(starts < assert(dialogs:find("\n    local function onComplete(history, temp_config_or_error)", starts, true)),
+        "read as the run starts, not when its answer arrives (another book may be open by then)")
 
     -- who translates and the Quick default ask the same book
     local _n, reads = dialogs:gsub("%.highlightRunBook%(", "")
@@ -1105,6 +1107,96 @@ TestRunner:test("a run sent to the background, then the next run in its window: 
     BackgroundTasks.pluginInstance = real
     BackgroundTasks._reset()
     for _i, k in ipairs(KEYS) do package.loaded[k] = saved[k] end
+    if not ok then error(err, 0) end
+end)
+
+-- A typed question holds its answer's window, its replies and its save on the
+-- copy of the configuration its Send makes. Sent away from its window (B930)
+-- the chat lives on while other requests of any kind use the shared table: the
+-- Send's own lines for the copy, cut from the source, then another book's chat.
+TestRunner:test("a question sent to the background, then another book's chat: neither finds anything of the other", function()
+    local KEYS = { "ui/uimanager", "ui/widget/notification", "ui/widget/confirmbox", "ui/widget/infomessage",
+        "koassistant.ui.background_tasks", "koassistant.chat.background_chat" }
+    local saved = {}
+    for _i, k in ipairs(KEYS) do saved[k] = package.loaded[k] end
+    local loaded_before = {}
+    for name in pairs(package.loaded) do loaded_before[name] = true end
+    package.loaded["ui/uimanager"] = { show = function() end, close = function() end,
+        scheduleIn = function() end, unschedule = function() end }
+    local plain = { new = function(_self, o) return o or {} end }
+    package.loaded["ui/widget/notification"] = plain
+    package.loaded["ui/widget/confirmbox"] = plain
+    package.loaded["ui/widget/infomessage"] = plain
+    package.loaded["koassistant.ui.background_tasks"] = nil
+    package.loaded["koassistant.chat.background_chat"] = nil
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    local BackgroundChat = require("koassistant.chat.background_chat")
+    local MessageHistory = require("koassistant.request.message_history")
+    local plugin = { settings = { readSetting = function() return {} end } }
+    plugin.ui = { koassistant = plugin, document = { file = OPEN_BOOK } }
+    BackgroundTasks.pluginInstance = function() return plugin end
+
+    local ok, err = pcall(function()
+        local src = read("koassistant/ui/dialogs.lua")
+        local from = assert(src:find("\n                        local shared_features = configuration.features\n"
+            .. "                        local copy = {}\n", 1, true), "the Send's copy")
+        local _s, to = assert(src:find("\n                        if send_rv then configuration.features._run_variant = send_rv end\n", from, true))
+        local ownCopy = chunkIn("local configuration, history, send_rv = ...\n" .. src:sub(from, to) .. "return configuration",
+            "the Send's copy", _G)
+        local shared = { provider = "anthropic", model = "mine", features = {
+            is_book_context = true, book_metadata = { title = "Open", file = OPEN_BOOK },
+            auto_save_all_chats = false, _data_once = { book_text = true }, _session_language = "French" } }
+        local function ask(question, book, run_variant)
+            local chat = { history = MessageHistory:new(nil, nil), document_path = book, plugin = plugin }
+            chat.history.source_input = question
+            chat.history:addUserMessage(question, false)
+            chat.config = ownCopy(shared, chat.history, run_variant)
+            BackgroundChat.send(chat, chat.config, function() end)
+            return chat, BackgroundTasks.offerOf(chat.config)
+        end
+        -- A: asked about the open book, sent away from its window
+        local a, away = ask("Who keeps the bridge?", OPEN_BOOK, { model = { provider = "openai", model = "picked" } })
+        away:send({ stop = function() end, close = function() end })
+        TestRunner:assertTrue(BackgroundChat.isAway(a.history), "A is on its way behind the page")
+        TestRunner:assertTrue(a.config ~= shared and a.config.features ~= shared.features, "on a configuration of its own")
+        TestRunner:assertEqual(BackgroundTasks.offerOf(shared), nil, "the shared table carries nothing of it to the next request")
+        for _i, key in ipairs({ "_data_once", "_session_language", "_run_variant" }) do
+            TestRunner:assertEqual(shared.features[key], nil, "nor its own picks: " .. key)
+        end
+        TestRunner:assertEqual(shared.conversation_id, nil, "nor its conversation")
+        -- B: another book is opened, another model picked, and asked about
+        shared.provider, shared.model = "gemini", "another"
+        local f = shared.features
+        f.book_metadata, f.auto_save_all_chats = { title = "Other", file = OTHER_BOOK }, true
+        f.is_book_context, f.is_highlight_context = nil, true
+        local b, waits = ask("Who wrote the letter?", OTHER_BOOK)
+        TestRunner:assertTrue(waits ~= nil and waits ~= away, "B has an offer of its own")
+        TestRunner:assertTrue(waits:open(), "its window shows the button")
+        TestRunner:assertTrue(not BackgroundChat.isAway(b.history), "and it is waited for there")
+        TestRunner:assertEqual(b.config.features._data_once, nil, "A's Allow once is not B's")
+        TestRunner:assertEqual(b.config.features._run_variant, nil, "nor A's model for one run")
+        TestRunner:assertTrue(a.config.conversation_id ~= b.config.conversation_id, "two conversations")
+        -- A, still waiting, is what it was
+        local cf = a.config.features
+        TestRunner:assertEqual(a.config.provider .. "/" .. a.config.model, "anthropic/mine")
+        TestRunner:assertEqual(cf.book_metadata.file, OPEN_BOOK, "its book")
+        TestRunner:assertEqual(cf.is_book_context, true)
+        TestRunner:assertEqual(cf.is_highlight_context, nil)
+        TestRunner:assertEqual(cf.auto_save_all_chats, false, "the settings it was sent under")
+        TestRunner:assertEqual(cf._data_once.book_text, true, "its Allow once, for its replies")
+        TestRunner:assertEqual(cf._session_language, "French")
+        -- each ends its own way
+        TestRunner:assertTrue(not BackgroundChat.waits(b.history), "B's answer is its window's to show")
+        TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "running", "which ends nothing of A")
+        TestRunner:assertTrue(BackgroundChat.waits(a.history, true, function() end), "A's waits in the list")
+        TestRunner:assertEqual(#BackgroundTasks.rows(), 1)
+        TestRunner:assertEqual(BackgroundTasks.rows()[1].text, "Chat: Who keeps the bridge?")
+    end)
+    BackgroundTasks._reset()
+    for _i, k in ipairs(KEYS) do package.loaded[k] = saved[k] end
+    for name in pairs(package.loaded) do
+        if not loaded_before[name] and tostring(name):match("^koassistant%.") then package.loaded[name] = nil end
+    end
     if not ok then error(err, 0) end
 end)
 

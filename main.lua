@@ -10775,21 +10775,23 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     -- Action button (ButtonTable's zero_sep provides the separator line)
     table.insert(vgroup, VerticalSpan:new{ width = Size.padding.default })
 
-    -- An answer that is saved with the book can be written behind the page from
-    -- its start (B930): the ONE Background button, before there is a window to
-    -- send away. It asks what Run asks. in_background is this build's own: a
-    -- Cancel below shows the popup again, and Run there waits in its window.
+    -- An answer can be written behind the page from its start (B930): the ONE
+    -- Background button, before there is a window to send away. It asks what
+    -- Run asks. in_background is this build's own: a Cancel below shows the
+    -- popup again, and Run there waits in its window.
     local action_buttons, in_background
     local function withBackground(row)
-      if opts.for_highlight or not (whole_is_saved or section_prefix) then return row end
+      -- (one shaped like a dictionary's entry is there in seconds, and is
+      -- read in the window it comes in)
+      if action.compact_view or action.dictionary_view or action.minimal_buttons then return row end
       local BackgroundTasks = require("koassistant.ui.background_tasks")
-      -- (a Recap from a picked section is kept nowhere)
-      local saved = section_prefix ~= nil
-      if state.scope == "full" then saved = whole_is_saved end
+      -- What it will be: an answer saved with the book, or a chat (a
+      -- passage's action, a Recap from a picked section)
+      local saved = whole_is_saved
+      if state.scope ~= "full" and not opts.for_highlight then saved = section_prefix ~= nil end
       table.insert(row, 1, BackgroundTasks.button({
-        kind = "artifact",
+        kind = saved and "artifact" or "chat",
         text = _("Run in background"),
-        why_not = not saved and _("With this scope the answer is not saved with the book, so it is waited for in its window.") or nil,
         on_background = function()
           if not BackgroundTasks.canStart() then return end
           in_background = true
@@ -14871,7 +14873,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
     elseif XrayAuto.isInFlight() then
       -- Same rationale as the ring card's Restore: an in-flight background
       -- update would lose the race or clobber the result
-      table.insert(buttons, {{ text = _("Install (auto-update in progress)"), enabled = false }})
+      table.insert(buttons, {{ text = _("Install (an X-Ray is being made)"), enabled = false }})
     else
       local XrayRows = require("koassistant.xray.xray_rows")
       local place, protected = XrayRows.readerReach(file, self.ui, self.settings:readSetting("features"))
@@ -15113,7 +15115,7 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
   if XrayAuto.isInFlight() then
     -- Restoring under an in-flight background update would either lose the
     -- race at its completion or clobber its result — wait it out
-    table.insert(buttons, {{ text = _("Install (auto-update in progress)"), enabled = false }})
+    table.insert(buttons, {{ text = _("Install (an X-Ray is being made)"), enabled = false }})
   else
     -- Item 40: rung installs and ring restores are the same act (a pointer
     -- move) — one language across both cards. Mechanics stay move-semantics
@@ -17300,7 +17302,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
     local plan_line, cost_line
     if one_shot then
       plan_line = _("One background request.")
-      cost_line = _("Keep reading; the book must stay open. A notification arrives when it is ready.")
+      cost_line = _("Keep reading; the book must stay open. You are told when it is ready, and it waits under Background tasks.")
     else
       if seed and #rungs == 2 then
         plan_line = T(_("2 checkpoints: one at your position (%1%), one at the end."),

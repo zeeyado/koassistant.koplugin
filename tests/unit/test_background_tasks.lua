@@ -28,7 +28,7 @@ local function suite(name) print(string.format("\n  [%s]", name)) end
 
 local SAVED_KEYS = {
     "ui/uimanager", "ui/widget/notification", "ui/widget/infomessage", "ui/widget/confirmbox",
-    "ui/widget/buttondialog", "ui/network/manager", "device",
+    "ui/widget/buttondialog", "ui/network/manager", "device", "util",
 }
 local saved = {}
 for _idx, k in ipairs(SAVED_KEYS) do saved[k] = package.loaded[k] end
@@ -72,6 +72,15 @@ package.loaded["ui/network/manager"] = {
     end,
 }
 
+-- What KOReader says can still be used of the memory (nil: it cannot tell)
+local memory = { asked = 0 }
+package.loaded["util"] = setmetatable({
+    calcFreeMem = function()
+        memory.asked = memory.asked + 1
+        return memory.free
+    end,
+}, { __index = package.loaded["util"] })
+
 package.loaded["koassistant.ui.background_tasks"] = nil
 local BackgroundTasks = require("koassistant.ui.background_tasks")
 
@@ -99,6 +108,7 @@ local function fresh()
     shown, closed, queue, popups, ticks = {}, {}, {}, {}, {}
     features = {}
     wifi.manager, wifi.on, wifi.asked, wifi.no_network = true, true, 0, nil
+    memory.free, memory.asked = nil, 0
 end
 local function last(kind)
     for i = #shown, 1, -1 do
@@ -122,6 +132,15 @@ local function run(title, extra)
     spec.wake = function() spec.calls.wake = spec.calls.wake + 1 end
     for k, v in pairs(extra or {}) do spec[k] = v end
     return spec, BackgroundTasks.add(spec)
+end
+-- As many runs as the list takes; the last one's task
+local function fill()
+    local task
+    for i = 1, BackgroundTasks.MAX_RUNNING do
+        local _spec, added = run("run " .. i)
+        task = added
+    end
+    return task
 end
 local function buttonTexts(dialog)
     local out = {}
@@ -160,21 +179,43 @@ end)
 
 TestRunner:test("no more than MAX_RUNNING are on their way: the next stays in its window, and a finished one makes room", function()
     fresh()
-    TestRunner:assertEqual(BackgroundTasks.MAX_RUNNING, 2, "the pull request's number")
+    TestRunner:assertEqual(BackgroundTasks.MAX_RUNNING, 4, "four")
     local _one, first = run("one")
     run("two")
-    local _three, third = run("three")
-    TestRunner:assertEqual(third, nil, "no task for the third")
-    TestRunner:assertEqual(#BackgroundTasks.rows(), 2, "two in the list")
+    run("three")
+    run("four")
+    local _five, fifth = run("five")
+    TestRunner:assertEqual(fifth, nil, "no task for the fifth")
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 4, "four in the list")
     TestRunner:assertEqual(last("message").text,
-        "2 tasks are already running in the background, so this one stays in its window.", "said to the reader")
-    TestRunner:assertEqual(BackgroundTasks.rows()[1].text .. "," .. BackgroundTasks.rows()[2].text,
-        "Picture: one,Picture: two", "oldest first")
+        "4 tasks are already running in the background, so this one stays in its window.", "said to the reader")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].text .. "," .. BackgroundTasks.rows()[4].text,
+        "Picture: one,Picture: four", "oldest first")
     features.background_ready_picture = "notify"
     first:ready({ view = function() end, key = "one.png" })
     TestRunner:assertTrue(BackgroundTasks.hasRoom(), "a finished picture holds no place")
-    local _four, fourth = run("four")
-    TestRunner:assertTrue(fourth ~= nil, "the next run goes to the background")
+    local _six, sixth = run("six")
+    TestRunner:assertTrue(sixth ~= nil, "the next run goes to the background")
+end)
+
+TestRunner:test("a device short of memory: two always have room, one more only while enough is free", function()
+    fresh()
+    memory.free = BackgroundTasks.SPARE_MEMORY - 1
+    run("one")
+    local _two, second = run("two")
+    TestRunner:assertTrue(second ~= nil, "two go")
+    TestRunner:assertEqual(memory.asked, 0, "whatever the memory: nobody asked for it")
+    local _three, third = run("three")
+    TestRunner:assertEqual(third, nil, "a third stays in its window")
+    TestRunner:assertEqual(last("message").text,
+        "2 tasks are already running in the background, so this one stays in its window.", "said as the full list says it")
+    memory.free = BackgroundTasks.SPARE_MEMORY
+    _three, third = run("three")
+    TestRunner:assertTrue(third ~= nil, "with enough memory free it goes")
+    memory.free = BackgroundTasks.SPARE_MEMORY - 1
+    TestRunner:assertFalse(BackgroundTasks.canStart(), "and with less again no fourth starts")
+    TestRunner:assertEqual(last("message").text:match("^%d+ tasks are already running"), "3 tasks are already running",
+        "the message counts what is running")
 end)
 
 TestRunner:test("a row's subject is cut on a whole character; a message keeps more of it", function()
@@ -502,7 +543,7 @@ TestRunner:test("the schema's row is the setting the module reads", function()
     TestRunner:assertTrue(found, "on its own small screen under Chat & Export Settings")
 end)
 
-TestRunner:test("the button where there is no window yet: its own words, and greyed with the reason behind a hold", function()
+TestRunner:test("the button where there is no window yet: its own words, and the same hold", function()
     fresh()
     local taps = 0
     local place = function() return "the button's place" end
@@ -515,26 +556,18 @@ TestRunner:test("the button where there is no window yet: its own words, and gre
     start.hold_callback()
     TestRunner:assertEqual(popups[1].title, "When an artifact is ready", "a hold shows how the reader is told")
     TestRunner:assertEqual(popups[1].anchor, place, "hanging from the button")
-    local greyed = BackgroundTasks.button({ kind = "artifact", text = "Run in background", why_not = "It is not saved.",
-        on_background = function() taps = taps + 1 end })
-    TestRunner:assertEqual(greyed.enabled, false, "greyed")
-    TestRunner:assertEqual(greyed.allow_hold_when_disabled, true, "a hold still works")
-    greyed.hold_callback()
-    TestRunner:assertEqual(last("message").text, "It is not saved.", "and says why")
-    TestRunner:assertEqual(#popups, 1, "not how the reader is told")
 end)
 
 TestRunner:test("a full list is said before a start behind the page asks or sends anything", function()
     fresh()
     TestRunner:assertTrue(BackgroundTasks.canStart(), "an empty list has room")
     TestRunner:assertEqual(#shown, 0, "and nothing is said")
-    run("one")
-    local _spec, two = run("two")
-    TestRunner:assertFalse(BackgroundTasks.canStart(), "two on their way: no")
+    local newest = fill()
+    TestRunner:assertFalse(BackgroundTasks.canStart(), "four on their way: no")
     TestRunner:assertEqual(last("message").text,
-        "2 tasks are already running in the background. Start this one when one of them has finished, or tap Run and wait for it in its window.",
+        "4 tasks are already running in the background. Start this one when one of them has finished, or tap Run and wait for it in its window.",
         "what the reader can do")
-    two:ready({ view = function() end })
+    newest:ready({ view = function() end })
     TestRunner:assertTrue(BackgroundTasks.canStart(), "a finished one that waits to be opened takes no room")
 end)
 
@@ -594,7 +627,8 @@ TestRunner:test("the page of a task a sleep stopped says what comes next and wha
         "Picture: Mara ran to the rocks.\n\nStopped by the device's sleep. It is sent again when Wi-Fi is back. Resume connects and sends it now.",
         "waiting for Wi-Fi: KOReader may leave Wi-Fi off after a sleep, so the page says what Resume does")
     TestRunner:assertEqual(table.concat(buttonTexts(page), " / "), "Resume | Stop", "its two buttons, in one row")
-    task.state = "paused"
+    -- (stopped a second time)
+    task.sleeps, task.state = 2, "paused"
     BackgroundTasks.show()
     last("dialog").buttons[1][1].callback()
     TestRunner:assertEqual(last("dialog").title,
@@ -779,15 +813,11 @@ TestRunner:test("a build joins the list without a word, is not counted, and its 
     TestRunner:assertEqual(count("toast"), 0, "no line of the list's: the build says its own")
     local row = BackgroundTasks.rows()[1]
     TestRunner:assertEqual(row.text .. " | " .. row.verb, "X-Ray: A Quiet Shore | Stop", "its row")
-    local _a, one = run("one")
-    local _b, two = run("two")
-    TestRunner:assertTrue(one ~= nil and two ~= nil, "two pictures still have room beside it")
-    local _c, three = run("three")
-    TestRunner:assertEqual(three, nil, "a third does not")
-    one:leave()
-    two:leave()
+    TestRunner:assertTrue(fill() ~= nil, "four pictures still have room beside it")
+    local _spec5, fifth = run("one more")
+    TestRunner:assertEqual(fifth, nil, "a fifth does not")
     fresh()
-    for _i = 1, BackgroundTasks.MAX_RUNNING do run("picture") end
+    fill()
     spec, task = build()
     TestRunner:assertTrue(task ~= nil, "and a build joins a list that is full of other runs")
     BackgroundTasks.show()
@@ -1244,15 +1274,14 @@ end)
 
 TestRunner:test("with no room in the list the run stays in its window", function()
     fresh()
-    run("one")
-    run("two")
+    fill()
     local _spec, offer = offered()
     local w = window()
     TestRunner:assertEqual(offer:send(w.controls), nil, "no task")
     TestRunner:assertEqual(w.closes, 0, "the window stays")
     TestRunner:assertTrue(offer:open(), "and keeps its button")
     TestRunner:assertEqual(last("message").text,
-        "2 tasks are already running in the background, so this one stays in its window.", "said to the reader")
+        "4 tasks are already running in the background, so this one stays in its window.", "said to the reader")
     TestRunner:assertFalse(offer:finish({ view = function() end }), "its end is the window's own")
 end)
 
@@ -1331,9 +1360,10 @@ TestRunner:test("a request that starts while the run is away hands the task its 
     TestRunner:assertEqual(second.closes, 0, "it has no window to close")
     BackgroundTasks.onSuspend()
     TestRunner:assertEqual(first.sleeps .. "," .. second.sleeps, "1,1", "the next sleep stops the request now on the wire")
-    -- (a run that waits has Resume on its row; Stop is on its page)
+    -- (a run a sleep stopped has Resume on its row; Stop is on its page. Its
+    -- second stop: it is not sent again by itself, so no row says it waits)
     BackgroundTasks.show()
-    tap(last("dialog"), "Waiting for Wi-Fi: Recap")
+    tap(last("dialog"), "Stopped by sleep: Recap")
     tap(last("dialog"), "Stop")
     last("confirm").ok_callback()
     TestRunner:assertEqual(first.stops .. "," .. second.stops, "0,1", "and Stop reaches it, never the dead one")
@@ -1374,15 +1404,14 @@ end)
 
 TestRunner:test("started in the background when the last place was taken meanwhile: it waits in its window, which keeps the button", function()
     fresh()
-    run("one")
-    local _spec, two = run("two")
+    local newest = fill()
     local _spec2, offer = offered({ start_away = true })
     offer:begin()
     TestRunner:assertFalse(offer:away(), "no room")
     TestRunner:assertEqual(last("message").text,
-        "2 tasks are already running in the background, so this one stays in its window.", "said")
+        "4 tasks are already running in the background, so this one stays in its window.", "said")
     TestRunner:assertTrue(offer:open(), "its window has the Background button")
-    two:leave()
+    newest:leave()
     offer:begin()
     TestRunner:assertFalse(offer:away(), "a request sent again does not try by itself")
     offer:button(window().controls).callback()
@@ -1454,11 +1483,9 @@ TestRunner:test("a book's close stops the runs that end with it, says so once, a
     xray:send(wx.controls)
     local _a, recap = offered({ book = BOOK })
     recap:send(wa.controls)
-    BackgroundTasks.MAX_RUNNING = 3
     local _o, other = offered({ kind = "xray", name = false, title = "The Salt Road", key = "/books/b.epub",
         book = "/books/b.epub", ends_with_book = true })
     other:send(wo.controls)
-    BackgroundTasks.MAX_RUNNING = 2
     shown = {}
     BackgroundTasks.bookClosed(BOOK)
     TestRunner:assertEqual(wx.stops, 1, "the book's X-Ray is stopped, as its Stop does")
@@ -1885,7 +1912,7 @@ end)
 
 -- The scope popup's row of buttons, its lines cut from main.lua and run on the
 -- runner's own rule of what is saved and this file's list
-TestRunner:test("the hand-off runs: the scope popup starts a saved answer in the background, and says why where it cannot", function()
+TestRunner:test("the hand-off runs: the scope popup starts an answer in the background, a saved one and a chat", function()
     local R = runnerLines()
     local main = source("main.lua")
     local popup = assert(main:find("\nfunction AskGPT:_showUnifiedActionPopup(", 1, true))
@@ -1931,17 +1958,29 @@ TestRunner:test("the hand-off runs: the scope popup starts a saved answer in the
         row[1].hold_callback()
         TestRunner:assertEqual(popups[1].title, "When an artifact is ready", "a hold shows how the reader is told")
         TestRunner:assertEqual(popups[1].anchor(), "background dimen", "hanging from the button")
-        row = popupRow(RECAP, "from_section")
-        TestRunner:assertEqual(row[1].enabled, false, "a Recap from a picked section is kept nowhere: greyed")
-        row[1].hold_callback()
-        TestRunner:assertEqual(last("message").text,
-            "With this scope the answer is not saved with the book, so it is waited for in its window.", "a hold says why")
-        for _idx, scope in ipairs({ "full", "section", "read_so_far", "chapter", "range" }) do
-            row = popupRow(KEYS, scope, KEYS_PREFIX)
-            TestRunner:assertEqual(#row .. "," .. tostring(row[1].enabled), "2,nil", "an action that keeps its parts: " .. scope)
+        -- what it will be decides how the reader is told: the button's hold
+        -- opens that kind's list
+        local function kindOf(...)
+            local r = popupRow(...)
+            TestRunner:assertEqual(#r .. "," .. r[1].text, "2,Run in background", "the button is there")
+            r[1].hold_callback()
+            return popups[1].title
         end
-        TestRunner:assertEqual(#popupRow(EXPLAIN, "full"), 1, "an action that saves nothing has Run alone")
-        TestRunner:assertEqual(#popupRow(KEYS, "full", KEYS_PREFIX, { for_highlight = true }), 1, "as has a passage's run")
+        TestRunner:assertEqual(kindOf(RECAP, "from_section"), "When a chat answer is ready",
+            "a Recap from a picked section is kept nowhere: a chat")
+        for _idx, scope in ipairs({ "full", "section", "read_so_far", "chapter", "range" }) do
+            TestRunner:assertEqual(kindOf(KEYS, scope, KEYS_PREFIX), "When an artifact is ready",
+                "an action that keeps its parts: " .. scope)
+        end
+        TestRunner:assertEqual(kindOf(EXPLAIN, "full"), "When a chat answer is ready", "an action that saves nothing")
+        for _idx, scope in ipairs({ "full", "section", "read_so_far" }) do
+            TestRunner:assertEqual(kindOf(EXPLAIN, scope, nil, { for_highlight = true }), "When a chat answer is ready",
+                "a passage's run, whatever part of the book goes with it: " .. scope)
+        end
+        for _idx, shape in ipairs({ "compact_view", "dictionary_view", "minimal_buttons" }) do
+            TestRunner:assertEqual(#popupRow({ id = "word", text = "Word", [shape] = true }, "full", nil,
+                { for_highlight = true }), 1, "a dictionary-shaped answer has Run alone: " .. shape)
+        end
         -- a popup shown again after a Cancel is built anew: its Run waits in its window
         local _row, _ran, again = popupRow(RECAP, "full")
         _row[1].callback()
@@ -1951,8 +1990,7 @@ TestRunner:test("the hand-off runs: the scope popup starts a saved answer in the
         TestRunner:assertEqual(again.in_background, nil, "nor kept on the pick")
         -- a full list: said, and nothing starts
         row, ran = popupRow(RECAP, "full")
-        run("one")
-        run("two")
+        fill()
         row[1].callback()
         TestRunner:assertEqual(#ran, 0, "the popup stays: nothing was asked or sent")
         TestRunner:assertTrue(last("message").text:find("or tap Run and wait for it in its window.", 1, true) ~= nil, "and says what to do")

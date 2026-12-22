@@ -470,7 +470,7 @@ function BookSettings.xrayFormHint(pick)
             and _("Continues from where your X-Ray ends, in background steps, each a version up to its own position. You can keep reading, cancel any time and resume later.")
             or _("Builds it now in background steps, each a version up to its own position. It finds more of the minor names and hard words than one request, for more requests.")
     elseif pick.delivery == "one_bg" then
-        hint = _("The same single request in the background: a notification arrives when it is ready. The book must stay open.")
+        hint = _("The same single request in the background: you are told when it is ready. The book must stay open.")
     elseif pick.extend then
         if pick.coverage == "whole" then
             hint = _("Updates your X-Ray to 100% in one request.")
