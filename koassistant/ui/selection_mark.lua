@@ -101,10 +101,14 @@ function SelectionMark.show(ui, selection)
 end
 
 --- A page that is left takes the mark with it: the net under a run that ended
---- where nothing took the mark off. Called at every page change.
+--- where nothing took the mark off. Called at every page change. In KOReader's
+--- continuous view the number is that of the text at the screen's top, so one
+--- page on the passage may still be in sight: it is left two pages on.
 function SelectionMark.onPage(pageno)
     local cur = SelectionMark.current
-    if cur and cur.pageno ~= nil and pageno ~= cur.pageno then SelectionMark.clear() end
+    if not (cur and cur.pageno ~= nil) then return end
+    local scrolls = cur.kind == "native" and cur.ui.view and cur.ui.view.view_mode == "scroll"
+    if math.abs(pageno - cur.pageno) > (scrolls and 1 or 0) then SelectionMark.clear() end
 end
 
 --- Whether a mark is shown

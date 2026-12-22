@@ -14263,7 +14263,9 @@ end
 function AskGPT:_scheduleDedupAsk(file)
   local self_ref = self
   local was_open = self.ui and self.ui.document and self.ui.document.file == file
-  UIManager:scheduleIn(1, function() self_ref:maybeOfferDedupAsk(file, { was_open = was_open }) end)
+  UIManager:scheduleIn(1, function()
+    self_ref:_afterScroll(function() self_ref:maybeOfferDedupAsk(file, { was_open = was_open }) end)
+  end)
 end
 
 function AskGPT:maybeOfferDedupAsk(file, opts)
@@ -15674,6 +15676,7 @@ end
 -- The quiz handler's whole-handler early return must not shadow other features
 -- (xray_background_plan.md §3 wiring note).
 function AskGPT:onPageUpdate(pageno)
+  self._page_turned_to = pageno
   self:_quizOnPageUpdate(pageno)
   self:_xrayAutoOnPageUpdate(pageno)
   -- an imported story guide follows the reader by its own chapter ends (B840)
@@ -15685,6 +15688,26 @@ function AskGPT:onPageUpdate(pageno)
   -- marks ride the page's own repaint — no extra e-ink refresh. Nil state
   -- short-circuits when marking is off.
   require("koassistant.xray.xray_marks").onPageTurn(self, pageno)
+end
+
+--- The continuous view: while a reflowable book scrolls, KOReader says where the
+--- reader is with PosUpdate, at every step, and never sends PageUpdate. A new page
+--- number there is a page turn, as it is for KOReader's own statistics (B1002).
+function AskGPT:onPosUpdate(_pos, pageno)
+  if pageno and pageno ~= self._page_turned_to then self:onPageUpdate(pageno) end
+end
+
+--- Run fn once no finger drags the text: for a window that comes by itself as the reader reads on.
+--- Shown in the middle of a drag it would take the finger's release, KOReader's scroll would never
+--- end, and the next drag would jump back by the length of this one (a PDF that scrolls, too).
+--- At most half a minute: another window may have cut a scroll off that way.
+function AskGPT:_afterScroll(fn, waited)
+  waited = waited or 0
+  if UIManager.currently_scrolling and waited < 30 then
+    UIManager:scheduleIn(0.5, function() self:_afterScroll(fn, waited + 0.5) end)
+  else
+    fn()
+  end
 end
 
 function AskGPT:_quizOnPageUpdate(pageno)
@@ -18410,7 +18433,9 @@ function AskGPT:_offerChapterQuiz(chapter_index)
   local display_title = chapter_title ~= "" and chapter_title or T(_("Chapter %1"), chapter_index)
 
   local self_ref = self
-  UIManager:scheduleIn(0.3, function()
+  local function offer()
+    -- the book may have been closed while a scroll was waited for
+    if not (self_ref.ui and self_ref.ui.document) then return end
     local ConfirmBox = require("ui/widget/confirmbox")
     -- Running through several chapters fires several offers — replace the
     -- previous one instead of stacking (device 2026-08-13)
@@ -18469,7 +18494,8 @@ function AskGPT:_offerChapterQuiz(chapter_index)
       }},
     }
     UIManager:show(self_ref._quiz_offer_box)
-  end)
+  end
+  UIManager:scheduleIn(0.3, function() self_ref:_afterScroll(offer) end)
   return true
 end
 
