@@ -6220,20 +6220,26 @@ function PromptsManager:_buildSelectionMenuItems(bold_id)
         dim = true,
         callback = function() end,
     })
-    table.insert(menu_items, {
-        text = (following and "✓ " or "  ") .. _("Follow the Minimal Popup's actions"),
-        follow_row = true,
-        callback = function()
-            if following then
-                -- the same rows, as the reader's own list from here on
-                local list = self.plugin.action_service:getSelectionMenuActions()
-                self.plugin.action_service:setSelectionMenuActions(list)
-                self:_selectionMenuChanged()
-            else
-                self:_followPopupForSelectionMenu()
-            end
-        end,
-    })
+    -- What the list follows (B904): the Minimal Popup's actions (as shipped),
+    -- the highlight menu's, or neither row ticked: the menu's own list
+    local function followRow(which, text)
+        table.insert(menu_items, {
+            text = (following == which and "✓ " or "  ") .. text,
+            follow_row = which,
+            callback = function()
+                if following == which then
+                    -- the same rows, as the reader's own list from here on
+                    local list = self.plugin.action_service:getSelectionMenuActions()
+                    self.plugin.action_service:setSelectionMenuActions(list)
+                    self:_selectionMenuChanged()
+                else
+                    self:_followForSelectionMenu(which)
+                end
+            end,
+        })
+    end
+    followRow("popup", _("Follow the Minimal Popup's actions"))
+    followRow("highlight", _("Follow the highlight menu's actions"))
 
     for _idx, item in ipairs(all_actions) do
         local action = item.action
@@ -6268,6 +6274,30 @@ end
 function PromptsManager:_selectionMenuChanged(bold_id)
     if self.plugin.updateConfigFromSettings then self.plugin:updateConfigFromSettings() end
     UIManager:nextTick(function() self:_refreshSelectionMenu(bold_id) end)
+end
+
+-- A tap on a follow row that is not ticked (B904). Where the reader has a
+-- list or an order of their own for this menu it goes, so it asks first;
+-- from one followed list to the other with nothing of theirs to drop, it
+-- switches at once.
+function PromptsManager:_followForSelectionMenu(which)
+    local service = self.plugin.action_service
+    local features = self.plugin.settings:readSetting("features") or {}
+    local _list, following = service:getSelectionMenuActions()
+    if following and type(features.selection_menu_order) ~= "table" then
+        service:setSelectionMenuFollows(which)
+        self:_selectionMenuChanged()
+        return
+    end
+    if which ~= "highlight" then return self:_followPopupForSelectionMenu() end
+    local self_ref = self
+    self:_confirmAndReset(
+        _("Follow the highlight menu's actions?\n\nThe selection menu then offers the highlight menu's actions in its order, whatever that list holds. Your own selection and order for this menu are dropped."),
+        function()
+            service:setSelectionMenuFollows("highlight")
+            if self_ref.plugin.updateConfigFromSettings then self_ref.plugin:updateConfigFromSettings() end
+        end,
+        "selection_menu_manager", function() self_ref:showSelectionMenuManager() end)
 end
 
 -- Back to following the Minimal Popup's actions: the reader's own list and
@@ -6320,7 +6350,9 @@ function PromptsManager:showSelectionMenuManager()
             if not menu_item then return end
             if menu_item.follow_row then
                 UIManager:show(InfoMessage:new{
-                    text = _("While this is ticked, the selection menu offers Translate and whatever the Minimal Popup's own list holds. Moving a row keeps it ticked: the order is yours. Adding or removing an action makes the list this menu's own."),
+                    text = menu_item.follow_row == "highlight"
+                        and _("While this is ticked, the selection menu offers the highlight menu's actions in its order, whatever that list holds, except the ones this menu never offers (Switch model, Look up in X-Ray, Generate Image and actions that need something typed). Moving a row keeps it ticked: the order is yours. Adding or removing an action makes the list this menu's own.")
+                        or _("While this is ticked, the selection menu offers Translate and whatever the Minimal Popup's own list holds. Moving a row keeps it ticked: the order is yours. Adding or removing an action makes the list this menu's own."),
                 })
                 return
             end

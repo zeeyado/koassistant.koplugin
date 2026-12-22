@@ -556,7 +556,7 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
             end
             return table.concat(t, " ")
         end
-        TestRunner:assertEqual(following, true)
+        TestRunner:assertEqual(following, "popup")
         TestRunner:assertEqual(shown(), "1:translate 2:quick_define 3:quick_explain -dictionary -explain",
             "what can be a row: no local action, none that wants typed words, no book action")
         TestRunner:assertEqual(service:toggleSelectionMenuAction("explain"), true, "a tap adds it")

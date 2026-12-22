@@ -1235,7 +1235,9 @@ end
 -- Selection Menu Actions (B824): the action rows of the menu that text
 -- selected inside a window gets. One list, read here and by the menu itself
 -- (ChatGPTViewer.selectionActionRows); `features.selection_menu_actions`,
--- nil = the menu follows the Minimal Popup's list (Translate first).
+-- nil = the menu follows the Minimal Popup's list (Translate first) or,
+-- with `features.selection_menu_follows = "highlight"`, the highlight
+-- menu's list in its order (B904).
 -- ============================================================
 
 -- Whether an action can be a row of that menu: a highlight action that is a
@@ -1248,15 +1250,27 @@ function ActionService.fitsSelectionMenu(action)
         and not action.menu_button
 end
 
--- The menu's action ids in their order, and whether the list follows the
--- Minimal Popup's. A followed list is Translate, then the popup's other
--- actions by name, unless the reader moved rows: the order is then theirs
+-- The menu's action ids in their order, and what the list follows: "popup"
+-- (the Minimal Popup's actions, as shipped), "highlight" (the highlight
+-- menu's, B904) or false (the reader's own list). The Minimal Popup's list
+-- is followed as Translate, then the popup's other actions by name; the
+-- highlight menu's as its actions that can be a row here, in its order.
+-- Either way the reader may have moved rows: the order is then theirs
 -- (`features.selection_menu_order`) and the list still follows (B858: what
 -- is in the menu and where it stands are two things).
 function ActionService:getSelectionMenuActions()
     local f = self.settings:readSetting("features") or {}
     local list, following = Constants.resolveSelectionMenuList(f.selection_menu_actions, f.minimal_popup_actions)
-    if following and #list > 2 then
+    if following then following = f.selection_menu_follows == "highlight" and "highlight" or "popup" end
+    if following == "highlight" then
+        -- (a list of its own: the highlight menu's is the settings' table)
+        list = {}
+        for _idx, id in ipairs(self:getHighlightMenuActions()) do
+            if ActionService.fitsSelectionMenu(self:getAction("highlight", id)) then
+                list[#list + 1] = id
+            end
+        end
+    elseif following and #list > 2 then
         local names, rest = {}, {}
         for i = 2, #list do
             local action = self:getAction("highlight", list[i])
@@ -1354,18 +1368,33 @@ local function withoutLastChatRow(list)
 end
 
 -- Write the reader's own list (nil = follow the Minimal Popup's again, in
--- its own order). An own list carries its order, so an order kept for a
--- followed list goes with either.
+-- its own order: the shipped state). An own list carries its order, so an
+-- order kept for a followed list goes with either; and an own list
+-- follows nothing.
 function ActionService:setSelectionMenuActions(list)
     local f = self.settings:readSetting("features") or {}
     f.selection_menu_actions = withoutLastChatRow(list)
     f.selection_menu_order = nil
+    f.selection_menu_follows = nil
     self.settings:saveSetting("features", f)
     self.settings:flush()
 end
 
+-- Follow one of the two lists (B904): "highlight" = the highlight menu's
+-- actions in its order, anything else = the Minimal Popup's. The reader's
+-- own list and order for this menu go: the menu is the followed list.
+function ActionService:setSelectionMenuFollows(which)
+    self:setSelectionMenuActions(nil)
+    if which == "highlight" then
+        local f = self.settings:readSetting("features") or {}
+        f.selection_menu_follows = "highlight"
+        self.settings:saveSetting("features", f)
+        self.settings:flush()
+    end
+end
+
 -- Write the reader's own ORDER for a list that keeps following the Minimal
--- Popup's (B858): rows moved, none added or removed.
+-- Popup's or the highlight menu's (B858): rows moved, none added or removed.
 function ActionService:setSelectionMenuOrder(list)
     local f = self.settings:readSetting("features") or {}
     f.selection_menu_order = withoutLastChatRow(list)
@@ -1411,7 +1440,7 @@ end
 
 -- Move an action's row up or down among the rows the manager shows (an id
 -- whose action is gone keeps its place in the stored list and is stepped over).
--- A list that follows the Minimal Popup's keeps following: only its order is
+-- A list that follows another one keeps following: only its order is
 -- stored (the maintainer, 2026-12-08: "should follow minimal popup stay
 -- checked even if you reorganize them, as long as you dont remove or add?").
 function ActionService:moveSelectionMenuAction(action_id, direction)

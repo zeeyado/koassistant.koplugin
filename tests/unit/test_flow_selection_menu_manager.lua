@@ -110,7 +110,10 @@ local function rows(pm)
 end
 local function row(pm, id)
     for _i, item in ipairs(pm.selection_menu_manager.item_table) do
-        if (id == "follow" and item.follow_row) or (item.action and item.action.id == id) then return item end
+        if (id == "follow" and item.follow_row == "popup") or (id == "follow_highlight" and item.follow_row == "highlight")
+            or (item.action and item.action.id == id) then
+            return item
+        end
     end
     error("no row for " .. tostring(id))
 end
@@ -134,13 +137,13 @@ TestRunner:test("the list as shipped: it follows the Minimal Popup's actions, Tr
     TestRunner:assertEqual(menu.title, "Selection Menu (4 enabled)")
     TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].action == nil, "the help line is no action")
     TestRunner:assertEqual(rows(pm),
-        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain / ✓ [4] Chat/Action /   Dictionary /   Explain",
+        "✓ Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain / ✓ [4] Chat/Action /   Dictionary /   Explain",
         "what can be a row: no action that wants typed words, no local action, no button that is no action; the chat row last")
     -- the popup's list as the reader has it
     local pm2 = world({ minimal_popup_actions = { "explain" } })
     pm2:showSelectionMenuManager()
     TestRunner:assertEqual(rows(pm2),
-        "✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Explain / ✓ [3] Chat/Action /   Dictionary /   Quick Define /   Quick Explain")
+        "✓ Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate / ✓ [2] Explain / ✓ [3] Chat/Action /   Dictionary /   Quick Define /   Quick Explain")
 end)
 
 TestRunner:test("a tap ticks an action in and out; the first change makes the list the menu's own", function()
@@ -149,7 +152,7 @@ TestRunner:test("a tap ticks an action in and out; the first change makes the li
     row(pm, "explain").callback()
     TestRunner:assertEqual(stored(data), "translate quick_define quick_explain explain", "it starts from what the menu showed")
     TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (5 enabled)")
-    TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions / ✓ [1] Translate", 1, true) ~= nil, rows(pm))
+    TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate", 1, true) ~= nil, rows(pm))
     TestRunner:assertTrue(rows(pm):find("✓ [4] Explain / ✓ [5] Chat/Action", 1, true) ~= nil,
         "an action added goes before the chat row, which stays last: " .. rows(pm))
     local flushed, synced = counts()
@@ -176,7 +179,7 @@ TestRunner:test("a hold: the arrows move the action, and stay up for the next mo
     -- if you reorganize them, as long as you dont remove or add?")
     TestRunner:assertEqual(stored(data), "nil", "moving a row adds and removes nothing: the list still follows")
     TestRunner:assertEqual(order(data), "translate quick_explain quick_define", "the order is the reader's")
-    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Explain / ✓ [3] Quick Define", 1, true) ~= nil, rows(pm))
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate / ✓ [2] Quick Explain / ✓ [3] Quick Define", 1, true) ~= nil, rows(pm))
     TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓", "the arrows again, for the same action")
     ui:tap("↑")
     TestRunner:assertEqual(order(data), "quick_explain translate quick_define")
@@ -202,7 +205,7 @@ TestRunner:test("a hold: the arrows move the action, and stay up for the next mo
         "one it lost is gone, the order kept for when it comes back")
     data.features.minimal_popup_actions = nil
     local _list, following = service:getSelectionMenuActions()
-    TestRunner:assertEqual(following, true)
+    TestRunner:assertEqual(following, "popup")
     -- adding or removing an action makes the list the menu's own, in the order shown; the kept order goes
     pm:showSelectionMenuManager()
     row(pm, "explain").callback()
@@ -239,12 +242,97 @@ TestRunner:test("the first row: unticked by a tap with the same rows kept, ticke
     TestRunner:assertEqual(stored(data), "translate quick_define quick_explain explain", "nothing changes before the answer")
     ui:tap("OK")
     TestRunner:assertEqual(data.features.selection_menu_actions, nil, "nothing stored: it follows")
-    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain",
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain",
         1, true) ~= nil, rows(pm))
     -- a hold on the row says what it means
     hold(pm, "follow")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
     TestRunner:assertTrue(ui:top().text:find("Translate and whatever the Minimal Popup's own list holds", 1, true) ~= nil)
+end)
+
+-- The list can follow the highlight menu instead (B904): its actions that
+-- can be a row here, in its order. Neither row ticked = the menu's own list.
+TestRunner:test("the second row: the list follows the highlight menu's actions, in its order", function()
+    local pm, data = world()
+    local service = pm.plugin.action_service
+    -- the highlight menu as the reader has it: a button that is no action, an
+    -- action that wants typed words and a local one among its entries
+    data.highlight_menu_actions = { "model_switch", "explain", "ask", "translate", "xray_lookup", "dictionary" }
+    service.getHighlightMenuActions = function() return data.highlight_menu_actions end
+    pm:showSelectionMenuManager()
+    -- from one followed list to the other with nothing of the reader's to drop: at once
+    local shown = #ui.shown
+    row(pm, "follow_highlight").callback()
+    TestRunner:assertEqual(#ui.shown, shown, "no question: nothing of the reader's is dropped")
+    TestRunner:assertEqual(data.features.selection_menu_follows, "highlight")
+    TestRunner:assertEqual(stored(data), "nil", "no list of its own: it follows")
+    TestRunner:assertEqual(rows(pm),
+        "  Follow the Minimal Popup's actions / ✓ Follow the highlight menu's actions / ✓ [1] Explain / ✓ [2] Translate / ✓ [3] Dictionary / ✓ [4] Chat/Action /   Quick Define /   Quick Explain",
+        "the highlight menu's order, only what can be a row, the chat row last")
+    local list, following = service:getSelectionMenuActions()
+    TestRunner:assertEqual(following, "highlight")
+    TestRunner:assertEqual(table.concat(list, " "), "explain translate dictionary chat_about")
+    TestRunner:assertEqual(table.concat(data.highlight_menu_actions, " "), "model_switch explain ask translate xray_lookup dictionary",
+        "the highlight menu's own list is not written to")
+    -- the highlight menu changes: this menu follows
+    data.highlight_menu_actions = { "dictionary", "quick_explain", "explain" }
+    pm:_refreshSelectionMenu()
+    TestRunner:assertTrue(rows(pm):find("✓ [1] Dictionary / ✓ [2] Quick Explain / ✓ [3] Explain / ✓ [4] Chat/Action /   Quick Define /   Translate", 1, true) ~= nil, rows(pm))
+    -- a move keeps it following: the order is the reader's
+    hold(pm, "explain")
+    ui:tap("↑")
+    ui:tapOutside()
+    TestRunner:assertEqual(order(data), "dictionary explain quick_explain")
+    TestRunner:assertEqual(data.features.selection_menu_follows, "highlight", "still following")
+    TestRunner:assertEqual(stored(data), "nil")
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the highlight menu's actions / ✓ [1] Dictionary / ✓ [2] Explain / ✓ [3] Quick Explain", 1, true) ~= nil, rows(pm))
+    -- to the Minimal Popup's list now: the reader's order goes, so it asks
+    row(pm, "follow").callback()
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
+    TestRunner:assertTrue(ui:top().text:find("Follow the Minimal Popup's actions again?", 1, true) ~= nil)
+    TestRunner:assertEqual(data.features.selection_menu_follows, "highlight", "nothing changes before the answer")
+    ui:tap("OK")
+    TestRunner:assertEqual(data.features.selection_menu_follows, nil)
+    TestRunner:assertEqual(order(data), "nil")
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain", 1, true) ~= nil, rows(pm))
+    -- and back to the highlight menu's, with no order kept: at once
+    row(pm, "follow_highlight").callback()
+    TestRunner:assertEqual(data.features.selection_menu_follows, "highlight")
+    -- a tap on the ticked row: the same rows, the menu's own from here on, following nothing
+    row(pm, "follow_highlight").callback()
+    TestRunner:assertEqual(stored(data), "dictionary quick_explain explain", "the same rows, as the menu's own list")
+    TestRunner:assertEqual(data.features.selection_menu_follows, nil, "an own list follows nothing")
+    TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Dictionary", 1, true) ~= nil, rows(pm))
+    -- from an own list to the highlight menu's: the list goes, so it asks, in its own words
+    row(pm, "follow_highlight").callback()
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
+    TestRunner:assertTrue(ui:top().text:find("Follow the highlight menu's actions?", 1, true) ~= nil)
+    TestRunner:assertTrue(ui:top().text:find("Your own selection and order for this menu are dropped", 1, true) ~= nil)
+    ui:tap("OK")
+    TestRunner:assertEqual(data.features.selection_menu_follows, "highlight")
+    TestRunner:assertEqual(stored(data), "nil")
+    -- adding an action while it follows the highlight menu: the menu's own list, from what it showed
+    row(pm, "quick_define").callback()
+    TestRunner:assertEqual(stored(data), "dictionary quick_explain explain quick_define")
+    TestRunner:assertEqual(data.features.selection_menu_follows, nil)
+    TestRunner:assertEqual(table.concat(data.highlight_menu_actions, " "), "dictionary quick_explain explain",
+        "the highlight menu itself is untouched")
+    -- a hold on the row says what it means
+    hold(pm, "follow_highlight")
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
+    TestRunner:assertTrue(ui:top().text:find("the highlight menu's actions in its order", 1, true) ~= nil)
+    ui:tapOutside()
+    -- Reset to defaults is the shipped state: the Minimal Popup's
+    service:setSelectionMenuFollows("highlight")
+    service:setSelectionMenuActions(nil)
+    local _l, back = service:getSelectionMenuActions()
+    TestRunner:assertEqual(back, "popup")
+    TestRunner:assertEqual(data.features.selection_menu_follows, nil)
+    -- the key is registered
+    local registry = require("koassistant.storage.storage_registry")
+    local found = false
+    for _i, key in ipairs(registry.SETTINGS_SUBKEYS.preferences) do found = found or key == "selection_menu_follows" end
+    TestRunner:assertTrue(found, "selection_menu_follows is in the storage registry")
 end)
 
 -- "Chat/Action" (B824 step 3) is a row of the menu and no action. It is
@@ -258,7 +346,7 @@ TestRunner:test("Chat about this: a switch of its own, last until it is moved, a
     row(pm, "chat_about").callback()
     TestRunner:assertEqual(data.features.selection_menu_chat, false, "its own switch")
     TestRunner:assertEqual(data.features.selection_menu_actions, nil, "the list still follows the Minimal Popup's")
-    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain /   Chat/Action", 1, true) ~= nil, rows(pm))
+    TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain /   Chat/Action", 1, true) ~= nil, rows(pm))
     TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (3 enabled)")
     -- a hold on it while it is off says what it is
     hold(pm, "chat_about")
