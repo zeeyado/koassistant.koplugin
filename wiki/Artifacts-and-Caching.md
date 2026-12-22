@@ -31,7 +31,7 @@ Beyond these, **AI Wiki** entries (from the X-Ray browser or from highlighted te
 - **Input dialog and windows**: the book and highlight input dialogs have a **View Artifacts** button once the book has any (a Menus & Buttons toggle); **Artifacts** under **More…** in an artifact window and the end of the X-Ray browser's main list show the book's other saved results.
 - **Gestures**: an artifact action can be added to the gesture menu (**Settings → Actions & Prompts → Manage Actions** → hold the action → **+ Gesture Menu**, then restart KOReader).
 
-**While an artifact is written**, the window you wait in has a **Background** button beside **Stop**: tap it to go on reading, and you are told when the artifact is ready ([Background tasks](Chat-Windows#background-tasks)).
+**While an artifact is written**, the window you wait in has a **Background** button beside **Stop**: tap it to go on reading, and you are told when the artifact is ready ([Background tasks](Chat-Windows#background-tasks)). An action with a scope and source popup can start that way: **Run in background** there, beside **Run**, opens no window.
 
 The window title names the artifact and the book, with how far into the book the artifact reaches when that is short of the end ("Recap (45%)").
 

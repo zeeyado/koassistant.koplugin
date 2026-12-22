@@ -65,6 +65,7 @@ package.loaded["device"] = {
 }
 package.loaded["ui/network/manager"] = {
     isWifiOn = function() return wifi.on end,
+    isConnected = function() return wifi.on and not wifi.no_network end,
     runWhenConnected = function(_self, fn)
         wifi.asked = wifi.asked + 1
         fn()
@@ -97,7 +98,7 @@ local function fresh()
     BackgroundTasks._reset()
     shown, closed, queue, popups, ticks = {}, {}, {}, {}, {}
     features = {}
-    wifi.manager, wifi.on, wifi.asked = true, true, 0
+    wifi.manager, wifi.on, wifi.asked, wifi.no_network = true, true, 0, nil
 end
 local function last(kind)
     for i = #shown, 1, -1 do
@@ -501,6 +502,42 @@ TestRunner:test("the schema's row is the setting the module reads", function()
     TestRunner:assertTrue(found, "on its own small screen under Chat & Export Settings")
 end)
 
+TestRunner:test("the button where there is no window yet: its own words, and greyed with the reason behind a hold", function()
+    fresh()
+    local taps = 0
+    local place = function() return "the button's place" end
+    local start = BackgroundTasks.button({ kind = "artifact", text = "Run in background", anchor = place,
+        on_background = function() taps = taps + 1 end })
+    TestRunner:assertEqual(start.text .. "," .. start.id, "Run in background,background", "THE button, with the popup's words")
+    TestRunner:assertEqual(start.enabled, nil, "it takes taps, as KOReader's buttons do unless told")
+    start.callback()
+    TestRunner:assertEqual(taps, 1, "a tap is the popup's")
+    start.hold_callback()
+    TestRunner:assertEqual(popups[1].title, "When an artifact is ready", "a hold shows how the reader is told")
+    TestRunner:assertEqual(popups[1].anchor, place, "hanging from the button")
+    local greyed = BackgroundTasks.button({ kind = "artifact", text = "Run in background", why_not = "It is not saved.",
+        on_background = function() taps = taps + 1 end })
+    TestRunner:assertEqual(greyed.enabled, false, "greyed")
+    TestRunner:assertEqual(greyed.allow_hold_when_disabled, true, "a hold still works")
+    greyed.hold_callback()
+    TestRunner:assertEqual(last("message").text, "It is not saved.", "and says why")
+    TestRunner:assertEqual(#popups, 1, "not how the reader is told")
+end)
+
+TestRunner:test("a full list is said before a start behind the page asks or sends anything", function()
+    fresh()
+    TestRunner:assertTrue(BackgroundTasks.canStart(), "an empty list has room")
+    TestRunner:assertEqual(#shown, 0, "and nothing is said")
+    run("one")
+    local _spec, two = run("two")
+    TestRunner:assertFalse(BackgroundTasks.canStart(), "two on their way: no")
+    TestRunner:assertEqual(last("message").text,
+        "2 tasks are already running in the background. Start this one when one of them has finished, or tap Run and wait for it in its window.",
+        "what the reader can do")
+    two:ready({ view = function() end })
+    TestRunner:assertTrue(BackgroundTasks.canStart(), "a finished one that waits to be opened takes no room")
+end)
+
 suite("A device that sleeps")
 
 TestRunner:test("where KOReader leaves Wi-Fi alone for a sleep, nothing is stopped", function()
@@ -533,7 +570,12 @@ TestRunner:test("a sleep stops what is on the wire; Wi-Fi back sends it again, o
     table.remove(queue, 1).fn()
     TestRunner:assertEqual(spec.calls.wake, 0, "never into a radio that is off")
     TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "waiting", "it keeps waiting")
-    wifi.on = true
+    wifi.on, wifi.no_network = true, true
+    BackgroundTasks.onNetworkConnected()
+    table.remove(queue, 1).fn()
+    TestRunner:assertEqual(spec.calls.wake .. "," .. BackgroundTasks.rows()[1].state, "0,waiting",
+        "nor with the radio on and no network: KOReader would ask over the page, and a \"no\" would leave a row that never ends")
+    wifi.no_network = nil
     BackgroundTasks.onNetworkConnected()
     table.remove(queue, 1).fn()
     TestRunner:assertEqual(spec.calls.wake, 1, "sent again")
@@ -1295,6 +1337,74 @@ TestRunner:test("a request that starts while the run is away hands the task its 
     TestRunner:assertEqual(first.stops .. "," .. second.stops, "0,1", "and Stop reaches it, never the dead one")
 end)
 
+TestRunner:test("started in the background: the run leaves as its first request goes out, once", function()
+    fresh()
+    local spec, offer = offered({ start_away = true })
+    TestRunner:assertFalse(offer:away(), "not before its request: its questions come first")
+    TestRunner:assertFalse(BackgroundTasks.any(), "nothing is in the list yet")
+    offer:begin()
+    TestRunner:assertTrue(offer:away(), "away as the request goes out, so no window of it is shown")
+    TestRunner:assertFalse(offer:open(), "nor a Background button")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].text, "Recap: A Quiet Shore", "in the list")
+    TestRunner:assertEqual(last("toast").text, "You will be told when Recap is ready.", "the same line as at the window's button")
+    -- the request hands over its Stop and its sleep rule, as one sent again does
+    local w = window()
+    offer:attach(w.controls)
+    BackgroundTasks.onSuspend()
+    TestRunner:assertEqual(w.sleeps, 1, "a sleep stops it")
+    BackgroundTasks.onNetworkConnected()
+    table.remove(queue, 1).fn()
+    TestRunner:assertEqual(spec.calls.resend, 1, "Wi-Fi back: sent again, once")
+    -- (a request sent again begins too)
+    offer:begin()
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "which adds no second row")
+    TestRunner:assertEqual(count("toast"), 1, "and says nothing twice")
+    TestRunner:assertTrue(offer:finish({ view = function() end }), "its end is told through the task")
+    TestRunner:assertEqual(last("confirm").text, "Recap is ready:\n\nA Quiet Shore", "with the question")
+    -- a run nobody started in the background stays in its window
+    fresh()
+    local _spec2, plain = offered()
+    plain:begin()
+    TestRunner:assertFalse(plain:away(), "begin does nothing for it")
+    TestRunner:assertTrue(plain:open(), "its window shows the button")
+    TestRunner:assertEqual(#shown, 0, "and nothing is said")
+end)
+
+TestRunner:test("started in the background when the last place was taken meanwhile: it waits in its window, which keeps the button", function()
+    fresh()
+    run("one")
+    local _spec, two = run("two")
+    local _spec2, offer = offered({ start_away = true })
+    offer:begin()
+    TestRunner:assertFalse(offer:away(), "no room")
+    TestRunner:assertEqual(last("message").text,
+        "2 tasks are already running in the background, so this one stays in its window.", "said")
+    TestRunner:assertTrue(offer:open(), "its window has the Background button")
+    two:leave()
+    offer:begin()
+    TestRunner:assertFalse(offer:away(), "a request sent again does not try by itself")
+    offer:button(window().controls).callback()
+    TestRunner:assertTrue(offer:away(), "the reader's tap does, once there is room")
+end)
+
+TestRunner:test("stopped in the list before its request went out: that request stops too", function()
+    fresh()
+    local _spec, offer = offered({ start_away = true })
+    offer:begin()
+    BackgroundTasks.show()
+    tap(last("dialog"), "Stop")
+    last("confirm").ok_callback()
+    TestRunner:assertFalse(BackgroundTasks.any(), "the row left")
+    -- the request goes out all the same (a retry's wait, the network) and hands over its Stop
+    local w = window()
+    offer:attach(w.controls)
+    TestRunner:assertEqual(w.stops, 0, "not from inside the request's own start")
+    ticks[1]()
+    TestRunner:assertEqual(w.stops, 1, "it is stopped, not paid for with nobody told")
+    TestRunner:assertTrue(offer:finish({}), "and its end is the end of a run that was away")
+    TestRunner:assertFalse(BackgroundTasks.any(), "nothing comes back")
+end)
+
 TestRunner:test("the same result is not made twice at once: a run on its way is known by its place", function()
     fresh()
     local key = BackgroundTasks.artifactKey(BOOK, "recap")
@@ -1704,6 +1814,160 @@ TestRunner:test("the hand-off runs: who is offered, and under which place", func
     TestRunner:assertEqual(last("confirm").ok_text, "Start", "a quiz is started")
 end)
 
+-- The router's last lines, cut from gpt_query.lua and run: the connection
+-- first (KOReader asks whether to turn Wi-Fi on), then the request.
+-- `network` = the stand-in for KOReader's network manager, `sent` = called
+-- where the request is made
+local function routerSend(temp_config, network, sent)
+    local lines = assert(source("koassistant/request/gpt_query.lua"):match(
+        "\n(    local function doQuery%(%)\n.-\n    return query_return\n)end\n"), "the router's last lines")
+    local run_them = assert(load("local config, provider, NetworkMgr, doQueryWithAuth, STREAMING_IN_PROGRESS = ...\n"
+        .. "local settings, on_complete, query_return\n" .. lines))
+    return run_them(temp_config, "stub", network, sent, {})
+end
+
+TestRunner:test("the hand-off runs: a run started in the background leaves as its request goes out, and its re-run does not", function()
+    fresh()
+    local R = runnerLines()
+    local r = started(RECAP, { temp_config = { features = { _start_in_background = true } } })
+    TestRunner:assertEqual(r.temp_config.features._start_in_background, nil, "the mark is read once: a re-run copies this config")
+    TestRunner:assertFalse(R.runIsAway(r.temp_config), "its questions come first")
+    -- the send's own lines, cut from the action runner and run
+    local src = source("koassistant/ui/dialogs.lua")
+    local send = assert(src:match(
+        "\n(        local background_offer = require%(\"koassistant%.ui%.background_tasks\"%)%.offerOf%(temp_config%)\n.-)\n        %-%- Highlights the place rule left out"),
+        "the send's lines for the list")
+    local sent = 0
+    local lines = assert(load("local temp_config, sendQuery = ...\n" .. send))
+    lines(r.temp_config, function() sent = sent + 1 end)
+    -- Wi-Fi is off: KOReader asks, and a "no" drops the request without a word
+    local asked
+    local off = { runWhenConnected = function(_self, fn) asked = fn end }
+    local seen_away
+    local function request() seen_away = R.runIsAway(r.temp_config) end
+    routerSend(r.temp_config, off, request)
+    TestRunner:assertTrue(asked ~= nil and seen_away == nil, "the question about Wi-Fi stands, nothing went out")
+    TestRunner:assertFalse(R.runIsAway(r.temp_config), "the run has not left")
+    TestRunner:assertFalse(BackgroundTasks.any(), "a \"no\" leaves no row that never ends")
+    TestRunner:assertEqual(#shown, 0, "and no line that promises an answer")
+    TestRunner:assertFalse(BackgroundTasks.onItsWay("artifact", BackgroundTasks.artifactKey(BOOK, "recap")),
+        "nor is the next start refused")
+    -- "Turn on": the request goes out, and the run has left by then
+    asked()
+    TestRunner:assertEqual(seen_away, true, "away before its request is made, so no window of it is shown")
+    TestRunner:assertTrue(R.runIsAway(r.temp_config), "away as it is sent")
+    TestRunner:assertTrue(atTheWindow(r):away(), "which the window's code sees: it shows none")
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].text, "Recap: A Quiet Shore", "the row")
+    TestRunner:assertEqual(sent, 0, "the list sends nothing by itself")
+    BackgroundTasks.rows()[1].task.wake()
+    TestRunner:assertEqual(sent, 1, "Resume sends this run's request")
+    r.temp_config._result_saved = true
+    r.completion(ANSWER, r.temp_config)
+    TestRunner:assertEqual(#r.calls, 0, "its caller opens no window")
+    TestRunner:assertEqual(last("confirm").text, "Recap is ready:\n\nA Quiet Shore", "the reader is asked")
+    -- the same with no mark: the send leaves the run in its window
+    fresh()
+    local plain = started()
+    lines(plain.temp_config, function() end)
+    routerSend(plain.temp_config, { runWhenConnected = function(_self, fn) fn() end }, function() end)
+    TestRunner:assertFalse(R.runIsAway(plain.temp_config), "an ordinary run is waited for")
+    TestRunner:assertTrue(atTheWindow(plain):open(), "in a window with the button")
+    -- a run that saves nothing, and a caller that goes on with the answer: the mark is taken off all the same
+    local none = started({ id = "explain", text = "Explain" }, { temp_config = { features = { _start_in_background = true } } })
+    TestRunner:assertEqual(none.temp_config.features._start_in_background, nil, "no offer, no mark left")
+    TestRunner:assertEqual(none.temp_config._background, nil)
+    local chain_config = { features = { _start_in_background = true } }
+    R.offerBackground(function() end, chain_config, RECAP, {}, BOOK, BOOK, {}, nil)
+    TestRunner:assertEqual(chain_config.features._start_in_background, nil, "nor on a chain's")
+end)
+
+-- The scope popup's row of buttons, its lines cut from main.lua and run on the
+-- runner's own rule of what is saved and this file's list
+TestRunner:test("the hand-off runs: the scope popup starts a saved answer in the background, and says why where it cannot", function()
+    local R = runnerLines()
+    local main = source("main.lua")
+    local popup = assert(main:find("\nfunction AskGPT:_showUnifiedActionPopup(", 1, true))
+    local whole = assert(main:match(
+        "\n(  local open_file = self%.ui and self%.ui%.document and self%.ui%.document%.file\n  local whole_is_saved = .-~= nil\n)", popup),
+        "what the whole work's run saves")
+    local from = assert(main:find("\n    local action_buttons, in_background\n", popup, true), "the row's lines")
+    local to = assert(main:find("\n    action_buttons = ButtonTable:new{", from, true))
+    local chunk = assert(load(table.concat({
+        "local _ = function(s) return s end",
+        "local self, action, opts, state, section_prefix = ...",
+        whole, main:sub(from, to),
+        "local ran = {}",
+        "local row = withBackground({ { id = 'run', text = 'Run', callback = function()",
+        "    state.in_background = in_background",
+        "    ran[#ran + 1] = state.in_background == true and 'behind the page' or 'in its window' end } })",
+        "action_buttons = { getButtonById = function(_self, id)",
+        "    for _idx, b in ipairs(row) do if b.id == id then return { callback = b.callback, dimen = id .. ' dimen' } end end end }",
+        "return row, ran",
+    }, "\n"), "=main.lua, the scope popup's buttons"))
+    local saved_dialogs = package.loaded["koassistant.ui.dialogs"]
+    package.loaded["koassistant.ui.dialogs"] = { savedResultPlace = R.savedResultPlace }
+    local KEYS = { id = "key_arguments", text = "Key Arguments", use_response_caching = true }
+    local EXPLAIN = { id = "explain", text = "Explain" }
+    local KEYS_PREFIX = "key_arguments_section:"
+    local me = { ui = { document = { file = BOOK } } }
+    local function popupRow(action, scope, prefix, opts)
+        fresh()
+        local state = { scope = scope }
+        local row, ran = chunk(me, action, opts or {}, state, prefix)
+        return row, ran, state
+    end
+    local ok, err = pcall(function()
+        -- the whole work, a part of it, a passage
+        local row, ran, state = popupRow(RECAP, "full")
+        TestRunner:assertEqual(#row .. "," .. row[1].text .. "," .. row[2].text, "2,Run in background,Run", "beside Run")
+        TestRunner:assertEqual(row[1].enabled, nil, "a Recap is saved with its book")
+        row[2].callback()
+        TestRunner:assertEqual(ran[1], "in its window", "Run is waited for")
+        row[1].callback()
+        TestRunner:assertEqual(ran[2], "behind the page", "the other goes through Run's own questions, marked")
+        TestRunner:assertEqual(state.in_background, true, "on the pick the run is started with")
+        row[1].hold_callback()
+        TestRunner:assertEqual(popups[1].title, "When an artifact is ready", "a hold shows how the reader is told")
+        TestRunner:assertEqual(popups[1].anchor(), "background dimen", "hanging from the button")
+        row = popupRow(RECAP, "from_section")
+        TestRunner:assertEqual(row[1].enabled, false, "a Recap from a picked section is kept nowhere: greyed")
+        row[1].hold_callback()
+        TestRunner:assertEqual(last("message").text,
+            "With this scope the answer is not saved with the book, so it is waited for in its window.", "a hold says why")
+        for _idx, scope in ipairs({ "full", "section", "read_so_far", "chapter", "range" }) do
+            row = popupRow(KEYS, scope, KEYS_PREFIX)
+            TestRunner:assertEqual(#row .. "," .. tostring(row[1].enabled), "2,nil", "an action that keeps its parts: " .. scope)
+        end
+        TestRunner:assertEqual(#popupRow(EXPLAIN, "full"), 1, "an action that saves nothing has Run alone")
+        TestRunner:assertEqual(#popupRow(KEYS, "full", KEYS_PREFIX, { for_highlight = true }), 1, "as has a passage's run")
+        -- a popup shown again after a Cancel is built anew: its Run waits in its window
+        local _row, _ran, again = popupRow(RECAP, "full")
+        _row[1].callback()
+        local second, second_ran = chunk(me, RECAP, {}, again, nil)
+        second[2].callback()
+        TestRunner:assertEqual(second_ran[1], "in its window", "the first tap's choice is not carried over")
+        TestRunner:assertEqual(again.in_background, nil, "nor kept on the pick")
+        -- a full list: said, and nothing starts
+        row, ran = popupRow(RECAP, "full")
+        run("one")
+        run("two")
+        row[1].callback()
+        TestRunner:assertEqual(#ran, 0, "the popup stays: nothing was asked or sent")
+        TestRunner:assertTrue(last("message").text:find("or tap Run and wait for it in its window.", 1, true) ~= nil, "and says what to do")
+        row[2].callback()
+        TestRunner:assertEqual(ran[1], "in its window", "Run still runs")
+    end)
+    package.loaded["koassistant.ui.dialogs"] = saved_dialogs
+    if not ok then error(err, 0) end
+    -- Run's own first lines take the build's choice, and every start of the popup hands it on
+    TestRunner:assertTrue(main:find('          text = _("Run"),\n          callback = function()\n            UIManager:close(current_dialog)\n            state.in_background = in_background\n',
+        popup, true) ~= nil, "Run writes the choice of this build, set or not")
+    local _s, handed = main:gsub("in_background = popup_state%.in_background", "")
+    local _s2, starts = main:gsub("source_mode = popup_state%.source", "")
+    TestRunner:assertEqual(handed, starts, "every direct start of a pick hands it on")
+    TestRunner:assertTrue(starts >= 5, "(five callers when this was written)")
+end)
+
 TestRunner:test("the hand-off runs: a saved answer opened or deleted at its own place leaves the list", function()
     local R = runnerLines()
     local SUMMARY = { id = "summarize_full_document", text = "Document Summary", cache_as_summary = true, use_response_caching = true }
@@ -1829,6 +2093,10 @@ TestRunner:test("the hand-off runs: the scope popup's pick is judged by the plac
             "the run the popup starts is the run that was judged: one function builds both")
         TestRunner:assertEqual(tostring(dispatched.opts.data_once) .. "," .. tostring(dispatched.opts.source_mode), "once,full_text",
             "with the popup's allowance and source")
+        TestRunner:assertEqual(dispatched.opts.in_background, nil, "waited for in its window")
+        me:_executeSectionAction(KEYS, "key_arguments", two, "Chapter 2: The Road", { source_mode = "full_text", in_background = true })
+        TestRunner:assertEqual(dispatched.opts.in_background, true, "or started behind the page, as the popup says")
+        scope = dispatched.opts.section_scope
         atTheWindow(started(dispatched.action, { features = { _section_scope = scope } })):button(window().controls).callback()
         TestRunner:assertEqual(BackgroundTasks.rows()[1].text, "Key Arguments: Chapter 2: The Road…",
             "its row: the section first, cut to the row's room")

@@ -9976,6 +9976,12 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   local show_scope = toc_available and (section_prefix or opts.for_highlight or action.source_selection)
   -- Must be boolean (not nil) — nil won't override CheckButton's default enabled=true
   local scope_sections_enabled = section_prefix ~= nil or opts.for_highlight == true
+  -- Whether a run on the whole work saves its answer with the book (one on a
+  -- part of it does where the action has a section prefix): such a run can
+  -- start behind the page (B930)
+  local open_file = self.ui and self.ui.document and self.ui.document.file
+  local whole_is_saved = require("koassistant.ui.dialogs").savedResultPlace(action, nil, open_file,
+      action.use_response_caching and open_file) ~= nil
 
   -- Text extraction availability: the source picker must agree with the
   -- extraction gate, so the gates module judges the book's own value, then
@@ -10706,13 +10712,39 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     -- Action button (ButtonTable's zero_sep provides the separator line)
     table.insert(vgroup, VerticalSpan:new{ width = Size.padding.default })
 
-    local action_buttons = ButtonTable:new{
+    -- An answer that is saved with the book can be written behind the page from
+    -- its start (B930): the ONE Background button, before there is a window to
+    -- send away. It asks what Run asks. in_background is this build's own: a
+    -- Cancel below shows the popup again, and Run there waits in its window.
+    local action_buttons, in_background
+    local function withBackground(row)
+      if opts.for_highlight or not (whole_is_saved or section_prefix) then return row end
+      local BackgroundTasks = require("koassistant.ui.background_tasks")
+      -- (a Recap from a picked section is kept nowhere)
+      local saved = section_prefix ~= nil
+      if state.scope == "full" then saved = whole_is_saved end
+      table.insert(row, 1, BackgroundTasks.button({
+        kind = "artifact",
+        text = _("Run in background"),
+        why_not = not saved and _("With this scope the answer is not saved with the book, so it is waited for in its window.") or nil,
+        on_background = function()
+          if not BackgroundTasks.canStart() then return end
+          in_background = true
+          action_buttons:getButtonById("run").callback()
+        end,
+        anchor = function() return action_buttons:getButtonById("background").dimen end,
+      }))
+      return row
+    end
+    action_buttons = ButtonTable:new{
       width = content_width,
-      buttons = {{
+      buttons = { withBackground({
         {
+          id = "run",
           text = _("Run"),
           callback = function()
             UIManager:close(current_dialog)
+            state.in_background = in_background
             -- The run a pick of part of the work starts, as
             -- _executeSectionAction takes it: the span, its name, the run's
             -- options. Nothing for the whole work, and nothing for a passage's
@@ -10784,6 +10816,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               -- (read again here: the question's allowance is in the options by now)
               local section_entry, section_label, section_opts = sectionPick()
               if section_entry then
+                section_opts.in_background = state.in_background
                 self_ref:_executeSectionAction(action, action_id, section_entry, section_label, section_opts)
               elseif state.scope == "full" and not opts.for_highlight then
                 -- Check for existing full-document cache and warn before replacing
@@ -10865,9 +10898,9 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                 self_ref:_generateSummaryAndContinue(function()
                   state.source = "summary"
                   continueWithAction()
-                end, scope, state.data_once)
+                end, scope, state.data_once, state.in_background)
               elseif state.source == "summary" and not getSummaryAvailable() then
-                self_ref:_generateSummaryAndContinue(continueWithAction, nil, state.data_once)
+                self_ref:_generateSummaryAndContinue(continueWithAction, nil, state.data_once, state.in_background)
               else
                 continueWithAction()
               end
@@ -10927,7 +10960,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             end
           end,
         },
-      }},
+      }) },
       zero_sep = true,
       show_parent = current_dialog,
     }
@@ -11021,7 +11054,9 @@ end
 --- @param on_done function: Called when summary generation succeeds
 --- @param section_scope table|nil: Section scope from _buildSectionScope() for section summaries
 --- @param data_once table|nil: the kinds the popup's question allowed once (B395)
-function AskGPT:_generateSummaryAndContinue(on_done, section_scope, data_once)
+--- @param then_background boolean|nil: the action after it was started in the
+---   background (B930): the reader waits for the summary alone, and is told so
+function AskGPT:_generateSummaryAndContinue(on_done, section_scope, data_once, then_background)
   self:updateConfigFromSettings()
   local config_copy = {}
   for k, v in pairs(configuration or {}) do
@@ -11061,7 +11096,7 @@ function AskGPT:_generateSummaryAndContinue(on_done, section_scope, data_once)
       if success and on_done then
         on_done()
       end
-    end, section_scope)
+    end, section_scope, then_background)
   end)
 end
 
@@ -13793,6 +13828,8 @@ function AskGPT:_sectionRun(action, action_id, entry, label, opts)
   -- A run option from the entry popup (B345), and the popup's data allowance (B395)
   exec_opts.run_variant = opts and opts.run_variant
   exec_opts.data_once = opts and opts.data_once
+  -- (the popup's Run in background, B930)
+  exec_opts.in_background = opts and opts.in_background
   if opts and opts.source_mode then
     exec_opts.source_mode = opts.source_mode
   elseif action.source_selection then
@@ -15307,7 +15344,8 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
           self_ref2:_showUnifiedActionPopup(action, captured_action_id, {
             on_execute = function(popup_state)
               self_ref2:_executeBookLevelActionDirect(action, captured_action_id,
-                { source_mode = popup_state.source, data_once = popup_state.data_once })
+                { source_mode = popup_state.source, data_once = popup_state.data_once,
+                  in_background = popup_state.in_background })
             end,
           })
         else
@@ -18610,7 +18648,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
             on_execute = function(popup_state)
               self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = popup_state.source, run_variant = run_variant,
-                data_once = popup_state.data_once })
+                data_once = popup_state.data_once, in_background = popup_state.in_background })
             end,
           })
         end,
@@ -18681,7 +18719,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
               on_execute = function(popup_state)
                 self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = popup_state.source, run_variant = run_variant,
-                data_once = popup_state.data_once })
+                data_once = popup_state.data_once, in_background = popup_state.in_background })
               end,
             })
           end,
@@ -18702,7 +18740,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
           on_execute = function(popup_state)
             self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = popup_state.source, run_variant = run_variant,
-                data_once = popup_state.data_once })
+                data_once = popup_state.data_once, in_background = popup_state.in_background })
           end,
         })
       end
@@ -18726,7 +18764,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
       on_execute = function(popup_state)
         self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = popup_state.source, run_variant = run_variant,
-                data_once = popup_state.data_once })
+                data_once = popup_state.data_once, in_background = popup_state.in_background })
       end,
     })
     return
@@ -18800,6 +18838,8 @@ function AskGPT:_executeBookLevelActionDirect(action, action_id, opts)
   if opts and opts.source_mode then
     config_copy.features._source_mode = opts.source_mode
   end
+  -- The scope popup's Run in background (B930): this run's alone
+  config_copy.features._start_in_background = opts and opts.in_background or nil
   -- Section X-Ray: propagate scope and trigger full extraction
   if opts and opts.section_xray then
     config_copy.features._section_xray = opts.section_xray
@@ -23159,6 +23199,8 @@ function AskGPT:_scrubContextFeatures(features)
   -- A run option (B345) is set just-in-time and consumed at dispatch; a stray
   -- dies here
   features._run_variant = nil
+  -- (so is a start in the background, B930)
+  features._start_in_background = nil
   -- An allowance for one run (Allow once, B395) is the request's, consumed at
   -- its dispatch; a stray on the shared table would let data out unasked
   features._data_once = nil

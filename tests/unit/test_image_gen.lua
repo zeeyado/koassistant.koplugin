@@ -5661,6 +5661,7 @@ local function runAll()
                     return schedule(self_u, delay, task)
                 end
                 package.loaded["ui/network/manager"].isWifiOn = function() return true end
+                package.loaded["ui/network/manager"].isConnected = function() return true end
                 cap.killed = 0
                 require("ffi/util").terminateSubProcess = function() cap.killed = cap.killed + 1 end
                 -- the settings the list reads its Pictures row from

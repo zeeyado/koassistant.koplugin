@@ -281,15 +281,25 @@ end
 --- run away (the window's own on_background closes it and adds the task), a
 --- hold shows the two ways the reader can be told, hanging from the button.
 --- @param spec table { kind = a key of KINDS, on_background = function,
----   anchor = function(): the built button's dimen (optional) }
+---   anchor = function(): the built button's dimen (optional),
+---   text = its words where there is no window yet to send away (optional),
+---   why_not = a sentence: the button is greyed, and a hold says it (optional) }
 --- @return table a button for a ButtonTable row
 function BackgroundTasks.button(spec)
-    return {
-        text = _("Background"),
+    local button = {
+        text = spec.text or _("Background"),
         id = "background",
         callback = function() spec.on_background() end,
         hold_callback = function() BackgroundTasks.showWays(spec.kind, nil, spec.anchor) end,
     }
+    if spec.why_not then
+        button.enabled = false
+        button.allow_hold_when_disabled = true
+        button.hold_callback = function()
+            require("ui/uimanager"):show(require("ui/widget/infomessage"):new{ text = spec.why_not })
+        end
+    end
+    return button
 end
 
 -- ---------------------------------------------------------------------------
@@ -307,6 +317,18 @@ function BackgroundTasks.hasRoom()
         if task.state ~= "ready" and not task.own_engine then on_their_way = on_their_way + 1 end
     end
     return on_their_way < BackgroundTasks.MAX_RUNNING
+end
+
+--- Whether a run can be started behind the page now. A full list is said
+--- before anything is asked or sent: nothing has started, and the reader can
+--- still wait for the run in its window (Run).
+function BackgroundTasks.canStart()
+    if BackgroundTasks.hasRoom() then return true end
+    require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+        text = T(_("%1 tasks are already running in the background. Start this one when one of them has finished, or tap Run and wait for it in its window."),
+            BackgroundTasks.MAX_RUNNING),
+    })
+    return false
 end
 
 --- Send a run to the background. The caller adds the task first and closes
@@ -633,12 +655,14 @@ end
 ---   key = what names the result at its own place,
 ---   view_text = the word for opening it where it is not View,
 ---   book = the book's path, ends_with_book = true: it stops with its book,
----   resend = function(): send the request again, with no window }
+---   resend = function(): send the request again, with no window,
+---   start_away = true: the reader started it in the background, so it leaves
+---     as its first request goes out and no window of it is shown }
 function BackgroundTasks.offer(spec)
     return setmetatable({
         kind = spec.kind, title = spec.title, name = spec.name, key = spec.key,
         view_text = spec.view_text, book = spec.book, ends_with_book = spec.ends_with_book,
-        resend = spec.resend,
+        resend = spec.resend, start_away = spec.start_away or nil,
         started = os.time(),
     }, Offer)
 end
@@ -707,10 +731,27 @@ function Offer:send(controls)
     return task
 end
 
+--- The run's request goes out now (gpt_query.lua, once the connection is up:
+--- KOReader's own question about Wi-Fi may be answered with no). One the reader
+--- started in the background (start_away) leaves here, once: nothing is asked
+--- any more, and its request starts with no window (away). With no room in the
+--- list it is waited for in its window as any run is (`add` says so).
+function Offer:begin()
+    if not self.start_away then return end
+    self.start_away = nil
+    self:send({})
+end
+
 --- A request that started while the run is away hands the task its own Stop
 --- and its own sleep rule (the earlier request's are dead).
 function Offer:attach(controls)
     local task = self.task
+    if task and task.state == "gone" then
+        -- stopped in the list before its request went out: that request
+        -- stops too, or it would be paid for with nobody told
+        if controls.stop then require("ui/uimanager"):nextTick(controls.stop) end
+        return
+    end
     if not task or not task:listed() or task.state == "ready" then return end
     task.stop, task.sleep = controls.stop, controls.sleep
 end
@@ -1064,7 +1105,10 @@ function BackgroundTasks.onNetworkConnected()
     local fire
     fire = function()
         if reconnect_fire == fire then reconnect_fire = nil end
-        if not require("ui/network/manager"):isWifiOn() then return end
+        -- (on and connected: a radio that is on alone would bring up KOReader's
+        -- question about Wi-Fi over the page, and a "no" there ends nothing)
+        local NetworkMgr = require("ui/network/manager")
+        if not (NetworkMgr:isWifiOn() and NetworkMgr:isConnected()) then return end
         local due, said = {}, {}
         for _idx, task in ipairs(tasks) do
             if task.state == "waiting" and not task.own_engine then due[#due + 1] = task end

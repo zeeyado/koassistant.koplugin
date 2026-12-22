@@ -1076,7 +1076,7 @@ local DISPATCH_TRANSIENTS = {
         "_web_search_active", "_data_once",
         "_quick_answer_active", "_reasoning_override_active", "_model_override_active",
         "_session_quick_answer", "_chat_view_mode", "_session_reasoning", "_session_model",
-        "_session_book_info", "_session_language", "_run_variant",
+        "_session_book_info", "_session_language", "_run_variant", "_start_in_background",
     },
     later = {
         "_attachments_active", "_xray_context_prefix", "_non_document_selection",
@@ -4170,8 +4170,12 @@ end
 local function offerBackground(on_complete, temp_config, action, features, cache_file, cache_enabled,
         message_data, book_metadata)
     local BackgroundTasks = require("koassistant.ui.background_tasks")
-    if not BackgroundTasks.onlyShows(on_complete) then return on_complete end
     local tf = temp_config.features or {}
+    -- The scope popup's Run in background: this run's alone, never a re-run's
+    -- that copies this config
+    local start_away = tf._start_in_background == true
+    tf._start_in_background = nil
+    if not BackgroundTasks.onlyShows(on_complete) then return on_complete end
     if message_data._background_request or message_data._background_create or message_data._ladder_build
             or tf._suppress_loading_dialog == true or tf._minimal_popup_eligible == true
             or tf._corner_notice == true or temp_config._machine_answer then
@@ -4194,6 +4198,7 @@ local function offerBackground(on_complete, temp_config, action, features, cache
         name = kind == "artifact" and _(action.text or action.id) or nil,
         view_text = action.interactive_quiz and _("Start") or nil,
         book = cache_file, ends_with_book = kind == "xray" or nil,
+        start_away = start_away,
     })
     temp_config._background = offer:carrier()
     return function(history, config_or_err)
@@ -8943,6 +8948,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             end
             configuration.features = configuration.features or {}
             configuration.features._source_mode = popup_state.source
+            -- (the popup's Run in background, B930)
+            configuration.features._start_in_background = popup_state.in_background
             -- The popup's question allowed these kinds once (B395): on this
             -- dialog's config, consumed at the dispatch; merged with what the
             -- chat allowed: grantOnce replaces only another book's record
@@ -15381,7 +15388,9 @@ end
 --- @param book_metadata table: Book metadata {title, author}
 --- @param on_done function(success): Called when summary generation completes
 --- @param section_scope table|nil: Section scope for section summary generation
-local function generateSummaryCache(ui, configuration, plugin, book_metadata, on_done, section_scope)
+--- @param then_background boolean|nil: the action after it was started in the
+---   background (B930): the reader waits for the summary alone, and is told so
+local function generateSummaryCache(ui, configuration, plugin, book_metadata, on_done, section_scope, then_background)
     local ok, Actions = pcall(require, "koassistant.prompts.actions")
     local summary_action = ok and Actions and Actions.book and Actions.book.summarize_full_document
 
@@ -15412,8 +15421,9 @@ local function generateSummaryCache(ui, configuration, plugin, book_metadata, on
     -- Show progress notification
     local Notification = require("ui/widget/notification")
     UIManager:show(Notification:new{
-        text = section_scope and _("Generating section summary...") or _("Generating document summary..."),
-        timeout = 2,
+        text = then_background and _("Summary first, then it goes on in the background.")
+            or section_scope and _("Generating section summary...") or _("Generating document summary..."),
+        timeout = then_background and 4 or 2,
     })
 
     -- Execute summarize action (saves to _summary_cache or section cache via _section_scope)
@@ -15772,6 +15782,7 @@ return {
     webSearchPreview = webSearchPreview,  -- the message's web flag before the bake (B588)
     _markOneShot = markOneShot,  -- test seam: the request that has no later turn (B728)
     DISPATCH_TRANSIENTS = DISPATCH_TRANSIENTS,  -- the keys a dispatch consumes from its source config
+    savedResultPlace = savedResultPlace,  -- where a run saves its answer, nil for one that saves none (B930)
     dropDispatchTransients = dropDispatchTransients,  -- the funnel's Cancel clears them as a dispatch would
     -- A passage's run with no source pick (B935): what it sends of the book,
     -- read by the dispatch and by the funnel's question; and the pages up to

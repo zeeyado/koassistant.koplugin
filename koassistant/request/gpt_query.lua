@@ -1280,6 +1280,12 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
     end -- doQueryWithAuth
 
     local function doQuery()
+        -- A run the reader started in the background (B930) leaves here, with
+        -- the connection up and nothing left to ask. Any sooner, a "no" to
+        -- KOReader's question about Wi-Fi, which drops this function without
+        -- a word, would leave a row in the list that never ends
+        local offer = require("koassistant.ui.background_tasks").offerOf(config)
+        if offer then offer:begin() end
         if provider ~= "openai_codex" then
             return doQueryWithAuth()
         end

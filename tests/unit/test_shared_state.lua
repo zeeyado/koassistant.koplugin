@@ -857,6 +857,53 @@ TestRunner:test("a run sent to the background in a book, then the book closed: i
 end)
 
 -- ── A run sent to the background, then the next run in its window ───────────
+-- The scope popup's Run in background (B930) is one run's choice: on the run's
+-- own copy, never on the shared table, and a stray there starts nothing
+-- behind the page.
+TestRunner:test("a run started in the background, then the next run about that book: the second waits in its window", function()
+    local main = read("main.lua")
+    local shared = { provider = "anthropic", features = {} }
+    local AskGPT, got = {}, nil
+    local env = setmetatable({
+        configuration = shared,
+        buildBookMetadata = function(t, a, f) return { title = t, author = a, file = f } end,
+        bookContextString = function(bm) return bm.title end,
+        getRawDocProps = function() return nil end,
+        NetworkMgr = { runWhenConnected = function(_s, f) f() end },
+        Dialogs = { executeDirectAction = function(_ui, _action, _text, config) got = config end },
+    }, { __index = _G })
+    for _i, name in ipairs({ "_scrubContextFeatures", "_executeBookLevelActionDirect" }) do
+        chunkIn("local AskGPT = ...\n" .. methodSource(main, name), name, env)(AskGPT)
+    end
+    local plugin = setmetatable({
+        ui = { document = { file = OPEN_BOOK }, doc_props = { title = "Open" } },
+        updateConfigFromSettings = function() end,
+    }, { __index = AskGPT })
+    local RECAP = { id = "recap", text = "Recap" }
+    plugin:_executeBookLevelActionDirect(RECAP, "recap", { source_mode = "full_text", in_background = true })
+    TestRunner:assertEqual(got.features._start_in_background, true, "A: the choice is on the run's own copy")
+    TestRunner:assertEqual(shared.features._start_in_background, nil, "never on the shared table")
+    plugin:_executeBookLevelActionDirect(RECAP, "recap", { source_mode = "full_text" })
+    TestRunner:assertEqual(got.features._start_in_background, nil, "B: a tap on Run is waited for")
+    -- the input window's door writes the choice on its configuration, which can
+    -- be the shared table: a start that never reached the dispatch leaves it there
+    shared.features._start_in_background = true
+    plugin:_executeBookLevelActionDirect(RECAP, "recap", nil)
+    TestRunner:assertEqual(got.features._start_in_background, nil, "a stray starts nothing behind the page")
+    -- the dispatch takes it off its source, and the funnel's Cancel drops it
+    local src = read("koassistant/ui/dialogs.lua")
+    local list = assert(src:find("\nlocal DISPATCH_TRANSIENTS = {", 1, true), "the transients list")
+    local drop = assert(src:find("\nlocal function dropDispatchTransients(", list, true))
+    local drop_end = assert(src:find("\nend\n", drop, true))
+    local transients, dropAll = chunkIn(src:sub(list + 1, drop_end + 4) .. "\nreturn DISPATCH_TRANSIENTS, dropDispatchTransients",
+        "the transients", setmetatable({}, { __index = _G }))()
+    local entry = {}
+    for _i, k in ipairs(transients.entry) do entry[k] = true end
+    TestRunner:assertTrue(entry._start_in_background, "among the keys a dispatch consumes as it starts")
+    dropAll(shared.features)
+    TestRunner:assertEqual(shared.features._start_in_background, nil, "gone after a cancelled question")
+end)
+
 -- Two requests are alive at once from the moment a run leaves its window
 -- (B930). What they could share: the end of a run (each has its own offer, so
 -- the one in its window ends through its caller and the one that is away
