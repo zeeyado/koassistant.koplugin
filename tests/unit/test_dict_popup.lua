@@ -240,12 +240,21 @@ local function popupStandIn(opts)
     function p:onClose() self.closed = self.closed + 1; if opts.on_close then opts.on_close() end; return true end
     function p:reopen() self.reopened = self.reopened + 1; return opts.again and opts.again(self) end
     function p:fontRow() return { text = "Popup font size", callback = function() end } end
-    -- (the popup's own door to a feature's settings: the real row and what its
-    -- panel's close does are test_minimal_popup.lua's; here, what it was asked for)
-    function p:settingsRow(text, screen_id)
-        local plugin = opts.viewer and opts.viewer._plugin
-        if not (plugin and plugin.showFeaturePanel) then return nil end
-        return { text = text, callback = function() self.settings_asked = screen_id end }
+    -- (the popup's own doors to settings: the real rows and what a panel's
+    -- close does are test_minimal_popup.lua's; here, which were asked for. The
+    -- window behind this popup is a dictionary's by the flag the real
+    -- ChatGPTViewer:noteKind reads, test_highlight_note.lua)
+    function p:settingsRows()
+        local viewer = opts.viewer
+        local plugin = viewer and viewer._plugin
+        if not (plugin and plugin.showFeaturePanel) then return {} end
+        local function row(text, id) return { text = text, callback = function() self.settings_asked = id end } end
+        local rows = {}
+        if viewer.configuration.features.minimal_buttons then
+            rows[1] = row("Dictionary Settings…", "dictionary_settings")
+        end
+        rows[#rows + 1] = row("Minimal Popup Settings…", "minimal_popup_settings")
+        return rows
     end
     return p
 end
@@ -635,8 +644,8 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
         local texts = {}
         for _i, row in ipairs(dialog.buttons) do texts[#texts + 1] = row[1] and row[1].text or "" end
         TestRunner:assertEqual(table.concat(texts, " | "),
-            "Open KOReader's dictionary | Add to vocabulary builder | Quick Define |  | Popup font size | Dictionary Settings…",
-            "one-offs above the double line, the settings under it")
+            "Open KOReader's dictionary | Add to vocabulary builder | Quick Define |  | Popup font size | Dictionary Settings… | Minimal Popup Settings…",
+            "one-offs above the double line, the settings under it: the dictionary's, then the popup's own")
         -- the Bypass Action runs on the word, then the popup goes
         dialog.buttons[3][1].callback()
         TestRunner:assertEqual(log.ran[1].action, "quick_define")
@@ -649,8 +658,8 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
     UIManager.show, UIManager.close = real_show, real_close
     if not ok then error(err, 0) end
 
-    -- the dictionary's settings: the popup's own door, on the Dictionary screen's panel (what the
-    -- panel's close does is the popup's: test_minimal_popup.lua; the whole flow: the real app's scenario)
+    -- the settings: the popup's own doors, on the two screens' panels (what a panel's close does is
+    -- the popup's: test_minimal_popup.lua; the whole flow: the real app's scenario)
     useStandIns()
     plugin, dict, window, close, log = reader(features)
     DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
@@ -661,8 +670,11 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
     ok, err = pcall(function()
         o.keep.menu(function() end, function() end, nil, o._popup)
         local rows = shown[1].buttons
-        TestRunner:assertEqual(rows[#rows][1].text, "Dictionary Settings…")
+        TestRunner:assertEqual(rows[#rows][1].text, "Minimal Popup Settings…")
         rows[#rows][1].callback()
+        TestRunner:assertEqual(o._popup.settings_asked, "minimal_popup_settings", "the Minimal Popup screen's panel")
+        TestRunner:assertEqual(rows[#rows - 1][1].text, "Dictionary Settings…")
+        rows[#rows - 1][1].callback()
         TestRunner:assertEqual(o._popup.settings_asked, "dictionary_settings", "the Dictionary screen's panel")
         TestRunner:assertEqual(o._popup.closed, 0, "the popup stays under the panel")
         TestRunner:assertEqual(o.viewer._plugin, plugin, "the window behind the popup knows the plugin: the opener is asked of it")

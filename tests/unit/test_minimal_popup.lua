@@ -1848,8 +1848,8 @@ TestRunner:test("a kept note's menu ends with the popup's settings too, and the 
             local texts = {}
             for _i, row in ipairs(menu.buttons) do texts[#texts + 1] = row[1] and row[1].text or "==" end
             TestRunner:assertEqual(table.concat(texts, " | "),
-                "Edit note | == | Delete note | == | Popup font size: as the chat window | Minimal Popup Settings…",
-                "the note's rows, then the settings under a double line of their own")
+                "Edit note | == | Delete note | == | Popup font size: as the chat window | Translate Settings… | Minimal Popup Settings…",
+                "the note's rows, then the settings under a double line of their own: what the note is, then the popup")
             menu.buttons[#menu.buttons][1].callback()
             TestRunner:assertEqual(#closes, 1, "the menu closes")
             TestRunner:assertEqual(closes[1], menu, "the popup stays under the panel")
@@ -1869,6 +1869,65 @@ TestRunner:test("a kept note's menu ends with the popup's settings too, and the 
         UIManager.close = real_close
         if not ok then error(err, 0) end
     end, { persistFeatureSetting = function(_self, key, value) features[key] = value end })
+end)
+
+-- (the maintainer, 2026-12-22: "in the minimal popup, when using koreader dict ... we get dictionary
+-- settings ... but when using our "dicitnary style" ansewers ... we only have minimal popup options,
+-- should basically both of those be there in both windows or?"; B983)
+TestRunner:test("every menu ends with the settings of what the popup shows, then the popup's own", function()
+    local features, panels = {}, {}
+    -- a new answer: its window says what it is (ChatGPTViewer:noteKind, the real one, by the view the action uses)
+    local function answer(window, flags)
+        local rows
+        withWidgets(function()
+            local viewer = panelViewer(features, panels, {
+                canKeepNote = function() return true end,
+                saveToNote = function(_self, _pick, opts) rows = opts.extra end,
+                noteKind = Viewer.noteKind,
+                configuration = { features = flags or {} },
+            })
+            for k, v in pairs(window or {}) do viewer[k] = v end
+            MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer })
+            painted(shown)
+            shown:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+        end)
+        return rows
+    end
+    local function said(rows)
+        local out = {}
+        for _i, row in ipairs(rows) do out[#out + 1] = row.separator and "==" or row.text end
+        return table.concat(out, " | ")
+    end
+    local SIZE = "== | Popup font size: as the chat window | "
+    local dictionary = answer({ compact_view = true }, { minimal_buttons = true, compact_view = true })
+    TestRunner:assertEqual(said(dictionary), SIZE .. "Dictionary Settings… | Minimal Popup Settings…", "Quick Define, Dictionary")
+    local translation = answer({ translate_view = true }, { translate_view = true })
+    TestRunner:assertEqual(said(translation), SIZE .. "Translate Settings… | Minimal Popup Settings…", "a translation")
+    local chat = answer()
+    TestRunner:assertEqual(said(chat), SIZE .. "Minimal Popup Settings…", "any other answer has no settings screen of its own")
+    -- each door opens its own screen's panel
+    for _i, row in ipairs({ dictionary[3], dictionary[4], translation[3], translation[4], chat[3] }) do row.callback() end
+    local ids = {}
+    for _i, panel in ipairs(panels) do ids[#ids + 1] = panel.id end
+    TestRunner:assertEqual(table.concat(ids, " "), "dictionary_settings minimal_popup_settings translate_settings "
+        .. "minimal_popup_settings minimal_popup_settings")
+
+    -- a kept note: the kind its answers share says it (the window built for it has no request's flags)
+    local plugin = panelViewer(features, panels)._plugin
+    local function note(...)
+        local parts = {}
+        for _i, kind in ipairs({ ... }) do parts[#parts + 1] = { kind = kind, text = "Text." } end
+        local texts = {}
+        withNoteWindow(100, function()
+            MinimalPopup.showForNote({ parts = parts, features = features, plugin = plugin,
+                rows = { { text = "Edit note", callback = function() end } } })
+            for _i, row in ipairs(shown:openMore().buttons) do texts[#texts + 1] = row[1] and row[1].text or "==" end
+        end, { persistFeatureSetting = function() end, noteKind = Viewer.noteKind })
+        return table.concat(texts, " | ")
+    end
+    TestRunner:assertEqual(note("dictionary"), "Edit note | " .. SIZE .. "Dictionary Settings… | Minimal Popup Settings…")
+    TestRunner:assertEqual(note("translate", "translate"), "Edit note | " .. SIZE .. "Translate Settings… | Minimal Popup Settings…")
+    TestRunner:assertEqual(note("translate", "chat"), "Edit note | " .. SIZE .. "Minimal Popup Settings…", "answers of several kinds")
 end)
 
 -- ── An answer about text selected in a window (B819) ────────────────────────

@@ -541,8 +541,11 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
     local _p, popup_doors = popup_src:gsub("showFeaturePanel%(", "")
     TestRunner:assertEqual(popup_doors, 1, "one call in the popup")
     local dict_src = read("koassistant/ui/dict_popup.lua")
-    TestRunner:assertTrue(dict_src:find('popup:settingsRow(_("Dictionary Settings…"), "dictionary_settings")', 1, true) ~= nil,
-        "the dictionary popup's row is the popup's own, on the Dictionary screen")
+    TestRunner:assertTrue(popup_src:find('self:settingsRow(_("Dictionary Settings…"), "dictionary_settings")', 1, true) ~= nil
+        and popup_src:find('self:settingsRow(_("Translate Settings…"), "translate_settings")', 1, true) ~= nil,
+        "the settings of what a popup shows, on their own screens")
+    TestRunner:assertTrue(dict_src:find("popup:settingsRows()", 1, true) ~= nil and dict_src:find("settingsRow(", 1, true) == nil,
+        "the dictionary popup's rows are the popup's own")
     TestRunner:assertTrue(dict_src:find("showFeaturePanel", 1, true) == nil, "with no opener of its own")
     -- the Minimal Popup's long-press screen is the same opener, its actions the panel's own rows
     local popup = main:match("function AskGPT:showMinimalPopupQuickSettings%(on_close%)(.-)\nend\n")

@@ -443,12 +443,12 @@ function DictPopup.expand(state)
 end
 
 -- The rows that hang from the keep mark (a hold): one-offs above the double
--- line, settings under it: the popup's font size and the door to the
--- dictionary's own settings (the popup's own row and opener, on the
--- Dictionary tile's panel: closed, the entry is shown again as the settings
--- are by then, its name and its headword, or in KOReader's own window where
--- the popup was switched off there, `off` below). A row closes the menu, then
--- runs.
+-- line, settings under it: the popup's font size, then the doors to the
+-- dictionary's settings and to the popup's own (the popup's rows and opener,
+-- MinimalPopup:settingsRows, on the tiles' panels: closed, the entry is shown
+-- again as the settings are by then, its name and its headword, or in
+-- KOReader's own window where the popup was switched off there, `off` below).
+-- A row closes the menu, then runs.
 local function menuRows(state, popup)
     local rows = {}
     rows[#rows + 1] = {
@@ -480,8 +480,7 @@ local function menuRows(state, popup)
     local settings = {}
     local font = popup:fontRow()
     if font then settings[#settings + 1] = font end
-    local door = popup:settingsRow(_("Dictionary Settings…"), "dictionary_settings")
-    if door then settings[#settings + 1] = door end
+    for _idx, door in ipairs(popup:settingsRows()) do settings[#settings + 1] = door end
     if #settings > 0 then
         rows[#rows + 1] = { separator = true }
         for _idx, row in ipairs(settings) do rows[#rows + 1] = row end

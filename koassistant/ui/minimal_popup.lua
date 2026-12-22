@@ -86,10 +86,11 @@ a row closes both before it runs. Such a popup may be taller (NOTE_CAP): it
 is read for itself, a new answer against its page.
 
 The menus that hang from that corner (the keep mark's choices, a kept note's
-menu) end with their settings, under a double line: the popup's own font size
-(fontRow) and the door to a feature's panel (settingsRow, openSettings: the
-panel a hold on a Quick Settings tile shows, over the popup). The panel
-closed, what the popup shows is shown again as the settings are by then, in
+menu, the dictionary popup's) end with their settings, under a double line:
+the popup's own font size (fontRow) and the doors to a feature's panel
+(settingsRows: the settings of what the popup shows, a dictionary entry or a
+translation, then the popup's own, B983; settingsRow, openSettings: the panel
+a hold on a Quick Settings tile shows, over the popup). The panel closed, what the popup shows is shown again as the settings are by then, in
 the popup or, where the caller's `off` says they no longer put it there, in
 the window a tap inside opens; on to the whole Settings screen, the popup
 closes first.
@@ -1188,11 +1189,11 @@ function MinimalPopup:openMore()
         end
     end
     -- settings, last and under a double line: the popup's own font size and
-    -- the door to its panel
+    -- the doors (what the note is, then the popup)
     local settings = {}
-    local font, door = self:fontRow(), self:settingsRow()
+    local font = self:fontRow()
     if font then settings[#settings + 1] = font end
-    if door then settings[#settings + 1] = door end
+    for _idx, door in ipairs(self:settingsRows()) do settings[#settings + 1] = door end
     if #settings > 0 then buttons[#buttons + 1] = {} end
     for _idx, row in ipairs(settings) do
         buttons[#buttons + 1] = {{
@@ -1562,6 +1563,26 @@ function MinimalPopup:settingsRow(text, screen_id)
     }
 end
 
+--- The doors to settings, last in every menu that hangs from the popup's
+--- corner (B983): first the settings of what the popup shows (a dictionary's
+--- entry or an answer of the dictionary family, a translation; none for any
+--- other answer), then the popup's own. What it shows is said by the window
+--- behind it (ChatGPTViewer:noteKind, from the view the action uses), or by an
+--- opener whose window does not know (`kind`: a kept note's).
+-- @return table rows { { text, callback } }, empty where settingsRow gives none
+function MinimalPopup:settingsRows()
+    local kind = self.kind
+    if not kind and self.viewer and self.viewer.noteKind then kind = self.viewer:noteKind() end
+    local rows = {}
+    if kind == "dictionary" then
+        rows[#rows + 1] = self:settingsRow(_("Dictionary Settings…"), "dictionary_settings")
+    elseif kind == "translate" then
+        rows[#rows + 1] = self:settingsRow(_("Translate Settings…"), "translate_settings")
+    end
+    rows[#rows + 1] = self:settingsRow()
+    return rows
+end
+
 --- A feature's settings from the popup's own menu: the panel a hold on that
 --- feature's Quick Settings tile shows, over the popup. Closed, what the
 --- popup shows is shown again as the settings are by then (its size, its
@@ -1595,8 +1616,9 @@ end
 --               without a viewer also
 --               rtl_language, features, is_dictionary; text = the answer
 --               itself, for a caller that has no history (showForNote), whose
---               are also more = a kept note's menu { rows, title } and
---               cap_share = how tall the text may be; html = the text as
+--               are also more = a kept note's menu { rows, title }, kind =
+--               what the answer is (settingsRows; the window's to say when
+--               nil) and cap_share = how tall the text may be; html = the text as
 --               paragraphs of the caller's own making, for that window's
 --               Markdown view (ChatGPTViewer:answerWidget; the X-Ray card) }
 --        viewer: the chat window a tap opens (built, not shown). The popup
@@ -1664,6 +1686,7 @@ function MinimalPopup.showForResponse(opts)
         on_close = opts.on_close,
         on_gone = opts.on_gone,
         more = opts.more,
+        kind = opts.kind,
         off = opts.off,
         cap_share = opts.cap_share,
         -- A popup that scrolls stands beside its selection (B809). Under
@@ -1756,10 +1779,11 @@ function MinimalPopup.showForResponse(opts)
                     if again then extra[#extra + 1] = again end
                     -- settings, under the double line: this action's answers
                     -- saved automatically from now on (this one too), the
-                    -- popup's own font size and the door to its panel
+                    -- popup's own font size, the doors to the settings of what
+                    -- it shows and to its own
                     local font = spec.popup and spec.popup:fontRow()
-                    local settings = spec.popup and spec.popup:settingsRow()
-                    if opts.auto or font or settings then extra[#extra + 1] = { separator = true } end
+                    local doors = spec.popup and spec.popup:settingsRows() or {}
+                    if opts.auto or font or #doors > 0 then extra[#extra + 1] = { separator = true } end
                     if opts.auto then
                         extra[#extra + 1] = {
                             text = opts.auto.text(),
@@ -1769,7 +1793,7 @@ function MinimalPopup.showForResponse(opts)
                         }
                     end
                     if font then extra[#extra + 1] = font end
-                    if settings then extra[#extra + 1] = settings end
+                    for _idx, door in ipairs(doors) do extra[#extra + 1] = door end
                     save(set, true, #extra > 0 and extra or nil, close, anchor)
                 end,
             }
@@ -1960,6 +1984,7 @@ function MinimalPopup.showForNote(opts)
         ui = opts.ui,
         cap_share = MinimalPopup.NOTE_CAP,
         more = type(opts.rows) == "table" and #opts.rows > 0 and { rows = opts.rows, title = opts.info } or nil,
+        kind = kind,
         on_expand = function()
             release()
             if opts.on_expand then opts.on_expand() end
