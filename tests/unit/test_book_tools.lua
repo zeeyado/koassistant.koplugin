@@ -725,6 +725,26 @@ TestRunner:test("read_around states a moved target and truncated batches", funct
     TestRunner:assertTrue(hasNote(skipped.notes, "1 target(s) could not be resolved"), "skip stated")
 end)
 
+TestRunner:test("read_around says a passage was cut only when it was (B993)", function()
+    -- a real page's text has line breaks and runs of spaces, which the reading folds: the
+    -- text handed over is shorter than the page's, and nothing of it is missing
+    local page = "He came in.\n\n   She did not look up.\n\194\160\194\160\"You are late,\"  she said.\n"
+    local tools = makeToolsWithPages({ page, page, page }, 3)
+    local whole = tools:readAround({ page = 2, before_pages = 1, after_pages = 1 })
+    TestRunner:assertTrue(whole.ok, "ok")
+    TestRunner:assertTrue(whole.text:find("She did not look up.", 1, true) ~= nil, "the text is there")
+    TestRunner:assertTrue(not hasNote(whole.notes, "The passage was cut to"), "a whole passage carries no such note")
+    local batch = tools:readAround({ pages = { 1, 3 }, before_pages = 0, after_pages = 0 })
+    for _idx, one in ipairs(batch.results) do
+        TestRunner:assertTrue(not hasNote(one.notes, "The passage was cut to"), "nor in a batch")
+    end
+    -- and one that is over the limit still says it
+    local long = makeToolsWithPages({ string.rep("One line of the book.\n", 600), "x" }, 2)
+    local cut = long:readAround({ page = 1, before_pages = 0, after_pages = 0 })
+    TestRunner:assertTrue(#cut.text <= 8000, "kept within the limit")
+    TestRunner:assertTrue(hasNote(cut.notes, "The passage was cut to 8000 characters"), "a cut passage says so")
+end)
+
 TestRunner:test("content words: very common words are not required, partial hits rank by rarity (scan and native)", function()
     -- 40 pages: "alpha" on every page (common), "beta" and "gamma" on 10 pages each,
     -- "delta" on 5, "zeta" on 1 (page 30). Nothing else repeats.

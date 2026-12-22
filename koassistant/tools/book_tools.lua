@@ -774,6 +774,7 @@ function BookTools:getPageText(page, max_chars)
     return text
 end
 
+-- @return the text, and whether it was longer than max_chars and lost a part
 function BookTools:getRangeText(start_page, end_page, max_chars)
     local current_page = self:getReadCeiling()
     if not current_page then current_page = 1 end
@@ -783,7 +784,8 @@ function BookTools:getRangeText(start_page, end_page, max_chars)
     local result = self.extractor:getPageRangeText(start_page, end_page, {
         max_chars = max_chars or MAX_READ_CHARS,
     })
-    return result and result.text or ""
+    if not result then return "", false end
+    return result.text or "", result.truncated == true
 end
 
 -- query_tokens = the query's CONTENT words (wordStats); stats carries the rarity weights.
@@ -1089,7 +1091,9 @@ function BookTools:resolveReadTarget(args)
         end
     end
 
-    local raw = self:getRangeText(start_page, end_page, MAX_READ_CHARS)
+    -- "Cut" is the extractor's own word. The text's length does not tell: excerpt() also
+    -- folds line breaks and runs of spaces, which nearly every real page has.
+    local raw, was_cut = self:getRangeText(start_page, end_page, MAX_READ_CHARS)
     local text = excerpt(raw, MAX_READ_CHARS)
     local result = {
         ok = true,
@@ -1103,7 +1107,7 @@ function BookTools:resolveReadTarget(args)
         addNote(result, string.format("Page %d is past the readable range (the reader is at page %d of %d); pages %d-%d were read instead.",
             requested_page, current_page, self:getTotalPages(), start_page, end_page))
     end
-    if #raw > #text then
+    if was_cut then
         addNote(result, string.format("The passage was cut to %d characters; ask for fewer pages or a narrower target for the rest.", MAX_READ_CHARS))
     end
     return result
