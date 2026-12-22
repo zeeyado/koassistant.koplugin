@@ -31,7 +31,7 @@ local MODEL_ROW = {
 }
 
 -- The longest a note, the picked names or a value show on their button; a
--- typed style shares its row with Prompt
+-- typed style shares its row with the Layout
 local SHOWN_MAX = 40
 local STYLE_MAX = 20
 
@@ -709,10 +709,10 @@ function ImageOptions.rows(plugin, spec, rebuild)
         rows[#rows + 1] = { id = "picture", kind = "buttons", items = mine }
     end
 
-    -- How the prompt is made (where a prompt is written) beside the Style,
-    -- then Shape and Detail; a tap opens the list (Style's Custom… asks for
-    -- the reader's words in a box of its own). Without the Prompt button the
-    -- Style has the row to itself.
+    -- How the prompt is made (where a prompt is written) on a row of its
+    -- own, then the Style beside the Layout (how it is drawn, and what kind
+    -- of picture: B882), then Shape and Detail; a tap opens the list
+    -- (Style's Custom… asks for the reader's words in a box of its own).
     local first = {}
     local writer_mi = spec.writer and menuItem("image_gen_writer")
     if writer_mi then
@@ -742,6 +742,8 @@ function ImageOptions.rows(plugin, spec, rebuild)
                 picker(_("Prompt"), items)
             end,
         }
+        rows[#rows + 1] = { id = "prompt", gap = #rows > 0 or nil, kind = "buttons", items = first }
+        first = {}
     end
     local style_mi = menuItem("image_gen_style")
     local styles = plugin:imageStyleItems(rebuild) or {}
@@ -753,16 +755,15 @@ function ImageOptions.rows(plugin, spec, rebuild)
     local has_book = ImageGenerator.bookThere(spec.book)
     local own_style, own_words
     if has_book then own_style, own_words = ImageGenerator.bookStyle(spec.book, spec.ui) end
-    local style_max = writer_mi and STYLE_MAX or nil
     local style_value
     if own_style then
         -- a listed style's name, or the start of the book's own words (the
         -- mark already says they are not the setting's)
         local mark = _(" (book)")
         style_value = shown(own_words or PromptWriter.styleLabel({ image_gen_style = own_style }),
-            style_max and math.max(8, style_max - #mark) or nil) .. mark
+            math.max(8, STYLE_MAX - #mark)) .. mark
     else
-        style_value = valueOf(styles, style_max) or ""
+        style_value = valueOf(styles, STYLE_MAX) or ""
     end
     first[#first + 1] = {
         id = "style",
@@ -777,7 +778,32 @@ function ImageOptions.rows(plugin, spec, rebuild)
             end
         end,
     }
-    rows[#rows + 1] = { id = "style", gap = #rows > 0 or nil, kind = "buttons", items = first }
+    -- The Layout: the list of the Settings row, or for a book's picture the
+    -- list every per-book setting has, marked "(book)" as the Style is
+    local layout_mi = menuItem("image_gen_layout")
+    local own_layout = has_book and ImageGenerator.bookLayout(spec.book, spec.ui) or nil
+    local layout_value
+    if own_layout then
+        layout_value = PromptWriter.layoutLabel({ image_gen_layout = own_layout }) .. _(" (book)")
+    else
+        layout_value = layout_mi and valueOf(layout_mi.sub_item_table) or PromptWriter.layoutLabel(features)
+    end
+    first[#first + 1] = {
+        id = "layout",
+        text = T(_("Layout: %1 ▾"), layout_value),
+        callback = function()
+            if has_book then
+                require("koassistant.books.book_settings").showImageLayoutPicker({
+                    plugin = plugin, ui = spec.ui, document_path = spec.book, on_close = rebuild,
+                })
+            elseif layout_mi then
+                picker(titleOf(layout_mi, _("Layout")), layout_mi.sub_item_table)
+            end
+        end,
+    }
+    -- under the Prompt row the two follow at once; without it they start
+    -- the dials, below a space
+    rows[#rows + 1] = { id = "style", gap = (not writer_mi and #rows > 0) or nil, kind = "buttons", items = first }
     local look = {}
     local shape_mi = menuItem("image_gen_shape")
     if shape_mi then

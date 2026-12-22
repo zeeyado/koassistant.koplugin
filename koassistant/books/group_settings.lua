@@ -46,6 +46,7 @@ function GroupSettings.keys()
     local BS = bookSettings()
     return {
         BS.KEY_DOMAIN, BS.KEY_RESEARCH, BS.KEY_BACKGROUND, BS.KEY_SPOILER_FREE, BS.KEY_IMAGE_STYLE,
+        BS.KEY_IMAGE_LAYOUT,
         BS.KEY_XRAY_AUTO, BS.KEY_XRAY_CATEGORIES, BS.KEY_XRAY_STATUS, BS.KEY_XRAY_DEPTH, BS.KEY_XRAY_TYPE,
         BS.KEY_XRAY_SPACING, BS.KEY_XRAY_CARRIED,
         BS.KEY_RESPONSE_LANG, BS.KEY_TRANSLATION_LANG, BS.KEY_DICTIONARY_LANG, BS.KEY_TEXT_LANG,
@@ -65,6 +66,7 @@ function GroupSettings.keyLabel(key)
         [BS.KEY_BACKGROUND] = _("Background"),
         [BS.KEY_SPOILER_FREE] = _("Spoiler protection"),
         [BS.KEY_IMAGE_STYLE] = _("Image style"),
+        [BS.KEY_IMAGE_LAYOUT] = _("Image layout"),
         [BS.KEY_RESEARCH] = _("Research mode"),
         [BS.KEY_XRAY_AUTO] = _("Automatic X-Ray"),
         [BS.KEY_XRAY_CATEGORIES] = _("New X-Ray categories"),
@@ -115,12 +117,16 @@ function GroupSettings.valueLabel(key, v, features, facade)
     if key == BS.KEY_BACKGROUND then
         return BS.backgroundRowLabel(facade)
     end
+    -- an older stored style may stand for a layout (BookSettings.getImageLayout)
+    if key == BS.KEY_IMAGE_STYLE and facade then v = BS.getImageStyle(facade) end
+    if key == BS.KEY_IMAGE_LAYOUT and facade then v = BS.getImageLayout(facade) end
     if v == nil then return _("not set") end
     if key == BS.KEY_DOMAIN then return domainName(v, features or {}) end
     if key == BS.KEY_SPOILER_FREE or key == BS.KEY_RESEARCH then
         return v and _("On") or _("Off")
     end
     if key == BS.KEY_IMAGE_STYLE then return BS.imageStyleLabel(v, features) end
+    if key == BS.KEY_IMAGE_LAYOUT then return BS.imageLayoutLabel(v) end
     if key == BS.KEY_XRAY_AUTO then return v == "on" and _("On") or _("Off") end
     if key == BS.KEY_XRAY_CATEGORIES then
         return BS.xrayCategoriesLabel(v ~= "full" and v or nil)
@@ -475,6 +481,7 @@ function GroupSettings.show(opts)
     row(T(_("Spoiler protection: %1"), value(BS.KEY_SPOILER_FREE)), picker(BS.showSpoilerFree))
     -- #132: one look for the pictures of a series' volumes
     row(T(_("Image style: %1"), value(BS.KEY_IMAGE_STYLE)), picker(BS.showImageStylePicker))
+    row(T(_("Image layout: %1"), value(BS.KEY_IMAGE_LAYOUT)), picker(BS.showImageLayoutPicker))
     local xray_set = 0
     for _idx, key in ipairs(XRAY_KEYS) do
         if facade:has(key) then xray_set = xray_set + 1 end

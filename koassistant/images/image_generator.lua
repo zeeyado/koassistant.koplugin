@@ -2756,10 +2756,28 @@ function ImageGenerator.bookStyle(path, ui)
     return style, words
 end
 
+--- A book's own image layout (Book Settings → Image layout; its own, or its
+--- group's): a listed layout's value, nil without a book on the device or a
+--- layout. Resolved from the book's path, as its style is.
+-- @return string|nil layout
+function ImageGenerator.bookLayout(path, ui)
+    if not ImageGenerator.bookThere(path) then return nil end
+    local ok, layout = pcall(function()
+        return require("koassistant.books.book_settings").getImageLayout(
+            require("koassistant.storage.doc_settings").resolve(path, ui))
+    end)
+    if not ok then
+        logger.warn("KOAssistant: the book's image layout could not be read:", layout)
+        return nil
+    end
+    return layout
+end
+
 --- A run's own copy of the features (an Allow once lands there, never on the
---- shared config), with the book's own style in the Style setting's place:
---- everything that reads a run's style (the writer's material and its rule,
---- the framed prompt's line, the picture's record) reads that copy.
+--- shared config), with the book's own style and layout in the Style and
+--- Layout settings' places: everything that reads a run's style (the
+--- writer's material and its rule, the framed prompt's line, the picture's
+--- record) reads that copy.
 function ImageGenerator.withBookStyle(features, path, ui)
     local run_features = {}
     for k, v in pairs(features or {}) do run_features[k] = v end
@@ -2769,6 +2787,8 @@ function ImageGenerator.withBookStyle(features, path, ui)
         run_features.image_gen_style = style
         if words then run_features.image_gen_style_custom = words end
     end
+    local layout = ImageGenerator.bookLayout(path, ui)
+    if layout then run_features.image_gen_layout = layout end
     return run_features
 end
 
@@ -3014,7 +3034,8 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
         if spec.edited then
             head = ImageGenerator.redrawnSentence("edit")
         elseif restyle then
-            head = ImageGenerator.redrawnSentence("style", PromptWriter.styleLabel(run_features))
+            head = ImageGenerator.redrawnSentence("style",
+                PromptWriter.lookLabel(run_features, ImageGenerator.recordedStyle(entry)))
         else
             head = ImageGenerator.redrawnSentence("again")
         end

@@ -919,7 +919,7 @@ TestRunner:test("KEY_WEB_SEARCH and KEY_DOMAIN/KEY_RESEARCH are in SIDECAR_KEYS"
         "koassistant_book_background missing from SIDECAR_KEYS (book_background_plan.md)")
     TestRunner:assertEqual(found[BookSettings.KEY_XRAY_SPACING] == true, true,
         "koassistant_book_xray_spacing missing from SIDECAR_KEYS (spacing slice)")
-    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 45, "45 per-book keys expected (the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 46, "46 per-book keys expected (the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
 end)
 
 TestRunner:suite("resolveXrayMarking (2026-08-15: popup edits the book layer)")
@@ -2362,7 +2362,7 @@ TestRunner:test("a group can hold one: its key, its name and its value's words",
     end
     TestRunner:assertEqual(found, true, "the image style is one of a group's settings")
     TestRunner:assertEqual(GroupSettings.keyLabel(KIS), "Image style")
-    TestRunner:assertEqual(GroupSettings.valueLabel(KIS, "storyboard", {}), "Storyboard")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KIS, "woodcut", {}), "Woodcut")
     TestRunner:assertEqual(GroupSettings.valueLabel(KIS, "an etching", {}), "an etching")
     TestRunner:assertEqual(GroupSettings.valueLabel(KIS, nil, {}), "not set")
 end)
@@ -2408,7 +2408,7 @@ TestRunner:test("the picker's book tab: Follow global, every listed style, Custo
         TestRunner:assertEqual(texts[1], "● For this book | ○ Global", "the tabs every per-book setting has")
         TestRunner:assertEqual(texts[2], "● Follow global (Watercolor)")
         TestRunner:assertEqual(texts[3], "○ Book illustration")
-        TestRunner:assertEqual(texts[2 + #StyleWriter.STYLES], "○ Map or diagram", "every listed style, in the list's order")
+        TestRunner:assertEqual(texts[2 + #StyleWriter.STYLES], "○ Comic", "every listed style, in the list's order")
         TestRunner:assertEqual(texts[3 + #StyleWriter.STYLES], "○ Custom…")
         TestRunner:assertEqual(texts[#texts], "Close")
         TestRunner:assertEqual(#texts, 4 + #StyleWriter.STYLES, "nothing else")
@@ -2521,6 +2521,237 @@ TestRunner:test("a group's picker: Not set, the styles, Custom… for the group"
         texts = rowTexts(seen.pickers[#seen.pickers])
         TestRunner:assertEqual(texts[3 + #StyleWriter.STYLES], "● Custom (an etching)")
     end)
+end)
+
+TestRunner:suite("Image layout (a book's or a group's own, beside the style; B882)")
+
+local KIL = BookSettings.KEY_IMAGE_LAYOUT
+
+TestRunner:test("getImageLayout: a listed layout's value, nil for anything else", function()
+    TestRunner:assertEqual(KIL, "koassistant_book_image_layout", "the key string")
+    TestRunner:assertNil(BookSettings.getImageLayout(nil))
+    TestRunner:assertNil(BookSettings.getImageLayout(makeDocSettings({})))
+    for _i, l in ipairs(StyleWriter.LAYOUTS) do
+        TestRunner:assertEqual(BookSettings.getImageLayout(makeDocSettings({ [KIL] = l.value })), l.value)
+    end
+    TestRunner:assertNil(BookSettings.getImageLayout(makeDocSettings({ [KIL] = "a triptych" })), "only a listed layout")
+    TestRunner:assertNil(BookSettings.getImageLayout(makeDocSettings({ [KIL] = true })))
+end)
+TestRunner:test("a style stored while Storyboard and Map were styles reads as that layout, and as no style", function()
+    for _i, old in ipairs({ "storyboard", "map" }) do
+        local ds = makeDocSettings({ [KIS] = old })
+        TestRunner:assertEqual(BookSettings.getImageLayout(ds), old, old .. " is the book's layout")
+        TestRunner:assertNil(BookSettings.getImageStyle(ds), old .. " is no look of the book's own")
+        TestRunner:assertNil(BookSettings.imageStyleOf(ds), "so its pictures follow the Style setting")
+    end
+    TestRunner:assertEqual(BookSettings.getImageLayout(makeDocSettings({ [KIS] = "storyboard", [KIL] = "scene" })), "scene",
+        "a layout picked since wins over the older value")
+    TestRunner:assertNil(BookSettings.getImageLayout(makeDocSettings({ [KIS] = "woodcut" })), "a look is no layout")
+    TestRunner:assertNil(BookSettings.getImageLayout(makeDocSettings({ [KIS] = "scene" })),
+        "the default layout's value was never a style: typed words stay the reader's style")
+    TestRunner:assertEqual(BookSettings.getImageStyle(makeDocSettings({ [KIS] = "scene" })), "scene")
+    -- the rows say it the same way
+    TestRunner:assertEqual(BookSettings.imageStyleRowLabel(makeDocSettings({ [KIS] = "map" }), { image_gen_style = "ink" }),
+        "Follow global (Ink drawing)")
+    TestRunner:assertEqual(BookSettings.imageLayoutRowLabel(makeDocSettings({ [KIS] = "map" }), {}), "Map or diagram")
+    TestRunner:assertEqual(BookSettings.imageStyleLabel("storyboard", { image_gen_style = "ink" }), "Ink drawing",
+        "a group's older value in a Follow group row names the look it really gives")
+end)
+TestRunner:test("the image layout is a per-book key: counted, and removed by the reset", function()
+    local found = false
+    for _i, key in ipairs(BookSettings.SIDECAR_KEYS) do
+        if key == KIL then found = true end
+    end
+    TestRunner:assertEqual(found, true, "koassistant_book_image_layout missing from SIDECAR_KEYS")
+    local ds = makeMutableDocSettings({ [KIL] = "map" })
+    TestRunner:assertEqual(BookSettings.countCustomized(ds), 1, "counted as customized")
+    BookSettings.resetBook(ds)
+    TestRunner:assertNil(BookSettings.getImageLayout(ds), "the reset removes it")
+end)
+TestRunner:test("globalImageLayout and the labels", function()
+    TestRunner:assertEqual(BookSettings.globalImageLayout(nil), "scene")
+    TestRunner:assertEqual(BookSettings.globalImageLayout({}), "scene")
+    TestRunner:assertEqual(BookSettings.globalImageLayout({ image_gen_layout = "map" }), "map")
+    TestRunner:assertEqual(BookSettings.globalImageLayout({ image_gen_layout = "bogus" }), "scene")
+    TestRunner:assertEqual(BookSettings.imageLayoutLabel("storyboard"), "Storyboard")
+    TestRunner:assertEqual(BookSettings.imageLayoutLabel(nil), "One scene")
+    TestRunner:assertEqual(BookSettings.imageLayoutRowLabel(makeDocSettings({}), {}), "Follow global (One scene)")
+    TestRunner:assertEqual(BookSettings.imageLayoutRowLabel(makeDocSettings({}), { image_gen_layout = "storyboard" }),
+        "Follow global (Storyboard)")
+    TestRunner:assertEqual(BookSettings.imageLayoutRowLabel(makeDocSettings({}), nil), "Follow global (One scene)")
+    TestRunner:assertEqual(BookSettings.imageLayoutRowLabel(makeDocSettings({ [KIL] = "map" }), {}), "Map or diagram")
+end)
+TestRunner:test("a group can hold a layout: its key, its name and its value's words", function()
+    local GroupSettings = require("koassistant.books.group_settings")
+    local found = false
+    for _i, key in ipairs(GroupSettings.keys()) do
+        if key == KIL then found = true end
+    end
+    TestRunner:assertEqual(found, true, "the image layout is one of a group's settings")
+    TestRunner:assertEqual(GroupSettings.keyLabel(KIL), "Image layout")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KIL, "map", {}), "Map or diagram")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KIL, nil, {}), "not set")
+    -- a group's older style: its rows read it as the layout it stood for
+    local facade = makeDocSettings({ [KIS] = "storyboard" })
+    TestRunner:assertEqual(GroupSettings.valueLabel(KIS, "storyboard", {}, facade), "not set")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KIL, nil, {}, facade), "Storyboard")
+end)
+TestRunner:test("the layout picker's book tab: Follow global and the three layouts; a pick is the book's", function()
+    withStyleDialogs(function(seen)
+        local ds = presetDs({})
+        local plugin = presetPlugin({ image_gen_layout = "storyboard" })
+        local closed = 0
+        local opts = { doc_settings = ds, plugin = plugin, target_override = "book",
+            on_close = function() closed = closed + 1 end }
+        BookSettings.showImageLayoutPicker(opts)
+        local dialog = seen.pickers[#seen.pickers]
+        TestRunner:assertEqual(dialog.title, "Image layout")
+        local texts = rowTexts(dialog)
+        TestRunner:assertEqual(texts[1], "● For this book | ○ Global")
+        TestRunner:assertEqual(texts[2], "● Follow global (Storyboard)")
+        TestRunner:assertEqual(texts[3], "○ One scene")
+        TestRunner:assertEqual(texts[4], "○ Storyboard")
+        TestRunner:assertEqual(texts[5], "○ Map or diagram")
+        TestRunner:assertEqual(texts[6], "Close")
+        TestRunner:assertEqual(#texts, 6, "nothing else: a layout is never typed")
+
+        tapRow(dialog, "Map or diagram")
+        TestRunner:assertEqual(ds._data[KIL], "map", "stored by its value")
+        TestRunner:assertEqual(closed, 1)
+        TestRunner:assertEqual(plugin.features().image_gen_layout, "storyboard", "the Layout setting is not touched")
+        TestRunner:assertNil(ds._data[KIS], "nor the book's style")
+
+        BookSettings.showImageLayoutPicker(opts)
+        texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[2], "○ Follow global (Storyboard)")
+        TestRunner:assertEqual(texts[5], "● Map or diagram")
+        tapRow(seen.pickers[#seen.pickers], "Follow global")
+        TestRunner:assertNil(ds._data[KIL], "back to following the Layout setting")
+    end)
+end)
+TestRunner:test("the layout picker's Global tab is the Layout setting", function()
+    withStyleDialogs(function(seen)
+        local ds = presetDs({})
+        local plugin = presetPlugin({})
+        BookSettings.showImageLayoutPicker({ doc_settings = ds, plugin = plugin })
+        local dialog = seen.pickers[#seen.pickers]
+        local texts = rowTexts(dialog)
+        TestRunner:assertEqual(texts[1], "○ For this book | ● Global", "no layout of its own: the Global tab")
+        TestRunner:assertEqual(texts[2], "● One scene", "One scene until one is picked")
+        tapRow(dialog, "Storyboard")
+        TestRunner:assertEqual(plugin.features().image_gen_layout, "storyboard")
+        TestRunner:assertNil(ds._data[KIL], "the book still follows")
+        -- no book in scope: the setting's list alone
+        BookSettings.showImageLayoutPicker({ plugin = plugin })
+        texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[1], "○ One scene", "no tab row")
+        TestRunner:assertEqual(texts[2], "● Storyboard")
+    end)
+end)
+TestRunner:test("a pick in either list, with an older Storyboard style stored: the other choice is kept", function()
+    withStyleDialogs(function(seen)
+        -- the style list: its Follow global row is the marked one, and a pick keeps the layout
+        local ds = presetDs({ [KIS] = "storyboard" })
+        local plugin = presetPlugin({})
+        local opts = { doc_settings = ds, plugin = plugin, target_override = "book" }
+        BookSettings.showImageStylePicker(opts)
+        local texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[2], "● Follow global (Book illustration)", "the older value is no style of the book's")
+        tapRow(seen.pickers[#seen.pickers], "Watercolor")
+        TestRunner:assertEqual(ds._data[KIS], "watercolor")
+        TestRunner:assertEqual(ds._data[KIL], "storyboard", "the layout the older value stood for is written first")
+        TestRunner:assertEqual(BookSettings.getImageLayout(ds), "storyboard")
+
+        -- the same through Custom…
+        ds = presetDs({ [KIS] = "map" })
+        opts.doc_settings = ds
+        BookSettings.showImageStylePicker(opts)
+        tapRow(seen.pickers[#seen.pickers], "Custom…")
+        local box = seen.boxes[#seen.boxes]
+        box.typed = "an etching"
+        box.buttons[1][2].callback()
+        TestRunner:assertEqual(ds._data[KIS], "an etching")
+        TestRunner:assertEqual(ds._data[KIL], "map")
+
+        -- the layout list: the older value is its marked row; Follow global clears it for good
+        ds = presetDs({ [KIS] = "storyboard" })
+        opts.doc_settings = ds
+        BookSettings.showImageLayoutPicker(opts)
+        texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[1], "● For this book | ○ Global")
+        TestRunner:assertEqual(texts[2], "○ Follow global (One scene)", "one marked row: the book has a layout")
+        TestRunner:assertEqual(texts[4], "● Storyboard")
+        tapRow(seen.pickers[#seen.pickers], "Follow global")
+        TestRunner:assertNil(ds._data[KIL])
+        TestRunner:assertNil(ds._data[KIS], "or the book would keep the storyboard")
+        TestRunner:assertNil(BookSettings.getImageLayout(ds))
+
+        -- another layout picked: its own key decides from then on
+        ds = presetDs({ [KIS] = "storyboard" })
+        opts.doc_settings = ds
+        BookSettings.showImageLayoutPicker(opts)
+        tapRow(seen.pickers[#seen.pickers], "○ One scene")
+        TestRunner:assertEqual(ds._data[KIL], "scene")
+        TestRunner:assertEqual(BookSettings.getImageLayout(ds), "scene")
+        TestRunner:assertNil(BookSettings.getImageStyle(ds))
+    end)
+end)
+TestRunner:test("a book that follows a group's older Storyboard style: one marked row, and each pick does what it says", function()
+    withStyleDialogs(function(seen)
+        -- the book holds a follow-group mark under the style; the group's value is the older "storyboard"
+        local function following()
+            local ds = presetDs({ [KIS] = { follows = "g1" } })
+            function ds:readRaw(k) return self._data[k] end
+            function ds:readSetting(k)
+                local v = self._data[k]
+                if type(v) == "table" then return k == KIS and "storyboard" or nil end
+                return v
+            end
+            return ds
+        end
+        local ds = following()
+        TestRunner:assertEqual(BookSettings.getImageLayout(ds), "storyboard", "the group's older value is the book's layout")
+        TestRunner:assertNil(BookSettings.getImageStyle(ds))
+        local opts = { doc_settings = ds, plugin = presetPlugin({}), target_override = "book" }
+        BookSettings.showImageLayoutPicker(opts)
+        local texts = rowTexts(seen.pickers[#seen.pickers])
+        TestRunner:assertEqual(texts[2], "○ Follow global (One scene)")
+        TestRunner:assertEqual(texts[4], "● Storyboard")
+        -- Follow global: the book stops following the group's older value, or it would keep the storyboard
+        tapRow(seen.pickers[#seen.pickers], "Follow global")
+        TestRunner:assertNil(ds._data[KIS])
+        TestRunner:assertNil(ds._data[KIL])
+        TestRunner:assertNil(BookSettings.getImageLayout(ds))
+        -- a look picked instead: the layout the book had is kept as its own
+        ds = following()
+        BookSettings.writeImageStyle(ds, "ink")
+        TestRunner:assertEqual(ds._data[KIS], "ink")
+        TestRunner:assertEqual(ds._data[KIL], "storyboard")
+        -- a layout of its own already: a look is written alone
+        ds = following()
+        ds._data[KIL] = "map"
+        BookSettings.writeImageStyle(ds, "ink")
+        TestRunner:assertEqual(ds._data[KIL], "map")
+    end)
+end)
+TestRunner:test("a group with an older Storyboard style: a style pick asks once about both", function()
+    local ds = presetDs({ [KIS] = "storyboard" })
+    local asked = {}
+    function ds:saveSettings(values, label)
+        for k, v in pairs(values) do self._data[k] = v end
+        asked[#asked + 1] = label
+    end
+    BookSettings.writeImageStyle(ds, "ink")
+    TestRunner:assertEqual(ds._data[KIS], "ink")
+    TestRunner:assertEqual(ds._data[KIL], "storyboard")
+    TestRunner:assertEqual(#asked, 1, "one write of the two, so one question")
+    TestRunner:assertEqual(asked[1], "the image style and layout")
+    -- nothing older stored: the plain write
+    ds = presetDs({ [KIS] = "woodcut" })
+    function ds:saveSettings() error("not for one value") end
+    BookSettings.writeImageStyle(ds, "ink")
+    TestRunner:assertEqual(ds._data[KIS], "ink")
+    TestRunner:assertNil(ds._data[KIL])
 end)
 
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

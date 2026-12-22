@@ -469,6 +469,44 @@ TestRunner:test("Default takes the new defaults; a Shape already set is kept", f
     TestRunner:assertEqual(Migrations.run(f), false, "the old keys are gone: nothing runs again")
 end)
 
+TestRunner:suite("Storyboard and Map or diagram move from Style to Layout (B882)")
+
+TestRunner:test("a Style set to Storyboard or Map becomes that Layout, and the Style its default", function()
+    for _idx, value in ipairs({ "storyboard", "map" }) do
+        local f = { image_gen_style = value, image_gen_style_custom = "a poster" }
+        TestRunner:assertTrue(Migrations.run(f))
+        TestRunner:assertEqual(f.image_gen_layout, value)
+        TestRunner:assertEqual(f.image_gen_style, nil, "nil = Book illustration, the look both had")
+        TestRunner:assertEqual(f.image_gen_style_custom, "a poster", "typed words stay for the day Custom is picked again")
+        local PromptWriter = require("koassistant.images.prompt_writer")
+        local before = PromptWriter.listedLayout(value).prompt
+        TestRunner:assertEqual((PromptWriter.styleText(f)), before, "the pictures stay what they were")
+        TestRunner:assertEqual(Migrations.run(f), false, "the old value is gone: nothing runs again")
+        TestRunner:assertEqual(f.image_gen_layout, value)
+    end
+end)
+
+TestRunner:test("a Layout already set is kept; every other Style is left alone", function()
+    local f = { image_gen_style = "storyboard", image_gen_layout = "map" }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.image_gen_layout, "map", "the newer choice wins")
+    TestRunner:assertEqual(f.image_gen_style, nil)
+    for _idx, value in ipairs({ "watercolor", "comic", "custom", "illustration" }) do
+        f = { image_gen_style = value }
+        Migrations.run(f)
+        TestRunner:assertEqual(f.image_gen_style, value)
+        TestRunner:assertEqual(f.image_gen_layout, nil, "no layout is written for a look")
+    end
+    f = {}
+    Migrations.run(f)
+    TestRunner:assertEqual(f.image_gen_layout, nil, "a file without a Style: nothing to move")
+    -- a look picked after the move stays beside the layout
+    f = { image_gen_style = "ink", image_gen_layout = "storyboard" }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.image_gen_style, "ink")
+    TestRunner:assertEqual(f.image_gen_layout, "storyboard")
+end)
+
 TestRunner:suite("The right-to-left plain-text switches (B621)")
 
 TestRunner:test("the three switches are cleared whatever their value; nothing without them", function()

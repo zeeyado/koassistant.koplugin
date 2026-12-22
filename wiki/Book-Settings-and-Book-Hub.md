@@ -31,7 +31,8 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | **Research mode** | Follow global / On / Off | [Research Mode](Research-Mode); Off suppresses it even when a DOI is detected |
 | **Spoiler protection** | Follow global / On / Off | [Spoiler Protection](Spoiler-Protection); research mode or a book marked Finished stands it down, and the row says so |
 | **Group** | tap: the Group Hub; hold: the memberships popup | the book's group membership ("None" when it is in no group): tap opens its Group Hub (a chooser when it is in several, the memberships popup when it is in none), hold opens the memberships popup, where the book joins a group or starts one |
-| **Image style** | Follow global / a style of the list / Custom… (your own words) | how this book's pictures look, in place of **Settings → Advanced → Image Generation → Style**; the picture popup's **Style** button opens the same list ([Image Generation](Image-Generation#a-books-own-style)) |
+| **Image style** | Follow global / a style of the list / Custom… (your own words) | how this book's pictures look, in place of **Settings → Advanced → Image Generation → Style**; the picture popup's **Style** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
+| **Image layout** | Follow global / One scene / Storyboard / Map or diagram | what kind of picture this book's pictures are, in place of **Settings → Advanced → Image Generation → Layout**; it goes with any style, and the picture popup's **Layout** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
 
 ### Chat behavior
 

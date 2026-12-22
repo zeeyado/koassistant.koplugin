@@ -88,7 +88,11 @@ TestRunner:test("Custom: the typed words, trimmed and capped; empty falls back",
     local long = string.rep("x", 500)
     TestRunner:assert(#PromptWriter.styleText({ image_gen_style = "custom", image_gen_style_custom = long }) <= 200)
     TestRunner:assertEquals(PromptWriter.styleLabel({}), "Book illustration")
-    TestRunner:assertEquals(#PromptWriter.STYLES, 10, "ten styles, then Custom")
+    TestRunner:assertEquals(#PromptWriter.STYLES, 8, "eight styles, then Custom")
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        TestRunner:assertEquals(s.rule, nil, s.value .. ": a look has no rule for the writer (that is a layout's)")
+        TestRunner:assertEquals(PromptWriter.listedLayout(s.value), nil, s.value .. " is no layout's value")
+    end
 end)
 TestRunner:test("cleanStyle and listedStyle: the two readers a book's own style shares with the setting (#132)", function()
     TestRunner:assertEquals(PromptWriter.cleanStyle("  a 1920s\ntravel   poster "), "a 1920s travel poster")
@@ -108,26 +112,95 @@ TestRunner:test("cleanStyle and listedStyle: the two readers a book's own style 
     TestRunner:assertEquals(PromptWriter.listedStyle("Woodcut"), nil, "a style is listed by its value, not its name")
     TestRunner:assertEquals(PromptWriter.listedStyle(nil), nil)
 end)
-TestRunner:test("Film still and Storyboard: their words; only Storyboard has a rule for the writer", function()
+TestRunner:test("Film still: its words; no look has a rule for the writer", function()
     TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "film" }), "a cinematic film still")
     TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "film" }), "Film still")
-    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "storyboard" }),
-        "a wordless storyboard of three or four panels in reading order")
-    TestRunner:assertEquals(PromptWriter.styleLabel({ image_gen_style = "storyboard" }), "Storyboard")
-    local rule = PromptWriter.styleRule({ image_gen_style = "storyboard" })
-    TestRunner:assert(type(rule) == "string" and rule:find("^%- The style is a storyboard"), tostring(rule))
     for _idx, s in ipairs(PromptWriter.STYLES) do
-        if s.value ~= "storyboard" then
-            TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_style = s.value }), nil, s.value)
-        end
+        TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_style = s.value }), nil, s.value)
     end
     TestRunner:assertEquals(PromptWriter.styleRule({}), nil, "the default")
     TestRunner:assertEquals(PromptWriter.styleRule(nil), nil)
     TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_style = "custom", image_gen_style_custom = "a storyboard" }),
         nil, "a typed style is the reader's words alone")
+    -- Storyboard and Map or diagram are layouts now: as a Style's value they are nothing
+    TestRunner:assertEquals(PromptWriter.listedStyle("storyboard"), nil)
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "storyboard" }), "a book illustration")
+    TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_style = "storyboard" }), nil)
 end)
-TestRunner:test("systemText: a style's rule is one more line, for a passage only", function()
-    local rule = PromptWriter.styleRule({ image_gen_style = "storyboard" })
+
+print("  [Layout (B882): what kind of picture, beside how it is drawn]")
+TestRunner:test("the layouts: One scene by default, Storyboard, Map or diagram", function()
+    TestRunner:assertEquals(#PromptWriter.LAYOUTS, 3)
+    TestRunner:assertEquals(PromptWriter.DEFAULT_LAYOUT, "scene")
+    TestRunner:assertEquals(PromptWriter.layoutOf(nil).value, "scene")
+    TestRunner:assertEquals(PromptWriter.layoutOf({}).value, "scene")
+    TestRunner:assertEquals(PromptWriter.layoutOf({ image_gen_layout = "bogus" }).value, "scene", "an unknown value is One scene")
+    TestRunner:assertEquals(PromptWriter.layoutOf({ image_gen_layout = "map" }).value, "map")
+    TestRunner:assertEquals(PromptWriter.layoutLabel({}), "One scene")
+    TestRunner:assertEquals(PromptWriter.layoutLabel({ image_gen_layout = "storyboard" }), "Storyboard")
+    TestRunner:assertEquals(PromptWriter.layoutLabel({ image_gen_layout = "map" }), "Map or diagram")
+    for _idx, l in ipairs(PromptWriter.LAYOUTS) do
+        TestRunner:assertEquals(PromptWriter.listedLayout(l.value), l, l.value)
+        TestRunner:assertEquals(PromptWriter.listedStyle(l.value), nil, l.value .. " is no style's value")
+    end
+    TestRunner:assertEquals(PromptWriter.listedLayout("Storyboard"), nil, "listed by its value, not its name")
+    TestRunner:assertEquals(PromptWriter.listedLayout(nil), nil)
+    TestRunner:assertEquals(PromptWriter.listedLayout("scene").prompt, nil, "One scene says nothing in a prompt")
+end)
+TestRunner:test("styleText: One scene is the look alone; another layout leads and the look follows", function()
+    -- One scene: every style reads as it did before there was a layout
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        local text, is_default = PromptWriter.styleText({ image_gen_style = s.value, image_gen_layout = "scene" })
+        TestRunner:assertEquals(text, s.prompt, s.value)
+        TestRunner:assertEquals(is_default, s.value == "illustration", s.value)
+    end
+    -- with the default look, Storyboard and Map read exactly as they did as styles
+    local text, is_default = PromptWriter.styleText({ image_gen_layout = "storyboard" })
+    TestRunner:assertEquals(text, "a wordless storyboard of three or four panels in reading order")
+    TestRunner:assertEquals(is_default, false, "a layout is never the frame's own wording")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_layout = "map" }), "a map or diagram")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_layout = "map", image_gen_style = "illustration" }),
+        "a map or diagram")
+    -- with a look: the wording measured on three image providers (2026-12-21, 2026-12-22)
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_layout = "map", image_gen_style = "watercolor" }),
+        "a map or diagram, drawn as a watercolor painting")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_layout = "storyboard", image_gen_style = "woodcut" }),
+        "a wordless storyboard of three or four panels in reading order, drawn as a woodcut print")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_layout = "storyboard", image_gen_style = "comic" }),
+        "a wordless storyboard of three or four panels in reading order, drawn as a comic-book panel")
+    -- the reader's own words need not be a thing a picture is "drawn as"
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_layout = "map", image_gen_style = "custom",
+        image_gen_style_custom = "dark and gothic, muted colours" }),
+        "a map or diagram, in this style: dark and gothic, muted colours")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_layout = "map", image_gen_style = "custom",
+        image_gen_style_custom = "  " }), "a map or diagram", "Custom with no words is the default look")
+end)
+TestRunner:test("styleRule: Storyboard's line for the writer, whatever the look; no other layout has one", function()
+    local rule = PromptWriter.styleRule({ image_gen_layout = "storyboard" })
+    TestRunner:assert(type(rule) == "string" and rule:find("^%- The style is a storyboard"), tostring(rule))
+    TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_layout = "storyboard", image_gen_style = "watercolor" }), rule)
+    TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_layout = "storyboard", image_gen_style = "custom",
+        image_gen_style_custom = "an etching" }), rule)
+    TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_layout = "map" }), nil)
+    TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_layout = "scene" }), nil)
+end)
+TestRunner:test("lookLabel: the style, with the layout in front where it is not One scene", function()
+    TestRunner:assertEquals(PromptWriter.lookLabel({}), "Book illustration")
+    TestRunner:assertEquals(PromptWriter.lookLabel({ image_gen_style = "ink" }), "Ink drawing")
+    TestRunner:assertEquals(PromptWriter.lookLabel({ image_gen_layout = "storyboard", image_gen_style = "ink" }),
+        "Storyboard, Ink drawing")
+    TestRunner:assertEquals(PromptWriter.lookLabel({ image_gen_layout = "map" }), "Map or diagram, Book illustration")
+    -- drawn again from a storyboard or a map as one scene: the sentence says so
+    TestRunner:assertEquals(PromptWriter.lookLabel({ image_gen_style = "ink" },
+        "a wordless storyboard of three or four panels in reading order, drawn as an ink drawing"), "One scene, Ink drawing")
+    TestRunner:assertEquals(PromptWriter.lookLabel({ image_gen_style = "ink" }, "a map or diagram"), "One scene, Ink drawing")
+    TestRunner:assertEquals(PromptWriter.lookLabel({ image_gen_style = "ink" }, "a watercolor painting"), "Ink drawing",
+        "from one scene to one scene: the style alone")
+    TestRunner:assertEquals(PromptWriter.lookLabel({ image_gen_style = "ink" }, "a map of the valley"), "Ink drawing",
+        "a typed style that only starts like a layout's words")
+end)
+TestRunner:test("systemText: a layout's rule is one more line, for a passage only", function()
+    local rule = PromptWriter.styleRule({ image_gen_layout = "storyboard" })
     local plain = PromptWriter.systemText({})
     local s = PromptWriter.systemText({ style_rule = rule })
     TestRunner:assert(s:find(rule, 1, true), "the rule is in")

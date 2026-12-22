@@ -104,6 +104,12 @@ local IMAGE_SHAPE_OPTIONS = {
     { value = "auto", text = _("Let the model choose") },
 }
 
+-- Layout's choices (B882): PromptWriter.LAYOUTS is their one list
+local IMAGE_LAYOUT_OPTIONS = {}
+for _idx, layout in ipairs(require("koassistant.images.prompt_writer").LAYOUTS) do
+    IMAGE_LAYOUT_OPTIONS[#IMAGE_LAYOUT_OPTIONS + 1] = { value = layout.value, text = layout.text }
+end
+
 local IMAGE_DETAIL_OPTIONS = {
     { value = "draft", text = _("Draft") },
     { value = "standard", text = _("Standard") },
@@ -3814,7 +3820,21 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Style: %1"), require("koassistant.images.prompt_writer").styleLabel(f))
                             end,
-                            help_text = _("How pictures look, for every image provider: Book illustration (the default), Watercolor, Ink drawing, Pencil sketch, Woodcut, Photographic, Film still, Comic, Storyboard, Map or diagram, or Custom… (your own words, such as \"a 1920s travel poster\").\n\nThe prompt writer works it into the prompt; with the writer off it is one line at the end of the prompt. Storyboard draws the passage as three or four panels in order."),
+                            help_text = _("How pictures are drawn, for every image provider: Book illustration (the default), Watercolor, Ink drawing, Pencil sketch, Woodcut, Photographic, Film still, Comic, or Custom… (your own words, such as \"a 1920s travel poster\").\n\nThe prompt writer works it into the prompt; with the writer off it is one line at the end of the prompt. What kind of picture it is (one scene, a storyboard, a map) is Layout, below.\n\nA book or a group can have its own (Book Settings → Image style)."),
+                        },
+                        {
+                            -- What kind of picture (B882), beside how it is
+                            -- drawn: every Layout goes with every Style
+                            id = "image_gen_layout",
+                            type = "radio",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Layout: %1"), require("koassistant.images.prompt_writer").layoutLabel(f))
+                            end,
+                            help_text = _("What kind of picture, for every image provider: One scene (the default), Storyboard (the passage as three or four panels in order) or Map or diagram.\n\nIt goes with any Style: a storyboard in watercolor, a map as a woodcut. How well a look holds across panels or on a map depends on the image model.\n\nA book or a group can have its own (Book Settings → Image layout)."),
+                            path = "features.image_gen_layout",
+                            default = "scene",
+                            options = IMAGE_LAYOUT_OPTIONS,
                             separator = true,
                         },
                         -- Prompt framing (2026-08-13): what surrounds the raw

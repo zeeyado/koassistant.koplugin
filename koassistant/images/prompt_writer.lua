@@ -19,14 +19,13 @@ local T = require("ffi/util").template
 
 local PromptWriter = {}
 
--- The styles (S6): the picker's words and what the material says. Global, and
--- a book or a group can have one of its own in their place (Book Settings →
--- Image style: BookSettings.imageStyleOf; a run about that book carries it as
--- these same two settings on its own copy, ImageGenerator.withBookStyle). The
--- default is the frame's own wording ("an illustration"), so the plain prompt
--- gets a style line only for the others. A style that lays the picture out
--- (Storyboard: several moments in panels) also has a `rule`, a line for the
--- writer's system text on how to write such a prompt (styleRule).
+-- The styles (S6): how a picture is drawn; the picker's words and what the
+-- material says. Global, and a book or a group can have one of its own in
+-- their place (Book Settings → Image style: BookSettings.imageStyleOf; a run
+-- about that book carries it as these same two settings on its own copy,
+-- ImageGenerator.withBookStyle). The default is the frame's own wording ("an
+-- illustration"), so the plain prompt gets a style line only for the others.
+-- What kind of picture it is (one scene, panels, a map) is the Layout's, below.
 PromptWriter.STYLES = {
     { value = "illustration", text = _("Book illustration"), prompt = "a book illustration" },
     { value = "watercolor", text = _("Watercolor"), prompt = "a watercolor painting" },
@@ -36,17 +35,33 @@ PromptWriter.STYLES = {
     { value = "photo", text = _("Photographic"), prompt = "a photograph" },
     { value = "film", text = _("Film still"), prompt = "a cinematic film still" },
     { value = "comic", text = _("Comic"), prompt = "a comic-book panel" },
+}
+PromptWriter.DEFAULT_STYLE = "illustration"
+
+-- The layouts (B882): what kind of picture it is, beside how it is drawn.
+-- Global, and a book or a group can have one of its own, as with a style
+-- (Book Settings → Image layout: BookSettings.getImageLayout; a run about
+-- that book carries it as image_gen_layout on its own copy). One scene says
+-- nothing in a prompt. Another layout's words lead the style line and the
+-- look follows them ("a map or diagram, drawn as a woodcut print"; measured
+-- on three image providers, 2026-12-21 and 2026-12-22), and the default look
+-- adds nothing, so Storyboard and Map alone read as they did when they were
+-- two entries of the Style list (until v0.26.0). A layout that needs the
+-- prompt written another way (Storyboard: several moments in panels) also
+-- has a `rule`, a line for the writer's system text (styleRule).
+PromptWriter.LAYOUTS = {
+    { value = "scene", text = _("One scene") },
     -- A passage that tells one moment (a description, a line of dialogue)
     -- would leave the writer to choose between three panels and adding no
     -- moment: it gets the same moment from other distances or angles instead
-    -- "wordless" belongs to the style's own words: with the prompt writer off
+    -- "wordless" belongs to the layout's own words: with the prompt writer off
     -- and nothing framing the passage, this line is all the image model is
     -- told, and without the word it letters the passage into caption boxes
     { value = "storyboard", text = _("Storyboard"), prompt = "a wordless storyboard of three or four panels in reading order",
       rule = "- The style is a storyboard: divide what the passage tells into three or four moments, in the order it tells them, and describe the panels one after another (\"First panel: …\"). Where the passage tells fewer moments, show the ones it tells from different distances or angles. The same people look the same in every panel. Add no moment the passage does not tell. For a storyboard the prompt may run to 200 words." },
     { value = "map", text = _("Map or diagram"), prompt = "a map or diagram" },
 }
-PromptWriter.DEFAULT_STYLE = "illustration"
+PromptWriter.DEFAULT_LAYOUT = "scene"
 
 -- The longest a typed style may be, in characters (it rides in every prompt):
 -- the Style setting's Custom… and a book's or a group's own words alike
@@ -71,34 +86,60 @@ function PromptWriter.listedStyle(value)
     return nil
 end
 
+--- The listed layout a value names (its entry of LAYOUTS), nil for anything
+--- else. Pure.
+function PromptWriter.listedLayout(value)
+    for _idx, l in ipairs(PromptWriter.LAYOUTS) do
+        if l.value == value then return l end
+    end
+    return nil
+end
+
+--- The layout a request asks for (its entry of LAYOUTS): the picked one, One
+--- scene for anything else. Pure.
+function PromptWriter.layoutOf(features)
+    return PromptWriter.listedLayout(type(features) == "table" and features.image_gen_layout or nil)
+        or PromptWriter.listedLayout(PromptWriter.DEFAULT_LAYOUT)
+end
+
 local function custom(features)
     return PromptWriter.cleanStyle(type(features) == "table" and features.image_gen_style_custom)
 end
 
---- The style a request asks for, as the material says it (English, for the
---- models): the picked style's words, the typed text for Custom, the default
---- otherwise. Second value: whether it is the default.
-function PromptWriter.styleText(features)
+-- The look alone: the picked style's words, the typed text for Custom, the
+-- default otherwise. Second value: whether it is the default; third: whether
+-- the words are the reader's own.
+local function lookText(features)
     local pick = type(features) == "table" and features.image_gen_style or nil
     if pick == "custom" then
         local text = custom(features)
-        if text then return text, false end
+        if text then return text, false, true end
         pick = nil
     end
     for _idx, s in ipairs(PromptWriter.STYLES) do
-        if s.value == pick then return s.prompt, pick == PromptWriter.DEFAULT_STYLE end
+        if s.value == pick then return s.prompt, pick == PromptWriter.DEFAULT_STYLE, false end
     end
-    return PromptWriter.STYLES[1].prompt, true
+    return PromptWriter.STYLES[1].prompt, true, false
 end
 
---- The picked style's line for the writer's system text, nil for a style
---- that has none (every style but Storyboard, and Custom).
+--- The style a request asks for, as the material says it (English, for the
+--- models): the look (the picked style's words, the typed text for Custom,
+--- the default otherwise), led by the layout's words where the layout is not
+--- One scene. Second value: whether it is the default (the default look as
+--- one scene), which the framed prompt gives no line.
+function PromptWriter.styleText(features)
+    local look, look_default, typed = lookText(features)
+    local layout = PromptWriter.layoutOf(features)
+    if not layout.prompt then return look, look_default end
+    if look_default then return layout.prompt, false end
+    -- a typed style need not be a thing a picture can be "drawn as"
+    return layout.prompt .. (typed and ", in this style: " or ", drawn as ") .. look, false
+end
+
+--- The picked layout's line for the writer's system text, nil for a layout
+--- that has none (every one but Storyboard).
 function PromptWriter.styleRule(features)
-    local pick = type(features) == "table" and features.image_gen_style or nil
-    for _idx, s in ipairs(PromptWriter.STYLES) do
-        if s.value == pick then return s.rule end
-    end
-    return nil
+    return PromptWriter.layoutOf(features).rule
 end
 
 --- The style row's value in words.
@@ -112,6 +153,28 @@ function PromptWriter.styleLabel(features)
         if s.value == pick then return s.text end
     end
     return PromptWriter.STYLES[1].text
+end
+
+--- The layout row's value in words.
+function PromptWriter.layoutLabel(features)
+    return PromptWriter.layoutOf(features).text
+end
+
+--- The style and the layout in words, for a sentence that names how a
+--- picture is drawn: the style's ("Watercolor"), with the layout in front
+--- where it is not One scene ("Storyboard, Watercolor"), or where the
+--- picture it is drawn again from had another one ("One scene, Watercolor").
+-- @param was string|nil that earlier picture's style line (its record's)
+function PromptWriter.lookLabel(features, was)
+    local layout = PromptWriter.layoutOf(features)
+    local named = layout.prompt ~= nil
+    if not named and type(was) == "string" then
+        for _idx, l in ipairs(PromptWriter.LAYOUTS) do
+            if l.prompt and was:sub(1, #l.prompt) == l.prompt then named = true end
+        end
+    end
+    if not named then return PromptWriter.styleLabel(features) end
+    return T(_("%1, %2"), layout.text, PromptWriter.styleLabel(features))
 end
 
 --- The model the reader picked for the writer (Prompt writer: Another model…,
@@ -567,7 +630,7 @@ end
 --- The system text (model-facing, English). opts.subject = "passage" (the
 --- default) or "entry" (Illustrate from X-Ray); opts.spoiler adds the rule for
 --- a reader who has not finished the book; opts.style_rule is the picked
---- style's own line (styleRule), for a passage only: an entry is one subject,
+--- layout's own line (styleRule), for a passage only: an entry is one subject,
 --- drawn as a portrait or on its own, and has no moments to divide.
 function PromptWriter.systemText(opts)
     opts = opts or {}

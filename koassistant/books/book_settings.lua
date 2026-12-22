@@ -650,13 +650,98 @@ end
 -- Style. A group can hold one (GroupSettings).
 BookSettings.KEY_IMAGE_STYLE = "koassistant_book_image_style"
 
+-- Per-book image layout (B882): what kind of picture this book's pictures
+-- are (PromptWriter.LAYOUTS: one scene, a storyboard, a map or diagram), in
+-- place of the global Layout. A listed layout's value. Unset, the book
+-- follows its group's, then the global Layout. A group can hold one.
+BookSettings.KEY_IMAGE_LAYOUT = "koassistant_book_image_layout"
+
+-- Until v0.26.0 Storyboard and Map or diagram were two entries of the Style
+-- list, so a book's or a group's stored style may be one of them: it is read
+-- as that layout with no look of its own (the two getters below), and the
+-- next pick in either list writes the new key (writeImageStyle,
+-- writeImageLayout). No walk over the books' files.
+local function styleThatIsALayout(value)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    if type(value) == "string" and value ~= PromptWriter.DEFAULT_LAYOUT
+            and PromptWriter.listedLayout(value) then
+        return value
+    end
+    return nil
+end
+
+-- The layout a book's or a group's stored style stands for, its own value or
+-- the one of the group it follows; nil for a look, typed words or nothing
+local function olderLayout(doc_settings)
+    return styleThatIsALayout(doc_settings:readSetting(BookSettings.KEY_IMAGE_STYLE))
+end
+
+-- Whether a book or a group holds nothing under a key itself (no value, no
+-- follow-group marker)
+local function unset(doc_settings, key)
+    if type(doc_settings.readRaw) == "function" then return doc_settings:readRaw(key) == nil end
+    return doc_settings:readSetting(key) == nil
+end
+
 --- This book's image style as stored (its own, or the group's it follows):
 --- one line, trimmed and capped as a typed style is (PromptWriter.cleanStyle).
 -- @return string|nil nil when unset or blank (never an empty string)
 function BookSettings.getImageStyle(doc_settings)
     doc_settings = BookStore.wrap(doc_settings)
-    return require("koassistant.images.prompt_writer").cleanStyle(
-        doc_settings and doc_settings:readSetting(BookSettings.KEY_IMAGE_STYLE))
+    local stored = doc_settings and doc_settings:readSetting(BookSettings.KEY_IMAGE_STYLE)
+    if styleThatIsALayout(stored) then return nil end
+    return require("koassistant.images.prompt_writer").cleanStyle(stored)
+end
+
+--- This book's image layout as stored (its own, or the group's it follows): a
+--- listed layout's value, or the layout an older stored style stood for.
+-- @return string|nil nil when the book has none
+function BookSettings.getImageLayout(doc_settings)
+    doc_settings = BookStore.wrap(doc_settings)
+    if not doc_settings then return nil end
+    local stored = doc_settings:readSetting(BookSettings.KEY_IMAGE_LAYOUT)
+    if require("koassistant.images.prompt_writer").listedLayout(stored) then return stored end
+    return olderLayout(doc_settings)
+end
+
+--- The global Layout as a value: a listed layout's, One scene otherwise.
+function BookSettings.globalImageLayout(features)
+    return require("koassistant.images.prompt_writer").layoutOf(features).value
+end
+
+--- A layout value in words, for a row.
+function BookSettings.imageLayoutLabel(value)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    return (PromptWriter.listedLayout(value) or PromptWriter.layoutOf(nil)).text
+end
+
+--- A pick in a book's or a group's style list, written: the style, and first
+--- the layout an older stored style stood for (the book's own, or the one of
+--- the group it followed), so that the pick changes the look alone. A group
+--- is asked once about both.
+-- @param val string|table|nil a style, a follow-group marker, nil = follow
+function BookSettings.writeImageStyle(doc_settings, val)
+    local old = olderLayout(doc_settings)
+    if old and unset(doc_settings, BookSettings.KEY_IMAGE_LAYOUT) then
+        if val ~= nil and type(doc_settings.saveSettings) == "function" then
+            doc_settings:saveSettings({ [BookSettings.KEY_IMAGE_LAYOUT] = old,
+                [BookSettings.KEY_IMAGE_STYLE] = val }, _("the image style and layout"))
+            return
+        end
+        doc_settings:saveSetting(BookSettings.KEY_IMAGE_LAYOUT, old)
+    end
+    doc_settings:saveSetting(BookSettings.KEY_IMAGE_STYLE, val)
+end
+
+--- A pick in a book's or a group's layout list, written. Follow global also
+--- clears an older stored style that stood for a layout, or the book would
+--- keep that layout.
+-- @param val string|table|nil a layout, a follow-group marker, nil = follow
+function BookSettings.writeImageLayout(doc_settings, val)
+    if val == nil and olderLayout(doc_settings) then
+        doc_settings:saveSetting(BookSettings.KEY_IMAGE_STYLE, nil)
+    end
+    doc_settings:saveSetting(BookSettings.KEY_IMAGE_LAYOUT, val)
 end
 
 --- That style as the two settings a picture's request reads (image_gen_style,
@@ -687,6 +772,9 @@ end
 -- @param features table|nil the saved features (the global Custom's words)
 function BookSettings.imageStyleLabel(value, features)
     local PromptWriter = require("koassistant.images.prompt_writer")
+    -- an older stored style that stands for a layout is no style: the
+    -- pictures follow the Style setting
+    if styleThatIsALayout(value) then value = BookSettings.globalImageStyle(features) end
     local listed = PromptWriter.listedStyle(value)
     if listed then return listed.text end
     if value == nil or value == "custom" then
@@ -1265,6 +1353,7 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_RESEARCH,
     BookSettings.KEY_BACKGROUND,
     BookSettings.KEY_IMAGE_STYLE,
+    BookSettings.KEY_IMAGE_LAYOUT,
     BookSettings.KEY_SPOILER_FREE,
     BookSettings.KEY_BOOK_INFO,
     BookSettings.KEY_AI_TITLE,
@@ -1941,6 +2030,10 @@ end
 --   set_global   fn(features_tbl, val) custom global write (mutate only;
 --                the engine saves + flushes)
 --   read_book    optional fn(doc_settings) -> value (legacy normalization)
+--   raw_book     optional fn(raw, doc_settings) -> raw: what the book holds
+--                under the key as the spec reads it, where an older stored
+--                value changed its meaning (nil = the Follow global row is
+--                the marked one)
 --   set_book     optional fn(doc_settings, val) custom book write for a pick
 --                that sets several keys (the X-Ray presets); val nil = follow
 --                global, a follow-group marker = follow that group. The
@@ -2108,6 +2201,7 @@ function BookSettings.showLayeredPicker(spec, opts)
             -- G1: the raw value tells follow-global (nil) from a follow-group
             -- marker; a followed group's value must not dot an option row too
             local raw = doc_settings:readRaw(spec.key)
+            if spec.raw_book then raw = spec.raw_book(raw, doc_settings) end
             table.insert(buttons, {{
                 text = dot(raw == nil) .. T(_("Follow global (%1)"), valueLabel(global_val)),
                 callback = function() pickBook(nil) end,
@@ -2199,6 +2293,9 @@ function BookSettings.showImageStylePicker(opts)
         global = BookSettings.globalImageStyle,
         set_global = function(f, val) f.image_gen_style = val end,
         read_book = BookSettings.getImageStyle,
+        -- an older stored style that stands for a layout is no style
+        raw_book = function(raw) if styleThatIsALayout(raw) then return nil end return raw end,
+        set_book = BookSettings.writeImageStyle,
         value_label = function(v) return BookSettings.imageStyleLabel(v, saved()) end,
         bottom_rows = function(ctx)
             -- The typed words in effect at this tab's layer, if any
@@ -2228,7 +2325,7 @@ function BookSettings.showImageStylePicker(opts)
                         on_cancel = ctx.reopen,
                         on_save = function(text)
                             if to_book then
-                                ctx.doc_settings:saveSetting(BookSettings.KEY_IMAGE_STYLE, text)
+                                BookSettings.writeImageStyle(ctx.doc_settings, text)
                                 ctx.doc_settings:flush()
                             else
                                 local f = saved()
@@ -2243,6 +2340,45 @@ function BookSettings.showImageStylePicker(opts)
                 end,
             } } }
         end,
+    }, opts)
+end
+
+--- Row label for the Image layout setting: the book's own layout, the
+--- group's it follows, or the global Layout it follows.
+-- @param features table|nil the saved features (the global Layout)
+-- @return string
+function BookSettings.imageLayoutRowLabel(doc_settings, features)
+    local own = BookSettings.getImageLayout(doc_settings)
+    if not own then
+        return T(_("Follow global (%1)"),
+            BookSettings.imageLayoutLabel(BookSettings.globalImageLayout(features)))
+    end
+    local label = BookSettings.imageLayoutLabel(own)
+    return BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_IMAGE_LAYOUT, label) or label
+end
+
+--- Image layout picker (For this book ↔ Global): the picture popup's Layout
+-- button for a book's picture, the Book Settings row and a group's. Book (and
+-- group): Follow global / each layout. Global: the Layout setting's choices.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
+function BookSettings.showImageLayoutPicker(opts)
+    local options = {}
+    for _idx, l in ipairs(require("koassistant.images.prompt_writer").LAYOUTS) do
+        options[#options + 1] = { value = l.value, label = l.text }
+    end
+    BookSettings.showLayeredPicker({
+        title = _("Image layout"),
+        key = BookSettings.KEY_IMAGE_LAYOUT,
+        options = options,
+        global = BookSettings.globalImageLayout,
+        field = "image_gen_layout",
+        read_book = BookSettings.getImageLayout,
+        -- an older stored style that stands for a layout is the book's layout
+        raw_book = function(raw, ds)
+            if raw ~= nil then return raw end
+            return olderLayout(ds)
+        end,
+        set_book = BookSettings.writeImageLayout,
     }, opts)
 end
 
@@ -3756,9 +3892,13 @@ function BookSettings.show(opts)
             end })
     end
     -- Image style (#132): the book's own look for its pictures, in place of
-    -- the global Style; the same picker as the picture popup's Style button
+    -- the global Style; the same picker as the picture popup's Style button.
+    -- Image layout (B882) beside it: one scene, a storyboard or a map
+    flushPair()
     addButton({ text = T(_("Image style: %1"), BookSettings.imageStyleRowLabel(doc_settings, features)),
         callback = function() sharedPicker(BookSettings.showImageStylePicker) end })
+    addButton({ text = T(_("Image layout: %1"), BookSettings.imageLayoutRowLabel(doc_settings, features)),
+        callback = function() sharedPicker(BookSettings.showImageLayoutPicker) end })
     flushPair()
 
     -- Sub-screen rows, each with that group's customized count (same non-nil

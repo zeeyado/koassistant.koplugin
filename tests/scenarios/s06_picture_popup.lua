@@ -3,9 +3,11 @@
 -- X-Ray entries the prompt writer reads (at first the ones the passage names,
 -- carried entries among them); then each setting as the X-Ray creation
 -- form's dials show theirs ("Shape: Portrait ▾", a tap opens its list):
--- Prompt (Write the prompt with AI) beside Style, Shape beside Detail, the
--- provider beside the model that draws; Generate at the foot. A pick is the
--- setting; the note and the entries go with this picture only. The entry
+-- Prompt (Write the prompt with AI), Style beside Layout (how it is drawn,
+-- what kind of picture: B882), Shape beside Detail, the provider beside the
+-- model that draws; Generate at the foot. A pick is the setting, a book's own
+-- Style or Layout is marked (book); the note and the entries go with this
+-- picture only. The entry
 -- list: the picked, the suggested, then each category, a carried entry
 -- naming its book, and closing it keeps what is ticked. The long-press
 -- offers no run buttons. Illustrate… and a gallery picture's Image
@@ -66,8 +68,15 @@ S.check(not drawn_texts:find("Gil Rook handed Tamsin", 1, true), "the passage ju
 S.check(not drawn_texts:find("For this picture", 1, true), "no heading over the picture's own buttons")
 S.check(all:find("Add a note… | X-Ray entries: Gil Rook ▾", 1, true) ~= nil,
     "a note, and the entry the passage names already on the list")
-S.check(all:find("Prompt: Written by AI ▾ | Style: Book illustration ▾ | Shape: Fit my screen ▾ | Detail: Draft ▾", 1, true) ~= nil,
-    "each setting by its name and value, two to a row, as the creation form's dials")
+S.check(all:find("Prompt: Written by AI ▾ | Style: Book illustration ▾ | Layout: One scene ▾ | Shape: Fit my screen ▾ | Detail: Draft ▾", 1, true) ~= nil,
+    "each setting by its name and value, as the creation form's dials")
+do
+    local by = {}
+    for _idx, row in ipairs(S.top()._rows) do by[row.id] = row end
+    S.check(by.prompt and #by.prompt.items == 1 and by.style and #by.style.items == 2
+        and by.style.items[2].id == "layout" and by.look and #by.look.items == 2,
+        "Prompt on its row, then Style beside Layout and Shape beside Detail")
+end
 -- The model is the image list's first entry, whatever a model round made it
 -- (it was typed here, and the round of 2026-11-06 moved the default without
 -- this scenario being run: audit 2026-11-12)
@@ -129,6 +138,44 @@ S.check(S.find("● For this book") ~= nil and S.find("● Woodcut") ~= nil,
 S.tap("○ Follow global (Watercolor)")
 S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_STYLE) == nil and S.find("Style: Watercolor ▾") ~= nil,
     "Follow global: the setting's again")
+-- The Layout beside it (B882): the same list of two tabs; a pick is the
+-- setting, a book's own is marked, and the Style stays what it is
+S.tap("Layout: One scene ▾")
+local layout_rows = S.texts()
+S.note("layout list:", table.concat(layout_rows, " | "))
+S.check(layout_rows[1] == "○ For this book" and layout_rows[2] == "● Global",
+    "Layout opens the For this book / Global list, on Global")
+S.check(S.find("● One scene") ~= nil and S.find("○ Storyboard") ~= nil and S.find("○ Map or diagram") ~= nil,
+    "with the three layouts, the one in use marked")
+S.shot("layout_list")
+S.tap("○ Map or diagram")
+S.check(features().image_gen_layout == "map", "Map or diagram is saved as the layout")
+S.check(title() == "Generate Image" and S.find("Layout: Map or diagram ▾") ~= nil and S.find("Style: Watercolor ▾") ~= nil,
+    "back in the popup: the new layout, the style as it was")
+S.tap("Layout: Map or diagram ▾")
+S.tap("○ For this book")
+S.check(S.find("● Follow global (Map or diagram)") ~= nil, "the book's tab starts on Follow global, naming the setting")
+S.tap("○ Storyboard")
+S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_LAYOUT) == "storyboard", "Storyboard is saved as this book's layout")
+S.check(features().image_gen_layout == "map", "the Layout setting is untouched")
+S.check(title() == "Generate Image" and S.find("Layout: Storyboard (book) ▾") ~= nil,
+    "the popup's Layout button names the book's layout, marked (book)")
+S.check(S.top()._scroll == nil and S.top()._frame.dimen.h == frame.dimen.h, "and the popup keeps its height")
+S.shot("popup_book_layout")
+-- what a picture of this book is asked for: the layout's words, then the look
+S.check(require("koassistant.images.prompt_writer").styleText(ImageGenerator.withBookStyle(features(), file, ui))
+    == "a wordless storyboard of three or four panels in reading order, drawn as a watercolor painting",
+    "a run of this book carries the book's layout with the Style setting's look")
+S.tap("Layout: Storyboard (book) ▾")
+S.check(S.find("● For this book") ~= nil and S.find("● Storyboard") ~= nil,
+    "a book with a layout of its own opens on its tab, its pick marked")
+-- back to following, and the setting back to One scene: the rest reads the settings
+S.tap("○ Follow global (Map or diagram)")
+S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_LAYOUT) == nil and S.find("Layout: Map or diagram ▾") ~= nil,
+    "Follow global: the setting's again")
+S.tap("Layout: Map or diagram ▾")
+S.tap("○ One scene")
+S.check(features().image_gen_layout == "scene" and S.find("Layout: One scene ▾") ~= nil, "One scene again")
 S.tap("Shape: Fit my screen ▾")
 S.tap("Portrait")
 S.check(features().image_gen_shape == "portrait", "Portrait is saved as the shape")
@@ -394,6 +441,8 @@ all = table.concat(S.texts(), " | ")
 S.note("Image settings:", all)
 S.check(title() == "Image settings" and not all:find("Add a note", 1, true)
     and not all:find("Prompt:", 1, true), "the gallery's: settings only, no prompt to write")
+S.check(all:find("Style: Watercolor ▾ | Layout: One scene ▾ | Shape:", 1, true) ~= nil,
+    "the Style beside the Layout there too")
 S.check(all:find("Regenerate and replace", 1, true) ~= nil, "with the two Regenerates")
 S.shot("image_settings")
 S.closeAll()

@@ -891,18 +891,36 @@ local function runAll()
             end)
         end)
     end)
-    TestRunner:test("Storyboard: the writer gets the style's rule for a passage; the framed prompt its words", function()
+    TestRunner:test("Storyboard: the writer gets the layout's rule for a passage; the framed prompt its words", function()
         withApikeys({ openai = "sk-real-key" }, function()
             withRun("First panel: a girl runs. Second panel: she reaches the rocks.", function(cap)
                 ImageGenerator._askAndRun("openai", "Mara ran to the rocks. She climbed.",
-                    config({ image_gen_style = "storyboard" }), mockSettings({}), nil, {})
+                    config({ image_gen_layout = "storyboard" }), mockSettings({}), nil, {})
                 TestRunner:assert(cap.writer.cfg.system.text:find("- The style is a storyboard", 1, true),
                     "the rule is in the writer's instructions")
                 local material = cap.writer.messages[#cap.writer.messages].content
                 TestRunner:assert(material:find("<style>a wordless storyboard of three or four panels in reading order</style>", 1, true),
                     material)
             end)
-            -- another style: the instructions as they were
+            -- with a look (B882): the rule stays, the look follows the layout's words
+            withRun("First panel: a girl runs. Second panel: she reaches the rocks.", function(cap)
+                ImageGenerator._askAndRun("openai", "Mara ran to the rocks. She climbed.",
+                    config({ image_gen_layout = "storyboard", image_gen_style = "watercolor" }), mockSettings({}), nil, {})
+                TestRunner:assert(cap.writer.cfg.system.text:find("- The style is a storyboard", 1, true),
+                    "the rule is in the writer's instructions")
+                local material = cap.writer.messages[#cap.writer.messages].content
+                TestRunner:assert(material:find("<style>a wordless storyboard of three or four panels in reading order, drawn as a watercolor painting</style>", 1, true),
+                    material)
+            end)
+            -- Map or diagram has no rule: its words, and the look's
+            withRun("A map of the coast.", function(cap)
+                ImageGenerator._askAndRun("openai", "The road ran north from the ford.",
+                    config({ image_gen_layout = "map", image_gen_style = "ink" }), mockSettings({}), nil, {})
+                TestRunner:assert(not cap.writer.cfg.system.text:find("storyboard", 1, true), "no rule")
+                local material = cap.writer.messages[#cap.writer.messages].content
+                TestRunner:assert(material:find("<style>a map or diagram, drawn as an ink drawing</style>", 1, true), material)
+            end)
+            -- One scene with another style: the instructions as they were
             withRun("A girl on black rocks.", function(cap)
                 ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_style = "film" }), mockSettings({}), nil, {})
                 TestRunner:assert(not cap.writer.cfg.system.text:find("storyboard", 1, true), "no rule")
@@ -910,9 +928,9 @@ local function runAll()
                 TestRunner:assert(material:find("<style>a cinematic film still</style>", 1, true), material)
             end)
             -- an X-Ray entry: the entry's instructions without the rule (it
-            -- has no moments), the style's words still in its material
+            -- has no moments), the layout's words still in its material
             withRun("A girl in a red scarf.", function(cap)
-                ImageGenerator._askAndRun("openai", "Mara", config({ image_gen_style = "storyboard",
+                ImageGenerator._askAndRun("openai", "Mara", config({ image_gen_layout = "storyboard",
                     enable_book_text_extraction = true }), mockSettings({}),
                     nil, { entry = { name = "Mara", type = "person", description = "A red scarf." } })
                 TestRunner:assert(cap.writer, "the writer was asked")
@@ -923,22 +941,27 @@ local function runAll()
                 TestRunner:assert(material:find("<style>a wordless storyboard of three or four panels in reading order</style>", 1, true),
                     material)
             end)
-            -- the writer off: the style's words as the prompt's line
+            -- the writer off: the layout's words as the prompt's line, the look's after them
             withRun("unused", function(cap)
                 ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
-                    image_gen_style = "storyboard" }), mockSettings({}), nil, {})
+                    image_gen_layout = "storyboard" }), mockSettings({}), nil, {})
                 TestRunner:assertEquals(cap.image.prompt,
                     "Mara ran.\n\nStyle: a wordless storyboard of three or four panels in reading order.")
+            end)
+            withRun("unused", function(cap)
+                ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
+                    image_gen_layout = "map", image_gen_style = "woodcut" }), mockSettings({}), nil, {})
+                TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: a map or diagram, drawn as a woodcut print.")
             end)
         end)
     end)
     TestRunner:test("Prompt template…: Storyboard's rule in the writer's instructions, the framed line without the writer", function()
-        local rule = require("koassistant.images.prompt_writer").styleRule({ image_gen_style = "storyboard" })
-        local text = ImageGenerator.promptTemplateText({ image_gen_style = "storyboard" })
+        local rule = require("koassistant.images.prompt_writer").styleRule({ image_gen_layout = "storyboard" })
+        local text = ImageGenerator.promptTemplateText({ image_gen_layout = "storyboard" })
         TestRunner:assert(text:find(rule, 1, true), "the rule is shown")
         TestRunner:assert(not ImageGenerator.promptTemplateText({ image_gen_style = "film" }):find(rule, 1, true),
             "another style: no rule")
-        local plain = ImageGenerator.promptTemplateText({ image_gen_style = "storyboard", image_gen_writer = false })
+        local plain = ImageGenerator.promptTemplateText({ image_gen_layout = "storyboard", image_gen_writer = false })
         TestRunner:assert(not plain:find(rule, 1, true), "the writer off: no writer, no rule")
         TestRunner:assert(plain:find("\n\nStyle: a wordless storyboard of three or four panels in reading order.", 1, true), plain)
     end)
@@ -1658,15 +1681,17 @@ local function runAll()
             local rows = ImageOptions.rows(plugin, spec, rebuild)
             local ids, by = {}, {}
             for _idx, r in ipairs(rows) do ids[#ids + 1] = r.id; by[r.id] = r end
-            TestRunner:assertEquals(table.concat(ids, ","), "picture,style,look,drawn")
-            TestRunner:assert(by.picture.gap == nil and by.style.gap == true and by.look.gap == nil,
+            TestRunner:assertEquals(table.concat(ids, ","), "picture,prompt,style,look,drawn")
+            TestRunner:assert(by.picture.gap == nil and by.prompt.gap == true and by.style.gap == nil and by.look.gap == nil,
                 "the picture's own buttons, then the settings as one table below a space")
             TestRunner:assertEquals(by.picture.items[1].text, "Add a note…")
             TestRunner:assertEquals(by.picture.items[2].text, "X-Ray entries: none ▾")
             TestRunner:assert(by.picture.items[2].enabled, "the picks button is live with the writer on")
-            TestRunner:assertEquals(by.style.items[1].text, "Prompt: Written by AI ▾",
+            TestRunner:assertEquals(#by.prompt.items, 1, "Prompt has its row to itself (B882)")
+            TestRunner:assertEquals(by.prompt.items[1].text, "Prompt: Written by AI ▾",
                 "Write the prompt with AI as a dial, on by default")
-            TestRunner:assertEquals(by.style.items[2].text, "Style: Ink drawing ▾", "the creation form's dials: name, value, arrow")
+            TestRunner:assertEquals(by.style.items[1].text, "Style: Ink drawing ▾", "the creation form's dials: name, value, arrow")
+            TestRunner:assertEquals(by.style.items[2].text, "Layout: One scene ▾", "what kind of picture, beside how it is drawn")
             TestRunner:assertEquals(by.look.items[1].text, "Shape: Fit my screen ▾", "Shape on its default")
             TestRunner:assertEquals(by.look.items[2].text, "Detail: Draft ▾", "Detail on its default")
             TestRunner:assertEquals(by.drawn.items[1].text, "Provider: OpenAI ▾")
@@ -1681,10 +1706,23 @@ local function runAll()
             rows = ImageOptions.rows(plugin, spec, rebuild)
             for _idx, r in ipairs(rows) do by[r.id] = r end
             TestRunner:assertEquals(by.look.items[1].text, "Shape: Portrait ▾", "the rebuilt row shows the pick")
-            by.style.items[2].callback()
+            by.style.items[1].callback()
             pick("Book illustration")
             TestRunner:assertEquals(features.image_gen_style, "illustration")
+            -- the Layout's list is the Settings row's; a pick is the setting
             by.style.items[2].callback()
+            TestRunner:assertEquals(popup.title, "Layout: One scene", "titled as Settings titles the row")
+            TestRunner:assertEquals(#popup.items, 3)
+            pick("Storyboard")
+            TestRunner:assertEquals(features.image_gen_layout, "storyboard")
+            rows = ImageOptions.rows(plugin, spec, rebuild)
+            for _idx, r in ipairs(rows) do by[r.id] = r end
+            TestRunner:assertEquals(by.style.items[2].text, "Layout: Storyboard ▾")
+            TestRunner:assertEquals(by.style.items[1].text, "Style: Book illustration ▾", "the Style is its own choice")
+            by.style.items[2].callback()
+            pick("One scene")
+            TestRunner:assertEquals(features.image_gen_layout, "scene")
+            by.style.items[1].callback()
             TestRunner:assertEquals(popup.items[3].text, "Custom…", "a computed label")
             popup.items[3].callback()
             TestRunner:assertEquals(popup, "custom", "Custom… opens its own box (it rebuilds the popup itself)")
@@ -1693,7 +1731,7 @@ local function runAll()
             TestRunner:assertEquals(popup.title, "Provider: OpenAI")
             TestRunner:assert(popup.on_close == rebuild, "the picker comes back to the popup")
             -- the writer off, picked in the Prompt list: nothing reads the picks
-            by.style.items[1].callback()
+            by.prompt.items[1].callback()
             TestRunner:assertEquals(popup.title, "Prompt")
             -- who writes it (B850): the chat model, the fast model, another model, or nobody
             TestRunner:assertEquals(#popup.items, 4)
@@ -1709,13 +1747,13 @@ local function runAll()
             TestRunner:assertEquals(features.image_gen_writer_model, "chat")
             pick("The passage as is, with your note and the style")
             TestRunner:assertEquals(features.image_gen_writer, false)
-            by.style.items[1].callback()
+            by.prompt.items[1].callback()
             TestRunner:assert(popup.items[4].checked_func() and not popup.items[1].checked_func(),
                 "the writer off: no model row is marked")
             pick(popup.items[2].text)
             TestRunner:assert(features.image_gen_writer ~= false, "a pick of who writes turns the writer on")
             TestRunner:assertEquals(features.image_gen_writer_model, "fast")
-            by.style.items[1].callback()
+            by.prompt.items[1].callback()
             TestRunner:assert(popup.items[2].checked_func(), "and the list stands on it")
             pick("The passage as is, with your note and the style")
             TestRunner:assertEquals(features.image_gen_writer, false)
@@ -1723,7 +1761,7 @@ local function runAll()
             rows = ImageOptions.rows(plugin, spec, rebuild)
             for _idx, r in ipairs(rows) do by[r.id] = r end
             TestRunner:assert(by.picture.items[2].enabled == false, "the picks button grays with the writer off")
-            TestRunner:assertEquals(by.style.items[1].text, "Prompt: Passage as is ▾")
+            TestRunner:assertEquals(by.prompt.items[1].text, "Prompt: Passage as is ▾")
             -- the picture's own state on the buttons
             state.note, state.picked = "at dusk", { "Gil Rook" }
             rows = ImageOptions.rows(plugin, spec, rebuild)
@@ -1732,13 +1770,17 @@ local function runAll()
             -- no X-Ray entries to pick: no picks button
             rows = ImageOptions.rows(plugin, { writer = true, note = true, xray = { type = "fiction" }, state = {} }, rebuild)
             TestRunner:assertEquals(#rows[1].items, 1, "the note alone")
-            -- the gallery's: settings only, the Style alone on its row
+            -- the gallery's: settings only, the Style and the Layout first
             rows = ImageOptions.rows(plugin, {}, rebuild)
             ids = {}
             for _idx, r in ipairs(rows) do ids[#ids + 1] = r.id end
-            TestRunner:assertEquals(table.concat(ids, ","), "style,look,drawn")
+            TestRunner:assertEquals(table.concat(ids, ","), "style,look,drawn", "no Prompt row where no prompt is written")
             TestRunner:assert(rows[1].gap == nil, "no space over the first table")
-            TestRunner:assertEquals(#rows[1].items, 1, "no Prompt button where no prompt is written")
+            TestRunner:assertEquals(#rows[1].items, 2)
+            TestRunner:assertEquals(rows[1].items[2].text, "Layout: One scene ▾")
+            -- with the note above them, the two start the settings below a space
+            rows = ImageOptions.rows(plugin, { note = true, state = {} }, rebuild)
+            TestRunner:assert(rows[2].id == "style" and rows[2].gap == true, "a space over the settings")
             -- a retired id shows as the model that draws (the request's resolver)
             features.image_gen_provider = "xai"
             features.image_gen_model_xai = "grok-imagine-image-pro"
@@ -1755,8 +1797,8 @@ local function runAll()
                     checked_func = function() return true end, callback = function() end, opens_dialog = true } }
             end
             rows = ImageOptions.rows(plugin, {}, rebuild)
-            TestRunner:assert(#rows[1].items[1].text <= 56 and rows[1].items[1].text:find("… ▾$") ~= nil,
-                "cut: " .. rows[1].items[1].text)
+            TestRunner:assert(#rows[1].items[1].text <= 36 and rows[1].items[1].text:find("… ▾$") ~= nil,
+                "cut to share its row with the Layout: " .. rows[1].items[1].text)
             -- a chat provider that cannot draw: no model
             features.image_gen_provider = "auto"
             features.provider = "anthropic"
@@ -3645,15 +3687,21 @@ local function runAll()
             local Gates = require("koassistant.request.privacy_gates")
             local real, real_ac, real_overrides = ImageGenerator.bookStyle,
                 package.loaded["koassistant.artifacts.action_cache"], Gates.bookOverrides
+            local real_layout = ImageGenerator.bookLayout
             ImageGenerator.bookStyle = function(path)
                 local s = path and styles[path]
                 if not s then return nil end
                 return s[1], s[2]
             end
+            -- a book's layout rides the same table: { "woodcut", layout = "map" }
+            ImageGenerator.bookLayout = function(path)
+                local s = path and styles[path]
+                return s and s.layout or nil
+            end
             package.loaded["koassistant.artifacts.action_cache"] = { parsedXrayFor = function() return nil end }
             Gates.bookOverrides = function() return {} end
             local ok, err = pcall(fn)
-            ImageGenerator.bookStyle = real
+            ImageGenerator.bookStyle, ImageGenerator.bookLayout = real, real_layout
             package.loaded["koassistant.artifacts.action_cache"], Gates.bookOverrides = real_ac, real_overrides
             if not ok then error(err, 0) end
         end
@@ -3707,6 +3755,61 @@ local function runAll()
                 if not ok then error(err, 0) end
             end)
         end)
+        TestRunner:test("bookLayout: the book's settings by its path, as its style is read (B882)", function()
+            withBookFiles(3, function(book, other, broken)
+                local BookSettings = require("koassistant.books.book_settings")
+                local saved_ds, saved_of = package.loaded["koassistant.storage.doc_settings"], BookSettings.getImageLayout
+                local seen
+                package.loaded["koassistant.storage.doc_settings"] = {
+                    resolve = function(path, ui)
+                        seen = { path = path, ui = ui }
+                        if path == broken then error("no sidecar") end
+                        return { path = path }
+                    end,
+                }
+                BookSettings.getImageLayout = function(ds)
+                    if ds and ds.path == book then return "map" end
+                    return nil
+                end
+                local ok, err = pcall(function()
+                    TestRunner:assertEquals(ImageGenerator.bookLayout(book, "the ui"), "map")
+                    TestRunner:assertEquals(seen.path, book)
+                    TestRunner:assertEquals(seen.ui, "the ui", "the reader's instance, for the open book's live settings")
+                    TestRunner:assertEquals(ImageGenerator.bookLayout(other), nil, "a book without one")
+                    seen = nil
+                    TestRunner:assertEquals(ImageGenerator.bookLayout(nil), nil)
+                    TestRunner:assertEquals(ImageGenerator.bookLayout(book .. ".gone"), nil, "a book no longer there")
+                    TestRunner:assertEquals(seen, nil, "no book on the device: nothing is resolved")
+                    TestRunner:assertEquals(ImageGenerator.bookLayout(broken), nil,
+                        "settings that cannot be read leave the Layout setting in effect")
+                end)
+                package.loaded["koassistant.storage.doc_settings"], BookSettings.getImageLayout = saved_ds, saved_of
+                if not ok then error(err, 0) end
+            end)
+        end)
+        TestRunner:test("withBookStyle: the run's own copy carries the book's layout too (B882)", function()
+            local PW = require("koassistant.images.prompt_writer")
+            withBookStyles({ ["/books/m.epub"] = { "woodcut", layout = "map" }, ["/books/s.epub"] = { layout = "storyboard" },
+                    ["/books/one.epub"] = { layout = "scene" }, ["/books/w.epub"] = { "woodcut" } }, function()
+                local shared = { image_gen_style = "ink", image_gen_layout = "storyboard" }
+                local run = ImageGenerator.withBookStyle(shared, "/books/m.epub")
+                TestRunner:assertEquals(run.image_gen_layout, "map")
+                TestRunner:assertEquals(PW.styleText(run), "a map or diagram, drawn as a woodcut print")
+                TestRunner:assertEquals(shared.image_gen_layout, "storyboard", "nothing lands on the shared features")
+                run = ImageGenerator.withBookStyle({ image_gen_style = "ink" }, "/books/s.epub")
+                TestRunner:assertEquals(PW.styleText(run),
+                    "a wordless storyboard of three or four panels in reading order, drawn as an ink drawing",
+                    "the book's layout in the Style setting's look")
+                run = ImageGenerator.withBookStyle(shared, "/books/one.epub")
+                TestRunner:assertEquals(PW.styleText(run), "an ink drawing", "a book's One scene beats the Layout setting")
+                run = ImageGenerator.withBookStyle(shared, "/books/w.epub")
+                TestRunner:assertEquals(PW.styleText(run),
+                    "a wordless storyboard of three or four panels in reading order, drawn as a woodcut print",
+                    "a book with a look alone: the Layout setting")
+                TestRunner:assertEquals(ImageGenerator.withBookStyle(shared, nil).image_gen_layout, "storyboard",
+                    "a picture without a book")
+            end)
+        end)
         TestRunner:test("withBookStyle: the run's own copy carries the book's style as the Style settings; the shared features do not", function()
             withBookStyles({ ["/books/b.epub"] = { "custom", "an etching" }, ["/books/w.epub"] = { "woodcut" } }, function()
                 local shared = { image_gen_style = "ink", image_gen_style_custom = "a poster", _data_once = { book_text = true } }
@@ -3757,10 +3860,12 @@ local function runAll()
                 end)
             end)
         end)
-        TestRunner:test("writer on: the book's style is the material's <style>, and a listed style brings its rule", function()
+        TestRunner:test("writer on: the book's style is the material's <style>, and the book's layout brings its rule", function()
             withApikeys({ openai = "sk-real-key" }, function()
                 withBookStyles({ ["/books/b.epub"] = { "custom", "an etching <fine lines>" },
-                        ["/books/s.epub"] = { "storyboard" } }, function()
+                        ["/books/s.epub"] = { layout = "storyboard" },
+                        ["/books/m.epub"] = { "woodcut", layout = "map" },
+                        ["/books/one.epub"] = { layout = "scene" } }, function()
                     withRun("A girl on black rocks.", function(cap)
                         local features = { image_gen_style = "watercolor" }
                         ImageGenerator._askAndRun("openai", "Mara ran.", config(features), mockSettings({}), BOOK, {})
@@ -3770,13 +3875,41 @@ local function runAll()
                         TestRunner:assertEquals(features.image_gen_style, "watercolor", "the saved features are not touched")
                         TestRunner:assertEquals(features.image_gen_style_custom, nil)
                     end)
-                    -- a book set to Storyboard: the writer gets the style's own rule,
-                    -- as it does under the Style setting
+                    -- a book set to Storyboard (B882): the writer gets the layout's own
+                    -- rule, as it does under the Layout setting, and the look stays the
+                    -- Style setting's
                     withRun("First panel: a girl on black rocks.", function(cap)
                         ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_style = "watercolor" }),
                             mockSettings({}), { file = "/books/s.epub" }, {})
                         TestRunner:assert(cap.writer.cfg.system.text:find("The style is a storyboard", 1, true),
                             "the storyboard rule is in the writer's instructions")
+                        local material = cap.writer.messages[#cap.writer.messages].content
+                        TestRunner:assert(material:find("<style>a wordless storyboard of three or four panels in reading order, "
+                            .. "drawn as a watercolor painting</style>", 1, true), material)
+                    end)
+                    -- a book with a layout and a look of its own
+                    withRun("A valley from above.", function(cap)
+                        local features = { image_gen_style = "watercolor", image_gen_layout = "storyboard" }
+                        ImageGenerator._askAndRun("openai", "Mara ran.", config(features),
+                            mockSettings({}), { file = "/books/m.epub" }, {})
+                        TestRunner:assert(not cap.writer.cfg.system.text:find("The style is a storyboard", 1, true),
+                            "the Layout setting's rule stays out of a book with its own layout")
+                        local material = cap.writer.messages[#cap.writer.messages].content
+                        TestRunner:assert(material:find("<style>a map or diagram, drawn as a woodcut print</style>", 1, true),
+                            material)
+                        TestRunner:assertEquals(features.image_gen_layout, "storyboard", "the saved features are not touched")
+                    end)
+                    -- a book set to One scene under a global Storyboard
+                    withRun("A girl on black rocks.", function(cap)
+                        ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_style = "watercolor",
+                            image_gen_layout = "storyboard" }), mockSettings({}), { file = "/books/one.epub" }, {})
+                        local material = cap.writer.messages[#cap.writer.messages].content
+                        TestRunner:assert(material:find("<style>a watercolor painting</style>", 1, true), material)
+                    end)
+                    -- another book: the Layout setting
+                    withRun("First panel: a girl on black rocks.", function(cap)
+                        ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_style = "watercolor",
+                            image_gen_layout = "storyboard" }), mockSettings({}), { file = "/books/other.epub" }, {})
                         local material = cap.writer.messages[#cap.writer.messages].content
                         TestRunner:assert(material:find("<style>a wordless storyboard", 1, true), material)
                     end)
@@ -3798,6 +3931,65 @@ local function runAll()
                             TestRunner:assertEquals(cap.saved.meta.written, writer)
                         end)
                     end
+                end)
+            end)
+        end)
+        TestRunner:test("a picture's record keeps the layout in its style line, and Regenerate restyles after a Layout change (B882)", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withBookStyles({}, function()
+                    -- recorded: the composed line, no field of its own
+                    withTransport({ writer = function() return "unused" end,
+                        respond = function() return 200, PICTURE end }, function(cap)
+                        ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
+                            image_gen_style = "ink", image_gen_layout = "map" }), mockSettings({}), BOOK, {})
+                        cap.step()
+                        TestRunner:assert(cap.saved, "the picture is saved")
+                        TestRunner:assertEquals(cap.saved.meta.style, "a map or diagram, drawn as an ink drawing")
+                        TestRunner:assertEquals(cap.saved.meta.layout, nil, "the style line says it")
+                    end)
+                    -- a framed prompt drawn as one scene, the Layout now Map: its last line is put in again
+                    withRun("unused", function(cap)
+                        local prompt = "Mara ran.\n\nStyle: an ink drawing."
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
+                            entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false,
+                                book_file = "/books/b.epub" } },
+                            config({ image_gen_provider = "openai", image_gen_style = "ink", image_gen_layout = "map" }),
+                            mockSettings({}))
+                        TestRunner:assertEquals(cap.writer, nil, "a framed prompt: no request")
+                        TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: a map or diagram, drawn as an ink drawing.")
+                    end)
+                    -- drawn as that map already: as it stands
+                    withRun("unused", function(cap)
+                        local prompt = "Mara ran.\n\nStyle: a map or diagram, drawn as an ink drawing."
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
+                            entry = { prompt = prompt, kinds = {}, style = "a map or diagram, drawn as an ink drawing",
+                                written = false, book_file = "/books/b.epub" } },
+                            config({ image_gen_provider = "openai", image_gen_style = "ink", image_gen_layout = "map" }),
+                            mockSettings({}))
+                        TestRunner:assertEquals(cap.image.prompt, prompt)
+                    end)
+                    -- a picture from before the Layout, recorded as the old Map style: the same words, so no restyle
+                    withRun("unused", function(cap)
+                        local prompt = "Mara ran.\n\nStyle: a map or diagram."
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
+                            entry = { prompt = prompt, kinds = {}, style = "a map or diagram", written = false,
+                                book_file = "/books/b.epub" } },
+                            config({ image_gen_provider = "openai", image_gen_layout = "map" }), mockSettings({}))
+                        TestRunner:assertEquals(cap.image.prompt, prompt, "the old Map style and the Map layout read alike")
+                    end)
+                    -- a written prompt: the writer restyles it to the new layout, with the layout's rule
+                    withRun("First panel: Mara on the rocks.", function(cap)
+                        local prompt = "Mara on the rocks. The picture contains no text, letters, titles or captions."
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
+                            entry = { prompt = prompt, kinds = {}, style = "a watercolor painting", written = true,
+                                book_file = "/books/b.epub" } },
+                            config({ image_gen_provider = "openai", image_gen_style = "watercolor",
+                                image_gen_layout = "storyboard" }), mockSettings({}))
+                        TestRunner:assert(cap.writer, "the writer is asked")
+                        TestRunner:assert(cap.writer.cfg.system.text:find(
+                            "a wordless storyboard of three or four panels in reading order, drawn as a watercolor painting", 1, true),
+                            cap.writer.cfg.system.text)
+                    end)
                 end)
             end)
         end)
@@ -3846,7 +4038,7 @@ local function runAll()
                 end)
             end)
         end)
-        TestRunner:test("the picture popup: one Style button, which names the book's style and opens the For this book / Global list", function()
+        TestRunner:test("the picture popup: the Style and Layout buttons name the book's own and open the For this book / Global list", function()
             local features = { image_gen_provider = "openai", image_gen_style = "ink" }
             local lists = 0
             local plugin = {
@@ -3872,24 +4064,31 @@ local function runAll()
                     withBookStyles(styles, function()
                         local BookSettings = require("koassistant.books.book_settings")
                         local real, opened, rebuilt = BookSettings.showImageStylePicker, nil, 0
+                        local real_layout, opened_layout = BookSettings.showImageLayoutPicker, nil
                         BookSettings.showImageStylePicker = function(o) opened = o end
+                        BookSettings.showImageLayoutPicker = function(o) opened_layout = o end
                         local ok, err = pcall(function()
-                            -- a picture without a book: the Style setting's own list
+                            -- a picture without a book: the two settings' own lists
                             local ids, by = rowsBy({ writer = true, note = true, state = {} })
-                            TestRunner:assertEquals(ids, "picture,style,look,drawn")
-                            TestRunner:assertEquals(by.style.items[2].text, "Style: Ink drawing ▾")
-                            by.style.items[2].callback()
+                            TestRunner:assertEquals(ids, "picture,prompt,style,look,drawn")
+                            TestRunner:assertEquals(by.style.items[1].text, "Style: Ink drawing ▾")
+                            TestRunner:assertEquals(by.style.items[2].text, "Layout: One scene ▾")
+                            by.style.items[1].callback()
                             TestRunner:assertEquals(lists, 1, "the setting's list")
-                            TestRunner:assertEquals(opened, nil)
-                            -- a book that follows the Style setting: the same rows, the same words
+                            by.style.items[2].callback()
+                            TestRunner:assertEquals(lists, 2, "the Layout setting's list")
+                            TestRunner:assert(opened == nil and opened_layout == nil)
+                            -- a book that follows the two settings: the same rows, the same words
                             ids, by = rowsBy({ writer = true, note = true, state = {}, book = book, ui = "the ui" },
                                 function() rebuilt = rebuilt + 1 end)
-                            TestRunner:assertEquals(ids, "picture,style,look,drawn", "no row more: the popup keeps its height")
-                            TestRunner:assertEquals(by.style.items[2].text, "Style: Ink drawing ▾")
-                            TestRunner:assert(by.style.items[2].enabled ~= false, "never grayed")
-                            -- its button opens the list every per-book setting has; closing it rebuilds the popup
-                            by.style.items[2].callback()
-                            TestRunner:assertEquals(lists, 1, "not the setting's own list")
+                            TestRunner:assertEquals(ids, "picture,prompt,style,look,drawn", "no row more for a book")
+                            TestRunner:assertEquals(by.style.items[1].text, "Style: Ink drawing ▾")
+                            TestRunner:assertEquals(by.style.items[2].text, "Layout: One scene ▾")
+                            TestRunner:assert(by.style.items[1].enabled ~= false and by.style.items[2].enabled ~= false,
+                                "never grayed")
+                            -- each button opens the list every per-book setting has; closing it rebuilds the popup
+                            by.style.items[1].callback()
+                            TestRunner:assertEquals(lists, 2, "not the setting's own list")
                             TestRunner:assertEquals(opened.document_path, book)
                             TestRunner:assertEquals(opened.ui, "the ui")
                             TestRunner:assertEquals(opened.plugin, plugin)
@@ -3897,30 +4096,56 @@ local function runAll()
                                 "the engine picks the tab: Global until the book has a style of its own")
                             opened.on_close()
                             TestRunner:assertEquals(rebuilt, 1)
+                            by.style.items[2].callback()
+                            TestRunner:assertEquals(lists, 2, "nor the Layout setting's")
+                            TestRunner:assertEquals(opened_layout.document_path, book)
+                            TestRunner:assertEquals(opened_layout.ui, "the ui")
+                            TestRunner:assertEquals(opened_layout.plugin, plugin)
+                            opened_layout.on_close()
+                            TestRunner:assertEquals(rebuilt, 2)
                             -- a book with a listed style of its own
                             styles[book] = { "woodcut" }
                             ids, by = rowsBy({ writer = true, note = true, state = {}, book = book })
-                            TestRunner:assertEquals(by.style.items[2].text, "Style: Woodcut (book) ▾")
-                            TestRunner:assert(by.style.items[2].enabled ~= false)
+                            TestRunner:assertEquals(by.style.items[1].text, "Style: Woodcut (book) ▾")
+                            TestRunner:assert(by.style.items[1].enabled ~= false)
+                            TestRunner:assertEquals(by.style.items[2].text, "Layout: One scene ▾", "the layout still follows")
+                            -- with a layout of its own, the look following the setting
+                            styles[book] = { layout = "map" }
+                            ids, by = rowsBy({ writer = true, note = true, state = {}, book = book })
+                            TestRunner:assertEquals(by.style.items[1].text, "Style: Ink drawing ▾")
+                            TestRunner:assertEquals(by.style.items[2].text, "Layout: Map or diagram (book) ▾")
+                            -- a book that says One scene under another Layout setting is marked too
+                            features.image_gen_layout = "storyboard"
+                            styles[book] = { layout = "scene" }
+                            ids, by = rowsBy({ writer = true, note = true, state = {}, book = book })
+                            TestRunner:assertEquals(by.style.items[2].text, "Layout: One scene (book) ▾")
+                            styles[book] = nil
+                            ids, by = rowsBy({ writer = true, note = true, state = {}, book = book })
+                            TestRunner:assertEquals(by.style.items[2].text, "Layout: Storyboard ▾")
+                            features.image_gen_layout = nil
                             -- with words of its own: their start, still marked
                             styles[book] = { "custom", "a 1970s science-fiction paperback painting, airbrushed" }
                             ids, by = rowsBy({ writer = true, note = true, state = {}, book = book })
-                            TestRunner:assertEquals(by.style.items[2].text, "Style: a 1970s scien… (book) ▾")
-                            -- with the row to itself (a gallery picture's popup) there is room for more
+                            TestRunner:assertEquals(by.style.items[1].text, "Style: a 1970s scien… (book) ▾")
+                            -- a gallery picture's popup: the same two buttons, cut the same way
                             ids, by = rowsBy({ state = {}, book = book })
                             TestRunner:assertEquals(ids, "style,look,drawn")
-                            TestRunner:assertEquals(by.style.items[1].text,
-                                "Style: a 1970s science-fiction paperback painti… (book) ▾")
-                            -- a gallery picture whose book is gone: the Style setting, and its list
-                            opened = nil
+                            TestRunner:assertEquals(by.style.items[1].text, "Style: a 1970s scien… (book) ▾")
+                            TestRunner:assertEquals(by.style.items[2].text, "Layout: One scene ▾")
+                            -- a gallery picture whose book is gone: the two settings, and their lists
+                            opened, opened_layout = nil, nil
+                            styles[book .. ".gone"] = { "woodcut", layout = "map" }
                             ids, by = rowsBy({ state = {}, book = book .. ".gone" })
                             TestRunner:assertEquals(ids, "style,look,drawn")
                             TestRunner:assertEquals(by.style.items[1].text, "Style: Ink drawing ▾")
+                            TestRunner:assertEquals(by.style.items[2].text, "Layout: One scene ▾")
                             by.style.items[1].callback()
-                            TestRunner:assertEquals(lists, 2)
-                            TestRunner:assertEquals(opened, nil, "no picker that would write beside a file that is gone")
+                            by.style.items[2].callback()
+                            TestRunner:assertEquals(lists, 4)
+                            TestRunner:assert(opened == nil and opened_layout == nil,
+                                "no picker that would write beside a file that is gone")
                         end)
-                        BookSettings.showImageStylePicker = real
+                        BookSettings.showImageStylePicker, BookSettings.showImageLayoutPicker = real, real_layout
                         if not ok then error(err, 0) end
                     end)
                 end)

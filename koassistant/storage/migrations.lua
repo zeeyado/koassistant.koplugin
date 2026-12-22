@@ -453,6 +453,22 @@ function Migrations.run(features)
     logger.info("KOAssistant: Moved the image size, quality and aspect settings to Shape and Detail")
   end
 
+  -- ONE-TIME migration (B882, 2026-12-22): Storyboard and Map or diagram left
+  -- the Style list for a choice of their own, Layout, so that either goes with
+  -- any look. A Style set to one of them becomes that Layout and the Style
+  -- goes back to its default, which is the look both had: the reader's
+  -- pictures stay what they were. A book's or a group's own style is read the
+  -- same way where it is read (BookSettings.getImageLayout). The old value
+  -- goes, so this runs once and needs no stamp.
+  if features.image_gen_style == "storyboard" or features.image_gen_style == "map" then
+    if features.image_gen_layout == nil then
+      features.image_gen_layout = features.image_gen_style
+    end
+    features.image_gen_style = nil
+    needs_save = true
+    logger.info("KOAssistant: Moved the image style's Storyboard or Map to Layout")
+  end
+
   -- ONE-TIME migration (B395 slice 2, rulings 2 and 21 of 2026-10-14): every
   -- global sharing switch becomes Ask, a switch that was on included ("there
   -- was no other option to make it work"); reading position keeps its own
