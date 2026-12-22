@@ -671,11 +671,27 @@ function PromptWriter.systemText(opts)
     else
         lines[#lines + 1] = "- Take the setting from the moment of the passage, not from another scene in the text around it. Where the material does not say where the moment takes place, the background is plain: write \"against a plain, softly lit background\" and invent no rooms, furniture or objects."
     end
-    lines[#lines + 1] = "- Describe people by how they look and who they are, never by name. Whenever the material says who they are, say it: their people or nation, age and role (\"an elderly Englishwoman\", \"a Roman centurion\", \"Benedictine monks\"). The image model draws only what the prompt says, and clothes alone can make a person look like someone else. A name means nothing to it: write \"a young man\", never \"a young man named X\" or \"X, a young man\". Do not ask for the likeness of a real person."
+    -- Names (B883): a name only the book's readers know gives the image model
+    -- nothing, so a person is described. A person or a character the wider
+    -- world knows by sight is the exception, and the material's own name for
+    -- them is the whole of their look: measured 2026-12-22 on three chat models
+    -- (eight cases), the name alone brought the well-known look on two image
+    -- providers where the described look did not. Three sentences each answer
+    -- a fault of an earlier wording: "series, games" (a writer left a character
+    -- known from a game unnamed), "whom the material names" and "Every name in
+    -- the prompt is one the material gives" (a writer named a person the
+    -- passage leaves unnamed, from its own knowledge of the book), and the
+    -- reader's note (a name only the note gave was left out). No sentence here
+    -- tells the writer what not to ask for: what a provider draws is the
+    -- provider's to decide.
+    lines[#lines + 1] = "- Describe people by how they look and who they are. Whenever the material says who they are, say it: their people or nation, age and role (\"an elderly Englishwoman\", \"a Roman centurion\", \"Benedictine monks\"). The image model draws only what the prompt says, and clothes alone can make a person look like someone else. A name that only the book's readers know means nothing to it: write \"a young man\", never \"a young man named X\" or \"X, a young man\". A person or a character whom the material names and the wider world knows by sight (a historical figure; a character famous from films, series, games, paintings or illustrations) is named once, in front of the description. Every name in the prompt is one the material gives: someone it leaves unnamed is described, whoever you take them to be. Where the reader's note names someone it wants in the picture, use that name as the note writes it."
     -- The book's own made-up words (B844, #129): four chat models wrote one into
     -- 15 of 20 prompts without this line and into 1 of 20 with it, and a real
-    -- people's or role's name (the line above) stayed in every one
-    lines[#lines + 1] = "- A word that exists only in the book's world (its name for a kind of person, an order, a people, a creature or an object) means nothing to the image model, or makes it draw a film's or a game's version instead of the book's. Never use such a word: say in plain words what the material shows it to be and to look like."
+    -- people's or role's name (the line above) stayed in every one. Since B883
+    -- a word the wider world knows by sight may stand beside its description
+    -- (two of three writers wrote it so, the third the bare word); a word
+    -- nobody knows stayed out as before.
+    lines[#lines + 1] = "- A word that exists only in the book's world (its name for a kind of person, an order, a people, a creature or an object) means nothing to the image model unless the wider world knows it by sight from films and pictures. One the wider world knows by sight may stand once, with its plain description beside it; any other is never used: say in plain words what the material shows it to be and to look like."
     lines[#lines + 1] = "- No text, letters, titles, captions or signatures in the picture."
     lines[#lines + 1] = "- English, one paragraph, 60 to 150 words: the subject first, then the setting as far as the material gives it, then light and mood, then the style."
     if not entry and type(opts.style_rule) == "string" and opts.style_rule ~= "" then

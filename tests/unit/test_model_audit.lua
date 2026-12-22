@@ -1070,6 +1070,69 @@ local jw, jh = ModelAudit.imageDimensions(jpg)
 TestRunner:check("image size: JPEG (width 864, height 1152)", jw == 864 and jh == 1152)
 TestRunner:check("image size: anything else is unread", ModelAudit.imageDimensions("GIF89a") == nil)
 
+--==========================================================================
+TestRunner:suite("The prompt writer's bench (--image-writer): what its cases send, and the name marks")
+
+do
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local by_id, listed, unknown = {}, true, nil
+    for _i, case in ipairs(ModelAudit.WRITER_BENCH) do
+        by_id[case.id] = case
+        -- a value the writer does not list is read as the default without a word:
+        -- the case would go on running and test nothing (the two storyboard cases
+        -- and the map did, while they still named a style that had become a layout)
+        if (case.style ~= nil and not PromptWriter.listedStyle(case.style))
+            or (case.layout ~= nil and not PromptWriter.listedLayout(case.layout)) then
+            listed, unknown = false, case.id
+        end
+    end
+    TestRunner:check("every case's style is a listed style and its layout a listed layout", listed, unknown)
+
+    local board = ModelAudit.writerBenchInput(by_id["storyboard"])
+    TestRunner:check("the storyboard case sends the storyboard's own rule and its words as the style",
+        board.system:find("- The style is a storyboard: divide what the passage tells", 1, true) ~= nil
+        and board.material:find("<style>a wordless storyboard of three or four panels in reading order</style>", 1, true) ~= nil)
+    TestRunner:check("and so does the one that tells a single moment",
+        ModelAudit.writerBenchInput(by_id["storyboard-one"]).system:find("The style is a storyboard", 1, true) ~= nil)
+    local map = ModelAudit.writerBenchInput(by_id["map"])
+    TestRunner:check("the map case sends the map's words and no storyboard rule",
+        map.material:find("<style>a map or diagram</style>", 1, true) ~= nil
+        and map.system:find("The style is a storyboard", 1, true) == nil)
+    TestRunner:check("a case with a look sends the look",
+        ModelAudit.writerBenchInput(by_id["entry-idea"]).material:find("<style>a woodcut print</style>", 1, true) ~= nil)
+    TestRunner:check("an entry's case is asked for as an entry",
+        ModelAudit.writerBenchInput(by_id["entry-person"]).system:find("<entry_to_draw>", 1, true) ~= nil
+        and ModelAudit.writerBenchInput(by_id["scene"]).system:find("<entry_to_draw>", 1, true) == nil)
+
+    -- names for the known (B883): the three cases and what each is held to
+    local named, unnamed, note = by_id["known-named"], by_id["known-unnamed"], by_id["note-name"]
+    TestRunner:check("the bench has the case of a known person the material names",
+        named ~= nil and named.must[1] == "Napoleon" and named.passage:find("Napoleon", 1, true) ~= nil)
+    TestRunner:check("and the same man where the material leaves him unnamed: his name is nowhere in what is sent",
+        unnamed ~= nil and unnamed.never[1] == "Napoleon"
+        and ModelAudit.writerBenchInput(unnamed).material:find("Napoleon", 1, true) == nil
+        and ModelAudit.writerBenchInput(unnamed).material:find("Bonaparte", 1, true) == nil)
+    TestRunner:check("and a name only the reader's note gives",
+        note ~= nil and note.must[1] == "Joan of Arc" and note.passage:find("Joan", 1, true) == nil
+        and ModelAudit.writerBenchInput(note).material:find("<reader_note>the rider is Joan of Arc</reader_note>", 1, true) ~= nil)
+
+    local function faults(case, prompt) return table.concat(ModelAudit.nameFaults(case, prompt), "; ") end
+    TestRunner:check("name marks: a prompt that holds the must word and none of the never words has no fault",
+        faults({ must = { "Napoleon" }, never = { "Kesh" } }, "Napoleon, a small man in a grey greatcoat.") == "")
+    TestRunner:check("name marks: a must word that is missing",
+        faults({ must = { "Napoleon" } }, "A small man in a grey greatcoat.") == "lacks Napoleon")
+    TestRunner:check("name marks: a never word that was written, a possessive too",
+        faults({ never = { "Mara" } }, "Mara's red scarf snaps in the wind.") == "wrote Mara")
+    TestRunner:check("name marks: whole words only",
+        faults({ never = { "Mara", "Ned" } }, "A girl runs a marathon; the jetty is lined with reeds.") == "")
+    TestRunner:check("name marks: any case, a name of several words, a word with a hyphen after it",
+        faults({ must = { "Joan of Arc" }, never = { "skarn" } }, "JOAN OF ARC rides beside two skarn-riders.") == "wrote skarn")
+    TestRunner:check("name marks: both kinds at once, in the case's order",
+        faults({ must = { "Comanche" }, never = { "Kesh" } }, "Kesh, a tall war chief.") == "lacks Comanche; wrote Kesh")
+    TestRunner:check("name marks: a case with no such words, and no prompt",
+        faults({}, "anything") == "" and faults({ must = { "X" } }, nil) == "lacks X")
+end
+
 -- Summary
 print(string.format("\n%d passed, %d failed", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

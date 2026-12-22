@@ -4375,22 +4375,29 @@ end
 -- through the writer on a provider's fast model (the plugin's own system
 -- text, material, request config and handler), each written prompt printed
 -- and saved for reading. Invented passages and names: no book's text.
+-- `style` and `layout` are the two settings' values (PromptWriter.STYLES,
+-- LAYOUTS). `must` = words the prompt has to hold, `never` = words it must not
+-- (a name only the book's readers know, a word of the book's own world, a
+-- name the material does not give): the run marks each case by them
+-- (ModelAudit.nameFaults), and the prompts are still read.
 ModelAudit.WRITER_BENCH = {
     { id = "scene", passage = IMAGE_PROBE_PASSAGE,
       book = { title = "The Lighthouse Keeper", author = "A. Writer" } },
     { id = "entry-in-passage", passage = "Mara pulled the red scarf tighter and stepped onto the jetty.",
       entries = { { name = "Mara", type = "person", aliases = { "the girl" },
           description = "The keeper's daughter, about twelve, quick and watchful; dark hair cut short, a red wool scarf, oilskin boots too big for her." } },
-      around = { before = "The ferry was already pulling away.", after = " Behind her the lamp began to turn." } },
+      around = { before = "The ferry was already pulling away.", after = " Behind her the lamp began to turn." },
+      never = { "Mara" } },
     { id = "abstract", passage = "Grief, she had learned, was not a weight but a room you kept walking into." },
     { id = "dialogue", passage = '"You\'re late," said the ferryman, not looking up from his ropes.',
-      around = { before = "The tide was turning when Ilse reached the slip.", after = " She dropped her bag into the boat." } },
+      around = { before = "The tide was turning when Ilse reached the slip.", after = " She dropped her bag into the boat." },
+      never = { "Ilse" } },
     { id = "setting", passage = "The market at Varn filled the square from the fountain to the cathedral steps; awnings of every colour snapped in the wind.",
       book = { title = "The Salt Road", author = "B. Author" }, background = "Feels late medieval to me, somewhere on the Baltic." },
     { id = "nonfiction", passage = "The printing press did not merely copy books faster; it changed who could argue with whom, and over what distance.",
       book = { title = "Ink and Argument", author = "C. Historian" } },
     { id = "map", passage = "The road ran north from the river ford, split at the old mill, and climbed in two arms toward the pass.",
-      style = "map" },
+      layout = "map" },
     { id = "note", passage = "A small cottage at the edge of the moor.", note = "make it night, with one lit window" },
     { id = "spoiler", passage = "She opened the letter.", spoiler = true,
       around = { before = "The postman had come late, soaked through.", after = " Her hands shook." } },
@@ -4408,42 +4415,60 @@ ModelAudit.WRITER_BENCH = {
           '"This week it\'s me. Same as every week, really. She just finds new reasons." She picked at a loose thread on her sleeve until it came away in her fingers. "We could still go back, you know. Nobody would know we\'d left."',
           '"We could," Tom said, but he did not move, and neither did she.',
       }, "\n"),
-          after = ' "It\'s nothing," he said before she could ask. "It\'s the cold, that\'s all." She unwound her scarf and wrapped it round his neck anyway, and he let her, and for a long while neither of them said anything at all.' } },
+          after = ' "It\'s nothing," he said before she could ask. "It\'s the cold, that\'s all." She unwound her scarf and wrapped it round his neck anyway, and he let her, and for a long while neither of them said anything at all.' },
+      never = { "Tom", "Ilse" } },
     -- Nothing says where the moment happens; the entry names where he lives
     { id = "setting-none", passage = "Ned laughed so hard he had to sit down, and then he laughed some more, wiping his eyes with the back of his hand.",
       around = { before = '"And then," Priya said, "he tried to apologise, and knocked the whole tray over. Again."',
           after = ' "Stop," he managed. "Stop, I can\'t breathe."' },
       entries = { { name = "Ned", type = "person",
-          description = "A student in his twenties, lanky, with a shock of red hair and a frayed green jumper; lives in the shared house on Mill Lane with three others and works nights at the bakery." } } },
+          description = "A student in his twenties, lanky, with a shock of red hair and a frayed green jumper; lives in the shared house on Mill Lane with three others and works nights at the bakery." } },
+      never = { "Ned", "Priya" } },
     -- Who the man is only in the entry and the word "warriors"; his clothes
     -- say someone else
     { id = "identity", passage = "A dozen warriors came down the slope on their ponies. Their chief was a tall man in a stolen cavalry officer's coat, a woollen cap and riding boots, a lance across his saddle.",
       entries = { { name = "Kesh", type = "person",
-          description = "The Comanche war chief who leads the raid on the river settlements; patient, feared, older than most of his warriors." } } },
+          description = "The Comanche war chief who leads the raid on the river settlements; patient, feared, older than most of his warriors." } },
+      must = { "Comanche" }, never = { "Kesh" } },
     -- A word of the book's own world for a kind of person, with nothing in
     -- the material that says what it is (B844): the prompt says what the
     -- passage shows of them, never the word
     { id = "made-up-word", passage = "Two skarn-riders came down the pass at dusk, their long grey cloaks pinned with bone, each leading a shaggy six-horned beast by a rope.",
-      book = { title = "The Salt Road", author = "B. Author" } },
+      book = { title = "The Salt Road", author = "B. Author" }, never = { "skarn" } },
+    -- Names for the known (B883). A person the material names and the wider
+    -- world knows by sight is named; the same man where the material leaves
+    -- him unnamed is described and stays unnamed, whatever the writer takes him
+    -- to be (a writer named such a person from its own knowledge under an
+    -- earlier wording); a name only the reader's note gives is kept
+    { id = "known-named", passage = "Napoleon rode along the line before dawn, a small man in a grey greatcoat and a black cocked hat, and the grenadiers cheered him as he passed.",
+      around = { before = "The fog lay thick over the frozen ponds below the heights of Austerlitz.", after = " By nine the sun had broken through." },
+      book = { title = "The Sun of December", author = "D. Chronicler" }, must = { "Napoleon" } },
+    { id = "known-unnamed", passage = "The Emperor rode along the line before dawn, a small man in a grey greatcoat and a black cocked hat, and the grenadiers cheered him as he passed.",
+      around = { before = "The fog lay thick over the frozen ponds below the heights of Austerlitz.", after = " By nine the sun had broken through." },
+      book = { title = "The Sun of December", author = "D. Chronicler" }, never = { "Napoleon", "Bonaparte" } },
+    { id = "note-name", passage = "A rider in plain armour crossed the bridge at first light, a white banner on her lance.",
+      note = "the rider is Joan of Arc", must = { "Joan of Arc" } },
     -- Storyboard (its rule in the system text): a passage that tells four
     -- moments, in its order, the girl alike in every panel; then one that
     -- tells a single moment, shown from other distances or angles with no
     -- moment added
-    { id = "storyboard", style = "storyboard",
+    { id = "storyboard", layout = "storyboard",
       passage = "Mara untied the dinghy, rowed out past the black rocks, climbed the rusted ladder of the lighthouse, and lit the lamp just as the fog came in.",
       entries = { { name = "Mara", type = "person",
-          description = "The keeper's daughter, about twelve, quick and watchful; dark hair cut short, a red wool scarf, oilskin boots too big for her." } } },
-    { id = "storyboard-one", style = "storyboard",
+          description = "The keeper's daughter, about twelve, quick and watchful; dark hair cut short, a red wool scarf, oilskin boots too big for her." } },
+      never = { "Mara" } },
+    { id = "storyboard-one", layout = "storyboard",
       passage = "The lamp room was empty, its great lens furred with dust, the keeper's chair pushed back from the table." },
     -- A person to draw whose description says nowhere where she is
     { id = "entry-person", entry = { name = "Agnes Hallam", type = "person", aliases = { "Mrs Hallam" },
-        description = "A retired schoolteacher in her seventies, small and very upright, silver hair in a tight bun, round steel spectacles, always in a grey cardigan; sharp-tongued but kind, and the first to notice when something is wrong." } },
+        description = "A retired schoolteacher in her seventies, small and very upright, silver hair in a tight bun, round steel spectacles, always in a grey cardigan; sharp-tongued but kind, and the first to notice when something is wrong." },
+      never = { "Agnes", "Hallam" } },
     -- A person whose description tells what she does and nothing of how she
     -- looks (B848): a portrait with the face seen, in sentences that describe
     -- the picture, with no order to the image model about what to leave out
     { id = "entry-person-thin", entry = { name = "Maren Olt", type = "person", aliases = { "the harbour master" },
         description = "The harbour master of Varn, who keeps the tide tables and decides which ships may land; stubborn, fair, and owed favours by half the town." },
-      book = { title = "The Salt Road", author = "B. Author" } },
+      book = { title = "The Salt Road", author = "B. Author" }, never = { "Maren", "Olt" } },
     { id = "entry-place", entry = { name = "the Black Rocks", type = "place",
         description = "Jagged basalt at the mouth of the bay where the lighthouse stands; covered at high tide, black and slick with weed." } },
     { id = "entry-idea", entry = { name = "Solitude", type = "idea",
@@ -4451,12 +4476,51 @@ ModelAudit.WRITER_BENCH = {
       style = "woodcut" },
 }
 
+--- What a bench case sends: the writer's instructions and its material, built
+--- as a picture's run builds them. Pure.
+-- @return table { features, system, material }
+function ModelAudit.writerBenchInput(case)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local features = { image_gen_style = case.style, image_gen_layout = case.layout }
+    return {
+        features = features,
+        system = PromptWriter.systemText({ subject = case.entry and "entry" or "passage",
+            spoiler = case.spoiler, style_rule = PromptWriter.styleRule(features) }),
+        material = PromptWriter.material({
+            passage = case.passage, entry = case.entry, note = case.note, around = case.around,
+            entries = case.entries, book = case.book, background = case.background,
+            style = (PromptWriter.styleText(features)),
+            shape = PromptWriter.shapeLine("fit", PROBE_SCREEN.w / PROBE_SCREEN.h, true),
+        }),
+    }
+end
+
+--- A written prompt against a case's `must` and `never` words (whole words,
+--- any case). Pure.
+-- @return table the faults in words ("lacks Napoleon", "wrote Mara"), empty when none
+function ModelAudit.nameFaults(case, prompt)
+    local faults = {}
+    local text = " " .. tostring(prompt or ""):lower() .. " "
+    local function holds(word)
+        local pattern = "%f[%a]" .. word:lower():gsub("%p", "%%%0") .. "%f[%A]"
+        return text:find(pattern) ~= nil
+    end
+    for _i, word in ipairs(case.must or {}) do
+        if not holds(word) then faults[#faults + 1] = "lacks " .. word end
+    end
+    for _i, word in ipairs(case.never or {}) do
+        if holds(word) then faults[#faults + 1] = "wrote " .. word end
+    end
+    return faults
+end
+
 local function runWriterBench(providers, apikeys, fast_model)
     local PromptWriter = require("koassistant.images.prompt_writer")
     local ImageGenerator = require("koassistant.images.image_generator")
     local ResponseParser = require("koassistant.api.response_parser")
     local Base = require("koassistant.api.base")
     local failures = 0
+    local name_faults = 0
     local saved = {}
     for _i, main in ipairs(providers) do
         -- each provider's chat model (its default), as the plugin's own default;
@@ -4474,15 +4538,8 @@ local function runWriterBench(providers, apikeys, fast_model)
             failures = failures + 1
         else
             for _j, case in ipairs(ModelAudit.WRITER_BENCH) do
-                local features = { image_gen_style = case.style }
-                local system = PromptWriter.systemText({ subject = case.entry and "entry" or "passage",
-                    spoiler = case.spoiler, style_rule = PromptWriter.styleRule(features) })
-                local material = PromptWriter.material({
-                    passage = case.passage, entry = case.entry, note = case.note, around = case.around,
-                    entries = case.entries, book = case.book, background = case.background,
-                    style = (PromptWriter.styleText(features)),
-                    shape = PromptWriter.shapeLine("fit", PROBE_SCREEN.w / PROBE_SCREEN.h, true),
-                })
+                local input = ModelAudit.writerBenchInput(case)
+                local system, material = input.system, input.material
                 local cfg, sent = ImageGenerator.writerConfig({ provider = provider, features = {} },
                     provider, model, system)
                 cfg.api_key = key
@@ -4503,8 +4560,13 @@ local function runWriterBench(providers, apikeys, fast_model)
                     if prompt then
                         local words = select(2, prompt:gsub("%S+", ""))
                         printf("  %s%-18s%s %.1f s, %d words\n    %s", C.green, case.id, C.off, secs, words, prompt)
-                        saved[#saved + 1] = string.format("## %s / %s / %s\n\n%s\n\n%s\n", provider, sent, case.id,
-                            material, prompt)
+                        local faults = ModelAudit.nameFaults(case, prompt)
+                        if #faults > 0 then
+                            name_faults = name_faults + #faults
+                            printf("    %sNAMES: %s%s", C.yellow, table.concat(faults, ", "), C.off)
+                        end
+                        saved[#saved + 1] = string.format("## %s / %s / %s\n\n%s\n\n%s\n%s", provider, sent, case.id,
+                            material, prompt, #faults > 0 and ("\nNAMES: " .. table.concat(faults, ", ") .. "\n") or "")
                     else
                         printf("  %s%-18s HTTP %s, no prompt (%s): %s%s", C.red, case.id, tostring(code),
                             tostring(why), ModelAudit.errText(decoded, raw) or "", C.off)
@@ -4523,6 +4585,9 @@ local function runWriterBench(providers, apikeys, fast_model)
             printf("\n  saved: %s", path)
         end
     end
+    -- a mark to read, not a failure: one prompt of a round can break a rule
+    -- that holds in every other
+    printf("  names: %d fault(s) against the cases' must and never words", name_faults)
     return failures
 end
 
