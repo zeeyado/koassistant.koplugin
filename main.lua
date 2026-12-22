@@ -304,7 +304,7 @@ function AskGPT:init()
           callback = function()
             -- Capture text and close highlight overlay to prevent darkening on saved highlights
             local selected_text = reader_highlight_instance.selected_text.text
-            if self:_saidNoText(selected_text) then
+            if self:_saidNoText(selected_text, nil, reader_highlight_instance.selected_text) then
               reader_highlight_instance:onClose()
               return
             end
@@ -363,10 +363,10 @@ function AskGPT:init()
         end,
         callback = function()
           -- Capture before onClose clears the selection
-          local selected_text = reader_highlight_instance.selected_text
-            and reader_highlight_instance.selected_text.text
+          local selected = reader_highlight_instance.selected_text
+          local selected_text = selected and selected.text
           reader_highlight_instance:onClose()
-          if self:_saidNoText(selected_text) then return end
+          if self:_saidNoText(selected_text, nil, selected) then return end
           local doc_path = self.ui and self.ui.document and self.ui.document.file
           if not doc_path then return end
           local Notebook = require("koassistant.chat.notebook")
@@ -376,6 +376,29 @@ function AskGPT:init()
             book_title = self.ui.doc_props
               and (self.ui.doc_props.display_title or self.ui.doc_props.title),
           })
+        end,
+      }
+    end)
+    -- "Select from Page" (B085): the page with a frame around the selection, for
+    -- a picture of it. Off as shipped (its switch is beside the one above); the
+    -- id sorts between the two buttons above.
+    self.ui.highlight:addToHighlightDialog("koassistant_add_page_part", function(reader_highlight_instance)
+      local feats = self.settings:readSetting("features") or {}
+      if feats.show_page_select_in_highlight ~= true then
+        return { text = "", show_in_highlight_dialog_func = function() return false end }
+      end
+      return {
+        text = Constants.koaLabel(_("Select from Page"), "highlight", feats),
+        hold_callback = function()
+          UIManager:show(InfoMessage:new{
+            text = _("Open this page with a frame around your selection, and send a picture of what is inside. For a scanned page, a table, a formula or a figure."),
+          })
+        end,
+        callback = function()
+          -- (its place is read once the selection is off the page)
+          local selected = reader_highlight_instance.selected_text
+          reader_highlight_instance:onClose()
+          self:onKOAssistantSelectFromPage(selected)
         end,
       }
     end)
@@ -1499,6 +1522,14 @@ function AskGPT:onDispatcherRegisterActions()
     title = _("KOAssistant: Toggle Highlight Bypass"),
     general = true,
     separator = true
+  })
+
+  Dispatcher:registerAction("koassistant_select_from_page", {
+    category = "none",
+    event = "KOAssistantSelectFromPage",
+    title = _("KOAssistant: Select from Page"),
+    general = false,
+    reader = true,
   })
 
   Dispatcher:registerAction("koassistant_translate_page", {
@@ -5227,6 +5258,9 @@ function AskGPT:showRefusedSettings(provider, on_change)
     end
     if learned.temperature == false then
       lines[#lines + 1] = "• " .. _("Takes no temperature")
+    end
+    if learned.pictures ~= nil then
+      lines[#lines + 1] = "• " .. (learned.pictures and _("Is sent pictures, as you chose") or _("Reads no pictures"))
     end
     if learned.titles == false then
       lines[#lines + 1] = "• " .. _("Shows its reasoning only once it is done")
@@ -20919,7 +20953,8 @@ function AskGPT:onKOAssistantQuickActions()
   -- Emoji support for QA utilities
   local qa_enable_emoji = features.enable_emoji_panel_icons == true
   local qa_emoji_map = {
-    -- translate_page intentionally omitted (action-like, first utility)
+    -- translate_page and select_from_page intentionally omitted (action-like,
+    -- the first utilities)
     new_book_chat = "\u{1F4AC}",       -- 💬
     continue_last_chat = "\u{21A9}\u{FE0F}", -- ↩️
     general_chat = "\u{1F5E8}\u{FE0F}", -- 🗨️
@@ -21499,20 +21534,38 @@ function AskGPT:_translateAction()
     or (Actions.special and Actions.special.translate)
 end
 
+--- Select from Page (B085): the page once more, to pick a part of it or a
+--- picture on it for a model that reads pictures (page_picker.lua), then the
+--- menu of what to do with it (picture_menu.lua). A gesture, Quick Actions, the
+--- highlight menu's own button and the message below open it.
+-- @param selected table|nil KOReader's selected_text: the frame starts around it
+function AskGPT:onKOAssistantSelectFromPage(selected)
+  self:ensureInitialized()
+  self:updateConfigFromSettings()
+  require("koassistant.ui.picture_menu").open(self, selected)
+  return true
+end
+
 --- What a reader is told where there is no text to work with (B990): the
 --- selection KOReader made on a scanned page or across a figure is boxes with
 --- no words in them, and an action run on it asked the model about nothing.
 --- Said by every door that takes KOReader's selection, and by Translate Page;
---- it stays until a tap (a notice of two seconds went by unseen).
+--- it stays until a tap (a notice of two seconds went by unseen). Its button
+--- opens Select from Page: the way to send what is there.
 -- @param text string|nil the selection's or the page's text
 -- @param what string|nil "page" for a page, else a selection
+-- @param selected table|nil KOReader's selected_text, for the frame to start with
 -- @return boolean true = there is none and the reader was told: run nothing
-function AskGPT:_saidNoText(text, what)
+function AskGPT:_saidNoText(text, what, selected)
   if type(text) == "string" and text:find("%S") then return false end
-  UIManager:show(InfoMessage:new{
+  UIManager:show(require("ui/widget/confirmbox"):new{
+    icon = "notice-info",
     text = what == "page"
-      and _("There is no text on this page. A scanned page is a picture to KOReader, even where you can read words on it.")
-      or _("There is no text in this selection. A scanned page or a figure is a picture to KOReader, even where you can read words in it."),
+      and _("There is no text on this page. A scanned page is a picture to KOReader, even where you can read words on it. You can send a picture of it instead.")
+      or _("There is no text in this selection. A scanned page or a figure is a picture to KOReader, even where you can read words in it. You can send a picture of it instead."),
+    cancel_text = _("Close"),
+    ok_text = _("Select from Page"),
+    ok_callback = function() self:onKOAssistantSelectFromPage(selected) end,
   })
   return true
 end
@@ -21926,7 +21979,7 @@ function AskGPT:runOnSelection(action, hl, variant, features)
   features = features or self.settings:readSetting("features") or {}
   -- Capture text and extract context BEFORE closing highlight overlay
   local selected_text = hl.selected_text.text
-  if self:_saidNoText(selected_text) then
+  if self:_saidNoText(selected_text, nil, hl.selected_text) then
     hl:onClose()
     return
   end
@@ -23409,11 +23462,13 @@ function AskGPT:_scrubContextFeatures(features)
   features._data_once = nil
   -- The book of an X-Ray entry's chat or wiki lives on that chat's own copy
   features._xray_entry_book = nil
+  -- (and the picture that is a run's passage on that run's, B085)
+  features._picture = nil
 end
 
 function AskGPT:executeHighlightBypassAction(action, selected_text, highlight_instance)
   -- (the caller clears the selection)
-  if self:_saidNoText(selected_text) then return end
+  if self:_saidNoText(selected_text, nil, highlight_instance and highlight_instance.selected_text) then return end
   -- Build configuration
   -- IMPORTANT: Create a proper shallow copy with a NEW features object
   local config_copy = {}
@@ -26169,6 +26224,7 @@ function AskGPT:_shortcutActionList()
     { id = "koassistant_continue_last_opened", title = _("Continue Last Chat"), fm = true, reader = true },
     { id = "koassistant_continue_last", title = _("Continue Last Saved Chat"), fm = true, reader = true },
     { id = "koassistant_settings", title = _("Settings"), fm = true, reader = true },
+    { id = "koassistant_select_from_page", title = _("Select from Page"), fm = false, reader = true },
     { id = "koassistant_translate_page", title = _("Translate Page"), fm = false, reader = true },
     { id = "koassistant_toggle_dictionary_bypass", title = _("Toggle Dictionary Bypass"), fm = true, reader = true },
     { id = "koassistant_toggle_highlight_bypass", title = _("Toggle Highlight Bypass"), fm = true, reader = true },

@@ -1368,5 +1368,50 @@ TestRunner:test("a stream sent to the background, then a second stream that ends
     TestRunner:assertEqual(writers, 2, "set and cleared in wireHold, nowhere else")
 end)
 
+-- ── A run on a picture of the page, then a run on a selection ───────────────
+-- B085. What a pick on the page is stands on the run's own configuration
+-- (features._picture; Pictures.passage reads it), and a model picked because
+-- the run's own reads no pictures on the source configuration for that one
+-- dispatch (features._picture_model). Neither may reach the next run.
+TestRunner:test("a run on a picture of the page, then one on a selection: no picture and no model picked for it is left", function()
+    local main, dialogs = read("main.lua"), read("koassistant/ui/dialogs.lua")
+    local Pictures = require("koassistant.request.pictures")
+    local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+    local shared = { provider = "anthropic", features = { a_setting = 7 } }
+    local AskGPT = {}
+    chunkIn("local AskGPT = ...\n" .. methodSource(main, "_scrubContextFeatures"), "scrub",
+        setmetatable({}, { __index = _G }))(AskGPT)
+    local plugin = setmetatable({ configuration = shared, updateConfigFromSettings = function() end }, { __index = AskGPT })
+    -- A: Explain on a part of page 3, on the copy the picture menu makes
+    local label = "the part of page 3"
+    local own = ChatGPTViewer.selectionRunConfig(plugin)
+    own.features._picture = { label = label, record = { id = "p1", kind = "part", page = 3 }, path = OPEN_BOOK }
+    TestRunner:assertTrue(own.features ~= shared.features, "the run is on a copy")
+    TestRunner:assertEqual(shared.features._picture, nil, "and the shared table knows nothing of the picture")
+    TestRunner:assertTrue(Pictures.passage(own.features, label) ~= nil, "A is about the picture")
+    -- B: a selection, on the copy every entry makes; a stray on the shared
+    -- table (an entry of its own that copied the run's) dies in the scrub
+    shared.features._picture = own.features._picture
+    local next_run = ChatGPTViewer.selectionRunConfig(plugin)
+    TestRunner:assertEqual(next_run.features._picture, nil, "the scrub takes a stray off")
+    TestRunner:assertEqual(Pictures.passage(next_run.features, "a line the reader selected"), nil, "B is about its words")
+    -- (and a picture only ever stands in for its own label)
+    TestRunner:assertEqual(Pictures.passage(own.features, "a line the reader selected"), nil)
+    -- the model picked for one dispatch: taken as it starts, or dropped with
+    -- the dispatch when the question after it is cancelled
+    local list = assert(dialogs:find("\nlocal DISPATCH_TRANSIENTS = {", 1, true), "the transients list")
+    local drop_end = assert(dialogs:find("\nend\n",
+        assert(dialogs:find("\nlocal function dropDispatchTransients(", list, true)), true))
+    local transients, dropAll = chunkIn(dialogs:sub(list + 1, drop_end + 4)
+        .. "\nreturn DISPATCH_TRANSIENTS, dropDispatchTransients", "the transients", setmetatable({}, { __index = _G }))()
+    local entry = {}
+    for _i, k in ipairs(transients.entry) do entry[k] = true end
+    TestRunner:assertTrue(entry._picture_model, "among the keys a dispatch consumes as it starts")
+    TestRunner:assertTrue(not entry._picture, "the picture itself stays with its run: Try again needs it")
+    shared.features._picture_model = { provider = "openai", model = "gpt-5.5" }
+    dropAll(shared.features)
+    TestRunner:assertEqual(shared.features._picture_model, nil, "gone after a cancelled question")
+end)
+
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

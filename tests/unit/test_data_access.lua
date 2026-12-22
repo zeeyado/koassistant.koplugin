@@ -275,7 +275,7 @@ TestRunner:test("the two reply sends ask before a reply goes to another provider
         local src = read(rel)
         local from = src:find("onAskQuestion = function(", 1, true)
         TestRunner:assertTrue(from ~= nil, rel .. " has the reply send")
-        local body = src:sub(from, from + 12000)
+        local body = src:sub(from, from + 14000)
         local override_at = body:find("applyQuickReplyOverrides(", 1, true)
         local ask_at = body:find("beforeReply(", 1, true)
         local send_at = body:find("addUserMessage(", 1, true) or body:find("addMessage(question", 1, true)

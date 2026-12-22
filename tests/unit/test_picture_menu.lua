@@ -1,0 +1,973 @@
+--[[
+A picture of the page as what an action or a message is about (B085): from the
+pick to what is sent, with the dialogs recorded.
+
+- the words a picture goes by
+- the question before a picture goes to a model that reads none, its ways out,
+  and where a run, a Send and a reply would go
+- the reader's setting for the text around what they tap, for a picture: the
+  question, the refusal, the notice that is shown once, and a picture of
+  another book than the request's own
+- a run through the real dispatch: what is sent and what the chat records
+- a reply: a new picture, the one from earlier, one that is gone
+- the menu on a pick, and the two ways in
+
+Run: lua tests/unit/test_picture_menu.lua  (or lua tests/run_tests.lua --unit)
+]]
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    package.path = table.concat({
+        plugin_dir .. "/?.lua",
+        plugin_dir .. "/koassistant/api/?.lua",
+        tests_dir .. "/?.lua",
+        tests_dir .. "/lib/?.lua",
+        package.path,
+    }, ";")
+    return plugin_dir
+end
+local PLUGIN_DIR = setupPaths()
+require("mock_koreader")
+
+-- One Lua process runs every test file, and an earlier one may have left the
+-- plugin's modules loaded around stand-ins of its own: this file loads its own
+-- copies and puts the earlier ones back at its end.
+local loaded_before = {}
+for name, mod in pairs(package.loaded) do
+    if name:match("^koassistant%.") then loaded_before[name] = mod end
+end
+for name in pairs(loaded_before) do package.loaded[name] = nil end
+local stood_in = {}
+local function standIn(name, value)
+    stood_in[#stood_in + 1] = { name = name, value = package.loaded[name] }
+    package.loaded[name] = value
+end
+standIn("ui/network/manager", { runWhenConnected = function(_self, fn) fn() end, isOnline = function() return true end })
+standIn("device", {
+    screen = {
+        getWidth = function() return 800 end, getHeight = function() return 1000 end,
+        scaleBySize = function(_self, n) return n end, isColorEnabled = function() return false end,
+        getSize = function() return { w = 800, h = 1000 } end,
+    },
+    isTouchDevice = function() return true end, hasKeys = function() return false end, hasDPad = function() return false end,
+})
+standIn("docsettings", { open = function() return { readSetting = function() end } end,
+    getSidecarDir = function() return "/nowhere" end })
+
+-- (the picking screen has a test of its own: test_page_picker.lua)
+local PagePicker = { NAME = "Select from Page" }
+standIn("koassistant.ui.page_picker", PagePicker)
+standIn("koassistant.ui.page_capture", {
+    pages = function(u) return u and u.document and { 5 } or {} end,
+    frameOf = function(_u, selected) if selected then return selected.page, selected.frame end end,
+})
+
+local Recorder = require("ui_recorder")
+local rec = Recorder.install()
+local TestRunner = require("test_runner"):new()
+
+local ModelConstraints = require("koassistant.request.model_constraints")
+local ModelOverrides = require("koassistant.request.model_overrides")
+local MessageHistory = require("koassistant.request.message_history")
+local Pictures = require("koassistant.request.pictures")
+local Attachments = require("koassistant.request.attachments")
+local Gates = require("koassistant.request.privacy_gates")
+local DataAccess = require("koassistant.ui.data_access")
+local PictureMenu = require("koassistant.ui.picture_menu")
+local ActionService = require("koassistant.prompts.action_service")
+local Actions = require("koassistant.prompts.actions")
+local SDS = require("koassistant.storage.doc_settings")
+local BTR = require("koassistant.tools.book_tool_runner")
+local Dialogs = require("koassistant.ui.dialogs")
+
+ModelOverrides._setUserForTests(false)
+ModelOverrides._setDerivedForTests(false)
+-- (what the plugin learns goes into memory here, never into a file)
+local learned = {}
+local saved_record, saved_learned = ModelOverrides.recordLearned, ModelOverrides.learned
+ModelOverrides.recordLearned = function(provider, model, what) learned[provider .. "/" .. model] = what end
+ModelOverrides.learned = function(provider, model) return learned[provider .. "/" .. model] end
+
+print("")
+print(string.rep("=", 50))
+print("  A picture as the passage, and beside a message (B085)")
+print(string.rep("=", 50))
+
+--------------------------------------------------------------------------------
+-- What the tests share
+--------------------------------------------------------------------------------
+
+local BOOK, OTHER = "/books/open.epub", "/books/other.epub"
+local book_values = {}   -- a book's own settings by path
+SDS.resolve = function(path)
+    local values = path and book_values[path]
+    return values and { readSetting = function(_s, key) return values[key] end } or nil
+end
+
+local stored             -- the reader's saved features
+local flushed = 0
+local ui = {}
+do
+    local doc = { info = { number_of_pages = 30, has_pages = false }, file = BOOK }
+    function doc.getXPointer() return "xp_p5" end
+    function doc.getPageFromXPointer() return 5 end
+    function doc.getCurrentPage() return 5 end
+    function doc.getVisiblePageCount() return 1 end
+    ui.document = doc
+    ui.doc_props = { title = "B" }
+    ui.view = { view_mode = "page", state = { page = 5 } }
+end
+local plugin = {
+    ui = ui,
+    settings = {
+        readSetting = function(_s, key) if key == "features" then return stored end return nil end,
+        saveSetting = function(_s, key, value) if key == "features" then stored = value end end,
+        flush = function() flushed = flushed + 1 end,
+    },
+}
+local function reset(features)
+    stored = features or {}
+    flushed = 0
+    learned = {}
+    book_values = {}
+    Attachments.clear()
+    rec.stack, rec.shown = {}, {}
+end
+
+local function picture(kind, page)
+    return assert(Pictures.add{ data = "\137PNG" .. tostring(kind) .. tostring(page), mime = "image/png",
+        w = 640, h = 480, kind = kind or "area", page = page == nil and "12" or page or nil })
+end
+local function titleOf(w) return w and (w.title or w.text) or "" end
+local function has(text, piece, msg)
+    TestRunner:assertTrue(tostring(text):find(piece, 1, true) ~= nil, (msg or "missing") .. ": " .. piece .. " IN " .. tostring(text))
+end
+local function hasNot(text, piece, msg)
+    TestRunner:assertTrue(tostring(text):find(piece, 1, true) == nil, (msg or "should not be there") .. ": " .. piece .. " IN " .. tostring(text))
+end
+
+-- (names of models the plugin's own table answers for)
+TestRunner:assertEqual(ModelConstraints.readsPictures("anthropic", "claude-opus-5-6"), true)
+TestRunner:assertEqual(ModelConstraints.readsPictures("zai", "glm-5.2"), false)
+TestRunner:assertEqual(ModelConstraints.readsPictures("openai", "nobody-knows-1"), nil)
+
+--------------------------------------------------------------------------------
+print("\n  [the words]")
+
+TestRunner:test("a picture is called what was picked, with the page as the reader knows it", function()
+    local function words(kind, page)
+        local r = { kind = kind, page = page }
+        return PictureMenu.name(r) .. " | " .. PictureMenu.label(r) .. " | " .. PictureMenu.amount({ r })
+    end
+    TestRunner:assertEqual(words("area", "xii"), "Part of page xii | Picture: part of page xii | a picture of the part of page xii you framed")
+    TestRunner:assertEqual(words("page", "7"), "Page 7 | Picture: page 7 | a picture of page 7")
+    TestRunner:assertEqual(words("item", "7"), "Picture on page 7 | Picture on page 7 | the picture you picked on page 7")
+    -- without a number none of them is left with a hole
+    for _idx, kind in ipairs({ "area", "page", "item" }) do hasNot(words(kind, nil), "%1") hasNot(words(kind, nil), "nil") end
+end)
+
+TestRunner:test("what a picture shows is said of a page and of a part, not of a picture of the book", function()
+    has(PictureMenu.shows({ { kind = "page" } }), "everything on the page")
+    has(PictureMenu.shows({ { kind = "area" } }), "everything in that part of the page")
+    has(PictureMenu.shows({ { kind = "area" }, { kind = "page" } }), "everything on the page", "the wider one speaks for both")
+    TestRunner:assertEqual(PictureMenu.shows({ { kind = "item" } }), nil)
+    has(PictureMenu.amount({ { kind = "item" }, { kind = "area" } }), "2 pictures")
+end)
+
+TestRunner:test("a picture counts for the text it was handed over with, and for no other", function()
+    local r = picture()
+    local f = { _picture = { label = "Picture: part of page 12", record = r } }
+    TestRunner:assertEqual(Pictures.passage(f, "Picture: part of page 12"), f._picture)
+    TestRunner:assertEqual(Pictures.passage(f, "words selected in the answer"), nil)
+    TestRunner:assertEqual(Pictures.passage(f, nil), nil)
+    TestRunner:assertEqual(Pictures.passage({}, "Picture: part of page 12"), nil)
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [a model that reads no pictures]")
+
+local function ask(provider, model, extra)
+    local got = {}
+    local spec = { provider = provider, model = model,
+        pick = function(p, m) got[#got + 1] = "pick " .. p .. "/" .. m end,
+        anyway = function() got[#got + 1] = "anyway" end,
+        on_cancel = function() got[#got + 1] = "cancel" end }
+    for k, v in pairs(extra or {}) do spec[k] = v end
+    return PictureMenu.askModel(plugin, spec), got
+end
+
+TestRunner:test("nothing is asked of a model that reads them, nor of one nobody has described", function()
+    reset()
+    TestRunner:assertFalse((ask("anthropic", "claude-opus-5-6")))
+    TestRunner:assertFalse((ask("openai", "nobody-knows-1")))
+    TestRunner:assertEqual(#rec.shown, 0)
+end)
+
+TestRunner:test("Send it anyway is kept for that exact model; Cancel and a tap outside are the same", function()
+    reset()
+    local up, got = ask("zai", "glm-5.2")
+    TestRunner:assertTrue(up)
+    has(titleOf(rec:top()), "glm-5.2 does not read pictures")
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Choose another model… | Send it anyway | Cancel")
+    rec:tap("Cancel")
+    TestRunner:assertEqual(table.concat(got, ","), "cancel")
+    TestRunner:assertEqual(#rec.stack, 0, "the question is gone")
+    got = select(2, ask("zai", "glm-5.2"))
+    rec:tapOutside()
+    TestRunner:assertEqual(table.concat(got, ","), "cancel")
+    TestRunner:assertEqual(next(learned), nil, "nothing was learned by either")
+    got = select(2, ask("zai", "glm-5.2"))
+    rec:tap("Send it anyway")
+    TestRunner:assertEqual(table.concat(got, ","), "anyway")
+    TestRunner:assertFalse((ask("zai", "glm-5.2")), "that model is not asked about again")
+    TestRunner:assertTrue((ask("zai", "glm-5.1")), "another one is")
+end)
+
+TestRunner:test("Choose another model lists those that read pictures, over the question", function()
+    reset()
+    local ModelSwitch = require("koassistant.ui.model_switch")
+    local saved, opts = ModelSwitch.show, nil
+    ModelSwitch.show = function(_plugin, _after, o) opts = o end
+    local _up, got = ask("zai", "glm-5.2")
+    rec:tap("Choose another model…")
+    ModelSwitch.show = saved
+    TestRunner:assertEqual(#rec.stack, 1, "the question stays under the list")
+    TestRunner:assertTrue(opts.only("anthropic", "claude-opus-5-6"))
+    TestRunner:assertTrue(opts.only("openai", "nobody-knows-1"), "a model nobody described can be picked")
+    TestRunner:assertFalse(opts.only("zai", "glm-5.2"))
+    opts.pick("anthropic", "claude-opus-5-6")
+    TestRunner:assertEqual(table.concat(got, ","), "pick anthropic/claude-opus-5-6")
+    TestRunner:assertEqual(#rec.stack, 0)
+end)
+
+local explain = Actions.getById("explain")
+
+TestRunner:test("where a run goes is asked as the dispatch asks it", function()
+    reset()
+    local function target(action, features, variant)
+        local p, m = PictureMenu.target(action, { provider = "zai", model = "glm-5.2", features = features or {} }, variant, ui)
+        return p .. "/" .. tostring(m)
+    end
+    TestRunner:assertEqual(target(explain), "zai/glm-5.2", "the reader's model")
+    TestRunner:assertEqual(target(explain, {}, { provider = "openai", model = "m1" }), "openai/m1", "a run option")
+    TestRunner:assertEqual(target({ id = "x", context = "highlight", provider = "gemini", model = "m2" }), "gemini/m2", "the action's own model")
+    TestRunner:assertEqual(target(nil, { _session_model = { provider = "openai", model = "m3" } }), "openai/m3", "a chat's own model")
+end)
+
+TestRunner:test("a model picked because the first reads none stays with that picture", function()
+    reset()
+    local config = { provider = "zai", model = "glm-5.2", features = {} }
+    local entry = { label = "Picture: part of page 12", record = picture(), path = BOOK }
+    config.features._picture = entry
+    local pictures = PictureMenu.ofRun(explain, entry.label, config.features)
+    local again = 0
+    local ModelSwitch = require("koassistant.ui.model_switch")
+    local saved, opts = ModelSwitch.show, nil
+    ModelSwitch.show = function(_plugin, _after, o) opts = o end
+    TestRunner:assertTrue(PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui }, function() again = again + 1 end))
+    rec:tap("Choose another model…")
+    ModelSwitch.show = saved
+    opts.pick("anthropic", "claude-opus-5-6")
+    TestRunner:assertEqual(again, 1, "the run comes through again")
+    local variant = PictureMenu.variant(config.features, pictures, nil)
+    TestRunner:assertEqual(variant.provider .. "/" .. variant.model, "anthropic/claude-opus-5-6")
+    TestRunner:assertFalse(PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui, variant = variant }, function() end))
+    -- the reader's own run option goes first, and keeps what else it says
+    TestRunner:assertEqual(PictureMenu.variant(config.features, pictures, { provider = "openai", model = "m" }).provider, "openai")
+    local with = PictureMenu.variant(config.features, pictures, { quick = true })
+    TestRunner:assertEqual(with.quick and with.provider, "anthropic")
+end)
+
+TestRunner:test("beside an action the pick lasts for the one dispatch, Send it anyway too", function()
+    reset()
+    local config = { provider = "zai", model = "glm-5.2", features = { _attachments_active = true } }
+    Attachments.add(Attachments.makePicture(picture(), "Picture: part of page 12", BOOK))
+    local pictures = PictureMenu.ofRun(explain, "a passage of words", config.features)
+    TestRunner:assertEqual(pictures.passage, nil, "words are the passage")
+    TestRunner:assertEqual(#pictures.records, 1)
+    TestRunner:assertTrue(PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui }, function() end))
+    rec:tap("Send it anyway")
+    TestRunner:assertTrue(config.features._picture_model.anyway)
+    TestRunner:assertFalse(PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui }, function() end))
+    TestRunner:assertEqual(PictureMenu.variant(config.features, pictures, nil), nil, "and no model of its own")
+    -- an action that takes no attachments has none, a window that offers none neither
+    TestRunner:assertEqual(PictureMenu.ofRun(explain, "words", {}), nil)
+    TestRunner:assertEqual(PictureMenu.ofRun({ id = "summary", context = "book", cache_as_summary = true, use_response_caching = true },
+        nil, config.features), nil, "an artifact action")
+end)
+
+TestRunner:test("a model picked at a Send is the chat's, or takes the place of the Send's own", function()
+    reset()
+    local config = { provider = "zai", model = "glm-5.2", features = {} }
+    local ModelSwitch = require("koassistant.ui.model_switch")
+    local saved, opts = ModelSwitch.show, nil
+    ModelSwitch.show = function(_plugin, _after, o) opts = o end
+    local sent_with = "nothing"
+    TestRunner:assertTrue(PictureMenu.askForSend(plugin, config, nil, function(v) sent_with = v end))
+    rec:tap("Choose another model…")
+    opts.pick("anthropic", "claude-opus-5-6")
+    TestRunner:assertEqual(sent_with, nil)
+    TestRunner:assertEqual(config.features._session_model.model, "claude-opus-5-6")
+    TestRunner:assertFalse(PictureMenu.askForSend(plugin, config, nil, function() end), "and it reads pictures")
+    config.features._session_model = nil
+    PictureMenu.askForSend(plugin, config, { provider = "zai", model = "glm-5.1", quick = true }, function(v) sent_with = v end)
+    rec:tap("Choose another model…")
+    opts.pick("openai", "gpt-6")
+    ModelSwitch.show = saved
+    TestRunner:assertEqual(sent_with.provider .. "/" .. sent_with.model .. "/" .. tostring(sent_with.quick), "openai/gpt-6/true")
+    TestRunner:assertEqual(config.features._session_model, nil, "the chat keeps its own model")
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [the reader's setting]")
+
+local function message(features, pictures, extra)
+    local done = {}
+    local opts = { features = features, provider = "anthropic", path = BOOK, ui = ui, kinds = {}, amounts = {},
+        action_name = "Send", on_cancel = function() done[#done + 1] = "cancel" end,
+        on_refused = function() done[#done + 1] = "refused" end }
+    for k, v in pairs(extra or {}) do opts[k] = v end
+    local up = DataAccess.askForMessage(plugin, opts, pictures, function() done[#done + 1] = "go" end)
+    return up, done, opts
+end
+
+TestRunner:test("on Allow the first picture is told about, once, and Send sends", function()
+    reset({})
+    local pics = { records = { picture() }, path = BOOK }
+    local up, done = message(stored, pics)
+    TestRunner:assertTrue(up)
+    local text = titleOf(rec:top())
+    has(text, "Send will send to")
+    has(text, "a picture of the part of page 12 you framed")
+    has(text, "its words, its drawings")
+    has(text, "You see this once")
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Send | Cancel")
+    rec:tap("Cancel")
+    TestRunner:assertEqual(table.concat(done, ","), "cancel")
+    TestRunner:assertEqual(stored._picture_notice_seen, nil, "a Cancel is not an answer")
+    up, done = message(stored, pics)
+    rec:tap("Send")
+    TestRunner:assertEqual(table.concat(done, ","), "go")
+    TestRunner:assertTrue(stored._picture_notice_seen and flushed > 0, "written down")
+    TestRunner:assertFalse((message(stored, pics)), "and never again")
+end)
+
+TestRunner:test("on Ask it is a line of the question, and the notice is not shown after it", function()
+    reset({ nearby_text_sharing = "ask" })
+    local pics = { records = { picture() }, path = BOOK }
+    local _up, done = message(stored, pics)
+    local text = titleOf(rec:top())
+    has(text, "a picture of the part of page 12 you framed")
+    has(text, "its words, its drawings")
+    hasNot(text, "You see this once")
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Allow once | Allow for this book | More… | Cancel")
+    rec:tap("Allow once")
+    TestRunner:assertEqual(table.concat(done, ","), "go")
+    TestRunner:assertTrue(stored._picture_notice_seen, "a reader who was asked has read the same")
+    TestRunner:assertTrue(Gates.onceFor(stored, BOOK).nearby_text, "allowed for this request")
+end)
+
+TestRunner:test("the words of the page beside a picture are a line of their own", function()
+    reset({ nearby_text_sharing = "ask" })
+    message(stored, { records = { picture() }, path = BOOK },
+        { kinds = { { kind = "nearby_text", required = true } }, amounts = { nearby_text = "the page on screen" } })
+    local text = titleOf(rec:top())
+    has(text, "• a picture of the part of page 12 you framed\n• the page on screen")
+end)
+
+TestRunner:test("on Never it is refused, by the setting's name, with a word about pictures", function()
+    reset({ nearby_text_sharing = "never" })
+    local _up, done = message(stored, { records = { picture() }, path = BOOK })
+    TestRunner:assertEqual(table.concat(done, ","), "refused")
+    local all = titleOf(rec:top()) .. " " .. tostring(rec:top() and rec:top().text)
+    has(all, "A picture of a page goes by this setting too.")
+end)
+
+TestRunner:test("a picture of another book than the chat's is asked for by its own book, and keeps its Allow once", function()
+    reset({ nearby_text_sharing = "ask" })
+    local entry = Attachments.makePicture(picture(), "Picture: part of page 12", BOOK)
+    Attachments.add(entry)
+    local pics = PictureMenu.ofMessage(nil, stored)
+    TestRunner:assertEqual(pics.path, BOOK)
+    local _up, done = message(stored, pics, { path = OTHER })
+    rec:tap("Allow once")
+    TestRunner:assertEqual(table.concat(done, ","), "go")
+    TestRunner:assertEqual(entry.once, "anthropic", "kept with the picture, for that provider")
+    TestRunner:assertEqual(stored._data_once, nil, "the chat's own book has no allowance from it")
+    TestRunner:assertEqual(#(Attachments.forProvider(Attachments.getList(), stored, "anthropic", ui) or {}), 1, "it goes")
+    TestRunner:assertEqual(Attachments.forProvider(Attachments.getList(), stored, "openai", ui), nil, "to that provider alone")
+    -- that book's Never holds, whatever was allowed once
+    book_values[BOOK] = { koassistant_book_nearby_text = false }
+    TestRunner:assertEqual(Attachments.forProvider(Attachments.getList(), stored, "anthropic", ui), nil, "its book's Never")
+end)
+
+TestRunner:test("whether a picture could go to anybody: the tool opens on Ask, never on Never", function()
+    reset()
+    local function usable(features) return (Gates.usableByAny("nearby_text", features, "openai", { path = BOOK, ui = ui })) end
+    TestRunner:assertTrue(usable({}))
+    TestRunner:assertTrue(usable({ nearby_text_sharing = "ask" }))
+    TestRunner:assertFalse(usable({ nearby_text_sharing = "never" }))
+    TestRunner:assertTrue(usable({ nearby_text_sharing = "never", trusted_providers = { "ollama" } }), "a trusted provider may have it")
+    TestRunner:assertFalse(usable({ nearby_text_sharing = "never", trusted_providers = { "ollama" }, trusted_nearby_text = "never" }))
+    book_values = { [BOOK] = { koassistant_book_nearby_text = false } }
+    TestRunner:assertFalse(usable({ trusted_providers = { "ollama" } }), "the book's Never is everybody's")
+    book_values = {}
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [a run through the real dispatch]")
+
+local function upvalue(fn, name)
+    local i = 1
+    while true do
+        local n, v = debug.getupvalue(fn, i)
+        if not n then return nil end
+        if n == name then return v end
+        i = i + 1
+    end
+end
+local dispatch = assert(upvalue(Dialogs.executeDirectAction, "handlePredefinedPrompt"), "the dispatch")
+local sent, sent_messages, sent_config = 0, nil, nil
+local answer                -- what the provider answers (nil: nothing comes back)
+BTR.queryWith = function(_query_fn, messages, config, callback)
+    sent, sent_messages, sent_config = sent + 1, messages, config
+    if answer then callback(true, answer) end
+end
+
+local function run(action, features, opts)
+    opts = opts or {}
+    rec.stack, rec.shown = {}, {}
+    sent, sent_messages, sent_config = 0, nil, nil
+    local config = { provider = opts.provider or "anthropic", model = opts.model or "claude-opus-5-6",
+        provider_settings = {}, features = features }
+    dispatch(action, opts.text or features._picture.label, ui, config, nil, plugin, nil, opts.done or function() end)
+    return config
+end
+local function onPicture(more, kind)
+    local r = picture(kind)
+    local f = { _picture_notice_seen = true, _picture = { label = PictureMenu.label(r), record = r, page = 14, path = BOOK } }
+    for k, v in pairs(more or {}) do f[k] = v end
+    return f, r
+end
+
+TestRunner:test("the picture goes with the message that speaks of it, once", function()
+    reset({ _picture_notice_seen = true })
+    local f, r = onPicture()
+    run(explain, f)
+    TestRunner:assertEqual(sent, 1, "sent")
+    local with = {}
+    for i, m in ipairs(sent_messages) do
+        if m.pictures then with[#with + 1] = i end
+    end
+    TestRunner:assertEqual(#with, 1, "one message carries pictures")
+    local msg = sent_messages[with[1]]
+    TestRunner:assertEqual(#msg.pictures, 1)
+    TestRunner:assertEqual(msg.pictures[1].id, r.id)
+    has(msg.content, "The reader picked a part of a page of the book they are reading.")
+    has(msg.content, Pictures.STAND_IN, "the prompt speaks of it")
+    hasNot(msg.content, "Picture: part of page 12", "not by the reader's name for it")
+    hasNot(msg.content, "Selected text", "and no text is claimed")
+end)
+
+TestRunner:test("nothing around a selection is sent with a picture", function()
+    reset({ _picture_notice_seen = true })
+    local f = onPicture({ highlight_context_mode = "sentence", _selection_context_window = { before = "WORDS BEFORE. ", after = " WORDS AFTER." } })
+    run(explain, f)
+    TestRunner:assertEqual(sent, 1)
+    for _i, m in ipairs(sent_messages) do hasNot(m.content, "WORDS") end
+end)
+
+TestRunner:test("on Ask the run waits for the answer; Cancel sends nothing", function()
+    reset({ nearby_text_sharing = "ask" })
+    local f = onPicture({ nearby_text_sharing = "ask" })
+    run(explain, f)
+    TestRunner:assertEqual(sent, 0)
+    has(titleOf(rec:top()), "Explain will send to")
+    has(titleOf(rec:top()), "a picture of the part of page 12 you framed")
+    rec:tap("Cancel")
+    TestRunner:assertEqual(sent, 0)
+    f = onPicture({ nearby_text_sharing = "ask" })
+    run(explain, f)
+    rec:tap("Allow once")
+    TestRunner:assertEqual(sent, 1, "and Allow once sends")
+end)
+
+TestRunner:test("the first picture of a reader on Allow is told about, and Run runs", function()
+    reset({})
+    local f = onPicture()
+    f._picture_notice_seen = nil
+    run(explain, f)
+    TestRunner:assertEqual(sent, 0)
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Run | Cancel")
+    rec:tap("Run")
+    TestRunner:assertEqual(sent, 1)
+end)
+
+TestRunner:test("on Never the run is refused", function()
+    reset({ nearby_text_sharing = "never" })
+    run(explain, (onPicture({ nearby_text_sharing = "never" })))
+    TestRunner:assertEqual(sent, 0)
+    TestRunner:assertTrue(#rec.shown > 0, "and the reader is told")
+end)
+
+TestRunner:test("a model that reads none is asked about before anything else", function()
+    reset({ nearby_text_sharing = "ask" })
+    local f = onPicture({ nearby_text_sharing = "ask" })
+    run(explain, f, { provider = "zai", model = "glm-5.2" })
+    has(titleOf(rec:top()), "glm-5.2 does not read pictures")
+    rec:tap("Send it anyway")
+    has(titleOf(rec:top()), "Explain will send to", "then the question about the data")
+    rec:tap("Allow once")
+    TestRunner:assertEqual(sent, 1)
+end)
+
+TestRunner:test("an attached picture rides in a message of its own after the action's", function()
+    reset({ _picture_notice_seen = true })
+    local r = picture("page", "7")
+    Attachments.add(Attachments.makePicture(r, "Picture: page 7", BOOK))
+    local f = { _picture_notice_seen = true, _attachments_active = true }
+    run(explain, f, { text = "a passage of words" })
+    TestRunner:assertEqual(sent, 1)
+    local last = sent_messages[#sent_messages]
+    TestRunner:assertEqual(last.pictures and last.pictures[1].id, r.id)
+    has(last.content, "[Attached as a picture: a whole page of the book the reader is reading]")
+    local all = {}
+    for _i, m in ipairs(sent_messages) do all[#all + 1] = m.content end
+    has(table.concat(all, "\n"), "a passage of words", "the passage is still the words")
+end)
+
+TestRunner:test("an attached picture of another book is asked for by itself, by its own book, before the run", function()
+    local function attach()
+        local r = picture()
+        Attachments.add(Attachments.makePicture(r, "Picture: part of page 12", OTHER))
+        return r
+    end
+    local function start()
+        local f = { nearby_text_sharing = stored.nearby_text_sharing, _picture_notice_seen = true, _attachments_active = true }
+        run(explain, f, { text = "a passage of words" })
+        return f
+    end
+    -- Ask: the picture's line alone; Allow once stays with the picture
+    reset({ nearby_text_sharing = "ask", _picture_notice_seen = true })
+    local r = attach()
+    start()
+    TestRunner:assertEqual(sent, 0, "nothing before the answer")
+    has(titleOf(rec:top()), "a picture of the part of page 12 you framed")
+    rec:tap("Cancel")
+    TestRunner:assertEqual(sent, 0, "Cancel sends nothing")
+    TestRunner:assertEqual(#(Attachments.getList() or {}), 1, "and the picture is still attached")
+    local f = start()
+    rec:tap("Allow once")
+    TestRunner:assertEqual(sent, 1, "sent, and asked once")
+    TestRunner:assertEqual(f._data_once, nil, "the run's own book was given no allowance")
+    local last = sent_messages[#sent_messages]
+    TestRunner:assertEqual(last.pictures and last.pictures[1].id, r.id)
+    -- its own book's Never: refused, though this book and all books allow it
+    reset({ _picture_notice_seen = true })
+    attach()
+    book_values[OTHER] = { koassistant_book_nearby_text = false }
+    start()
+    TestRunner:assertEqual(sent, 0, "the other book's Never")
+    has(titleOf(rec:top()), "A picture of a page goes by this setting too.")
+    -- its own book's Allow: nothing is asked, whatever this book says
+    reset({ nearby_text_sharing = "ask", _picture_notice_seen = true })
+    attach()
+    book_values[OTHER] = { koassistant_book_nearby_text = true }
+    start()
+    TestRunner:assertEqual(sent, 1, "the other book's Allow")
+end)
+
+TestRunner:test("an action that searches the book first searches with the model picked for the picture", function()
+    reset({ _picture_notice_seen = true })
+    local saved_allowed, saved_gather = BTR.smartRetrievalAllowed, BTR.gatherForAction
+    local gathered
+    BTR.smartRetrievalAllowed = function() return true end
+    BTR.gatherForAction = function(opts) gathered = opts end
+    local looks_up = { id = "custom_looks_up", text = "Look it up", prompt = "Look up {highlighted_text}.",
+        context = "highlight", enabled = true, smart_retrieval = true }
+    local function direct(f)
+        rec.stack, rec.shown = {}, {}
+        gathered = nil
+        Dialogs.executeDirectAction(ui, looks_up, f._picture.label,
+            { provider = "zai", model = "glm-5.2", provider_settings = {}, features = f }, plugin)
+    end
+    local ok, err = pcall(function()
+        local f, r = onPicture()
+        direct(f)
+        TestRunner:assertEqual(gathered, nil, "nothing is searched before the question")
+        has(titleOf(rec:top()), "glm-5.2 does not read pictures")
+        f, r = onPicture()
+        f._picture.target = { provider = "anthropic", model = "claude-opus-5-6" }
+        direct(f)
+        TestRunner:assertTrue(gathered ~= nil, "searched")
+        TestRunner:assertEqual(gathered.config.provider, "anthropic")
+        TestRunner:assertEqual(gathered.config.model, "claude-opus-5-6")
+        TestRunner:assertEqual(gathered.pictures and gathered.pictures[1].id, r.id, "and it is shown the picture")
+        has(gathered.passage, "The reader picked a part of a page")
+        TestRunner:assertEqual(gathered.passage_page, 14, "with its page in the document (not the number the reader sees)")
+        -- on Ask the question comes before the search, which is shown the picture
+        reset({ nearby_text_sharing = "ask" })
+        local function asked()
+            local ask = onPicture({ nearby_text_sharing = "ask" })
+            ask._picture.target = { provider = "anthropic", model = "claude-opus-5-6" }
+            direct(ask)
+            TestRunner:assertEqual(gathered, nil, "nothing is searched before the answer")
+            has(titleOf(rec:top()), "a picture of the part of page 12 you framed")
+        end
+        asked()
+        rec:tap("Cancel")
+        TestRunner:assertEqual(gathered, nil, "Cancel searches nothing")
+        asked()
+        rec:tap("Allow once")
+        TestRunner:assertEqual(gathered and gathered.pictures and #gathered.pictures, 1, "Allow once searches")
+        sent = 0
+        gathered.on_complete("what the search found", { tool_calls = 1, trace = {} })
+        TestRunner:assertEqual(sent, 1, "and the run asks nothing more")
+    end)
+    BTR.smartRetrievalAllowed, BTR.gatherForAction = saved_allowed, saved_gather
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Translate on a picture is a model's work, whoever translates words", function()
+    reset({ _picture_notice_seen = true })
+    run(Actions.getById("translate"), (onPicture({ translate_engine = "google" })))
+    TestRunner:assertEqual(sent, 1, "a request to the model")
+    TestRunner:assertEqual(sent_config and sent_config.provider, "anthropic")
+end)
+
+TestRunner:test("a whole page's translation opens the translate window, a part's may stay in the popup", function()
+    reset({ _picture_notice_seen = true })
+    local popup = { minimal_popup_mode = "on" }
+    local Constants = require("koassistant.core.constants")
+    local saved = Constants.answersInPopup
+    Constants.answersInPopup = function() return true end
+    local function eligible(action, kind)
+        run(action, (onPicture(popup, kind)))
+        TestRunner:assertEqual(sent, 1, action.id .. " " .. kind)
+        return sent_config.features._minimal_popup_eligible == true
+    end
+    local translate = Actions.getById("translate")
+    local area, page, other = eligible(translate, "area"), eligible(translate, "page"), eligible(explain, "page")
+    Constants.answersInPopup = saved
+    TestRunner:assertTrue(area, "a part")
+    TestRunner:assertFalse(page, "a page: as Translate Page")
+    TestRunner:assertTrue(other, "another action stays where the reader keeps it")
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [a reply]")
+
+local function reply(history, features, model)
+    local done = {}
+    local up = PictureMenu.beforeReply(plugin, { history = history, features = features, provider = model and "zai" or "anthropic",
+        model = model or "claude-opus-5-6", path = BOOK, ui = ui,
+        on_cancel = function() done[#done + 1] = "cancel" end,
+        pick = function(p, m) done[#done + 1] = "pick " .. p .. "/" .. m end,
+        again = function() done[#done + 1] = "again" end }, function() done[#done + 1] = "go" end)
+    return up, done
+end
+local function chat(record)
+    local h = MessageHistory:new(nil, "Explain")
+    h:addUserMessage("the request", true, { record })
+    h:addAssistantMessage("an answer", "m")
+    h:addUserMessage("a question")
+    return h
+end
+
+TestRunner:test("a reply without a new picture asks nothing; what is left behind is said once per model", function()
+    reset({ _picture_notice_seen = true })
+    local h = chat(picture())
+    TestRunner:assertFalse((reply(h, stored)))
+    TestRunner:assertEqual(#rec.shown, 0, "the picture goes again: nothing to say")
+    TestRunner:assertFalse((reply(h, stored, "glm-5.2")))
+    has(titleOf(rec:top()), "glm-5.2 does not read pictures: the one from earlier in this chat is not sent to it.")
+    reply(h, stored, "glm-5.2")
+    TestRunner:assertEqual(#rec.shown, 1, "once")
+    -- a picture of an earlier session
+    h = chat({ id = "1x1-1", mime = "image/png", w = 1, h = 1, kind = "area" })
+    TestRunner:assertFalse((reply(h, stored)))
+    has(titleOf(rec:top()), "is not sent again")
+end)
+
+TestRunner:test("a new picture with a reply: the model first, then the reader's setting", function()
+    reset({ nearby_text_sharing = "ask" })
+    Attachments.add(Attachments.makePicture(picture(), "Picture: part of page 12", BOOK))
+    local h = chat(picture())
+    local up, done = reply(h, stored, "glm-5.2")
+    TestRunner:assertTrue(up)
+    has(titleOf(rec:top()), "glm-5.2 does not read pictures")
+    rec:tap("Send it anyway")
+    TestRunner:assertEqual(table.concat(done, ","), "again", "the reply starts over")
+    up, done = reply(h, stored, "glm-5.2")
+    TestRunner:assertTrue(up)
+    has(titleOf(rec:top()), "Reply will send to")
+    rec:tap("Allow once")
+    TestRunner:assertEqual(table.concat(done, ","), "go")
+end)
+
+TestRunner:test("a picture of a message that got no answer is still to be read", function()
+    reset({ _picture_notice_seen = true })
+    local h = MessageHistory:new(nil, "Chat")
+    h:addUserMessage("an attachment", true, { picture() })
+    h:addUserMessage("a question")
+    local up = reply(h, stored, "glm-5.2")
+    TestRunner:assertTrue(up, "the model question comes for it")
+    rec:tap("Cancel")
+end)
+
+-- The window a chat is shown in, made by the plugin's real code with the
+-- window itself left out: what stands in for it is the table it is made from.
+local showResponse = assert(upvalue(Dialogs.executeDirectAction, "showResponseDialog"), "the chat window")
+local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+local function chatWindow(history, config)
+    local saved_new = ChatGPTViewer.new
+    local window
+    ChatGPTViewer.new = function(_class, o)
+        o.update = o.update or function() end
+        window = o
+        return o
+    end
+    local ok, err = pcall(showResponse, "Explain", history, "a passage", function() end, config, BOOK, plugin,
+        { title = "B" }, nil, ui)
+    ChatGPTViewer.new = saved_new
+    _G.ActiveChatViewer = nil
+    if not ok then error(err, 0) end
+    return window
+end
+
+TestRunner:test("what goes with a reply joins the chat's record of what it was given", function()
+    reset({ _picture_notice_seen = true })
+    local h = MessageHistory:new(nil, "Explain")
+    h:addUserMessage("the request", true)
+    h:addAssistantMessage("an answer", "m")
+    h.data_kinds, h.provider = { "book_text" }, "anthropic"
+    local config = { provider = "anthropic", model = "claude-opus-5-6", provider_settings = {}, features = stored }
+    local window = chatWindow(h, config)
+    local r = picture()
+    Attachments.add(Attachments.makePicture(r, "Picture: part of page 12", BOOK))
+    sent, answer = 0, nil
+    window.onAskQuestion(window, "And this?")
+    TestRunner:assertEqual(sent, 1, "sent")
+    TestRunner:assertEqual(table.concat(h.data_kinds, ","), "book_text,nearby_text")
+    TestRunner:assertEqual(#(Attachments.getList() or {}), 0, "and it goes once")
+    local with = sent_messages[#sent_messages - 1]
+    TestRunner:assertEqual(with.pictures and with.pictures[1].id, r.id, "before the question")
+    has(sent_messages[#sent_messages].content, "And this?")
+    -- a reply with nothing attached adds nothing
+    window.onAskQuestion(window, "And then?")
+    TestRunner:assertEqual(table.concat(h.data_kinds, ","), "book_text,nearby_text")
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [the menu and the ways in]")
+
+TestRunner:test("Read as Text is on this menu alone, and an action that cannot take a picture is not", function()
+    local service = ActionService:new({ readSetting = function() return nil end, saveSetting = function() end, flush = function() end })
+    service:init()
+    local read = service:getAction("highlight", "read_as_text")
+    TestRunner:assertTrue(read ~= nil, "the menu finds it")
+    for _i, a in ipairs(service:getAllActions("highlight", true)) do
+        TestRunner:assertTrue(a.id ~= "read_as_text", "in no list of actions")
+    end
+    for _i, id in ipairs({ "dictionary", "quick_define", "deep", "wiki" }) do
+        local a = Actions.getById(id)
+        if a then TestRunner:assertFalse(ActionService.takesPicture(a), id) end
+    end
+    for _i, id in ipairs({ "translate", "explain", "quick_explain", "read_as_text" }) do
+        TestRunner:assertTrue(ActionService.takesPicture(Actions.getById(id)), id)
+    end
+end)
+
+TestRunner:test("the menu's list is the highlight menu's, then Read as Text", function()
+    local service = { asked = nil }
+    function service:getHighlightMenuActionObjects(has_book, file)
+        self.asked = tostring(has_book) .. " " .. tostring(file)
+        return { Actions.getById("translate"), Actions.getById("dictionary") or { id = "d", compact_view = true, context = "highlight" }, explain }
+    end
+    function service:getAction(_ctx, id) local a = Actions.getById(id) a.enabled = true return a end
+    plugin.action_service = service
+    local ids = {}
+    for _i, a in ipairs(PictureMenu.actions(plugin)) do ids[#ids + 1] = a.id end
+    TestRunner:assertEqual(table.concat(ids, ","), "translate,explain,read_as_text")
+    TestRunner:assertEqual(service.asked, "true " .. BOOK)
+end)
+
+TestRunner:test("an action on the menu and Chat/Action run on the picture, with the page it is on", function()
+    reset({ _picture_notice_seen = true })
+    local service = plugin.action_service
+    plugin.action_service = {
+        getHighlightMenuActionObjects = function() return { explain } end,
+        getAction = function() return nil end,
+    }
+    local saved = { Dialogs.executeDirectAction, Dialogs.showChatGPTDialog, plugin._checkRequirements }
+    local ran = {}
+    Dialogs.executeDirectAction = function(_ui, action, text, config) ran[#ran + 1] = { action.id, text, config.features._picture } end
+    Dialogs.showChatGPTDialog = function(_ui, text, config) ran[#ran + 1] = { "chat", text, config.features._picture } end
+    plugin._checkRequirements = function() return false end
+    local ok, err = pcall(function()
+        for _i, name in ipairs({ "Explain", "Chat/Action" }) do
+            local record, closed = picture("area", "xii"), 0
+            PictureMenu.show(plugin, { record = record, page = 14 }, { close = function() closed = closed + 1 end })
+            local button
+            for _r, row in ipairs(rec:top().buttons) do
+                for _b, b in ipairs(row) do if (b.text or ""):find(name, 1, true) then button = b end end
+            end
+            TestRunner:assertTrue(button ~= nil, name .. " is on the menu")
+            button.callback()
+            local got = ran[#ran]
+            TestRunner:assertEqual(#ran .. " " .. closed, _i .. " 1", "it runs, and the page closes")
+            TestRunner:assertEqual(got[2], "Picture: part of page xii")
+            TestRunner:assertTrue(got[3].record == record and got[3].label == got[2] and got[3].path == BOOK)
+            TestRunner:assertEqual(got[3].page, 14, "the document's own number beside the one the reader sees")
+        end
+    end)
+    Dialogs.executeDirectAction, Dialogs.showChatGPTDialog, plugin._checkRequirements = saved[1], saved[2], saved[3]
+    plugin.action_service = service
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Select from Page: without a book a word, on Never a refusal, else the page", function()
+    local opened
+    PagePicker.show = function(_ui, o) opened = o return { close = function() end } end
+    reset({})
+    PictureMenu.open({ ui = {}, settings = plugin.settings })
+    has(titleOf(rec:top()), "Please open a book first")
+    TestRunner:assertEqual(opened, nil)
+    reset({ nearby_text_sharing = "never" })
+    PictureMenu.open(plugin)
+    TestRunner:assertEqual(opened, nil)
+    has(titleOf(rec:top()), "Select from Page")
+    reset({ nearby_text_sharing = "ask" })
+    PictureMenu.open(plugin)
+    TestRunner:assertTrue(opened ~= nil and #rec.shown == 0, "on Ask it opens, and asks nothing yet")
+    TestRunner:assertEqual(opened.page or opened.frame, nil)
+    PictureMenu.open(plugin, { page = 3, frame = { x0 = 0.1 } })
+    TestRunner:assertEqual(opened.page .. "/" .. opened.frame.x0, "3/0.1", "a selection's page and place are handed on")
+end)
+
+TestRunner:test("the Attach row: judged for the chat's provider, a pick is staged, a Cancel is not", function()
+    local opened
+    PagePicker.show = function(_ui, o) opened = o return { close = function() end } end
+    local calls = {}
+    local opts = { features = stored, provider = "openai", ui = ui, done = function() calls[#calls + 1] = "done" end }
+    reset({ nearby_text_sharing = "never", trusted_providers = { "ollama" } })
+    opts.features = stored
+    PictureMenu.attach(plugin, opts)
+    TestRunner:assertEqual(opened, nil, "a trusted provider does not help a chat with another one")
+    TestRunner:assertEqual(#calls, 0)
+    reset({ nearby_text_sharing = "ask" })
+    opts.features = stored
+    PictureMenu.attach(plugin, opts)
+    TestRunner:assertEqual(#calls, 0)
+    opened.on_cancel()
+    TestRunner:assertEqual(#calls, 1, "a Cancel brings the window back")
+    TestRunner:assertEqual(#(Attachments.getList() or {}), 0)
+    local freed, closed = 0, 0
+    opened.on_pick({ record = picture("page", "7"), bb = { free = function() freed = freed + 1 end } },
+        { close = function() closed = closed + 1 end })
+    TestRunner:assertEqual(freed .. "," .. closed, "1,1")
+    local entry = Attachments.getList()[1]
+    TestRunner:assertEqual(entry.type .. "/" .. entry.label .. "/" .. entry.path, "picture/Picture: page 7/" .. BOOK)
+    TestRunner:assertEqual(#rec.shown, 0, "nothing is asked at a pick")
+end)
+
+-- (a window shown while KOReader's keyboard is up opens beneath it, its buttons
+-- behind the keys: the keyboard goes before anything can ask. What the other
+-- buttons open: WindowButtons.overKeyboard, test_window_buttons)
+TestRunner:test("the keyboard is away before a Send can ask anything", function()
+    local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/dialogs.lua", "r"))
+    local dialogs = f:read("*a")
+    f:close()
+    local before_asking = assert(dialogs:match("Type a message first, or tap an action button%.(.-)\n%s*local scope_block\n"),
+        "the start of the input window's Send")
+    has(before_asking, "input_dialog:onCloseKeyboard()", "Send")
+end)
+
+TestRunner:test("the Attach list has the page's row, after the notebook", function()
+    reset({})
+    Dialogs.showAttachMenu({ configuration = { provider = "anthropic", features = stored }, ui = ui, plugin = plugin,
+        document_path = BOOK, chips_book_or_highlight = true }).open()
+    TestRunner:assertEqual(#rec.shown, 1)
+    has(table.concat(rec:texts(), " | "), "Notebook (this book) | Select from Page… | Artifact…")
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [what the chat's record says]")
+
+TestRunner:test("a picture is the text around what was tapped, on the chat's record and at its next provider", function()
+    TestRunner:assertEqual(table.concat(DataAccess.carriedKinds({ picture = { id = "x" } }), ","), "nearby_text")
+    TestRunner:assertEqual(table.concat(DataAccess.carriedKinds({ _attached_kinds = { "notebook", "nearby_text" } }), ","), "notebook,nearby_text")
+    TestRunner:assertEqual(table.concat(DataAccess.joinKinds({ "highlights" }, { "nearby_text", "book_text" }), ","), "book_text,highlights,nearby_text")
+    TestRunner:assertEqual(DataAccess.joinKinds(nil, {}), nil, "nothing joined to nothing is no record")
+    has(DataAccess.chatAmounts({ { pictures = { {} } } }).nearby_text, "picture of the page")
+    hasNot(DataAccess.chatAmounts({ {} }).nearby_text, "picture")
+end)
+
+TestRunner:test("what is attached goes on the record of the chat it goes to", function()
+    reset({})
+    local text, pictures, kinds = Attachments.buildMessage({
+        { type = "notebook", text = "NOTES", book_title = "B" },
+        Attachments.makePicture(picture(), "Picture: part of page 12", BOOK),
+        { type = "note", text = "typed" },
+    })
+    has(text, "NOTES") has(text, "typed")
+    has(text, "[Attached as a picture: a part of a page of the book the reader is reading]")
+    TestRunner:assertEqual(#pictures, 1)
+    TestRunner:assertEqual(table.concat(kinds, ","), "notebook,nearby_text")
+    TestRunner:assertEqual((Attachments.buildMessage({})), nil)
+    local _t, none = Attachments.buildMessage({ { type = "note", text = "typed" } })
+    TestRunner:assertEqual(none, nil)
+end)
+
+TestRunner:test("an action's run keeps on its chat's record what was attached to it", function()
+    local function record(features, staged, text)
+        reset({ _picture_notice_seen = true })
+        for _i, e in ipairs(staged) do Attachments.add(e) end
+        local history
+        answer = "An answer."
+        run(explain, features, { text = text, done = function(h) history = h end })
+        answer = nil
+        TestRunner:assertEqual(sent, 1, "sent")
+        assert(type(history) == "table", "the run came back with its chat")
+        return table.concat(history.data_kinds or {}, ",")
+    end
+    local function features(more)
+        local f = { _picture_notice_seen = true, _attachments_active = true }
+        for k, v in pairs(more or {}) do f[k] = v end
+        return f
+    end
+    TestRunner:assertEqual(record(features(), {}, "a passage"), "", "nothing attached, nothing on it")
+    TestRunner:assertEqual(record(features(), { Attachments.makePicture(picture(), "Picture: part of page 12", BOOK) }, "a passage"),
+        "nearby_text", "a picture")
+    -- (an artifact names what it was made from)
+    TestRunner:assertEqual(record(features({ enable_book_text_extraction = true }),
+        { { type = "artifact", label = "Summary", text = "WORDS", used_book_text = true } }, "a passage"),
+        "book_text", "a saved result")
+    TestRunner:assertEqual(record(onPicture(), {}), "nearby_text", "the picture the run is about")
+end)
+
+TestRunner:test("the last chat's opening message says whether it is about a picture", function()
+    TestRunner:assertTrue(chat(picture()):isAboutPicture())
+    local h = MessageHistory:new(nil, "Chat")
+    h:addUserMessage("words", true)
+    h:addUserMessage("an attachment", true, { picture() })
+    TestRunner:assertFalse(h:isAboutPicture())
+end)
+
+--------------------------------------------------------------------------------
+
+ModelOverrides.recordLearned, ModelOverrides.learned = saved_record, saved_learned
+rec:restore()
+for _i = #stood_in, 1, -1 do package.loaded[stood_in[_i].name] = stood_in[_i].value end
+local mine = {}
+for name in pairs(package.loaded) do
+    if name:match("^koassistant%.") then mine[#mine + 1] = name end
+end
+for _i, name in ipairs(mine) do package.loaded[name] = nil end
+for name, mod in pairs(loaded_before) do package.loaded[name] = mod end
+
+return TestRunner:summary()

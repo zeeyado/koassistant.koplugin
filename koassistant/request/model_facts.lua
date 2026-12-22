@@ -25,6 +25,7 @@ Facts (every field optional):
   tools           whether it takes tool declarations
   forced_tool     whether a forced tool call is accepted
   temperature     whether a temperature is taken
+  pictures        whether it reads a picture in a message
   max_output      the longest answer, in tokens
   context         the input window, in tokens
   retires         the day the provider stops serving it ("YYYY-MM-DD")
@@ -91,6 +92,16 @@ local function knownEffort(v)
     return type(v) == "string" and EFFORT_RANK[v] and v or nil
 end
 
+-- Whether a list of input kinds names pictures ("image", "image/png"); nil
+-- where there is no such list
+local function takesPictures(kinds)
+    if type(kinds) ~= "table" or #kinds == 0 then return nil end
+    for _idx, kind in ipairs(kinds) do
+        if type(kind) == "string" and kind:match("^image") then return true end
+    end
+    return false
+end
+
 local READERS = {}
 
 -- Anthropic, GET /v1/models and /v1/models/{id}: `capabilities.thinking.types`
@@ -105,6 +116,7 @@ function READERS.anthropic(entry)
         retires = day(entry.retires_at),
     }
     local caps = tbl(entry.capabilities)
+    facts.pictures = supported(caps, "image_input")
     local thinking = caps and tbl(caps.thinking)
     if not thinking then return facts end
     if thinking.supported == false then
@@ -171,6 +183,8 @@ function READERS.openrouter(entry)
     elseif has then
         facts.reasoning = has.reasoning == true
     end
+    local architecture = tbl(entry.architecture)
+    facts.pictures = architecture and takesPictures(architecture.input_modalities)
     local top = tbl(entry.top_provider)
     facts.max_output = top and count(top.max_completion_tokens) or nil
     facts.context = count(entry.context_length)
@@ -207,6 +221,8 @@ function READERS.opencode(entry)
             end
         end
     end
+    local modalities = tbl(entry.modalities)
+    facts.pictures = modalities and takesPictures(modalities.input)
     local limit = tbl(entry.limit)
     if limit then
         facts.max_output = count(limit.output)

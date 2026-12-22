@@ -3865,6 +3865,7 @@ function ChatGPTViewer:askAnotherQuestion()
             end
             require("koassistant.ui.action_hold").showSend(current_instance._plugin, {
               base = base,
+              picture = require("koassistant.request.attachments").hasType("picture") or nil,
               session = { quick = cfg_features._session_quick_answer == true },
               run = function(variant)
                 cfg.features = cfg.features or {}
@@ -7579,11 +7580,7 @@ function ChatGPTViewer:chatGearRows(close, after)
         local provider, model = require("koassistant.ui.dialogs").replyTarget(viewer.configuration, plugin)
         return provider == plugin:getCurrentProvider() and model == plugin:getCurrentModel()
       end,
-      pick = function(provider, model)
-        local cfg = require("koassistant.ui.dialogs").privateChatConfig(viewer)
-        cfg.features = cfg.features or {}
-        cfg.features._session_model = { provider = provider, model = model }
-      end,
+      pick = function(provider, model) viewer:pickChatModel(provider, model) end,
       -- the reply's own rule reads this as "the reader's model as it is at
       -- the send" (applyQuickReplyOverrides), so a chat started on another
       -- model follows too
@@ -7595,6 +7592,15 @@ function ChatGPTViewer:chatGearRows(close, after)
     },
     language = self:chatLanguageSpec(),
   })
+end
+
+--- This chat's own model from now on (its gear's pick, and the one picked when
+--- a picture was to go to a model that reads none): the reader's model stays
+--- what it is.
+function ChatGPTViewer:pickChatModel(provider, model)
+  local cfg = require("koassistant.ui.dialogs").privateChatConfig(self)
+  cfg.features = cfg.features or {}
+  cfg.features._session_model = { provider = provider, model = model }
 end
 
 --- The chat's AI response language, for its gear (B893): nil when its system

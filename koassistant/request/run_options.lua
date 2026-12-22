@@ -252,6 +252,8 @@ function RunOptions.button(e, model_only, st)
         local p, m = RunOptions.variantTarget(e, st.tier_base, st.resolveTier)
         if not p or not m then return nil end
         if st.configured and not st.configured(p) then return nil end
+        -- (on a picture of the page: a model that reads none)
+        if st.reads and not st.reads(p, m) then return nil end
         -- The model a normal tap already uses changes nothing
         if p == st.base.provider and m == st.base.model then return nil end
         v.provider, v.model = p, m
@@ -315,7 +317,8 @@ end
 --- @param plugin table AskGPT instance
 --- @param action table
 --- @param opts table { surface, book_file (file-browser row), session = { quick, web, web_touched } (input dialog chips),
----   base = {provider, model}|nil (a chat's own model: the reply's long-press on Send) }
+---   base = {provider, model}|nil (a chat's own model: the reply's long-press on Send),
+---   picture = true when the run is about a picture of the page (B085) }
 --- Whether a run of this action carries the book's name at all: a book or
 --- library action does (its book line, or the books it is about), a highlight
 --- action only with include_book_context or a title or author placeholder in
@@ -440,9 +443,10 @@ function RunOptions.stateFor(plugin, action, opts)
     end
 
     -- Who translates (B785): the plugin's own Translate, by the same resolver
-    -- the dispatch asks (this book, then all books)
+    -- the dispatch asks (this book, then all books). A picture is a model's to
+    -- read, whoever translates words
     local engine = { applies = false }
-    if require("koassistant.request.machine_translate").appliesTo(action) then
+    if not opts.picture and require("koassistant.request.machine_translate").appliesTo(action) then
         engine = { applies = true, current = BookSettings.resolveTranslateEngine(ds, features) }
     end
 
@@ -468,6 +472,9 @@ function RunOptions.stateFor(plugin, action, opts)
             if not filter_on then return true end
             return plugin:isProviderConfigured(p)
         end,
+        reads = opts.picture and function(p, m)
+            return ModelConstraints.readsPictures(p, m) ~= false
+        end or nil,
         resolveTier = ModelLists.resolveTierTarget,
         emoji = features.enable_emoji_icons == true,
     }

@@ -6,6 +6,7 @@ local Defaults = require("koassistant.api.defaults")
 local ResponseParser = require("koassistant.api.response_parser")
 local DebugUtils = require("koassistant.core.debug_utils")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local Pictures = require("koassistant.request.pictures")
 
 local CohereHandler = BaseHandler:new()
 
@@ -42,7 +43,7 @@ function CohereHandler:buildRequestBody(message_history, config)
         if msg.role ~= "system" and hasContent(msg) then
             table.insert(request_body.messages, {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = msg.content,
+                content = Pictures.content(msg, "chat", "cohere", model),
             })
         end
     end
@@ -99,7 +100,7 @@ function CohereHandler:query(message_history, config)
         if msg.role ~= "system" and hasContent(msg) then
             table.insert(request_body.messages, {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = msg.content,
+                content = Pictures.content(msg, "chat", "cohere", model),
             })
         end
     end

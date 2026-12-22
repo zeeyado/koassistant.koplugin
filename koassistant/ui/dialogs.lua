@@ -1070,6 +1070,7 @@ local DISPATCH_TRANSIENTS = {
         "_quick_answer_active", "_reasoning_override_active", "_model_override_active",
         "_session_quick_answer", "_chat_view_mode", "_session_reasoning", "_session_model",
         "_session_book_info", "_session_language", "_run_variant", "_start_in_background",
+        "_picture_model",
     },
     later = {
         "_attachments_active", "_xray_context_prefix", "_non_document_selection",
@@ -1339,7 +1340,8 @@ end
 --            preset's provider+tier pick),
 --          provider_title|nil (title for the provider stage),
 --          start_provider|nil — open on this provider's models, with an
---            "Other provider…" row (the hold menu's "More models…") }
+--            "Other provider…" row (the hold menu's "More models…"),
+--          only|nil: function(provider, model) -> boolean, the models listed }
 local function pickProviderModel(opts)
     local ButtonDialog = require("ui/widget/buttondialog")
     local ModelLists = require("koassistant.request.model_lists")
@@ -1357,7 +1359,8 @@ local function pickProviderModel(opts)
         local filter = plugin and plugin.hasAnyRealApiKey and plugin:hasAnyRealApiKey()
         for _idx, fav in ipairs(RunOptions.favoriteModels(features)) do
             local f = fav
-            if not filter or plugin:isProviderConfigured(f.provider) then
+            if (not filter or plugin:isProviderConfigured(f.provider))
+                    and (not opts.only or opts.only(f.provider, f.model)) then
                 local is_current = current and current.provider == f.provider and current.model == f.model
                 local label = (is_current and "● " or "○ ") .. RunOptions.FAVORITE_MARK .. f.model
                 if f.provider ~= here then
@@ -1401,6 +1404,13 @@ local function pickProviderModel(opts)
             end
         else
             models = ModelLists[provider_id] or {}
+        end
+        if opts.only then
+            local fitting = {}
+            for _idx, m in ipairs(models) do
+                if opts.only(provider_id, m) then table.insert(fitting, m) end
+            end
+            models = fitting
         end
         local buttons = {}
         if provider_row then
@@ -2943,7 +2953,21 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     provider = cfg.provider or cfg.default_provider,
                     path = document_path, ui = ui_instance,
                     on_cancel = function() viewer.reply_draft = question end,
-                }, function() viewer.onAskQuestion(viewer, question, true) end) then
+                }, function() viewer.onAskQuestion(viewer, question, "given", without) end) then
+                return
+            end
+            -- The pictures that go with it (B085): whether this chat's model
+            -- reads them, and whether they may go (access_ok = true: all of it
+            -- is answered, "given": what the chat was given before is)
+            if access_ok ~= true and require("koassistant.ui.picture_menu").beforeReply(plugin, {
+                    history = history, features = cfg.features,
+                    provider = cfg.provider or cfg.default_provider,
+                    model = require("koassistant.request.model_constraints").dispatchModel(cfg),
+                    path = document_path, ui = ui_instance,
+                    on_cancel = function() viewer.reply_draft = question end,
+                    pick = function(provider, model) viewer:pickChatModel(provider, model) end,
+                    again = function() viewer.onAskQuestion(viewer, question, nil, without) end,
+                }, function() viewer.onAskQuestion(viewer, question, true, without) end) then
                 return
             end
 
@@ -3076,10 +3100,13 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             do
                 local A = require("koassistant.request.attachments")
                 -- The notebook's consent, again, for the provider this reply goes to
-                local attach_msg = A.buildMessage(A.forProvider(A.getList(), cfg.features,
+                local attach_msg, attach_pictures, attach_kinds = A.buildMessage(A.forProvider(A.getList(), cfg.features,
                     cfg.provider or cfg.default_provider, ui_instance))
                 if attach_msg then
-                    history:addUserMessage(attach_msg, true)
+                    history:addUserMessage(attach_msg, true, attach_pictures)
+                    -- (what it holds joins the chat's record of what it was given)
+                    history.data_kinds = require("koassistant.ui.data_access").joinKinds(
+                        history.data_kinds, attach_kinds)
                     A.clear()
                 end
             end
@@ -3961,14 +3988,19 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         end
     end
 
+    -- A picture of the page in place of the passage (B085, Select from Page):
+    -- its entry on the run's own config, nil for a passage of words
+    local picture = config and require("koassistant.request.pictures").passage(config.features, highlightedText)
+
     -- Who translates (B785). The plugin's own Translate on KOReader's
     -- translator sends the text and two language codes to Google and nothing
     -- else: the funnel below has nothing to ask (a page's text was asked for by
     -- Translate Page, with Google named as where it goes), and nothing of the
     -- prompt, the book or the text around the selection is gathered for it
     -- Words typed along with Translate are an instruction, and that is a model's
+    -- (and so is a picture: Google is given words)
     local machine_run = false
-    if prompt.id == "translate" and not prompt.local_handler and config and config.features
+    if prompt.id == "translate" and not picture and not prompt.local_handler and config and config.features
             and type(highlightedText) == "string" and highlightedText:find("%S")
             and not (type(additional_input) == "string" and additional_input:find("%S")) then
         -- (the run's own book where it names one: text selected in a window
@@ -4022,10 +4054,23 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         cf._data_no_question = nil
         if not skip then
             local DataAccess = require("koassistant.ui.data_access")
+            -- The pictures that go with it, its passage and the attached ones
+            -- (B085). A model that reads none is told of before anything is
+            -- asked about them, and the one picked for them takes the run
+            local PictureMenu = require("koassistant.ui.picture_menu")
+            local pictures = PictureMenu.ofRun(prompt, highlightedText, cf)
+            if pictures then
+                cf._run_variant = PictureMenu.variant(cf, pictures, cf._run_variant)
+                if PictureMenu.askForRun(plugin, prompt, config, pictures, { variant = cf._run_variant, ui = ui,
+                        on_cancel = function() dropDispatchTransients(cf) end }, function()
+                    handlePredefinedPrompt(prompt, highlightedText, ui, configuration, existing_history,
+                        plugin, additional_input, on_complete, book_metadata)
+                end) then return nil end
+            end
             local asked = DataAccess.askForDispatch(plugin, prompt, cf, ui, config, function()
                 handlePredefinedPrompt(prompt, highlightedText, ui, configuration, existing_history,
                     plugin, additional_input, on_complete, book_metadata)
-            end)
+            end, pictures)
             if asked then return nil end  -- continuation via the question's answer
         end
     end
@@ -4344,6 +4389,8 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         if prompt.id and prompt.context == "highlight"
                 and not (temp_config.features and temp_config.features.is_full_page_translate)
                 and temp_config.features._start_in_background ~= true
+                -- (a whole page as a picture is Translate Page by another door, B085)
+                and not (prompt.translate_view and picture and picture.record.kind == "page")
                 and require("koassistant.core.constants").answersInPopup(f, prompt.id) then
             -- Dict-window guard, dispatch side: launched FROM an open dictionary
             -- window (KOA buttons on DictQuickLookup — it stays up during the
@@ -4567,6 +4614,9 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         -- is exact. Model-facing string, untranslated like the prefix.
         -- (a selection made in a window is a selection: the note says where)
         selection_label = (xray_prefix and not window_chat) and "From the X-Ray entry:" or nil,
+        -- The picture that is the passage (B085): the builder says so where a
+        -- prompt quotes the passage, and the note says what was picked
+        picture = picture and picture.record or nil,
         -- Background auto-update marker (read by the abort/guard/pre-send checks)
         _background_request = background_request or nil,
         -- Auto-create marker (§5 decision 1): permits the fresh path in the §4 abort
@@ -4589,6 +4639,9 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         _ladder_fresh = ladder_fresh or nil,
     }
     message_data._merge_payload = merge_payload
+    if message_data.picture then
+        message_data.request_prefix = require("koassistant.request.pictures").passageNote(message_data.picture)
+    end
     logger.dbg("KOAssistant: message_data.book_metadata=", message_data.book_metadata and "present" or "nil")
 
     -- Build dynamic quiz instructions from settings (for interactive quiz actions).
@@ -4702,7 +4755,9 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             end
         end
         local ctx_after_limit = contextAfterLimit(config.features, ctx_spoiler_on)
-        if has_dict_channel and not non_document_selection
+        -- (a picture has no words around it: whatever KOReader still holds
+        -- selected is another passage)
+        if has_dict_channel and not non_document_selection and not message_data.picture
                 and (not message_data.context or message_data.context == "") then
             -- Resolved per-book > global mode; "none" extracts nothing
             local context_chars = config.features.dictionary_context_chars or 100
@@ -4795,6 +4850,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         -- A machine translation sends the selection alone: the text around it
         -- is not gathered into a chat that never asked for it (B785)
         if machine_run then sc_mode = nil end
+        if message_data.picture then sc_mode = nil end
         if config.features._forced_surrounding_context then
             if prompt.use_surrounding_context then
                 message_data.surrounding_context = config.features._forced_surrounding_context
@@ -5979,7 +6035,7 @@ if prune_book_text then
         local outline = require("koassistant.tools.book_tools").xrayOutlineBlock(ui, end_page, full)
         if outline then consolidated_message = consolidated_message .. "\n\n" .. outline end
     end
-    history:addUserMessage(consolidated_message, true)
+    history:addUserMessage(consolidated_message, true, message_data.picture and { message_data.picture } or nil)
 
     -- Attach chip (attach_plan.md §4): staged attachments follow the action's
     -- consolidated message as their own is_context message (gather-bundle
@@ -5989,10 +6045,11 @@ if prune_book_text then
         local Attachments = require("koassistant.request.attachments")
         -- Their consent, again, for the provider this request goes to: on the
         -- run's own copy, which holds what was allowed once (B999)
-        local attach_msg = Attachments.buildMessage(Attachments.forProvider(
+        local attach_msg, attach_pictures, attach_kinds = Attachments.buildMessage(Attachments.forProvider(
             Attachments.getList(), temp_config.features, effective_provider, ui))
         if attach_msg then
-            history:addUserMessage(attach_msg, true)
+            history:addUserMessage(attach_msg, true, attach_pictures)
+            message_data._attached_kinds = attach_kinds
         end
         -- Consume-and-clear: attachments are single-send context. Clearing here
         -- (not only at the next fresh input-open) keeps the module list empty when
@@ -7482,10 +7539,14 @@ end
 local function runSmartRetrieval(action, action_id, highlighted_text, ui_instance, config, plugin, proceed)
     config.features = config.features or {}
     config.features._source_mode = "smart_retrieval"
+    local Pictures = require("koassistant.request.pictures")
+    local picture = Pictures.passage(config.features, highlighted_text)
     BookToolRunner.gatherForAction({
         -- What the action asks, not its name alone (B992)
         question = BookToolRunner.actionTask({ text = action.text or action_id, prompt = action.prompt }),
-        passage = highlighted_text,
+        passage = picture and Pictures.passageNote(picture.record) or highlighted_text,
+        passage_page = picture and picture.page or nil,
+        pictures = picture and { picture.record } or nil,
         query_fn = queryChatGPT,
         config = config,
         ui = ui_instance,
@@ -7550,6 +7611,21 @@ local function gatherConfig(config, run_variant)
     return copy
 end
 
+-- A picture as the passage (B085): a search of the book reads it too, so the
+-- question about a model that reads none comes before the search, as it does
+-- at the dispatch (which then finds it answered).
+-- @param again function  starts the run again after an answer
+-- @return boolean true when the question is up, table|nil the run option to go on with
+local function pictureModelFirst(spec, again)
+    local PictureMenu = require("koassistant.ui.picture_menu")
+    local features = spec.config.features
+    local pictures = PictureMenu.ofRun(spec.action, spec.text, features)
+    if not pictures then return false, spec.run_variant end
+    local variant = PictureMenu.variant(features, pictures, spec.run_variant)
+    return PictureMenu.askForRun(spec.plugin, spec.action, spec.config, pictures, { variant = variant, ui = spec.ui,
+        on_cancel = function() dropDispatchTransients(features) end }, again), variant, pictures
+end
+
 --- A passage's run with its source decided (B974): THE one path from a pick
 --- to a run, for the input window and for every direct door, so that a pick
 --- means the same wherever it was made. `pick` is the scope and source
@@ -7604,6 +7680,8 @@ local function runWithSource(spec, pick)
         spec.run()
         return
     end
+    local model_asked, variant, pictures = pictureModelFirst(spec, function() runWithSource(spec, pick) end)
+    if model_asked then return end
     -- (kept for the run whose model cannot search, below)
     local picked_scope = features._highlight_section_scope
     -- Round 4 (maintainer): the SCOPE pick governs the tool session: "full" =
@@ -7612,7 +7690,7 @@ local function runWithSource(spec, pick)
     -- whatever the posture. The section-extraction transient is dropped: the
     -- tools own the bound here, and the gathered bundle replaces extraction.
     features._highlight_section_scope = nil
-    local gather_config = gatherConfig(config, spec.run_variant)
+    local gather_config = gatherConfig(config, variant)
     if gather_config ~= config
             and not BookToolRunner.smartRetrievalAllowed(gather_config, spec.ui, { offer = true }) then
         -- No gather: the book's text instead (judged for the run's provider),
@@ -7636,7 +7714,7 @@ local function runWithSource(spec, pick)
     end
     -- (a Cancel or a refusal drops the run's transients there, as at the dispatch)
     local asked = require("koassistant.ui.data_access").askForDispatch(spec.plugin, spec.action,
-        features, spec.ui, gather_config, gather)
+        features, spec.ui, gather_config, gather, pictures)
     if not asked then gather() end
 end
 
@@ -7792,6 +7870,19 @@ local function showAttachMenu(opts)
                         kinds = { "notebook" }, action_name = _("Attach"),
                         amounts = { notebook = _("your notebook for this book") },
                     }, stage)
+                end,
+            }})
+        end
+        -- The page on the screen, or a part of it, as a picture (B085)
+        if require("koassistant.ui.picture_menu").canAttach(ui_instance) then
+            table.insert(rows, {{
+                text = T(_("%1…"), require("koassistant.ui.page_picker").NAME),
+                callback = function()
+                    UIManager:close(type_dialog)
+                    require("koassistant.ui.picture_menu").attach(plugin, {
+                        features = feats, provider = configuration.provider, ui = ui_instance,
+                        done = on_change,
+                    })
                 end,
             }})
         end
@@ -10217,7 +10308,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         }
                         UIManager:show(dialog)
                     end
-                if feats.is_book_context then
+                -- (a picture of the page has no text around it: the book's
+                -- text alone, B085)
+                if feats.is_book_context
+                        or require("koassistant.request.pictures").passage(feats, highlighted_text) then
                     -- Book facet: pick a text range to attach to the sent message.
                     -- Label is a COUNT like the Attach chip (maintainer 2026-08-17):
                     -- the chip is too small for content names — tap shows the detail.
@@ -10499,6 +10593,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     })
                     return
                 end
+                -- What is asked on the way would open beneath KOReader's keyboard,
+                -- with its buttons behind it
+                input_dialog:onCloseKeyboard()
                 -- Session Scope pick (flexible_scope_plan.md phase 3): resolve into an
                 -- attachable text block BEFORE closing the dialog, so a Cancel on the
                 -- size warning — or an invalid pick — keeps the typed input intact.
@@ -10581,26 +10678,30 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             da_amounts.book_list = DAl.libraryAmounts(lib_folders_now)
                         end
                     end
-                    if #da_kinds > 0 then
-                        local DA = require("koassistant.ui.data_access")
-                        local da_opts = {
+                    -- The picture of the page this window is about, and the
+                    -- attached ones (B085): a model that reads none is told
+                    -- of first, then their line joins this question
+                    local pictures = require("koassistant.ui.picture_menu").ofMessage(
+                        highlighted_text, configuration.features)
+                    if pictures and require("koassistant.ui.picture_menu").askForSend(plugin, configuration, send_rv,
+                            function(variant)
+                                configuration.features._send_run_variant = variant
+                                send_button.callback()
+                            end) then
+                        return
+                    end
+                    if (#da_kinds > 0 or pictures) and require("koassistant.ui.data_access").askForMessage(plugin, {
                             features = configuration.features, ui = ui_instance, path = document_path,
                             kinds = da_kinds, amounts = da_amounts, action_name = _("Send"),
                             provider = send_rv and send_rv.provider
                                 or require("koassistant.ui.dialogs").effectiveDispatchProvider(
                                     configuration.features, nil, configuration.provider),
-                        }
-                        local da_needs = DA.needsFor(nil, da_opts)
-                        local da_plan = DA.plan(da_needs)
-                        if da_plan.refused or #da_plan.asked > 0 then
-                            da_opts.needs = da_needs
-                            DA.withAccess(plugin, nil, da_opts, function()
-                                configuration.features._data_send_asked = true
-                                configuration.features._send_run_variant = send_rv
-                                send_button.callback()
-                            end)
-                            return
-                        end
+                        }, pictures, function()
+                            configuration.features._data_send_asked = true
+                            configuration.features._send_run_variant = send_rv
+                            send_button.callback()
+                        end) then
+                        return
                     end
                 end
                 configuration.features._data_send_asked = nil
@@ -10769,6 +10870,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- Build consolidated message parts (no system/domain - they're in config.system now)
                     local parts = {}
                     local scope_attached = false  -- set by the book branch's Scope-chip block
+                    local passage_picture         -- the picture in place of a selection (its record)
 
                     -- For book-info level "full": gather reading position to append to the book
                     -- line. Respects Basic Stats; silently adds nothing when unavailable.
@@ -10932,7 +11034,14 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             table.insert(parts, send_prefix)
                             table.insert(parts, "")
                         end
-                        table.insert(parts, "Selected text:")
+                        -- A picture of the page stands for the passage (B085): the
+                        -- line that says so in place of the selected text
+                        local picture = require("koassistant.request.pictures").passage(
+                            configuration.features, highlighted_text)
+                        passage_picture = picture and picture.record
+                        if picture then sent_kinds.nearby_text = true end
+                        table.insert(parts, picture
+                            and require("koassistant.request.pictures").passageNote(picture.record) or "Selected text:")
                         -- An X-Ray chat's "Your highlights" block was judged when its
                         -- entry page was built: judge it again for the provider this
                         -- Send goes to (B396 d). Inline requires (60-upvalue cap).
@@ -10944,7 +11053,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                     or require("koassistant.ui.dialogs").effectiveDispatchProvider(
                                         configuration.features, nil, configuration.provider))
                         end
-                        table.insert(parts, '"' .. sel_text .. '"')
+                        if not picture then table.insert(parts, '"' .. sel_text .. '"') end
                         table.insert(parts, "")
                         if xray_context_prefix then
                             -- the X-Ray's own kinds, and the highlights block when it
@@ -11062,7 +11171,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
 
                     -- Create the consolidated message (sent to AI as context)
                     local consolidated_message = table.concat(parts, "\n")
-                    history:addUserMessage(consolidated_message, true)
+                    history:addUserMessage(consolidated_message, true, passage_picture and { passage_picture } or nil)
 
                     -- Attach chip (attach_plan.md §4): staged attachments ride as
                     -- their own is_context message — the gather-bundle wire
@@ -11073,29 +11182,18 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- require on purpose (60-upvalue cap).
                     do
                         local A = require("koassistant.request.attachments")
-                        -- The notebook's consent, again, for the provider this Send
-                        -- goes to (a pending ⚡ preset model re-points it at bake)
-                        -- what the attachments that pass carry, for the chat's record
-                        local function carried(kept)
-                            for _idx, e in ipairs(kept or {}) do
-                                if e.type == "notebook" then
-                                    sent_kinds.notebook = true
-                                elseif e.type == "artifact" then
-                                    for _k, kind in ipairs(require("koassistant.request.privacy_gates").stampedList(e)) do
-                                        sent_kinds[kind] = true
-                                    end
-                                end
-                            end
-                            return kept
-                        end
-                        local attach_msg = A.buildMessage(carried(A.forProvider(A.getList(),
+                        -- Their consent, again, for the provider this Send
+                        -- goes to (a pending ⚡ preset model re-points it at bake);
+                        -- what the ones that pass hold goes on the chat's record
+                        local attach_msg, attach_pictures, attach_kinds = A.buildMessage(A.forProvider(A.getList(),
                             configuration.features,
                             send_rv and send_rv.provider
                                 or require("koassistant.ui.dialogs").effectiveDispatchProvider(
                                     configuration.features, nil, configuration.provider),
-                            ui_instance)))
+                            ui_instance))
                         if attach_msg then
-                            history:addUserMessage(attach_msg, true)
+                            history:addUserMessage(attach_msg, true, attach_pictures)
+                            for _k, kind in ipairs(attach_kinds) do sent_kinds[kind] = true end
                         end
                         -- Consume-and-clear (see the action path): single-send
                         -- context, keeps the list empty for the reply Attach chip.
@@ -11404,7 +11502,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- The hint alone when there is nothing to send yet.
         send_button.hold_callback = function()
             local hint
-            if highlighted_text then
+            local pictures = require("koassistant.ui.picture_menu").ofMessage(highlighted_text, configuration.features)
+            if pictures and pictures.passage then
+                hint = _("Send your typed message (or the picture) as a freeform chat to the AI, without using any action template.")
+            elseif highlighted_text then
                 hint = _("Send your typed message (or the selected text) as a freeform chat to the AI, without using any action template.")
             else
                 hint = _("Send your typed message as a freeform chat to the AI, without using any action template.")
@@ -11418,7 +11519,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 return
             end
             require("koassistant.ui.action_hold").showSend(plugin, {
-                title = hint,
+                title = hint, picture = pictures ~= nil,
                 session = { quick = configuration.features._session_quick_answer == true,
                     book_info = configuration.features._session_book_info },
                 run = function(variant)
@@ -11494,12 +11595,16 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         return true
     end
 
+    -- On a picture of the page (B085): the actions that can run on one, and no
+    -- text around it for them to take
+    local on_picture = require("koassistant.request.pictures").passage(avail_features, highlighted_text) ~= nil
+
     for _idx, custom_prompt_type in ipairs(prompt_keys) do
         local prompt = prompts[custom_prompt_type]
         if prompt and prompt.text then
             -- Skip actions with excluded flags (e.g., from X-Ray browser "Chat about this")
             local exclude_flags = exclude_action_flags
-            local excluded = false
+            local excluded = on_picture and not ActionServiceModule.takesPicture(prompt)
             if exclude_flags then
                 for _idx2, flag in ipairs(exclude_flags) do
                     if prompt[flag] then excluded = true; break end
@@ -11520,7 +11625,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end,
                     hold_callback = function()
                         require("koassistant.ui.action_hold").show(plugin, prompt, {
-                            surface = "input", ctx = input_context,
+                            surface = "input", ctx = input_context, picture = on_picture or nil,
                             on_change = refreshInputDialog,
                             -- Run once with… (B345), on top of this dialog's chips
                             run = available and function(variant, label)
@@ -11562,7 +11667,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     local action = action_service:getAction(nil, id)
                     if action and action.enabled then
                         -- Apply exclude_action_flags filter
-                        local excluded = false
+                        local excluded = on_picture and not ActionServiceModule.takesPicture(action)
                         if exclude_action_flags then
                             for _idx3, flag in ipairs(exclude_action_flags) do
                                 if action[flag] then excluded = true; break end
@@ -11600,7 +11705,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end,
                     hold_callback = function()
                         require("koassistant.ui.action_hold").show(plugin, action, {
-                            surface = "input", ctx = input_context,
+                            surface = "input", ctx = input_context, picture = on_picture or nil,
                             on_change = refreshInputDialog,
                             -- Run once with… (B345), on top of this dialog's chips
                             run = available and function(variant, label)
@@ -11951,7 +12056,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- safe discriminator: X-Ray chat is its OWN context value (titled since
         -- the same-day follow-up) and artifact chat never reaches this dialog,
         -- so general/library-side entries keep the generic title deliberately.
-        if input_context == "highlight" then
+        local picture = require("koassistant.request.pictures").passage(configuration.features, highlighted_text)
+        if picture then
+            -- (B085: what the menu under the picture is called)
+            dialog_title = T(_("KOAssistant: %1"), require("koassistant.ui.picture_menu").name(picture.record))
+        elseif input_context == "highlight" then
             dialog_title = _("KOAssistant: Highlight")
         elseif input_context == "book" then
             dialog_title = _("KOAssistant: Book")
@@ -11978,7 +12087,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         if input_context == "highlight" then
             -- Empty-input Send is first-class on a highlight — "talk about this"
             -- (controls_parity_plan.md §9.3): lead the rotation with it.
-            table.insert(hints, 1, _("Just tap Send to discuss the highlighted text, or type a question..."))
+            table.insert(hints, 1, picture and _("Just tap Send to discuss the picture, or type a question...")
+                or _("Just tap Send to discuss the highlighted text, or type a question..."))
         end
         input_hint_text = pickHint(hints)
     end
@@ -14972,20 +15082,39 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- picked for this run stands (a book action's own popup: until B974 the
     -- gather replaced whatever was picked there, "AI knowledge only" included).
     local gather_config = gatherConfig(configuration, rv)
+    local pictures
+    if action.smart_retrieval == true and run_features and not run_features._source_mode then
+        -- (on a picture the model picked for it, B085, searches too)
+        local model_asked, variant
+        model_asked, variant, pictures = pictureModelFirst({ action = action, text = highlighted_text, ui = ui,
+            plugin = plugin, config = configuration, run_variant = rv }, function()
+                executeDirectAction(ui, action, highlighted_text, configuration, plugin, opts)
+            end)
+        if model_asked then return end
+        gather_config = gatherConfig(configuration, variant)
+    end
     if action.smart_retrieval == true
             and not (run_features and run_features._source_mode)
             and BookToolRunner.smartRetrievalAllowed(gather_config, ui)
             and not quickToolsOff(action, gather_config and gather_config.features, quick_direct) then
-        runSmartRetrieval(action, action.id or (action.text or "action"), highlighted_text,
-            ui, gather_config, plugin, function()
-                -- Run option (B345), set just-in-time: the gather can be cancelled,
-                -- and a value parked on a shared config would reach a later request
-                if rv and configuration and configuration.features then
-                    configuration.features._run_variant = rv
-                end
-                handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil,
-                    plugin, typed_words, onComplete, book_metadata)
-            end)
+        local function gather()
+            runSmartRetrieval(action, action.id or (action.text or "action"), highlighted_text,
+                ui, gather_config, plugin, function()
+                    -- Run option (B345), set just-in-time: the gather can be cancelled,
+                    -- and a value parked on a shared config would reach a later request
+                    if rv and configuration and configuration.features then
+                        configuration.features._run_variant = rv
+                    end
+                    handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil,
+                        plugin, typed_words, onComplete, book_metadata)
+                end)
+        end
+        -- (the search is shown the picture: what is asked about it comes first,
+        -- as in runWithSource, and the dispatch finds it answered)
+        if not (pictures and require("koassistant.ui.data_access").askForDispatch(plugin, action,
+                run_features, ui, gather_config, gather, pictures)) then
+            gather()
+        end
         return
     end
 
@@ -15007,6 +15136,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         end
         machine_direct = require("koassistant.books.book_settings").resolveTranslateEngine(
             mfile and SafeDocSettings.resolve(mfile, ui) or nil, configuration.features) == "machine"
+            and not require("koassistant.request.pictures").passage(configuration.features, highlighted_text)
     end
     handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil, plugin, typed_words, onComplete, book_metadata)
 end

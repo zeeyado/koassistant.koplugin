@@ -11,10 +11,12 @@ any saveSetting("features")+flush while attachments are staged would write up
 to ~150KB of private notebook/chat text into settings on disk. A require()'d
 module table gives the same shared-state semantics with zero flush exposure.
 Entry shape:
-  { type = "notebook"|"artifact"|"chat"|"file"|"note",
+  { type = "notebook"|"artifact"|"chat"|"file"|"note"|"picture",
     label = <UI label for the manage list>,
-    text  = <already budget-truncated content>,
+    text  = <already budget-truncated content; a picture has none>,
     note  = <truncation note string or nil>,
+    record = <a picture's record (pictures.lua)>, path = <the book it is of>,
+    once = <the provider a picture was allowed for this once (allowPictures)>,
     name/title/filename/book_title = per-type framing fields }
 
 Wire framing is deliberately untranslated (model-facing prose, same convention
@@ -92,6 +94,17 @@ function Attachments.hasType(kind)
         if e.type == kind then return true end
     end
     return false
+end
+
+--- The pictures of a list of attachments (nil = the staged ones), as a
+--- message carries them: MessageHistory:addUserMessage's third argument.
+--- @return table|nil records  nil when there are none
+function Attachments.pictures(list)
+    local records = {}
+    for _idx, e in ipairs(list or staged) do
+        if e.type == "picture" then records[#records + 1] = e.record end
+    end
+    return #records > 0 and records or nil
 end
 
 function Attachments.add(entry)
@@ -195,7 +208,7 @@ end
 --- @return table|nil the list to send (nil when empty)
 function Attachments.forProvider(list, features, provider, ui)
     if not list then return nil end
-    local out, dropped, dropped_artifacts = {}, 0, 0
+    local out, dropped, dropped_artifacts, dropped_pictures = {}, 0, 0, 0
     for _idx, e in ipairs(list) do
         if e.type == "notebook" and not Attachments.notebookAllowed(features, provider,
                 Attachments.notebookOverrideFor(e.path, ui), e.path) then
@@ -203,19 +216,23 @@ function Attachments.forProvider(list, features, provider, ui)
         elseif e.type == "artifact" and not Attachments.artifactAllowed(features, provider, e, ui) then
             -- stored material follows its stamps at every send (B395 slice 5)
             dropped_artifacts = dropped_artifacts + 1
+        elseif e.type == "picture" and not Attachments.pictureAllowed(features, provider, e, ui) then
+            dropped_pictures = dropped_pictures + 1
         else
             out[#out + 1] = e
         end
     end
-    if dropped > 0 or dropped_artifacts > 0 then
+    if dropped > 0 or dropped_artifacts > 0 or dropped_pictures > 0 then
         require("koassistant.core.logger").warn("KOAssistant: attachment left out: not allowed for", provider,
-            "notebook", dropped, "artifacts", dropped_artifacts)
+            "notebook", dropped, "artifacts", dropped_artifacts, "pictures", dropped_pictures)
         local UIManager = require("ui/uimanager")
-        UIManager:show(require("ui/widget/notification"):new{
-            text = dropped > 0 and _("Your notebook was left out: it is not allowed for this provider.")
-                or _("An attached artifact was left out: what it was built from is not allowed for this provider."),
-            timeout = 3,
-        })
+        local text = _("An attached artifact was left out: what it was built from is not allowed for this provider.")
+        if dropped > 0 then
+            text = _("Your notebook was left out: it is not allowed for this provider.")
+        elseif dropped_pictures > 0 then
+            text = _("The picture was left out: the text around what you tap is not allowed for this provider.")
+        end
+        UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 3 })
     end
     if #out == 0 then return nil end
     return out
@@ -353,6 +370,61 @@ function Attachments.artifactAllowed(features, provider, entry, ui)
         if not Gates.allows(kind, ctx) then return false end
     end
     return true
+end
+
+--- A picture of a page, or of a part of one (B085: Select from Page). The
+--- picture itself stays with pictures.lua; only its record is staged. It is a
+--- piece of the page, so it goes by the reader's setting for the text around
+--- what they tap, asked where it is sent (never at this pick) and judged once
+--- more for the provider a send goes to (forProvider).
+--- @param record table  Pictures.add's
+--- @param label string  what the reader calls it ("Picture: part of page 12")
+--- @param book_path string|nil  the book it is of
+function Attachments.makePicture(record, label, book_path)
+    return { type = "picture", label = label, record = record, path = book_path }
+end
+
+--- Whether an attached picture may go to this provider: its own book's rule,
+--- and an Allow once the reader gave for it in a chat that is not about that
+--- book (allowPictures).
+function Attachments.pictureAllowed(features, provider, entry, ui)
+    local Gates = require("koassistant.request.privacy_gates")
+    local ctx = Gates.context(features, provider, { path = entry.path, ui = ui })
+    if entry.once ~= nil and entry.once == provider then ctx.once = { nearby_text = true } end
+    return Gates.allows("nearby_text", ctx)
+end
+
+--- The same for every staged picture (true when none is staged).
+function Attachments.picturesAllowed(features, provider, ui)
+    for _idx, e in ipairs(staged) do
+        if e.type == "picture" and not Attachments.pictureAllowed(features, provider, e, ui) then return false end
+    end
+    return true
+end
+
+--- The staged pictures may go to this provider, this once.
+function Attachments.allowPictures(provider)
+    for _idx, e in ipairs(staged) do
+        if e.type == "picture" then e.once = provider end
+    end
+end
+
+--- The kinds of the reader's data a list of attachments holds, for the record
+--- of the chat they go to.
+--- @return table kinds  (empty when there are none)
+function Attachments.kindsOf(list)
+    local Gates = require("koassistant.request.privacy_gates")
+    local kinds = {}
+    for _idx, e in ipairs(list or {}) do
+        if e.type == "notebook" then
+            kinds[#kinds + 1] = "notebook"
+        elseif e.type == "picture" then
+            kinds[#kinds + 1] = "nearby_text"
+        elseif e.type == "artifact" then
+            for _k, kind in ipairs(Gates.stampedList(e)) do kinds[#kinds + 1] = kind end
+        end
+    end
+    return kinds
 end
 
 --- Saved chat: formatted as visible turns only (is_context messages are the
@@ -533,15 +605,25 @@ end
 
 --- Build the is_context wire message from a staged list. One framed section
 --- per attachment (attach_plan.md §4). Returns nil when there is nothing.
+--- @return string|nil text
+--- @return table|nil pictures  the records of the pictures it speaks of, which
+---   go beside it (MessageHistory:addUserMessage's third argument)
+--- @return table|nil kinds  the kinds of the reader's data it holds, for the
+---   chat's record
 function Attachments.buildMessage(list)
     if type(list) ~= "table" or #list == 0 then return nil end
     local sections = {}
     for _idx, entry in ipairs(list) do
-        local parts = { frameHeader(entry), entry.text }
+        local parts
+        if entry.type == "picture" then
+            parts = { require("koassistant.request.pictures").attachedNote(entry.record) }
+        else
+            parts = { frameHeader(entry), entry.text }
+        end
         if entry.note then table.insert(parts, entry.note) end
         table.insert(sections, table.concat(parts, "\n"))
     end
-    return table.concat(sections, "\n\n")
+    return table.concat(sections, "\n\n"), Attachments.pictures(list), Attachments.kindsOf(list)
 end
 
 return Attachments

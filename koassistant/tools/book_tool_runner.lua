@@ -1814,6 +1814,8 @@ BookToolRunner._gatherMessage = gatherMessage  -- exposed for unit tests
 -- What leads up to a passage is read by the app before the first round (BookTools:readUpTo):
 -- it goes into the question and ends the bundle; it is no lookup and is not counted.
 -- params: { question = what is asked (actionTask), passage = the selected text or nil,
+--           pictures = the records that go with it, passage_page = the page it is on (a
+--           picture of the page as the passage: `passage` is then the line about it, B085),
 --           query_fn, config, ui, settings,
 --           on_complete(bundle|nil, info) } — bundle is a string ("" = zero-gather);
 --           nil bundle means the gather failed, with info = { cancelled = true } or
@@ -1905,13 +1907,14 @@ function BookToolRunner.gatherForAction(params)
         return nil
     end
 
-    local run_up = params.passage and tools:readUpTo(params.passage, RUN_UP_CHARS) or nil
+    local run_up = params.passage and tools:readUpTo(params.passage, RUN_UP_CHARS, params.passage_page) or nil
     if run_up then
         run_up_text = formatToolResultText("read_around", run_up)
         table.insert(trace, string.format("read before the first lookup: pp. %d-%d, what leads up to the passage",
             run_up.range.start_page, run_up.range.end_page))
     end
-    messages = { { role = "user", content = gatherMessage(params.question or "", params.passage, run_up) } }
+    messages = { { role = "user", content = gatherMessage(params.question or "", params.passage, run_up),
+        pictures = params.pictures } }
     appendScopeMessage(messages, scopeForMessage(tools, params.ui, features))
 
     local step

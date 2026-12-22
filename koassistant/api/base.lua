@@ -19,6 +19,7 @@ BaseHandler.PROTOCOL_NON_200 = "X-NON-200-STATUS:"
 -- the provider's rate-limit response headers to the parent as one marker line, same
 -- shape as PROTOCOL_NON_200, so the parent can size answer budgets to the plan.
 local RateLimits = require("koassistant.request.rate_limits")
+local Pictures = require("koassistant.request.pictures")
 
 --- Every request names the plugin (B285 / #107: OpenCode requires a
 --- self-identifying client, "no broad user agents"; harmless elsewhere).
@@ -655,7 +656,9 @@ end
 --- @return number|nil status_code (nil = transport error), string body_or_error
 function BaseHandler.fetchInSubprocess(url, opts)
     opts = opts or {}
-    opts.headers = BaseHandler.withUserAgent(opts.headers)
+    -- (the data of the pictures a request carries goes in here:
+    -- koassistant/request/pictures.lua)
+    opts.headers, opts.body = Pictures.outgoing(BaseHandler.withUserAgent(opts.headers), opts.body)
     local method = opts.method or "GET"
     local timeout = opts.timeout or 120
     local is_https = url:sub(1, 8) == "https://"
@@ -852,6 +855,9 @@ function BaseHandler:backgroundRequest(url, headers, body)
 
         -- Wrap subprocess body in pcall to catch any initialization errors
         local subprocess_ok, subprocess_err = pcall(function()
+            -- The data of the pictures this request carries goes in here, in the
+            -- child
+            local headers, body = Pictures.outgoing(headers, body)  -- luacheck: ignore 432
             local is_https = string.sub(url, 1, 8) == "https://"
             if is_https and ffi.os == "OSX" then
                 -- macOS: use raw SSL to bypass http.request which hangs after fork

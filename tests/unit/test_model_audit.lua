@@ -859,6 +859,10 @@ TestRunner:check("usage: Gemini thoughts are output",
 TestRunner:check("usage: Cohere bills billed_units",
     usage({ usage = { billed_units = { input_tokens = 4, output_tokens = 3 },
         tokens = { input_tokens = 90, output_tokens = 3 } } }) == "4,3")
+TestRunner:check("usage: Amazon Bedrock's own spelling",
+    usage({ usage = { inputTokens = 200, outputTokens = 12, totalTokens = 212 } }) == "200,12")
+TestRunner:check("a refusal that ends in 'try again' is a verdict, never sent again",
+    ModelAudit.isTransient(400, "This model doesn't support the image field. Remove image and try again.") == false)
 TestRunner:check("usage: a stream keeps the largest value each field reaches",
     usage(nil, table.concat({
         "event: message_start",

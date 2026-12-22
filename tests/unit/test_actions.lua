@@ -658,6 +658,8 @@ function TestActions:runAll()
     local LEAVES_DOMAIN_OUT = {
         -- the language tools: a domain changes a translation or a definition
         translate = true, dictionary = true, quick_define = true, dictionary_deep = true, grammar = true,
+        -- the words of a picture, as they are printed
+        read_as_text = true,
         -- the lookups meant to stay neutral
         fact_check = true, current_context = true, wiki = true,
         -- the library actions

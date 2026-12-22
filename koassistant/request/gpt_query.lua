@@ -785,7 +785,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     -- The arithmetic itself lives in the module (audit B14): the pre-send notice
     -- and this dispatch-time cap must work from the same number by construction,
     -- and two hand copies of one sum is how the estimators drifted apart before.
-    local prompt_chars = RateLimits.promptChars(config.system and config.system.text, message_history)
+    local prompt_chars, text_chars = RateLimits.promptChars(config.system and config.system.text, message_history)
     -- The answer budget the last dispatch carried when the plan capped it (nil =
     -- the handler's own default went out) — the refusal arithmetic needs it.
     local sent_budget = nil
@@ -968,6 +968,19 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         return true
     end
 
+    -- A model that takes no picture (B085). Nothing is sent again: an answer
+    -- without the picture is worth nothing. The lesson is kept for this exact
+    -- model and the error says to pick another one.
+    local function pictureRefusal(err)
+        if #require("koassistant.request.pictures").ofMessages(message_history) == 0 then return err end
+        local text, refused = ModelConstraints.pictureRefusal(err, provider, dispatch_model)
+        if refused then
+            logger.warn("KOAssistant: the provider refused a picture for", provider, dispatch_model or "?",
+                "- kept for this model")
+        end
+        return text
+    end
+
     -- The parameter shadows the outer `config` on purpose: the body below is
     -- the original request flow, unchanged; the self-heal re-enters it with its
     -- corrected copy while the first pass uses the caller's config verbatim.
@@ -1119,6 +1132,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             provider,
             function(bg_success, content, err, reasoning, web_search_used, usage)
                 if not bg_success and (tryMaxTokensSelfHeal(err) or trySettingSelfHeal(err)) then return end
+                if not bg_success then err = pictureRefusal(err) end
                 if on_complete then
                     on_complete(bg_success, content, err, reasoning, web_search_used, usage)
                 end
@@ -1163,7 +1177,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             -- reads it too, so a bare config.model here would file everything a
             -- streamed request learns in the "?" bucket the cap never reads.
             model = dispatch_model,
-            prompt_chars = prompt_chars,
+            prompt_chars = text_chars,
             -- The reasoning arrives as titles, one line each
             reasoning_titles = heal.titles,
             -- Round 27: the label/note round 26 added rode config.features but
@@ -1230,7 +1244,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
                     end
                     local emsg = ModelConstraints.decorateRequestError(
                         err or "Unknown streaming error", provider, dispatch_model, config)
-                    if on_complete then on_complete(false, nil, emsg) end
+                    if on_complete then on_complete(false, nil, pictureRefusal(emsg)) end
                     return
                 end
 

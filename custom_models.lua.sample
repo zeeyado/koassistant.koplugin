@@ -23,6 +23,8 @@
 --   capabilities[provider][capability][prefix] = true | false
 --     Capability names used by the plugin:
 --       "tools"                - book-tool workflows (search_book/toc/read_around)
+--       "pictures"             - reads a picture in a message (Select from Page);
+--                                counts on every provider, custom ones too
 --       "google_search"        - Gemini search grounding (gemini only)
 --       "responses_web_search" - OpenAI/xAI Responses-API web search
 --       "thinking", "thinking_budget", "adaptive_thinking", "extended_thinking",

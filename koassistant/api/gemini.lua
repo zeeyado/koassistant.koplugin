@@ -5,6 +5,7 @@ local json = require("json")
 local Defaults = require("koassistant.api.defaults")
 local ResponseParser = require("koassistant.api.response_parser")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local Pictures = require("koassistant.request.pictures")
 local DebugUtils = require("koassistant.core.debug_utils")
 
 local GeminiHandler = BaseHandler:new()
@@ -91,7 +92,8 @@ function GeminiHandler:buildRequestBody(message_history, config)
         if msg.role ~= "system" and hasContent(msg) then
             local parts = msg.parts
             if type(parts) ~= "table" then
-                parts = {{ text = msg.content }}
+                parts = Pictures.content(msg, "gemini", "gemini", model)
+                if type(parts) ~= "table" then parts = {{ text = parts }} end
             end
             table.insert(request_body.contents, {
                 role = geminiRole(msg.role),

@@ -266,7 +266,7 @@ What stays KOReader's:
 - No surrounding context is added, the Minimal Popup is never used, and **Save to Note** is grayed out, since there is no highlight.
 - KOReader's own **Translate current page** opens this window too, with Google, once **Take Over KOReader's Translate** is on ([above](#koreaders-own-translate-in-koassistants-windows)).
 - With **Translate With** on Google Translate the page goes to Google. The page is "the text around what you tap" ([Privacy and Data](Privacy-and-Data)): if you have that on Ask, the question names Google Translate, and **With AI** in the window asks again for your AI provider before the page goes there.
-- A scanned page holds no text: Translate Page says so and sends nothing ([Troubleshooting](Troubleshooting)).
+- A scanned page holds no text: Translate Page says so and sends nothing. **Select from Page** in that message translates a picture of the page instead ([Select from Page](Select-from-Page)).
 - Good for academic reading and foreign-language texts.
 
 ## Language indicators

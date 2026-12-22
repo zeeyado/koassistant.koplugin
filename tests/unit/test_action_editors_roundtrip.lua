@@ -478,7 +478,12 @@ local function behaviorRow()
 end
 local function findBuiltin(pm, service, from_list, context, id)
     local prompt
-    if from_list then
+    if Actions.getById(id).picture_only then
+        -- in no list: its long press on the picture menu hands the editor the
+        -- action as the service has it
+        service.actions_cache = nil
+        prompt = service:getAction(context, id)
+    elseif from_list then
         pm:loadPrompts()
         for _j, p in ipairs(pm.prompts) do
             if p.id == id and p.source == "builtin" then prompt = p end

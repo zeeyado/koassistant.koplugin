@@ -86,6 +86,9 @@ local Constants = require("koassistant.core.constants")
 --                      names KOReader has too (Constants.koaLabel): it stands among
 --                      KOReader's own buttons under a name that says nothing of this
 --                      plugin (lookup_chat, B875; book_info's About in the file browser)
+--   picture_only     - An action of the menu on a picture of the page alone (read_as_text,
+--                      B085): in no list, no other menu and no input window
+--                      (ActionService:getAllActions leaves it out)
 --   menu_button      - A button of the highlight menu and the dictionary popup, not an
 --                      action on the selection (model_switch): it goes first when added,
 --                      and the input dialogs and the bypass pickers leave it out
@@ -2738,6 +2741,36 @@ Actions.special = {
         translate_view = true,  -- Use special translate view
         api_params = {
             temperature = 0.3,  -- Very deterministic for translations
+        },
+        builtin = true,
+    },
+    -- The words of a picture of the page (B085: Select from Page), where
+    -- KOReader has none to select: a scan, a page with broken text, a figure
+    read_as_text = {
+        id = "read_as_text",
+        skip_spoiler = true,
+        enable_web_search = false,
+        text = _("Read as Text"),
+        description = _("Writes out the words in the picture you picked on the page, as they are printed. For a scanned page, or for text that cannot be selected."),
+        context = "highlight",
+        picture_only = true,
+        no_duplicate = true,
+        behavior_variant = "none",  -- The prompt says all there is to do
+        prompt = [[Write out the text of {highlighted_text} exactly as it is printed.
+
+- Keep its words, spelling, punctuation and language. Translate, correct and explain nothing.
+- Keep the paragraphs apart and join the lines inside a paragraph (the lines of a poem stay lines). A word that is split at the end of a line is one word again.
+- Keep headings, lists, bold and italics as Markdown. Write a table as a Markdown table and a formula in LaTeX.
+- Write [?] for what cannot be read.
+
+Write the text alone, with nothing before it and nothing after it.]],
+        include_book_context = false,
+        use_surrounding_context = false,
+        reasoning_config = "off",
+        skip_language_instruction = true,  -- The text stays in its own language
+        skip_domain = true,
+        api_params = {
+            temperature = 0.2,
         },
         builtin = true,
     },

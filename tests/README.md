@@ -123,6 +123,12 @@ lua tests/model_audit.lua --keys
 # output-limit leg and prints draft lines for models with no limit on record
 lua tests/model_audit.lua --recheck mistral --ceilings
 
+# Which models read a picture: the plugin's table against every provider's list
+# that states it (free), and what the run below would cost. --send asks each
+# listed model about one small invented picture, inside the budget in dollars
+lua tests/model_audit.lua --vision
+lua tests/model_audit.lua --vision openai gemini --send --budget 1
+
 lua tests/model_audit.lua --verbose   # full error bodies + ignored-id lists
 ```
 
@@ -132,8 +138,9 @@ of "new" backends). A full discovery run also lists where a vendor's new model i
 served on a gateway we do not curate it on, and OpenRouter's recent releases that
 no list carries. Every run that sends requests ends with SPEND: the tokens each
 reply reported, per provider, and an estimate at OpenRouter's list prices. Pure
-helpers are unit-tested in `tests/unit/test_model_audit.lua`; the probe engine
-itself is live-only.
+helpers are unit-tested in `tests/unit/test_model_audit.lua` and, for `--vision`
+(its engine is `tests/lib/vision_probe.lua`), `tests/unit/test_vision_probe.lua`;
+the probe engine itself is live-only.
 
 ### Request Inspector (`inspect.lua`)
 
@@ -276,12 +283,18 @@ The 104 files, with what each one pins:
 - `test_ollama_num_ctx.lua` - per-request `num_ctx` sizing (the silent-truncation guard)
 - `test_ollama_tools_request.lua` - Ollama tool declarations, decoded-object arguments, ignored `tool_choice`
 - `test_one_shot_cache.lua` - a request whose answer is saved as a result carries no prompt-cache mark for its messages (Anthropic, OpenRouter): the rule, the hand-off from the request bake to both handlers, a chat keeping its mark, and every handler that sends a mark reading the flag
+- `test_vision_probe.lua` - `model_audit.lua --vision`: the pictures it makes, how an answer is judged, the price before anything is sent
 - `test_xray_update_guards.lua` - the reading-along update's merge: a second person of a name (an incoming entry whose name is only an alias of a stored one) is its own entry unless the update bridges the two names or the alias is the reader's; a missing, blank or stub text never replaces a description; a merge of two books' X-Rays passes neither rule (B732, B733)
 - `test_openai_codex_handler.lua` - OpenAI Subscription: codex endpoint, OAuth headers, collected-SSE transport, web-search and tool wire
 - `test_openai_codex_oauth.lua` - device-code OAuth: user-code / poll / exchange / refresh requests, JWT claims
 - `test_openai_compatible.lua` - the OpenAI-compatible base handler and its hooks
 - `test_openai_responses.lua` - the OpenAI Responses path: routing, request builder, transformer, stream events
 - `test_openai_tools_request.lua` - OpenAI chat-completions tool declarations and the message-copy loop
+- `test_page_frame.lua` - Select from Page: the frame's arithmetic (a drag, its eight points, keys, the smallest frame)
+- `test_page_ink.lua` - what a touch on a page means, on small pages drawn in the test: a chart with its numbers and names, a small plot, a table between lines, a chart on two axes, a whole drawing; what stays text; how much of the page a touch reads
+- `test_page_picker.lua` - Select from Page's screen and the picture of a page: drags, taps, keys, a turned screen; how a part is drawn for a PDF, a DjVu, a picture file and an EPUB
+- `test_picture_menu.lua` - what follows a pick: the menu, an action's run, a typed message, a reply, the question before a model that reads no pictures
+- `test_pictures.lua` - a message's pictures on every provider's wire, the store in memory, the marker that keeps them out of logs and saved chats
 - `test_perplexity_agent.lua` - the Perplexity Agent API request: presets vs direct models, retired Sonar ids mapped, web off to the direct Sonar model without tools, the system prompt as an input item, no temperature on presets, the old chat-wire base URL rewritten
 - `test_pinned_manager_parity.lua` - pinned save/load long-string round-trip against adversarial content
 - `test_prompt_building.lua` - MessageBuilder, ContextExtractor privacy gating and cache flow end to end
@@ -627,6 +640,7 @@ tests/
 │   ├── markdown_samples.lua   # Markdown of every shape an answer takes (the stream view's piece-by-piece conversion)
 │   ├── test_runner.lua        # Assertion/reporting harness every unit file uses
 │   ├── test_helpers.lua       # Integration-test helpers (sync HTTP instead of KOReader subprocesses)
+│   ├── vision_probe.lua       # model_audit.lua --vision: which models read a picture, its price, its judge
 │   ├── constraint_utils.lua   # Plugin constraint utilities wrapper
 │   ├── request_inspector.lua  # Core inspection logic
 │   ├── terminal_formatter.lua # ANSI colors, formatting

@@ -6,6 +6,7 @@ local Defaults = require("koassistant.api.defaults")
 local ResponseParser = require("koassistant.api.response_parser")
 local DebugUtils = require("koassistant.core.debug_utils")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local Pictures = require("koassistant.request.pictures")
 local logger = require("koassistant.core.logger")
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
@@ -60,12 +61,17 @@ function OllamaHandler.recordObservedContext(model, tokens)
     end
 end
 
+-- A picture takes room in the window too: between 256 tokens (Gemma) and some
+-- 3,000 (Llama's vision models), counted here at 1,500 each.
+local PICTURE_CHARS = 1500 * 4
+
 local function promptChars(messages)
     local chars = 0
     for _, m in ipairs(messages) do
         if type(m.content) == "string" then
             chars = chars + #m.content
         end
+        if type(m.images) == "table" then chars = chars + #m.images * PICTURE_CHARS end
     end
     return chars
 end
@@ -240,9 +246,12 @@ local function appendHistoryMessages(request_body, message_history)
                 tool_calls = msg.tool_calls,
             })
         elseif msg.role ~= "system" and hasContent(msg) then
+            -- Pictures ride beside the text here, not in it
+            local content, images = Pictures.content(msg, "ollama", "ollama", request_body.model)
             table.insert(request_body.messages, {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = msg.content,
+                content = content,
+                images = images,
             })
         end
     end

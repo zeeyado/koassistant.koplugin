@@ -121,6 +121,7 @@ Constants.LARGE_EXTRACTION_THRESHOLD = 500000
 -- Settings path: features.qa_show_{id}
 Constants.QUICK_ACTION_UTILITIES = {
     { id = "translate_page",     callback = "onKOAssistantTranslatePage",       default = true },
+    { id = "select_from_page",   callback = "onKOAssistantSelectFromPage",      default = true },
     { id = "new_book_chat",      callback = "onKOAssistantBookChat",            default = true },
     { id = "continue_last_chat", callback = "onKOAssistantContinueLastOpened",  default = true },
     { id = "general_chat",       callback = "startGeneralChat",                 default = true },
@@ -142,6 +143,7 @@ Constants.QUICK_ACTION_UTILITIES = {
 function Constants.getQuickActionUtilityText(id, _)
     local texts = {
         translate_page = _("Translate Page"),
+        select_from_page = _("Select from Page"),
         new_book_chat = _("Book Chat/Action"),
         continue_last_chat = _("Continue Last Chat"),
         general_chat = _("General Chat/Action"),

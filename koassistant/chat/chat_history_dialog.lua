@@ -2155,6 +2155,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 -- another provider than the one that answered this chat last,
                 -- is asked first (B395 slice 5, B806): what the chat was given
                 -- is about to go out again. Cancel keeps the typed reply.
+                local reply_book = (document_path ~= "__GENERAL_CHATS__" and document_path ~= "__LIBRARY_CHATS__")
+                    and document_path or nil
                 if not access_ok and require("koassistant.ui.data_access").beforeReply(ui and ui.koassistant, {
                         history = {
                             data_kinds = chat.data_kinds,
@@ -2163,16 +2165,30 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         },
                         features = config.features,
                         provider = config.provider or config.default_provider,
-                        path = (document_path ~= "__GENERAL_CHATS__" and document_path ~= "__LIBRARY_CHATS__")
-                            and document_path or nil,
+                        path = reply_book,
                         ui = ui,
                         resumed = resume_pending,
                         on_cancel = function() self_viewer.reply_draft = question end,
-                    }, function() self_viewer.onAskQuestion(self_viewer, question, true) end) then
+                    }, function() self_viewer.onAskQuestion(self_viewer, question, "given", without) end) then
                     return
                 end
                 -- (this reply goes out with the reader's yes, or needed none)
                 resume_pending = false
+
+                -- The pictures that go with it (B085), as in the dialogs
+                -- module's reply: whether this chat's model reads them, and
+                -- whether they may go
+                if access_ok ~= true and require("koassistant.ui.picture_menu").beforeReply(ui and ui.koassistant, {
+                        history = history, features = config.features,
+                        provider = config.provider or config.default_provider,
+                        model = require("koassistant.request.model_constraints").dispatchModel(config),
+                        path = reply_book, ui = ui,
+                        on_cancel = function() self_viewer.reply_draft = question end,
+                        pick = function(new_provider, new_model) self_viewer:pickChatModel(new_provider, new_model) end,
+                        again = function() self_viewer.onAskQuestion(self_viewer, question, nil, without) end,
+                    }, function() self_viewer.onAskQuestion(self_viewer, question, true, without) end) then
+                    return
+                end
 
                 -- Apply session web search override if set on the viewer
                 if viewer_web_search ~= nil then
@@ -2236,10 +2252,13 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         local A = require("koassistant.request.attachments")
                         -- The notebook's consent, again, for the provider this reply
                         -- goes to: the reply overrides above can re-point it (B396 b)
-                        local attach_msg = A.buildMessage(A.forProvider(A.getList(),
+                        local attach_msg, attach_pictures, attach_kinds = A.buildMessage(A.forProvider(A.getList(),
                             config.features, config.provider or config.default_provider, ui))
                         if attach_msg then
-                            history:addUserMessage(attach_msg, true)
+                            history:addUserMessage(attach_msg, true, attach_pictures)
+                            -- (what it holds joins the chat's record of what it was given)
+                            chat.data_kinds = require("koassistant.ui.data_access").joinKinds(
+                                chat.data_kinds, attach_kinds)
                             A.clear()
                         end
                     end

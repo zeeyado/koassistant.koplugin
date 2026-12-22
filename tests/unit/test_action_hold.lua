@@ -61,6 +61,18 @@ TestRunner:test("plan: local-handler pseudo actions have no editor or duplicate;
         "placements,edit:builtin,duplicate", "surface without membership")
 end)
 
+-- Read as Text stands on the picture menu alone (B085): it is on or off there
+-- like any action of a menu, it is edited and copied like any other, and there
+-- is no other place to put it.
+TestRunner:test("plan: an action of the picture menu alone has no Placements row", function()
+    local read = require("koassistant.prompts.actions").getById("read_as_text")
+    TestRunner:assertEqual(read.picture_only, true, "the shipped action says so itself")
+    local rows = ActionHold.plan({ id = read.id, source = "builtin", picture_only = read.picture_only,
+        no_duplicate = read.no_duplicate }, "highlight", nil)
+    TestRunner:assertFalse(ids(rows):find("placements", 1, true) ~= nil, ids(rows))
+    TestRunner:assertTrue(ids(rows):find("edit:builtin", 1, true) ~= nil, ids(rows))
+end)
+
 -- Layout (B345, run_options_plan.md Q1): membership and Edit stay in the menu,
 -- the rest folds under More…; a single folded row is not worth a sub-menu.
 TestRunner:test("layout: membership and Edit stay, placements/duplicate/reset fold", function()
@@ -200,6 +212,21 @@ TestRunner:test("the chips line: what an action follows, always does and never d
     local src = io.open("koassistant/ui/action_hold.lua", "r"):read("*a")
     TestRunner:assertTrue(src:find("Actions.effectiveSurroundingContextMode(action, features,", 1, true) ~= nil)
     TestRunner:assertTrue(src:find('require("koassistant.request.attachments").skippedBy(action)', 1, true) ~= nil)
+end)
+
+-- On a picture of the page there is no text around it: the line says nothing
+-- of Ctx, whatever the action and its settings are (B085).
+TestRunner:test("the chips line on a picture of the page names no Ctx", function()
+    local Actions = require("koassistant.prompts.actions")
+    local function line(id, features) return ActionHold.followsLine(Actions.getById(id), features or {}, true) end
+    TestRunner:assertEqual(line("explain"), "Follows: your domain, Quick, Attach, Spoiler Protection. Never: Web, Text Search.")
+    TestRunner:assertEqual(line("translate"), "Follows none of the toolbar chips.")
+    TestRunner:assertEqual(line("translate", { translate_use_context = true }), "Follows none of the toolbar chips.",
+        "its own context switch has nothing to take there")
+    for _idx, id in ipairs({ "explain", "eli5", "summarize", "fact_check", "translate", "read_as_text" }) do
+        local said = line(id, { translate_use_context = true, highlight_context_mode = "paragraph" })
+        TestRunner:assertFalse(said:find("Ctx", 1, true) ~= nil, id .. ": " .. said)
+    end
 end)
 
 TestRunner:test("the menu's title: the description, then the chips line", function()

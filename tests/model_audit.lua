@@ -49,6 +49,23 @@
 --                                                      # `zai glm-image`: asked as Another
 --                                                      # provider… asks it, a refused field left
 --                                                      # out and sent again, its link fetched)
+--   lua tests/model_audit.lua --vision [providers]     # which models read a picture: the plugin's
+--                                                      # table against every provider's list that
+--                                                      # states it (free), then what the run below
+--                                                      # would send and cost
+--   lua tests/model_audit.lua --vision [providers] --send   # LIVE: one small picture with an
+--                                                      # invented word in it to every listed
+--                                                      # model, through the plugin's own request
+--                                                      # builder: read, refused, or not seen
+--   lua tests/model_audit.lua --vision --pages <folder> --models p/m,p/m [--send]
+--                                                      # the folder's pictures (its cases.lua says
+--                                                      # what each shows) to the models named,
+--                                                      # each answer judged; without --send the
+--                                                      # price alone
+--                                                      # (--budget <dollars>: the most a run may
+--                                                      # cost, $1 unless said; nothing is sent
+--                                                      # when it could cost more. --out <folder>
+--                                                      # keeps every answer)
 --   Every mode that sends requests ends with SPEND: the tokens each reply reported,
 --   per provider, and an estimate at OpenRouter's list prices (its public catalog,
 --   free). Discovery also lists where a NEW direct id is served but not curated
@@ -100,9 +117,12 @@ require("mock_koreader")
 local JSON_OK, json = pcall(require, "json")
 local ModelLists = require("koassistant.request.model_lists")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local ModelOverrides = require("koassistant.request.model_overrides")
+local Pictures = require("koassistant.request.pictures")
 local RateLimits = require("koassistant.request.rate_limits")
 local Defaults = require("koassistant.api.defaults")
 local TestConfig = require("test_config")
+local VisionProbe = require("vision_probe")
 
 local ModelAudit = {}
 
@@ -723,8 +743,9 @@ function ModelAudit.isTransient(code, text)
     -- A validation refusal stays a verdict even when its wording invites a
     -- retry (Gemini's MINIMAL rejection: "is not supported ... Please retry
     -- with other thinking levels" drew two useless retries, 2026-09-28).
-    if lower:find("not supported", 1, true) or lower:find("unsupported", 1, true)
-            or lower:find("invalid", 1, true) then
+    -- (and "doesn't support the image field. Remove image and try again.")
+    if lower:find("not support", 1, true) or lower:find("n't support", 1, true)
+            or lower:find("unsupported", 1, true) or lower:find("invalid", 1, true) then
         return false
     end
     for _i, frag in ipairs(ModelAudit.TRANSIENT_FRAGMENTS) do
@@ -767,9 +788,10 @@ local function usageFields(t)
         -- Cohere bills billed_units (tokens = what ran); the rest report flat fields
         local b = type(u.billed_units) == "table" and u.billed_units
             or type(u.tokens) == "table" and u.tokens or u
-        local tin = tokenCount(b.prompt_tokens) + tokenCount(b.input_tokens)
+        -- (inputTokens, outputTokens: Amazon Bedrock)
+        local tin = tokenCount(b.prompt_tokens) + tokenCount(b.input_tokens) + tokenCount(b.inputTokens)
             + tokenCount(u.cache_creation_input_tokens) + tokenCount(u.cache_read_input_tokens)
-        local tout = tokenCount(b.completion_tokens) + tokenCount(b.output_tokens)
+        local tout = tokenCount(b.completion_tokens) + tokenCount(b.output_tokens) + tokenCount(b.outputTokens)
         -- xAI counts reasoning outside completion_tokens (total = prompt + completion
         -- + reasoning), OpenAI inside (total = prompt + completion)
         local beyond = tokenCount(u.total_tokens) - tokenCount(b.prompt_tokens) - tokenCount(b.completion_tokens)
@@ -821,6 +843,25 @@ function ModelAudit.tallyAdd(tally, provider, model, tin, tout, searched)
     local m = row.models[key] or { input = 0, output = 0 }
     m.input, m.output = m.input + (tin or 0), m.output + (tout or 0)
     row.models[key] = m
+end
+
+-- Adds another run's tally (a worker's) to this one.
+function ModelAudit.tallyMerge(tally, other)
+    for provider, theirs in pairs(other or {}) do
+        local row = tally[provider]
+        if not row then
+            tally[provider] = theirs
+        else
+            for _i, field in ipairs({ "requests", "input", "output", "searches" }) do
+                row[field] = row[field] + theirs[field]
+            end
+            for model, t in pairs(theirs.models) do
+                local m = row.models[model] or { input = 0, output = 0 }
+                m.input, m.output = m.input + t.input, m.output + t.output
+                row.models[model] = m
+            end
+        end
+    end
 end
 
 -- An id's last path segment, folded the way OpenRouter spells versions (5.5 and
@@ -1039,7 +1080,8 @@ local TALLY = {}
 local function httpPostJsonOnce(url, headers, body_tbl)
     local https = require("ssl.https")
     local ltn12 = require("ltn12")
-    local payload = json.encode(body_tbl)
+    -- (a picture's data takes its marker's place, as in the app's own senders)
+    local payload = Pictures.fill(json.encode(body_tbl))
     local chunks = {}
     local hdrs = { ["Content-Type"] = "application/json",
                    ["Content-Length"] = tostring(#payload) }
@@ -4863,6 +4905,491 @@ local function runKeys(providers, apikeys, verbose)
     return counts
 end
 
+--------------------------------------------------------------------------------
+-- Pictures in a message (--vision, B085, 2026-12-22)
+--------------------------------------------------------------------------------
+-- Which models read a picture is one table, ModelConstraints.picture_models.
+-- --vision holds it against every provider's own list that states it: free.
+-- --send runs one of the two paid measurements, one worker per provider (or per
+-- model with --pages), never above the budget:
+--   the words   one small picture, an invented word and a number, new for every
+--               request, to every listed model
+--   the pages   a folder's pictures to the models named, each answer judged
+-- Both go through the plugin's own request builders and answer reader.
+
+-- Where a provider's list states whether a model takes a picture. Together,
+-- NVIDIA, Qwen, SambaNova, xAI, Z.AI, OpenAI and Gemini state nothing.
+local function namesImage(kinds)
+    if type(kinds) ~= "table" or #kinds == 0 then return nil end
+    for _i, kind in ipairs(kinds) do
+        if type(kind) == "string" and kind:match("^image") then return true end
+    end
+    return false
+end
+local function flag(v)
+    if type(v) == "boolean" then return v end
+    return nil
+end
+-- One field of a table an entry may lack (a null decodes to something else)
+local function inside(t, field)
+    if type(t) == "table" then return t[field] end
+    return nil
+end
+local PICTURE_FIELDS = {
+    anthropic = function(m) return flag(inside(inside(m.capabilities, "image_input"), "supported")) end,
+    cohere = function(m)
+        if type(m.features) ~= "table" then return nil end
+        for _i, feature in ipairs(m.features) do
+            if feature == "vision" then return true end
+        end
+        return false
+    end,
+    deepseek = function(m) return namesImage(m.input_modalities) end,
+    groq = function(m) return namesImage(m.input_modalities) end,
+    kimi = function(m) return flag(m.supports_image_in) end,
+    fireworks = function(m)
+        if m.supports_chat == false then return nil end
+        return flag(m.supports_image_input)
+    end,
+    mistral = function(m) return flag(inside(m.capabilities, "vision")) end,
+    opencode = function(m)
+        if m.type and m.type ~= "chat" then return nil end
+        return namesImage(inside(m.modalities, "input"))
+    end,
+    openrouter = function(m) return namesImage(inside(m.architecture, "input_modalities")) end,
+}
+PICTURE_FIELDS.opencode_go = PICTURE_FIELDS.opencode
+
+--- What a provider's list says about one of its models and pictures: true, false,
+--- or nil when it says nothing. Pure.
+function ModelAudit.statedPictures(provider, meta)
+    local read = PICTURE_FIELDS[provider]
+    if not read or type(meta) ~= "table" then return nil end
+    return read(meta)
+end
+
+--- A provider's list against the plugin's table. Pure.
+--- @param models table  id -> entry, as the list came
+--- @param listed table|nil  the plugin's own list for this provider
+--- @return table { stated, right, wrong = { {id, stated} }, unknown = { {id, stated} },
+---   listed_unknown = { {id, stated} } } (unknown = no answer in the table: such a
+---   model is sent the picture)
+function ModelAudit.pictureDrift(provider, models, listed)
+    local mine = {}
+    for _i, id in ipairs(listed or {}) do mine[id] = true end
+    local ids = {}
+    for id in pairs(models or {}) do ids[#ids + 1] = id end
+    table.sort(ids)
+    local out = { stated = 0, right = 0, wrong = {}, unknown = {}, listed_unknown = {} }
+    for _i, id in ipairs(ids) do
+        local stated = ModelAudit.statedPictures(provider, models[id])
+        if stated ~= nil then
+            out.stated = out.stated + 1
+            local ours = ModelConstraints.readsPictures(provider, id)
+            if ours == stated then
+                out.right = out.right + 1
+            elseif ours ~= nil then
+                out.wrong[#out.wrong + 1] = { id = id, stated = stated }
+            else
+                local to = mine[id] and out.listed_unknown or out.unknown
+                to[#to + 1] = { id = id, stated = stated }
+            end
+        end
+    end
+    return out
+end
+
+--- Grade the reply to a picture. Pure.
+--- @param seen boolean  the answer holds what was drawn
+--- @return string "reads" | "unseen" (answered without it) | "refused" (in words the
+---   plugin reads as a refused picture) | "empty" (no words came) | keyVerdict's others
+function ModelAudit.visionVerdict(code, err_text, answer, seen, provider, model, plan_limit)
+    if code == 200 then
+        if seen then return "reads" end
+        return type(answer) == "string" and answer:match("%S") and "unseen" or "empty"
+    end
+    if ModelConstraints.refusesPicture("HTTP " .. tostring(code) .. ": " .. tostring(err_text), provider, model) then
+        return "refused"
+    end
+    return ModelAudit.keyVerdict(code, err_text, plan_limit)
+end
+
+--- What a verdict says about the table's answer. Pure.
+--- @param ours boolean|nil  ModelConstraints.readsPictures
+--- @return string|nil "right" | "wrong" | "new" (the table has no answer) | nil (it settles nothing)
+function ModelAudit.visionAgainst(verdict, ours)
+    local reads
+    if verdict == "reads" then
+        reads = true
+    elseif verdict == "refused" or verdict == "unseen" then
+        reads = false
+    else
+        return nil
+    end
+    if ours == nil then return "new" end
+    return ours == reads and "right" or "wrong"
+end
+
+-- What an unpriced model is counted at: a standard model's price
+local FALLBACK_PRICE = { 3e-6, 15e-6 }
+
+--- The price of a list of requests: what is likely and the most it can be. Pure.
+--- @param jobs table  { provider, model, tin, tin_most, tout, tout_most }
+--- @return table { requests, about, most, unpriced (models without a price), by = { provider -> same } }
+function ModelAudit.visionPrice(jobs, or_models)
+    local sum = { requests = 0, about = 0, most = 0, unpriced = 0, by = {} }
+    local seen = {}
+    for _i, job in ipairs(jobs) do
+        local pin, pout = ModelAudit.priceFor(or_models, job.provider, job.model)
+        if not pin then
+            pin, pout = FALLBACK_PRICE[1], FALLBACK_PRICE[2]
+            local key = job.provider .. "/" .. job.model
+            if not seen[key] then sum.unpriced = sum.unpriced + 1 end
+            seen[key] = true
+        end
+        local row = sum.by[job.provider] or { requests = 0, about = 0, most = 0 }
+        sum.by[job.provider] = row
+        for _j, t in ipairs({ sum, row }) do
+            t.requests = t.requests + 1
+            t.about = t.about + job.tin * pin + job.tout * pout
+            t.most = t.most + job.tin_most * pin + job.tout_most * pout
+        end
+    end
+    return sum
+end
+
+local VISION = {
+    ask = "What is written in the picture? Answer with the word and the number, nothing else.",
+    -- the text of the question, the picture (a Gemini 3 model counts about 1,100
+    -- tokens for a picture of any size), an answer after a short thought
+    tin = 400, tin_most = 1500, tout = 150, tout_most = 1024,
+    page_tout_most = 8000,
+}
+
+-- One picture and a question to one model, through its provider's own handler,
+-- reasoning at its lowest. Whether the model reads pictures is what is asked,
+-- so the plugin's own answer is set aside while the request is built.
+local function askPicture(provider, model, key, ask, record, max_tokens)
+    local hok, Handler = pcall(require, "koassistant.api." .. provider)
+    if not hok or type(Handler) ~= "table" or type(Handler.buildRequestBody) ~= "function" then
+        return { verdict = "error", err = "no request builder" }
+    end
+    local api_params = {}
+    ModelConstraints.applyReasoningParams(provider, api_params,
+        ModelConstraints.resolveReasoning(provider, model, { global_stance = "minimal" }))
+    api_params.max_tokens = max_tokens
+    ModelOverrides._setUserForTests({ capabilities = { [provider] = { pictures = { [model] = true } } } })
+    local bok, built = pcall(Handler.buildRequestBody, Handler,
+        { { role = "user", content = ask, pictures = { record } } },
+        { provider = provider, model = model, api_key = key, system = { text = "Answer briefly." },
+          api_params = api_params, conversation_id = "koa-model-audit", enable_web_search = false,
+          features = { enable_streaming = false, enable_web_search = false } })
+    ModelOverrides._setUserForTests(false)
+    if not bok or type(built) ~= "table" or not built.url or type(built.body) ~= "table" then
+        return { verdict = "error", err = "request not built: " .. tostring(built) }
+    end
+    if built.body.stream then built.body.stream = false end
+    RUN.provider, RUN.model = provider, model
+    local clock = require("socket").gettime
+    local t0 = clock()
+    local code, dec, raw = httpPostJson(built.url, require("koassistant.api.base").withUserAgent(built.headers), built.body)
+    local out = { code = code, secs = clock() - t0, plan = LAST.plan_limit }
+    out.tin, out.tout = ModelAudit.usageOf(dec, raw)
+    if code == 200 and dec then
+        -- (the parser by the handler's own word: a gateway answers in OpenAI's shape)
+        local ok, text = require("koassistant.api.response_parser"):parseResponse(dec, built.parser
+            or (Handler.getResponseParserKey and Handler:getResponseParserKey()) or Handler.provider_name or provider)
+        if ok and type(text) == "string" then out.answer = text else out.err = tostring(text) end
+    else
+        out.err = ModelAudit.errText(dec, raw)
+    end
+    return out
+end
+
+local VERDICT_LABEL = { reads = "READS", unseen = "UNSEEN", refused = "REFUSED", empty = "EMPTY" }
+
+-- The words: every listed model of one provider. Returns the rows.
+local function visionWords(provider, models, key)
+    local rows = {}
+    for _i, model in ipairs(models) do
+        local word, number = VisionProbe.newWord()
+        local png, w, h = VisionProbe.draw(word .. " " .. number)
+        local record = assert(Pictures.add({ data = png, mime = "image/png", w = w, h = h, kind = "area" }))
+        local r = askPicture(provider, model, key, VISION.ask, record, VISION.tout_most)
+        Pictures.drop(record)
+        local seen, exact = VisionProbe.seen(r.answer, word, number)
+        local verdict = r.verdict or ModelAudit.visionVerdict(r.code, r.err, r.answer, seen, provider, model, r.plan)
+        local ours = ModelConstraints.readsPictures(provider, model)
+        local against = ModelAudit.visionAgainst(verdict, ours)
+        local color = (against == "wrong" and C.red) or (against == "new" and C.yellow)
+            or (against == "right" and C.green) or C.dim
+        local note = r.answer and ('"' .. ModelAudit.redact(r.answer, 60) .. '"') or ModelAudit.redact(r.err, 160)
+        if verdict == "reads" and not exact then note = note .. " (drawn: " .. word .. " " .. number .. ")" end
+        printf("  %s%-8s%s %-12s %-46s %-8s in %-5d out %-5d %4.1f s  %s", color,
+            VERDICT_LABEL[verdict] or KEY_LABEL[verdict] or verdict, C.off, provider, model,
+            against == "wrong" and "WRONG" or against == "new" and "NEW" or "", r.tin or 0, r.tout or 0, r.secs or 0, note)
+        rows[#rows + 1] = { provider = provider, model = model, verdict = verdict, against = against, ours = ours,
+            drawn = word .. " " .. number, answer = r.answer, code = r.code, err = r.err,
+            tin = r.tin, tout = r.tout, secs = r.secs }
+    end
+    return rows
+end
+
+-- The pages: every picture of a folder to one model. Returns the rows.
+local function visionPages(provider, model, key, folder, cases)
+    local rows = {}
+    for _i, case in ipairs(cases) do
+        for _j, picture in ipairs(case.pictures) do
+            local handle = assert(io.open(folder .. "/" .. picture.file, "rb"))
+            local data = handle:read("*a")
+            handle:close()
+            local w, h = ModelAudit.imageDimensions(data)
+            local record, why = Pictures.add({ data = data, w = w, h = h, kind = "page",
+                mime = data:sub(1, 2) == "\255\216" and "image/jpeg" or "image/png" })
+            if not record then error(picture.file .. ": " .. tostring(why), 0) end
+            local r = askPicture(provider, model, key, case.ask, record, VISION.page_tout_most)
+            Pictures.drop(record)
+            local right, note = VisionProbe.judge(case, r.answer)
+            if not r.answer then note = "HTTP " .. tostring(r.code) .. ": " .. ModelAudit.redact(r.err, 160) end
+            printf("  %s%5.1f%%%s %-12s %-28s %-18s %-10s %4d KB in %-5d out %-5d %5.1f s  %s",
+                right > 0.98 and C.green or right > 0.9 and C.yellow or C.red, right * 100, C.off,
+                provider, model, case.id, picture.size, math.floor(#data / 1000 + 0.5), r.tin or 0, r.tout or 0,
+                r.secs or 0, note)
+            rows[#rows + 1] = { provider = provider, model = model, case = case.id, size = picture.size, right = right,
+                note = note, w = w, h = h, bytes = #data, answer = r.answer, code = r.code, err = r.err,
+                tin = r.tin, tout = r.tout, secs = r.secs }
+        end
+    end
+    return rows
+end
+
+-- A worker's last line: its rows and its spend, for the run that started it
+local WORKER_LINE = "@@VISION "
+
+-- Runs one command line per worker, all at once, and prints what each says in
+-- turn. Returns every row; their spend is added to this run's.
+local function gatherWorkers(commands)
+    local pipes, rows = {}, {}
+    for i, command in ipairs(commands) do pipes[i] = assert(io.popen(command .. " 2>&1")) end
+    for i, pipe in ipairs(pipes) do
+        local done
+        for line in pipe:lines() do
+            if line:sub(1, #WORKER_LINE) == WORKER_LINE then
+                done = json.decode(line:sub(#WORKER_LINE + 1))
+            else
+                print(line)
+            end
+        end
+        pipe:close()
+        if type(done) ~= "table" then
+            printf("  %sworker ended early: %s%s", C.red, commands[i], C.off)
+        else
+            for _j, row in ipairs(done.rows) do rows[#rows + 1] = row end
+            ModelAudit.tallyMerge(TALLY, done.tally)
+        end
+    end
+    return rows
+end
+
+local function shellQuote(s)
+    return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+-- The lists' own word, provider by provider. Returns how many rows are wrong.
+local function runPictureLists(providers, apikeys, verbose)
+    banner("PICTURES: what the providers' lists state, against ModelConstraints.picture_models")
+    local PUBLIC = { openrouter = true, opencode = true, opencode_go = true }
+    local wrong = 0
+    for _i, p in ipairs(providers) do
+        if PICTURE_FIELDS[p] and (PUBLIC[p] or TestConfig.isValidApiKey(keyFor(apikeys, p))) then
+            local models, err
+            if PUBLIC[p] then models = publicList(p) else models, err = fetchProviderList(p, keyFor(apikeys, p)) end
+            if not models then
+                printf("  %-12s %slist not read: %s%s", p, C.yellow, tostring(err or "unreachable"), C.off)
+            else
+                local d = ModelAudit.pictureDrift(p, models, ModelLists[p])
+                wrong = wrong + #d.wrong
+                printf("  %-12s %s%d stated, %d as the table says, %d wrong%s, %d without an answer here (%d of them listed)",
+                    p, #d.wrong > 0 and C.red or C.green, d.stated, d.right, #d.wrong, C.off,
+                    #d.unknown + #d.listed_unknown, #d.listed_unknown)
+                for _j, row in ipairs(d.wrong) do
+                    printf("    %sWRONG%s %-48s the list says it %s", C.red, C.off, row.id,
+                        row.stated and "reads pictures" or "takes text alone")
+                end
+                for _j, row in ipairs(d.listed_unknown) do
+                    printf("    %sNEW%s   %-48s %s: add it to picture_models", C.yellow, C.off, row.id,
+                        row.stated and "reads pictures" or "takes text alone")
+                end
+                if verbose then
+                    for _j, row in ipairs(d.unknown) do
+                        printf("    %s.     %-48s %s%s", C.dim, row.id,
+                            row.stated and "reads pictures" or "takes text alone", C.off)
+                    end
+                end
+            end
+        end
+    end
+    return wrong
+end
+
+local function money(n)
+    return n < 0.01 and string.format("$%.4f", n) or string.format("$%.2f", n)
+end
+
+local function printPrice(price, label)
+    printf("\n  %s%s: %d requests, about %s, at most %s%s", C.bold, label, price.requests, money(price.about),
+        money(price.most), C.off)
+    local names = {}
+    for p in pairs(price.by) do names[#names + 1] = p end
+    table.sort(names, function(a, b) return price.by[a].most > price.by[b].most end)
+    local line = {}
+    for _i, p in ipairs(names) do
+        line[#line + 1] = string.format("%s %d (%s)", p, price.by[p].requests, money(price.by[p].about))
+    end
+    printf("  %s%s%s", C.dim, table.concat(line, ", "), C.off)
+    printf("  %sprices: OpenRouter's public list%s%s", C.dim, price.unpriced > 0
+        and string.format("; %d model(s) it does not price, counted at $3 / $15 a million tokens", price.unpriced) or "",
+        C.off)
+end
+
+--- The requests of the words run: every listed model of the providers with a key. Pure.
+--- @param keyed function(provider) -> boolean
+function ModelAudit.visionJobs(providers, keyed)
+    local jobs = {}
+    for _i, p in ipairs(providers) do
+        -- Ollama is the reader's own server, the Subscription signs in without a key
+        if p ~= "ollama" and p ~= "openai_codex" and keyed(p) then
+            for _j, model in ipairs(type(ModelLists[p]) == "table" and ModelLists[p] or {}) do
+                jobs[#jobs + 1] = { provider = p, model = model, tin = VISION.tin, tin_most = VISION.tin_most,
+                    tout = VISION.tout, tout_most = VISION.tout_most }
+            end
+        end
+    end
+    return jobs
+end
+
+local function visionSummary(rows)
+    local counts, order = {}, { "reads", "unseen", "refused", "empty", "key", "credits", "plan", "rate", "model", "error" }
+    local wrong, new, unread = {}, {}, {}
+    for _i, row in ipairs(rows) do
+        counts[row.verdict] = (counts[row.verdict] or 0) + 1
+        local name = row.provider .. "/" .. row.model
+        local says = row.verdict == "reads" and "reads" or "takes text alone"
+        if row.against == "wrong" then wrong[#wrong + 1] = name .. " " .. says end
+        if row.against == "new" then new[#new + 1] = name .. " " .. says end
+        -- a refusal in words of its own: a line for the refusal reader
+        if row.verdict == "error" and row.code then
+            unread[#unread + 1] = name .. ": HTTP " .. tostring(row.code) .. ": " .. ModelAudit.redact(row.err, 300)
+        end
+    end
+    local parts = {}
+    for _i, verdict in ipairs(order) do
+        if counts[verdict] then parts[#parts + 1] = counts[verdict] .. " " .. verdict end
+    end
+    printf("\n  %ssummary: %s%s", #wrong > 0 and C.red or C.green, table.concat(parts, ", "), C.off)
+    for _i, block in ipairs({ { "the table is wrong about", wrong }, { "the table has no answer for", new },
+            { "errors in words the plugin does not read as a refused picture", unread } }) do
+        if #block[2] > 0 then
+            printf("  %s:", block[1])
+            for _j, line in ipairs(block[2]) do printf("    %s", line) end
+        end
+    end
+    return #wrong
+end
+
+-- opts: send, worker, pages (folder), models (list of { provider, model }), budget, out, verbose
+local function runVision(providers, apikeys, opts)
+    local function keyed(p) return TestConfig.isValidApiKey(keyFor(apikeys, p)) end
+    local cases
+    if opts.pages then cases = dofile(opts.pages .. "/cases.lua") end
+
+    if opts.worker then
+        local rows
+        if cases then
+            local m = opts.models[1]
+            rows = visionPages(m.provider, m.model, keyFor(apikeys, m.provider), opts.pages, cases)
+        else
+            rows = visionWords(providers[1], ModelLists[providers[1]], keyFor(apikeys, providers[1]))
+        end
+        print(WORKER_LINE .. json.encode({ rows = rows, tally = TALLY }))
+        TALLY = {}
+        return 0
+    end
+
+    local failures, jobs = 0, nil
+    if cases then
+        if #opts.models == 0 then
+            print("--pages needs --models <provider>/<model>[,...]")
+            return 1
+        end
+        jobs = {}
+        for _i, m in ipairs(opts.models) do
+            if not keyed(m.provider) then
+                printf("no API key for %s", m.provider)
+                return 1
+            end
+            for _j, case in ipairs(cases) do
+                for _k, picture in ipairs(case.pictures) do
+                    local tokens = Pictures.tokens(picture)
+                    jobs[#jobs + 1] = { provider = m.provider, model = m.model, tin = 100 + tokens,
+                        tin_most = 200 + math.max(1500, math.floor(tokens * 1.6)),
+                        tout = case.tokens or 300, tout_most = VISION.page_tout_most }
+                end
+            end
+        end
+    else
+        failures = runPictureLists(providers, apikeys, opts.verbose)
+        jobs = ModelAudit.visionJobs(providers, keyed)
+    end
+    local price = ModelAudit.visionPrice(jobs, ModelAudit.orCatalog())
+    printPrice(price, cases and "the pages" or "one picture to every listed model")
+    if not opts.send then
+        printf("  %snothing was sent to a model. --send runs it.%s", C.dim, C.off)
+        return failures > 0 and 1 or 0
+    end
+    if price.most > opts.budget then
+        printf("  %snot sent: it could cost %s, over the budget of %s (--budget <dollars>)%s", C.red,
+            money(price.most), money(opts.budget), C.off)
+        return 1
+    end
+
+    banner(cases and "THE PAGES" or "ONE PICTURE TO EVERY LISTED MODEL")
+    local command = (arg[-1] or "lua") .. " " .. shellQuote(arg[0]) .. " --vision --send --worker"
+    local commands = {}
+    if cases then
+        for _i, m in ipairs(opts.models) do
+            commands[#commands + 1] = command .. " --pages " .. shellQuote(opts.pages)
+                .. " --models " .. shellQuote(m.provider .. "/" .. m.model)
+        end
+    else
+        local done = {}
+        for _i, job in ipairs(jobs) do
+            if not done[job.provider] then
+                done[job.provider] = true
+                commands[#commands + 1] = command .. " " .. shellQuote(job.provider)
+            end
+        end
+    end
+    local rows = gatherWorkers(commands)
+    if not cases then failures = visionSummary(rows) end
+    local path = (opts.out or os.getenv("TMPDIR") or "/tmp"):gsub("/$", "")
+        .. "/koassistant_vision_" .. (cases and "pages" or "words") .. ".json"
+    local f = io.open(path, "w")
+    if f then
+        f:write(json.encode(rows))
+        f:close()
+        printf("\n  every answer: %s", path)
+    end
+    if #rows < #jobs then
+        printf("  %s%d of %d requests have no row%s", C.red, #jobs - #rows, #jobs, C.off)
+        failures = failures + 1
+    end
+    return failures > 0 and 1 or 0
+end
+
+-- (the two runs of one worker, for tests/unit/test_vision_probe.lua)
+ModelAudit._visionWords, ModelAudit._visionPages = visionWords, visionPages
+
 -- The SPEND block that ends every run that sent requests.
 local function printSpend()
     if next(TALLY) == nil then return end
@@ -4896,6 +5423,7 @@ local function main()
     local image_shape, image_detail
     local recheck_ceilings = false
     local writer_fast, writer_cases = false, nil
+    local vision = { models = {}, budget = 1 }
     local i = 1
     while i <= #arg do
         local a = arg[i]
@@ -4903,7 +5431,9 @@ local function main()
             print("Usage: lua tests/model_audit.lua [providers...] [--probe <provider> <model>] " ..
                   "[--probe-new] [--recheck [--ceilings]] [--pins] [--keys] [--images] " ..
                   "[--image-probe <provider> <model> [--shape fit|portrait|landscape|square|auto] " ..
-                  "[--detail draft|standard|best]] [--image-writer [providers] [--fast-model] [--cases <id or start of ids>,...]] [--verbose]")
+                  "[--detail draft|standard|best]] [--image-writer [providers] [--fast-model] [--cases <id or start of ids>,...]] " ..
+                  "[--vision [providers] [--pages <folder> --models p/m,...] [--send [--budget <dollars>]] " ..
+                  "[--out <folder>]] [--verbose]")
             os.exit(0)
         elseif a == "--verbose" or a == "-v" then
             verbose = true
@@ -4931,6 +5461,26 @@ local function main()
             mode = "image-writer"
         elseif a == "--fast-model" then
             writer_fast = true
+        elseif a == "--vision" then
+            mode = "vision"
+        elseif a == "--send" or a == "--worker" then
+            vision[a:sub(3)] = true
+        elseif a == "--pages" or a == "--out" or a == "--budget" or a == "--models" then
+            local value = arg[i + 1]
+            if not value or value:match("^%-%-") then
+                printf("%s needs a value (see --help)", a)
+                os.exit(1)
+            end
+            if a == "--models" then
+                for provider, model in value:gmatch("([^,/]+)/([^,]+)") do
+                    table.insert(vision.models, { provider = provider, model = model })
+                end
+            elseif a == "--budget" then
+                vision.budget = tonumber(value) or 0
+            else
+                vision[a:sub(3)] = value
+            end
+            i = i + 1
         elseif a == "--cases" then
             writer_cases = arg[i + 1]
             i = i + 1
@@ -4992,6 +5542,15 @@ local function main()
     if mode == "image-writer" then
         if #providers == 0 then providers = { "anthropic", "gemini" } end
         finish(runWriterBench(providers, apikeys, writer_fast, (ModelAudit.benchCases(writer_cases))) > 0 and 1 or 0)
+    end
+
+    if mode == "vision" then
+        if #providers == 0 then
+            for _i, p in ipairs(ModelLists.getAllProviders()) do table.insert(providers, p) end
+            table.sort(providers)
+        end
+        vision.verbose = verbose
+        finish(runVision(providers, apikeys, vision))
     end
 
     if mode == "image-probe" then

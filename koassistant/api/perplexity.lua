@@ -38,6 +38,7 @@ Docs: https://docs.perplexity.ai/docs/agent-api/quickstart
 local OpenAICompatibleHandler = require("koassistant.api.openai_compatible")
 local Defaults = require("koassistant.api.defaults")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local Pictures = require("koassistant.request.pictures")
 local ModelLists = require("koassistant.request.model_lists")
 
 local PerplexityHandler = OpenAICompatibleHandler:new()
@@ -140,7 +141,7 @@ function PerplexityHandler:buildRequestBody(message_history, config)
             table.insert(request_body.input, {
                 type = "message",
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = msg.content,
+                content = Pictures.content(msg, "responses", "perplexity", target),
             })
         end
     end

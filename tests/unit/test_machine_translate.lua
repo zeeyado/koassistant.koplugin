@@ -438,8 +438,8 @@ TestRunner:test("the dispatch decides who translates before it asks or gathers a
     TestRunner:assertTrue(decided ~= nil and funnel ~= nil and decided < funnel, "decided before the question")
     TestRunner:assertTrue(body:find("or cf._data_no_question or machine_run", 1, true) ~= nil,
         "a machine translation of a selection sends nothing the question is about")
-    TestRunner:assertTrue(body:find('prompt.id == "translate" and not prompt.local_handler', 1, true) ~= nil,
-        "the plugin's own Translate alone")
+    TestRunner:assertTrue(body:find('prompt.id == "translate" and not picture and not prompt.local_handler', 1, true) ~= nil,
+        "the plugin's own Translate alone, and never on a picture: Google is given words")
     TestRunner:assertTrue(body:find('and not (type(additional_input) == "string" and additional_input:find("%S")) then', 1, true) ~= nil,
         "words typed along with it are an instruction: a model's")
     TestRunner:assertTrue(body:find("{ printed_lines = temp_config.features.page_printed_lines }", 1, true) ~= nil,

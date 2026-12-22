@@ -95,7 +95,7 @@ Assign **KOAssistant: Quick Actions** to a gesture for fast access to reading-re
 
 - **Default actions:** X-Ray, Recap, About, Document Summary, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz, Suggest from Library.
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the thirteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
-- **Utilities:** Translate Page, Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
+- **Utilities:** Translate Page, [Select from Page](Select-from-Page), Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
 You can add any book action to Quick Actions from Manage Actions (hold the action, then **+ Quick Actions**), and holding an action on the panel opens its long-press menu. The panel's **gear icon** (top-left) opens **Panel Actions** (reorder or remove actions), **Panel Utilities** (show, hide and reorder the utility buttons), **Align Buttons** (Quick Actions starts centered) and **How to Use This Panel**. The two managers are also in the hamburger menu of Manage Actions, and at **Settings → Menus & Buttons → Panel Actions** and **Settings → Menus & Buttons → Panel Utilities**. Default actions can be removed too.
 
@@ -165,6 +165,7 @@ You can also give single actions their own gestures for instant one-tap access:
 - **KOAssistant: Book Chat/Action:** start a chat about the current book or run a book action
 - **KOAssistant: Book Hub:** the book's own page, with all its artifacts, chats, notebook, group and book settings
 - **KOAssistant: Translate Page:** translate the text on the visible page; see [Dictionary and Translation](Dictionary-and-Translation)
+- **KOAssistant: Select from Page:** mark a diagram, a table or any part of the page and ask about a picture of it; see [Select from Page](Select-from-Page)
 
 **General** (available in both the file browser's and the reader's gesture settings):
 

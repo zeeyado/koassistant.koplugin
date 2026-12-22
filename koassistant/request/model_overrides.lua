@@ -250,7 +250,7 @@ local STATED_FIELDS = {
     { "off", "string" }, { "default_on", "boolean" }, { "efforts", "list" },
     { "default_effort", "string" }, { "tools", "boolean" }, { "forced_tool", "boolean" },
     { "temperature", "boolean" }, { "max_output", "number" }, { "context", "number" },
-    { "retires", "string" },
+    { "retires", "string" }, { "pictures", "boolean" },
 }
 
 -- What this device learned from a provider's own refusals of a setting, for
@@ -261,12 +261,14 @@ local STATED_FIELDS = {
 --   no_efforts               levels refused with no such list
 --   forced_tool = false      a forced tool call was refused
 --   temperature = false      a temperature was refused
+--   pictures = false         a picture was refused; true = the reader said to
+--                            send it pictures all the same
 --   titles = false           reasoning shown as titles was refused (Anthropic's beta)
 --   at                       when the newest lesson was learned
 local LEARNED_FIELDS = {
     { "at", "number" }, { "can_disable", "boolean" }, { "reasoning_param", "boolean" },
     { "efforts", "list" }, { "no_efforts", "list" }, { "forced_tool", "boolean" },
-    { "temperature", "boolean" }, { "titles", "boolean" },
+    { "temperature", "boolean" }, { "pictures", "boolean" }, { "titles", "boolean" },
 }
 
 -- One record of an entry as text: ` <key> = { ... },`, or "" when it holds

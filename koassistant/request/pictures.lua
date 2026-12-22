@@ -1,0 +1,328 @@
+--[[--
+A picture that goes with a message (B085): where its bytes are kept, how each
+provider wants it, and how it gets into the request.
+
+A message keeps its text in `content`, as every message does, and gets a list
+`pictures` beside it. An entry of that list is a RECORD: a few plain values (an
+id, the format, the size in pixels and bytes, what was picked, the page). The
+record is what the conversation, the saved chat and every copy of a message
+carry. The bytes stay here, in this session's memory.
+
+On its way out a picture is a MARKER until the very end. The body builder of
+each provider asks `Pictures.content` for the message's content in its own
+wire's shape, with a short marker where the picture's data belongs. The body is
+then encoded, printed for debugging and decoded again for streaming with the
+marker in it, and only the forked process that sends the request puts the data
+in (`Pictures.outgoing`). So a page of the reader's book is never in a log, a
+debug view or a saved chat, and the app's own process never holds the encoded
+request.
+
+A picture that is no longer here (the app was started again since) and a
+picture for a model that reads none become one line of text for the model, so
+that the rest of the conversation still works.
+
+Pure but for LuaSocket's base64 encoder: no KOReader requires.
+
+@module koassistant.request.pictures
+]]
+
+local Pictures = {}
+
+-- One picture at most. The smallest limits a provider states are 4 MB for the
+-- encoded picture (Groq) and 3.75 MB for the data (Amazon Bedrock); encoding
+-- adds a third.
+Pictures.MAX_BYTES = 3 * 1000 * 1000
+-- All pictures this session holds together: the oldest go first, the newest
+-- always stays.
+Pictures.HELD_BYTES = 6 * 1000 * 1000
+
+-- What stands in the text for a picture that does not go out (words for the
+-- model, untranslated like every other label of the request).
+Pictures.GONE = "[A picture was attached here. It is no longer available.]"
+Pictures.UNREAD = "[A picture was attached here. It was left out: this model does not read pictures.]"
+-- A message is never without text (the body builders skip an empty one).
+Pictures.WORDLESS = "[Picture]"
+-- What a prompt says where it quotes the passage, when a picture is the passage.
+Pictures.STAND_IN = "[the attached picture]"
+
+local FORMATS = { ["image/png"] = "png", ["image/jpeg"] = "jpeg" }
+
+-- Ids carry this start's own number, so that a chat saved in an earlier session
+-- never picks up a picture of this one.
+local session = os.time() .. "x" .. math.random(100000, 999999)
+local counter = 0
+local data_of, order, held = {}, {}, 0
+
+local MARK, MARK_END = "koa-picture-", "-here"
+
+local function dropOldest(keep)
+    while held > Pictures.HELD_BYTES and #order > 1 and order[1] ~= keep do
+        local id = table.remove(order, 1)
+        held = held - #data_of[id]
+        data_of[id] = nil
+    end
+end
+
+--- Keep a picture for this session.
+--- @param p table { data = the file's bytes, mime = "image/png"|"image/jpeg",
+---        w, h = pixels, kind = "page"|"area"|"item" (what was picked), page = number|nil }
+--- @return table|nil record  what a message carries for it
+--- @return string|nil err  "empty", "format" or "too_large"
+function Pictures.add(p)
+    if type(p) ~= "table" or type(p.data) ~= "string" or p.data == "" then return nil, "empty" end
+    if not FORMATS[p.mime] then return nil, "format" end
+    if #p.data > Pictures.MAX_BYTES then return nil, "too_large" end
+    counter = counter + 1
+    local id = session .. "-" .. counter
+    data_of[id] = p.data
+    order[#order + 1] = id
+    held = held + #p.data
+    dropOldest(id)
+    return {
+        id = id, mime = p.mime, size = #p.data,
+        w = tonumber(p.w), h = tonumber(p.h),
+        kind = p.kind, page = p.page,
+    }
+end
+
+--- The picture's data, or nil when this session does not hold it (any more).
+function Pictures.get(record)
+    return type(record) == "table" and type(record.id) == "string" and data_of[record.id] or nil
+end
+
+function Pictures.has(record)
+    return Pictures.get(record) ~= nil
+end
+
+--- Let go of one picture.
+function Pictures.drop(record)
+    local data = Pictures.get(record)
+    if not data then return end
+    data_of[record.id] = nil
+    held = held - #data
+    for i, id in ipairs(order) do
+        if id == record.id then
+            table.remove(order, i)
+            break
+        end
+    end
+end
+
+--- The pictures of a list of messages that would go out, in order.
+--- @param messages table|nil
+--- @return table records  (empty when there are none)
+function Pictures.ofMessages(messages)
+    local list = {}
+    for _idx, msg in ipairs(type(messages) == "table" and messages or {}) do
+        for _i, record in ipairs(type(msg) == "table" and type(msg.pictures) == "table" and msg.pictures or {}) do
+            if Pictures.has(record) then list[#list + 1] = record end
+        end
+    end
+    return list
+end
+
+--- About how many tokens a picture costs, for the size sums made before a
+--- request goes out. Providers count between 260 and 2,000 for a page on a
+--- reader's screen (measured 2026-08-14 on eight of them); this is the upper
+--- end's rule (Anthropic, Perplexity: pixels / 750), capped where they shrink a
+--- larger picture first.
+--- @param record table
+--- @return number
+function Pictures.tokens(record)
+    local w, h = tonumber(record and record.w), tonumber(record and record.h)
+    if not w or not h then return 1500 end
+    return math.min(5000, math.max(1, math.ceil(w * h / 750)))
+end
+
+--------------------------------------------------------------------------------
+-- A picture as the passage of a run
+--------------------------------------------------------------------------------
+
+--- The picture a run is about, or nil when it is about words.
+--- The page picker's menu hands a run a short text in place of the passage
+--- ("Picture: part of page 12": what the window, the chat's title and an export
+--- show) and `features._picture` = { label = that text, record = the picture,
+--- page = the document's own number of the page it is on, target = { provider,
+--- model }|nil (the model the reader picked for it) } on the run's own config.
+--- The picture counts for that text alone: a config copied for a run on other
+--- words (a selection in the answer) carries none.
+--- @param features table|nil
+--- @param text string|nil  what the run was handed as its passage
+--- @return table|nil the entry (`record`, `page`, `target`)
+function Pictures.passage(features, text)
+    local p = type(features) == "table" and features._picture
+    if type(p) ~= "table" or type(p.record) ~= "table" then return nil end
+    if type(text) ~= "string" or p.label ~= text then return nil end
+    return p
+end
+
+-- What was picked, for the model.
+local PICKED = {
+    page = "a whole page",
+    area = "a part of a page",
+    item = "a picture on a page",
+}
+
+function Pictures.what(record)
+    return PICKED[type(record) == "table" and record.kind or ""] or "a picture"
+end
+
+local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas. "
+    .. "If something in it cannot be read, say so and do not guess."
+
+--- The line that tells the model what the picture is, when it is the passage.
+--- (No page number, and nothing about where in the message it stands: the
+--- providers put it before the text or after it.)
+function Pictures.passageNote(record)
+    return "The reader picked " .. Pictures.what(record) .. " of the book they are reading. "
+        .. "It is attached as a picture, and that picture is the passage this request speaks of. " .. READ_IT
+end
+
+--- The same for a picture attached beside a message or an action.
+function Pictures.attachedNote(record)
+    return "[Attached as a picture: " .. Pictures.what(record) .. " of the book the reader is reading]\n" .. READ_IT
+end
+
+--------------------------------------------------------------------------------
+-- The shapes
+--------------------------------------------------------------------------------
+
+function Pictures.marker(record)
+    return MARK .. record.id .. MARK_END
+end
+
+local function dataUrl(record)
+    return "data:" .. record.mime .. ";base64," .. Pictures.marker(record)
+end
+
+-- One entry per request format. `text_first`: the order the provider's own
+-- examples use (OpenRouter asks for the text first, Anthropic and Google for
+-- the picture first).
+local WIRES = {
+    -- OpenAI's Chat Completions and everything compatible with it
+    chat = {
+        text_first = true,
+        text = function(text) return { type = "text", text = text } end,
+        picture = function(record)
+            return { type = "image_url", image_url = { url = dataUrl(record) } }
+        end,
+    },
+    -- The Responses format (OpenAI, OpenAI Subscription, xAI, Perplexity)
+    responses = {
+        text_first = true,
+        text = function(text) return { type = "input_text", text = text } end,
+        picture = function(record)
+            return { type = "input_image", image_url = dataUrl(record) }
+        end,
+    },
+    anthropic = {
+        text = function(text) return { type = "text", text = text } end,
+        picture = function(record)
+            return { type = "image", source = {
+                type = "base64", media_type = record.mime, data = Pictures.marker(record),
+            } }
+        end,
+    },
+    gemini = {
+        text = function(text) return { text = text } end,
+        picture = function(record)
+            return { inline_data = { mime_type = record.mime, data = Pictures.marker(record) } }
+        end,
+    },
+    -- Amazon Bedrock's Converse format
+    bedrock = {
+        text = function(text) return { text = text } end,
+        picture = function(record)
+            return { image = { format = FORMATS[record.mime], source = { bytes = Pictures.marker(record) } } }
+        end,
+    },
+}
+
+--- The content of one message as a request sends it. A message without pictures
+--- gets its own content back, untouched.
+--- @param msg table  the message
+--- @param wire string  "chat", "responses", "anthropic", "gemini", "bedrock" or "ollama"
+--- @param provider string|nil, model string|nil  who gets it (whether it reads pictures)
+--- @return string|table content  the text, or the wire's list of parts
+--- @return table|nil images  Ollama alone: the pictures, which go beside the text
+function Pictures.content(msg, wire, provider, model)
+    local records = msg.pictures
+    if type(records) ~= "table" or #records == 0 then return msg.content end
+    local shape = WIRES[wire]
+    if not shape and wire ~= "ollama" then error("no picture format for " .. tostring(wire)) end
+
+    local unread = require("koassistant.request.model_constraints").readsPictures(provider, model) == false
+    local going, line = {}, nil
+    for _idx, record in ipairs(records) do
+        if not Pictures.has(record) then
+            line = Pictures.GONE
+        elseif unread then
+            line = line or Pictures.UNREAD
+        else
+            going[#going + 1] = record
+        end
+    end
+    local text = type(msg.content) == "string" and msg.content or ""
+    if line then
+        text = text:match("%S") and (text .. "\n\n" .. line) or line
+    end
+    if #going == 0 then return text end
+
+    if wire == "ollama" then
+        local images = {}
+        for _idx, record in ipairs(going) do images[#images + 1] = Pictures.marker(record) end
+        return text, images
+    end
+    local parts = {}
+    for _idx, record in ipairs(going) do parts[#parts + 1] = shape.picture(record) end
+    if text:match("%S") then
+        table.insert(parts, shape.text_first and 1 or #parts + 1, shape.text(text))
+    end
+    return parts
+end
+
+--------------------------------------------------------------------------------
+-- The last step: the data goes in
+--------------------------------------------------------------------------------
+
+--- Whether an encoded body still holds a marker.
+function Pictures.hasMarker(body)
+    return type(body) == "string" and body:find(MARK, 1, true) ~= nil
+end
+
+--- An encoded body with every marker replaced by its picture's data in base64.
+--- The markers are plain letters, digits and dashes, so they are the same in the
+--- body's JSON as they were in the table, and base64 needs no escaping there.
+--- @param body string
+--- @return string
+function Pictures.fill(body)
+    if not Pictures.hasMarker(body) then return body end
+    local b64 = require("mime").b64
+    return (body:gsub("koa%-picture%-(%d+x%d+%-%d+)%-here", function(id)
+        local data = data_of[id]
+        if not data then error("The picture is no longer available.", 0) end
+        return (b64(data))
+    end))
+end
+
+--- What goes on the wire for an encoded body: the body with its pictures in it
+--- and headers that state its real length. Called in the forked process that
+--- sends the request. A body without a marker comes back as it is.
+--- @param headers table|nil
+--- @param body string|nil
+--- @return table|nil headers, string|nil body
+function Pictures.outgoing(headers, body)
+    if not Pictures.hasMarker(body) then return headers, body end
+    local filled = Pictures.fill(body)
+    local out = {}
+    for name, value in pairs(headers or {}) do out[name] = value end
+    out["Content-Length"] = tostring(#filled)
+    return out, filled
+end
+
+--- Test seam: forget everything held.
+function Pictures._reset()
+    data_of, order, held = {}, {}, 0
+end
+
+return Pictures

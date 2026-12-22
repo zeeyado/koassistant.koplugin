@@ -201,7 +201,7 @@ TestRunner:test("the resumed reply judges the notebook for the provider its over
     local body = history_src:match("onAskQuestion = function%(self_viewer, question, access_ok, without%)(.-)\n%s*save_callback = ")
     TestRunner:assertTrue(body, "the resumed chat's reply callback")
     local p_over = body:find("applyQuickReplyOverrides(config", 1, true)
-    local call = body:match("local attach_msg = A%.buildMessage%((A%.forProvider%(A%.getList%(%),.-, ui%))%)")
+    local call = body:match("local attach_msg, attach_pictures, attach_kinds = A%.buildMessage%((A%.forProvider%(A%.getList%(%),.-, ui%))%)")
     TestRunner:assertTrue(p_over and call, "both the overrides and the check")
     TestRunner:assertTrue(p_over < body:find(call, 1, true), "the check runs after the overrides")
     local check = assert(load("local A, config, ui = ...; return " .. call, "resumed reply"))
@@ -384,7 +384,7 @@ TestRunner:test("what a chat about an X-Ray entry sends: the entry required, its
     -- the Send's own question reads it, with what the dialog holds
     local s = assert(dialogs_src:find('local xr_kinds, xr_amounts = require("koassistant.ui.data_access").xrayChatKinds(', 1, true))
     local asker = assert(dialogs_src:find("if not configuration.features._data_send_asked then", 1, true))
-    local ask = assert(dialogs_src:find("DA.withAccess(plugin, nil, da_opts, function()", asker, true))
+    local ask = assert(dialogs_src:find('require("koassistant.ui.data_access").askForMessage(plugin, {', asker, true))
     TestRunner:assertTrue(asker < s and s < ask, "inside the Send's one question, before it is asked")
 end)
 
@@ -510,7 +510,7 @@ end)
 
 TestRunner:test("the freeform Send judges the block for its own provider", function()
     local expr = dialogs_src:match(
-        "if xray_context_prefix then\n%s*sel_text = (require%(\"koassistant.request.attachments\"%)%.xrayChatTextFor%(.-%))\n%s*end\n%s*table%.insert%(parts, '\"' %.%. sel_text")
+        "if xray_context_prefix then\n%s*sel_text = (require%(\"koassistant.request.attachments\"%)%.xrayChatTextFor%(.-%))\n%s*end\n%s*if not picture then table%.insert%(parts, '\"' %.%. sel_text")
     TestRunner:assertTrue(expr, "the Send's selected-text expression")
     local text_for = assert(load("local highlighted_text, configuration, send_rv = ...; return " .. expr,
         "freeform Send"))

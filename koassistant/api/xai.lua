@@ -18,6 +18,7 @@ search coexist); everything else stays on Chat Completions.
 local OpenAICompatibleHandler = require("koassistant.api.openai_compatible")
 local Defaults = require("koassistant.api.defaults")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local Pictures = require("koassistant.request.pictures")
 
 local XAIHandler = OpenAICompatibleHandler:new()
 
@@ -103,7 +104,7 @@ function XAIHandler:buildResponsesRequest(message_history, config, model)
         elseif msg.role ~= "system" and hasContent(msg) then
             table.insert(request_body.input, {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = msg.content,
+                content = Pictures.content(msg, "responses", "xai", model),
             })
         end
     end

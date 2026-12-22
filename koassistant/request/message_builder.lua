@@ -575,7 +575,14 @@ function MessageBuilder.build(params)
     -- Capture whether the ORIGINAL prompt carried the placeholder first: the highlight
     -- branch below uses this to avoid duplicating the selection into its [Context] block.
     local prompt_had_highlight_var = user_prompt:find("{highlighted_text}", 1, true) ~= nil
-    if data.highlighted_text then
+    if data.picture then
+        -- A picture is the passage (B085, data.picture = its record): the prompt
+        -- names it where it quotes the words, without the quote marks. What the
+        -- picture is stands in the [Context] block (data.request_prefix)
+        local stand_in = require("koassistant.request.pictures").STAND_IN
+        user_prompt = replace_placeholder(user_prompt, '"{highlighted_text}"', stand_in)
+        user_prompt = replace_placeholder(user_prompt, "{highlighted_text}", stand_in)
+    elseif data.highlighted_text then
         user_prompt = replace_placeholder(user_prompt, "{highlighted_text}", data.highlighted_text, true)
     end
 
@@ -717,8 +724,10 @@ function MessageBuilder.build(params)
         -- Only include highlighted_text in context if the prompt doesn't already have the variable
         -- (or a note about the selection: with no book named and a prompt that
         -- quotes the selection itself, the note had no block to stand in)
-        local has_context = data.book_title or data.request_prefix
-            or (data.highlighted_text and not prompt_has_highlight_var)
+        -- (with a picture as the passage, data.highlighted_text is only the
+        -- reader's name for it: the note says what the picture is)
+        local quote_selection = data.highlighted_text and not prompt_has_highlight_var and not data.picture
+        local has_context = data.book_title or data.request_prefix or quote_selection
 
         -- Book-info level gates the generic "From ..." line (per-book "Book info" setting);
         -- the selected text + explicit {title} placeholders are unaffected.
@@ -749,7 +758,7 @@ function MessageBuilder.build(params)
             end
 
             -- Add highlighted text only if not already in prompt template
-            if data.highlighted_text and not prompt_has_highlight_var then
+            if quote_selection then
                 if show_book_line or data.request_prefix then
                     table.insert(parts, "")  -- Add spacing if book info or prefix was shown
                 end

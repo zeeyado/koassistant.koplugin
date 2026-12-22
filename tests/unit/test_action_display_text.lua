@@ -806,9 +806,9 @@ TestRunner:test("every call of getActionDisplayText hands in the state, or says 
     end
     list:close()
     TestRunner:eq(#bad, 0, "a call with no state and no reason: " .. table.concat(bad, " | "))
-    TestRunner:eq(with_state, 8, "the places a tap runs an action (the input window's two, the highlight menu, "
-        .. "the lookup window on both KOReader APIs, Quick Actions, the file browser, the dictionary popup); "
-        .. "a new one changes this count")
+    TestRunner:eq(with_state, 9, "the places a tap runs an action (the input window's two, the highlight menu, "
+        .. "the lookup window on both KOReader APIs, Quick Actions, the file browser, the dictionary popup, the menu "
+        .. "on a picture of the page); a new one changes this count")
     TestRunner:eq(static, 4, "the lists that only name actions (the lookup-chat button twice, the two bypass pickers)")
 end)
 

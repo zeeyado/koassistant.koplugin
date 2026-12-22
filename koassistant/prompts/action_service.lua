@@ -97,7 +97,8 @@ function ActionService:getAllActions(context, include_disabled, has_open_book)
     local metadata = { has_open_book = has_open_book }
 
     for _, action in ipairs(context_actions) do
-        if include_disabled or action.enabled then
+        -- (an action of the picture menu alone is found by its id, getAction)
+        if (include_disabled or action.enabled) and not action.picture_only then
             -- Filter actions that require an open book when no book is open
             if self.Actions.checkRequirements(action, metadata) then
                 table.insert(actions, action)
@@ -1255,6 +1256,16 @@ function ActionService.fitsSelectionMenu(action)
         and (action.original_context or action.context) == "highlight"
         and not action.local_handler and not action.requires_input
         and not action.menu_button
+end
+
+--- Whether an action of the highlight menu can run on a picture of the page
+--- (B085) as it runs on a selection. Left out: the dictionary family (about one
+--- word, with a window and settings of its own) and the AI Wiki (kept under
+--- the words it is about).
+function ActionService.takesPicture(action)
+    return ActionService.fitsSelectionMenu(action)
+        and not action.compact_view and not action.dictionary_view
+        and action.id ~= "wiki"
 end
 
 -- The menu's action ids in their order, and what the list follows: "popup"

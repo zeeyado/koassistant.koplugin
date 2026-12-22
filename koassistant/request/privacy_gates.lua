@@ -241,6 +241,24 @@ function Gates.usable(kind, ctx)
     return state ~= "never"
 end
 
+--- Whether a kind of a book could go to anybody: to the provider at hand, or to
+--- one the reader trusts (an action may be set to it). For a door that opens
+--- before it is known where the request goes.
+--- @param opts table  as Gates.context's
+--- @return boolean usable; string|nil layer  what says Never to the provider at hand
+function Gates.usableByAny(kind, features, provider, opts)
+    local ctx = Gates.context(features, provider, opts)
+    local state, layer = Gates.resolve(kind, ctx)
+    if state ~= "never" then return true end
+    local trusted = type(features.trusted_providers) == "table" and features.trusted_providers[1]
+    if trusted then
+        -- (one column holds for all of them; a book's Never is everybody's)
+        ctx.provider = trusted
+        if Gates.usable(kind, ctx) then return true end
+    end
+    return false, layer
+end
+
 --- Every kind's state for a book, for the surfaces (the tile, the screen).
 function Gates.summary(ctx)
     local out = {}

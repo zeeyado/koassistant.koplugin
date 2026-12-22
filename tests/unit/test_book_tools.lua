@@ -323,6 +323,25 @@ TestRunner:test("what leads up to a passage: the text before it and the rest of 
         "...frozen hand. Nobody came. They held a lantern up. Then they left.", "by how it begins")
 end)
 
+TestRunner:test("the text of its page leads up to a picture, which has no words to be found by (B085)", function()
+    local tools = makeReflowable(THIEF, 4, "current")
+    local whole = "The door was shut. He pictured the thief with the casket in his frozen hand. "
+        .. "Nobody came. They held a lantern up. Then they left."
+    local run_up = tools:readUpTo("a note about the picture", 5000, 4)
+    TestRunner:assertEqual(run_up.text, whole, "up to the end of the picture's page")
+    TestRunner:assertTrue(run_up.heading:find("the rest of its page (pp. 1-4)", 1, true) ~= nil, run_up.heading)
+    TestRunner:assertEqual(tools:readUpTo("a note about the picture", 30, 4).text, "...a lantern up. Then they left.", "cut in front")
+    -- on an earlier page than the one on the screen (the reader turned back to it)
+    run_up = tools:readUpTo("a note about the picture", 5000, 2)
+    TestRunner:assertEqual(run_up.range.start_page .. "-" .. run_up.range.end_page, "1-2")
+    TestRunner:assertTrue(whole:sub(1, #run_up.text) == run_up.text and #run_up.text < #whole, run_up.text)
+    -- picked on a page past the reader's place: the text ends where the search does
+    run_up = tools:readUpTo("a note about the picture", 5000, 6)
+    TestRunner:assertEqual(run_up.range.end_page, 4)
+    TestRunner:assertTrue(run_up.heading:find("passage (pp. 1-4)", 1, true) ~= nil, run_up.heading)
+    TestRunner:assertEqual(makeToolsWithPages({ "", "", "" }, 2, {}):readUpTo("a note", 5000, 2), nil, "a scan has none")
+end)
+
 TestRunner:test("nothing leads up to words that are not on the page (B992)", function()
     local tools = makeReflowable(THIEF, 4, "current")
     TestRunner:assertEqual(tools:readUpTo("a word of another window", 5000), nil, "words the book does not hold here")

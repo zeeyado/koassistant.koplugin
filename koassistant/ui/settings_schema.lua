@@ -2836,7 +2836,7 @@ local SettingsSchema = {
                     path = "features.nearby_text_sharing",
                     default = "allow",
                     options = TRUSTED_VALUE_OPTIONS,
-                    help_text = _("The bounded text around a selection (the context of a highlight or a dictionary lookup), your current page (page translate, the Scope chip's \"Current page\") and the text around an image prompt: a few sentences or one page, never more. Allow by default; independent of book text, so a book can keep its text to itself while these still work."),
+                    help_text = _("The bounded text around a selection (the context of a highlight or a dictionary lookup), your current page (page translate, the Scope chip's \"Current page\"), a picture of the page or a part of it (Select from Page) and the text around an image prompt: a few sentences or one page, never more. Allow by default; independent of book text, so a book can keep its text to itself while these still work."),
                 },
                 -- What the AI is told about the book (B500: from Chat & Export
                 -- Settings). Never asked; the presets leave it alone.
@@ -2991,6 +2991,14 @@ local SettingsSchema = {
                     -- read pattern in main.lua is `== true` to match)
                     default = false,
                     help_text = _("Add an 'Add to notebook' button to the highlight menu, saving the selected text directly to this book's notebook. Takes effect the next time the menu opens."),
+                },
+                {
+                    id = "show_page_select_in_highlight",
+                    type = "toggle",
+                    text = _("Show Select from Page button"),
+                    path = "features.show_page_select_in_highlight",
+                    default = false,
+                    help_text = _("Add a 'Select from Page' button to the highlight menu. It shows the page with a frame around your selection and sends a picture of what is inside, for a scanned page, a table, a formula or a figure. Select from Page is also in Quick Actions and can have a gesture of its own. Takes effect the next time the menu opens."),
                 },
                 -- (The model button (#86) is the model_switch entry of the two
                 -- action editors below, not a toggle: added there, it goes first.)

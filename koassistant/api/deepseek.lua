@@ -6,6 +6,7 @@ local Defaults = require("koassistant.api.defaults")
 local ResponseParser = require("koassistant.api.response_parser")
 local DebugUtils = require("koassistant.core.debug_utils")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local Pictures = require("koassistant.request.pictures")
 
 local DeepSeekHandler = BaseHandler:new()
 
@@ -64,7 +65,7 @@ function DeepSeekHandler:buildRequestBody(message_history, config)
         elseif msg.role ~= "system" and hasContent(msg) then
             table.insert(request_body.messages, {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = msg.content,
+                content = Pictures.content(msg, "chat", "deepseek", model),
             })
         end
     end

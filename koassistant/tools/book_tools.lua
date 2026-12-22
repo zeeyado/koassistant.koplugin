@@ -836,12 +836,16 @@ end
 --- its page, in read_around's shape. For a search about that passage (BookToolRunner's
 --- gatherForAction): any task about it starts from what stands right before it, and a model
 --- that has to ask for it spends its first round on it (B992).
+--- @param passage string  its words
+--- @param max_chars number
+--- @param at_page number|nil  the page of a passage that has no words (a picture of the page,
+---   B085): all of that page's text leads up to it
 --- @return table|nil nil when the passage does not reach into the page on the screen (words
 ---   of a window, a saved highlight opened from a list): nothing is known to lead up to it
-function BookTools:readUpTo(passage, max_chars)
+function BookTools:readUpTo(passage, max_chars, at_page)
     local needle = squeeze(passage)
     if needle == "" or not self:isAvailable() then return nil end
-    local last = math.min(ContextExtractor.lastPageOnScreen(self.ui) or 0, self:getReadCeiling())
+    local last = math.min(at_page or ContextExtractor.lastPageOnScreen(self.ui) or 0, self:getReadCeiling())
     if last < 1 then return nil end
     local screen_top = math.min(last, self:getCurrentPage() or last)
     -- By its first words alone: a passage may run on past the last page read
@@ -852,15 +856,15 @@ function BookTools:readUpTo(passage, max_chars)
         text = squeeze(self:getPagesText(page, last))
         if page >= screen_top then on_screen = #text end
         -- The last place it stands at: a short one may stand on several of these pages
-        at = nil
-        local found = text:find(head, 1, true)
+        at = at_page and #text + 1 or nil
+        local found = not at_page and text:find(head, 1, true)
         while found do
             at = found
             found = text:find(head, found + 1, true)
         end
         if at and at > max_chars then break end
     end
-    if not at or at + #needle - 1 <= #text - on_screen then return nil end
+    if text == "" or not at or not at_page and at + #needle - 1 <= #text - on_screen then return nil end
     if at > max_chars + 1 then
         text = ScopeResolver.utf8Tail(text, #text - (at - max_chars) + 1)
         -- (from a whole word on, in a text that has spaces)
@@ -874,7 +878,8 @@ function BookTools:readUpTo(passage, max_chars)
         range = { start_page = first, end_page = last },
         chars = #text,
         text = text,
-        heading = string.format("The text that leads up to the passage, and the rest of its page (pp. %d-%d)", first, last),
+        heading = string.format("The text that leads up to the passage" .. (at_page and at_page > last and "" or ", and the rest of its page")
+            .. " (pp. %d-%d)", first, last),
     }
 end
 

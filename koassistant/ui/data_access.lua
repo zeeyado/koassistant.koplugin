@@ -164,7 +164,8 @@ end
 --- this book). The folder window (round 2, 2026-10-20; built by withAccess):
 --- spec.folders = { rows = { { path, ticked } }, toggle(i), add(replace) },
 --- one row per folder above the answers; spec.run_only = nothing on Ask
---- (Run and Cancel, answer "run"); spec.without_only = nothing to send and
+--- (Run, or the word in spec.run_label, and Cancel, answer "run");
+--- spec.without_only = nothing to send and
 --- nothing required (Continue without and Cancel); spec.blocked = the run
 --- needs a folder ticked: its answers are shown disabled.
 function DataAccess.ask(plugin, spec, on_answer)
@@ -216,7 +217,8 @@ function DataAccess.ask(plugin, spec, on_answer)
     end
     local first, skip = {}, {}
     if spec.run_only then
-        first[1] = { text = _("Run"), enabled = not spec.blocked, callback = function() answer("run") end }
+        first[1] = { text = spec.run_label or _("Run"), enabled = not spec.blocked,
+            callback = function() answer("run") end }
     elseif spec.without_only then
         skip[1] = { text = _("Continue without"), callback = function() answer("without") end }
     else
@@ -905,7 +907,12 @@ function DataAccess.carriedKinds(md)
     if has("notebook_content") then set.notebook = true end
     if has("library_content") then set.book_list = true end
     if type(md.stats_groups) == "table" and next(md.stats_groups) then set.habits = true end
-    if has("surrounding_context") or has("page_text") then set.nearby_text = true end
+    -- (a picture of the page, or of a part of it, is text around what you tap: B085)
+    if has("surrounding_context") or has("page_text") or md.picture then set.nearby_text = true end
+    -- what was attached beside it (Attachments.buildMessage's list)
+    for _idx, kind in ipairs(type(md._attached_kinds) == "table" and md._attached_kinds or {}) do
+        set[kind] = true
+    end
     -- stored material read along: its stamps (an update's cache, a cache read)
     if md.cached_used_book_text == true then set.book_text = true end
     if md.cached_used_highlights == true then set.highlights = true end
@@ -923,6 +930,22 @@ function DataAccess.carriedKinds(md)
         if set[kind] then out[#out + 1] = kind end
     end
     if #out == 0 then return nil end
+    return out
+end
+
+--- A chat's record with the kinds of what a later message brought along (an
+--- attachment sent with a reply).
+--- @param kinds table|nil, more table|nil  lists of kinds
+--- @return table|nil  one list in the gates' own order
+function DataAccess.joinKinds(kinds, more)
+    if type(more) ~= "table" or #more == 0 then return kinds end
+    local set, out = {}, {}
+    for _idx, list in ipairs({ kinds or {}, more }) do
+        for _i, kind in ipairs(list) do set[kind] = true end
+    end
+    for _idx, kind in ipairs(Gates.KINDS) do
+        if set[kind] then out[#out + 1] = kind end
+    end
     return out
 end
 
@@ -966,7 +989,13 @@ end
 
 --- What a chat was given, in the question's words (a chat reopened from the
 --- history, an open chat whose reply goes to another provider).
-function DataAccess.chatAmounts()
+--- @param messages table|nil  the chat's: with a picture of a page among them
+---   the text around what was tapped is called that (B085)
+function DataAccess.chatAmounts(messages)
+    local picture = false
+    for _idx, m in ipairs(type(messages) == "table" and messages or {}) do
+        picture = picture or (type(m.pictures) == "table" and #m.pictures > 0)
+    end
     return {
         book_text = _("the book text this chat was given"),
         highlights = _("the highlights this chat was given"),
@@ -974,7 +1003,8 @@ function DataAccess.chatAmounts()
         notebook = _("the notebook this chat was given"),
         book_list = _("the library scan this chat was given"),
         habits = _("the reading habits this chat was given"),
-        nearby_text = _("the text around the selection this chat was given"),
+        nearby_text = picture and _("the picture of the page this chat was given")
+            or _("the text around the selection this chat was given"),
     }
 end
 
@@ -1055,7 +1085,7 @@ function DataAccess.beforeReply(plugin, spec, go)
             features = features, provider = spec.provider,
             path = spec.path, ui = spec.ui, kinds = needs.asked,
             action_name = _("Continue this chat"),
-            amounts = DataAccess.chatAmounts(),
+            amounts = DataAccess.chatAmounts(history.getMessages and history:getMessages()),
             on_cancel = function()
                 if features then features._data_once = prior end
                 if spec.on_cancel then spec.on_cancel() end
@@ -1078,6 +1108,67 @@ function DataAccess.sendableMessages(messages, features)
         if not (i <= n and type(m) == "table" and m.is_context) then out[#out + 1] = m end
     end
     return out
+end
+
+-- What a refusal of a picture says beside the setting's name
+local function pictureHint()
+    return _("A picture of a page goes by this setting too.")
+end
+
+--- The refusal where a picture is picked for a chat that may not have it.
+--- @param spec table { layer, path, ui }
+function DataAccess.refusePicture(plugin, spec)
+    DataAccess.refuse(plugin, { kind = "nearby_text", layer = spec.layer, path = spec.path, ui = spec.ui,
+        action_name = require("koassistant.ui.page_picker").NAME, hint = pictureHint() })
+end
+
+-- What a window that asks about more than the pictures says about them: what a
+-- picture shows; and, when they are not among what it asks for (their setting
+-- is on Allow), which setting that is, as long as the reader has not been told
+local function pictureNote(plugin, records, plan)
+    local _kinds, _amounts, shows = DataAccess.pictureKinds(records)
+    for _idx, n in ipairs(plan.asked) do
+        if n.kind == "nearby_text" then return shows end
+    end
+    if plan.refused or DataAccess.pictureNoticeSeen(plugin) then return nil end
+    local setting = _("Pictures go by your setting for the text around what you tap (now: Allow). You see this once.")
+    return shows and (shows .. " " .. setting) or setting
+end
+
+-- Pictures attached to a chat that is not about their own book (a chat about
+-- no book, or about one that is not open): asked for by themselves, by their
+-- own book's settings. An Allow once stays with the pictures
+-- (Attachments.allowPictures), since a request's allowance is one book's.
+-- opts: features, provider, ui, action_name, run_label, on_cancel, on_refused
+-- @return boolean true when something is up (go runs after an answer)
+local function askForOtherBook(plugin, pictures, opts, go)
+    local Attachments = require("koassistant.request.attachments")
+    if Attachments.picturesAllowed(opts.features, opts.provider, opts.ui) then
+        return DataAccess.pictureNotice(plugin, { records = pictures.records, provider = opts.provider,
+            action_name = opts.action_name, run_label = opts.run_label, on_cancel = opts.on_cancel }, go)
+    end
+    local features = opts.features
+    local kinds, amounts, shows = DataAccess.pictureKinds(pictures.records)
+    -- (the request's own allowance is another book's: off for this question)
+    local prior = features._data_once
+    features._data_once = nil
+    local function back(fn)
+        return function()
+            features._data_once = prior
+            if fn then fn() end
+        end
+    end
+    DataAccess.withAccess(plugin, nil, {
+        features = features, provider = opts.provider, path = pictures.path, ui = opts.ui,
+        action_name = opts.action_name, kinds = kinds, amounts = amounts, note = shows, hint = pictureHint(),
+        on_cancel = back(opts.on_cancel), on_refused = back(opts.on_refused),
+    }, function(granted)
+        features._data_once = prior
+        if granted.once then Attachments.allowPictures(opts.provider) end
+        DataAccess.pictureNoticeSeen(plugin, true)
+        go()
+    end)
+    return true
 end
 
 --- The dispatch entry's funnel (the dialogs module's handlePredefinedPrompt):
@@ -1153,7 +1244,10 @@ function DataAccess.refuseNoTitle(plugin, spec)
     UIManager:show(dialog)
 end
 
-function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
+--- @param pictures table|nil  the pictures that go with the run (B085),
+---   PictureMenu.ofRun's: { passage = the record of the one that is its passage,
+---   records = all, path = the book they are of }
+function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn, pictures)
     local cf = features or {}
     -- The book this request is about (the dispatch's own per-book rule): a
     -- book-level request names its target, a highlight belongs to the open
@@ -1262,7 +1356,8 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
         nearby = require("koassistant.prompts.actions").effectiveSurroundingContextMode(action, cf, ambient) ~= nil
     end
     -- the dictionary's context channel ({context}), when the book's mode sends any
-    if not nearby and live and not cf._non_document_selection
+    -- (a picture has no words around it to send)
+    if not nearby and live and not cf._non_document_selection and not (pictures and pictures.passage)
             and (prompt_text:find("{context}", 1, true) or prompt_text:find("{context_section}", 1, true)) then
         local ok_ds, ds = pcall(function() return require("koassistant.storage.doc_settings").resolve(path, ui) end)
         local mode = require("koassistant.books.book_settings").resolveDictionaryContext(ok_ds and ds or nil, cf)
@@ -1412,8 +1507,30 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
     -- what its X-Ray was built from joins what the action itself wants, for
     -- the entry's own book
     local entry_kinds, entry_amounts = DataAccess.xrayChatKinds(cf, action, provider)
+    if pictures and pictures.path ~= path then
+        if askForOtherBook(plugin, pictures, { features = cf, provider = provider, ui = ui,
+            action_name = opts.action_name, on_cancel = drop, on_refused = drop }, run_fn) then return true end
+        pictures = nil
+    end
+    local picture_kinds, picture_amounts = DataAccess.pictureKinds(pictures and pictures.records)
+    -- (a picture beside words of the page: the two are one kind, a line each)
+    local words_line = amounts.nearby_text or DataAccess.kindLabel("nearby_text")
+    local function withPictures(list)
+        if not picture_kinds then return list end
+        for _idx, n in ipairs(list) do
+            if n.kind == "nearby_text" then
+                n.required = true
+                amounts.nearby_text = picture_amounts.nearby_text .. "\n\u{2022} " .. words_line
+                return list
+            end
+        end
+        list[#list + 1] = DataAccess.needsFor(nil, { features = cf, provider = provider, path = path, ui = ui,
+            kinds = picture_kinds })[1]
+        amounts.nearby_text = picture_amounts.nearby_text
+        return list
+    end
     local function withEntry(list)
-        if not entry_kinds then return list end
+        if not entry_kinds then return withPictures(list) end
         local at = {}
         for i, n in ipairs(list) do at[n.kind] = i end
         local entry_path = type(cf._xray_entry_book) == "string" and cf._xray_entry_book or path
@@ -1427,7 +1544,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
                 amounts[n.kind] = entry_amounts[n.kind] or amounts[n.kind]
             end
         end
-        return list
+        return withPictures(list)
     end
     local needs, never_books = DataAccess.needsFor(action, opts)
     needs = withEntry(needs)
@@ -1452,9 +1569,22 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn)
         end
     end
     local plan = DataAccess.plan(needs)
-    if not plan.refused and #plan.asked == 0 and not window then return false end
+    if not plan.refused and #plan.asked == 0 and not window then
+        return DataAccess.pictureNotice(plugin, { records = pictures and pictures.records,
+            provider = provider, action_name = opts.action_name, on_cancel = drop }, run_fn)
+    end
     opts.needs, opts.never_books = needs, never_books
     opts.on_cancel, opts.on_refused = drop, drop
+    if picture_kinds then
+        opts.note = pictureNote(plugin, pictures.records, plan)
+        if plan.refused and plan.refused.kind == "nearby_text" then opts.hint = pictureHint() end
+        -- (the window that comes has told the reader what a picture shows)
+        local run = run_fn
+        run_fn = function(...)
+            DataAccess.pictureNoticeSeen(plugin, true)
+            return run(...)
+        end
+    end
     DataAccess.withAccess(plugin, action, opts, run_fn)
     return true
 end
@@ -1500,6 +1630,102 @@ function DataAccess.xrayChatKinds(features, action, provider)
         annotations = _("this X-Ray entry, built with your notes"),
         notebook = _("this X-Ray entry, built with your notebook"),
     }
+end
+
+--- What the pictures of a run or a message are of the reader's data (B085: a
+--- page, or a part of it, picked with Select from Page): the text around what
+--- you tap, required, since the reader picked them for this. nil without any.
+--- @param records table|nil  the pictures' records (pictures.lua)
+--- @return table|nil kinds, table|nil amounts, string|nil note  what they show
+function DataAccess.pictureKinds(records)
+    if type(records) ~= "table" or #records == 0 then return nil end
+    local Words = require("koassistant.ui.picture_menu")
+    return { { kind = "nearby_text", required = true } }, { nearby_text = Words.amount(records) },
+        Words.shows(records)
+end
+
+--- The one question of a message the reader typed (a Send, a reply), with the
+--- pictures that go with it (B085): their line among the others, what they
+--- show, and where nothing is asked the notice that is shown once.
+--- @param opts table  withAccess's, with `kinds` and `amounts` (the pictures
+---   are added to both)
+--- @param pictures table|nil  PictureMenu.ofMessage's { records, path = the
+---   book they are of }
+--- @return boolean true when something is up (go runs after an answer,
+---   opts.on_cancel or opts.on_refused after anything else)
+function DataAccess.askForMessage(plugin, opts, pictures, go)
+    opts.run_label = _("Send")
+    if pictures and pictures.path ~= opts.path then
+        if askForOtherBook(plugin, pictures, opts, function()
+            if not DataAccess.askForMessage(plugin, opts, nil, go) then go() end
+        end) then return true end
+        pictures = nil
+    end
+    local records = pictures and pictures.records
+    local kinds, amounts = DataAccess.pictureKinds(records)
+    if kinds then
+        -- (a picture beside words of the page: the two are one kind, a line each)
+        local words
+        for _idx, k in ipairs(opts.kinds) do
+            if (type(k) == "table" and k.kind or k) == "nearby_text" then
+                words = opts.amounts.nearby_text or DataAccess.kindLabel("nearby_text")
+            end
+        end
+        table.insert(opts.kinds, 1, kinds[1])
+        opts.amounts.nearby_text = words and (amounts.nearby_text .. "\n\u{2022} " .. words) or amounts.nearby_text
+    end
+    opts.needs = DataAccess.needsFor(nil, opts)
+    local plan = DataAccess.plan(opts.needs)
+    if not plan.refused and #plan.asked == 0 then
+        return DataAccess.pictureNotice(plugin, { records = records, provider = opts.provider,
+            action_name = opts.action_name, run_label = opts.run_label, on_cancel = opts.on_cancel }, go)
+    end
+    if kinds then
+        opts.note = pictureNote(plugin, records, plan)
+        if plan.refused and plan.refused.kind == "nearby_text" then opts.hint = pictureHint() end
+    end
+    DataAccess.withAccess(plugin, nil, opts, function()
+        if kinds then DataAccess.pictureNoticeSeen(plugin, true) end
+        go()
+    end)
+    return true
+end
+
+--- Before the first picture of a page goes out with nothing to ask: what it
+--- shows and which setting it goes by, once (the text around what you tap is
+--- on Allow as shipped, and a reader may not think of a page as that). A
+--- reader who was asked about one has read the same in the question.
+--- spec: records, provider, action_name, run_label (nil = Run), on_cancel
+--- @return boolean true when the notice is up (go runs after its first button)
+function DataAccess.pictureNotice(plugin, spec, go)
+    local kinds, amounts = DataAccess.pictureKinds(spec.records)
+    if not kinds or DataAccess.pictureNoticeSeen(plugin) then return false end
+    DataAccess.ask(plugin, {
+        action_name = spec.action_name, provider_name = providerName(plugin, spec.provider),
+        asked = { { kind = "nearby_text", state = "allow", required = true } }, amounts = amounts,
+        note = pictureNote(plugin, spec.records, { asked = {} }), run_only = true, run_label = spec.run_label,
+    }, function(choice)
+        if choice == "run" then
+            DataAccess.pictureNoticeSeen(plugin, true)
+            go()
+        elseif spec.on_cancel then
+            spec.on_cancel()
+        end
+    end)
+    return true
+end
+
+--- Whether the reader has been told what a picture of a page shows; `now` =
+--- write it down.
+function DataAccess.pictureNoticeSeen(plugin, now)
+    if not (plugin and plugin.settings) then return true end
+    local f = plugin.settings:readSetting("features") or {}
+    if now and not f._picture_notice_seen then
+        f._picture_notice_seen = true
+        plugin.settings:saveSetting("features", f)
+        plugin.settings:flush()
+    end
+    return f._picture_notice_seen == true
 end
 
 --- A one-time notice after the upgrade that made Ask the default (ruling 2

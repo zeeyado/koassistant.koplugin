@@ -2244,6 +2244,75 @@ ModelConstraints.unlisted = {
     },
 }
 
+--------------------------------------------------------------------------------
+-- Which models read pictures (B085)
+--------------------------------------------------------------------------------
+-- A question of the model, hardly ever of the provider: the same names are
+-- served everywhere. So the table names models, without the provider, and
+-- ModelConstraints.readsPictures looks a name up in it. Nearly every current
+-- model reads pictures; the rows of the second list are the ones that take
+-- text alone.
+--
+-- Sources, all read 2026-12-22: OpenRouter's public list (489 models) and the
+-- providers' own lists that state it (Anthropic, DeepSeek, Fireworks, Groq, Kimi,
+-- Mistral, OpenCode Zen and Go, Cohere). tests/model_audit.lua --vision sends a
+-- picture and compares.
+--
+-- A model that is in neither list is UNKNOWN, never text-only: it is sent the
+-- picture, and a provider that refuses it teaches the plugin (ModelOverrides.learned).
+--   reads      matches every id that starts with the name
+--   text_only  matches the name itself or the name followed by "-", "_" or "@",
+--              so that "glm-5.3" says nothing about a "glm-5.3v" or a "glm-5.35"
+-- The longest name that matches decides ("glm-5.3-flash" over "glm-5.3").
+ModelConstraints.picture_models = {
+    reads = {
+        "claude", "gemini",
+        "gpt-4o", "gpt-4.1", "gpt-4-turbo", "chatgpt-4o", "gpt-5", "gpt-6", "gpt-chat", "o1", "o3", "o4",
+        "grok-4", "grok-build",
+        "deepseek-v4.1", "deepseek-v4-1", "deepseek-flash",
+        "glm-5.4", "glm-5.3-flash", "glm-4.5v", "glm-4.6v", "glm-5v",
+        "kimi-k2.5", "kimi-k2.6", "kimi-k2.7", "kimi-k3", "kimi-latest",
+        "minimax-m3", "minimax-m4",
+        "qwen3.5", "qwen3.6", "qwen3.7-plus", "qwen3.7-flash", "qwen3.8", "qwen-3.8", "qwen4",
+        "mistral-large", "mistral-medium", "mistral-small", "mistral-5", "ministral", "magistral", "pixtral",
+        "gemma-3", "gemma3", "gemma-4", "gemma4",
+        "llama-4", "llama4", "llama-guard-4", "llama-3.2-11b", "llama-3.2-90b",
+        "command-a-plus", "command-a-vision",
+        "sonar",
+        "nova-pro", "nova-lite", "nova-premier", "nova-2-lite",
+        "seed-2.0-lite", "seed-2.0-mini", "seed-2-1", "doubao-seed-2.0-lite", "doubao-seed-2.0-mini",
+        "hy4", "step-5", "step-3.7", "mimo-v2.6", "longcat-2.5", "inkling", "muse-", "ember-1",
+        "nemotron-3.5-super-vl",
+    },
+    text_only = {
+        "gpt-oss", "gpt-3.5", "o1-mini", "o3-mini", "gpt-5.3-codex-spark", "gpt-6.2-cyber",
+        "deepseek-v4", "deepseek-v3", "deepseek-v3.1", "deepseek-v3.2", "deepseek-chat",
+        "deepseek-reasoner", "deepseek-r1", "deepseek-coder",
+        "glm-5.3", "glm-5.2", "glm-5.1", "glm-5", "glm-4.7", "glm-4.6", "glm-4.5",
+        "kimi-k2",
+        "minimax-m2", "minimax-m2.1", "minimax-m2.5", "minimax-m2.7",
+        "qwen3", "qwen3-coder", "qwen3.7-max", "qwen3.8-2.4t", "qwen2.5", "qwen-2.5", "qwq",
+        "qwen-plus", "qwen-flash",
+        "mistral-nemo", "mistral-7b", "mistral-large-2407", "mistral-large-2411",
+        "mistral-small-24b", "codestral", "voxtral", "mixtral",
+        "llama3", "llama3.1", "llama3.2", "llama3.3", "llama-3.1", "llama-3.2", "llama-3.3",
+        "gemma-2", "gemma2", "phi-4", "phi4", "tinyllama",
+        "command-a", "command-r", "command-r7b",
+        "sonar-deep-research",
+        "nova-micro",
+        "nemotron-3-ultra", "nemotron-3-super", "nemotron-3-nano", "nemotron-nano-3",
+        "nemotron-3.5-lightning", "nemotron-lightning-3.5",
+    },
+    -- A name that says it itself, wherever it comes in the id ("qwen3-vl-8b",
+    -- "llama3.2-vision", "nemotron-3-nano-omni-30b", "qwen2.5vl")
+    says_so = { "vision", "-vl", "vl-", "vl$", "omni", "llava", "minicpm-v", "moondream", "multimodal" },
+    -- Where a provider serves a model without its eyes: provider -> bare names
+    -- (Fireworks' own list says so of MiniMax M3)
+    not_at = {
+        fireworks = { ["minimax-m3"] = true },
+    },
+}
+
 -- SINGLE SOURCE OF TRUTH for web search support + UI gating.
 -- To add a provider when web search is expanded, add ONE entry here — both
 -- supportsWebSearch() and every "supported providers" label/help string update.
@@ -2519,6 +2588,77 @@ function ModelConstraints.supportsCapability(provider, model, capability)
     end
 
     return false
+end
+
+-- A model id as ModelConstraints.picture_models names it: lower case, without
+-- the maker before it ("moonshotai/", "accounts/fireworks/models/", Bedrock's
+-- "global.anthropic."), without a tag after it (":free", ":70b", "-v1:0") and
+-- with the version written with a dot (Fireworks' "5p3").
+local function barePictureName(provider, model)
+    local name = model:lower():gsub("^.*/", ""):gsub(":.*$", ""):gsub("(%d)p(%d)", "%1.%2")
+    if provider == "bedrock" then
+        local rest = name:gsub("^[a-z]+%.([a-z]+%.[^.]*[a-z])", "%1")   -- a region before the maker
+        local maker, id = rest:match("^([a-z]+)%.(.+)$")
+        if maker then
+            -- "deepseek.v3.2" keeps its maker, whose name is the model's
+            name = id:match("^v%d") and (maker .. "-" .. id) or id
+        end
+        name = name:gsub("%-v%d+$", ""):gsub("^(llama%d)%-(%d)", "%1.%2")
+    end
+    return name
+end
+
+-- What the table says of a bare name: true, false or nil.
+local function tablePictures(name)
+    local rows = ModelConstraints.picture_models
+    local longest, answer = 0, nil
+    for _idx, row in ipairs(rows.reads) do
+        if #row > longest and name:sub(1, #row) == row then longest, answer = #row, true end
+    end
+    for _idx, row in ipairs(rows.text_only) do
+        if #row > longest and name:sub(1, #row) == row and name:sub(#row + 1, #row + 1):match("^[-_@]?$") then
+            longest, answer = #row, false
+        end
+    end
+    if answer ~= true then
+        for _idx, word in ipairs(rows.says_so) do
+            if name:find((word:gsub("%-", "%%-"))) then return true end
+        end
+    end
+    return answer
+end
+
+--- Whether a model reads a picture in a message. Three answers: true, false,
+--- and nil for a model nobody has said anything about, which is sent the
+--- picture (its provider's refusal then teaches, learnPictureRefusal).
+--- First answer wins: the reader's custom_models.lua (`pictures` under its
+--- capabilities), what a refusal or the reader taught about this exact id, what
+--- the provider's own list states for a model the plugin does not list, a
+--- provider that serves the model without its eyes, what an Ollama server says
+--- of its own model, the table of names.
+--- @param provider string|nil
+--- @param model string|nil
+--- @return boolean|nil
+function ModelConstraints.readsPictures(provider, model)
+    if type(model) ~= "string" or model == "" then return nil end
+    if type(provider) == "string" then
+        local override = ModelOverrides.capabilityOverride(provider, model, "pictures")
+        if override ~= nil then return override end
+        local learned = ModelOverrides.learned(provider, model)
+        if learned and type(learned.pictures) == "boolean" then return learned.pictures end
+        local stated = ModelConstraints.statedFacts(provider, model)
+        if stated and type(stated.pictures) == "boolean" then return stated.pictures end
+    end
+    local name = barePictureName(provider, model)
+    local not_at = ModelConstraints.picture_models.not_at[provider]
+    if not_at and not_at[name] then return false end
+    -- Ollama's /api/show names every capability of the model it was asked about,
+    -- "completion" among them for a chat model: a record with that one is whole,
+    -- and no "vision" in it is a no
+    if provider == "ollama" and ModelOverrides.derivedParam(provider, model, "completion") then
+        return ModelOverrides.derivedParam(provider, model, "vision") == true
+    end
+    return tablePictures(name)
 end
 
 -- The name Anthropic gave the beta that `display = "titles"` needs. Anthropic
@@ -2956,6 +3096,27 @@ local function levelsNamed(l)
     return nil, false
 end
 
+-- The provider's own sentence of an error, in lower case: without the hints
+-- added after a blank line, and without the ids the request went out under (a
+-- name like "x-reasoning" or "x-vision" must not read as a word of it).
+local function refusalSentence(err_text, provider, model)
+    local l = err_text:lower()
+    l = l:match("^(.-)\n\n") or l
+    for _idx, id in ipairs({ model or false, provider or false }) do
+        if type(id) == "string" and id ~= "" then
+            local from = 1
+            id = id:lower()
+            while true do
+                local a, b = l:find(id, from, true)
+                if not a then break end
+                l = l:sub(1, a - 1) .. " " .. l:sub(b + 1)
+                from = a + 1
+            end
+        end
+    end
+    return l
+end
+
 -- Whether a refusal of a parameter names a reasoning parameter as the one it
 -- refuses ("Unsupported parameter: 'reasoning_effort'", never "'tools' is not
 -- supported with reasoning models").
@@ -2997,22 +3158,7 @@ function ModelConstraints.parseSettingRefusal(err_text, carried)
     if status and status ~= "400" and status ~= "422" then return nil end
     -- A size refusal is the other repair's
     if ModelConstraints.parseMaxTokensError(err_text) then return nil end
-    -- The provider's own sentence: without the hints added after a blank line,
-    -- and without the ids the request went out under
-    local l = err_text:lower()
-    l = l:match("^(.-)\n\n") or l
-    for _idx, id in ipairs({ carried.model, carried.provider }) do
-        if type(id) == "string" and id ~= "" then
-            local from = 1
-            id = id:lower()
-            while true do
-                local a, b = l:find(id, from, true)
-                if not a then break end
-                l = l:sub(1, a - 1) .. " " .. l:sub(b + 1)
-                from = a + 1
-            end
-        end
-    end
+    local l = refusalSentence(err_text, carried.provider, carried.model)
     -- The titles (thinkingDisplay): the beta header that asks for them, or the
     -- display word itself. Before everything below, whose words the sentence
     -- shares ("thinking.adaptive.display: Input should be 'summarized', 'omitted'")
@@ -3101,6 +3247,73 @@ function ModelConstraints.learnFromRefusal(provider, model, refusal)
     end
     if not lesson or not ModelOverrides.recordLearned(provider, model, lesson) then return nil end
     return lesson
+end
+
+-- How a refusal of a picture reads. A provider says it about the picture
+-- ("No endpoints found that support image input"), about the kind of content
+-- ("Content type 'image_url' is not supported by model"), or only as a complaint
+-- about the message's shape, which a model that takes text alone wants as one
+-- string ("messages.0.content: value must be a string").
+local PICTURE_WORDS = { "image", "vision", "multimodal", "multi-modal", "picture" }
+local PICTURE_REFUSAL_WORDS = {
+    "not support", "n't support", "unsupported", "only supported", "not enabled", "not available",
+    "no endpoints found", "unknown variant", "missing data required", "not a multimodal",
+    "not a multi-modal", "not a vision", "at most 0", "not accept", "n't accept", "cannot accept",
+    "not allowed", "not permitted", "text only", "text-only", "mmproj", "remove image", "not capable",
+}
+local TEXT_WANTED_WORDS = {
+    "must be a string", "should be a string", "should be a valid string", "expected string", "expected a string",
+    "expected `text`", "expected 'text'", "invalid type: sequence, expected a string",
+}
+-- A server on the reader's own machine (llama.cpp, Ollama) answers a picture its
+-- model cannot read with the status of a fault of its own: of a 500 only these
+-- words count, since "the image service is not available" is one too.
+local PICTURE_REFUSED_BY_SERVER = {
+    "image input is not supported", "not support image", "n't support image", "not support vision",
+    "not support multimodal", "missing data required for image", "mmproj",
+}
+-- A fault of this picture, not of the model: its size, its format, its data.
+local PICTURE_FAULT_WORDS = {
+    "too large", "too small", "too big", "exceed", "pixels", "dimension", "resolution", "megabyte",
+    " mb", "could not process", "unable to process", "decode", "corrupt", "base64", "media type",
+    "media_type", "mime", "image format", "file format", "unsupported format", "invalid image",
+}
+
+--- Whether a provider's error says that the model takes no picture. Asked only
+--- of a request that carried one. Pure.
+--- @param err_text string|nil
+--- @param provider string|nil, model string|nil  the ids it went out under
+--- @return boolean
+function ModelConstraints.refusesPicture(err_text, provider, model)
+    if type(err_text) ~= "string" or err_text == "" then return false end
+    local head = err_text:match("^[^\n]*") or ""
+    local status = head:match("HTTP%s+(%d%d%d)%s*:") or head:match("Error:?%s+(%d%d%d)")
+    local by_server = status == "500" or status == "501"
+    -- 404 is OpenRouter's ("No endpoints found ..."), 415 a server's own word for it
+    if status and not by_server and not ({ ["400"] = true, ["404"] = true, ["415"] = true, ["422"] = true })[status] then
+        return false
+    end
+    local l = refusalSentence(err_text, provider, model)
+    if findAny(l, PICTURE_FAULT_WORDS) then return false end
+    if by_server then return findAny(l, PICTURE_REFUSED_BY_SERVER) end
+    if findAny(l, PICTURE_WORDS) and findAny(l, PICTURE_REFUSAL_WORDS) then return true end
+    return l:find("content", 1, true) ~= nil and findAny(l, TEXT_WANTED_WORDS)
+end
+
+--- The error of a request that carried a picture: where it refuses the picture,
+--- that is kept for this exact model (the next picture asks before it goes out)
+--- and the reader is told what to do. Any other error comes back as it is.
+--- @param err_text string|nil, provider string|nil, model string|nil
+--- @return string|nil err_text
+--- @return boolean refused
+function ModelConstraints.pictureRefusal(err_text, provider, model)
+    if not ModelConstraints.refusesPicture(err_text, provider, model) then return err_text, false end
+    if type(provider) == "string" and type(model) == "string" and model ~= "" then
+        ModelOverrides.recordLearned(provider, model, { pictures = false })
+    end
+    if err_text:find(ModelConstraints.HINT_HEADS.picture, 1, true) then return err_text, true end
+    return err_text .. "\n\n" .. ModelConstraints.HINT_HEADS.picture
+        .. ". Pick another one in the model menu and try again: most current models read them.", true
 end
 
 --- Default max_tokens for a request that carries no explicit value (no action
@@ -3705,6 +3918,9 @@ ModelConstraints.HINT_HEADS = {
     billing = "Tip: this is an account limit",
     -- the OpenAI Subscription refusing a model the ChatGPT plan does not include
     plan = "Tip: your ChatGPT plan",
+    -- a model that takes no picture (pictureRefusal, from the router, which
+    -- alone knows that the request carried one)
+    picture = "Tip: this model does not read pictures",
 }
 
 -- Whether a refusal is about the key the request carried: an authentication

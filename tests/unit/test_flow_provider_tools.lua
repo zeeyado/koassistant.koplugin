@@ -646,6 +646,8 @@ TestRunner:test("Forget refused settings: what was learned, in words, and a ques
         ModelOverrides.recordLearned("openrouter", "another/model", { temperature = false })
         ModelOverrides.recordLearned("openrouter", "third/model", { reasoning_param = false, can_disable = false })
         ModelOverrides.recordLearned("openrouter", "fourth/model", { no_efforts = { "xhigh", "max" } })
+        ModelOverrides.recordLearned("openrouter", "fifth/model", { pictures = false })
+        ModelOverrides.recordLearned("openrouter", "sixth/model", { pictures = true })
         ModelOverrides.recordLearned("anthropic", "claude-haiku-5-5", { can_disable = false })
         local p = plugin(OPENROUTER)
         local changed = 0
@@ -657,12 +659,16 @@ TestRunner:test("Forget refused settings: what was learned, in words, and a ques
             "",
             "another/model",
             "• Takes no temperature",
+            "fifth/model",
+            "• Reads no pictures",
             "fourth/model",
             "• Lacks the reasoning level: xhigh, max",
             "newlab/reasoner-1",
             "• Always reasons: Off sends its lowest level",
             "• Reasoning levels: low, high",
             "• Picks for itself whether to search the text",
+            "sixth/model",
+            "• Is sent pictures, as you chose",
             "third/model",
             "• Takes no reasoning setting",
             "",
@@ -673,7 +679,7 @@ TestRunner:test("Forget refused settings: what was learned, in words, and a ques
         -- Cancel (KOReader closes the box itself) changes nothing
         ui:tap("Cancel")
         UIManager:close(box)
-        TestRunner:assertEqual(#ModelOverrides.learnedModels("openrouter"), 4, "Cancel keeps every lesson")
+        TestRunner:assertEqual(#ModelOverrides.learnedModels("openrouter"), 6, "Cancel keeps every lesson")
         TestRunner:assertEqual(changed, 0, "and the menu is not built again")
         TestRunner:assertEqual(#notices(), 0, "nothing is said")
         -- Forget

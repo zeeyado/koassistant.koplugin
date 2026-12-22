@@ -1,0 +1,699 @@
+--[[
+A picture that goes with a message (B085), from the message to the wire.
+
+- the store: a record travels, the data stays (koassistant/request/pictures.lua)
+- every built-in provider's handler puts the picture into its request in that
+  provider's own shape, as a marker; a request without a picture is unchanged
+- the last step puts the data in place of the marker, in both senders, and a
+  body printed, decoded and encoded again on the way still gets it
+- a picture that is gone, or a model known to read none, leaves a line of text
+- which models read pictures (ModelConstraints.readsPictures): the layers, the
+  table of names, and every model the plugin lists has an answer
+- a provider's refusal of a picture is told from every other refusal and kept
+- the size sums count a picture, the check for a cut prompt does not
+
+Run: lua tests/unit/test_pictures.lua  (or lua tests/run_tests.lua --unit)
+]]
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    package.path = table.concat({
+        plugin_dir .. "/?.lua",
+        tests_dir .. "/?.lua",
+        tests_dir .. "/lib/?.lua",
+        package.path,
+    }, ";")
+end
+setupPaths()
+require("mock_koreader")
+
+local json = require("json")
+local Pictures = require("koassistant.request.pictures")
+local ModelConstraints = require("koassistant.request.model_constraints")
+local ModelOverrides = require("koassistant.request.model_overrides")
+local ModelLists = require("koassistant.request.model_lists")
+local MessageHistory = require("koassistant.request.message_history")
+local RateLimits = require("koassistant.request.rate_limits")
+local BaseHandler = require("koassistant.api.base")
+local Defaults = require("koassistant.api.defaults")
+local TestRunner = require("test_runner"):new()
+
+print("")
+print(string.rep("=", 50))
+print("  Pictures in a request (B085)")
+print(string.rep("=", 50))
+
+local saved_user, saved_derived = ModelOverrides._user, ModelOverrides._derived
+ModelOverrides._setUserForTests(false)
+ModelOverrides._setDerivedForTests(false)
+
+-- LuaSocket's encoder is not on this Lua: one of our own, the same contract
+local saved_mime = package.loaded["mime"]
+local ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function b64(data)
+    local out = {}
+    for i = 1, #data, 3 do
+        local a, b, c = data:byte(i, i + 2)
+        local n = a * 65536 + (b or 0) * 256 + (c or 0)
+        local function at(shift)
+            local k = math.floor(n / shift) % 64
+            return ALPHABET:sub(k + 1, k + 1)
+        end
+        out[#out + 1] = at(262144) .. at(4096) .. (b and at(64) or "=") .. (c and at(1) or "=")
+    end
+    return table.concat(out)
+end
+package.loaded["mime"] = { b64 = b64 }
+
+-- Bytes that would be trouble anywhere but in base64: quotes, percent signs,
+-- a zero, bytes over 0x7F
+local DATA = "\137PNG\r\n\26\n\0\"%1%%\\\255\254 picture data"
+local WORDS = "What does the diagram show?"
+
+local function picture(extra)
+    local p = { data = DATA, mime = "image/png", w = 640, h = 480, kind = "area", page = 12 }
+    for k, v in pairs(extra or {}) do p[k] = v end
+    return assert(Pictures.add(p))
+end
+
+local function count(text, needle)
+    local n, from = 0, 1
+    while true do
+        local a, b = text:find(needle, from, true)
+        if not a then return n end
+        n, from = n + 1, b + 1
+    end
+end
+
+-- ── The store ───────────────────────────────────────────────────────────────
+
+print("  [the store]")
+
+TestRunner:test("a record says what the picture is and holds none of its data", function()
+    local record = picture()
+    TestRunner:assertEqual(record.mime, "image/png", "format")
+    TestRunner:assertEqual(record.w .. "x" .. record.h, "640x480", "pixels")
+    TestRunner:assertEqual(record.size, #DATA, "bytes")
+    TestRunner:assertEqual(record.kind, "area", "what was picked")
+    TestRunner:assertEqual(record.page, 12, "the page")
+    for name, value in pairs(record) do
+        TestRunner:assertTrue(type(value) == "string" or type(value) == "number", name .. " is a plain value")
+        TestRunner:assertTrue(value ~= DATA, name .. " is not the data")
+    end
+    TestRunner:assertEqual(Pictures.get(record), DATA, "the data is here")
+    TestRunner:assertEqual(Pictures.get({ id = "1x2-1" }), nil, "another session's id finds nothing")
+    Pictures.drop(record)
+    TestRunner:assertFalse(Pictures.has(record), "dropped")
+    Pictures.drop(record)  -- twice is fine
+end)
+
+TestRunner:test("what is no picture is refused", function()
+    local r, err = Pictures.add({ data = "", mime = "image/png" })
+    TestRunner:assertEqual(r, nil, "no data")
+    TestRunner:assertEqual(err, "empty", "no data")
+    r, err = Pictures.add({ data = "x", mime = "image/webp" })
+    TestRunner:assertEqual(r, nil, "a format no provider is promised")
+    TestRunner:assertEqual(err, "format", "format")
+    r, err = Pictures.add({ data = string.rep("x", Pictures.MAX_BYTES + 1), mime = "image/png" })
+    TestRunner:assertEqual(r, nil, "over the limit")
+    TestRunner:assertEqual(err, "too_large", "too large")
+end)
+
+TestRunner:test("the oldest picture goes when the session holds too much, the newest never", function()
+    Pictures._reset()
+    local saved = Pictures.HELD_BYTES
+    Pictures.HELD_BYTES = 100
+    local a = picture({ data = string.rep("a", 60) })
+    local b = picture({ data = string.rep("b", 30) })
+    TestRunner:assertTrue(Pictures.has(a) and Pictures.has(b), "both fit")
+    local c = picture({ data = string.rep("c", 40) })
+    TestRunner:assertFalse(Pictures.has(a), "the oldest went")
+    TestRunner:assertTrue(Pictures.has(b) and Pictures.has(c), "the others stay")
+    local big = picture({ data = string.rep("d", 500) })
+    TestRunner:assertTrue(Pictures.has(big), "the newest stays, whatever its size")
+    TestRunner:assertFalse(Pictures.has(b) or Pictures.has(c), "and the others made room")
+    Pictures.HELD_BYTES = saved
+    Pictures._reset()
+end)
+
+-- ── Every provider's request ────────────────────────────────────────────────
+
+print("  [every provider's request]")
+
+-- Where each provider's format holds the picture of a user message
+local function chatShape(body)
+    local parts = body.messages[#body.messages].content
+    TestRunner:assertEqual(parts[1].type, "text", "the text first")
+    TestRunner:assertEqual(parts[1].text, WORDS, "the text")
+    TestRunner:assertEqual(parts[2].type, "image_url", "then the picture")
+    return parts[2].image_url.url:match("^data:image/png;base64,(.+)$")
+end
+local function responsesShape(body)
+    local parts = body.input[#body.input].content
+    TestRunner:assertEqual(parts[1].type, "input_text", "the text first")
+    TestRunner:assertEqual(parts[1].text, WORDS, "the text")
+    TestRunner:assertEqual(parts[2].type, "input_image", "then the picture")
+    -- a plain string here, never the chat format's table
+    return parts[2].image_url:match("^data:image/png;base64,(.+)$")
+end
+local SHAPES = {
+    anthropic = function(body)
+        local parts = body.messages[1].content
+        TestRunner:assertEqual(parts[1].type, "image", "the picture first")
+        TestRunner:assertEqual(parts[1].source.type, "base64", "its data in the request")
+        TestRunner:assertEqual(parts[1].source.media_type, "image/png", "its format")
+        TestRunner:assertEqual(parts[2].type, "text", "then the text")
+        TestRunner:assertEqual(parts[2].text, WORDS, "the text")
+        return parts[1].source.data
+    end,
+    gemini = function(body)
+        local parts = body.contents[1].parts
+        TestRunner:assertEqual(parts[1].inline_data.mime_type, "image/png", "the picture first, its format")
+        TestRunner:assertEqual(parts[2].text, WORDS, "then the text")
+        return parts[1].inline_data.data
+    end,
+    bedrock = function(body)
+        local parts = body.messages[1].content
+        TestRunner:assertEqual(parts[1].image.format, "png", "the picture first, its format")
+        TestRunner:assertEqual(parts[2].text, WORDS, "then the text")
+        return parts[1].image.source.bytes
+    end,
+    ollama = function(body)
+        local msg = body.messages[#body.messages]
+        TestRunner:assertEqual(msg.content, WORDS, "the text stays a string")
+        return msg.images[1]
+    end,
+    openai_codex = responsesShape,
+    perplexity = responsesShape,
+}
+
+local function makeConfig(provider, model, extra)
+    local config = {
+        provider = provider, model = model, api_key = "test-key",
+        system = { text = "sys" },
+        oauth = { chatgpt_account_id = "acc" },
+        api_params = { temperature = 0.7, num_ctx = 8192 },
+        features = { enable_streaming = false },
+    }
+    for k, v in pairs(extra or {}) do config[k] = v end
+    return config
+end
+
+local function sortedProviders()
+    local ids = {}
+    for provider in pairs(Defaults.ProviderDefaults) do ids[#ids + 1] = provider end
+    table.sort(ids)
+    return ids
+end
+
+local function eachProvider(fn)
+    for _idx, provider in ipairs(sortedProviders()) do
+        local ok, err = pcall(fn, provider, require("koassistant.api." .. provider))
+        if not ok then error(provider .. ": " .. tostring(err), 0) end
+    end
+end
+
+-- A name nobody knows: it is sent the picture
+local MODEL = "sweep/model"
+
+TestRunner:test("each one carries the picture in its own shape", function()
+    local record = picture()
+    local checked = 0
+    eachProvider(function(provider, handler)
+        local messages = { { role = "user", content = WORDS, pictures = { record } } }
+        local body = handler:buildRequestBody(messages, makeConfig(provider, MODEL)).body
+        local where = (SHAPES[provider] or chatShape)(body)
+        TestRunner:assertEqual(where, Pictures.marker(record), "a marker where the data belongs")
+        local encoded = BaseHandler.encodeBody(body)
+        TestRunner:assertEqual(count(encoded, Pictures.marker(record)), 1, "once")
+        TestRunner:assertFalse(encoded:find("picture data", 1, true), "no data in the body")
+        checked = checked + 1
+    end)
+    TestRunner:assertTrue(checked >= 25, "the built-in providers: " .. checked)
+end)
+
+TestRunner:test("OpenAI and xAI: the Responses route has its own shape", function()
+    local record = picture()
+    local messages = { { role = "user", content = WORDS, pictures = { record } } }
+    for provider, model in pairs({ openai = "gpt-6-luna", xai = "grok-4.6" }) do
+        local handler = require("koassistant.api." .. provider)
+        local built = handler:buildRequestBody(messages, makeConfig(provider, model, { enable_web_search = true }))
+        TestRunner:assertTrue(built.url:find("/responses", 1, true) ~= nil, provider .. " went to Responses")
+        TestRunner:assertEqual(responsesShape(built.body), Pictures.marker(record), provider)
+        built = handler:buildRequestBody(messages, makeConfig(provider, model, { enable_web_search = false }))
+        TestRunner:assertTrue(built.url:find("/chat/completions", 1, true) ~= nil, provider .. " went to chat")
+        TestRunner:assertEqual(chatShape(built.body), Pictures.marker(record), provider)
+    end
+end)
+
+TestRunner:test("a request without a picture is the same as before, byte for byte", function()
+    eachProvider(function(provider, handler)
+        local function body(message)
+            return json.encode(handler:buildRequestBody({ message, { role = "assistant", content = "a" },
+                { role = "user", content = "more" } }, makeConfig(provider, MODEL)).body)
+        end
+        local plain = body({ role = "user", content = WORDS })
+        TestRunner:assertEqual(body({ role = "user", content = WORDS, pictures = {} }), plain, "an empty list")
+        TestRunner:assertFalse(plain:find("image", 1, true), "nothing about pictures")
+    end)
+end)
+
+-- The body each handler hands to the sender, streamed and not (Ollama and Cohere
+-- build it a second time there, the streaming ones decode and encode it again)
+local function sentBody(provider, handler, messages, streaming)
+    local own = rawget(handler, "backgroundRequest")
+    local sent
+    rawset(handler, "backgroundRequest", function(_self, _url, headers, body)
+        sent = { body = body, headers = headers }
+        return function() end
+    end)
+    local ok, err = pcall(handler.query, handler, messages,
+        makeConfig(provider, MODEL, { features = { enable_streaming = streaming } }))
+    rawset(handler, "backgroundRequest", own)
+    if not ok then error(err, 0) end
+    return sent
+end
+
+TestRunner:test("the marker is still there when the body is handed over, streamed and not", function()
+    local record = picture()
+    eachProvider(function(provider, handler)
+        for _idx, streaming in ipairs({ true, false }) do
+            -- the Subscription collects a stream by itself when nothing is streamed
+            if streaming or provider ~= "openai_codex" then
+                local sent = sentBody(provider, handler,
+                    { { role = "user", content = WORDS, pictures = { record } } }, streaming)
+                TestRunner:assertTrue(sent ~= nil, "a request was made")
+                TestRunner:assertEqual(count(sent.body, Pictures.marker(record)), 1,
+                    streaming and "streamed" or "not streamed")
+            end
+        end
+    end)
+end)
+
+TestRunner:test("a picture that is gone, or that the model does not read, leaves a line", function()
+    local gone = picture()
+    Pictures.drop(gone)
+    local here = picture()
+    eachProvider(function(provider, handler)
+        local function text(record, model)
+            return json.encode(handler:buildRequestBody(
+                { { role = "user", content = WORDS, pictures = { record } } }, makeConfig(provider, model)).body)
+        end
+        local body = text(gone, MODEL)
+        TestRunner:assertFalse(Pictures.hasMarker(body), "gone: no marker")
+        TestRunner:assertEqual(count(body, "It is no longer available."), 1, "gone: the model is told")
+        TestRunner:assertEqual(count(body, WORDS), 1, "gone: the words go out")
+        ModelOverrides._setUserForTests({ capabilities = { [provider] = { pictures = { [MODEL] = false } } } })
+        local ok, err = pcall(function()
+            body = text(here, MODEL)
+            TestRunner:assertFalse(Pictures.hasMarker(body), "reads none: no marker")
+            TestRunner:assertEqual(count(body, "this model does not read pictures"), 1, "reads none: it is told")
+        end)
+        ModelOverrides._setUserForTests(false)
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("two pictures, one of them gone: the other goes out", function()
+    local gone, here = picture(), picture({ mime = "image/jpeg" })
+    Pictures.drop(gone)
+    local parts = Pictures.content({ role = "user", content = WORDS, pictures = { gone, here } },
+        "anthropic", "anthropic", "claude-haiku-5-5")
+    TestRunner:assertEqual(#parts, 2, "one picture and the text")
+    TestRunner:assertEqual(parts[1].source.media_type, "image/jpeg", "the one that is here")
+    TestRunner:assertEqual(parts[2].text, WORDS .. "\n\n" .. Pictures.GONE, "and a line for the other")
+end)
+
+TestRunner:test("an answer to a tool call and the turns around it keep their shape", function()
+    local record = picture()
+    local messages = {
+        { role = "user", content = WORDS, pictures = { record } },
+        { role = "assistant", tool_calls = { { id = "c1", type = "function", ["function"] = { name = "toc", arguments = "{}" } } } },
+        { role = "tool", tool_call_id = "c1", content = "chapters" },
+    }
+    local body = require("koassistant.api.groq"):buildRequestBody(messages, makeConfig("groq", "qwen/qwen3.8-27b")).body
+    TestRunner:assertEqual(#body.messages, 4, "the system text and the three turns")
+    TestRunner:assertEqual(body.messages[4].content, "chapters", "the tool's answer is a string")
+    TestRunner:assertEqual(body.messages[2].content[2].type, "image_url", "the picture on the first turn")
+end)
+
+-- ── The last step ───────────────────────────────────────────────────────────
+
+print("  [the last step]")
+
+TestRunner:test("the data goes in where the marker stood, and the length is stated anew", function()
+    local record = picture()
+    local body = json.encode({ messages = { { role = "user", content = Pictures.content(
+        { content = WORDS, pictures = { record } }, "chat", "groq", MODEL) } } })
+    -- as a streaming handler does on the way
+    local again = json.decode(body)
+    again.stream = true
+    body = json.encode(again)
+    local headers = { ["Content-Type"] = "application/json", ["Content-Length"] = tostring(#body) }
+    local out_headers, out = Pictures.outgoing(headers, body)
+    TestRunner:assertFalse(Pictures.hasMarker(out), "no marker left")
+    TestRunner:assertEqual(out_headers["Content-Length"], tostring(#out), "the real length")
+    TestRunner:assertEqual(headers["Content-Length"], tostring(#body), "the caller's headers are untouched")
+    TestRunner:assertEqual(out_headers["Content-Type"], "application/json", "the other headers are kept")
+    local url = json.decode(out).messages[1].content[2].image_url.url
+    TestRunner:assertEqual(url, "data:image/png;base64," .. b64(DATA), "the picture's own data")
+end)
+
+TestRunner:test("a body without a picture is sent as it is", function()
+    local headers, body = { a = "b" }, '{"messages":[{"role":"user","content":"a koa-word"}]}'
+    local h, b = Pictures.outgoing(headers, body)
+    TestRunner:assertTrue(h == headers and b == body, "the same table and the same string")
+    h, b = Pictures.outgoing(nil, nil)
+    TestRunner:assertTrue(h == nil and b == nil, "nothing at all")
+end)
+
+TestRunner:test("a picture lost between the body and the wire is an error, never an empty picture", function()
+    local record = picture()
+    local body = '{"x":"' .. Pictures.marker(record) .. '"}'
+    Pictures.drop(record)
+    local ok, err = pcall(Pictures.fill, body)
+    TestRunner:assertFalse(ok, "refused")
+    TestRunner:assertEqual(err, "The picture is no longer available.", "in words")
+end)
+
+-- Runs fn with nothing of the network real: `sent` is what a sender handed over
+local function withSenders(fn)
+    local http, socket = require("socket.http"), require("socket")
+    local ltn12, ffi = require("ltn12"), require("ffi")
+    local saved = { request = http.request, skip = socket.skip, os = ffi.os,
+        sink_file = ltn12.sink.file, source_string = ltn12.source.string,
+        connect = BaseHandler.connectSSLInSubprocess, resolve = BaseHandler.resolveForSubprocess }
+    local sent = {}
+    ltn12.sink.file = function() return function() return 1 end end
+    ltn12.source.string = function(s) return s end
+    http.request = function(request)
+        sent.body, sent.length = request.source, request.headers["Content-Length"]
+        return 1, 200, {}, "HTTP/1.1 200 OK"
+    end
+    socket.skip = function(_n, _one, ...) return ... end
+    BaseHandler.resolveForSubprocess = function() return ffi.os == "OSX" and "127.0.0.1" or nil end
+    BaseHandler.connectSSLInSubprocess = function()
+        local lines = { "HTTP/1.1 200 OK", "" }
+        return {
+            send = function(_self, text)
+                if not sent.length then sent.length = text:match("Content%-Length: (%d+)") else sent.body = text end
+            end,
+            receive = function() return table.remove(lines, 1), #lines == 0 and "closed" or nil end,
+            close = function() end,
+        }
+    end
+    local ok, err = pcall(fn, sent, ffi)
+    http.request, socket.skip, ffi.os = saved.request, saved.skip, saved.os
+    ltn12.sink.file, ltn12.source.string = saved.sink_file, saved.source_string
+    BaseHandler.connectSSLInSubprocess, BaseHandler.resolveForSubprocess = saved.connect, saved.resolve
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("both senders put the data in, on a reader and on a Mac", function()
+    withSenders(function(sent, ffi)
+        local record = picture()
+        local body = '{"x":"' .. Pictures.marker(record) .. '"}'
+        local want = '{"x":"' .. b64(DATA) .. '"}'
+        local headers = { ["Content-Length"] = tostring(#body) }
+        for _idx, case in ipairs({
+            { "http", nil, "http://127.0.0.1:1/v1" },
+            { "https on a Mac", "OSX", "https://127.0.0.1:1/v1" },
+        }) do
+            ffi.os = case[2]
+            for _i, sender in ipairs({ "collecting", "background" }) do
+                sent.body, sent.length = nil, nil
+                if sender == "collecting" then
+                    BaseHandler.fetchInSubprocess(case[3], { method = "POST", body = body, headers = headers,
+                        resolved_ip = BaseHandler.resolveForSubprocess(case[3]) })
+                else
+                    BaseHandler:backgroundRequest(case[3], headers, body)(1, 1)
+                end
+                local label = sender .. ", " .. case[1]
+                TestRunner:assertEqual(sent.body, want, label .. ": the body")
+                TestRunner:assertEqual(sent.length, tostring(#want), label .. ": its length")
+            end
+        end
+    end)
+end)
+
+-- ── The conversation ────────────────────────────────────────────────────────
+
+print("  [the conversation]")
+
+TestRunner:test("a message keeps its pictures beside its text, and is never without text", function()
+    local record = picture()
+    local history = MessageHistory:new()
+    history:addUserMessage(WORDS, true, { record })
+    history:addUserMessage("  ", false, { record })
+    history:addUserMessage("plain", false, {})
+    history:addUserMessage("plain")
+    local messages = history:getMessages()
+    TestRunner:assertEqual(messages[1].content, WORDS, "the text")
+    TestRunner:assertEqual(messages[1].pictures[1], record, "the picture")
+    TestRunner:assertEqual(messages[2].content, Pictures.WORDLESS, "no words: a stand-in")
+    TestRunner:assertEqual(messages[3].pictures, nil, "an empty list is no list")
+    TestRunner:assertEqual(messages[4].pictures, nil, "nor is nothing")
+    TestRunner:assertEqual(#Pictures.ofMessages(messages), 2, "the pictures that would go out")
+    -- the shown copy of the first question is left out of a reply, its picture is not
+    history:clear()
+    history:addUserMessage("[User Question]\n" .. WORDS, true, { record })
+    history:addUserMessage(WORDS)
+    history:addAssistantMessage("answer")
+    history:addUserMessage("and this?")
+    local wire = MessageHistory.wireMessages(history:getMessages())
+    TestRunner:assertEqual(#wire, 3, "the shown copy is left out")
+    TestRunner:assertEqual(wire[1].pictures[1], record, "the picture goes out again with a reply")
+    -- a chat read back from its file holds the records, not the data
+    local saved = MessageHistory:fromSavedMessages(json.decode(json.encode(history:getMessages())), "m", "id")
+    TestRunner:assertEqual(saved:getMessages()[1].pictures[1].id, record.id, "the record is kept with the chat")
+    TestRunner:assertEqual(#Pictures.ofMessages(saved:getMessages()), 1, "and finds its data while this session holds it")
+end)
+
+TestRunner:test("the size sums count a picture, and give the text alone beside it", function()
+    local record = picture({ w = 750, h = 1000 })
+    TestRunner:assertEqual(Pictures.tokens(record), 1000, "pixels / 750")
+    TestRunner:assertEqual(Pictures.tokens({ w = 9000, h = 9000 }), 5000, "a large picture is made smaller there")
+    TestRunner:assertEqual(Pictures.tokens({}), 1500, "a size nobody noted")
+    local total, text = RateLimits.promptChars("sys", { { role = "user", content = "hello", pictures = { record } } })
+    TestRunner:assertEqual(text, 8, "the text alone")
+    TestRunner:assertEqual(total, 8 + 1000 * RateLimits.BYTES_PER_TOKEN, "with the picture")
+    TestRunner:assertEqual(RateLimits.estimateTokens(total), 1000 + 3, "as many tokens again")
+    -- the router hands the text alone to the check for a cut prompt: a small local
+    -- model reads a picture in 256 tokens
+    local source = assert(io.open("koassistant/request/gpt_query.lua")):read("*a")
+    TestRunner:assertTrue(source:find("local prompt_chars, text_chars = RateLimits.promptChars", 1, true) ~= nil, "both read")
+    TestRunner:assertTrue(source:find("prompt_chars = text_chars,", 1, true) ~= nil, "the stream gets the text's")
+end)
+
+-- ── Which models read pictures ──────────────────────────────────────────────
+
+print("  [which models read pictures]")
+
+TestRunner:test("by name, wherever the model is served and however it is written", function()
+    local expect = {
+        { "anthropic", "claude-haiku-5-5", true },
+        { "bedrock", "us.anthropic.claude-haiku-4-5-20251001-v1:0", true },
+        { "bedrock", "amazon.nova-micro-v1:0", false },
+        { "bedrock", "amazon.nova-2-lite-v1:0", true },
+        { "bedrock", "deepseek.v3.2", false },
+        { "bedrock", "meta.llama3-3-70b-instruct-v1:0", false },
+        { "bedrock", "meta.llama4-maverick-17b-instruct-v1:0", true },
+        { "deepseek", "deepseek-flash", true },
+        { "deepseek", "deepseek-v4-pro", false },
+        { "fireworks", "accounts/fireworks/models/deepseek-v4p1-flash", true },
+        { "fireworks", "accounts/fireworks/models/glm-5p3", false },
+        { "fireworks", "accounts/fireworks/models/glm-5p3-flash", true },
+        { "fireworks", "accounts/fireworks/models/minimax-m3", false },  -- without its eyes there
+        { "minimax", "MiniMax-M3", true },
+        { "together", "deepseek-ai/DeepSeek-V4.1-Flash-1017", true },
+        { "openrouter", "deepseek/deepseek-v4-flash-vision-exp", true },
+        { "openrouter", "z-ai/glm-5.3:free", false },
+        { "groq", "openai/gpt-oss-120b", false },
+        { "openai", "gpt-6.3-astra", true },
+        { "openai", "gpt-5.3-codex-spark", false },
+        { "ollama", "llama3.2:3b", false },
+        { "ollama", "llama3.2-vision:11b", true },
+        { "ollama", "qwen2.5vl:7b", true },
+        { "custom_lab", "llava-v1.6-34b", true },
+        { "custom_lab", "Llama-3.3-70B-Instruct-AWQ", false },
+    }
+    for _idx, row in ipairs(expect) do
+        TestRunner:assertEqual(ModelConstraints.readsPictures(row[1], row[2]), row[3], row[1] .. " " .. row[2])
+    end
+end)
+
+TestRunner:test("a model nobody described is unknown, never declared to read none", function()
+    for _idx, id in ipairs({ "glm-5.3v", "glm-6", "deepseek-v5", "gpt-oss2", "minimax-m5", "newlab/brand-new-1",
+            "llama3.4", "kimi-k2x", "default" }) do
+        TestRunner:assertEqual(ModelConstraints.readsPictures("openrouter", id), nil, id)
+    end
+    TestRunner:assertEqual(ModelConstraints.readsPictures("openrouter", nil), nil, "no model")
+    TestRunner:assertEqual(ModelConstraints.readsPictures("openrouter", ""), nil, "an empty one")
+    TestRunner:assertEqual(ModelConstraints.readsPictures(nil, "gemini-4-neon"), true, "no provider: the name")
+end)
+
+TestRunner:test("the reader's file, then a lesson, then the provider's list, then the name", function()
+    local function reads(id) return ModelConstraints.readsPictures("openrouter", id or "lab/glm-5.3") end
+    TestRunner:assertEqual(reads(), false, "the name")
+    ModelOverrides._setDerivedForTests({ version = 1, openrouter = { ["lab/glm-5.3"] =
+        { fetched = 0, params = {}, stated = { pictures = true } } } })
+    TestRunner:assertEqual(reads(), true, "what the provider's list states")
+    ModelOverrides._setDerivedForTests({ version = 1, openrouter = { ["lab/glm-5.3"] =
+        { fetched = 0, params = {}, stated = { pictures = true }, learned = { pictures = false } } } })
+    TestRunner:assertEqual(reads(), false, "what a refusal taught")
+    ModelOverrides._setUserForTests({ capabilities = { openrouter = { pictures = { ["lab/glm-5.3"] = true } } } })
+    TestRunner:assertEqual(reads(), true, "the reader's own file")
+    ModelOverrides._setUserForTests(false)
+    -- a listed model keeps the plugin's word over the provider's list, not over a lesson
+    ModelOverrides._setDerivedForTests({ version = 1, openrouter = { ["z-ai/glm-5.3"] =
+        { fetched = 0, params = {}, stated = { pictures = true } } } })
+    TestRunner:assertEqual(reads("z-ai/glm-5.3"), false, "a listed model")
+    ModelOverrides._setDerivedForTests({ version = 1, openrouter = { ["z-ai/glm-5.3"] =
+        { fetched = 0, params = {}, learned = { pictures = true } } } })
+    TestRunner:assertEqual(reads("z-ai/glm-5.3"), true, "the reader said to send it all the same")
+    ModelOverrides._setDerivedForTests(false)
+end)
+
+TestRunner:test("Ollama's own word about a model on the server", function()
+    local function record(params, fetched)
+        ModelOverrides._setDerivedForTests({ version = 1, ollama = { ["mine:latest"] =
+            { fetched = fetched or 1766400000, params = params } } })
+        local answer = ModelConstraints.readsPictures("ollama", "mine:latest")
+        ModelOverrides._setDerivedForTests(false)
+        return answer
+    end
+    TestRunner:assertEqual(record({ completion = true, vision = true, tools = true }), true, "it names vision")
+    TestRunner:assertEqual(record({ completion = true, tools = true }), false, "it names everything but vision")
+    TestRunner:assertEqual(record({ tools = true }), nil, "a record of Test provider says nothing of pictures")
+    TestRunner:assertEqual(record({ completion = true }, 0), nil, "nor does one that was never fetched")
+end)
+
+TestRunner:test("every model the plugin lists has an answer, but for those named here", function()
+    -- Asked of the probe (tests/model_audit.lua --vision); sent the picture until then.
+    -- Ollama's names stand for whatever the reader's server holds: it is asked itself.
+    local UNKNOWN = {
+        ["doubao/doubao-seed-2.0-pro-32k"] = true, ["doubao/doubao-seed-2.0-pro-256k"] = true,
+        ["doubao/doubao-seed-2.0-code"] = true,
+        ["nvidia/nvidia/nemotron-3.5-bolt-e4b"] = true,
+        ["ollama/mistral"] = true,
+    }
+    local missing, stale, seen = {}, {}, {}
+    for _idx, provider in ipairs(ModelLists.getAllProviders()) do
+        for _i, id in ipairs(ModelLists[provider] or {}) do
+            local key = provider .. "/" .. id
+            seen[key] = true
+            local known = ModelConstraints.readsPictures(provider, id) ~= nil
+            if not known and not UNKNOWN[key] then missing[#missing + 1] = key end
+            if known and UNKNOWN[key] then stale[#stale + 1] = key end
+        end
+    end
+    for key in pairs(UNKNOWN) do if not seen[key] then stale[#stale + 1] = key end end
+    TestRunner:assertEqual(table.concat(missing, ", "), "", "no answer (add the name to picture_models)")
+    TestRunner:assertEqual(table.concat(stale, ", "), "", "no longer unknown, or no longer listed")
+end)
+
+TestRunner:test("every provider has a listed model that reads pictures, or is named here", function()
+    local NONE = { deepinfra = true, featherless = true, nebius = true }
+    for _idx, provider in ipairs(ModelLists.getAllProviders()) do
+        local any = false
+        for _i, id in ipairs(ModelLists[provider] or {}) do
+            if ModelConstraints.readsPictures(provider, id) ~= false then any = true end
+        end
+        if #(ModelLists[provider] or {}) > 0 then
+            TestRunner:assertEqual(any, not NONE[provider], provider)
+        end
+    end
+end)
+
+-- ── A refusal ───────────────────────────────────────────────────────────────
+
+print("  [a refusal]")
+
+local REFUSED = {
+    "HTTP 404: No endpoints found that support image input",
+    "HTTP 400: Invalid content type. image_url is only supported by certain models.",
+    "HTTP 400: Failed to deserialize the JSON body into the target type: messages[1]: unknown variant `image_url`, expected `text` at line 1 column 90",
+    "Error: HTTP 400: 'messages.1' : for 'role:user' the following must be satisfied[('messages.1.content' : value must be a string)]",
+    "HTTP 400: This model doesn't support the image field. Remove image and try again.",
+    "HTTP 422: Image input is not enabled for this model",
+    "HTTP 400: model 'command-r7b-12-2024' does not support image input",
+    "HTTP 400: This model is missing data required for image input",
+    "HTTP 500: image input is not supported - hint: if this is unexpected, you may need to provide the mmproj",
+    "HTTP 500: Failed to create new sequence: failed to process inputs: this model is missing data required for image input",
+    "HTTP 501: This server does not support multimodal",
+    "HTTP 400: At most 0 image(s) may be provided in one request.",
+    "HTTP 400: lab/x-1 is not a multimodal model",
+}
+local OTHER = {
+    "HTTP 400: Image dimensions 3x3 are too small. Both width and height must be at least 8 pixels.",
+    "HTTP 400: image exceeds 5 MB maximum: 6291456 bytes > 5242880 bytes",
+    "HTTP 400: Could not process image",
+    "HTTP 400: The image format is not supported: image/tiff",
+    "HTTP 401: Invalid API key. This key cannot access image models.",
+    "HTTP 429: You exceeded your current quota for image input",
+    "HTTP 500: The image service is not available at the moment. Try again later.",
+    "HTTP 500: messages.1.content must be a string",
+    "HTTP 503: image input is not supported while the model loads",
+    "HTTP 400: Unsupported parameter: 'temperature' is not supported with this model.",
+    "HTTP 400: max_tokens is too large: 32768. This model supports at most 16384 completion tokens",
+    "Request cancelled by user.",
+    "",
+}
+
+TestRunner:test("a refused picture is told from every other error", function()
+    for _idx, err in ipairs(REFUSED) do
+        TestRunner:assertTrue(ModelConstraints.refusesPicture(err, "lab", "x-1"), err)
+        TestRunner:assertTrue(ModelConstraints.refusesPicture("lab/x-1: " .. err, "lab", "x-1"), "named: " .. err)
+    end
+    for _idx, err in ipairs(OTHER) do
+        TestRunner:assertFalse(ModelConstraints.refusesPicture(err, "lab", "x-1"), err)
+    end
+    TestRunner:assertFalse(ModelConstraints.refusesPicture(nil), "no error")
+    -- a model whose own name speaks of vision, refused for something else
+    TestRunner:assertFalse(ModelConstraints.refusesPicture(
+        "lab/llama-3.2-vision: HTTP 400: tools are not supported by llama-3.2-vision", "lab", "llama-3.2-vision"),
+        "the model's name is no word of the sentence")
+end)
+
+TestRunner:test("it is kept for that model alone, and the error says what to do", function()
+    local saved = package.loaded["datastorage"]
+    local dir = string.format("%s/koa_pictures_%d_%d", os.getenv("TMPDIR") or "/tmp", os.time(), math.random(1, 1e9))
+    os.execute('mkdir -p "' .. dir .. '"')
+    package.loaded["datastorage"] = { getSettingsDir = function() return dir end }
+    ModelOverrides._setDerivedForTests({ version = 1 })
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(ModelConstraints.readsPictures("groq", "lab/new-1"), nil, "unknown before")
+        local text, refused = ModelConstraints.pictureRefusal(REFUSED[1], "groq", "lab/new-1")
+        TestRunner:assertTrue(refused, "a refusal")
+        TestRunner:assertTrue(text:find(REFUSED[1], 1, true) == 1, "the provider's own words first")
+        TestRunner:assertEqual(count(text, ModelConstraints.HINT_HEADS.picture), 1, "then the tip")
+        text = ModelConstraints.pictureRefusal(text, "groq", "lab/new-1")
+        TestRunner:assertEqual(count(text, ModelConstraints.HINT_HEADS.picture), 1, "once")
+        ModelOverrides._setDerivedForTests(nil)  -- forget: the next read loads the file
+        TestRunner:assertEqual(ModelConstraints.readsPictures("groq", "lab/new-1"), false, "kept in its file")
+        TestRunner:assertEqual(ModelConstraints.readsPictures("groq", "lab/new-1b"), nil, "for that id alone")
+        local other, same = ModelConstraints.pictureRefusal(OTHER[3], "groq", "lab/new-2")
+        TestRunner:assertEqual(other, OTHER[3], "another error is handed back as it came")
+        TestRunner:assertFalse(same, "and teaches nothing")
+        ModelOverrides.recordLearned("groq", "lab/new-1", { pictures = true })
+        TestRunner:assertEqual(ModelConstraints.readsPictures("groq", "lab/new-1"), true, "the reader's word replaces it")
+        ModelOverrides.forgetLearned("groq", { "lab/new-1" })
+        TestRunner:assertEqual(ModelConstraints.readsPictures("groq", "lab/new-1"), nil, "forgotten")
+    end)
+    os.remove(dir .. "/koassistant_model_caps.lua")
+    os.remove(dir)
+    package.loaded["datastorage"] = saved
+    ModelOverrides._setDerivedForTests(false)
+    if not ok then error(err, 0) end
+end)
+
+Pictures._reset()
+package.loaded["mime"] = saved_mime
+ModelOverrides._setUserForTests(saved_user)
+ModelOverrides._setDerivedForTests(saved_derived)
+
+return TestRunner:summary()

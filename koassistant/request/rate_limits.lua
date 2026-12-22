@@ -274,9 +274,13 @@ end
 --- whose content is a string. LIFTED VERBATIM from the closure in
 --- koassistant/request/gpt_query.lua's dispatch path, so a pre-send check and the
 --- dispatch-time cap work from the same number by construction and cannot drift.
+--- A picture that goes with a message counts as the text its tokens would be.
 --- @param system_text string|nil config.system.text
 --- @param messages table|nil the message history
 --- @return number bytes
+--- @return number text_bytes  the text alone: what a server that reports how much
+---         it read is compared with (a small local model reads a picture in 256
+---         tokens, far below the estimate, which is no sign of a cut prompt)
 function RateLimits.promptChars(system_text, messages)
     local n = 0
     if type(system_text) == "string" then
@@ -286,7 +290,12 @@ function RateLimits.promptChars(system_text, messages)
         local m = messages[_idx]
         if m and type(m.content) == "string" then n = n + #m.content end
     end
-    return n
+    local Pictures = require("koassistant.request.pictures")
+    local pictures = 0
+    for _idx, record in ipairs(Pictures.ofMessages(messages)) do
+        pictures = pictures + Pictures.tokens(record) * RateLimits.BYTES_PER_TOKEN
+    end
+    return n + pictures, n
 end
 
 --- Does the plan this session knows about leave no room for an answer? Exactly

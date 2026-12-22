@@ -9,6 +9,7 @@
 
 local Defaults = require("koassistant.api.defaults")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local Pictures = require("koassistant.request.pictures")
 
 local AnthropicRequest = {}
 
@@ -71,7 +72,7 @@ function AnthropicRequest:build(config)
 
     -- Add messages (user/assistant only, no system role)
     if config.messages then
-        request_body.messages = self:filterMessages(config.messages)
+        request_body.messages = self:filterMessages(config.messages, request_body.model)
     else
         request_body.messages = {}
     end
@@ -369,8 +370,9 @@ end
 
 -- Filter messages to remove system role and empty content
 -- @param messages: Array of message objects
+-- @param model: Model ID (whether it reads a message's pictures)
 -- @return table: Filtered messages
-function AnthropicRequest:filterMessages(messages)
+function AnthropicRequest:filterMessages(messages, model)
     local filtered = {}
 
     for _, msg in ipairs(messages) do
@@ -378,7 +380,7 @@ function AnthropicRequest:filterMessages(messages)
         if msg.role ~= "system" and self:hasContent(msg) then
             table.insert(filtered, {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = msg.content,
+                content = Pictures.content(msg, "anthropic", "anthropic", model),
             })
         end
     end

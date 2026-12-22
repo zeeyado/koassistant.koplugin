@@ -235,6 +235,30 @@ TestRunner:test("OpenCode: a model that is no chat model states no reasoning and
     TestRunner:assertEqual(embedding.max_output, nil, "an answer length of 0 is never a ceiling")
 end)
 
+TestRunner:test("which models read a picture, as each list states it (B085)", function()
+    for id, facts in pairs(LISTS.anthropic) do
+        TestRunner:assertEqual(facts.pictures, true, "Anthropic: " .. id)
+    end
+    local list = LISTS.openrouter
+    TestRunner:assertEqual(list["anthropic/claude-opus-5.6"].pictures, true, "\"image\" among its input kinds")
+    TestRunner:assertEqual(list["meta-llama/llama-3.3-70b-instruct"].pictures, false, "text alone")
+    list = LISTS.opencode
+    TestRunner:assertEqual(list["kimi-k3"].pictures, true, "OpenCode: an image kind")
+    TestRunner:assertEqual(list["glm-5.3"].pictures, false, "OpenCode: text alone")
+    -- no list of kinds, an empty one, or one that KOReader's decoder gave as null: nothing said
+    local null = function() end
+    for _idx, architecture in ipairs({ {}, { input_modalities = {} }, { input_modalities = null } }) do
+        TestRunner:assertEqual(ModelFacts.read("openrouter", { id = "x", context_length = 1000,
+            architecture = architecture }).pictures, nil, "nothing said")
+    end
+    TestRunner:assertEqual(ModelFacts.read("openrouter", { id = "x", context_length = 1000,
+        architecture = null }).pictures, nil, "a null in the place of the whole")
+    TestRunner:assertEqual(ModelFacts.read("opencode", { id = "x", limit = { context = 1000 },
+        modalities = { input = { "text", "image/png" } } }).pictures, true, "a kind written in full")
+    TestRunner:assertEqual(ModelFacts.read("anthropic", { id = "x", max_tokens = 1000,
+        capabilities = { image_input = null } }).pictures, nil, "Anthropic: a null")
+end)
+
 TestRunner:test("a null is nothing said, as KOReader's decoder hands it over", function()
     -- its JSON decoder gives null as a function, which is truthy
     local null = function() end
@@ -327,7 +351,7 @@ TestRunner:test("what was read comes back from its file, every field", function(
         local full = {
             reasoning = true, can_disable = true, off = "between_tools", default_on = false,
             efforts = { "low", "high", "max" }, default_effort = "high",
-            tools = true, forced_tool = false, temperature = false,
+            tools = true, forced_tool = false, temperature = false, pictures = true,
             max_output = 128000, context = 1000000, retires = "2027-01-22",
         }
         TestRunner:assertTrue(ModelOverrides.recordDerivedMaxOutput("anthropic", "claude-opus-5-7", 64000),

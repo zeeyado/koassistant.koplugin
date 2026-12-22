@@ -1,0 +1,984 @@
+--[[
+Select from Page (B085): the picture a page gives (koassistant/ui/page_capture.lua)
+and the screen on which a reader picks it (koassistant/ui/page_picker.lua), with
+stand-ins for KOReader's drawing. What only a screen shows is a scenario's.
+
+- how large a part is drawn, which page is meant, what a touch finds
+- the picture that goes out: its format and size, the page as the file has it on
+  every KOReader the plugin runs on, nothing left behind on disk
+- a frame around KOReader's selection
+- a finger: a drag, a fast one, one that is a tap after all, the frame's points
+- a reader with keys; a turned screen; how the screen ends
+
+Run: lua tests/unit/test_page_picker.lua  (or lua tests/run_tests.lua --unit)
+]]
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    package.path = table.concat({
+        plugin_dir .. "/?.lua",
+        tests_dir .. "/?.lua",
+        tests_dir .. "/lib/?.lua",
+        package.path,
+    }, ";")
+end
+setupPaths()
+require("mock_koreader")
+local TestRunner = require("test_runner"):new()
+
+--------------------------------------------------------------------------------
+-- KOReader's part
+--------------------------------------------------------------------------------
+
+-- One Lua process runs every test file: what stands in here is taken off again,
+-- and the plugin's modules loaded around it with it.
+local loaded_before = {}
+for name, mod in pairs(package.loaded) do
+    if name:match("^koassistant%.") then loaded_before[name] = mod end
+end
+for name in pairs(loaded_before) do package.loaded[name] = nil end
+local stood_in = {}
+local function standIn(name, value)
+    stood_in[#stood_in + 1] = { name = name, value = package.loaded[name] }
+    package.loaded[name] = value
+    return value
+end
+
+local Geom = {}
+Geom.__index = Geom
+function Geom.new(_self, o)
+    o = o or {}
+    o.x, o.y, o.w, o.h = o.x or 0, o.y or 0, o.w or 0, o.h or 0
+    return setmetatable(o, Geom)
+end
+function Geom:copy() return Geom:new{ x = self.x, y = self.y, w = self.w, h = self.h } end
+function Geom:contains(g)
+    return self.x <= g.x and self.y <= g.y and self.x + self.w >= g.x + (g.w or 0) and self.y + self.h >= g.y + (g.h or 0)
+end
+function Geom:combine(b)
+    local x, y = math.min(self.x, b.x), math.min(self.y, b.y)
+    return Geom:new{ x = x, y = y, w = math.max(self.x + self.w, b.x + b.w) - x, h = math.max(self.y + self.h, b.y + b.h) - y }
+end
+function Geom.boundingBox(boxes)
+    local box = Geom.new(nil, { x = boxes[1].x, y = boxes[1].y, w = boxes[1].w, h = boxes[1].h })
+    for i = 2, #boxes do box = box:combine(boxes[i]) end
+    return box
+end
+standIn("ui/geometry", Geom)
+
+-- A buffer that remembers what was done with it. `encoded` = what KOReader's
+-- encoders write for it: the sizes decide the format a picture goes out in.
+local BB = { TYPE_BB4 = 0, TYPE_BB8 = 1, TYPE_BB8A = 2, TYPE_BBRGB24 = 4, TYPE_BBRGB32 = 5,
+    COLOR_WHITE = "white", COLOR_BLACK = "black", COLOR_DARK_GRAY = "grey" }
+local encoded = { png = 5000, jpg = 3000 }
+local alive = 0          -- buffers made and not freed
+local Buffer = {}
+Buffer.__index = Buffer
+function BB.new(w, h, kind)
+    alive = alive + 1
+    return setmetatable({ w = w, h = h, kind = kind or BB.TYPE_BB8, did = {} }, Buffer)
+end
+function Buffer:getWidth() return self.w end
+function Buffer:getHeight() return self.h end
+function Buffer:getType() return self.kind end
+function Buffer:free()
+    assert(not self.freed, "a buffer freed twice")
+    self.freed = true
+    alive = alive - 1
+end
+for _idx, name in ipairs({ "fill", "blitFrom", "pmulalphablitFrom", "alphablitFrom", "paintBorder", "paintRect", "invertRect", "lightenRect" }) do
+    Buffer[name] = function(self, ...)
+        assert(not self.freed, "a freed buffer drawn on")
+        self.did[#self.did + 1] = { name, ... }
+    end
+end
+-- (KOReader's own are C code that ends the whole app on a pair of buffers it
+-- does not know: blitbuffer.c, BB_pmulalpha_blit_from and BB_alpha_blit_from)
+for _idx, name in ipairs({ "pmulalphablitFrom", "alphablitFrom" }) do
+    local lay = Buffer[name]
+    Buffer[name] = function(self, source, ...)
+        assert(self.kind == BB.TYPE_BB8 or self.kind == BB.TYPE_BBRGB32 or self.kind == source.kind,
+            "incompatible bb: KOReader exits here")
+        return lay(self, source, ...)
+    end
+end
+local function writes(kind, head)
+    return function(self, path)
+        assert(not self.freed)
+        if not encoded[kind] then error("no encoder") end
+        local f = assert(io.open(path, "wb"))
+        f:write(head .. string.rep("x", encoded[kind] - #head))
+        f:close()
+    end
+end
+Buffer.writePNG, Buffer.writeJPG = writes("png", "\137PNG"), writes("jpg", "\255\216")
+standIn("ffi/blitbuffer", BB)
+
+standIn("ui/renderimage", {
+    scaleBlitBuffer = function(_self, bb, w, h) bb:free() return BB.new(w, h, bb.kind) end,
+    renderImageData = function(_self, _data, size) return BB.new(size, 100, BB.TYPE_BBRGB24) end,
+})
+
+local screen = { w = 1000, h = 1400 }
+local touch, keys, dpad = true, false, false
+standIn("device", {
+    screen = {
+        getWidth = function() return screen.w end, getHeight = function() return screen.h end,
+        scaleBySize = function(_self, n) return n end, low_pan_rate = false,
+    },
+    isTouchDevice = function() return touch end, hasKeys = function() return keys end, hasDPad = function() return dpad end,
+    input = { group = { Back = "Back" } },
+})
+standIn("ui/size", {
+    padding = { default = 5, large = 10 }, border = { thin = 1, thick = 2 }, item = { height_default = 40 },
+})
+standIn("ui/font", { getFace = function(_self, name) return { name = name } end })
+local now = 0
+standIn("ui/time", { now = function() return now end, s = function(n) return n end })
+
+-- Widgets: a size, and what they were made with
+local function widget(size)
+    local W = {}
+    W.__index = W
+    function W.extend(_self, o)
+        o = o or {}
+        o.__index = o
+        return setmetatable(o, { __index = W })
+    end
+    function W.new(self, o)
+        o = setmetatable(o or {}, self == W and W or { __index = self })
+        if o.init then o:init() end
+        return o
+    end
+    function W:getSize() return size(self) end
+    function W:free() end
+    return W
+end
+local function own(self) return self.dimen or { w = self.width or 0, h = self.height or 0 } end
+for _idx, name in ipairs({ "ui/widget/container/centercontainer", "ui/widget/container/framecontainer",
+        "ui/widget/container/inputcontainer", "ui/widget/verticalgroup", "ui/widget/widget", "ui/widget/infomessage" }) do
+    standIn(name, widget(own))
+end
+standIn("ui/widget/textboxwidget", widget(function(self) return { w = self.width, h = 20 * math.ceil(#self.text / 60) } end))
+-- KOReader's row of buttons: on a reader with arrow keys it takes them, and the
+-- middle key, for its own focus
+local ButtonTable = widget(function() return { w = 990, h = 60 } end)
+local newTable = ButtonTable.new
+ButtonTable.new = function(class, o)
+    local row = newTable(class, o)
+    row.key_events = dpad and {
+        FocusUp = { { "Up" }, event = "FocusMove" }, FocusDown = { { "Down" }, event = "FocusMove" },
+        FocusLeft = { { "Left" }, event = "FocusMove" }, FocusRight = { { "Right" }, event = "FocusMove" },
+        Press = { { "Press" }, event = "Press" },
+    } or {}
+    return row
+end
+standIn("ui/widget/buttontable", ButtonTable)
+standIn("ui/gesturerange", { new = function(_self, o) return o end })
+
+local shown, dirty, later = {}, 0, {}
+standIn("ui/uimanager", {
+    show = function(_self, w) shown[#shown + 1] = w end,
+    close = function(_self, w)
+        for i = #shown, 1, -1 do if shown[i] == w then table.remove(shown, i) end end
+        if w.onCloseWidget then w:onCloseWidget() end
+    end,
+    setDirty = function() dirty = dirty + 1 end,
+    scheduleIn = function(_self, _s, fn) later[#later + 1] = fn end,
+})
+standIn("ffi", { string = function(data) return data end, C = { free = function() end } })
+-- A Kobo whose screen wants blue first: KOReader has MuPDF turn its pixels
+local mupdf = { bgr = true }
+standIn("ffi/mupdf", mupdf)
+
+local DIR = os.tmpname()
+os.remove(DIR)
+assert(os.execute("mkdir -p '" .. DIR .. "'"))
+standIn("datastorage", { getDataDir = function() return DIR end })
+
+-- KOReader's document: what the page is, and the last page drawn
+local drawn
+local renderer = { newer = true, whole = false }
+local Document = { renderPage = function(doc, page, rect, zoom, rotation, gamma, last)
+    drawn = { doc = doc, page = page, rect = rect, zoom = zoom, rotation = rotation, gamma = gamma, last = last, colour = doc.render_color,
+        blue_first = mupdf.bgr }
+    if renderer.fails then error("no memory") end
+    -- (a KOReader that knows no part of a page draws all of it)
+    local bb = renderer.whole and BB.new(math.ceil(600 * zoom), math.ceil(800 * zoom), BB.TYPE_BBRGB32)
+        or BB.new(rect.w, rect.h, BB.TYPE_BBRGB32)
+    -- the page drawn is KOReader's own, kept in its cache: never ours to free
+    alive, bb.free = alive - 1, function() error("KOReader's page was freed") end
+    return { bb = bb, excerpt = renderer.whole and { x = 0, y = 0 } or nil }
+end }
+standIn("document/document", setmetatable({}, { __index = function(_t, key)
+    if key == "getPagePartHash" then return renderer.newer and function() end or nil end
+    return Document[key]
+end }))
+
+local Frame = require("koassistant.ui.page_frame")
+local Pictures = require("koassistant.request.pictures")
+local PageCapture = require("koassistant.ui.page_capture")
+local PagePicker = require("koassistant.ui.page_picker")
+
+--- A reader on a fixed document of 600 by 800 points
+local function pdf(more)
+    local doc = { is_color_capable = true, render_color = false, colour_was = {},
+        getNativePageDimensions = function() return { w = 600, h = 800 } end }
+    doc._document = { setColorRendering = function(_self, on) doc.colour_was[#doc.colour_was + 1] = on end }
+    for k, v in pairs(more or {}) do doc[k] = v end
+    return { document = doc, paging = {}, view = { state = { page = 7 } } }
+end
+--- A reader on a flowing one, the screen 1000 by 1400 with a line of crengine's on top
+local function epub(more)
+    local doc = { render_color = false, _smooth_scaling = true,
+        getXPointer = function() return "/body/p[3]" end, getPageFromXPointer = function() return 12 end,
+        getCurrentPage = function() return 12 end, getHeaderHeight = function() return 40 end,
+        drawCurrentView = function(_self, bb) bb.did[#bb.did + 1] = { "page" } end }
+    doc._document = { drawCurrentPage = function(_self, bb, colour, night, smooth, dither)
+        bb.did[#bb.did + 1] = { "page", colour, night, smooth, dither }
+        doc.last = bb
+    end }
+    for k, v in pairs(more or {}) do doc[k] = v end
+    return { document = doc, view = { view_mode = "page", visible_area = { w = 1000, h = 1400 } } }
+end
+local function round(f) return string.format("%.3f %.3f %.3f %.3f", f.x0, f.y0, f.x1, f.y1) end
+local function files()
+    local p = assert(io.popen("ls -A '" .. DIR .. "'"))
+    local s = p:read("*a")
+    p:close()
+    return s
+end
+
+print("")
+print(string.rep("=", 50))
+print("  Select from Page: the picture and the screen (B085)")
+print(string.rep("=", 50))
+
+--------------------------------------------------------------------------------
+print("\n  [which page, and what is on it]")
+
+TestRunner:test("the page in view, the one that shows the most first", function()
+    TestRunner:assertEqual(#PageCapture.pages({}), 0, "no book")
+    TestRunner:assertEqual(#PageCapture.pages(nil), 0)
+    TestRunner:assertEqual(table.concat(PageCapture.pages(pdf()), ","), "7")
+    TestRunner:assertEqual(table.concat(PageCapture.pages(epub()), ","), "12")
+    -- (a page with nothing on it has no position of its own: B878)
+    TestRunner:assertEqual(table.concat(PageCapture.pages(epub({ getXPointer = function() return "" end,
+        getPageFromXPointer = function() return 1 end })), ","), "12", "a blank page is still the page it is")
+    local ui = pdf()
+    ui.view.page_scroll = true
+    ui.view.page_states = {
+        { page = 7, visible_area = { w = 600, h = 100 } }, { page = 8, visible_area = { w = 600, h = 500 } },
+        { page = 9, visible_area = { w = 600, h = 100 } },
+    }
+    TestRunner:assertEqual(table.concat(PageCapture.pages(ui), ","), "8,7,9", "the fuller one, then from the top")
+    TestRunner:assertEqual(PageCapture.open(ui).page, 8)
+    TestRunner:assertEqual(PageCapture.open(ui, 9).page, 9)
+end)
+
+TestRunner:test("the page's number is the one the reader knows", function()
+    TestRunner:assertEqual(PageCapture.open(pdf()).number, "7")
+    local ui = epub()
+    TestRunner:assertEqual(PageCapture.open(ui).number, "12")
+    ui.pagemap = { wantsPageLabels = function() return true end, getCurrentPageLabel = function() return "xii" end }
+    TestRunner:assertEqual(PageCapture.open(ui).number, "xii", "the publisher's numbers when KOReader shows them")
+    ui.pagemap.wantsPageLabels = function() return false end
+    TestRunner:assertEqual(PageCapture.open(ui).number, "12")
+    ui.pagemap.wantsPageLabels = function() error("no map") end
+    TestRunner:assertEqual(PageCapture.open(ui).number, "12", "a failing map is no reason to fail")
+end)
+
+TestRunner:test("a flowing page ends under KOReader's own line at its top", function()
+    local view = PageCapture.open(epub())
+    TestRunner:assertEqual(view.w .. "x" .. view.h, "1000x1360")
+    local ui = epub()
+    ui.view.view_mode = "scroll"
+    TestRunner:assertEqual(PageCapture.open(ui).h, 1400, "which scrolling has not")
+end)
+
+TestRunner:test("a tap frames the thing with a border, else the block under it, never the page", function()
+    local asked = {}
+    local ui = pdf{
+        getPanelFromPage = function(_self, page, pos)
+            asked[#asked + 1] = page .. ":" .. pos.x .. "," .. pos.y
+            return { x = 120, y = 160, w = 240, h = 240 }
+        end,
+        getPageBlock = function() return { x0 = 0.1, y0 = 0.2, x1 = 0.9, y1 = 0.6 } end,
+    }
+    local view = PageCapture.open(ui)
+    TestRunner:assertEqual(round(view:find(0.5, 0.4).frame), "0.192 0.194 0.608 0.506", "with a little room")
+    TestRunner:assertEqual(asked[1], "7:300.0,320.0", "asked in the page's own points")
+    TestRunner:assertEqual(round(view:find(0.8, 0.4).frame), "0.092 0.194 0.908 0.606", "the block, beside the bordered thing")
+    ui.document.getPanelFromPage = function() return { x = 0, y = 0, w = 600, h = 800 } end
+    TestRunner:assertEqual(round(view:find(0.5, 0.4).frame), "0.092 0.194 0.908 0.606", "a border around the page is no thing")
+    TestRunner:assertEqual(view:find(0.5, 0.9), nil, "nothing there")
+end)
+
+TestRunner:test("a chart's labels go with it, a small plot is found: read from a small picture, drawn once a page and freed", function()
+    -- the page as KOReader draws it for the look, 600 by 800 on paper that is not white
+    local ink, looked = nil, 0
+    Buffer.getPixelP = function(self, _x, y)
+        assert(not self.freed and self.kind == BB.TYPE_BB8, "read from a grey picture of ours")
+        if y == 0 then looked = looked + 1 end
+        return setmetatable({}, { __index = function(_t, x) return { a = ink(x, y) and 30 or 225 } end })
+    end
+    local before = alive
+    -- a plot KOReader finds, and numbers beside it
+    ink = function(x, y) return x >= 100 and x <= 112 and (y >= 170 and y <= 175 or y >= 330 and y <= 335) end
+    local ui = pdf{ getPanelFromPage = function() return { x = 120, y = 160, w = 240, h = 240 } end }
+    local view = PageCapture.open(ui)
+    TestRunner:assertEqual(round(view:find(0.5, 0.4).frame), "0.159 0.194 0.608 0.506")
+    TestRunner:assertEqual(round(view:find(0.4, 0.3).frame), "0.159 0.194 0.608 0.506")
+    TestRunner:assertEqual(drawn.rect.w .. "x" .. drawn.rect.h .. " of page " .. drawn.page, "600x800 of page 7")
+    TestRunner:assertEqual(looked, 1, "once for all touches")
+    view:free()
+    TestRunner:assertEqual(alive, before, "nothing of it is left")
+    -- one it does not find: its box alone, 200 by 70
+    ink = function(x, y) return x >= 120 and x <= 320 and y >= 300 and y <= 370 and (x == 120 or x == 320 or y == 300 or y == 370) end
+    ui = pdf{ getPageBlock = function() return { x0 = 0, y0 = 0.3, x1 = 0.5, y1 = 0.35 } end }
+    view = PageCapture.open(ui)
+    TestRunner:assertEqual(round(view:find(0.4, 0.42).frame), "0.192 0.369 0.543 0.470")
+    view:free()
+    view:free()
+    TestRunner:assertEqual(looked, 2)
+    TestRunner:assertEqual(alive, before)
+    Buffer.getPixelP = nil
+    TestRunner:assertEqual(round(PageCapture.open(ui):find(0.4, 0.33).frame), "0.000 0.294 0.508 0.356", "a page that cannot be looked at")
+    TestRunner:assertEqual(alive, before)
+end)
+
+TestRunner:test("a comic's panel is KOReader's: by its switch for panels, or by the kind of file", function()
+    local PageInk = require("koassistant.ui.page_ink")
+    local find, comic = PageInk.find, nil
+    Buffer.getPixelP = function() return setmetatable({}, { __index = function() return { a = 255 } end }) end
+    PageInk.find = function(_x, _y, _ink, asked) comic = asked.comic return asked.panel end
+    local ui = pdf{ getPanelFromPage = function() return { x = 120, y = 160, w = 240, h = 240 } end }
+    for _idx, case in ipairs({ { "/b/paper.pdf", false, false }, { "/b/strip.pdf", true, true }, { "/b/Strip.CBR", false, true }, { "/b/strip.cbz", nil, true } }) do
+        ui.document.file, ui.highlight = case[1], case[2] ~= nil and { panel_zoom_enabled = case[2] } or nil
+        local view = PageCapture.open(ui)
+        TestRunner:assertEqual(round(view:find(0.5, 0.4).frame), "0.192 0.194 0.608 0.506")
+        TestRunner:assertEqual(comic, case[3], case[1])
+        view:free()
+    end
+    PageInk.find, Buffer.getPixelP = find, nil
+end)
+
+TestRunner:test("a touch in the gap beside a line finds the line", function()
+    local asked = {}
+    local ui = pdf{ getPageBlock = function(_self, _page, _x, y)
+        asked[#asked + 1] = string.format("%.2f", y)
+        if y > 0.505 then return { x0 = 0.1, y0 = 0.506, x1 = 0.9, y1 = 0.53 } end
+    end }
+    TestRunner:assertEqual(round(PageCapture.open(ui):find(0.5, 0.5).frame), "0.092 0.500 0.908 0.536")
+    TestRunner:assertEqual(asked[1] .. " " .. asked[2], "0.50 0.51", "the nearest first")
+end)
+
+TestRunner:test("a block is as wide as its widest line, whichever line was touched", function()
+    -- as KOReader answers: the block's height, the width of the line asked for
+    local ui = pdf{ getPageBlock = function(_self, _page, x, y)
+        if y >= 0.2 and y < 0.26 then
+            local right = y < 0.24 and 0.9 or 0.4     -- a paragraph's short last line
+            return x <= right and { x0 = 0.1, y0 = 0.2, x1 = right, y1 = 0.26 } or nil
+        elseif y >= 0.26 and y < 0.3 then             -- the next thing, right under it
+            return { x0 = 0.05, y0 = 0.26, x1 = 0.95, y1 = 0.3 }
+        end
+    end }
+    local view = PageCapture.open(ui)
+    TestRunner:assertEqual(round(view:find(0.2, 0.25).frame), "0.092 0.194 0.908 0.266", "touched on the short line")
+    TestRunner:assertEqual(round(view:find(0.8, 0.21).frame), "0.092 0.194 0.908 0.266", "touched past its end")
+end)
+
+TestRunner:test("a KOReader or a document without the finders finds nothing, and says nothing", function()
+    TestRunner:assertEqual(PageCapture.open(pdf()):find(0.5, 0.5), nil)
+    local ui = pdf{ getPanelFromPage = function() error("broken page") end, getPageBlock = function() error("broken page") end }
+    TestRunner:assertEqual(PageCapture.open(ui):find(0.5, 0.5), nil)
+end)
+
+TestRunner:test("a tap in a flowing book finds a picture; a JPEG comes as the file has it", function()
+    local at, data = nil, nil
+    local ui = epub()
+    ui.document._document.getImageDataFromPosition = function(_self, x, y) at = x .. "," .. y return data, data and #data end
+    local view = PageCapture.open(ui)
+    TestRunner:assertEqual(view:find(0.5, 0.5), nil, "text")
+    TestRunner:assertEqual(at, "500.0,720.0", "asked on the screen, under KOReader's line")
+    data = "\255\216 a jpeg"
+    local found = view:find(0.5, 0.5)
+    TestRunner:assertEqual(found.raw, data)
+    TestRunner:assertEqual(found.item:getWidth(), #data)
+    found.item:free()
+    data = "\137PNG picture"
+    found = view:find(0.5, 0.5)
+    TestRunner:assertEqual(found.raw, nil, "any other format is written anew")
+    found.item:free()
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [the picture that goes out]")
+
+TestRunner:test("a page goes as large as the size box, a part up to four times the file's points", function()
+    local function size(w, h, zoom)
+        local z = PageCapture.fit(w, h, zoom or PageCapture.MAX_ZOOM)
+        return string.format("%.0fx%.0f", w * z, h * z)
+    end
+    TestRunner:assertEqual(size(600, 800), "1072x1429", "an upright page")
+    TestRunner:assertEqual(size(800, 600), "1429x1072", "a sideways one")
+    TestRunner:assertEqual(size(200, 100), "800x400", "a part: four times")
+    TestRunner:assertEqual(size(300, 10), "1448x48", "a line: as long as the box allows")
+    TestRunner:assertEqual(size(40, 10), "224x56", "a word: tall enough to be taken")
+    TestRunner:assertEqual(size(400, 300, 1), "400x300", "a picture of the book is never blown up")
+    TestRunner:assertEqual(size(4000, 3000, 1), "1429x1072", "and a large one comes down")
+    TestRunner:assertEqual(size(20, 10, 1), "112x56", "a tiny one goes up to what a model takes")
+end)
+
+TestRunner:test("a part of a page is drawn from the file, in colour, on every KOReader", function()
+    local ui = pdf()
+    local view = PageCapture.open(ui)
+    local pick = PageCapture.take(view, { frame = { x0 = 0.1, y0 = 0.25, x1 = 0.6, y1 = 0.5 } })
+    TestRunner:assertEqual(pick.record.kind .. " " .. pick.record.page .. " " .. pick.record.w .. "x" .. pick.record.h, "area 7 1200x800")
+    TestRunner:assertEqual(pick.page, 7, "with the document's own number of its page")
+    TestRunner:assertEqual(string.format("%d %d,%d %dx%d zoom %g", drawn.page, drawn.rect.x, drawn.rect.y, drawn.rect.w, drawn.rect.h, drawn.zoom),
+        "7 240,800 1200x800 zoom 4")
+    TestRunner:assertEqual(drawn.rect.scaled_rect.x, 240, "the newer KOReader is told that the part is measured already")
+    TestRunner:assertTrue(drawn.colour, "in colour, on a grey reader too")
+    TestRunner:assertEqual(ui.document.render_color, false, "and the document is as it was")
+    TestRunner:assertEqual(ui.document.colour_was[1] == true and ui.document.colour_was[2], false)
+    TestRunner:assertEqual(drawn.last, 1.0, "the argument after gamma: the saturation (or a hint)")
+    -- the page is KOReader's: ours is a copy
+    TestRunner:assertEqual(pick.bb.did[2][1], "blitFrom")
+    pick.bb:free()
+    -- an older KOReader: another last argument, and the whole page to cut from
+    renderer.newer, renderer.whole = false, true
+    pick = PageCapture.take(PageCapture.open(pdf()), { frame = { x0 = 0.1, y0 = 0.25, x1 = 0.6, y1 = 0.5 } })
+    renderer.newer, renderer.whole = true, false
+    TestRunner:assertEqual(drawn.last, 0, "the drawing mode: as it is")
+    local cut = pick.bb.did[2]
+    TestRunner:assertEqual(table.concat({ cut[5], cut[6], cut[7], cut[8] }, " "), "240 800 1200 800", "the part cut out of it")
+    pick.bb:free()
+end)
+
+-- What KOReader's DjVu engine is told: a part begins where the drawing context
+-- says, whatever place the call names (djvu.c, drawPage)
+local context
+standIn("ffi/drawcontext", { new = function()
+    return {
+        setZoom = function(self, zoom) self.zoom = zoom end, setGamma = function(self, gamma) self.gamma = gamma end,
+        setOffset = function(self, x, y) self.x, self.y = x, y end,
+    }
+end })
+
+TestRunner:test("a part of a DjVu is that part, with the file's own greys and never larger than its pixels", function()
+    local closed = 0
+    local ui = pdf{ is_djvu = true, getNativePageDimensions = function() return { w = 2400, h = 3200 } end }
+    ui.document._document.openPage = function(_self, page)
+        return {
+            draw = function(_page, dc, bb, _x, _y, mode)
+                context = { page = page, zoom = dc.zoom, gamma = dc.gamma, x = dc.x, y = dc.y, bb = bb, mode = mode, colour = ui.document.render_color }
+            end,
+            close = function() closed = closed + 1 end,
+        }
+    end
+    drawn = nil
+    local view = PageCapture.open(ui)
+    TestRunner:assertEqual(view.finds, "part")
+    local pick = PageCapture.take(view, { frame = { x0 = 0.1, y0 = 0.25, x1 = 0.35, y1 = 0.35 } })
+    TestRunner:assertEqual(pick.record.w .. "x" .. pick.record.h .. " zoom " .. context.zoom, "600x320 zoom 1", "its measure is pixels")
+    TestRunner:assertEqual(context.page .. ": " .. context.x .. "," .. context.y, "7: -240,-800", "where the part begins")
+    TestRunner:assertEqual(context.gamma .. " " .. context.mode, "2.0 0", "KOReader's 1 draws every grey of a DjVu lighter")
+    TestRunner:assertTrue(context.colour, "in colour, on a grey reader too")
+    TestRunner:assertEqual(context.bb:getType(), BB.TYPE_BBRGB24)
+    TestRunner:assertEqual(ui.document.render_color, false, "and the document is as it was")
+    TestRunner:assertEqual(drawn, nil, "not by KOReader's own way, which would draw the upper left corner")
+    pick.bb:free()
+    pick = PageCapture.take(view, { frame = Frame.whole() })
+    TestRunner:assertEqual(pick.record.w .. "x" .. pick.record.h .. " " .. pick.record.kind, "1072x1430 page")
+    pick.bb:free()
+    -- the page on the picking screen: grey on a grey reader
+    local shown_page = view:draw(500, 500)
+    TestRunner:assertEqual(shown_page:getType() .. " " .. shown_page:getWidth() .. "x" .. shown_page:getHeight(), BB.TYPE_BB8 .. " 375x500")
+    shown_page:free()
+    TestRunner:assertEqual(closed, 3, "every page opened is closed")
+end)
+
+TestRunner:test("a part of a picture file is cut from the picture: KOReader's engine would squeeze all of it in", function()
+    drawn = nil
+    local before, closed = alive, 0
+    local frame
+    local ui = pdf{ is_pic = true, getNativePageDimensions = function() return { w = 800, h = 600 } end }
+    ui.document._document.openPage = function(_self, page)
+        frame = BB.new(800, 600, BB.TYPE_BBRGB32)
+        return { page = page, image_bb = frame, close = function() closed = closed + 1 frame:free() end }
+    end
+    local view = PageCapture.open(ui)
+    TestRunner:assertEqual(view.finds, nil, "a touch finds nothing on it")
+    local pick = PageCapture.take(view, { frame = { x0 = 0.5, y0 = 0, x1 = 1, y1 = 0.5 } })
+    TestRunner:assertEqual(pick.record.w .. "x" .. pick.record.h .. " " .. pick.record.kind, "400x300 area", "in its own pixels")
+    TestRunner:assertEqual(drawn, nil, "nothing is drawn by the engine")
+    local paper = pick.bb.did[1][2]
+    TestRunner:assertEqual(paper.did[1][1] .. " " .. paper.did[1][2] .. ", " .. paper.did[2][1], "fill white, alphablitFrom", "what is see-through is white")
+    local cut = paper.did[2][2]
+    TestRunner:assertEqual(table.concat({ cut.did[1][1], cut.did[1][5], cut.did[1][6], cut.did[1][7], cut.did[1][8] }, " "), "blitFrom 400 0 400 300")
+    TestRunner:assertEqual(closed, 1, "the frame of a GIF is KOReader's to free")
+    pick.bb:free()
+    TestRunner:assertEqual(alive, before, "nothing leaks")
+    -- a picture that cannot be read is no picture
+    ui.document._document.openPage = function() error("no more frames") end
+    local none, err = PageCapture.take(view, { frame = Frame.whole() })
+    TestRunner:assertEqual(tostring(none) .. " " .. err, "nil draw")
+end)
+
+TestRunner:test("the whole page says so, by a hair too", function()
+    local view = PageCapture.open(pdf())
+    local pick = PageCapture.take(view, { frame = Frame.whole() })
+    TestRunner:assertEqual(pick.record.kind .. " " .. pick.record.w .. "x" .. pick.record.h, "page 1072x1430")
+    pick.bb:free()
+    pick = PageCapture.take(view, { frame = { x0 = 0.004, y0 = 0.004, x1 = 0.996, y1 = 1 } })
+    TestRunner:assertEqual(pick.record.kind, "page")
+    pick.bb:free()
+end)
+
+TestRunner:test("a clean page goes as a PNG, a photograph as a JPEG, and no file stays", function()
+    local view = PageCapture.open(pdf())
+    local what = { frame = Frame.whole() }
+    local function sent(png, jpg)
+        encoded.png, encoded.jpg = png, jpg
+        local pick, err = PageCapture.take(view, what)
+        encoded.png, encoded.jpg = 5000, 3000
+        if not pick then return "none: " .. tostring(err) end
+        pick.bb:free()
+        local size = #Pictures.get(pick.record)
+        return pick.record.mime .. " " .. size
+    end
+    TestRunner:assertEqual(sent(5000, 3000), "image/png 5000", "small enough: letters stay sharp")
+    TestRunner:assertEqual(sent(900000, 300000), "image/jpeg 300000")
+    TestRunner:assertEqual(sent(300000, 400000), "image/png 300000", "a JPEG that is larger is no help")
+    TestRunner:assertEqual(sent(nil, 4000), "image/jpeg 4000", "one encoder that fails leaves the other")
+    TestRunner:assertEqual(sent(nil, nil), "none: draw")
+    TestRunner:assertEqual(sent(4 * 1000 * 1000, 3500 * 1000), "none: too_large")
+    TestRunner:assertEqual(files(), "", "nothing is left on disk")
+end)
+
+TestRunner:test("a page that cannot be drawn is no picture, and nothing leaks", function()
+    local ui = pdf()
+    renderer.fails = true
+    local before = alive
+    local pick, err = PageCapture.take(PageCapture.open(ui), { frame = Frame.whole() })
+    TestRunner:assertEqual(PageCapture.open(ui):draw(500, 500), nil)
+    renderer.fails = nil
+    TestRunner:assertEqual(pick, nil)
+    TestRunner:assertEqual(err, "draw")
+    TestRunner:assertEqual(ui.document.render_color, false, "the document is as it was")
+    TestRunner:assertEqual(alive, before)
+end)
+
+TestRunner:test("a flowing page is drawn once more for the picture: in colour, not turned over for the night", function()
+    local ui = epub()
+    local before = alive
+    local pick = PageCapture.take(PageCapture.open(ui), { frame = { x0 = 0.1, y0 = 0.5, x1 = 0.6, y1 = 0.75 } })
+    TestRunner:assertEqual(pick.record.w .. "x" .. pick.record.h .. " " .. pick.record.kind, "500x340 area", "as large as on the screen")
+    local call = ui.document.last.did[1]
+    TestRunner:assertEqual(tostring(call[2]) .. " " .. tostring(call[3]) .. " " .. tostring(call[4]) .. " " .. tostring(call[5]), "true false true false")
+    TestRunner:assertEqual(table.concat({ pick.bb.did[1][5], pick.bb.did[1][6] }, ","), "100,720", "cut under KOReader's line")
+    pick.bb:free()
+    TestRunner:assertEqual(alive, before, "nothing leaks")
+end)
+
+TestRunner:test("a picture of the book goes as the file has it, on white where it is see-through", function()
+    local view = PageCapture.open(epub())
+    local pick = PageCapture.take(view, { item = BB.new(800, 600, BB.TYPE_BBRGB24), raw = "\255\216 a jpeg" })
+    TestRunner:assertEqual(pick.record.kind .. " " .. pick.record.mime .. " " .. Pictures.get(pick.record), "item image/jpeg \255\216 a jpeg")
+    pick.bb:free()
+    -- larger than the box: drawn smaller and written anew
+    pick = PageCapture.take(view, { item = BB.new(4000, 3000, BB.TYPE_BBRGB24), raw = "\255\216 a jpeg" })
+    TestRunner:assertEqual(pick.record.mime .. " " .. pick.record.w .. "x" .. pick.record.h, "image/png 1429x1072")
+    pick.bb:free()
+    -- a formula drawn in black on nothing: laid on white paper, in a buffer
+    -- KOReader can lay it on, and then without the see-through layer
+    local before = alive
+    pick = PageCapture.take(view, { item = BB.new(300, 100, BB.TYPE_BBRGB32) })
+    TestRunner:assertEqual(pick.bb:getType(), BB.TYPE_BBRGB24)
+    TestRunner:assertEqual(pick.bb.did[1][1], "blitFrom")
+    local paper = pick.bb.did[1][2]
+    TestRunner:assertEqual(paper:getType(), BB.TYPE_BBRGB32)
+    TestRunner:assertEqual(paper.did[1][1] .. " " .. paper.did[1][2] .. ", " .. paper.did[2][1], "fill white, pmulalphablitFrom")
+    pick.bb:free()
+    TestRunner:assertEqual(alive, before, "nothing leaks")
+    -- a grey one the same, on grey paper
+    pick = PageCapture.take(view, { item = BB.new(300, 100, BB.TYPE_BB8A) })
+    TestRunner:assertEqual(pick.bb:getType(), BB.TYPE_BB8)
+    TestRunner:assertEqual(pick.bb.did[1][1] .. " " .. pick.bb.did[1][2] .. ", " .. pick.bb.did[2][1], "fill white, pmulalphablitFrom")
+    pick.bb:free()
+    TestRunner:assertEqual(alive, before, "nothing leaks")
+end)
+
+TestRunner:test("the colours are the file's where the screen wants blue first", function()
+    local ui = pdf()
+    TestRunner:assertEqual(mupdf.bgr, true, "KOReader's switch on such a Kobo")
+    PageCapture.take(PageCapture.open(ui), { frame = { x0 = 0.1, y0 = 0.1, x1 = 0.6, y1 = 0.4 } }).bb:free()
+    TestRunner:assertEqual(drawn.blue_first, nil, "a part of a page is drawn red first")
+    TestRunner:assertEqual(mupdf.bgr, true, "and the switch is as it was")
+    renderer.fails = true
+    PageCapture.take(PageCapture.open(ui), { frame = { x0 = 0.1, y0 = 0.1, x1 = 0.6, y1 = 0.4 } })
+    renderer.fails = nil
+    TestRunner:assertEqual(mupdf.bgr, true, "after a failure too")
+    -- the page on the picking screen is for the screen: as KOReader has it
+    PageCapture.open(ui):draw(300, 400):free()
+    TestRunner:assertEqual(drawn.blue_first, true)
+    -- a picture of a flowing book
+    local render_image = package.loaded["ui/renderimage"].renderImageData
+    local asked
+    package.loaded["ui/renderimage"].renderImageData = function(...)
+        asked = tostring(mupdf.bgr)
+        return render_image(...)
+    end
+    local book = epub()
+    book.document._document.getImageDataFromPosition = function() return "\137PNG and so on", 120 end
+    PageCapture.open(book):find(0.5, 0.5).item:free()
+    package.loaded["ui/renderimage"].renderImageData = render_image
+    TestRunner:assertEqual(asked, "nil", "read red first")
+    TestRunner:assertEqual(mupdf.bgr, true)
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [a frame around KOReader's selection]")
+
+TestRunner:test("on a page of the file, its own page and boxes; on a flowing one the screen's", function()
+    local ui = pdf()
+    local page, frame = PageCapture.frameOf(ui, { pos0 = { page = 9 }, pboxes = { { x = 60, y = 80, w = 120, h = 20 }, { x = 60, y = 110, w = 300, h = 20 } } })
+    TestRunner:assertEqual(page, 9)
+    TestRunner:assertEqual(round(frame), "0.092 0.094 0.608 0.169", "around both lines, with a little room")
+    page, frame = PageCapture.frameOf(epub(), { sboxes = { { x = 100, y = 720, w = 500, h = 40 } } })
+    TestRunner:assertEqual(page, nil)
+    TestRunner:assertEqual(round(frame), "0.092 0.494 0.608 0.535")
+end)
+
+TestRunner:test("a selection without boxes is no frame", function()
+    TestRunner:assertEqual(PageCapture.frameOf(pdf(), nil), nil)
+    TestRunner:assertEqual((PageCapture.frameOf(pdf(), { pos0 = { page = 9 } })), 9, "its page is known")
+    TestRunner:assertEqual(select(2, PageCapture.frameOf(pdf(), { pos0 = { page = 9 }, pboxes = {} })), nil)
+    TestRunner:assertEqual(select(2, PageCapture.frameOf(pdf(), { pboxes = { { x = 1, y = 1, w = 9, h = 9 } } })), nil, "nor one with no page")
+    TestRunner:assertEqual(select(2, PageCapture.frameOf(epub(), { sboxes = { { x = 1, y = 100, w = 0, h = 0 } } })), nil, "nor an empty one")
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [the screen: fingers]")
+
+local picks, cancelled = {}, 0
+local function open(ui, more)
+    shown, later, picks, cancelled = {}, {}, {}, 0
+    local opts = { on_pick = function(pick) picks[#picks + 1] = pick pick.bb:free() end, on_cancel = function() cancelled = cancelled + 1 end }
+    for k, v in pairs(more or {}) do opts[k] = v end
+    return PagePicker.show(ui, opts)
+end
+local function at(p, x, y)
+    return Geom:new{ x = p.page_rect.x + x * p.page_rect.w, y = p.page_rect.y + y * p.page_rect.h }
+end
+local function button(p, text)
+    for _idx, b in ipairs(p.bar.buttons[1]) do if b.text == text then return b end end
+end
+-- the frame as it stands, to the pixel of the page as drawn
+local function near(frame, want, msg)
+    TestRunner:assertTrue(frame ~= nil, (msg or "") .. ": no frame")
+    for i, key in ipairs({ "x0", "y0", "x1", "y1" }) do
+        TestRunner:assertTrue(math.abs(frame[key] - want[i]) < 0.003, (msg or "") .. " " .. key .. " " .. round(frame))
+    end
+end
+local function drag(p, a, b, how, start_missing)
+    for i = 1, 4 do
+        local pos = Geom:new{ x = a.x + (b.x - a.x) * i / 4, y = a.y + (b.y - a.y) * i / 4 }
+        now = now + 1
+        p:onDragMove(nil, { pos = pos, start_pos = not start_missing and a or nil,
+            relative = { x = pos.x - a.x, y = pos.y - a.y } })
+    end
+    if how == "fast" then p:onDragFast(nil, { pos = a, end_pos = b }) else p:onDragEnd(nil, { pos = b }) end
+end
+
+TestRunner:test("it opens on the page, whole and centred, with nothing framed", function()
+    TestRunner:assertEqual(PagePicker.show({}, {}), nil, "without a book nothing opens")
+    local p = open(pdf())
+    TestRunner:assertEqual(shown[1], p)
+    TestRunner:assertEqual(p.state, "empty")
+    local r = p.page_rect
+    TestRunner:assertTrue(math.abs((r.x + r.w / 2) - 500) <= 1 and r.y > p.area.y and r.y + r.h < p.area.y + p.area.h, "inside its area")
+    TestRunner:assertTrue(math.abs(r.w / r.h - 600 / 800) < 0.01, "in its own shape")
+    TestRunner:assertFalse(button(p, "Use this area").enabled_func())
+    p:close()
+end)
+
+TestRunner:test("the line above the page promises only what a tap finds there", function()
+    TestRunner:assertEqual(PagePicker.helpText("empty", "part"), "Drag across what you want. A tap on a picture or a table frames it.")
+    TestRunner:assertEqual(PagePicker.helpText("empty", "picture"), "Drag across what you want. A tap on a picture takes that picture.")
+    TestRunner:assertEqual(PagePicker.helpText("empty", nil), "Drag across what you want.")
+    -- a page of the file, a flowing one, a picture opened as a book
+    TestRunner:assertEqual(PageCapture.open(pdf()).finds, "part")
+    local picture_file = pdf()
+    picture_file.document.is_pic = true
+    TestRunner:assertEqual(PageCapture.open(picture_file).finds, nil, "its engine draws the whole picture: nothing to look for")
+end)
+
+TestRunner:test("a drag draws a frame, slow or fast, from any corner, with or without a stated start", function()
+    local p = open(pdf())
+    drag(p, at(p, 0.2, 0.3), at(p, 0.7, 0.6))
+    near(p.frame, { 0.2, 0.3, 0.7, 0.6 }, "slow")
+    TestRunner:assertEqual(p.state, "drawn")
+    TestRunner:assertTrue(button(p, "Use this area").enabled_func())
+    drag(p, at(p, 0.95, 0.95), at(p, 0.85, 0.75), "fast")
+    near(p.frame, { 0.85, 0.75, 0.95, 0.95 }, "fast, from the lower right: a new frame")
+    drag(p, at(p, 0.1, 0.1), at(p, 0.4, 0.2), nil, true)
+    near(p.frame, { 0.1, 0.1, 0.4, 0.2 }, "no start stated")
+    -- a swipe alone, with no move reported before it
+    p:onDragFast(nil, { pos = at(p, 0.5, 0.5), end_pos = at(p, 0.9, 0.7) })
+    near(p.frame, { 0.5, 0.5, 0.9, 0.7 }, "the swipe alone")
+    p:close()
+end)
+
+TestRunner:test("a finger that rests first, and one that ends off the page", function()
+    local p = open(pdf())
+    p:onHoldStart(nil, { pos = at(p, 0.2, 0.3) })
+    now = now + 1
+    p:onHoldMove(nil, { pos = at(p, 0.5, 0.5), start_pos = at(p, 0.2, 0.3) })
+    p:onHoldEnd(nil, { pos = at(p, 1.3, 0.6) })
+    near(p.frame, { 0.2, 0.3, 1, 0.6 })
+    -- one that starts on the buttons draws nothing
+    local before = p.frame
+    local below = Geom:new{ x = 500, y = 1390 }
+    p:onDragMove(nil, { pos = at(p, 0.5, 0.5), start_pos = below })
+    p:onDragEnd(nil, { pos = at(p, 0.5, 0.5) })
+    TestRunner:assertEqual(p.frame, before)
+    p:close()
+end)
+
+TestRunner:test("a drag on one of the frame's points moves it, by as much as the finger went", function()
+    local p = open(pdf())
+    drag(p, at(p, 0.2, 0.2), at(p, 0.6, 0.6))
+    -- (grabbed a little beside the corner: it does not jump to the finger)
+    drag(p, at(p, 0.61, 0.61), at(p, 0.81, 0.71))
+    near(p.frame, { 0.2, 0.2, 0.8, 0.7 }, "a corner")
+    drag(p, at(p, 0.5, 0.2), at(p, 0.5, 0.1))
+    near(p.frame, { 0.2, 0.1, 0.8, 0.7 }, "the middle of a side: that side alone")
+    p:close()
+end)
+
+TestRunner:test("a finger that hardly moved was a tap", function()
+    local ui = pdf{ getPageBlock = function() return { x0 = 0.1, y0 = 0.4, x1 = 0.9, y1 = 0.6 } end }
+    local p = open(ui)
+    local a = at(p, 0.5, 0.5)
+    p:onDragMove(nil, { pos = Geom:new{ x = a.x + 3, y = a.y + 2 }, start_pos = a })
+    p:onDragEnd(nil, { pos = Geom:new{ x = a.x + 4, y = a.y + 2 } })
+    TestRunner:assertEqual(p.state, "guessed", "it framed what is there")
+    near(p.frame, { 0.092, 0.394, 0.908, 0.606 })
+    p:close()
+end)
+
+TestRunner:test("a tap: what is there, else the nearest point of a frame the reader drew", function()
+    local block
+    local ui = pdf{ getPageBlock = function() return block end }
+    local p = open(ui)
+    p:onPageTap(nil, { pos = at(p, 0.5, 0.5) })
+    TestRunner:assertEqual(p.state, "nothing", "nothing there")
+    TestRunner:assertEqual(p.frame, nil)
+    block = { x0 = 0.1, y0 = 0.4, x1 = 0.9, y1 = 0.6 }
+    p:onPageTap(nil, { pos = at(p, 0.5, 0.5) })
+    TestRunner:assertEqual(p.state, "guessed")
+    local guessed = p.frame
+    block = nil
+    p:onPageTap(nil, { pos = at(p, 0.5, 0.9) })
+    TestRunner:assertEqual(p.frame, guessed, "a guessed frame is not pulled to a stray tap")
+    TestRunner:assertEqual(p.state, "nothing")
+    drag(p, at(p, 0.2, 0.2), at(p, 0.6, 0.5))
+    p:onPageTap(nil, { pos = at(p, 0.9, 0.9) })
+    near(p.frame, { 0.2, 0.2, 0.9, 0.9 }, "a drawn one is")
+    local x, y = p.page_rect.x - 5, p.page_rect.y + 5
+    local before = p.frame
+    p:onPageTap(nil, { pos = Geom:new{ x = x, y = y } })
+    TestRunner:assertEqual(p.frame, before, "a tap beside the page is none")
+    p:close()
+end)
+
+TestRunner:test("a tap on a picture of a flowing book takes it at once", function()
+    local ui = epub()
+    ui.document._document.getImageDataFromPosition = function() return "\255\216 a jpeg", 9 end
+    local p = open(ui)
+    p:onPageTap(nil, { pos = at(p, 0.5, 0.5) })
+    TestRunner:assertEqual(#picks, 1)
+    TestRunner:assertEqual(picks[1].record.kind, "item")
+    TestRunner:assertEqual(shown[1], p, "the screen stays open under what follows")
+    p:close()
+end)
+
+TestRunner:test("the smallest frame is one a finger can grab", function()
+    local p = open(pdf())
+    drag(p, at(p, 0.5, 0.5), at(p, 0.5, 0.52))
+    TestRunner:assertTrue((p.frame.x1 - p.frame.x0) * p.page_rect.w >= 19.9, round(p.frame))
+    p:close()
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [the screen: its buttons, keys, a turn, the end]")
+
+TestRunner:test("Whole page and Use this area hand over a picture; a failure is said", function()
+    local p = open(pdf())
+    button(p, "Whole page").callback()
+    TestRunner:assertEqual(picks[1].record.kind, "page")
+    drag(p, at(p, 0.2, 0.3), at(p, 0.7, 0.6))
+    button(p, "Use this area").callback()
+    TestRunner:assertEqual(picks[2].record.kind, "area")
+    renderer.fails = true
+    button(p, "Whole page").callback()
+    renderer.fails = nil
+    TestRunner:assertEqual(#picks, 2)
+    TestRunner:assertEqual(shown[#shown].text, "The picture could not be made.")
+    p:close()
+end)
+
+TestRunner:test("two pages on the screen: a button for the other one", function()
+    local ui = pdf()
+    ui.view.page_scroll = true
+    ui.view.page_states = { { page = 7, visible_area = { w = 600, h = 300 } }, { page = 8, visible_area = { w = 600, h = 500 } } }
+    local p = open(ui)
+    TestRunner:assertEqual(p.view.page, 8)
+    drag(p, at(p, 0.2, 0.3), at(p, 0.7, 0.6))
+    button(p, "Page 7").callback()
+    TestRunner:assertEqual(p.view.page .. " " .. tostring(p.frame) .. " " .. p.state, "7 nil empty", "that page, with nothing framed")
+    TestRunner:assertTrue(button(p, "Page 8") ~= nil, "and the way back")
+    p:close()
+end)
+
+TestRunner:test("a frame handed in stands from the start", function()
+    local p = open(pdf(), { page = 9, frame = { x0 = 0.1, y0 = 0.2, x1 = 0.9, y1 = 0.3 } })
+    TestRunner:assertEqual(p.view.page .. " " .. p.state, "9 drawn")
+    button(p, "Use this area").callback()
+    TestRunner:assertEqual(picks[1].record.page, "9")
+    p:close()
+end)
+
+-- A key as KOReader hands it over: the row of buttons first, then the screen.
+-- Returns who took it.
+local function press(p, name)
+    for who, w in ipairs({ p.bar, p }) do
+        for id, seq in pairs(w.key_events or {}) do
+            if seq[1][1] == name then
+                if who == 1 then return "the buttons" end
+                p["on" .. (seq.event or id)](p, seq.args)
+                return "the page"
+            end
+        end
+    end
+end
+
+TestRunner:test("with keys and no touch: one corner, then the other, then the picture", function()
+    touch, keys, dpad = false, true, true
+    local p = open(pdf())
+    TestRunner:assertEqual(p.state .. " " .. round(p.frame), "key_tl 0.000 0.000 1.000 1.000")
+    TestRunner:assertEqual(p.ges_events and next(p.ges_events), nil)
+    for _i = 1, 10 do TestRunner:assertEqual(press(p, "Right"), "the page", "the arrow moves the corner, not the buttons' focus") end
+    for _i = 1, 5 do press(p, "Down") end
+    TestRunner:assertTrue(math.abs(p.frame.x0 * p.page_rect.w - 100) < 0.1 and math.abs(p.frame.y0 * p.page_rect.h - 50) < 0.1, round(p.frame))
+    TestRunner:assertEqual(press(p, "Press"), "the page", "the middle key presses no button")
+    TestRunner:assertEqual(p.state, "key_br")
+    press(p, "Left")
+    TestRunner:assertTrue(math.abs((1 - p.frame.x1) * p.page_rect.w - 10) < 0.1)
+    press(p, "Up")
+    TestRunner:assertTrue(math.abs((1 - p.frame.y1) * p.page_rect.h - 10) < 0.1)
+    press(p, "Press")
+    TestRunner:assertEqual(#picks, 1, "the middle key uses it")
+    p:onClose()
+    TestRunner:assertEqual(cancelled, 1)
+    touch, keys, dpad = true, false, false
+end)
+
+TestRunner:test("with keys and a touch screen the keys work the buttons, as in every window of KOReader's", function()
+    touch, keys, dpad = true, true, true
+    local p = open(pdf())
+    TestRunner:assertEqual(p.state .. " " .. tostring(p.frame), "empty nil")
+    TestRunner:assertEqual(press(p, "Right") .. ", " .. press(p, "Press"), "the buttons, the buttons")
+    p:onClose()
+    touch, keys, dpad = true, false, false
+end)
+
+TestRunner:test("on a turned screen the frame stays on the page, and a menu above it is closed", function()
+    local p = open(pdf())
+    drag(p, at(p, 0.2, 0.3), at(p, 0.7, 0.6))
+    local over = 0
+    p.over = function() over = over + 1 end
+    screen.w, screen.h = 1400, 1000
+    p:onScreenResize()
+    p:onScreenResize()
+    TestRunner:assertEqual(#later, 1, "once for one turn")
+    later[1]()
+    TestRunner:assertEqual(over, 1)
+    near(p.frame, { 0.2, 0.3, 0.7, 0.6 })
+    TestRunner:assertEqual(p.dimen.w, 1400)
+    TestRunner:assertEqual(shown[#shown], p, "on top again")
+    TestRunner:assertTrue(p.page_bb ~= nil and not p.page_bb.freed, "with its page")
+    screen.w, screen.h = 1000, 1400
+    p:close()
+    -- closed before the turn is done
+    p = open(pdf())
+    p:onScreenResize()
+    p:close()
+    later[1]()
+    TestRunner:assertEqual(#shown, 0, "a closed screen stays closed")
+end)
+
+TestRunner:test("a turned flowing book holds another piece of it: nothing is framed any more", function()
+    local p = open(epub())
+    drag(p, at(p, 0.2, 0.3), at(p, 0.7, 0.6))
+    p:onScreenResize()
+    later[1]()
+    TestRunner:assertEqual(tostring(p.frame) .. " " .. p.state, "nil empty")
+    p:close()
+end)
+
+TestRunner:test("Cancel tells the opener, a close does not, and every buffer is freed", function()
+    local before = alive
+    local p = open(pdf())
+    button(p, "Cancel").callback()
+    TestRunner:assertEqual(cancelled, 1)
+    TestRunner:assertEqual(#shown, 0)
+    p = open(pdf())
+    drag(p, at(p, 0.2, 0.3), at(p, 0.7, 0.6))
+    p:close()
+    p:close()
+    TestRunner:assertEqual(cancelled, 0)
+    TestRunner:assertEqual(alive, before, "no buffer of ours is left")
+end)
+
+TestRunner:test("the page is drawn with the frame over it, faded outside but not while it is dragged", function()
+    local p = open(pdf())
+    local function names(bb)
+        local n = {}
+        for _idx, d in ipairs(bb.did) do n[d[1]] = (n[d[1]] or 0) + 1 end
+        return n
+    end
+    local target = BB.new(1000, 1400)
+    p:paintPage(target)
+    TestRunner:assertEqual(names(target).blitFrom .. " " .. names(target).paintBorder .. " " .. tostring(names(target).lightenRect), "1 1 nil")
+    drag(p, at(p, 0.2, 0.3), at(p, 0.7, 0.6))
+    target = BB.new(1000, 1400)
+    p:paintPage(target)
+    TestRunner:assertEqual(names(target).lightenRect, 4, "above, below and beside")
+    TestRunner:assertEqual(names(target).paintRect, 16, "eight points, each a black square on a white one")
+    now = now + 1
+    p:onDragMove(nil, { pos = at(p, 0.9, 0.9), start_pos = at(p, 0.7, 0.6) })
+    target = BB.new(1000, 1400)
+    p:paintPage(target)
+    TestRunner:assertEqual(tostring(names(target).lightenRect) .. " " .. tostring(names(target).paintRect), "nil nil")
+    p:close()
+end)
+
+--------------------------------------------------------------------------------
+
+os.execute("rmdir '" .. DIR .. "'")
+for i = #stood_in, 1, -1 do package.loaded[stood_in[i].name] = stood_in[i].value end
+local mine = {}
+for name in pairs(package.loaded) do
+    if name:match("^koassistant%.") then mine[#mine + 1] = name end
+end
+for _idx, name in ipairs(mine) do package.loaded[name] = nil end
+for name, mod in pairs(loaded_before) do package.loaded[name] = mod end
+
+return TestRunner:summary()

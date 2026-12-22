@@ -16,6 +16,7 @@ local Defaults = require("koassistant.api.defaults")
 local ResponseParser = require("koassistant.api.response_parser")
 local DebugUtils = require("koassistant.core.debug_utils")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local Pictures = require("koassistant.request.pictures")
 
 local Handler = BaseHandler:new()
 
@@ -68,13 +69,15 @@ end
 --- in a row all the time (the context then the question, an attachment, the
 --- spoiler line, a tool round's results), and Converse rejects that with a
 --- 400, so consecutive same-role messages are folded into one turn whose
---- content blocks follow each other. A string message becomes one text block.
-local function converseMessages(message_history)
+--- content blocks follow each other. A string message becomes one text block,
+--- after a block for each picture it carries.
+local function converseMessages(message_history, model)
     local out = {}
     for _idx, msg in ipairs(message_history or {}) do
         if msg.role ~= "system" and (hasText(msg) or hasBlocks(msg)) then
             local role = msg.role == "assistant" and "assistant" or "user"
-            local blocks = hasBlocks(msg) and msg.content or { { text = msg.content } }
+            local blocks = Pictures.content(msg, "bedrock", "bedrock", model)
+            if type(blocks) ~= "table" then blocks = { { text = blocks } } end
             local last = out[#out]
             if last and last.role == role then
                 for _j, block in ipairs(blocks) do last.content[#last.content + 1] = block end
@@ -98,7 +101,7 @@ function Handler:buildRequestBody(message_history, config)
         or ModelConstraints.resolveMaxTokens("bedrock", model, default_params.max_tokens or 4096)
 
     local request_body = {
-        messages = converseMessages(message_history),
+        messages = converseMessages(message_history, model),
         inferenceConfig = {
             temperature = api_params.temperature or default_params.temperature or 0.7,
             maxTokens = ModelConstraints.clampMaxTokens("bedrock", model, max_tokens),

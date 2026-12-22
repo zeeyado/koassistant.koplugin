@@ -344,6 +344,38 @@ TestRunner:test("stateFor: a chat's own model is the base for a reply's Send; ti
     TestRunner:assertEqual(st.tier_base, "openai", "tier base")
 end)
 
+-- On a picture of the page (B085) the menu offers no model that reads none, and
+-- Translate no Google: a picture is a model's to read.
+TestRunner:test("stateFor on a picture: models that read none and the engine of Translate are left out", function()
+    local ModelConstraints = require("koassistant.request.model_constraints")
+    local ModelLists = require("koassistant.request.model_lists")
+    local blind = ModelLists.zai[1]
+    TestRunner:assertEqual(ModelConstraints.readsPictures("zai", blind), false, "the example reads none")
+    local sees = ModelLists.anthropic[1]
+    TestRunner:assertEqual(ModelConstraints.readsPictures("anthropic", sees), true, "and this one does")
+    local plugin = fakePlugin({ provider = "openai", model = ModelLists.openai[1] })
+    plugin.isProviderConfigured = function() return true end
+    local list = {
+        { provider = "zai", model = blind }, { provider = "anthropic", model = sees },
+        { provider = "custom_mine", model = "nobody-knows" },
+    }
+    local function offered(picture)
+        local st = RunOptions.stateFor(plugin, PROSE, { surface = "highlight", picture = picture })
+        local names = {}
+        for _idx, x in ipairs(RunOptions.buttons(list, PROSE, st)) do names[#names + 1] = x.variant.model end
+        return table.concat(names, " ")
+    end
+    TestRunner:assertEqual(offered(nil), blind .. " " .. sees .. " nobody-knows", "on a selection all of them")
+    TestRunner:assertEqual(offered(true), sees .. " nobody-knows",
+        "on a picture all but the one known to read none (a model nobody knows is the reader's to try)")
+    -- who translates
+    local translate = require("koassistant.prompts.actions").getById("translate")
+    TestRunner:assertTrue(RunOptions.stateFor(plugin, translate, { surface = "highlight" }).engine.applies,
+        "a selection: Google or the AI")
+    TestRunner:assertFalse(RunOptions.stateFor(plugin, translate, { surface = "highlight", picture = true }).engine.applies,
+        "a picture: the AI alone")
+end)
+
 -- ---------------------------------------------------------------- stash
 
 -- createTempConfig's copy: two levels deep, nested per-provider tables shared

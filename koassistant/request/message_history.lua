@@ -58,11 +58,22 @@ function MessageHistory:new(system_prompt, prompt_action, action_id)
     return history
 end
 
-function MessageHistory:addUserMessage(content, is_context)
+--- @param content string
+--- @param is_context boolean|nil
+--- @param pictures table|nil  the records of the pictures that go with it
+---        (koassistant/request/pictures.lua: Pictures.add)
+function MessageHistory:addUserMessage(content, is_context, pictures)
+    if type(pictures) ~= "table" or #pictures == 0 then
+        pictures = nil
+    elseif type(content) ~= "string" or not content:match("%S") then
+        -- every body builder leaves out a message without text
+        content = require("koassistant.request.pictures").WORDLESS
+    end
     table.insert(self.messages, {
         role = self.ROLES.USER,
         content = content,
-        is_context = is_context or false
+        is_context = is_context or false,
+        pictures = pictures,
     })
     return #self.messages
 end
@@ -173,6 +184,18 @@ function MessageHistory.wireMessages(messages)
     return out
 end
 
+--- Whether this chat is about a picture (B085): the message it opened with
+--- carries one. A picture attached to a chat rides in a message of its own,
+--- never the first. Holds for a chat read back from the history too.
+function MessageHistory:isAboutPicture()
+    for _idx, message in ipairs(self.messages) do
+        if message.role ~= self.ROLES.SYSTEM then
+            return type(message.pictures) == "table" and #message.pictures > 0
+        end
+    end
+    return false
+end
+
 function MessageHistory:getLastMessage()
     if #self.messages > 0 then
         return self.messages[#self.messages]
@@ -222,7 +245,12 @@ function MessageHistory:estimateTokens(system_text)
     if system_text then
         total_chars = total_chars + #system_text
     end
-    return math.floor(total_chars / 4)
+    local Pictures = require("koassistant.request.pictures")
+    local picture_tokens = 0
+    for _idx, record in ipairs(Pictures.ofMessages(self.messages)) do
+        picture_tokens = picture_tokens + Pictures.tokens(record)
+    end
+    return math.floor(total_chars / 4) + picture_tokens
 end
 
 -- Get all reasoning content from assistant messages (for "View Reasoning" feature)
@@ -539,6 +567,10 @@ function MessageHistory:createResultText(highlightedText, config)
             -- Dictionary lookup: the word in its sentence (set by the dictionary
             -- views; display only)
             table.insert(result, self.source_excerpt .. "\n\n")
+        elseif self:isAboutPicture() then
+            -- A picture was the passage (B085): the line names it ("Picture:
+            -- part of page 12") and quotes nothing
+            table.insert(result, highlightedText .. "\n\n")
         else
             -- Default: highlighted text from reader. KOReader hands a selection
             -- over with ONE line break between its paragraphs, which the

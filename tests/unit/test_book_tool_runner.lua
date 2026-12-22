@@ -1689,6 +1689,35 @@ TestRunner:test("gatherForAction: what leads up to the passage goes ahead of the
     TestRunner:assertTrue(info.trace[1]:find("read before the first lookup: pp. 1-2", 1, true) == 1, "and stands in the trace")
 end)
 
+TestRunner:test("gatherForAction: a picture is the passage: it goes with every round, its page's text leads up to it (B085)", function()
+    local ui = makeUi()
+    ui.document.getPageText = function(_self, page)
+        return page == 1 and "Alice drew a map of the garden." or "The map is shown here."
+    end
+    local record = { id = "p1", mime = "image/png", kind = "area", page = 2 }
+    local rounds, first_message = {}, nil
+    BookToolRunner.gatherForAction({
+        question = "Task: Explain in Context",
+        passage = "The reader picked a part of a page.", passage_page = 2, pictures = { record },
+        query_fn = function(messages, _config, callback)
+            rounds[#rounds + 1] = messages[1].pictures
+            first_message = first_message or messages[1].content
+            callback(true, {
+                _tool_calls = true,
+                calls = { #rounds == 1 and { name = "search_book", args = { query = "map" } } or { name = "done", args = {} } },
+                raw_assistant_turn = { role = "model", parts = {} },
+            })
+        end,
+        config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } },
+        ui = ui,
+        on_complete = function() end,
+    })
+    TestRunner:assertEqual(#rounds, 2, "two rounds")
+    TestRunner:assertTrue(rounds[1][1] == record and rounds[2][1] == record, "with the picture in both")
+    TestRunner:assertTrue(first_message:find("[The passage]\nThe reader picked a part of a page.", 1, true) ~= nil, first_message)
+    TestRunner:assertTrue(first_message:find("Alice drew a map of the garden. The map is shown here.", 1, true) ~= nil, first_message)
+end)
+
 TestRunner:test("gatherForAction: immediate done returns an empty bundle (zero-gather)", function()
     local function query_fn(_messages, _config, callback)
         callback(true, {

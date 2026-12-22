@@ -7,6 +7,7 @@
 **Using KOAssistant**
 - [Contexts and Chat](Contexts-and-Chat)
 - [Chat Windows](Chat-Windows)
+- [Select from Page](Select-from-Page)
 - [Using X-Ray](Using-X-Ray)
 - [Book Groups and Series](Book-Groups-and-Series)
 - [Reading Analysis Actions](Reading-Analysis-Actions)

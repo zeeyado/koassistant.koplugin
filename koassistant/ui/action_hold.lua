@@ -92,7 +92,8 @@ function ActionHold.plan(action, surface, on_surface)
     if surface and on_surface ~= nil then
         table.insert(rows, { id = "membership", on = on_surface })
     end
-    table.insert(rows, { id = "placements" })
+    -- (an action of the picture menu alone has no other place)
+    if not action.picture_only then table.insert(rows, { id = "placements" }) end
     local source = action.source or "builtin"
     if source == "builtin" then
         if not action.local_handler then
@@ -206,6 +207,7 @@ function ActionHold.runButtons(plugin, action, opts)
                 current = st.base,
                 -- Opens on the models of the provider a tap would use
                 start_provider = st.base.provider,
+                only = st.reads,
                 on_pick = function(provider, model)
                     -- The pick fills a model spot from now on
                     RunOptions.rememberPick(plugin, provider, model)
@@ -228,7 +230,7 @@ local SEND = { id = "send", accept_quick_answer = true }
 ---   model, for a reply), session = { quick }|nil (the ⚡ chip), title = string|nil }
 function ActionHold.showSend(plugin, opts)
     local ok, res = pcall(ActionHold.runButtons, plugin, SEND,
-        { run = opts.run, base = opts.base, session = opts.session, send = true })
+        { run = opts.run, base = opts.base, session = opts.session, picture = opts.picture, send = true })
     if not ok then
         logger.warn("KOAssistant: Send run options failed:", res)
         return
@@ -318,11 +320,12 @@ end
 ---            (Actions.effectiveSurroundingContextMode); highlight actions only
 ---   attach   plain actions (Attachments.skippedBy)
 ---   spoiler  book and highlight actions, unless the action opts out
---- Pure.
+--- Pure. `picture`: the run is about a picture of the page, which has no text
+--- around it (no word about Ctx then).
 --- @return table { follows = { chip ids }, always = { ... }, never = { ... },
 ---   dict_context = true when the action's own context is the dictionary's,
 ---   own_domain = the id of the domain the action names for itself }
-function ActionHold.chipFacts(action, features)
+function ActionHold.chipFacts(action, features, picture)
     local facts = { follows = {}, always = {}, never = {} }
     if type(action) ~= "table" then return facts end
     features = features or {}
@@ -338,7 +341,7 @@ function ActionHold.chipFacts(action, features)
     local ActionService = require("koassistant.prompts.action_service")
     state.quick = ActionService.takesQuick(action) and "follows" or "never"
     state.tools = ActionService.offersBookSearch(action) and "follows" or "never"
-    if context == "highlight" or context == "both" then
+    if (context == "highlight" or context == "both") and not picture then
         local Actions = require("koassistant.prompts.actions")
         if Actions.effectiveSurroundingContextMode(action, features, nil) then
             state.ctx = "always"
@@ -370,9 +373,9 @@ end
 
 --- The same as one line for the hold menu, under the action's description.
 --- nil for a button that is no request (a local action, the model button).
-function ActionHold.followsLine(action, features)
+function ActionHold.followsLine(action, features, picture)
     if type(action) ~= "table" or action.local_handler or action.menu_button then return nil end
-    local facts = ActionHold.chipFacts(action, features)
+    local facts = ActionHold.chipFacts(action, features, picture)
     local parts = {}
     if #facts.follows > 0 then
         parts[#parts + 1] = T(_("Follows: %1."), chipNames(facts.follows))
@@ -406,7 +409,8 @@ end
 --- @param action table The action held
 --- @param opts table { surface = string|nil, ctx = input context|nil, on_change = function(now_on)|nil,
 ---   run = function(variant, label)|nil (the surface runs the action once with a run option),
----   session = { quick, web }|nil (input dialog chips), book_file = string|nil (file-browser row) }
+---   session = { quick, web }|nil (input dialog chips), book_file = string|nil (file-browser row),
+---   picture = true on the menu of a picture of the page (B085) }
 function ActionHold.show(plugin, action, opts)
     opts = opts or {}
     if not action then return end
@@ -491,7 +495,7 @@ function ActionHold.show(plugin, action, opts)
         title = action.description
     end
     local ok_line, line = pcall(ActionHold.followsLine, action,
-        plugin.settings and plugin.settings:readSetting("features") or {})
+        plugin.settings and plugin.settings:readSetting("features") or {}, opts.picture)
     if ok_line and line then
         title = title and (title .. "\n\n" .. line) or line
     end

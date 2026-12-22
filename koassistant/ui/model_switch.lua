@@ -112,7 +112,9 @@ end
 ---          list, then runs),
 ---   lead = { { text, callback }, ... } rows of their own between the tabs and
 ---          the models (a tap closes the list, then runs),
----   same = function() a tap on the row that is marked already (nil: nothing)
+---   same = function() a tap on the row that is marked already (nil: nothing),
+---   only = function(provider, model) -> boolean: the models listed here and
+---          under More models… (nil: all)
 function ModelSwitch.show(plugin, on_switched, opts)
     opts = opts or {}
     local RunOptions = require("koassistant.request.run_options")
@@ -141,6 +143,7 @@ function ModelSwitch.show(plugin, on_switched, opts)
             plugin = plugin,
             current = { provider = start_provider, model = start_model },
             start_provider = start_provider,
+            only = opts.only,
             on_pick = function(provider, model)
                 RunOptions.rememberPick(plugin, provider, model)
                 switchTo(provider, model)
@@ -150,6 +153,11 @@ function ModelSwitch.show(plugin, on_switched, opts)
     local filter = plugin.hasAnyRealApiKey and plugin:hasAnyRealApiKey()
     local list = ModelSwitch.entries(features,
         filter and function(p) return plugin:isProviderConfigured(p) end or nil, opts.first)
+    if opts.only then
+        for i = #list, 1, -1 do
+            if not opts.only(list[i].provider, list[i].model) then table.remove(list, i) end
+        end
+    end
     local others = 0
     for _idx, e in ipairs(list) do
         if not (e.provider == cur_provider and e.model == cur_model) then others = others + 1 end

@@ -169,6 +169,7 @@ Registry.SETTINGS_SUBKEYS = {
         "_privacy_ask_migrated",   -- the sharing switches reset to Ask (B395 slice 2, migrations.lua)
         "_privacy_notice_pending", -- the one-time notice of that reset, cleared when shown (data_access.lua)
         "_privacy_decided",        -- a privacy preset was picked or Ask kept: the Setup Wizard's privacy probe (main.lua applyPrivacyPreset, setup_wizard.lua stepPrivacy)
+        "_picture_notice_seen",    -- the reader was told once what a picture of a page shows, before the first one went out (data_access.lua pictureNotice, B085)
         "_selection_menu_decided", -- the Setup Wizard's question about the selection menu in KOReader's own windows was answered (setup_wizard.lua stepSelection, B795)
         "_dictionary_popup_decided", -- the Setup Wizard's question about KOReader's dictionary in the Minimal Popup was answered (setup_wizard.lua stepDictionary, B1009)
         "_stream_autoscroll_off_migrated",  -- a stored "on" of Auto-scroll Streaming cleared once for the new default, off (B752, migrations.lua)
@@ -485,6 +486,13 @@ Registry.entries = {
         category = "internal", backup = false, rebuildable = true,
         reset_in = { "wipe_all" }, uninstall = true,
         notes = "Copies of the font files the Markdown view draws Arabic, Hebrew, Devanagari and emoji with (koassistant/ui/script_fonts.lua, resource()): MuPDF 1.28 loads a font that a page's style sheet names only from the page's resource folder, so each face in use is copied here once and the window hands this folder to the renderer. Safe to delete: a missing file is copied again when an answer needs it.",
+    },
+    {
+        id = "picture_file", label = "Picture on its way to a model",
+        location = "data_dir", ref = "koassistant_picture",
+        category = "internal", backup = false, rebuildable = true,
+        reset_in = { "wipe_all" }, uninstall = true,
+        notes = "The picture of a page, or of a part of it, for the moment KOReader's encoder needs a file (koassistant/ui/page_capture.lua): written, read and removed in one go, so it exists only if the app ended in that moment. The next picture replaces it.",
     },
     {
         id = "notebooks_vault_dir", label = "Notebook vault (default)",
