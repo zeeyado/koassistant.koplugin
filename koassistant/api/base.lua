@@ -131,8 +131,9 @@ end
 --- @return string Single-line "Error <code>: <message>"
 --- The sentence an error body carries, in the shapes providers use:
 --- {"error":{"message":...}} (OpenAI, Anthropic, Gemini; Gemini also as a
---- one-element array), {"error":"..."} (Ollama), {"message":"..."}, and
---- {"detail":"..."} or {"detail":[{"msg":...}]} (FastAPI hosts: NVIDIA, vLLM).
+--- one-element array), {"error":"..."} (Ollama), {"message":"..."} (Cohere,
+--- Cerebras), {"Message":"..."} (Amazon Bedrock), and {"detail":"..."} or
+--- {"detail":[{"msg":...}]} (FastAPI hosts: Mistral, NVIDIA, vLLM).
 --- The marker writer and both error consumers (gpt_query, stream_handler) read
 --- through this, so a shape is handled on every transport or on none.
 --- @param j table  the decoded body
@@ -148,7 +149,7 @@ function BaseHandler.errorSentence(j)
     end
     local detail = j.detail
     if type(detail) == "table" and type(detail[1]) == "table" then detail = detail[1].msg end
-    return str(e) or str(j.message) or str(detail), nil
+    return str(e) or str(j.message) or str(j.Message) or str(detail), nil
 end
 
 function BaseHandler.formatNon200(code, err_body)

@@ -666,11 +666,23 @@ TestRunner:test("the shapes providers use, on the marker writer and both consume
     TestRunner:assertEqual(sentence('{"detail":"Not authenticated"}'), "Not authenticated", "FastAPI string")
     TestRunner:assertEqual(sentence('{"detail":[{"loc":["body"],"msg":"field required"}]}'), "field required", "FastAPI array")
     TestRunner:assertEqual(sentence('{"error":{"code":429}}'), "API error 429", "code fallback")
+    TestRunner:assertEqual(sentence('{"Message":"Invalid API Key format: Must start with pre-defined prefix"}'),
+        "Invalid API Key format: Must start with pre-defined prefix", "Amazon Bedrock's")
     TestRunner:assertNil(BaseHandler.errorSentence({ choices = {} }), "no error")
     TestRunner:assertEqual(StreamHandler.extractApiError('{"error":"model not found"}'), "model not found", "stream: Ollama")
     TestRunner:assertEqual(StreamHandler.extractApiError('{"detail":"Not authenticated"}'), "Not authenticated", "stream: FastAPI")
     TestRunner:assertEqual(BaseHandler.formatNon200(404, '{"error":"model not found"}'), "HTTP 404: model not found", "marker: Ollama")
     TestRunner:assertEqual(BaseHandler.formatNon200(401, '{"detail":"Not authenticated"}'), "HTTP 401: Not authenticated", "marker: FastAPI")
+    -- A refused stream's body is read whatever its shape (B998); a stream that
+    -- was not refused only where the text says "error" or "detail": an answer
+    -- can hold JSON of its own
+    for _idx, body in ipairs({ '{"message":"m"}', '{"Message":"m"}', '{"detail":"m"}', '{"error":"m"}', '{"error":{"message":"m"}}' }) do
+        TestRunner:assertEqual(StreamHandler.non200Message("Error 401: Unauthorized", body), "HTTP 401: m", "refused stream: " .. body)
+        TestRunner:assertEqual(StreamHandler.non200Message(BaseHandler.formatNon200(401, body), ""), "HTTP 401: m", "the Mac's: " .. body)
+    end
+    TestRunner:assertNil(StreamHandler.extractApiError('{"message":"m"}'), "no refusal: no error is read out of it")
+    TestRunner:assertEqual(StreamHandler.non200Message("Error 502: Bad Gateway", "<html>\n<h1>502</h1>\n</html>"),
+        "Error 502: Bad Gateway", "a body with no sentence leaves the status line")
 end)
 
 --------------------------------------------------------------------------------

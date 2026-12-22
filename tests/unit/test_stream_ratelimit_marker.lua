@@ -612,6 +612,73 @@ TestRunner:test("an indented error body keeps the provider's code, so an empty a
         "and the account-limit tip recognises its case")
 end)
 
+-- Seven providers' own answers to a made-up key (read 2026-12-22): one line of
+-- JSON with no "error" in it. The line was taken for an event that says
+-- nothing and dropped, so the reader saw "Error 401: Unauthorized" alone, and
+-- a refusal that states a limit could not be answered with a request that fits
+-- (B998). The same refusal of a whole answer kept its sentence.
+local BARE_REFUSALS = {
+    { "mistral", '{"detail":"Invalid API Key"}', "Invalid API Key" },
+    { "chutes", '{"detail":"Invalid token."}', "Invalid token." },
+    { "nvidia", '{"status":401,"title":"Unauthorized","detail":"Invalid JWT serialization: Missing dot delimiter(s)"}',
+        "Invalid JWT serialization: Missing dot delimiter(s)" },
+    { "cohere", '{"id":"d687196f","message":"Incorrect API key provided: **********-key. You can find your API key at https://dashboard.cohere.com/api-keys."}',
+        "Incorrect API key provided: **********-key. You can find your API key at https://dashboard.cohere.com/api-keys." },
+    { "cerebras", '{"message":"Wrong API Key","type":"invalid_request_error","param":"api_key","code":"wrong_api_key"}',
+        "Wrong API Key" },
+    { "hyperbolic", '{"code":"api_key_malformed","message":"The credential sent is not an API key this service accepts."}',
+        "The credential sent is not an API key this service accepts." },
+    { "novita", '{"code":401,"reason":"FAILED_TO_AUTH","message":"failed to authenticate API key","metadata":{}}',
+        "failed to authenticate API key" },
+}
+
+TestRunner:test("a refused request's body with no \"error\" in it keeps the provider's sentence", function()
+    for _idx, r in ipairs(BARE_REFUSALS) do
+        local ok, _c, err = runStream(r[2] .. STATUS_401)
+        TestRunner:assertTrue(not ok, r[1] .. ": reported as a failure")
+        TestRunner:assertEqual(err, "HTTP 401: " .. r[3], r[1])
+        ok, _c, err = runStream({ { text = r[2] .. MARKER, delay = 0 }, { text = STATUS_401, delay = 1 } })
+        TestRunner:assertTrue(not ok, r[1] .. ": reported as a failure when the status line trails")
+        TestRunner:assertEqual(err, "HTTP 401: " .. r[3], r[1] .. ", the status line a poll later")
+    end
+    -- indented, over several lines
+    local ok, _c, err = runStream('{\n  "id": "d687196f",\n  "message": "Wrong API Key"\n}\n' .. STATUS_401)
+    TestRunner:assertTrue(not ok, "indented: reported as a failure")
+    TestRunner:assertEqual(err, "HTTP 401: Wrong API Key", "indented")
+end)
+
+TestRunner:test("a limit stated in such a body can be acted on", function()
+    local MC = require("koassistant.request.model_constraints")
+    local body = '{"object":"error","message":"Prompt contains 40345 tokens and 0 draft tokens, too large for model with '
+        .. '32768 maximum context length","type":"invalid_request_prompt","param":null,"code":"3051"}'
+    local ok, _c, err = runStream(body .. "\r\nX-NON-200-STATUS:Error 400: Bad Request\n\n")
+    TestRunner:assertTrue(not ok, "reported as a failure")
+    TestRunner:assertTrue(type(err) == "string" and err:find("32768 maximum context length", 1, true) ~= nil,
+        "the limit reaches the reader: " .. tostring(err))
+    TestRunner:assertTrue(MC.isSizeError(err), "and is recognised as a request too large")
+    ok, _c, err = runStream('{"message":"Tokens per minute limit exceeded - too many tokens processed.",'
+        .. '"type":"too_many_tokens_error","param":"quota","code":"token_quota_exceeded"}'
+        .. "\r\nX-NON-200-STATUS:Error 429: Too Many Requests\n\n")
+    TestRunner:assertTrue(not ok, "reported as a failure")
+    TestRunner:assertEqual(RL.refusalKind(err), "burst", "a spent minute is told from a busy server: " .. tostring(err))
+end)
+
+TestRunner:test("a stream of JSON lines whose messages are messages is no refusal", function()
+    -- Ollama's stream: the first line empty, a thinking line, the words, the end
+    local ok, content = runStream('{"model":"m","message":{"role":"assistant","content":""},"done":false}\n'
+        .. '{"model":"m","message":{"role":"assistant","content":"","thinking":"hm"},"done":false}\n'
+        .. '{"model":"m","message":{"role":"assistant","content":"The lantern."},"done":false}\n'
+        .. '{"model":"m","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop"}\n')
+    TestRunner:assertTrue(ok, "the answer completes")
+    TestRunner:assertEqual(content, "The lantern.", "with its words")
+    -- once an answer has words, a line with a sentence in it does not end it
+    ok, content = runStream('{"message":{"role":"assistant","content":"The "},"done":false}\n'
+        .. '{"message":"a note"}\n'
+        .. '{"message":{"role":"assistant","content":"lantern."},"done":false}\n{"done":true}\n')
+    TestRunner:assertTrue(ok, "the answer completes")
+    TestRunner:assertEqual(content, "The lantern.", "whole")
+end)
+
 TestRunner:test("an error event in a stream that was answered 200 is still its message alone", function()
     -- Ollama's mid-stream error: no status line follows
     local ok, _c, err = runStream('{"error":"model requires more system memory"}\n')

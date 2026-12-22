@@ -22,9 +22,11 @@ local Constants = require("koassistant.core.constants")
 --- Extract a clean API error message from a raw/partial response buffer.
 --- Handles object {"error":{...}} and array [{"error":{...}}] shapes (any provider),
 --- with a regex fallback for truncated/multi-chunk bodies. Returns nil if no error.
-local function extractApiError(text)
+--- `refused`: the text is the body of a request the server refused, so a sentence in
+--- any shape is its error; without it the text may be an answer that holds JSON.
+local function extractApiError(text, refused)
     if not text or text == "" then return nil end
-    if not (text:find('"error"', 1, true) or text:find('"detail"', 1, true)) then return nil end
+    if not (refused or text:find('"error"', 1, true) or text:find('"detail"', 1, true)) then return nil end
     local ok, j = pcall(json.decode, text)
     if ok and type(j) == "table" then
         -- One reader for every error shape (BaseHandler.errorSentence). Cold
@@ -369,7 +371,7 @@ StreamHandler.extractApiError = extractApiError
 function StreamHandler.non200Message(marker_text, body)
     marker_text = tostring(marker_text or ""):match("^%s*(.-)%s*$")
     body = type(body) == "string" and body:match("^%s*(.-)%s*$") or ""
-    local clean = #body > 0 and extractApiError(body) or nil
+    local clean = #body > 0 and extractApiError(body, true) or nil
     if clean then
         -- The status code is the marker's, the sentence the body's: keep both
         local code = marker_text:match("^HTTP%s+(%d+)") or marker_text:match("^Error%s+(%d+)")
@@ -2576,13 +2578,20 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 if event_usage.cache_creation then usage_data.cache_creation = event_usage.cache_creation end
                             end
 
-                            -- Check for error response
-                            if event.error then
+                            -- Check for error response: an "error", or before the
+                            -- answer's first words a bare sentence, as seven
+                            -- providers refuse a request (Mistral's {"detail": ..},
+                            -- Cohere's {"message": ..}; an Ollama message is a table)
+                            local refusal = event.error
+                            if not refusal and not has_streamed_content then
+                                refusal = require("koassistant.api.base").errorSentence(event)
+                            end
+                            if refusal then
                                 -- Route the NDJSON error to the error path (like the SSE branch);
                                 -- appending it to result_buffer would render it as the AI's answer
                                 -- and save it to chat history. Ollama's event.error is usually a
                                 -- plain string, but tolerate a table form (extract message/type).
-                                local err_message = event.error
+                                local err_message = refusal
                                 if type(err_message) == "table" then
                                     err_message = err_message.message or err_message.type or json.encode(err_message)
                                 end
@@ -2590,8 +2599,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 completed = true
                                 stream_error = tostring(err_message)
                                 -- This line may be a REFUSED request's whole body
-                                -- (Anthropic, DeepSeek and OpenRouter answer a
-                                -- non-200 with one JSON line): on the transport
+                                -- (most providers answer a non-200 with one
+                                -- JSON line): on the transport
                                 -- every device uses it comes before the status
                                 -- marker. Kept for finishStream, which reads it
                                 -- with the marker's status once the drain has it.
