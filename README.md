@@ -6,9 +6,13 @@
 [![AI-translated](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fhosted.weblate.org%2Fapi%2Fprojects%2Fkoassistant%2Fstatistics%2F&query=%24.fuzzy_percent&suffix=%25&label=AI-translated&color=8ab4f8&cacheSeconds=3600)](https://hosted.weblate.org/engage/koassistant/)
 [![Human-reviewed](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fhosted.weblate.org%2Fapi%2Fprojects%2Fkoassistant%2Fstatistics%2F&query=%24.translated_percent&suffix=%25&label=human-reviewed&color=brightgreen&cacheSeconds=3600)](https://hosted.weblate.org/engage/koassistant/)
 
-**Powerful, customizable AI assistant for KOReader.**
+**An AI assistant inside [KOReader](https://koreader.rocks/), the reading app for e-readers, phones and computers.** Hold a passage and have it explained or translated right where you read. Tap a name and see who it is. Ask about the book and hear nothing of what is still to come. The AI is the one you choose: many providers, some of them free, a ChatGPT plan, or a model on your own computer.
 
-**Documentation:** the [Wiki](https://github.com/zeeyado/koassistant.koplugin/wiki) has a page for every feature; the full list is at the [end of this page](#documentation).
+<div align="center">
+
+**[Install](#quick-setup)** · [What it does](#what-it-does) · [Privacy](#privacy-at-a-glance) · [AI providers](#supported-providers) · [Help](#getting-help) · **[Wiki](https://github.com/zeeyado/koassistant.koplugin/wiki)**, a page for every feature
+
+</div>
 
 <p align="center">
   <picture>
@@ -17,13 +21,13 @@
     <source media="(max-width: 600px)" srcset="screenshots/readme/tour_phone.webp">
     <img src="screenshots/readme/trio.webp" alt="Three e-readers. A passage is held and explained in a small popup under it; an underlined name is tapped and a card says who it is; an Arabic sentence is marked and translated in place">
   </picture>
-  <br>
-  <sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat">Explain</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation">Translate</a> · shown in KOAssistant 0.26.0</sub>
 </p>
 
-## See how it works
+## What it does
 
-Tap a line to open it. It plays twice, then stays on the answer.
+Tap a line to see it done.
+
+#### When a passage stops you
 
 <details name="how" open>
 <summary><b>Argue with a passage</b>: ask your own question about the lines you marked</summary>
@@ -54,6 +58,22 @@ Tap a line to open it. It plays twice, then stays on the answer.
 </details>
 
 <details name="how">
+<summary><b>Keep an answer</b>: as the note on its passage, with one tap</summary>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-keep-a-note_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-keep-a-note_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-keep-a-note_phone.webp">
+    <img src="screenshots/readme/how-keep-a-note.webp" alt="The plus in the popup is tapped, and later a tap on the passage shows the answer again">
+  </picture>
+  <br>
+  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export">Conversations, Notebooks and Export</a></sub>
+</p>
+</details>
+
+#### When you do not know the words
+
+<details name="how">
 <summary><b>Look up a word with AI</b>: what it means in this sentence</summary>
 <p align="center">
   <picture>
@@ -82,13 +102,13 @@ Tap a line to open it. It plays twice, then stays on the answer.
 </details>
 
 <details name="how">
-<summary><b>Translate a sentence</b>: in place, then together with the original</summary>
+<summary><b>Translate a sentence</b>: right under it, by AI or by Google</summary>
 <p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-translate-sentence_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-translate-sentence_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-translate-sentence_phone.webp">
-    <img src="screenshots/readme/how-translate-sentence.webp" alt="A German sentence is held, Translate tapped, the English appears under it, and a tap shows both together">
+    <img src="screenshots/readme/how-translate-sentence.webp" alt="A German sentence is held, Translate tapped, and the English appears under it">
   </picture>
   <br>
   <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translation">Translation</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translate-with-google-instead-of-ai">with Google, no AI</a></sub>
@@ -108,6 +128,8 @@ Tap a line to open it. It plays twice, then stays on the answer.
   <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translate-page">Translate Page</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels">Gestures and Panels</a></sub>
 </p>
 </details>
+
+#### When the book is long
 
 <details name="how">
 <summary><b>Tap a name</b>: who was that again? Told only as far as you have read</summary>
@@ -151,19 +173,47 @@ Tap a line to open it. It plays twice, then stays on the answer.
 </p>
 </details>
 
-<details name="how">
-<summary><b>Keep an answer</b>: as the note on its passage, with one tap</summary>
+### Everything it can do
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-keep-a-note_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-keep-a-note_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-keep-a-note_phone.webp">
-    <img src="screenshots/readme/how-keep-a-note.webp" alt="The plus in the popup is tapped, and later a tap on the passage shows the answer again">
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/trio2_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/trio2_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/trio2_phone.webp">
+    <img src="screenshots/readme/trio2.webp" alt="Three e-readers. A recap of the story so far; the list of people in the book and one of them; a quiz question with its answer and why">
   </picture>
   <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export">Conversations, Notebooks and Export</a></sub>
+  <sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions">Recap and quizzes</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray</a></sub>
 </p>
-</details>
+
+**While you read**
+
+- **[The highlight menu](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)**: translate, explain, define, summarize, analyze or connect what you marked, or ask your own question. Short answers land in a small popup beside your selection, longer ones in a [window](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows) where you can reply. The same menu works on words you select inside an answer, a footnote or a dictionary entry.
+- **[Select from Page](https://github.com/zeeyado/koassistant.koplugin/wiki/Select-from-Page)**: a diagram, a table, a formula or a scanned page: mark it on the page, then ask about it or have it read out, with any model that reads pictures.
+- **[Dictionary and translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation)**: a compact AI dictionary, KOReader's own dictionaries in the small popup, a held word or sentence straight to its meaning with no menu in between, and Google Translate in place of an AI model when you want a plain translation with no key.
+- **[Spoiler protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection)**: on from the start: the AI stays behind the page you are on. Switch it for one book or for one chat.
+- **[Pictures](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)**: a passage, someone from the book or your own words, drawn by an image model of yours and kept in a gallery on the device.
+
+**The whole book**
+
+- **[X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray)**: a guide to the people, places, ideas and terms up to where you are, kept current as you read, with known names underlined in the text.
+- **[Recaps, summaries, quizzes](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions)**: the story so far, a summary or an analysis of the document, an overview before you start, discussion questions, a quiz at a chapter's end, what to read next when you finish.
+- **[Book Groups](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series)**: a series or a project with a page and settings of its own. What the other books' X-Rays know is carried in for free.
+- **[Research Mode](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode)**: a paper with a DOI gets an academic X-Ray and prompts made for research, with no setup.
+- **[Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub)**: one page per book with its saved results, chats, notebook, group and settings.
+
+**You and the AI**
+
+- **[Chats](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)**: about a passage, a book, your library (what to read next, how books compare) or nothing in particular. A row of buttons under the text box sets what goes along: web search, how much of the book, attachments, spoilers.
+- **[Web search, Text Search, reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools)**: current information from the web, the AI looking things up in the text you are reading before it answers, thinking set per model.
+- **[Notes and notebooks](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export)**: an answer kept as the note on its passage, a notebook for each book, your saved answers as a file Anki imports, an Obsidian vault.
+- **[Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)**: answers in any language the AI understands, in a book's own language if you like. The plugin's own screens come in 26.
+
+**Yours to change**
+
+- **[Your own actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus)**: write them, give each its model, and decide what stands in every menu the plugin appears in. [Prompts, behaviors and domains](https://github.com/zeeyado/koassistant.koplugin/wiki/Prompts-Behaviors-and-Domains) set how the AI answers.
+- **[Private by default](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data)**: your highlights, notes, notebook, the book's text, library and reading habits are asked for before anything goes.
+- **[Keeps itself current](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates)**: one-tap updates, backups and restore.
 
 <details>
 <summary><b>More screenshots</b> (the highlight menu, a button's long-press menu, the chat input, the two panels, the X-Ray)</summary>
@@ -185,55 +235,13 @@ Tap a line to open it. It plays twice, then stays on the answer.
 
 </details>
 
-## What it does
-
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/trio2_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/trio2_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/trio2_phone.webp">
-    <img src="screenshots/readme/trio2.webp" alt="Three e-readers. A recap of the story so far; the list of people in the book and one of them; a quiz question with its answer and why">
-  </picture>
-  <br>
-  <sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions">Recap and quizzes</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray</a></sub>
-</p>
-
-- **Highlight text** → translate, explain, define words, analyze passages, connect ideas, and save the answer into KOReader's notes with one tap; short answers land in a small popup beside your selection, and the same menu works on words you select inside an answer, a footnote or a dictionary entry. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat), [Chat Windows](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows)
-- **Select from Page** → a diagram, a table, a formula or a scanned page: mark it on the page, and ask about it or have it read out, with any model that reads pictures. [Select from Page](https://github.com/zeeyado/koassistant.koplugin/wiki/Select-from-Page)
-- **X-Ray** → a browsable guide to the book up to where you are (people, places, ideas, terms), kept current by checkpoints as you read, with known names underlined in the text. [Using X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray)
-- **Book Groups** → a series or a project with its own hub and settings; what the other books' X-Rays know is carried in for free. [Book Groups and Series](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series)
-- **Book Hub** → one page per book gathering its artifacts, chats, notebook, group and settings. [Book Settings and Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub)
-- **Reading analysis** → recap, document summary and analysis, an About overview, notes analysis, discussion questions, chapter quizzes, an end-of-book suggestion. [Reading Analysis Actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions)
-- **Research Mode** → papers with a DOI get an academic X-Ray, research-aware prompts and, with web search on, web-enriched analysis, with no setup. [Research Mode](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode)
-- **Spoiler protection** → on by default: the AI stays behind your reading position, per book or for one chat. [Spoiler Protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection)
-- **Session controls** → a chip row in the input dialog (Domain, Web, Text, Quick, Scope, Attach, Spoiler); most chips are a tap for this chat and a hold for their default. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)
-- **Dictionary and translation** → actions in KOReader's dictionary popup, a compact AI dictionary, KOReader's own dictionaries in the small popup, bypass modes that skip the menus, translate views, and Google Translate in place of an AI model when you want a plain translation with no key. [Dictionary and Translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation)
-- **Notes and notebooks** → an answer kept as the note on its passage and shown again when you tap the passage, a book's saved answers as a file Anki imports, a markdown notebook per book with an optional one-tap Add to notebook button in the highlight menu, Obsidian vault integration. [Conversations, Notebooks and Export](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export)
-- **Library** → what to read next, reading patterns, comparisons across books, collection analysis. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)
-- **General chat** → the AI without book context. [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)
-- **Web search, Text Search, reasoning** → current information from the web, the AI looking things up in the text you are reading before it answers, thinking set per model. [Reasoning, Web Search and Text Search](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools)
-- **Multilingual** → chat in any language the AI understands, with a book in one of your languages answered in that language if you like; the plugin's UI has 26 languages. [Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)
-- **Generate images** → a highlight, an X-Ray entry or your own words drawn by OpenAI, xAI, Gemini, OpenRouter or Replicate, or by another provider of yours that makes images (Z.AI, a server of your own), kept in a gallery on the device. [Image Generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)
-- **Customizable** → custom actions, behaviors, domains, per-action models, template variables, and control over every menu the plugin appears in. [Actions and Menus](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus), [Prompts, Behaviors and Domains](https://github.com/zeeyado/koassistant.koplugin/wiki/Prompts-Behaviors-and-Domains)
-- **Private by default** → your highlights, notes, notebook, the book's text, library and reading habits are asked for before anything goes. [Privacy and Data](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data)
-- **Keeps itself current** → one-tap updates, backups and restore. [Backups and Updates](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates)
-
-**Status:** active development; you can also run off the main branch for the newest features (untested, may break). [Issues](https://github.com/zeeyado/koassistant.koplugin/issues), [discussions](https://github.com/zeeyado/koassistant.koplugin/discussions) and [translations](https://hosted.weblate.org/engage/koassistant/) are welcome.
-
----
-
 ## Quick setup
 
-You need KOReader, a connection, and a key, a ChatGPT plan or a local provider such as Ollama.
+You need KOReader, a connection, and one of these: a key from an AI provider ([some are free](#supported-providers)), a ChatGPT plan, or a local provider such as Ollama.
 
 ### 1. Install the plugin
 
-Download `koassistant.koplugin.zip` from the latest [Release](https://github.com/zeeyado/koassistant.koplugin/releases) → Assets. To run the latest code instead: Code → Download Zip, or clone the repository:
-```bash
-git clone https://github.com/zeeyado/koassistant.koplugin
-```
-
-Extract or copy the `koassistant.koplugin` folder to your KOReader plugins directory:
+Download `koassistant.koplugin.zip` from the latest [Release](https://github.com/zeeyado/koassistant.koplugin/releases) → Assets, extract it, and copy the `koassistant.koplugin` folder to your KOReader plugins directory:
 ```
 Kobo:         /mnt/onboard/.adds/koreader/plugins/koassistant.koplugin/
 Kindle:       /mnt/us/koreader/plugins/koassistant.koplugin/
@@ -246,7 +254,9 @@ The folder must be named exactly `koassistant.koplugin` (remove a "-main" suffix
 
 > **This is the only time you install by hand.** From then on KOAssistant updates itself: when a new version is out you see its release notes with an "Update Now" button, and one tap downloads, installs and keeps your settings. See [Updating](#updating).
 
-**Alternative:** [Storefront](https://github.com/ultimatejimmy/storefront.koplugin) or the [App Store plugin](https://github.com/omer-faruq/appstore.koplugin) installs KOAssistant from inside KOReader, from releases or from the main branch, with no computer.
+**With no computer:** [Storefront](https://github.com/ultimatejimmy/storefront.koplugin) or the [App Store plugin](https://github.com/omer-faruq/appstore.koplugin) installs KOAssistant from inside KOReader, from releases or from the main branch.
+
+**The latest code** (the newest features, untested, may break): Code → Download Zip, or `git clone https://github.com/zeeyado/koassistant.koplugin`.
 
 ### 2. Restart KOReader
 
@@ -254,7 +264,9 @@ KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's 
 
 ### 3. Add an API key
 
-**In the plugin:** **Tools → KOAssistant → API Keys & Auth**, tap a provider and paste its key (shown masked afterwards; several keys per provider are kept). **In a file:** copy `apikeys.lua.sample` to `apikeys.lua`, fill it in and restart KOReader; keys entered in the plugin take priority over it. **A ChatGPT plan, no key:** **Settings → API Keys & Auth → OpenAI Subscription → Connect** shows a URL and a one-time code; open the URL on another device, enter the code, tap **Check authorization**.
+- **In the plugin:** **Tools → KOAssistant → API Keys & Auth**, tap a provider and paste its key (shown masked afterwards; several keys per provider are kept).
+- **In a file:** copy `apikeys.lua.sample` to `apikeys.lua`, fill it in and restart KOReader; keys entered in the plugin take priority over it.
+- **A ChatGPT plan, no key:** **Settings → API Keys & Auth → OpenAI Subscription → Connect** shows a URL and a one-time code; open the URL on another device, enter the code, tap **Check authorization**.
 
 ## First steps
 
@@ -263,8 +275,7 @@ KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's 
 - Try the bypass modes: a single word straight to the AI dictionary, a longer selection straight to a translation. [Dictionary and Translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation)
 - Hold any action button for its description, one-time run options (Quick answer, another model, no reasoning, web search) and its placements.
 - Open a book's X-Ray from Quick Actions and let checkpoints keep it current. [Using X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray)
-
-Quick Settings and Quick Actions are two panels that hold most of what you need; the wizard gives each its gesture. Everything about the wizard, the panels, gestures and bypass modes: [Setup, Gestures and Panels](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels).
+- Quick Settings and Quick Actions are two panels that hold most of what you need; the wizard gives each its gesture. [Setup, Gestures and Panels](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels)
 
 ## Privacy at a glance
 
@@ -288,6 +299,8 @@ The full model, the double-gating of book text, what each action accesses, and t
 ## Supported providers
 
 KOAssistant has **33 built-in providers**: a **curated set** the maintainer tests with real keys and automated probes, and a **community set** (marked `*` in the plugin, *Docs-based* below) implemented from provider documentation; plus any number of custom OpenAI-compatible providers you add yourself. OpenAI is listed twice: once for API keys, once for the ChatGPT-subscription login.
+
+**Free:** Groq, Gemini, Ollama, OpenRouter's `:free` models, Z.AI, NVIDIA, a free ChatGPT account through OpenAI Subscription, and the API credits of Claude Max and Team plans.
 
 <details>
 <summary><b>All 33 providers, with where to get a key</b> (Anthropic, OpenAI with a key or a ChatGPT plan, Gemini, DeepSeek, Ollama, Groq, OpenRouter and 26 more)</summary>
@@ -333,7 +346,9 @@ KOAssistant has **33 built-in providers**: a **curated set** the maintainer test
 
 </details>
 
-**Free:** Groq, Gemini, Ollama, OpenRouter's `:free` models, Z.AI, NVIDIA, a free ChatGPT account through OpenAI Subscription, and the API credits of Claude Max and Team plans. **Web search** on Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI, Qwen and DeepSeek (deepseek-flash); **Text Search** (the AI searches the open book) on Gemini, Anthropic, Amazon Bedrock (the probed models), OpenAI (API or Subscription), OpenRouter, DeepSeek, Mistral, Groq, xAI, Fireworks, Together, Qwen, Kimi, OpenCode Zen, OpenCode Go, A2Agent and Ollama; images on OpenAI, xAI, Gemini, OpenRouter and Replicate, or on another provider of yours that makes images (Z.AI, a custom OpenAI-compatible server) once you pick it.
+- **Web search:** Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI, Qwen and DeepSeek (deepseek-flash).
+- **Text Search** (the AI searches the open book): Gemini, Anthropic, Amazon Bedrock (the probed models), OpenAI (API or Subscription), OpenRouter, DeepSeek, Mistral, Groq, xAI, Fireworks, Together, Qwen, Kimi, OpenCode Zen, OpenCode Go, A2Agent and Ollama.
+- **Images:** OpenAI, xAI, Gemini, OpenRouter and Replicate, or another provider of yours that makes images (Z.AI, a custom OpenAI-compatible server) once you pick it.
 
 Custom providers and local presets (LM Studio, llama.cpp, Jan, vLLM, KoboldCpp, LocalAI), custom models, favorites, default models and tiers, quirks: [Providers and Models](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models).
 
@@ -368,7 +383,7 @@ The [Wiki](https://github.com/zeeyado/koassistant.koplugin/wiki) holds the refer
 
 ## Contributing
 
-Bug reports and feature ideas in [Issues](https://github.com/zeeyado/koassistant.koplugin/issues), questions and setups in [Discussions](https://github.com/zeeyado/koassistant.koplugin/discussions), pull requests on GitHub (the wiki is the repository's `wiki/` folder), translations on [Weblate](https://hosted.weblate.org/engage/koassistant/) (26 languages, AI-filled and waiting for human review). The test suite lives in `tests/` (clone the repository; `lua tests/run_tests.lua --unit` runs it without API calls). More: [Contributing](https://github.com/zeeyado/koassistant.koplugin/wiki/Contributing).
+KOAssistant is in active development. Bug reports and feature ideas in [Issues](https://github.com/zeeyado/koassistant.koplugin/issues), questions and setups in [Discussions](https://github.com/zeeyado/koassistant.koplugin/discussions), pull requests on GitHub (the wiki is the repository's `wiki/` folder), translations on [Weblate](https://hosted.weblate.org/engage/koassistant/) (26 languages, AI-filled and waiting for human review). The test suite lives in `tests/` (clone the repository; `lua tests/run_tests.lua --unit` runs it without API calls). More: [Contributing](https://github.com/zeeyado/koassistant.koplugin/wiki/Contributing).
 
 ## Credits
 
