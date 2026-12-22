@@ -8035,7 +8035,7 @@ function AskGPT:imageStyleItems(after)
   for _idx, style in ipairs(PromptWriter.STYLES) do
     local value = style.value
     items[#items + 1] = {
-      text = style.text,
+      text = style.row or style.text,
       radio = true,
       checked_func = function() return current() == value end,
       callback = function() save(value) end,

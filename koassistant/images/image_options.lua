@@ -825,9 +825,11 @@ end
 --- The words a picture is asked for in (B965), kept as this picture's, and
 --- the entries of the book's X-Ray (data, nil = none) they name put on its
 --- list, as a note's are. Pure. Returns the names that did not fit.
---- @param state table { words, picked, from_note }
+--- @param state table { words, picked, from_note, style_over }
 function ImageOptions.setWords(state, data, words)
     state.words = type(words) == "string" and words:match("%S") and words or nil
+    -- (the Style picked over the words before was picked over those)
+    state.style_over = nil
     if type(data) ~= "table" then return {} end
     return ImageOptions.addNoteEntries(state, data, state.words, nil)
 end
@@ -859,7 +861,8 @@ end
 --- Global picker; nil = a picture without a book), ui (the reader's, for the
 --- book's settings), subject (Illustrate: { data, item, category_key } = the
 --- X-Ray entry the picture draws, for its kept look), state = { note, words,
---- picked, from_note } (the picture's own) }.
+--- picked, from_note, style_over (the Style goes although the words say how
+--- the picture is made) } (the picture's own) }.
 function ImageOptions.rows(plugin, spec, rebuild)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
@@ -881,10 +884,10 @@ function ImageOptions.rows(plugin, spec, rebuild)
         plugin:showQuickSettingsPopup(label, ImageOptions.popupItems(items), true, rebuild)
     end
     -- The value a list stands on: its checked item's words
-    local function valueOf(items, max)
+    local function valueOf(items)
         for _idx, it in ipairs(items or {}) do
             if it.checked_func and it.checked_func() then
-                return shown(it.text or (it.text_func and it.text_func()) or "", max)
+                return shown(it.text or (it.text_func and it.text_func()) or "")
             end
         end
     end
@@ -1018,7 +1021,6 @@ function ImageOptions.rows(plugin, spec, rebuild)
         first = {}
     end
     local style_mi = menuItem("image_gen_style")
-    local styles = plugin:imageStyleItems(rebuild) or {}
     -- A book's picture (#132): the button names the style in effect for that
     -- book, marked "(book)" where the book or its group has one of its own,
     -- and opens the list every per-book setting has (For this book / Global).
@@ -1035,19 +1037,52 @@ function ImageOptions.rows(plugin, spec, rebuild)
         style_value = shown(own_words or PromptWriter.styleLabel({ image_gen_style = own_style }),
             math.max(8, STYLE_MAX - #mark)) .. mark
     else
-        style_value = valueOf(styles, STYLE_MAX) or ""
+        style_value = shown(PromptWriter.styleLabel(features), STYLE_MAX)
+    end
+    -- The reader's own words can say how the picture is made ("a photo of
+    -- ...", B1007): they win over the Style. The button says so, and its list
+    -- puts the Style back for this picture, or picks another
+    local said = spec.words and require("koassistant.images.words_kind").of(state.words) or nil
+    local function openStyles()
+        local function styleNow()
+            return (PromptWriter.styleText(ImageGenerator.withBookStyle(plugin.settings:readSetting("features"),
+                has_book and spec.book or nil, spec.ui)))
+        end
+        local before = styleNow()
+        local function done()
+            if said and styleNow() ~= before then state.style_over = true end
+            rebuild()
+        end
+        if has_book then
+            require("koassistant.books.book_settings").showImageStylePicker({
+                plugin = plugin, ui = spec.ui, document_path = spec.book, on_close = done,
+            })
+        else
+            plugin:showQuickSettingsPopup(titleOf(style_mi, _("Style")),
+                ImageOptions.popupItems(plugin:imageStyleItems(done)), true, done)
+        end
     end
     first[#first + 1] = {
         id = "style",
-        text = T(_("Style: %1 ▾"), style_value),
+        text = T(_("Style: %1 ▾"), said and not state.style_over and _("from your words") or style_value),
         callback = function()
-            if has_book then
-                require("koassistant.books.book_settings").showImageStylePicker({
-                    plugin = plugin, ui = spec.ui, document_path = spec.book, on_close = rebuild,
-                })
-            else
-                picker(titleOf(style_mi, _("Style")), styles)
+            if not said then
+                openStyles()
+                return
             end
+            picker(_("Style"), {
+                {
+                    text = T(_("From your words: %1"), shown(said, SHOWN_MAX)),
+                    checked_func = function() return not state.style_over end,
+                    callback = function() state.style_over = nil end,
+                },
+                {
+                    text = style_value,
+                    checked_func = function() return state.style_over == true end,
+                    callback = function() state.style_over = true end,
+                },
+                { text = _("Another style…"), opens_dialog = true, callback = openStyles },
+            })
         end,
     }
     -- The Layout: the list of the Settings row, or for a book's picture the

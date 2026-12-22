@@ -3996,7 +3996,7 @@ local SettingsSchema = {
                             text = _("Write the prompt with AI"),
                             path = "features.image_gen_writer",
                             default = true,
-                            help_text = _("Before each picture of a passage or an X-Ray entry, a text model (Prompt writer, below) writes the prompt the image model receives: from the passage, the text around it, the book's title and author, the book's Background, the X-Ray entries the passage names and your note, under rules that keep it to what the book says (and, with spoiler protection on, to nothing later than the passage).\n\nIt adds one text request (usually a fraction of a cent) and sends that material to the provider of the Prompt writer's model as well: your chat provider, unless Prompt writer names a model of another one. The viewer's caption and the gallery say who wrote the prompt and from what.\n\nOff: the passage goes to the image model framed as before."),
+                            help_text = _("Before each picture of a passage or an X-Ray entry, a text model (Prompt writer, below) writes the prompt the image model receives: from the passage, the text around it, the book's title and author, the book's Background, the X-Ray entries the passage names and your note, under rules that keep it to what the book says (and, with spoiler protection on, to nothing later than the passage).\n\nIt adds one text request (usually a fraction of a cent) and sends that material to the provider of the Prompt writer's model as well: your chat provider, unless Prompt writer names a model of another one. The viewer's caption and the gallery say who wrote the prompt and from what.\n\nOff: the image model gets the style, your note and the passage as it is, with the text around it and the book's title and author."),
                         },
                         -- The reader's own words (B965): who types what to
                         -- draw writes the prompt, so the writer is opt-in
@@ -4007,7 +4007,7 @@ local SettingsSchema = {
                             text = _("Write out your own words with AI"),
                             path = "features.image_gen_words_writer",
                             default = false,
-                            help_text = _("For a picture you ask for in your own words (Generate Image in a chat window, without a highlight).\n\nOff: the image model gets your words as you typed them, then the style and, in a book, its title and author and what the X-Ray says of the people and places you name.\n\nOn: the Prompt writer reads them first and writes them out as a full prompt. Everything you asked for stays; what you left open (the light, the distance, the small things) is the writer's to choose. It adds one text request (usually a fraction of a cent).\n\nThe picture's own window has the same choice: Prompt."),
+                            help_text = _("For a picture you ask for in your own words (Generate Image in a chat window, without a highlight).\n\nOff: the image model gets the style, then your words as you typed them and, in a book, what the X-Ray says of the people and places you name and the book's title and author. Words that say how the picture is made (\"a photo of…\") go without the style.\n\nOn: the Prompt writer reads them first and writes them out as a full prompt. Everything you asked for stays; what you left open (the light, the distance, the small things) is the writer's to choose. It adds one text request (usually a fraction of a cent).\n\nThe picture's own window has the same choice: Prompt."),
                         },
                         {
                             -- A submenu built when opened (main.lua
@@ -4042,7 +4042,7 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Style: %1"), require("koassistant.images.prompt_writer").styleLabel(f))
                             end,
-                            help_text = _("How pictures are drawn, for every image provider: Book illustration (the default), Watercolor, Ink drawing, Pencil sketch, Woodcut, Photographic, Film still, Comic, or Custom… (your own words, such as \"a 1920s travel poster\").\n\nThe prompt writer works it into the prompt; with the writer off it is one line at the end of the prompt. What kind of picture it is (one scene, a storyboard, a map) is Layout, below.\n\nA book or a group can have its own (Book Settings → Image style)."),
+                            help_text = _("How pictures are drawn, for every image provider: Book illustration (the default), Watercolor, Ink drawing, Pencil sketch, Woodcut, Photographic, Film still, Comic, None (nothing about the look: just the words that ask for the picture), or Custom… (your own words, such as \"a 1920s travel poster\").\n\nThe prompt writer works it into the prompt; with the writer off it is the prompt's first line. For a picture in your own words, words that say how it is made (\"a photo of…\", \"…, oil painting\") win over it. What kind of picture it is (one scene, a storyboard, a map) is Layout, below.\n\nA book or a group can have its own (Book Settings → Image style)."),
                         },
                         {
                             -- What kind of picture (B882), beside how it is
@@ -4085,7 +4085,7 @@ local SettingsSchema = {
                             text = _("Prompt template…"),
                             callback = "showImageGenPromptTemplate",
                             keep_menu_open = true,
-                            help_text = _("Shows what goes to the models, with your current settings applied: the prompt writer's instructions and the material it reads when Write the prompt with AI is on, and the framed prompt (the writer's fallback, or the prompt itself with the writer off). The prompt for a picture in your own words follows."),
+                            help_text = _("Shows what goes to the models, with your current settings applied: the prompt writer's instructions and the material it reads when Write the prompt with AI is on, and the plain prompt (the writer's fallback, or the prompt itself with the writer off). The prompt for a picture in your own words follows."),
                             separator = true,
                         },
                         {

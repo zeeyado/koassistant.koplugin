@@ -88,10 +88,47 @@ TestRunner:test("Custom: the typed words, trimmed and capped; empty falls back",
     local long = string.rep("x", 500)
     TestRunner:assert(#PromptWriter.styleText({ image_gen_style = "custom", image_gen_style_custom = long }) <= 200)
     TestRunner:assertEquals(PromptWriter.styleLabel({}), "Book illustration")
-    TestRunner:assertEquals(#PromptWriter.STYLES, 8, "eight styles, then Custom")
+    TestRunner:assertEquals(#PromptWriter.STYLES, 9, "eight styles and None, then Custom")
     for _idx, s in ipairs(PromptWriter.STYLES) do
         TestRunner:assertEquals(s.rule, nil, s.value .. ": a look has no rule for the writer (that is a layout's)")
         TestRunner:assertEquals(PromptWriter.listedLayout(s.value), nil, s.value .. " is no layout's value")
+    end
+end)
+TestRunner:test("None: nothing about the look; a layout still says what kind of picture it is (B1007)", function()
+    local none = { image_gen_style = "none" }
+    local text, is_default = PromptWriter.styleText(none)
+    TestRunner:assertEquals(text, "")
+    TestRunner:assertEquals(is_default, false, "never taken for the default, which has a look")
+    TestRunner:assertEquals(PromptWriter.styleLabel(none), "None")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "none", image_gen_layout = "map" }), "a map or diagram")
+    -- the material names no style then, so the writer is told of none
+    TestRunner:assert(not has(PromptWriter.material({ passage = "Mara ran.", style = (PromptWriter.styleText(none)) }), "<style>"))
+    -- the list calls it what it does
+    local entry = PromptWriter.listedStyle("none")
+    TestRunner:assertEquals(entry.row, "None, just the words")
+    TestRunner:assertEquals(PromptWriter.STYLES[#PromptWriter.STYLES], entry, "last, before Custom…")
+end)
+TestRunner:test("styleText with the look left to the reader's words: a picked layout alone is left (B1007)", function()
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "ink" }, true), "")
+    TestRunner:assertEquals(PromptWriter.styleText({}, true), "", "the default look too")
+    TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = "ink", image_gen_layout = "storyboard" }, true),
+        "a wordless storyboard of three or four panels in reading order")
+end)
+TestRunner:test("styleSentence: the style as a plain prompt opens with it (B1007)", function()
+    local function of(features) return PromptWriter.styleSentence((PromptWriter.styleText(features))) end
+    TestRunner:assertEquals(of({ image_gen_style = "film" }), "A cinematic film still.")
+    -- "A book illustration." was drawn as the page of a book, letters and all
+    TestRunner:assertEquals(of({}), "An illustration.")
+    TestRunner:assertEquals(of({ image_gen_layout = "map", image_gen_style = "woodcut" }), "A map or diagram, drawn as a woodcut print.")
+    TestRunner:assertEquals(of({ image_gen_style = "custom", image_gen_style_custom = "1990s anime. " }), "1990s anime.")
+    TestRunner:assertEquals(of({ image_gen_style = "none" }), "", "no sentence")
+    TestRunner:assertEquals(PromptWriter.styleSentence(nil), "")
+    -- no two styles open a prompt alike: Regenerate takes the old one off by it
+    local seen = {}
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        local sentence = PromptWriter.styleSentence(s.prompt)
+        TestRunner:assertEquals(seen[sentence], nil, sentence)
+        seen[sentence] = true
     end
 end)
 TestRunner:test("cleanStyle and listedStyle: the two readers a book's own style shares with the setting (#132)", function()
@@ -626,7 +663,7 @@ TestRunner:test("provenance: who wrote it and from what; what privacy left out",
     TestRunner:assertEquals(line, "Prompt written by m from: the X-Ray entry for Mara.")
     line = PromptWriter.provenance({ failed = PromptWriter.failureText("too_long") })
     TestRunner:assert(has(line, "The prompt writer failed (an answer too long for a prompt)"), line)
-    TestRunner:assert(has(line, "from the passage as framed"), line)
+    TestRunner:assert(has(line, "from the passage as it is"), line)
     line = PromptWriter.provenance({ failed = "x", entry = { name = "Mara" } })
     TestRunner:assert(has(line, "from the entry's description"), "an entry has no passage: " .. line)
 end)

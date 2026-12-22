@@ -14239,6 +14239,7 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
                         -- window's Restore last input has them, as after a Send
                         plugin._last_input = state.words
                         picture.gen.picked = state.picked
+                        picture.gen.style_over = state.style_over
                         picture.gen.change_words = function() popup(nil, state) end
                         picture.run(state.words)
                     end },

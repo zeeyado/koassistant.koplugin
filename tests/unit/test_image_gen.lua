@@ -678,19 +678,44 @@ local function runAll()
         TestRunner:assertEquals(ImageGenerator.imageExtension("??"), "png", "unknown = png")
     end)
 
-    print("  [The frame (B461, P7, the nearby_text kind)]")
+    print("  [The plain prompt (B461, P7, the nearby_text kind; B1007)]")
+    -- The line a passage's and an X-Ray entry's plain prompt ends with, as a
+    -- written one does
+    local NO_TEXT = require("koassistant.images.prompt_writer").NO_TEXT
+    TestRunner:test("a passage as it is: the style, the note, the passage, the text around, the book, the no-text line", function()
+        TestRunner:assertEquals(ImageGenerator.buildPrompt("Mara ran.", { book_metadata = { title = "T", author = "A" },
+            window = { prev = "Before it.", next = " After it." }, note = "  from\n behind  " }, { image_gen_style = "film" }),
+            "A cinematic film still.\n\nfrom behind\n\nMara ran.\n\n"
+            .. "For context, not part of the picture:\nBefore this moment: Before it.\nAfter this moment: After it.\n\n"
+            .. "In the time and place of T by A.\n\n" .. NO_TEXT)
+        -- each part only when there is something for it
+        TestRunner:assertEquals(ImageGenerator.buildPrompt("Mara ran.", {}, {}), "An illustration.\n\nMara ran.\n\n" .. NO_TEXT,
+            "the default style in the words a plain prompt has for it, never \"a book illustration\"")
+        TestRunner:assertEquals(ImageGenerator.buildPrompt("Mara ran.", { window = { prev = "Before it." } }, { image_gen_style = "none" }),
+            "Mara ran.\n\nFor context, not part of the picture:\nBefore this moment: Before it.\n\n" .. NO_TEXT,
+            "Style None says nothing about the look")
+        -- it describes the picture and orders nothing: a small model draws an order's words
+        local p = ImageGenerator.buildPrompt("Mara ran.", { book_metadata = { title = "T", author = "A" } }, {})
+        for _idx, word in ipairs({ "Create", "Illustrate", "do not", "match the" }) do
+            TestRunner:assert(not p:find(word, 1, true), word .. " in: " .. p)
+        end
+    end)
     TestRunner:test("Book info level: None drops the identity, Title keeps the title", function()
         local opts = { book_metadata = { title = "T", author = "A" } }
         local p = ImageGenerator.buildPrompt("sel", opts, {})
-        TestRunner:assert(p:find('"T" by A', 1, true), p)
+        TestRunner:assert(p:find("\n\nIn the time and place of T by A.\n\n", 1, true), p)
         opts.book_info_level = "title"
         p = ImageGenerator.buildPrompt("sel", opts, {})
-        TestRunner:assert(p:find('"T"', 1, true) and not p:find("by A", 1, true), p)
+        TestRunner:assert(p:find("\n\nIn the time and place of T.\n\n", 1, true), p)
         opts.book_info_level = "full"
         p = ImageGenerator.buildPrompt("sel", opts, {})
-        TestRunner:assert(p:find('"T" by A', 1, true), "Full sends both")
+        TestRunner:assert(p:find("of T by A.", 1, true), "Full sends both")
         opts.book_info_level = "none"
-        TestRunner:assertEquals(ImageGenerator.buildPrompt("sel", opts, {}), "sel", "no frame left: the selection alone")
+        p = ImageGenerator.buildPrompt("sel", opts, {})
+        TestRunner:assert(not p:find("time and place", 1, true), "nothing names the book: " .. p)
+        opts.book_info_level = "full"
+        p = ImageGenerator.buildPrompt("sel", opts, { image_gen_frame_identity = false })
+        TestRunner:assert(not p:find("time and place", 1, true), "Include book title/author off: " .. p)
     end)
     TestRunner:test("the text after the selection follows the clamp", function()
         local window = { prev = "Before it.", next = " rest of the sentence. Next sentence.\nNext paragraph." }
@@ -703,7 +728,7 @@ local function runAll()
         p = ImageGenerator.buildPrompt("sel", { window = window }, {})
         TestRunner:assert(p:find("Next paragraph.", 1, true), "no limit: all of it")
     end)
-    TestRunner:test("the frame keeps about 400 characters a side; the writer reads more of the same window", function()
+    TestRunner:test("the plain prompt keeps about 400 characters a side; the writer reads more of the same window", function()
         local window = { prev = string.rep("b", 3000), next = string.rep("c", 3000) }
         -- the mock's util answers nil to everything; ASCII needs no repair
         local util = require("util")
@@ -711,8 +736,9 @@ local function runAll()
         util.fixUtf8 = function(s) return s end
         local p = ImageGenerator.buildPrompt("sel", { window = window }, {})
         util.fixUtf8 = had
-        TestRunner:assert(p:find("…" .. string.rep("b", 400) .. " […] " .. string.rep("c", 400) .. "…", 1, true)
-            and not p:find(string.rep("b", 401), 1, true), "the frame's slice: " .. #p)
+        TestRunner:assert(p:find("Before this moment: …" .. string.rep("b", 400) .. "\nAfter this moment: "
+            .. string.rep("c", 400) .. "…\n", 1, true)
+            and not p:find(string.rep("b", 401), 1, true), "the plain prompt's slice: " .. #p)
         local m = require("koassistant.images.prompt_writer").material({ passage = "sel",
             around = { before = window.prev, after = window.next } })
         TestRunner:assert(m:find(string.rep("b", 1000), 1, true) and not m:find(string.rep("b", 1001), 1, true),
@@ -768,26 +794,21 @@ local function runAll()
         TestRunner:assertEquals(needs[1].state, "never")
     end)
 
-    print("  [The framed prompt: style, note, an X-Ray entry (S5, S6, S8)]")
-    TestRunner:test("a style other than the default and the reader's note end the framed prompt", function()
-        local opts = { book_metadata = { title = "T", author = "A" }, note = "  from behind  " }
-        local p = ImageGenerator.buildPrompt("sel", opts, { image_gen_style = "watercolor" })
-        TestRunner:assert(p:find("\n\nStyle: a watercolor painting.\nThe reader's note: from behind$"), p)
-        p = ImageGenerator.buildPrompt("sel", { book_metadata = { title = "T" } }, {})
-        TestRunner:assert(not p:find("Style:", 1, true), "the default style adds nothing")
-        TestRunner:assertEquals(ImageGenerator.buildPrompt("sel", {}, {}), "sel", "no frame, no lines: the selection")
-        TestRunner:assertEquals(ImageGenerator.buildPrompt("sel", {}, { image_gen_style = "comic" }),
-            "sel\n\nStyle: a comic-book panel.", "a picked style even without a frame")
-    end)
-    TestRunner:test("buildEntryPrompt: the entry, the book per the Book info level, the article", function()
-        local entry = { name = "Solitude", type = "idea", description = "Living apart." }
-        local p = ImageGenerator.buildEntryPrompt(entry, { book_metadata = { title = "T", author = "A" } }, {})
-        TestRunner:assert(p:find("Create an illustration of an idea from a book", 1, true), p)
-        TestRunner:assert(p:find("To illustrate: Solitude: Living apart.", 1, true), p)
-        TestRunner:assert(p:find('From the book "T" by A', 1, true), p)
-        p = ImageGenerator.buildEntryPrompt({ name = "Mara", type = "person" },
-            { book_metadata = { title = "T", author = "A" }, book_info_level = "none" }, {})
-        TestRunner:assert(p:find("of a person", 1, true) and not p:find("From the book", 1, true), p)
+    print("  [An X-Ray entry's plain prompt (S8, B1007)]")
+    TestRunner:test("buildEntryPrompt: a portrait, a view or a scene by the entry's kind; a kept look in the description's place", function()
+        local book = { title = "T", author = "A" }
+        TestRunner:assertEquals(ImageGenerator.buildEntryPrompt({ name = "Solitude", type = "idea", description = "Living apart." },
+            { book_metadata = book }, {}),
+            "An illustration.\n\nA scene of Solitude: Living apart.\n\nIn the time and place of T by A.\n\n" .. NO_TEXT)
+        TestRunner:assertEquals(ImageGenerator.buildEntryPrompt({ name = "Mara", type = "person", description = "Turned the ship away." },
+            { book_metadata = book, book_info_level = "none", look = " A tall\ngirl. ", note = "at dusk" }, { image_gen_style = "ink" }),
+            "An ink drawing.\n\nat dusk\n\nA portrait of Mara: A tall girl.\n\n" .. NO_TEXT, "not what she did, and no book")
+        TestRunner:assertEquals(ImageGenerator.buildEntryPrompt({ name = "Hollowmere", type = "place" }, {}, { image_gen_style = "none" }),
+            "A view of Hollowmere\n\n" .. NO_TEXT, "the name alone; no style")
+        -- a layout says itself what kind of picture it is
+        TestRunner:assertEquals(ImageGenerator.buildEntryPrompt({ name = "Mara", type = "person", description = "A red scarf." }, {},
+            { image_gen_layout = "storyboard" }),
+            "A wordless storyboard of three or four panels in reading order.\n\nMara: A red scarf.\n\n" .. NO_TEXT)
     end)
     TestRunner:test("promptShown: the provenance line first", function()
         TestRunner:assertEquals(ImageGenerator.promptShown("the prompt", "Prompt written by m from: the passage."),
@@ -941,21 +962,21 @@ local function runAll()
                 TestRunner:assert(material:find("<style>a wordless storyboard of three or four panels in reading order</style>", 1, true),
                     material)
             end)
-            -- the writer off: the layout's words as the prompt's line, the look's after them
+            -- the writer off: the layout's words open the prompt, the look's after them
             withRun("unused", function(cap)
                 ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
                     image_gen_layout = "storyboard" }), mockSettings({}), nil, {})
                 TestRunner:assertEquals(cap.image.prompt,
-                    "Mara ran.\n\nStyle: a wordless storyboard of three or four panels in reading order.")
+                    "A wordless storyboard of three or four panels in reading order.\n\nMara ran.\n\n" .. NO_TEXT)
             end)
             withRun("unused", function(cap)
                 ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
                     image_gen_layout = "map", image_gen_style = "woodcut" }), mockSettings({}), nil, {})
-                TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: a map or diagram, drawn as a woodcut print.")
+                TestRunner:assertEquals(cap.image.prompt, "A map or diagram, drawn as a woodcut print.\n\nMara ran.\n\n" .. NO_TEXT)
             end)
         end)
     end)
-    TestRunner:test("Prompt template…: Storyboard's rule in the writer's instructions, the framed line without the writer", function()
+    TestRunner:test("Prompt template…: Storyboard's rule in the writer's instructions, its words in front without the writer", function()
         local rule = require("koassistant.images.prompt_writer").styleRule({ image_gen_layout = "storyboard" })
         local text = ImageGenerator.promptTemplateText({ image_gen_layout = "storyboard" })
         TestRunner:assert(text:find(rule, 1, true), "the rule is shown")
@@ -963,27 +984,28 @@ local function runAll()
             "another style: no rule")
         local plain = ImageGenerator.promptTemplateText({ image_gen_layout = "storyboard", image_gen_writer = false })
         TestRunner:assert(not plain:find(rule, 1, true), "the writer off: no writer, no rule")
-        TestRunner:assert(plain:find("\n\nStyle: a wordless storyboard of three or four panels in reading order.", 1, true), plain)
+        TestRunner:assert(plain:find("^A wordless storyboard of three or four panels in reading order%.\n\n"), plain)
     end)
-    TestRunner:test("a writer that fails leaves the framed prompt, said in one line", function()
+    TestRunner:test("a writer that fails leaves the plain prompt, said in one line", function()
         withApikeys({ openai = "sk-real-key" }, function()
             withRun(false, function(cap)
                 ImageGenerator._askAndRun("openai", "Mara ran to the rocks.", config(), mockSettings({}), nil,
                     { book_metadata = { title = "T", author = "A" } })
-                TestRunner:assert(cap.image.prompt:find("Passage to illustrate: Mara ran to the rocks.", 1, true),
-                    cap.image.prompt)
+                TestRunner:assertEquals(cap.image.prompt,
+                    "An illustration.\n\nMara ran to the rocks.\n\nIn the time and place of T by A.\n\n" .. NO_TEXT)
                 TestRunner:assert(cap.status_text:find("The prompt writer failed (HTTP 500: upstream down)", 1, true),
                     cap.status_text)
+                TestRunner:assert(cap.status_text:find("drawing from the passage as it is", 1, true), cap.status_text)
             end)
         end)
     end)
-    TestRunner:test("writer off: no writer request, the framed prompt", function()
+    TestRunner:test("writer off: no writer request, the plain prompt", function()
         withApikeys({ openai = "sk-real-key" }, function()
             withRun("unused", function(cap)
                 ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
                     image_gen_style = "ink" }), mockSettings({}), nil, { note = "dusk" })
                 TestRunner:assertEquals(cap.writer, nil)
-                TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: an ink drawing.\nThe reader's note: dusk")
+                TestRunner:assertEquals(cap.image.prompt, "An ink drawing.\n\ndusk\n\nMara ran.\n\n" .. NO_TEXT)
             end)
         end)
     end)
@@ -1248,15 +1270,21 @@ local function runAll()
         TestRunner:assertEquals(list(ImageGenerator.kindsSent({ around = true })), "nearby_text")
         TestRunner:assertEquals(list(ImageGenerator.kindsSent({ stored = xray, written = true, entries = 2 })), "book_text")
         TestRunner:assertEquals(list(ImageGenerator.kindsSent({ stored = xray, written = false, entries = 2 })), "",
-            "a framed prompt carries no X-Ray descriptions")
+            "a passage as it is carries no X-Ray descriptions")
         TestRunner:assertEquals(list(ImageGenerator.kindsSent({ stored = xray, entry = true })), "book_text", "the entry to draw")
         TestRunner:assertEquals(list(ImageGenerator.kindsSent({ around = true, entry = true,
             stored = { used_book_text = true, used_highlights = true } })), "nearby_text,book_text,highlights")
         TestRunner:assertEquals(list(ImageGenerator.kindsSent({})), "")
     end)
+    -- What versions until v0.26.0 sent, word for word: pictures made with them
+    -- are still drawn again
+    local OLD_FRAME = "Create an illustration of the following passage from a book. Illustrate the passage itself; "
+        .. "do not render any text, titles, or captions in the image.\n\nPassage to illustrate: Mara ran."
+    local OLD_BOOK = "\n\nThe passage is from the book \"T\" by A; match the book's setting and period."
+    local OLD_AROUND = " Surrounding text, for context only: Before. […]  After."
     TestRunner:test("promptKinds: the recorded kinds; before S7, the frame's text around", function()
         TestRunner:assertEquals(list(ImageGenerator.promptKinds({ kinds = { "nearby_text", "book_text" } })), "nearby_text,book_text")
-        local framed = ImageGenerator.buildPrompt("Mara ran.", { window = { prev = "Before.", next = " After." } }, {})
+        local framed = OLD_FRAME .. OLD_BOOK .. OLD_AROUND
         TestRunner:assertEquals(list(ImageGenerator.promptKinds({ prompt = framed })), "nearby_text", "the frame's label")
         TestRunner:assertEquals(list(ImageGenerator.promptKinds({ prompt = "Mara ran." })), "")
         TestRunner:assertEquals(list(ImageGenerator.promptKinds({ prompt = framed, kinds = {} })), "", "a recorded list wins")
@@ -1265,7 +1293,8 @@ local function runAll()
         -- line) as both, an X-Ray entry's frame as book text
         TestRunner:assertEquals(list(ImageGenerator.promptKinds({ prompt = "A girl on the rocks.",
             provenance = "Prompt written by W." })), "nearby_text,book_text")
-        local entry_frame = ImageGenerator.buildEntryPrompt({ name = "Mara", type = "person", description = "A red scarf." }, {}, {})
+        local entry_frame = "Create an illustration of a person from a book, as described below. "
+            .. "Do not render any text, titles, or captions in the image.\n\nTo illustrate: Mara: A red scarf."
         TestRunner:assertEquals(list(ImageGenerator.promptKinds({ prompt = entry_frame })), "book_text")
     end)
     TestRunner:test("makeThumbnail: made only when the file is there (the JPEG writer hides its failures)", function()
@@ -1344,19 +1373,42 @@ local function runAll()
     end)
     print("  [Regenerate in the Style now in effect, and Replace (S9)]")
     local PromptWriterT = require("koassistant.images.prompt_writer")
-    TestRunner:test("restyleFramed: the style line swapped, added or dropped; the note kept", function()
-        local framed = "Create an illustration.\n\nPassage to illustrate: Mara ran.\n\nThe passage is from the book \"T\"."
-        TestRunner:assertEquals(ImageGenerator.restyleFramed(framed .. "\n\nStyle: an ink drawing.", "a watercolor painting", false),
+    local INK, WATER, DEFAULT = "an ink drawing", "a watercolor painting", "a book illustration"
+    TestRunner:test("restyleFramed: the sentence in front swapped for the new style's, or put there; the rest untouched", function()
+        local rest = "at dusk\n\nMara ran.\n\nIn the time and place of T.\n\n" .. NO_TEXT
+        TestRunner:assertEquals(ImageGenerator.restyleFramed("An ink drawing.\n\n" .. rest, WATER, false, INK),
+            "A watercolor painting.\n\n" .. rest)
+        TestRunner:assertEquals(ImageGenerator.restyleFramed("An illustration.\n\n" .. rest, WATER, false, DEFAULT),
+            "A watercolor painting.\n\n" .. rest, "from the default, by the words a plain prompt has for it")
+        TestRunner:assertEquals(ImageGenerator.restyleFramed("An ink drawing.\n\n" .. rest, DEFAULT, true, INK),
+            "An illustration.\n\n" .. rest, "to the default")
+        -- a prompt the writer wrote (it is off now, or it failed), and words
+        -- that said themselves how the picture is made: nothing to take off
+        local written = "A girl on black rocks. " .. NO_TEXT
+        TestRunner:assertEquals(ImageGenerator.restyleFramed(written, "a comic-book panel", false, INK),
+            "A comic-book panel.\n\n" .. written)
+        TestRunner:assertEquals(ImageGenerator.restyleFramed("a photo of an owl", WATER, false, INK),
+            "A watercolor painting.\n\na photo of an owl")
+        -- what the builders make now is taken apart again, whatever is in it
+        for _idx, was in ipairs({ "illustration", "film", "comic" }) do
+            local features = { image_gen_style = was }
+            local opts = { book_metadata = { title = "T", author = "A" }, note = "at dusk", window = { prev = "Before.", next = " After." } }
+            local prompt = ImageGenerator.buildPrompt("Mara ran.", opts, features)
+            TestRunner:assertEquals(ImageGenerator.restyleFramed(prompt, WATER, false, (PromptWriterT.styleText(features))),
+                ImageGenerator.buildPrompt("Mara ran.", opts, { image_gen_style = "watercolor" }), "as if asked for in the new style")
+        end
+    end)
+    TestRunner:test("restyleFramed on a prompt recorded until v0.26.0: it keeps its shape, the style a line at its end", function()
+        local framed = OLD_FRAME .. OLD_BOOK .. OLD_AROUND
+        TestRunner:assertEquals(ImageGenerator.restyleFramed(framed .. "\n\nStyle: an ink drawing.", WATER, false, INK),
             framed .. "\n\nStyle: a watercolor painting.")
-        TestRunner:assertEquals(ImageGenerator.restyleFramed(framed, "a woodcut print", false),
+        TestRunner:assertEquals(ImageGenerator.restyleFramed(framed, "a woodcut print", false, DEFAULT),
             framed .. "\n\nStyle: a woodcut print.", "no line yet: added")
         TestRunner:assertEquals(ImageGenerator.restyleFramed(framed .. "\n\nStyle: an ink drawing.\nThe reader's note: at dusk",
-            "a book illustration", true), framed .. "\n\nThe reader's note: at dusk", "the default needs no line; the note stays")
-        TestRunner:assertEquals(ImageGenerator.restyleFramed("Mara ran.\n\nStyle: an ink drawing.", "a photograph", false),
-            "Mara ran.\n\nStyle: a photograph.", "an unframed prompt")
-        local written = "A girl on black rocks. " .. PromptWriterT.NO_TEXT
-        TestRunner:assertEquals(ImageGenerator.restyleFramed(written, "a comic-book panel", false),
-            written .. "\n\nStyle: a comic-book panel.", "a written prompt gets the line")
+            DEFAULT, true, INK), framed .. "\n\nThe reader's note: at dusk", "the default needs no line; the note stays")
+        -- a passage that went without a frame has no "illustration" in it: the style goes in front
+        TestRunner:assertEquals(ImageGenerator.restyleFramed("Mara ran.\n\nStyle: an ink drawing.\nThe reader's note: at dusk",
+            "a photograph", false, INK), "A photograph.\n\nMara ran.\n\nThe reader's note: at dusk")
     end)
     TestRunner:test("promptWritten and recordedStyle: the record, else what the prompt shows", function()
         TestRunner:assertEquals(ImageGenerator.promptWritten({ written = false, prompt = "x " .. PromptWriterT.NO_TEXT }), false)
@@ -1370,29 +1422,49 @@ local function runAll()
         withImageIndex(function()
             ImageGenerator.recordImage("a.png", nil, "p", nil, { style = "an ink drawing", written = true })
             ImageGenerator.recordImage("b.png", nil, "p", nil, { style = 7, written = "yes" })
+            -- a plain prompt ends with the no-text line too, so its "not written" must reach the file
+            ImageGenerator.recordImage("c.png", nil, "Mara ran.\n\n" .. NO_TEXT, nil, { style = "", written = false })
             local index = ImageGenerator.readIndex()
             TestRunner:assertEquals(index["a.png"].style, "an ink drawing")
             TestRunner:assertEquals(index["a.png"].written, true)
             TestRunner:assertEquals(index["b.png"].style, nil, "only a string")
             TestRunner:assertEquals(index["b.png"].written, nil, "only a boolean")
+            TestRunner:assertEquals(index["c.png"].written, false)
+            TestRunner:assertEquals(ImageGenerator.promptWritten(index["c.png"]), false, "not taken for a written one")
+            TestRunner:assertEquals(ImageGenerator.recordedStyle(index["c.png"]), "", "drawn under Style None")
         end)
     end)
-    TestRunner:test("Regenerate in another style: a framed prompt's line swapped, no request", function()
+    TestRunner:test("Regenerate in another style: a plain prompt's sentence swapped, no request; under None as it stands", function()
         withApikeys({ openai = "sk-real-key" }, function()
             withRun("unused", function(cap)
-                local prompt = "Mara ran.\n\nStyle: an ink drawing."
+                local prompt = "An ink drawing.\n\nMara ran."
                 ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
                     entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false } },
                     config({ image_gen_provider = "openai", image_gen_style = "watercolor" }), mockSettings({}))
                 TestRunner:assertEquals(cap.writer, nil, "no request")
-                TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: a watercolor painting.")
+                TestRunner:assertEquals(cap.image.prompt, "A watercolor painting.\n\nMara ran.")
             end)
             withRun("unused", function(cap)
-                local prompt = "Mara ran.\n\nStyle: a watercolor painting."
+                local prompt = "A watercolor painting.\n\nMara ran."
                 ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
                     entry = { prompt = prompt, kinds = {}, style = "a watercolor painting" } },
                     config({ image_gen_provider = "openai", image_gen_style = "watercolor" }), mockSettings({}))
                 TestRunner:assertEquals(cap.image.prompt, prompt, "the same style: as it stands")
+            end)
+            -- None asks for no look: there is nothing to change the picture to
+            withRun("unused", function(cap)
+                local prompt = "An ink drawing.\n\nMara ran."
+                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
+                    entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false } },
+                    config({ image_gen_provider = "openai", image_gen_style = "none" }), mockSettings({}))
+                TestRunner:assertEquals(cap.image.prompt, prompt)
+            end)
+            -- and a picture drawn under None takes the style set since
+            withRun("unused", function(cap)
+                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = "a red fox",
+                    entry = { prompt = "a red fox", kinds = {}, style = "", written = false } },
+                    config({ image_gen_provider = "openai", image_gen_style = "ink" }), mockSettings({}))
+                TestRunner:assertEquals(cap.image.prompt, "An ink drawing.\n\na red fox")
             end)
         end)
     end)
@@ -1414,7 +1486,7 @@ local function runAll()
                 ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
                     entry = { prompt = prompt, kinds = {}, written = true } },
                     config({ image_gen_provider = "openai", image_gen_style = "watercolor" }), mockSettings({}))
-                TestRunner:assertEquals(cap.image.prompt, prompt .. "\n\nStyle: a watercolor painting.", "the writer failed")
+                TestRunner:assertEquals(cap.image.prompt, "A watercolor painting.\n\n" .. prompt, "the writer failed")
                 TestRunner:assert(cap.status_text:find("the style is added as a line", 1, true), cap.status_text)
             end)
         end)
@@ -1426,7 +1498,7 @@ local function runAll()
                 ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, entry = { prompt = prompt, kinds = {} } },
                     config({ image_gen_provider = "openai", image_gen_style = "ink", image_gen_writer = false }), mockSettings({}))
                 TestRunner:assertEquals(cap.writer, nil)
-                TestRunner:assertEquals(cap.image.prompt, prompt .. "\n\nStyle: an ink drawing.")
+                TestRunner:assertEquals(cap.image.prompt, "An ink drawing.\n\n" .. prompt)
             end)
             withRun("unused", function(cap)
                 ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = "My own words.", edited = true,
@@ -1510,7 +1582,7 @@ local function runAll()
     TestRunner:test("Regenerate: a picture from before S7 is judged by its frame; the book's Never refuses", function()
         local Gates = require("koassistant.request.privacy_gates")
         local real_overrides = Gates.bookOverrides
-        local framed = ImageGenerator.buildPrompt("Mara ran.", { window = { prev = "Before.", next = " After." } }, {})
+        local framed = OLD_FRAME .. OLD_BOOK .. OLD_AROUND
         local ok, err = pcall(withApikeys, { openai = "sk-real-key" }, function()
             withRun("unused", function(cap)
                 ImageGenerator._regenerateImpl({ name = "x.jpg", entry = { prompt = framed }, prompt = framed },
@@ -1791,11 +1863,7 @@ local function runAll()
             end)
             -- a long typed style is cut on its button
             features.image_gen_provider = "openai"
-            local long = string.rep("a 1920s travel poster ", 8)
-            plugin.imageStyleItems = function(_self, _after)
-                return { { text_func = function() return "Custom (" .. long .. ")" end,
-                    checked_func = function() return true end, callback = function() end, opens_dialog = true } }
-            end
+            features.image_gen_style, features.image_gen_style_custom = "custom", string.rep("a 1920s travel poster ", 8)
             rows = ImageOptions.rows(plugin, {}, rebuild)
             TestRunner:assert(#rows[1].items[1].text <= 36 and rows[1].items[1].text:find("… ▾$") ~= nil,
                 "cut to share its row with the Layout: " .. rows[1].items[1].text)
@@ -2572,7 +2640,7 @@ local function runAll()
                 ImageGenerator._askAndRun("openai", "He leaned over the rail.", config(features), mockSettings(features), nil, {})
                 cap.step()
                 local notice = cap.shown[#cap.shown]
-                TestRunner:assert(notice.title:find("OpenAI's moderation refused the prompt (the passage or its framing).", 1, true),
+                TestRunner:assert(notice.title:find("OpenAI's moderation refused the prompt, so nothing was drawn.", 1, true),
                     notice.title)
                 TestRunner:assert(notice.title:find("\n\nAnother provider may draw the same prompt.", 1, true), notice.title)
                 TestRunner:assert(not notice.title:find("well-known character", 1, true),
@@ -3875,7 +3943,7 @@ local function runAll()
                 TestRunner:assertEquals(next(ImageGenerator.withBookStyle(nil, nil)), nil, "no features: an empty copy")
             end)
         end)
-        TestRunner:test("writer off: the book's style is the framed prompt's style line, the Style setting is not", function()
+        TestRunner:test("writer off: the book's style opens the plain prompt, the Style setting does not", function()
             withApikeys({ openai = "sk-real-key" }, function()
                 withBookStyles({ ["/books/b.epub"] = { "custom", "a 1970s science-fiction paperback painting" },
                         ["/books/w.epub"] = { "woodcut" } }, function()
@@ -3883,24 +3951,24 @@ local function runAll()
                         ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
                             image_gen_style = "ink" }), mockSettings({}), BOOK, {})
                         TestRunner:assertEquals(cap.image.prompt,
-                            "Mara ran.\n\nStyle: a 1970s science-fiction paperback painting.")
+                            "A 1970s science-fiction paperback painting.\n\nMara ran.\n\n" .. NO_TEXT)
                     end)
                     withRun("unused", function(cap)
                         ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
                             image_gen_style = "ink" }), mockSettings({}), { file = "/books/w.epub" }, {})
-                        TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: a woodcut print.",
+                        TestRunner:assertEquals(cap.image.prompt, "A woodcut print.\n\nMara ran.\n\n" .. NO_TEXT,
                             "a listed style of the book's")
                     end)
                     -- another book, and a picture without a book: the Style setting
                     withRun("unused", function(cap)
                         ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
                             image_gen_style = "ink" }), mockSettings({}), { file = "/books/other.epub" }, {})
-                        TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: an ink drawing.")
+                        TestRunner:assertEquals(cap.image.prompt, "An ink drawing.\n\nMara ran.\n\n" .. NO_TEXT)
                     end)
                     withRun("unused", function(cap)
                         ImageGenerator._askAndRun("openai", "Mara ran.", config({ image_gen_writer = false,
                             image_gen_style = "ink" }), mockSettings({}), nil, {})
-                        TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: an ink drawing.")
+                        TestRunner:assertEquals(cap.image.prompt, "An ink drawing.\n\nMara ran.\n\n" .. NO_TEXT)
                     end)
                 end)
             end)
@@ -3992,20 +4060,20 @@ local function runAll()
                         TestRunner:assertEquals(cap.saved.meta.style, "a map or diagram, drawn as an ink drawing")
                         TestRunner:assertEquals(cap.saved.meta.layout, nil, "the style line says it")
                     end)
-                    -- a framed prompt drawn as one scene, the Layout now Map: its last line is put in again
+                    -- a plain prompt drawn as one scene, the Layout now Map: its first sentence is put in again
                     withRun("unused", function(cap)
-                        local prompt = "Mara ran.\n\nStyle: an ink drawing."
+                        local prompt = "An ink drawing.\n\nMara ran."
                         ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
                             entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false,
                                 book_file = "/books/b.epub" } },
                             config({ image_gen_provider = "openai", image_gen_style = "ink", image_gen_layout = "map" }),
                             mockSettings({}))
-                        TestRunner:assertEquals(cap.writer, nil, "a framed prompt: no request")
-                        TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: a map or diagram, drawn as an ink drawing.")
+                        TestRunner:assertEquals(cap.writer, nil, "a plain prompt: no request")
+                        TestRunner:assertEquals(cap.image.prompt, "A map or diagram, drawn as an ink drawing.\n\nMara ran.")
                     end)
                     -- drawn as that map already: as it stands
                     withRun("unused", function(cap)
-                        local prompt = "Mara ran.\n\nStyle: a map or diagram, drawn as an ink drawing."
+                        local prompt = "A map or diagram, drawn as an ink drawing.\n\nMara ran."
                         ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
                             entry = { prompt = prompt, kinds = {}, style = "a map or diagram, drawn as an ink drawing",
                                 written = false, book_file = "/books/b.epub" } },
@@ -4041,19 +4109,19 @@ local function runAll()
         TestRunner:test("Regenerate restyles a book's picture to the book's style", function()
             withApikeys({ openai = "sk-real-key" }, function()
                 withBookStyles({ ["/books/b.epub"] = { "custom", "an etching" } }, function()
-                    -- a framed prompt of the book, drawn in ink before the book had a style
+                    -- a plain prompt of the book, drawn in ink before the book had a style
                     withRun("unused", function(cap)
-                        local prompt = "Mara ran.\n\nStyle: an ink drawing."
+                        local prompt = "An ink drawing.\n\nMara ran."
                         ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
                             entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false,
                                 book_file = "/books/b.epub" } },
                             config({ image_gen_provider = "openai", image_gen_style = "ink" }), mockSettings({}))
-                        TestRunner:assertEquals(cap.writer, nil, "a framed prompt: no request")
-                        TestRunner:assertEquals(cap.image.prompt, "Mara ran.\n\nStyle: an etching.")
+                        TestRunner:assertEquals(cap.writer, nil, "a plain prompt: no request")
+                        TestRunner:assertEquals(cap.image.prompt, "An etching.\n\nMara ran.")
                     end)
                     -- drawn in the book's style already: as it stands
                     withRun("unused", function(cap)
-                        local prompt = "Mara ran.\n\nStyle: an etching."
+                        local prompt = "An etching.\n\nMara ran."
                         ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
                             entry = { prompt = prompt, kinds = {}, style = "an etching", written = false,
                                 book_file = "/books/b.epub" } },
@@ -5163,7 +5231,7 @@ local function runAll()
                     local body = cap.body(1)
                     TestRunner:assertEquals(body.generationConfig.imageConfig.aspectRatio, "3:2")
                     TestRunner:assertEquals(body.generationConfig.imageConfig.imageSize, "2K")
-                    TestRunner:assertEquals(body.contents[1].parts[1].text, "Mara ran.\n\nStyle: a watercolor painting.")
+                    TestRunner:assertEquals(body.contents[1].parts[1].text, "A watercolor painting.\n\nMara ran.")
                 end)
             end)
         end)
@@ -5591,7 +5659,7 @@ local function runAll()
             local typed = styled("Custom (oil on canvas, rough. Thick paint)")
             TestRunner:assertEquals(tidy(line(typed, AGAIN, typed, SOURCE)), line(typed, SOURCE))
             -- the first picture's own line is never taken for a round's, though the writer failed there too
-            local FRAMED = "The prompt writer failed (no answer), so the picture was made from the passage as framed."
+            local FRAMED = "The prompt writer failed (no answer), so the picture was made from the passage as it is."
             TestRunner:assertEquals(tidy(line(AGAIN, AGAIN, FRAMED)), line(AGAIN, FRAMED))
             TestRunner:assertEquals(tidy(FRAMED), FRAMED)
             -- the lines under the first stay, the same one once
@@ -6470,7 +6538,7 @@ local function runAll()
                 end)
             end)
         end)
-        TestRunner:test("Illustrate…: the entry's kept look after its description; with Passage as is, a line of the entry's own prompt", function()
+        TestRunner:test("Illustrate…: the entry's kept look beside its description; with Entry as is, in the description's place", function()
             local entry = { name = "Gil Rook", type = "person", description = "Grafts the salt-apple rows." }
             withApikeys({ openai = "sk-real-key" }, function()
                 withKept(GIL_LOOK, function()
@@ -6488,26 +6556,27 @@ local function runAll()
                         TestRunner:assert(cap.saved.provenance:find("the X-Ray entry for Gil Rook, the look you kept for Gil Rook", 1, true),
                             cap.saved.provenance)
                     end)
-                    -- the writer off: the entry's own frame carries it
+                    -- the writer off: the entry's plain prompt says how they look, not what they do
                     withTransport(drawn(), function(cap)
                         ImageGenerator._askAndRun("openai", "Gil Rook",
                             config({ enable_book_text_extraction = true, image_gen_writer = false }), mockSettings({}), BOOK, { entry = entry })
                         TestRunner:assertEquals(#cap.writers, 0)
-                        TestRunner:assert(cap.body(1).prompt:find("\nHow this person looks: " .. LOOK, 1, true), cap.body(1).prompt)
+                        TestRunner:assert(cap.body(1).prompt:find("\n\nA portrait of Gil Rook: " .. LOOK .. "\n\n", 1, true), cap.body(1).prompt)
+                        TestRunner:assert(not cap.body(1).prompt:find("Grafts", 1, true), cap.body(1).prompt)
                     end)
-                    -- a writer that fails falls back on the entry's frame, the look in it
+                    -- a writer that fails falls back on that plain prompt, the look in it
                     withTransport({ writer = function() return false end, respond = function() return 200, PICTURE end }, function(cap)
                         ImageGenerator._askAndRun("openai", "Gil Rook", config({ enable_book_text_extraction = true }),
                             mockSettings({}), BOOK, { entry = entry })
-                        TestRunner:assert(cap.body(1).prompt:find("\nHow this person looks: " .. LOOK, 1, true), cap.body(1).prompt)
+                        TestRunner:assert(cap.body(1).prompt:find("\n\nA portrait of Gil Rook: " .. LOOK .. "\n\n", 1, true), cap.body(1).prompt)
                     end)
                 end)
-                -- a person with no kept look: the entry's prompt as it was
+                -- a person with no kept look: by the X-Ray's description
                 withKept({}, function()
                     withTransport(drawn(), function(cap)
                         ImageGenerator._askAndRun("openai", "Gil Rook",
                             config({ enable_book_text_extraction = true, image_gen_writer = false }), mockSettings({}), BOOK, { entry = entry })
-                        TestRunner:assert(not cap.body(1).prompt:find("How this person looks", 1, true), cap.body(1).prompt)
+                        TestRunner:assert(cap.body(1).prompt:find("\n\nA portrait of Gil Rook: Grafts the salt-apple rows.\n\n", 1, true), cap.body(1).prompt)
                     end)
                 end)
             end)
@@ -6987,62 +7056,57 @@ local function runAll()
 
         print("  [A picture in the reader's own words (B965)]")
         local PromptWriter = require("koassistant.images.prompt_writer")
-        -- The block that lets the words say how the picture is made, as it was
-        -- measured: an earlier wording ("Style: ..., unless the words above say
-        -- otherwise.") drew a photo asked for as an illustration
-        local OWN_KIND = "\n\nIf the words above say what kind of picture this is (a photo, an oil painting, a cartoon), "
-            .. "make exactly that kind of picture. Only if they do not, make it "
-        local AS_DEFAULT = OWN_KIND .. "a book illustration."
-        TestRunner:test("buildWordsPrompt: the words first and unchanged; the style gives way to them; outside a book nothing else", function()
-            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("A photo of an owl.", {}, {}), "A photo of an owl." .. AS_DEFAULT)
-            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("an owl", nil, { image_gen_style = "ink" }),
-                "an owl" .. OWN_KIND .. "an ink drawing.")
-            -- a style typed with a full stop does not end the line early
-            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("an owl", nil,
-                { image_gen_style = "custom", image_gen_style_custom = "a 1920s travel poster." }),
-                "an owl" .. OWN_KIND .. "a 1920s travel poster.")
-            -- a layout the reader picked is asked for whatever the words say, its look with it
-            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("a cartoon of an owl hunting", nil, { image_gen_layout = "storyboard" }),
-                "a cartoon of an owl hunting\n\nThe kind of picture: a wordless storyboard of three or four panels in reading order.")
-            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("the owl's wood", nil, { image_gen_layout = "map", image_gen_style = "ink" }),
-                "the owl's wood\n\nThe kind of picture: a map or diagram, drawn as an ink drawing.")
+        local build = ImageGenerator.buildWordsPrompt
+        TestRunner:test("buildWordsPrompt: the words whole and unchanged under the style; outside a book nothing else", function()
+            TestRunner:assertEquals(build("an owl", nil, {}), "An illustration.\n\nan owl")
+            TestRunner:assertEquals(build("an owl", {}, { image_gen_style = "ink" }), "An ink drawing.\n\nan owl")
+            -- a style typed with a full stop does not end in two
+            TestRunner:assertEquals(build("an owl", nil, { image_gen_style = "custom", image_gen_style_custom = "a 1920s travel poster." }),
+                "A 1920s travel poster.\n\nan owl")
+            TestRunner:assertEquals(build("an owl", nil, { image_gen_style = "none" }), "an owl", "None: just the words")
             -- nothing says there is to be no text: a poster with a title is the reader's to ask for
-            TestRunner:assert(not ImageGenerator.buildWordsPrompt("a poster that says HOLLOWMERE", {}, {}):find("no text", 1, true))
+            TestRunner:assert(not build("a poster that says HOLLOWMERE", {}, {}):find("no text", 1, true))
+        end)
+        TestRunner:test("buildWordsPrompt: words that say how the picture is made go without the Style, unless the reader put it over them", function()
+            local film = { image_gen_style = "film" }
+            TestRunner:assertEquals(build("A photo of an owl.", {}, film), "A photo of an owl.")
+            TestRunner:assertEquals(build("A photo of an owl.", { style_over = true }, film), "A cinematic film still.\n\nA photo of an owl.")
+            TestRunner:assertEquals(build("a man with a photo of his wife", {}, film), "A cinematic film still.\n\na man with a photo of his wife",
+                "a photo IN the picture")
+            -- a picked layout is another thing than the look: it goes either way, alone where the words have the look
+            TestRunner:assertEquals(build("a cartoon of an owl hunting", nil, { image_gen_layout = "storyboard", image_gen_style = "ink" }),
+                "A wordless storyboard of three or four panels in reading order.\n\na cartoon of an owl hunting")
+            TestRunner:assertEquals(build("the owl's wood", nil, { image_gen_layout = "map", image_gen_style = "ink" }),
+                "A map or diagram, drawn as an ink drawing.\n\nthe owl's wood")
         end)
         TestRunner:test("buildWordsPrompt in a book: who the words name, by the kept look or the description, and the book by the Book info level", function()
             local meta = { title = "Salt", author = "A. Writer" }
             local entries = { { name = "Gil Rook", type = "person", description = "Grafts the rows." },
                 { name = "Hollowmere", type = "place", description = "A drowned village." },
                 { name = "Nobody", type = "person" } }
-            local prompt = ImageGenerator.buildWordsPrompt("Gil Rook at Hollowmere", { entries = entries,
-                looks = { { name = "Gil Rook", text = LOOK } }, book_metadata = meta }, {})
-            TestRunner:assert(prompt:find("^Gil Rook at Hollowmere\n\n"), prompt)
-            TestRunner:assert(prompt:find("\n- Gil Rook (person): " .. LOOK .. "\n- Hollowmere (place): A drowned village.\n", 1, true),
-                "the kept look instead of the description, the place by its description: " .. prompt)
-            TestRunner:assert(not prompt:find("Grafts the rows", 1, true), "not both")
-            TestRunner:assert(not prompt:find("Nobody", 1, true), "an entry with nothing to say is no line")
-            TestRunner:assert(prompt:find('the book "Salt" by A. Writer', 1, true), prompt)
-            local title_only = ImageGenerator.buildWordsPrompt("x", { book_metadata = meta, book_info_level = "title" }, {})
-            TestRunner:assert(title_only:find('the book "Salt":', 1, true) and not title_only:find("A. Writer", 1, true), title_only)
-            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("x", { book_metadata = meta, book_info_level = "none" }, {}),
-                "x" .. AS_DEFAULT, "nothing names the book")
-            TestRunner:assert(not ImageGenerator.buildWordsPrompt("x", { book_metadata = meta }, { image_gen_frame_identity = false })
-                :find("Salt", 1, true), "Include book title/author off")
+            TestRunner:assertEquals(build("Gil Rook at Hollowmere", { entries = entries,
+                looks = { { name = "Gil Rook", text = LOOK } }, book_metadata = meta }, {}),
+                "An illustration.\n\nGil Rook at Hollowmere\n\nGil Rook: " .. LOOK .. "\nHollowmere: A drowned village.\n\n"
+                .. "In the time and place of Salt by A. Writer.",
+                "the kept look instead of the description, the place by its own; an entry with nothing to say is no line")
+            TestRunner:assertEquals(build("x", { book_metadata = meta, book_info_level = "title" }, {}),
+                "An illustration.\n\nx\n\nIn the time and place of Salt.")
+            TestRunner:assertEquals(build("x", { book_metadata = meta, book_info_level = "none" }, {}),
+                "An illustration.\n\nx", "nothing names the book")
+            TestRunner:assertEquals(build("x", { book_metadata = meta }, { image_gen_frame_identity = false }),
+                "An illustration.\n\nx", "Include book title/author off")
         end)
-        TestRunner:test("restyleFramed under the reader's own words: the style asked for now, whatever the words call the picture", function()
-            local prompt = ImageGenerator.buildWordsPrompt("a photo of an owl", nil, { image_gen_style = "ink" })
-            local woodcut = "a photo of an owl\n\nThe kind of picture: a woodcut print, whatever the words above call it."
-            TestRunner:assertEquals(ImageGenerator.restyleFramed(prompt, "a woodcut print", false), woodcut)
-            TestRunner:assertEquals(ImageGenerator.restyleFramed(woodcut, "a book illustration", true),
-                "a photo of an owl\n\nThe kind of picture: a book illustration, whatever the words above call it.",
+        TestRunner:test("restyleFramed under the reader's own words: the style asked for now goes in front of them, and only once", function()
+            local restyle, ink, wood = ImageGenerator.restyleFramed, "an ink drawing", "a woodcut print"
+            TestRunner:assertEquals(restyle(build("an owl", nil, { image_gen_style = "ink" }), wood, false, ink), "A woodcut print.\n\nan owl")
+            local photo = restyle(build("a photo of an owl", nil, { image_gen_style = "ink" }), wood, false, ink)
+            TestRunner:assertEquals(photo, "A woodcut print.\n\na photo of an owl", "whatever the words call the picture")
+            TestRunner:assertEquals(restyle(photo, "a book illustration", true, wood), "An illustration.\n\na photo of an owl",
                 "again, and to the default: swapped, never added to")
-            local panels = ImageGenerator.buildWordsPrompt("an owl hunting", nil, { image_gen_layout = "storyboard" })
-            TestRunner:assertEquals(ImageGenerator.restyleFramed(panels, "a pencil sketch", false),
-                "an owl hunting\n\nThe kind of picture: a pencil sketch, whatever the words above call it.")
             -- what the reader wrote in several paragraphs stays whole
-            local long = ImageGenerator.buildWordsPrompt("An owl.\n\nStyle: like my aunt's drawings.", nil, {})
-            TestRunner:assertEquals(ImageGenerator.restyleFramed(long, "a pencil sketch", false),
-                "An owl.\n\nStyle: like my aunt's drawings.\n\nThe kind of picture: a pencil sketch, whatever the words above call it.")
+            local long = build("An owl.\n\nStyle: like my aunt's drawings.", nil, {})
+            TestRunner:assertEquals(restyle(long, "a pencil sketch", false, "a book illustration"),
+                "A pencil sketch.\n\nAn owl.\n\nStyle: like my aunt's drawings.")
         end)
         -- The run, with the book's X-Ray and its kept looks
         local function withXray(book, fn)
@@ -7065,8 +7129,7 @@ local function runAll()
                         for _j, w in ipairs(cap.shown) do
                             TestRunner:assertEquals(w.buttons, nil, "and no question: the words are the reader's own")
                         end
-                        TestRunner:assertEquals(cap.image.prompt,
-                            ImageGenerator.buildWordsPrompt("a photo of an owl", nil, {}))
+                        TestRunner:assertEquals(cap.image.prompt, "a photo of an owl", "a photo, as they say: no style")
                     end)
                 end
                 withRun("A photograph of a barn owl on a post at dusk. The sign says \"KEEP OUT\".", function(cap)
@@ -7085,8 +7148,37 @@ local function runAll()
                 -- the writer fails: the words as typed
                 withRun(false, function(cap)
                     ImageGenerator._askAndRun("openai", "an owl", config({ image_gen_words_writer = true }), mockSettings({}), nil, { words = true })
-                    TestRunner:assertEquals(cap.image.prompt, ImageGenerator.buildWordsPrompt("an owl", nil, {}))
+                    TestRunner:assertEquals(cap.image.prompt, "An illustration.\n\nan owl")
                     TestRunner:assert(cap.status_text:find("drawing from your words as typed", 1, true), cap.status_text)
+                end)
+            end)
+        end)
+        TestRunner:test("the run: the Style the reader put over their words goes with them, typed or written by AI", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                local function run(features, style_over, answer)
+                    local got
+                    withRun(answer or "unused", function(cap)
+                        ImageGenerator._askAndRun("openai", "a photo of an owl", config(features), mockSettings({}), nil,
+                            { words = true, style_over = style_over })
+                        got = { prompt = cap.image.prompt, system = cap.writer and cap.writer.cfg.system.text,
+                            material = cap.writer and cap.writer.messages[#cap.writer.messages].content }
+                    end)
+                    return got
+                end
+                TestRunner:assertEquals(run({ image_gen_style = "ink" }).prompt, "a photo of an owl")
+                TestRunner:assertEquals(run({ image_gen_style = "ink" }, true).prompt, "An ink drawing.\n\na photo of an owl")
+                local written = { image_gen_style = "ink", image_gen_words_writer = true }
+                local got = run(written, nil, "A photograph of an owl.")
+                TestRunner:assert(not got.material:find("<style>", 1, true), "the writer is not told a style the words overrule: " .. got.material)
+                got = run(written, true, "An ink drawing of an owl.")
+                TestRunner:assert(got.material:find("<style>an ink drawing</style>", 1, true), got.material)
+                TestRunner:assertEquals(got.system, PromptWriter.wordsSystemText({ style_over = true }))
+                TestRunner:assert(got.system:find("whatever the request calls it", 1, true), got.system)
+                -- words that leave it open: the style as material, and the usual rule
+                withRun("An owl.", function(cap)
+                    ImageGenerator._askAndRun("openai", "an owl", config(written), mockSettings({}), nil, { words = true })
+                    TestRunner:assert(cap.writer.messages[#cap.writer.messages].content:find("<style>an ink drawing</style>", 1, true))
+                    TestRunner:assertEquals(cap.writer.cfg.system.text, PromptWriter.wordsSystemText({}))
                 end)
             end)
         end)
@@ -7101,14 +7193,14 @@ local function runAll()
                         ImageGenerator._askAndRun("openai", "Gil Rook at the gate", config({ enable_book_text_extraction = true }),
                             mockSettings({}), info, opts())
                         TestRunner:assertEquals(cap.writer, nil)
-                        TestRunner:assert(cap.image.prompt:find("- Gil Rook (person): " .. LOOK, 1, true), cap.image.prompt)
-                        TestRunner:assert(cap.image.prompt:find('"Salt" by A', 1, true), cap.image.prompt)
+                        TestRunner:assert(cap.image.prompt:find("\n\nGil Rook: " .. LOOK .. "\n\n", 1, true), cap.image.prompt)
+                        TestRunner:assert(cap.image.prompt:find("In the time and place of Salt by A.", 1, true), cap.image.prompt)
                         -- a name the words hold and the reader took off the list stays out
                         local o = opts()
                         o.picked = {}
                         ImageGenerator._askAndRun("openai", "Gil Rook at the gate", config({ enable_book_text_extraction = true }),
                             mockSettings({}), info, o)
-                        TestRunner:assert(not cap.image.prompt:find("- Gil Rook", 1, true), cap.image.prompt)
+                        TestRunner:assert(not cap.image.prompt:find("Gil Rook: ", 1, true), cap.image.prompt)
                     end)
                     -- book text on Ask: the question names the descriptions, and only the image provider
                     withRun("unused", function(cap)
@@ -7216,6 +7308,75 @@ local function runAll()
                 end)
             end)
         end)
+        TestRunner:test("the Style button under words that say how the picture is made: from your words, and a way back for this picture", function()
+            local features = { image_gen_provider = "openai", image_gen_style = "film" }
+            local popup
+            local plugin = {
+                settings = { data = { features = features },
+                    readSetting = function(_self, k) return k == "features" and features or nil end,
+                    saveSetting = function(_self, k, v) if k == "features" then features = v end end,
+                    flush = function() end },
+                updateConfigFromSettings = function() end,
+                getCurrentModel = function() return "claude-big" end,
+                imageStyleItems = function()
+                    return { { text = "Watercolor", checked_func = function() return features.image_gen_style == "watercolor" end,
+                        callback = function() features.image_gen_style = "watercolor" end } }
+                end,
+                showQuickSettingsPopup = function(_self, title, items, _close, on_close)
+                    popup = { title = title, items = items, on_close = on_close }
+                end,
+            }
+            local state = { words = "a photo of an owl" }
+            local spec = { words = true, state = state }
+            local function style()
+                for _idx, r in ipairs(ImageOptions.rows(plugin, spec, function() end)) do
+                    if r.id == "style" then return r.items[1] end
+                end
+            end
+            withApikeys({ openai = "sk-real-key" }, function()
+                TestRunner:assertEquals(style().text, "Style: from your words ▾")
+                style().callback()
+                TestRunner:assertEquals(popup.title, "Style")
+                local texts = {}
+                for _idx, it in ipairs(popup.items) do texts[#texts + 1] = it.text end
+                TestRunner:assertEquals(table.concat(texts, " | "), "From your words: photo | Film still | Another style…")
+                TestRunner:assert(popup.items[1].checked_func() and not popup.items[2].checked_func())
+                -- the Style after all: this picture's own, no setting
+                popup.items[2].callback()
+                TestRunner:assertEquals(state.style_over, true)
+                TestRunner:assertEquals(style().text, "Style: Film still ▾")
+                TestRunner:assertEquals(features.image_gen_style, "film")
+                -- and back to the words
+                style().callback()
+                TestRunner:assert(popup.items[2].checked_func() and not popup.items[1].checked_func())
+                popup.items[1].callback()
+                TestRunner:assertEquals(style().text, "Style: from your words ▾")
+                -- Another style…: the usual list; closed without a pick, the words still say it
+                style().callback()
+                popup.items[3].callback()
+                TestRunner:assertEquals(popup.items[1].text, "Watercolor")
+                popup.on_close()
+                TestRunner:assertEquals(state.style_over, nil)
+                -- a style picked there is the setting, and goes over these words
+                style().callback()
+                popup.items[3].callback()
+                popup.items[1].callback()
+                popup.on_close()
+                TestRunner:assertEquals(features.image_gen_style, "watercolor")
+                TestRunner:assertEquals(state.style_over, true)
+                TestRunner:assertEquals(style().text, "Style: Watercolor ▾")
+                -- it was picked over THOSE words: others are asked afresh
+                ImageOptions.setWords(state, nil, "an oil painting of a ship")
+                TestRunner:assertEquals(style().text, "Style: from your words ▾")
+                ImageOptions.setWords(state, nil, "a ship")
+                TestRunner:assertEquals(style().text, "Style: Watercolor ▾", "words that leave it open: the setting")
+                style().callback()
+                TestRunner:assertEquals(popup.items[1].text, "Watercolor", "and its list at once")
+                -- a passage's picture has no words of the reader's own
+                spec = { state = { words = "a photo of an owl" } }
+                TestRunner:assertEquals(style().text, "Style: Watercolor ▾")
+            end)
+        end)
         TestRunner:test("Settings: Write out your own words with AI is off by default, and Prompt writer is live while either writes", function()
             local schema = require("koassistant.ui.settings_schema")
             TestRunner:assertEquals(schema:getItemById("image_gen_words_writer").default, false)
@@ -7230,8 +7391,10 @@ local function runAll()
         end)
         TestRunner:test("the template shown for it: the words as typed, or the writer's instructions and the fallback", function()
             local plain = ImageGenerator.wordsTemplateText({})
-            TestRunner:assert(plain:find("^{your words}\n\n"), plain)
-            TestRunner:assert(plain:find("{book title}", 1, true) and plain:find("Only if they do not, make it a book illustration.", 1, true), plain)
+            TestRunner:assert(plain:find("^An illustration%.\n\n{your words}\n\n"), plain)
+            TestRunner:assert(plain:find("{book title}", 1, true) and plain:find("(The first line is the style.", 1, true), plain)
+            local none = ImageGenerator.wordsTemplateText({ image_gen_style = "none" })
+            TestRunner:assert(none:find("^{your words}\n\n") and not none:find("The first line is the style", 1, true), none)
             local written = ImageGenerator.wordsTemplateText({ image_gen_words_writer = true })
             TestRunner:assert(written:find("<reader_request>{your words}</reader_request>", 1, true), written)
             TestRunner:assert(written:find(plain, 1, true), "the fallback is the plain one")

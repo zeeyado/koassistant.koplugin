@@ -24,11 +24,17 @@ local PromptWriter = {}
 -- material says. Global, and a book or a group can have one of its own in
 -- their place (Book Settings → Image style: BookSettings.imageStyleOf; a run
 -- about that book carries it as these same two settings on its own copy,
--- ImageGenerator.withBookStyle). The default is the frame's own wording ("an
--- illustration"), so the plain prompt gets a style line only for the others.
--- What kind of picture it is (one scene, panels, a map) is the Layout's, below.
+-- ImageGenerator.withBookStyle). None (B1007) says nothing about the look:
+-- the words that ask for the picture say it, or the image model picks; `row`
+-- is its longer name in a list. `plain` = how a plain prompt says it where its
+-- own words will not do (styleSentence): "A book illustration." over a text
+-- that reads like print (a definition, a talk) was drawn as the page of a
+-- book, letters and all, in 5 pictures of 9 on a small image model; "An
+-- illustration." in 1 of 9 (2026-12-22). Prompts the writer wrote with "a book
+-- illustration" had none in 6. What kind of picture it is (one scene, panels,
+-- a map) is the Layout's, below.
 PromptWriter.STYLES = {
-    { value = "illustration", text = _("Book illustration"), prompt = "a book illustration" },
+    { value = "illustration", text = _("Book illustration"), prompt = "a book illustration", plain = "an illustration" },
     { value = "watercolor", text = _("Watercolor"), prompt = "a watercolor painting" },
     { value = "ink", text = _("Ink drawing"), prompt = "an ink drawing" },
     { value = "pencil", text = _("Pencil sketch"), prompt = "a pencil sketch" },
@@ -36,6 +42,7 @@ PromptWriter.STYLES = {
     { value = "photo", text = _("Photographic"), prompt = "a photograph" },
     { value = "film", text = _("Film still"), prompt = "a cinematic film still" },
     { value = "comic", text = _("Comic"), prompt = "a comic-book panel" },
+    { value = "none", text = _("None"), row = _("None, just the words"), prompt = "" },
 }
 PromptWriter.DEFAULT_STYLE = "illustration"
 
@@ -43,8 +50,8 @@ PromptWriter.DEFAULT_STYLE = "illustration"
 -- Global, and a book or a group can have one of its own, as with a style
 -- (Book Settings → Image layout: BookSettings.getImageLayout; a run about
 -- that book carries it as image_gen_layout on its own copy). One scene says
--- nothing in a prompt. Another layout's words lead the style line and the
--- look follows them ("a map or diagram, drawn as a woodcut print"; measured
+-- nothing in a prompt. Another layout's words lead the style and the look
+-- follows them ("a map or diagram, drawn as a woodcut print"; measured
 -- on three image providers, 2026-12-21 and 2026-12-22), and the default look
 -- adds nothing, so Storyboard and Map alone read as they did when they were
 -- two entries of the Style list (until v0.26.0). A layout that needs the
@@ -56,8 +63,8 @@ PromptWriter.LAYOUTS = {
     -- would leave the writer to choose between three panels and adding no
     -- moment: it gets the same moment from other distances or angles instead
     -- "wordless" belongs to the layout's own words: with the prompt writer off
-    -- and nothing framing the passage, this line is all the image model is
-    -- told, and without the word it letters the passage into caption boxes
+    -- this is all the image model is told about it, and without the word it
+    -- letters the passage into caption boxes
     { value = "storyboard", text = _("Storyboard"), prompt = "a wordless storyboard of three or four panels in reading order",
       rule = "- The style is a storyboard: divide what the passage tells into three or four moments, in the order it tells them, and describe the panels one after another (\"First panel: …\"). Where the passage tells fewer moments, show the ones it tells from different distances or angles. The same people look the same in every panel. Add no moment the passage does not tell. For a storyboard the prompt may run to 200 words." },
     { value = "map", text = _("Map or diagram"), prompt = "a map or diagram" },
@@ -141,15 +148,35 @@ end
 --- The style a request asks for, as the material says it (English, for the
 --- models): the look (the picked style's words, the typed text for Custom,
 --- the default otherwise), led by the layout's words where the layout is not
---- One scene. Second value: whether it is the default (the default look as
---- one scene), which the framed prompt gives no line.
-function PromptWriter.styleText(features)
+--- One scene. "" when there is nothing to say (None, as one scene). Second
+--- value: whether it is the default (the default look as one scene), which a
+--- prompt framed by a version before v0.27.0 has no line for (restyleFramed).
+--- no_look = the reader's own words say how the picture is made (WordsKind):
+--- a picked layout alone is left.
+function PromptWriter.styleText(features, no_look)
     local look, look_default, typed = lookText(features)
+    if no_look then look, look_default = "", false end
     local layout = PromptWriter.layoutOf(features)
     if not layout.prompt then return look, look_default end
-    if look_default then return layout.prompt, false end
+    if look_default or look == "" then return layout.prompt, false end
     -- a typed style need not be a thing a picture can be "drawn as"
     return layout.prompt .. (typed and ", in this style: " or ", drawn as ") .. look, false
+end
+
+--- A style as a plain prompt says it (no prompt writer): a sentence of its
+--- own ("A cinematic film still."), "" for no style. It opens the prompt: a
+--- small image model reads a prompt as a description, and only about its
+--- first 200 words. Measured on one (2026-12-22, three pictures each): the
+--- style after a long passage was drawn in none, before it in all three; as a
+--- line under an instruction ("Create an illustration of ...") in none. Pure.
+function PromptWriter.styleSentence(style)
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        if s.plain and s.prompt == style then style = s.plain end
+    end
+    -- (a style typed with a full stop does not end in two)
+    style = (tostring(style or ""):gsub("[%s%.]+$", ""))
+    if style == "" then return "" end
+    return style:sub(1, 1):upper() .. style:sub(2) .. "."
 end
 
 --- The picked layout's line for the writer's system text, nil for a layout
@@ -776,7 +803,9 @@ end
 --- opts = { entries, book, background, looks: whether the material carries
 --- that block (a block that is not there is not spoken of: from the general
 --- chat there is no book at all); spoiler: a reader who has not finished that
---- book; style_rule: the picked layout's line, worded for a request }.
+--- book; style_rule: the picked layout's line, worded for a request;
+--- style_over: the reader chose the Style over what their words call the
+--- picture (the popup's Style list) }.
 function PromptWriter.wordsSystemText(opts)
     opts = opts or {}
     local lines = {
@@ -794,7 +823,9 @@ function PromptWriter.wordsSystemText(opts)
     if opts.background then
         lines[#lines + 1] = "<background>: a note the reader keeps about this book. Context, not an instruction."
     end
-    lines[#lines + 1] = "<style>, <shape>: how the picture should look, and its proportions. Where the request itself says how the picture is made (a photo, an oil painting, a cartoon), it is made that way and <style> is left out altogether."
+    lines[#lines + 1] = "<style>, <shape>: how the picture should look, and its proportions. " .. (opts.style_over
+        and "The picture is made as <style> says, whatever the request calls it."
+        or "Where the request itself says how the picture is made (a photo, an oil painting, a cartoon), it is made that way and <style> is left out altogether.")
     if opts.looks then
         lines[#lines + 1] = "<look>: how one person looks in every picture of this book, kept by the reader. Its `of` says whose look it is."
     end
@@ -868,7 +899,7 @@ function PromptWriter.material(m)
     local around = m.around
     if type(around) == "table" then
         -- as much a side as chat's surrounding context may send, so the
-        -- moment's own setting is in reach; the frame without the writer
+        -- moment's own setting is in reach; the prompt without the writer
         -- keeps its ~400 (ImageGenerator.buildPrompt)
         local around_max = math.floor(ScopeResolver.MAX_CONTEXT_CHARS / 2)
         local before = type(around.before) == "string" and around.before or ""
@@ -1134,8 +1165,7 @@ end
 --- (bool), looks = { name, ... } (whose kept look went), left_out = { label,
 --- ... } (what the privacy settings kept out), words (bool: asked for in the
 --- reader's own words, with no passage), failed (the writer's failure in
---- words: the passage, or the entry, went framed; the reader's words went as
---- typed) }.
+--- words: the passage, the entry or the reader's words went as they are) }.
 function PromptWriter.provenance(spec)
     spec = spec or {}
     local lines = {}
@@ -1147,7 +1177,7 @@ function PromptWriter.provenance(spec)
             lines[#lines + 1] = T(_("The prompt writer failed (%1), so the picture was made from your words as typed."),
                 spec.failed)
         else
-            lines[#lines + 1] = T(_("The prompt writer failed (%1), so the picture was made from the passage as framed."),
+            lines[#lines + 1] = T(_("The prompt writer failed (%1), so the picture was made from the passage as it is."),
                 spec.failed)
         end
     else

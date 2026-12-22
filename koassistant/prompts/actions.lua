@@ -745,7 +745,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         description = _("Generate an image of the selected passage."),
         context = "highlight",
         local_handler = "image_gen",
-        local_note = _("This action skips the chat pipeline. With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt from the material below (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the framed prompt goes straight to the image provider. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Advanced → Image Generation)."),
+        local_note = _("This action skips the chat pipeline. With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt from the material below (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the passage goes straight to the image provider, as the prompt below. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Advanced → Image Generation)."),
         requires_image_provider = true,
         in_highlight_menu = 9,  -- A9 pare-down 2026-08-17: last, it is conditional (maintainer)
         exclude_from_compact = true,
@@ -1600,7 +1600,7 @@ local IMAGE_WORDS = {
     description = _("Draws a picture from your own words: type what to draw, then tap this. With nothing typed, it asks. In a book, the picture can use the book's image style and its X-Ray entries."),
     context = "book+general",
     local_handler = "image_words",
-    local_note = _("This action skips the chat pipeline: your words go to the image provider as you typed them, with the style. Prompt → Written by AI, in the popup a tap opens, has the prompt writer turn them into a full prompt first (one more request). In a book, the X-Ray entries on the popup's list go along, and the book's title and author as Send book info says. From the general chat nothing about a book goes along."),
+    local_note = _("This action skips the chat pipeline: your words go to the image provider as you typed them, after the style (left out when your words say how the picture is made, such as \"a photo of …\"). Prompt → Written by AI, in the popup a tap opens, has the prompt writer turn them into a full prompt first (one more request). In a book, the X-Ray entries on the popup's list go along, and the book's title and author as Send book info says. From the general chat nothing about a book goes along."),
     requires_image_provider = true,
     in_general_menu = 1,
     exclude_from_compact = true,

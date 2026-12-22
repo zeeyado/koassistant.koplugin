@@ -903,7 +903,7 @@ function ImageGenerator.errorMessage(code, body)
             local stage = str(details.moderation_stage)
             local head
             if stage == "input" then
-                head = _("OpenAI's moderation refused the prompt (the passage or its framing).")
+                head = _("OpenAI's moderation refused the prompt, so nothing was drawn.")
             elseif stage == "output" then
                 head = _("OpenAI's moderation refused the picture it made.")
             else
@@ -975,6 +975,10 @@ function ImageGenerator.recordImage(filename, book_info, prompt, provenance, met
         and require("koassistant.request.scope_resolver").utf8Head(meta.description, 300) or nil
     local screen = type(meta.screen) == "table" and meta.screen or {}
     local screen_w, screen_h = tonumber(screen.w), tonumber(screen.h)
+    -- (false is kept as false: promptWritten reads a record without it by the
+    -- prompt's last line, which a plain prompt has too)
+    local written
+    if type(meta.written) == "boolean" then written = meta.written end
     index[filename] = {
         book_file = book_info and book_info.file or nil,
         book_title = book_info and book_info.file and book_info.title or nil,
@@ -992,7 +996,7 @@ function ImageGenerator.recordImage(filename, book_info, prompt, provenance, met
         caps = type(meta.caps) == "table" and meta.caps or nil,
         kinds = meta.kinds,
         style = type(meta.style) == "string" and meta.style or nil,
-        written = type(meta.written) == "boolean" and meta.written or nil,
+        written = written,
         -- B486: the X-Ray entries the picture shows, by name (the entry drawn,
         -- or the ones the passage, the note and the reader's picks name)
         entries = type(meta.entries) == "table" and #meta.entries > 0 and meta.entries or nil,
@@ -1234,9 +1238,11 @@ function ImageGenerator.looksFor(file, ui, data, entry, entries)
     return out
 end
 
--- The frame's label for the text around the passage (buildPrompt), and the
--- words that open an X-Ray entry's frame (buildEntryPrompt): a prompt
--- recorded before S7 carries those kinds when it carries these
+-- The frame around a passage or an X-Ray entry until v0.26.0, as recorded
+-- prompts still have it: how it opens (restyleFramed), its label for the text
+-- around the passage and its words for an entry (promptKinds: a prompt
+-- recorded before S7 carries those kinds when it carries these)
+local FRAME_OPENS = "Create an illustration of "
 local FRAME_AROUND = "Surrounding text, for context only: "
 local FRAME_ENTRY = " from a book, as described below."
 
@@ -1926,169 +1932,139 @@ end
 -- Public API
 -- ---------------------------------------------------------------------------
 
---- Generate an image from `word` using the currently selected agent/provider.
----
---- @param word         string  The selected text (place / person description)
---- @param config_table table   The global `configuration` table from main.lua
---- @param settings     table   LuaSettings instance (for GUI API keys)
---- @param book_info    table|nil { file, title } for the images index
---- Assemble the prompt actually sent to the image API (context framing,
---- 2026-08-13). Exported so the action-details view and the settings screen
---- render the SAME template through the same code — no display copy to drift.
+-- A plain prompt, the one that goes when no prompt writer writes it, is a
+-- description of the picture in paragraphs, never an instruction (B1007): the
+-- style's sentence, the reader's note, what to draw, what belongs to it, the
+-- book; under a passage and an X-Ray entry the no-text line, as a statement.
+-- An image model that is no language model draws an instruction's words: on
+-- such a model (2026-12-22, three pictures each) "Create an illustration of
+-- the passage below ... do not render any text" lettered one in three, and a
+-- style offered as a choice ("Only if they do not, make it ...") was drawn in
+-- none. Every wording here was measured on that small model and on seven
+-- larger ones: docs/research/2026-12-22/words_fix.
+local function paragraphs(list)
+    local out = {}
+    for _idx, text in ipairs(list) do
+        if type(text) == "string" and text:find("%S") then out[#out + 1] = text end
+    end
+    return table.concat(out, "\n\n")
+end
+
+-- The book in a plain prompt, by the Book info level (None sends neither,
+-- Title the title alone, as in chat: data_access_picture.md P7) and its own
+-- switch. Without quotation marks: they ask an image model for lettering.
+local function bookLine(opts, features)
+    local meta = (features.image_gen_frame_identity ~= false) and opts.book_metadata or nil
+    local level = opts.book_info_level or "basic"
+    if level == "none" or not (meta and type(meta.title) == "string" and meta.title ~= "") then return "" end
+    local by = (level ~= "title" and type(meta.author) == "string" and meta.author ~= "") and (" by " .. meta.author) or ""
+    return "In the time and place of " .. meta.title .. by .. "."
+end
+
+-- The reader's note on one line, "" for none
+local function noteLine(opts)
+    if type(opts.note) ~= "string" then return "" end
+    return (opts.note:gsub("%s+", " "):match("^%s*(.-)%s*$"))
+end
+
+local function styleLine(features, no_look)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    return PromptWriter.styleSentence((PromptWriter.styleText(features, no_look)))
+end
+
+-- The text around a passage, for who and what it speaks of. Under the bare
+-- "Before this moment: ..." two or three large models of seven drew what it
+-- tells; under this header none of three did
+local AROUND_HEADER = "For context, not part of the picture:"
+
+--- The prompt for a passage as it is (the prompt writer off, or its
+--- fallback). Exported so the action-details view and the settings screen
+--- render the SAME template through the same code: no display copy to drift.
 --- opts: { book_metadata = {title, author}, window = {prev, next},
 ---        after_limit = ScopeResolver.limitAfter's value (Context Direction and
 ---        the spoiler clamp, B461), book_info_level = "none"|"title"|"basic"|"full"
----        (the Book info level, P7; nil = basic) }.
---- features gates the frame parts: image_gen_frame_identity /
---- image_gen_frame_context (both opt-out, default on — schema defaults).
+---        (nil = basic), note }.
+--- features gates the parts: image_gen_frame_identity (the book) and
+--- image_gen_frame_context (the text around), both on by default.
 --- `description` stays the raw selection (filename + viewer title); English
---- frame on purpose — model-facing, like the quiz/nudge templates.
+--- around it on purpose: model-facing, like the quiz/nudge templates.
 function ImageGenerator.buildPrompt(description, opts, features)
-    local fixUtf8 = require("util").fixUtf8
-    features = features or {}
-    local frame = {}
-    local meta = (features.image_gen_frame_identity ~= false)
-        and opts and opts.book_metadata or nil
-    -- The Book info level decides the identity, as it does in chat: None sends
-    -- neither, Title the title alone (data_access_picture.md P7)
-    local info_level = opts and opts.book_info_level or "basic"
-    if info_level == "none" then meta = nil end
-    if meta and meta.title and meta.title ~= "" then
-        if info_level ~= "title" and meta.author and meta.author ~= "" then
-            table.insert(frame, string.format('The passage is from the book "%s" by %s; match the book\'s setting and period.', meta.title, meta.author))
-        else
-            table.insert(frame, string.format('The passage is from the book "%s"; match the book\'s setting and period.', meta.title))
-        end
-    end
-    local w = (features.image_gen_frame_context ~= false)
-        and opts and opts.window or nil
+    opts, features = opts or {}, features or {}
+    local ScopeResolver = require("koassistant.request.scope_resolver")
+    local w = (features.image_gen_frame_context ~= false) and opts.window or nil
     local prev = w and type(w.prev) == "string" and w.prev or ""
-    local next_ = w and type(w.next) == "string" and w.next or ""
     -- The text after the selection is cut as chat's context is: Context
     -- Direction "before" drops it, spoiler protection keeps the selection's
     -- own sentence or paragraph (B461)
-    next_ = require("koassistant.request.scope_resolver").limitAfter(next_, opts and opts.after_limit)
-    if prev ~= "" or next_ ~= "" then
-        -- Image prompts reward brevity: ~400 chars a side, UTF-8-safe cuts
-        if #prev > 400 then prev = "…" .. fixUtf8(prev:sub(-400), "") end
-        if #next_ > 400 then next_ = fixUtf8(next_:sub(1, 400), "") .. "…" end
-        table.insert(frame, FRAME_AROUND .. prev .. " […] " .. next_)
-    end
-    -- The style (S6) when it is not the frame's own "illustration", and the
-    -- reader's note (S5), as lines after the frame
-    local extra = ImageGenerator.extraLines(opts, features)
-    -- Subject-first (2026-08-14 audit): the passage leads, the frame follows as
-    -- labeled context — image models weight the opening as the subject, and the
-    -- old shape (up to ~900 frame chars before the passage) risked the model
-    -- illustrating the context window. The no-text rule guards against the
-    -- title/author frame inviting book-cover compositions with rendered text.
-    if #frame > 0 then
-        return "Create an illustration of the following passage from a book. "
-            .. "Illustrate the passage itself; do not render any text, titles, or captions in the image."
-            .. "\n\nPassage to illustrate: " .. description
-            .. "\n\n" .. table.concat(frame, " ") .. extra
-    end
-    return description .. extra
-end
-
--- The style under the reader's own words (buildWordsPrompt), the prompt's
--- last block. The words were typed for this one picture and the Style is a
--- standing setting, so "a photo of ..." is a photo whatever the Style row
--- says, and the block says so as a choice: "Style: a book illustration,
--- unless the words above say otherwise." drew an illustration on each of
--- three image providers, this wording a photo on each (2026-12-22). A picked
--- layout (a storyboard, a map) is no such look and is asked for as it is, and
--- so is the style a picture is drawn again in (restyleFramed, which knows the
--- block by these openings)
-local WORDS_OWN_KIND = "If the words above say what kind of picture this is (a photo, an oil painting, a cartoon), "
-    .. "make exactly that kind of picture. Only if they do not, make it "
-local WORDS_KIND = "The kind of picture: "
-
--- a style typed with a full stop does not end the sentence early
-local function bareStyle(style)
-    return (tostring(style):gsub("[%s%.]+$", ""))
+    local next_ = ScopeResolver.limitAfter(w and type(w.next) == "string" and w.next or "", opts.after_limit)
+    -- Image prompts reward brevity: about 400 characters a side
+    if #prev > 400 then prev = "…" .. ScopeResolver.utf8Tail(prev, 400) end
+    if #next_ > 400 then next_ = ScopeResolver.utf8Head(next_, 400) .. "…" end
+    local around = {}
+    if prev:find("%S") then around[#around + 1] = "Before this moment: " .. prev:match("^%s*(.-)%s*$") end
+    if next_:find("%S") then around[#around + 1] = "After this moment: " .. next_:match("^%s*(.-)%s*$") end
+    if #around > 0 then table.insert(around, 1, AROUND_HEADER) end
+    -- (the no-text line: a large model wrote the lines spoken in a passage
+    -- into a film still, as subtitles)
+    return paragraphs({ styleLine(features), noteLine(opts), description, table.concat(around, "\n"),
+        bookLine(opts, features), require("koassistant.images.prompt_writer").NO_TEXT })
 end
 
 --- The prompt for a picture from the reader's own words, as they typed them
 --- (B965; also what goes when the prompt writer fails on them): the words
---- first, whole and unchanged; in a book then what the picture's list of
---- X-Ray entries says of the people and things in them (opts.entries, each
---- by the look the reader kept for that person, opts.looks, or else by its
---- description), and the title and author by the Book info level; the style
---- last. Outside a book only the words and the style. No line about text in
---- the picture: a reader who asks for a poster with a title gets one. Pure.
+--- whole and unchanged; in a book then what the picture's list of X-Ray
+--- entries says of the people and things in them (opts.entries, each by the
+--- look the reader kept for that person, opts.looks, or else by its
+--- description), and the book. The style first, unless the words say
+--- themselves how the picture is made ("a photo of ...", WordsKind): then a
+--- picked layout alone, or nothing; opts.style_over = the reader chose the
+--- Style over their words, in the popup. No no-text line: the words may ask
+--- for a title or a sign. Pure.
 function ImageGenerator.buildWordsPrompt(words, opts, features)
-    features = features or {}
-    opts = opts or {}
+    opts, features = opts or {}, features or {}
     local PromptWriter = require("koassistant.images.prompt_writer")
-    local parts = { words }
+    local own_look = not opts.style_over and require("koassistant.images.words_kind").of(words) ~= nil
     local looks = {}
     for _idx, look in ipairs(opts.looks or {}) do looks[look.name] = PromptWriter.cleanLook(look.text) end
     local lines = {}
     for _idx, e in ipairs(opts.entries or {}) do
         local says = looks[e.name] or e.description
         if type(e.name) == "string" and e.name ~= "" and type(says) == "string" and says ~= "" then
-            lines[#lines + 1] = string.format("- %s (%s): %s", e.name, e.type or "thing", says)
+            lines[#lines + 1] = e.name .. ": " .. says
         end
     end
-    if #lines > 0 then
-        parts[#parts + 1] = "Who and what these words name, from the book (for how they look only; the scene is the one the words describe):\n"
-            .. table.concat(lines, "\n")
-    end
-    local meta = (features.image_gen_frame_identity ~= false) and opts.book_metadata or nil
-    local level = opts.book_info_level or "basic"
-    if level ~= "none" and meta and type(meta.title) == "string" and meta.title ~= "" then
-        local by = (level ~= "title" and type(meta.author) == "string" and meta.author ~= "") and (" by " .. meta.author) or ""
-        parts[#parts + 1] = string.format('For a reader of the book "%s"%s: where the words above leave the place and the period open, match the book\'s. The title is not part of the picture.', meta.title, by)
-    end
-    parts[#parts + 1] = (PromptWriter.layoutOf(features).prompt and WORDS_KIND or WORDS_OWN_KIND)
-        .. bareStyle((PromptWriter.styleText(features))) .. "."
-    return table.concat(parts, "\n\n")
+    return paragraphs({ styleLine(features, own_look), words, table.concat(lines, "\n"), bookLine(opts, features) })
 end
 
---- The lines a framed prompt ends with: the style when it is not the
---- default, the reader's note. "" when there are none.
-function ImageGenerator.extraLines(opts, features)
-    local lines = {}
-    local style, is_default = require("koassistant.images.prompt_writer").styleText(features)
-    if not is_default then lines[#lines + 1] = "Style: " .. style .. "." end
-    local note = opts and opts.note
-    if type(note) == "string" and note:match("%S") then
-        lines[#lines + 1] = "The reader's note: " .. note:gsub("%s+", " "):match("^%s*(.-)%s*$")
-    end
-    if #lines == 0 then return "" end
-    return "\n\n" .. table.concat(lines, "\n")
-end
-
---- A recorded prompt in another style without a request (S9): a framed
---- prompt's closing lines (extraLines: the style, the reader's note) with the
---- style line swapped, or the line added (a written prompt with the writer
---- off); the default style is the frame's own word and needs no line. Under
---- the reader's own words (buildWordsPrompt) the style they now ask for is
---- the picture's, whatever the words call it. Pure.
-function ImageGenerator.restyleFramed(prompt, style_text, is_default)
-    prompt = type(prompt) == "string" and prompt or ""
-    local body, tail = prompt, ""
-    local last = prompt:match(".*()\n\n")
+--- A recorded prompt in another style without a request (S9): the style's
+--- sentence that opens it (was = the style on the picture's record) swapped
+--- for the new one's, or put in front of a prompt that has none (the reader's
+--- words said it themselves; a written prompt, with the writer off). A prompt
+--- framed until v0.26.0 keeps its shape: the style is a line at its end, and
+--- the default none (the frame's own word). Pure.
+function ImageGenerator.restyleFramed(prompt, style_text, is_default, was)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local body, notes = type(prompt) == "string" and prompt or "", {}
+    -- until v0.26.0 a prompt closed with its style and the reader's note
+    local last = body:match(".*()\n\n")
     if last then
-        local block = prompt:sub(last + 2)
-        if block:sub(1, #WORDS_OWN_KIND) == WORDS_OWN_KIND or block:sub(1, #WORDS_KIND) == WORDS_KIND then
-            return prompt:sub(1, last - 1) .. "\n\n" .. WORDS_KIND .. bareStyle(style_text)
-                .. ", whatever the words above call it."
+        local closing, kept = true, {}
+        for line in (body:sub(last + 2) .. "\n"):gmatch("(.-)\n") do
+            if line:find("^The reader's note: ") then
+                kept[#kept + 1] = line
+            elseif line ~= "Style: " .. tostring(was) .. "." then
+                closing = false
+            end
         end
-        local closing = block ~= ""
-        for line in (block .. "\n"):gmatch("(.-)\n") do
-            if not (line:find("^Style: ") or line:find("^The reader's note: ")) then closing = false end
-        end
-        if closing then body, tail = prompt:sub(1, last - 1), block end
+        if closing then body, notes = body:sub(1, last - 1), kept end
     end
-    local lines = {}
-    if not is_default then lines[#lines + 1] = "Style: " .. tostring(style_text) .. "." end
-    for line in (tail .. "\n"):gmatch("(.-)\n") do
-        if line:find("^The reader's note: ") then lines[#lines + 1] = line end
+    if body:sub(1, #FRAME_OPENS) == FRAME_OPENS then
+        if not is_default then table.insert(notes, 1, "Style: " .. tostring(style_text) .. ".") end
+        return paragraphs({ body, table.concat(notes, "\n") })
     end
-    if #lines == 0 then return body end
-    return body .. "\n\n" .. table.concat(lines, "\n")
+    local first = PromptWriter.styleSentence(was)
+    if first ~= "" and body:sub(1, #first + 2) == first .. "\n\n" then body = body:sub(#first + 3) end
+    return paragraphs({ PromptWriter.styleSentence(style_text), body, table.concat(notes, "\n") })
 end
 
 --- A picture drawn again, in its provenance line (S7, S9): how it was drawn
@@ -2218,52 +2194,48 @@ function ImageGenerator.promptWritten(entry)
     return prompt:sub(-#tail) == tail
 end
 
---- The style a recorded picture was drawn in, as the prompt says it (S9): its
---- record, else the default (pictures from before styles were drawn without
---- one, which is the default's look). Pure.
+--- The style in effect when a recorded picture was drawn, as the prompt says
+--- it (S9), "" for None: its record, else the default (pictures from before
+--- styles were drawn without one, which is the default's look). Pure.
 function ImageGenerator.recordedStyle(entry)
     local s = type(entry) == "table" and entry.style
-    if type(s) == "string" and s ~= "" then return s end
+    if type(s) == "string" then return s end
     return (require("koassistant.images.prompt_writer").styleText({}))
 end
 
---- The framed prompt for an X-Ray entry (Illustrate from X-Ray with the
---- writer off, or its fallback): the entry's name and description, the look
---- the reader kept for it (opts.look), the title and author per the Book
---- info level, the style and the note. Pure.
+-- What a picture of an X-Ray entry is, by the entry's kind: without it a name
+-- and its description were drawn as a heading and its text (3 pictures of 3
+-- of a term, on a small image model, 2026-12-22)
+local ENTRY_LEADS = { person = "A portrait of ", place = "A view of " }
+local ENTRY_LEAD = "A scene of "
+
+--- The plain prompt for an X-Ray entry (Illustrate from X-Ray with the
+--- writer off, or its fallback): the style, the note, the entry by its name
+--- and what it says, a person by the look the reader kept for them
+--- (opts.look, in the description's place: a description tells what somebody
+--- did more often than how they look), and the book. Under a layout other than
+--- One scene the layout says what kind of picture it is. Pure.
 function ImageGenerator.buildEntryPrompt(entry, opts, features)
-    features = features or {}
-    entry = entry or {}
-    local kind = type(entry.type) == "string" and entry.type ~= "" and entry.type or "thing"
-    local parts = { "Create an illustration of " .. (kind:match("^[aeiou]") and "an " or "a ") .. kind
-        .. FRAME_ENTRY .. " Do not render any text, titles, or captions in the image." }
-    local desc = type(entry.description) == "string" and entry.description ~= "" and (": " .. entry.description) or ""
-    parts[#parts + 1] = "To illustrate: " .. (entry.name or "") .. desc
-    -- the look the reader kept for this person (B883), as it stands
-    local look = require("koassistant.images.prompt_writer").cleanLook(opts and opts.look)
-    if look then parts[#parts + 1] = "How this person looks: " .. look end
-    local meta = (features.image_gen_frame_identity ~= false) and opts and opts.book_metadata or nil
-    local level = opts and opts.book_info_level or "basic"
-    if level ~= "none" and meta and type(meta.title) == "string" and meta.title ~= "" then
-        if level ~= "title" and type(meta.author) == "string" and meta.author ~= "" then
-            parts[#parts + 1] = string.format('From the book "%s" by %s; match the book\'s setting and period.', meta.title, meta.author)
-        else
-            parts[#parts + 1] = string.format('From the book "%s"; match the book\'s setting and period.', meta.title)
-        end
-    end
-    return table.concat(parts, "\n\n") .. ImageGenerator.extraLines(opts, features)
+    entry, opts, features = entry or {}, opts or {}, features or {}
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local says = PromptWriter.cleanLook(opts.look)
+        or (type(entry.description) == "string" and entry.description ~= "" and entry.description) or nil
+    local lead = PromptWriter.layoutOf(features).prompt and "" or ENTRY_LEADS[entry.type] or ENTRY_LEAD
+    local subject = lead .. (entry.name or "") .. (says and (": " .. says) or "")
+    return paragraphs({ styleLine(features), noteLine(opts), subject, bookLine(opts, features), PromptWriter.NO_TEXT })
 end
 
 --- The prompt template as display text: the real builder run with placeholder
---- tokens, honoring the caller's current frame toggles, style and writer
---- setting. Tokens stay English — this shows the wire truth, and the frame
---- itself is English. With the prompt writer on, its instructions and the
---- material it reads come first, then the framed prompt it falls back to.
+--- tokens, honoring the caller's current toggles, style and writer setting.
+--- Tokens stay English: this shows the wire truth, and the prompt around them
+--- is English. With the prompt writer on, its instructions and the material it
+--- reads come first, then the plain prompt it falls back to.
 function ImageGenerator.promptTemplateText(features)
     features = features or {}
     local plain = ImageGenerator.buildPrompt("{selected text}", {
         book_metadata = { title = "{book title}", author = "{book author}" },
         window = { prev = "{text before selection}", next = "{text after selection}" },
+        note = "{your note, when you add one}",
     }, features)
     if features.image_gen_writer == false then return plain end
     local PromptWriter = require("koassistant.images.prompt_writer")
@@ -2296,6 +2268,9 @@ function ImageGenerator.wordsTemplateText(features)
         book_metadata = { title = "{book title}", author = "{book author}" },
         entries = { entry },
     }, features)
+    if PromptWriter.styleText(features) ~= "" then
+        plain = plain .. "\n\n" .. _("(The first line is the style. It is left out when your words say how the picture is made, such as \"a photo of …\".)")
+    end
     if not PromptWriter.writerOn(features, true) then return plain end
     local book = (features.image_gen_frame_identity ~= false)
         and { title = "{book title}", author = "{book author}" } or nil
@@ -3044,7 +3019,7 @@ end
 --- A run's own copy of the features (an Allow once lands there, never on the
 --- shared config), with the book's own style and layout in the Style and
 --- Layout settings' places: everything that reads a run's style (the
---- writer's material and its rule, the framed prompt's line, the picture's
+--- writer's material and its rule, the plain prompt's first line, the picture's
 --- record) reads that copy.
 function ImageGenerator.withBookStyle(features, path, ui)
     local run_features = {}
@@ -3060,6 +3035,12 @@ function ImageGenerator.withBookStyle(features, path, ui)
     return run_features
 end
 
+--- Generate an image from `word` using the currently selected agent/provider.
+---
+--- @param word         string  The selected text (place / person description)
+--- @param config_table table   The global `configuration` table from main.lua
+--- @param settings     table   LuaSettings instance (for GUI API keys)
+--- @param book_info    table|nil { file, title } for the images index
 function ImageGenerator.generate(word, config_table, settings, book_info, opts)
     local ok, err = pcall(function()
         ImageGenerator._generateImpl(word, config_table, settings, book_info, opts)
@@ -3208,9 +3189,9 @@ end
 ---   * with the settings now (neither spec.as_made nor spec.provider): the
 ---     image provider and model now in effect, Shape and Detail now in
 ---     effect, and the Style now in effect too (S9): a picture drawn in
----     another style (recordedStyle) is restyled first, a framed prompt by
----     swapping its style line, a written one by the prompt writer (one
----     request; with the writer off, the style as a line);
+---     another style (recordedStyle) is restyled first, a plain prompt by
+---     swapping its style (restyleFramed), a written one by the prompt writer
+---     (one request; with the writer off, the style as a line);
 ---   * as it was made (spec.as_made): by the provider on its record with the
 ---     model on its record, in the Shape and Detail on its record (a picture
 ---     from before they were kept: the ones now in effect; Fit my screen fits
@@ -3289,10 +3270,12 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
         -- The Style now in effect (S9), the book's own where it has one: a
         -- picture drawn in another one is restyled first; an edit is drawn
         -- as the reader wrote it, and a picture drawn as it was made keeps
-        -- its prompt as it stands
+        -- its prompt as it stands, as every picture does under the Style None
+        -- (it asks for no look, so there is none to change to)
         local style_text, style_default = PromptWriter.styleText(run_features)
+        local style_was = ImageGenerator.recordedStyle(entry)
         local written = ImageGenerator.promptWritten(entry)
-        local restyle = not kept and not spec.edited and style_text ~= ImageGenerator.recordedStyle(entry)
+        local restyle = not kept and not spec.edited and style_text ~= "" and style_text ~= style_was
         local writer_provider, writer_model
         -- (a prompt the writer wrote, a passage's or from the reader's own
         -- words: restyled by it while it writes either kind)
@@ -3304,8 +3287,7 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
         if spec.edited then
             head = ImageGenerator.redrawnSentence("edit")
         elseif restyle then
-            head = ImageGenerator.redrawnSentence("style",
-                PromptWriter.lookLabel(run_features, ImageGenerator.recordedStyle(entry)))
+            head = ImageGenerator.redrawnSentence("style", PromptWriter.lookLabel(run_features, style_was))
         else
             head = ImageGenerator.redrawnSentence("again")
         end
@@ -3315,14 +3297,14 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
             provider = provider, description = description, config_table = config_table, settings = settings,
             book_info = path and { file = path, title = entry.book_title } or nil, opts = opts,
             features = run_features, writer_on = false, recipients = recipients, entries = {}, path = path,
-            fixed_prompt = (restyle and not writer_provider) and ImageGenerator.restyleFramed(prompt, style_text, style_default)
-                or prompt,
+            fixed_prompt = (restyle and not writer_provider)
+                and ImageGenerator.restyleFramed(prompt, style_text, style_default, style_was) or prompt,
             fixed_head = head,
             fixed_source = type(entry.provenance) == "string" and entry.provenance:match("%S") and entry.provenance or nil,
             fixed_written = written,
-            fixed_style = restyle and style_text or ImageGenerator.recordedStyle(entry),
+            fixed_style = restyle and style_text or style_was,
             restyle = writer_provider and { provider = writer_provider, model = writer_model,
-                style = style_text, default = style_default } or nil,
+                style = style_text, default = style_default, was = style_was } or nil,
             kinds = kinds,
             about = type(entry.entries) == "table" and entry.entries or nil,
             screen = fitted,
@@ -3541,9 +3523,9 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     end)
 end
 
---- The written or framed prompt for a run whose material the question
+--- The written or plain prompt for a run whose material the question
 --- settled, then the picture. One status window and one Stop for both
---- requests; a writer that fails leaves the framed prompt, said in one line.
+--- requests; a writer that fails leaves the plain prompt, said in one line.
 function ImageGenerator._run(st)
     local UIManager = require("ui/uimanager")
     local PromptWriter = require("koassistant.images.prompt_writer")
@@ -3628,18 +3610,19 @@ function ImageGenerator._run(st)
         })
     end
 
-    -- The framed prompt: the writer's fallback, and the prompt itself with the
-    -- writer off (S1's frame; the style and the note as lines)
+    -- The plain prompt: the writer's fallback, and the prompt itself with the
+    -- writer off
     local frame_opts = {
         book_metadata = opts.book_metadata, after_limit = opts.after_limit,
         book_info_level = opts.book_info_level, note = opts.note,
         window = around_ok and st.window or nil,
         -- the entry to draw is the first whose look was read (looksFor)
         look = opts.entry and looks[1] and looks[1].name == opts.entry.name and looks[1].text or nil,
-        -- what goes along with the reader's own words
-        entries = entries, looks = looks,
+        -- what goes along with the reader's own words, and whether the Style
+        -- was picked over what they call the picture
+        entries = entries, looks = looks, style_over = opts.style_over,
     }
-    local function framedPrompt()
+    local function plainPrompt()
         if opts.entry then
             return ImageGenerator.buildEntryPrompt(opts.entry, frame_opts, features)
         end
@@ -4191,7 +4174,8 @@ function ImageGenerator._run(st)
         if not ok_query then settle(nil, tostring(query_err):sub(1, 120)) end
     end
 
-    -- The style a new picture is drawn in, as the prompt says it (recorded, S9)
+    -- The Style in effect, as a prompt says it: recorded with a new picture
+    -- (S9), also when the reader's own words said how it is made
     local style_now = (PromptWriter.styleText(features))
 
     if st.fixed_prompt then
@@ -4215,7 +4199,7 @@ function ImageGenerator._run(st)
                 end
                 local why = PromptWriter.failureText(failure)
                 logger.warn("KOAssistant: image prompt restyle failed:", tostring(failure))
-                draw(ImageGenerator.restyleFramed(st.fixed_prompt, r.style, r.default),
+                draw(ImageGenerator.restyleFramed(st.fixed_prompt, r.style, r.default, r.was),
                     provenanceWith(ImageGenerator.redrawnSentence("failed", why)),
                     T(_("The prompt writer failed (%1); the style is added as a line."), why),
                     kindsSent(), true, r.style)
@@ -4223,7 +4207,7 @@ function ImageGenerator._run(st)
         return
     end
     if not st.writer_on then
-        draw(framedPrompt(), nil, nil, kindsSent(false), false, style_now)
+        draw(plainPrompt(), nil, nil, kindsSent(false), false, style_now)
         return
     end
 
@@ -4256,7 +4240,9 @@ function ImageGenerator._run(st)
         entries = entries,
         book = book,
         background = background,
-        style = style_now,
+        -- (words that say it themselves are what the writer goes by)
+        style = (PromptWriter.styleText(features, opts.words and not opts.style_over
+            and require("koassistant.images.words_kind").of(description) ~= nil)),
         shape = PromptWriter.shapeLine(shape, ImageGenerator.shapeRatio(shape, screen), grayscale),
         looks = looks,
     })
@@ -4264,7 +4250,7 @@ function ImageGenerator._run(st)
     if opts.words then
         system = PromptWriter.wordsSystemText({ entries = #entries > 0, book = book ~= nil,
             background = background ~= nil, looks = #looks > 0, spoiler = opts.spoiler,
-            style_rule = PromptWriter.styleRule(features, true) })
+            style_rule = PromptWriter.styleRule(features, true), style_over = opts.style_over })
     else
         system = PromptWriter.systemText({ subject = opts.entry and "entry" or "passage", spoiler = opts.spoiler,
             style_rule = PromptWriter.styleRule(features), looks = #looks > 0 })
@@ -4288,9 +4274,9 @@ function ImageGenerator._run(st)
             elseif opts.words then
                 said = T(_("The prompt writer failed (%1); drawing from your words as typed."), why)
             else
-                said = T(_("The prompt writer failed (%1); drawing from the passage as framed."), why)
+                said = T(_("The prompt writer failed (%1); drawing from the passage as it is."), why)
             end
-            draw(framedPrompt(), PromptWriter.provenance({ failed = why, entry = opts.entry, words = opts.words,
+            draw(plainPrompt(), PromptWriter.provenance({ failed = why, entry = opts.entry, words = opts.words,
                 left_out = left_out }), said, kindsSent(false), false, style_now)
         end, opts.words)
 end

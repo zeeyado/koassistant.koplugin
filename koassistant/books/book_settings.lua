@@ -2307,7 +2307,7 @@ function BookSettings.showImageStylePicker(opts)
     end
     local options = {}
     for _idx, s in ipairs(PromptWriter.STYLES) do
-        options[#options + 1] = { value = s.value, label = s.text }
+        options[#options + 1] = { value = s.value, label = s.row or s.text }
     end
     BookSettings.showLayeredPicker({
         title = _("Image style"),

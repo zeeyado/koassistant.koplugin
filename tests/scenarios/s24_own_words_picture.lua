@@ -5,9 +5,11 @@
 -- is open (no entries, none of its style, nothing of it in the run); from a
 -- book's window, open or closed, it is that book's, with the X-Ray entries the
 -- words name on the list. The words go as typed unless the reader picks
--- Written by AI, a setting of this kind of picture alone. The gallery's
--- menu starts one too. Nothing is drawn: the generator is replaced by a
--- recorder (the network is blocked anyway).
+-- Written by AI, a setting of this kind of picture alone. Words that say how
+-- the picture is made ("a photo of ...") win over the Style: its button says
+-- so and leads back to it (B1007). The gallery's menu starts one too.
+-- Nothing is drawn: the generator is replaced by a recorder (the network is
+-- blocked anyway).
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 S.features({ image_gen_provider = "openai", api_keys = { openai = "sk-scenario-not-a-key" }, image_gen_style = "ink" })
 
@@ -82,9 +84,59 @@ wordsBox():setInputText("a fox asleep")
 S.tap("OK")
 S.check(S.find("What to draw: a fox asleep") ~= nil, "the words, then the popup with them")
 
--- ── The Prompt choice is this kind of picture's own ──
-S.tap("Prompt: As you typed it ▾")
+-- ── Words that say how the picture is made win over the Style (B1007) ──
+drawn = nil
+openGeneral("a photo of an owl on a lighthouse in a storm")
+S.tap("Generate Image")
+S.check(S.find("Style: from your words ▾") ~= nil, "a photo asked for: the Style button says the words decide")
+S.check(S.top()._scroll == nil, "it fits the screen")
+S.shot("popup_from_words")
+S.tap("Style: from your words ▾")
 local rows = S.texts()
+S.note("style, from the words:", table.concat(rows, " | "))
+S.check(rows[1] == "✓ From your words: photo" and rows[2] == "Ink drawing" and rows[3] == "Another style…",
+    "its list: the words' own, the Style there is, and any other")
+S.shot("style_from_words")
+S.tap("Ink drawing")
+S.check(popupTitle() == "Generate Image" and S.find("Style: Ink drawing ▾") ~= nil, "a tap puts the Style over the words")
+S.tap("Generate")
+S.check(drawn and drawn.gen_opts.style_over == true and features().image_gen_style == "ink", "for this picture, and no setting changes")
+-- the next one asks afresh; Another style… is the usual list
+openGeneral("a photo of an owl")
+S.tap("Generate Image")
+S.tap("Style: from your words ▾")
+S.tap("Another style…")
+rows = S.texts()
+S.note("style list:", table.concat(rows, " | "))
+S.check(table.concat(rows, "|"):find("✓ Ink drawing|Pencil sketch|Woodcut|Photographic|Film still|Comic|None, just the words|Custom…", 1, true) ~= nil,
+    "the styles, None among them")
+S.shot("style_list")
+S.top():onClose()
+S.settle()
+S.check(popupTitle() == "Generate Image" and S.find("Style: from your words ▾") ~= nil, "closed without a pick, the words still decide")
+S.tap("Style: from your words ▾")
+S.tap("Another style…")
+S.tap("None, just the words")
+S.check(features().image_gen_style == "none" and S.find("Style: None ▾") ~= nil, "None is a pick like another")
+S.tap({ "^What to draw:" })
+wordsBox():setInputText("an owl")
+S.tap("OK")
+S.check(S.find("Style: None ▾") ~= nil, "other words that leave the look open: the Style setting")
+S.tap("Generate")
+S.check(drawn and drawn.text == "an owl" and drawn.gen_opts.style_over == nil, "nothing of the earlier words' pick is left")
+S.features({ image_gen_style = "ink" })
+-- the words are read with KOReader's own case folding: a capital in another script
+local WordsKind = require("koassistant.images.words_kind")
+for _idx, case in ipairs({ { "Фото лисы на снегу", "Фото" }, { "Світлина лиса на снігу", "Світлина" },
+        { "ÖLGEMÄLDE eines Fuchses", "ÖLGEMÄLDE" }, { "Лиса на снегу", nil } }) do
+    S.check(WordsKind.of(case[1]) == case[2], case[1] .. " → " .. tostring(WordsKind.of(case[1])))
+end
+
+-- ── The Prompt choice is this kind of picture's own ──
+openGeneral("a fox asleep")
+S.tap("Generate Image")
+S.tap("Prompt: As you typed it ▾")
+rows = S.texts()
 S.note("prompt list:", table.concat(rows, " | "))
 S.check(rows[1] == "✓ Your words as you typed them, with the style", "as typed leads the list, and is marked")
 S.shot("prompt_list")
