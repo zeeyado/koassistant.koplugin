@@ -506,16 +506,20 @@ end
 
 --- The Attach list's row: pick on the page, and the picture is attached to the
 --- chat. Asked at its Send, told at once where the setting is Never, as above.
---- @param opts table  features, provider (the chat's), ui, done (the window
----   draws itself again; runs after a Cancel too)
+--- @param opts table  features, provider (the chat's), ui, list and providers
+---   (what it is added to and everybody who gets that, nil = what is staged
+---   for the chat), done (the window draws itself again; runs after a Cancel
+---   too)
 function PictureMenu.attach(plugin, opts)
     local path = openBook(opts.ui)
     local Gates = require("koassistant.request.privacy_gates")
-    local state, layer = Gates.resolve("nearby_text",
-        Gates.context(opts.features, opts.provider, { path = path, ui = opts.ui }))
-    if state == "never" then
-        require("koassistant.ui.data_access").refusePicture(plugin, { layer = layer, path = path, ui = opts.ui })
-        return
+    for _idx, provider in ipairs(opts.providers or { opts.provider }) do
+        local state, layer = Gates.resolve("nearby_text",
+            Gates.context(opts.features, provider, { path = path, ui = opts.ui }))
+        if state == "never" then
+            require("koassistant.ui.data_access").refusePicture(plugin, { layer = layer, path = path, ui = opts.ui })
+            return
+        end
     end
     local picker = require("koassistant.ui.page_picker").show(opts.ui, {
         on_cancel = opts.done,
@@ -523,7 +527,7 @@ function PictureMenu.attach(plugin, opts)
             if pick.bb then pick.bb:free() end
             picker:close()
             local Attachments = require("koassistant.request.attachments")
-            Attachments.add(Attachments.makePicture(pick.record, PictureMenu.label(pick.record), path))
+            Attachments.add(Attachments.makePicture(pick.record, PictureMenu.label(pick.record), path), opts.list)
             opts.done()
         end,
     })

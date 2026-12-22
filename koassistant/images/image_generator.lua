@@ -1274,15 +1274,26 @@ end
 --- went (spec.around); the X-Ray's stamped kinds when a description went
 --- (spec.stored = the X-Ray's cache entry, when allowed: the entry to draw
 --- (spec.entry), or the passage's entries (spec.entries, a count) in a
---- written prompt (spec.written)). Pure.
+--- written prompt (spec.written)); and the kinds of what the reader attached
+--- (spec.attached, attachments.lua's entries: only a written prompt has
+--- anything of it). Pure.
 function ImageGenerator.kindsSent(spec)
-    local out = {}
-    if spec.around then out[#out + 1] = "nearby_text" end
+    local out, listed = {}, {}
+    local function add(kind)
+        if not listed[kind] then
+            listed[kind] = true
+            out[#out + 1] = kind
+        end
+    end
+    if spec.around then add("nearby_text") end
     if spec.stored and (spec.entry or (spec.written and (spec.entries or 0) > 0)) then
         local stamped = require("koassistant.request.privacy_gates").stampedKinds(spec.stored)
         for _idx, kind in ipairs({ "book_text", "highlights", "annotations" }) do
-            if stamped[kind] then out[#out + 1] = kind end
+            if stamped[kind] then add(kind) end
         end
+    end
+    if spec.attached then
+        for _idx, kind in ipairs(require("koassistant.request.attachments").kindsOf(spec.attached)) do add(kind) end
     end
     return out
 end
@@ -3121,10 +3132,11 @@ end
 --- (B880).
 function ImageGenerator.promptAmounts()
     return {
-        nearby_text = _("the text around the passage, in this picture's prompt"),
-        book_text = _("what X-Ray descriptions made from the book's text gave this picture's prompt"),
-        highlights = _("what X-Ray descriptions made with your highlights gave this picture's prompt"),
-        annotations = _("what X-Ray descriptions made with your notes gave this picture's prompt"),
+        nearby_text = _("text from the book's pages, in this picture's prompt"),
+        book_text = _("what X-Ray descriptions or saved results made from the book's text gave this picture's prompt"),
+        highlights = _("what X-Ray descriptions or saved results made with your highlights gave this picture's prompt"),
+        annotations = _("what X-Ray descriptions or saved results made with your notes gave this picture's prompt"),
+        notebook = _("what your notebook gave this picture's prompt"),
     }
 end
 
@@ -3385,26 +3397,66 @@ function ImageGenerator.pictureXray(path, features, providers, ui)
     }), xray
 end
 
+-- An answer runs from a dialog's callback, outside generate()'s pcall
+local function protected(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        logger.err("KOAssistant: image generation error:", err)
+        showNotice(T(_("Image generation error:\n\n%1"), tostring(err)))
+    end
+end
+
 --- What a run sends and to whom, the question for it, then the run (S5, D12):
 --- with the prompt writer on, the text around the passage and the X-Ray
 --- descriptions reach two providers (the writer's, which reads them, and the
 --- image provider's, whose prompt carries what the writer took from them), so
 --- each kind must be allowed for both and one question names both. Kinds on
 --- Never are left out (an X-Ray entry to draw is required, so Never refuses).
+--- What the reader attached in the chat window (opts.attached, B965) goes the
+--- same way: the writer reads it (so there is one for this picture, whatever
+--- the setting says), and it is required, being there for this very picture.
+--- opts.back opens the picture's popup again with all it had: after a Cancel,
+--- and under a refusal.
 function ImageGenerator._askAndRun(provider, description, config_table, settings, book_info, opts)
     local PromptWriter = require("koassistant.images.prompt_writer")
     local Gates = require("koassistant.request.privacy_gates")
+    local Attachments = require("koassistant.request.attachments")
     local features = (config_table and config_table.features) or {}
     local plugin = opts.plugin
     -- words = the reader's own words are what to draw, with no passage (B965):
     -- whether the writer reads them is a setting of their own
     local words = opts.words == true
-    local writer_on = PromptWriter.writerOn(features, words)
+    local attached = type(opts.attached) == "table" and opts.attached or {}
+    -- (written: as the popup's Prompt button said it, ImageOptions.writes)
+    local writer_on = opts.written
+    if writer_on == nil then writer_on = #attached > 0 or PromptWriter.writerOn(features, words) end
     local writer_provider, writer_model
     if writer_on then
         writer_provider, writer_model = PromptWriter.target(features,
             (config_table and config_table.provider) or require("koassistant.core.config_helper").mainProvider(features))
-        if not writer_provider then writer_on = false end
+        if opts.writer_pick then
+            writer_provider, writer_model = opts.writer_pick.provider, opts.writer_pick.model
+        end
+        if not writer_provider then writer_on, attached = false, {} end
+    end
+    -- An attached picture of a page goes to the writer as a picture: a model
+    -- that reads none is named before anything is asked or sent (B085)
+    local pictures = Attachments.pictures(attached)
+    if pictures then
+        local _cfg, sent = ImageGenerator.writerConfig(config_table, writer_provider, writer_model, "")
+        local function again(pick)
+            local own = {}
+            for k, v in pairs(opts) do own[k] = v end
+            own.writer_pick = pick or opts.writer_pick
+            protected(ImageGenerator._askAndRun, provider, description, config_table, settings, book_info, own)
+        end
+        if require("koassistant.ui.picture_menu").askModel(plugin, {
+                provider = writer_provider, model = sent,
+                pick = function(p, m) again({ provider = p, model = m }) end,
+                anyway = function() again() end,
+                on_cancel = opts.back }) then
+            return
+        end
     end
     local recipients = { provider }
     if writer_on and writer_provider ~= provider then recipients = { writer_provider, provider } end
@@ -3451,15 +3503,18 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
             type(opts.window.next) == "string" and opts.window.next or "", opts.after_limit)
         if prev:match("%S") or nxt:match("%S") then window = { prev = prev, next = nxt } end
     end
+    -- (the entry to draw cannot go without its description; the rest can, and
+    -- so can the text around, but for what the reader attached, below)
     local kinds, amounts = {}, {}
+    local function want(kind, required) kinds[#kinds + 1] = { kind = kind, required = required } end
     if window then
-        kinds[#kinds + 1] = "nearby_text"
+        want("nearby_text", false)
         amounts.nearby_text = _("the text around the passage")
     end
     if stored then
         local stamped = Gates.stampedKinds(stored)
         for _idx, kind in ipairs({ "book_text", "highlights", "annotations" }) do
-            if stamped[kind] then kinds[#kinds + 1] = kind end
+            if stamped[kind] then want(kind, opts.entry ~= nil) end
         end
         if opts.entry then
             amounts.book_text = _("this entry's description from the book's X-Ray (made from its text)")
@@ -3480,6 +3535,37 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     -- The run's own features: an Allow once lands here, never on the shared
     -- config; the book's own style rides on them
     local run_features = ImageGenerator.withBookStyle(features, path, opts.ui)
+    -- What is attached and is not allowed yet for everybody who gets it: this
+    -- picture's own book's goes into the run's one question; another book's is
+    -- asked for by itself, before it, since that book's settings decide (its
+    -- answer on a copy of the run's features: an allowance is one book's)
+    local judged_by, other_books, own_asked = {}, {}, {}
+    for _idx, e in ipairs(attached) do
+        local at = run_features
+        if not ImageGenerator.attachedAllowed(e, run_features, recipients, opts.ui) then
+            if e.path == path then
+                own_asked[#own_asked + 1] = e
+            else
+                local key = e.path or ""
+                local group = other_books[key]
+                if not group then
+                    group = { path = e.path, features = {}, entries = {} }
+                    for k, v in pairs(run_features) do group.features[k] = v end
+                    other_books[key] = group
+                    other_books[#other_books + 1] = group
+                end
+                group.entries[#group.entries + 1] = e
+                at = group.features
+            end
+        end
+        judged_by[e] = at
+    end
+    local DataAccess = require("koassistant.ui.data_access")
+    local own_kinds, own_amounts, own_shows = DataAccess.attachedKinds(own_asked)
+    for _idx, k in ipairs(own_kinds) do
+        kinds[#kinds + 1] = k
+        amounts[k.kind] = own_amounts[k.kind] .. (amounts[k.kind] and ("\n\u{2022} " .. amounts[k.kind]) or "")
+    end
     -- The looks the reader kept for the people the material describes (B883):
     -- the entry to draw, and the entries that go along. A look goes only
     -- with its entry's description (the run decides, by the same settings).
@@ -3490,8 +3576,9 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         book_info = book_info, opts = opts, features = run_features, writer_on = writer_on,
         writer_provider = writer_provider, writer_model = writer_model, recipients = recipients,
         entries = entries, stored = stored, window = window, path = path, about = about, looks = looks,
+        attached = attached, judged_by = judged_by,
     }
-    if #kinds == 0 then
+    if #kinds == 0 and #attached == 0 then
         ImageGenerator._run(st)
         return
     end
@@ -3504,28 +3591,61 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     else
         who = ImageGenerator.providerName(provider, plugin)
     end
-    require("koassistant.ui.data_access").withAccess(plugin, nil, {
-        features = run_features, kinds = kinds, providers = recipients,
-        -- the entry to draw cannot go without its description; the rest can,
-        -- and declining them is for this picture only (a book-wide Never for
-        -- book text would also stop the book's X-Ray updates)
-        required = opts.entry ~= nil, decline_once = true,
-        path = path, ui = opts.ui,
-        action_name = opts.entry and _("Illustrate") or _("Generate Image"),
-        provider_name = who, amounts = amounts,
-    }, function()
-        -- the answer runs from the dialog's callback, outside generate()'s pcall
-        local ok, err = pcall(ImageGenerator._run, st)
-        if not ok then
-            logger.err("KOAssistant: image generation error:", err)
-            showNotice(T(_("Image generation error:\n\n%1"), tostring(err)))
+    local action_name = opts.entry and _("Illustrate") or _("Generate Image")
+    -- The run, after what a picture of a page shows was said once (it goes by
+    -- the text around what you tap, on Allow as shipped: DataAccess)
+    local function run()
+        local function go() protected(ImageGenerator._run, st) end
+        if not DataAccess.pictureNotice(plugin, { records = pictures, provider_name = who,
+                action_name = action_name, run_label = _("Generate"), on_cancel = opts.back }, go) then
+            go()
         end
-    end)
+    end
+    local function askFor(spec, go)
+        spec.providers, spec.ui, spec.action_name, spec.provider_name = recipients, opts.ui, action_name, who
+        -- declining what can stay out is for this picture only (a book-wide
+        -- Never for book text would also stop the book's X-Ray updates)
+        spec.decline_once, spec.on_cancel = true, opts.back
+        -- (a refusal stands over the picture's popup, which has it all still)
+        if opts.back and DataAccess.plan(DataAccess.needsFor(nil, spec)).refused then opts.back() end
+        DataAccess.withAccess(plugin, nil, spec, function()
+            if spec.has_picture then DataAccess.pictureNoticeSeen(plugin, true) end
+            go()
+        end)
+    end
+    local function ask(i)
+        local group = other_books[i]
+        if group then
+            local g_kinds, g_amounts, g_shows = DataAccess.attachedKinds(group.entries)
+            askFor({ features = group.features, path = group.path, kinds = g_kinds, amounts = g_amounts, note = g_shows,
+                has_picture = Attachments.pictures(group.entries) ~= nil }, function() ask(i + 1) end)
+        elseif #kinds > 0 then
+            askFor({ features = run_features, path = path, kinds = kinds, amounts = amounts, note = own_shows,
+                has_picture = Attachments.pictures(own_asked) ~= nil }, run)
+        else
+            run()
+        end
+    end
+    ask(1)
+end
+
+--- Whether something attached may go to everybody a picture's material
+--- reaches: the writer's provider, and the image provider, whose prompt
+--- carries what the writer took from it.
+--- @param entry table  attachments.lua's
+--- @param features table  the run's, with an Allow once on it
+function ImageGenerator.attachedAllowed(entry, features, recipients, ui)
+    for _idx, p in ipairs(recipients) do
+        if not require("koassistant.request.attachments").entryAllowed(entry, features, p, ui) then return false end
+    end
+    return true
 end
 
 --- The written or plain prompt for a run whose material the question
 --- settled, then the picture. One status window and one Stop for both
---- requests; a writer that fails leaves the plain prompt, said in one line.
+--- requests; a writer that fails leaves the plain prompt, said in one line
+--- (with something attached the reader is asked: the plain prompt has none
+--- of it).
 function ImageGenerator._run(st)
     local UIManager = require("ui/uimanager")
     local PromptWriter = require("koassistant.images.prompt_writer")
@@ -3574,6 +3694,14 @@ function ImageGenerator._run(st)
             end
         end
     end
+    -- what the reader attached is there for this picture: all of it, or no run
+    local attached = st.attached and #st.attached > 0 and st.attached or nil
+    for _idx, e in ipairs(attached or {}) do
+        if not ImageGenerator.attachedAllowed(e, st.judged_by[e], st.recipients, opts.ui) then
+            showNotice(_("What is attached can't be sent: it holds data your privacy settings keep from these providers."))
+            return
+        end
+    end
     local allowed = ImageGenerator.allowedMaterial({
         features = features, recipients = st.recipients, path = st.path,
         book = book_values, window = st.window ~= nil, stored = st.stored,
@@ -3607,6 +3735,7 @@ function ImageGenerator._run(st)
             entry = opts.entry ~= nil, entries = #entries,
             -- (under the reader's own words the entries go in either way)
             written = written or opts.words == true,
+            attached = written and attached or nil,
         })
     end
 
@@ -3768,11 +3897,37 @@ function ImageGenerator._run(st)
         guarded(flight.again)()
     end
 
-    -- Close the status window and report an error
-    local function fail(msg)
+    -- The run is over: its window closed, no longer among the background tasks
+    local function endRun()
         stopTicker()
         if status then status.close() end
         leaveBackground()
+    end
+    -- One more try the reader asked for in a notice: a new status window and
+    -- clock (the process before it is over; the reader is here again, so this
+    -- try has its window)
+    local function newTry()
+        status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
+        bg.hidden = false
+    end
+    -- The notice may have stood for minutes (a reader that slept, Wi-Fi off):
+    -- the network first, as every run's start asks, and nothing before it
+    local function whenConnected(fn)
+        require("ui/network/manager"):runWhenConnected(guarded(fn))
+    end
+    -- A question that comes with the end of a run
+    local function showQuestion(dialog)
+        UIManager:show(dialog)
+        if bg.hidden then
+            -- unasked, as a background run's notices are (ButtonDialog has no
+            -- flush_events_on_show): the taps already on their way are dropped
+            local Input = require("device").input
+            if Input and Input.inhibitInputUntil then Input:inhibitInputUntil(true) end
+        end
+    end
+    -- Report an error
+    local function fail(msg)
+        endRun()
         if opts.words then
             -- as after a chat message that failed: what was typed is not gone
             msg = msg .. "\n\n" .. _("Your words are kept: open a chat window and tap the gear ⚙, then \"Restore last input\".")
@@ -3824,10 +3979,7 @@ function ImageGenerator._run(st)
                 provider, endpoint = p, imageEndpoint(p, features)
                 api_key, resolved_model = resolveApiKey(p, settings), resolveImageModel(p, features)
                 provider_name = ImageGenerator.providerName(p, opts.plugin, features)
-                -- a new status window and clock; the refused try's process is over
-                -- (the reader is here again, so this try has its window)
-                status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
-                bg.hidden = false
+                newTry()
                 draw(final_prompt, (provenance and (provenance .. "\n") or "")
                     .. T(what == "prompt" and _("Sent to %1 after %2 refused the prompt.")
                         or _("Sent to %1 after %2 refused the picture."), provider_name, refused_by),
@@ -3851,16 +4003,14 @@ function ImageGenerator._run(st)
             and st.writer_on == true and st.writer_provider ~= nil
         local others = ImageGenerator.otherImageProviders(tried, settings)
         -- the reader's own words are theirs to change: the picture's popup
-        -- again, with them in it (opts.change_words, B965)
-        local change = opts.change_words
+        -- again, with them in it (opts.back, B965)
+        local change = opts.words and opts.back
         if not plainer and not change and #others == 0 then
             fail(message)
             return
         end
-        stopTicker()
-        if status then status.close() end
-        -- a background run needs the reader now: it is no longer on its way
-        leaveBackground()
+        -- (a background run needs the reader now)
+        endRun()
         message = backgroundNotice(message)
         local ButtonDialog = require("ui/widget/buttondialog")
         local dialog
@@ -3900,17 +4050,10 @@ function ImageGenerator._run(st)
                     callback = guarded(function()
                         UIManager:close(dialog)
                         if plainer_tried then return end
-                        -- The notice may have stood for minutes (a reader
-                        -- that slept, Wi-Fi off): the network first, as every
-                        -- run's start asks, and nothing of the second try
-                        -- before it is there
-                        require("ui/network/manager"):runWhenConnected(guarded(function()
+                        whenConnected(function()
                             if plainer_tried then return end
                             plainer_tried = true
-                            -- a new status window and clock; the first try's process is over
-                            -- (the reader is here again, so this try has its window)
-                            status, cancelled, start_ts, active_pid = nil, false, os.time(), nil
-                            bg.hidden = false
+                            newTry()
                             local keep_text = not PromptWriter.hasNoText(final_prompt)
                             askWriter(st.writer_provider, st.writer_model, PromptWriter.plainerSystemText(keep_text),
                                 PromptWriter.restyleMaterial(final_prompt), _("Rewriting the prompt with %1 / %2…"),
@@ -3926,7 +4069,7 @@ function ImageGenerator._run(st)
                                             model_id or "?"),
                                         nil, kinds, true, style)
                                 end, keep_text)
-                        end))
+                        end)
                     end),
                 } })
         end
@@ -3946,13 +4089,28 @@ function ImageGenerator._run(st)
         end
         buttons[#buttons + 1] = last_row
         dialog = ButtonDialog:new{ title = message .. (why and ("\n\n" .. why) or ""), buttons = buttons }
-        UIManager:show(dialog)
-        if bg.hidden then
-            -- unasked, as a background run's notices are (ButtonDialog has no
-            -- flush_events_on_show): the taps already on their way are dropped
-            local Input = require("device").input
-            if Input and Input.inhibitInputUntil then Input:inhibitInputUntil(true) end
+        showQuestion(dialog)
+    end
+    -- The prompt writer failed with something attached: the plain prompt has
+    -- none of it, so a picture without it is the reader's choice (B965)
+    local function writerFailed(why, again, without)
+        endRun()
+        local dialog
+        local function pick(fn)
+            return function()
+                UIManager:close(dialog)
+                whenConnected(fn)
+            end
         end
+        dialog = require("ui/widget/buttondialog"):new{
+            title = backgroundNotice(T(_("The prompt writer failed (%1), so nothing was drawn: a picture gets what you attached only through the prompt writer."), why)),
+            buttons = {
+                { { text = _("Try again"), callback = pick(again) } },
+                { { text = _("Draw without it"), callback = pick(without) },
+                  { text = _("Close"), id = "close", callback = function() UIManager:close(dialog) end } },
+            },
+        }
+        showQuestion(dialog)
     end
 
     -- The picture: the request as the provider takes it (OpenAI-style images
@@ -4134,19 +4292,20 @@ function ImageGenerator._run(st)
     -- One request to the prompt writer (S5, and S9's restyle): its own
     -- system text and material, the phase naming it; on_done(prompt, failure,
     -- model) once (the answer made a prompt by finish(), or the failure).
-    -- keep_text = the answer says itself whether the picture has words in it
-    askWriter = function(w_provider, w_model, system, material, phase_fmt, on_done, keep_text)
+    -- keep_text = the answer says itself whether the picture has words in it;
+    -- pictures = the attached pictures of a page (their records)
+    askWriter = function(w_provider, w_model, system, material, phase_fmt, on_done, keep_text, pictures)
         local cfg, model_id = ImageGenerator.writerConfig(st.config_table, w_provider, w_model, system)
         -- a step a sleep can stop and send again (bg.flight)
         local flight = { again = function()
-            askWriter(w_provider, w_model, system, material, phase_fmt, on_done, keep_text)
+            askWriter(w_provider, w_model, system, material, phase_fmt, on_done, keep_text, pictures)
         end }
         bg.flight = flight
         cfg._register_cancel = function(fn) writer_cancel = fn end
         setPhase(T(phase_fmt, ImageGenerator.providerName(w_provider, opts.plugin), model_id or "?"))
         logger.dbg("KOAssistant: image prompt writer:", w_provider, model_id, "material", #material, "bytes")
         local history = require("koassistant.request.message_history"):new()
-        history:addUserMessage(material)
+        history:addUserMessage(material, nil, pictures)
         -- OpenCode wants its session header, OpenRouter a session id: the
         -- writer's request is a conversation of its own
         cfg.conversation_id = history.conversation_id
@@ -4231,7 +4390,10 @@ function ImageGenerator._run(st)
     end
     local background = type(opts.background) == "string" and opts.background:match("%S") and opts.background or nil
     local note = type(opts.note) == "string" and opts.note:match("%S") and opts.note or nil
+    local Attachments = require("koassistant.request.attachments")
+    local pictures = attached and Attachments.pictures(attached) or nil
     local material = PromptWriter.material({
+        attached = attached,
         passage = not opts.entry and not opts.words and description or nil,
         request = opts.words and description or nil,
         entry = opts.entry,
@@ -4250,35 +4412,58 @@ function ImageGenerator._run(st)
     if opts.words then
         system = PromptWriter.wordsSystemText({ entries = #entries > 0, book = book ~= nil,
             background = background ~= nil, looks = #looks > 0, spoiler = opts.spoiler,
+            attached = attached ~= nil, of_book = st.path ~= nil,
             style_rule = PromptWriter.styleRule(features, true), style_over = opts.style_over })
     else
         system = PromptWriter.systemText({ subject = opts.entry and "entry" or "passage", spoiler = opts.spoiler,
-            style_rule = PromptWriter.styleRule(features), looks = #looks > 0 })
+            attached = attached ~= nil, style_rule = PromptWriter.styleRule(features), looks = #looks > 0 })
     end
-    askWriter(st.writer_provider, st.writer_model, system, material, _("Writing the prompt with %1 / %2…"),
-        function(prompt, failure, writer_model)
-            if prompt then
-                if opts.words then prompt = PromptWriter.withNoText(prompt) end
-                draw(prompt, PromptWriter.provenance({
-                    model = writer_model, entry = opts.entry, words = opts.words, around = around ~= nil,
-                    entries = entries, book = book_said, background = background ~= nil, note = note ~= nil,
-                    left_out = left_out, looks = look_names,
-                }), nil, kindsSent(true), true, style_now)
-                return
-            end
-            local why = PromptWriter.failureText(failure)
-            logger.warn("KOAssistant: image prompt writer failed:", tostring(failure))
-            local said
-            if opts.entry then
-                said = T(_("The prompt writer failed (%1); drawing from the entry's description."), why)
-            elseif opts.words then
-                said = T(_("The prompt writer failed (%1); drawing from your words as typed."), why)
-            else
-                said = T(_("The prompt writer failed (%1); drawing from the passage as it is."), why)
-            end
-            draw(plainPrompt(), PromptWriter.provenance({ failed = why, entry = opts.entry, words = opts.words,
-                left_out = left_out }), said, kindsSent(false), false, style_now)
-        end, opts.words)
+    local attached_names = attached and Attachments.labels(attached) or nil
+    local function write()
+        askWriter(st.writer_provider, st.writer_model, system, material, _("Writing the prompt with %1 / %2…"),
+            function(prompt, failure, writer_model)
+                if prompt then
+                    if opts.words then prompt = PromptWriter.withNoText(prompt) end
+                    draw(prompt, PromptWriter.provenance({
+                        model = writer_model, entry = opts.entry, words = opts.words, around = around ~= nil,
+                        entries = entries, book = book_said, background = background ~= nil, note = note ~= nil,
+                        left_out = left_out, looks = look_names, attached = attached_names,
+                    }), nil, kindsSent(true), true, style_now)
+                    return
+                end
+                local why = PromptWriter.failureText(failure)
+                logger.warn("KOAssistant: image prompt writer failed:", tostring(failure))
+                local function drawPlain(said)
+                    draw(plainPrompt(), PromptWriter.provenance({ failed = why, entry = opts.entry, words = opts.words,
+                        left_out = left_out, attached = attached_names }), said, kindsSent(false), false, style_now)
+                end
+                if attached then
+                    writerFailed(why, function()
+                        -- a model that turned out to read no pictures is
+                        -- known by now: from the start, which names it
+                        if pictures and require("koassistant.request.model_constraints").readsPictures(
+                                st.writer_provider, writer_model) == false then
+                            ImageGenerator._askAndRun(provider, description, st.config_table, settings, book_info, opts)
+                            return
+                        end
+                        newTry()
+                        write()
+                    end, function()
+                        newTry()
+                        drawPlain()
+                    end)
+                    return
+                end
+                if opts.entry then
+                    drawPlain(T(_("The prompt writer failed (%1); drawing from the entry's description."), why))
+                elseif opts.words then
+                    drawPlain(T(_("The prompt writer failed (%1); drawing from your words as typed."), why))
+                else
+                    drawPlain(T(_("The prompt writer failed (%1); drawing from the passage as it is."), why))
+                end
+            end, opts.words, pictures)
+    end
+    write()
 end
 
 -- A book's title and author as a look request names them: by the pictures'

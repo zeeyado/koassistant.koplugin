@@ -895,6 +895,74 @@ TestRunner:test("the Attach list has the page's row, after the notebook", functi
     has(table.concat(rec:texts(), " | "), "Notebook (this book) | Select from Page… | Artifact…")
 end)
 
+TestRunner:test("the same menu on a picture's own list (B965): no note there, nothing asked at a pick, the chat's list untouched", function()
+    reset({})
+    Attachments.add({ type = "chat", label = "staged for the chat", text = "x" })
+    local own, changed = { { type = "chat", label = "Who is Mara?", text = "x" } }, 0
+    local menu = Dialogs.showAttachMenu({ configuration = { provider = "anthropic", features = stored }, ui = ui, plugin = plugin,
+        document_path = BOOK, chips_book_or_highlight = true, list = own, providers = { "anthropic", "openai" },
+        on_change = function() changed = changed + 1 end })
+    menu.open()
+    TestRunner:assertEqual(titleOf(rec:top()), "Attach to this picture")
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "),
+        "Attached (1): manage… | Notebook (this book) | Select from Page… | Artifact… | Chat… | Text file… | Cancel")
+    -- the notebook, on Ask: on the list at once (its question comes with Generate)
+    local Notebook = require("koassistant.chat.notebook")
+    local read = Notebook.readForRequest
+    Notebook.readForRequest = function() return "Mara limps." end
+    rec:tap("Notebook (this book)")
+    TestRunner:assertEqual(#rec.stack, 0, "no question, and the menu is gone")
+    TestRunner:assertEqual(Attachments.labels(own), "Who is Mara?, Notebook (this book)")
+    TestRunner:assertEqual(changed, 1)
+    TestRunner:assertEqual(own[2].once, nil)
+    TestRunner:assertEqual(Attachments.labels(), "staged for the chat")
+    -- on Never for one of those who get it: told at once
+    book_values[BOOK] = { [require("koassistant.books.book_settings").PRIVACY_KEY_OF_KIND.notebook] = false }
+    menu.open()
+    rec:tap("Notebook (this book)")
+    has(titleOf(rec:top()), "Attach needs")
+    TestRunner:assertEqual(#own, 2)
+    Notebook.readForRequest = read
+    -- its manage list: taken off this list alone
+    rec.stack = {}
+    menu.manage()
+    TestRunner:assertEqual(titleOf(rec:top()), "Attached to this picture")
+    rec:tap("Remove: Who is Mara?")
+    rec:tap("Close")
+    TestRunner:assertEqual(Attachments.labels(own), "Notebook (this book)")
+    TestRunner:assertEqual(Attachments.count(), 1)
+    -- the chat's menu is as it was: the Note row, and a pick that asks
+    reset({})
+    Dialogs.showAttachMenu({ configuration = { provider = "anthropic", features = stored }, ui = ui, plugin = plugin,
+        document_path = BOOK, chips_book_or_highlight = true }).open()
+    has(table.concat(rec:texts(), " | "), "Text file… | Note… | Cancel")
+    TestRunner:assertEqual(titleOf(rec:top()), "Attach to this chat")
+    rec:tap("Notebook (this book)")
+    has(titleOf(rec:top()), "Attach will send to")
+    Attachments.clear()
+end)
+
+TestRunner:test("a page picked for a picture goes on that picture's list", function()
+    local opened
+    PagePicker.show = function(_u, o) opened = o return { close = function() end } end
+    local own, done = {}, 0
+    local function attach()
+        opened = nil
+        PictureMenu.attach(plugin, { features = stored, provider = "ollama", providers = { "ollama", "openai" }, ui = ui,
+            list = own, done = function() done = done + 1 end })
+    end
+    reset({ nearby_text_sharing = "never", trusted_providers = { "ollama" } })
+    attach()
+    TestRunner:assertEqual(opened, nil, "who draws may not have it: told at once")
+    has(titleOf(rec:top()), "Select from Page")
+    reset({})
+    attach()
+    opened.on_pick({ record = picture("page", "7") }, { close = function() end })
+    TestRunner:assertEqual(Attachments.labels(own), "Picture: page 7")
+    TestRunner:assertEqual(Attachments.getList(), nil, "nothing is staged for the chat")
+    TestRunner:assertEqual(done, 1)
+end)
+
 --------------------------------------------------------------------------------
 print("\n  [what the chat's record says]")
 

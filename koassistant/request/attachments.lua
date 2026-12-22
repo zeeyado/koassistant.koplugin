@@ -16,8 +16,13 @@ Entry shape:
     text  = <already budget-truncated content; a picture has none>,
     note  = <truncation note string or nil>,
     record = <a picture's record (pictures.lua)>, path = <the book it is of>,
-    once = <the provider a picture was allowed for this once (allowPictures)>,
+    once = <the provider it was allowed for this once: a picture's Send
+           (allowPictures), or the question at the pick (allowedOnce)>,
     name/title/filename/book_title = per-type framing fields }
+
+A picture made from a chat window (Generate Image, B965) takes what is staged
+along (take) and keeps it as a list of its own: the functions that change a
+list take that list as their last argument.
 
 Wire framing is deliberately untranslated (model-facing prose, same convention
 as "[Context]" / section labels in message_builder). UI strings are translated.
@@ -83,8 +88,25 @@ function Attachments.getList()
     return #staged > 0 and staged or nil
 end
 
-function Attachments.count()
-    return #staged
+function Attachments.count(list)
+    return #(list or staged)
+end
+
+--- What is staged, handed to the one who takes it along: nothing stays for a
+--- later reply (a picture's run, which reads it at its own time).
+--- @return table list  (empty when nothing was staged)
+function Attachments.take()
+    local list = staged
+    staged = {}
+    return list
+end
+
+--- What a list holds, by the names its manage list shows.
+--- @return string  "" when it is empty
+function Attachments.labels(list)
+    local names = {}
+    for _idx, e in ipairs(list or staged) do names[#names + 1] = e.label or "" end
+    return table.concat(names, ", ")
 end
 
 --- Whether an entry of this type is staged (the Send's data question asks
@@ -107,16 +129,30 @@ function Attachments.pictures(list)
     return #records > 0 and records or nil
 end
 
-function Attachments.add(entry)
-    if entry then table.insert(staged, entry) end
+function Attachments.add(entry, list)
+    if entry then table.insert(list or staged, entry) end
 end
 
-function Attachments.remove(idx)
-    table.remove(staged, idx)
+function Attachments.remove(idx, list)
+    table.remove(list or staged, idx)
 end
 
-function Attachments.clear()
-    if #staged > 0 then staged = {} end
+function Attachments.clear(list)
+    if list then
+        for i = #list, 1, -1 do list[i] = nil end
+    elseif #staged > 0 then
+        staged = {}
+    end
+end
+
+--- An Allow once answered at a pick was given for the provider it named: kept
+--- on the entry, so that a run which reaches that provider alone does not ask
+--- the same again (a picture whose prompt is written and drawn there).
+--- @param granted table|nil  DataAccess.withAccess's answer
+--- @param provider string|nil  the one it was asked for
+function Attachments.allowedOnce(entry, granted, provider)
+    if type(entry) == "table" and type(granted) == "table" and granted.once then entry.once = provider end
+    return entry
 end
 
 --- Whether an action takes no attachments (D12, B395 slice 5): one that
@@ -201,7 +237,24 @@ function Attachments.notebookOverrideFor(path, ui)
     return require("koassistant.books.book_settings").effectivePrivacyOverrides(ds).notebook
 end
 
---- The staged list minus notebook entries this provider may not receive. A
+--- Whether one attachment may go to this provider: THE judge of every send.
+--- What holds nothing of the reader's data by its stamps (a chat, a file, a
+--- note: picking it is the consent) always may.
+function Attachments.entryAllowed(entry, features, provider, ui)
+    if entry.type == "notebook" then
+        local override = Attachments.notebookOverrideFor(entry.path, ui)
+        if entry.once ~= nil and entry.once == provider then return override ~= false end
+        return Attachments.notebookAllowed(features, provider, override, entry.path)
+    elseif entry.type == "artifact" then
+        -- stored material follows its stamps at every send (B395 slice 5)
+        return Attachments.artifactAllowed(features, provider, entry, ui)
+    elseif entry.type == "picture" then
+        return Attachments.pictureAllowed(features, provider, entry, ui)
+    end
+    return true
+end
+
+--- The staged list minus the entries this provider may not receive. A
 --- notebook is checked when it is staged, against the dialog's provider; a run
 --- option or the Quick preset's model can send the request to another provider
 --- (B345). Tells the reader when one is left out.
@@ -210,16 +263,14 @@ function Attachments.forProvider(list, features, provider, ui)
     if not list then return nil end
     local out, dropped, dropped_artifacts, dropped_pictures = {}, 0, 0, 0
     for _idx, e in ipairs(list) do
-        if e.type == "notebook" and not Attachments.notebookAllowed(features, provider,
-                Attachments.notebookOverrideFor(e.path, ui), e.path) then
+        if Attachments.entryAllowed(e, features, provider, ui) then
+            out[#out + 1] = e
+        elseif e.type == "notebook" then
             dropped = dropped + 1
-        elseif e.type == "artifact" and not Attachments.artifactAllowed(features, provider, e, ui) then
-            -- stored material follows its stamps at every send (B395 slice 5)
-            dropped_artifacts = dropped_artifacts + 1
-        elseif e.type == "picture" and not Attachments.pictureAllowed(features, provider, e, ui) then
+        elseif e.type == "picture" then
             dropped_pictures = dropped_pictures + 1
         else
-            out[#out + 1] = e
+            dropped_artifacts = dropped_artifacts + 1
         end
     end
     if dropped > 0 or dropped_artifacts > 0 or dropped_pictures > 0 then
@@ -358,14 +409,26 @@ function Attachments.makePinned(pin)
     }
 end
 
+-- What the reader allowed for this entry alone, as the gates read an allowance
+-- (a request's own record holds one book's: a second book's replaces it)
+local function ownOnce(ctx, entry, provider, kinds)
+    if entry.once == nil or entry.once ~= provider then return end
+    local once = {}
+    for kind, v in pairs(ctx.once or {}) do once[kind] = v end
+    for _idx, kind in ipairs(kinds) do once[kind] = true end
+    ctx.once = once
+end
+
 --- Whether an attached artifact may go to this provider: every kind it was
---- built from, for its own book (the book's value, the run's allowance, the
---- column). The same rule as the artifact chat's.
+--- built from, for its own book (the book's value, the run's allowance or the
+--- one given for it at its pick, the column). The same rule as the artifact
+--- chat's.
 function Attachments.artifactAllowed(features, provider, entry, ui)
     local Gates = require("koassistant.request.privacy_gates")
     local kinds = Gates.stampedList(entry or {})
     if #kinds == 0 then return true end
     local ctx = Gates.context(features, provider, { path = entry.path, ui = ui })
+    ownOnce(ctx, entry, provider, kinds)
     for _idx, kind in ipairs(kinds) do
         if not Gates.allows(kind, ctx) then return false end
     end
@@ -390,7 +453,7 @@ end
 function Attachments.pictureAllowed(features, provider, entry, ui)
     local Gates = require("koassistant.request.privacy_gates")
     local ctx = Gates.context(features, provider, { path = entry.path, ui = ui })
-    if entry.once ~= nil and entry.once == provider then ctx.once = { nearby_text = true } end
+    ownOnce(ctx, entry, provider, { "nearby_text" })
     return Gates.allows("nearby_text", ctx)
 end
 
@@ -580,27 +643,29 @@ end
 
 -- ------------------------------------------------------------------- wire ---
 
-local function frameHeader(entry)
+--- What an attachment is, in words for the model; a note and a picture have
+--- their own (nil).
+function Attachments.whatItIs(entry)
+    local what, about
     if entry.type == "notebook" then
-        return "[Attached: the reader's own notebook for this book]"
+        what = "the reader's own notebook for this book"
     elseif entry.type == "artifact" then
-        local h = string.format('[Attached: a saved AI artifact — "%s"', entry.name or "Artifact")
-        if entry.book_title and entry.book_title ~= "" then
-            h = h .. string.format(' (about "%s")', entry.book_title)
-        end
-        return h .. "]"
+        what, about = string.format('a saved AI artifact — "%s"', entry.name or "Artifact"), entry.book_title
     elseif entry.type == "chat" then
-        local h = string.format(
-            '[Attached: an earlier conversation between the reader and the assistant — "%s"',
+        what = string.format('an earlier conversation between the reader and the assistant — "%s"',
             entry.title or "Untitled")
-        if entry.book_title and entry.book_title ~= "" then
-            h = h .. string.format(' (about "%s")', entry.book_title)
-        end
-        return h .. "]"
+        about = entry.book_title
     elseif entry.type == "file" then
-        return string.format("[Attached file: %s]", entry.filename or "file")
+        what = entry.filename or "file"
     end
-    return "[Note from the reader]"
+    if what and about and about ~= "" then what = what .. string.format(' (about "%s")', about) end
+    return what
+end
+
+local function frameHeader(entry)
+    local what = Attachments.whatItIs(entry)
+    if not what then return "[Note from the reader]" end
+    return entry.type == "file" and "[Attached file: " .. what .. "]" or "[Attached: " .. what .. "]"
 end
 
 --- Build the is_context wire message from a staged list. One framed section

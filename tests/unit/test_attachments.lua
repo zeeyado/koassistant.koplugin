@@ -487,6 +487,82 @@ function T:runAll()
             "no name finds no older chat")
     end)
 
+    -- ------------------------------------------- a picture's own list (B965) ---
+
+    self:test("take: what is staged is handed over, and the next chat starts with nothing", function()
+        Attachments.clear()
+        self:assertEquals(#Attachments.take(), 0, "nothing staged: an empty list, never nil")
+        Attachments.add(Attachments.makeNote("a"))
+        Attachments.add({ type = "chat", label = "Who is Mara?", text = "x" })
+        local list = Attachments.take()
+        self:assertEquals(#list, 2)
+        self:assertEquals(Attachments.count(), 0)
+        self:assertEquals(Attachments.getList(), nil)
+        Attachments.add(Attachments.makeNote("b"))
+        self:assertEquals(#list, 2, "a later pick is not on the list handed over")
+        Attachments.clear()
+    end)
+
+    self:test("the same functions on a list of one's own leave what is staged alone", function()
+        Attachments.clear()
+        Attachments.add({ type = "chat", label = "staged", text = "x" })
+        local own = {}
+        Attachments.add({ type = "chat", label = "Who is Mara?", text = "x" }, own)
+        Attachments.add({ type = "artifact", label = "Summary", text = "x" }, own)
+        self:assertEquals(Attachments.count(own), 2)
+        self:assertEquals(Attachments.count(), 1)
+        self:assertEquals(Attachments.labels(own), "Who is Mara?, Summary")
+        self:assertEquals(Attachments.labels(), "staged")
+        Attachments.remove(1, own)
+        self:assertEquals(Attachments.labels(own), "Summary")
+        local same = own
+        Attachments.clear(own)
+        self:assertEquals(#same, 0, "emptied in place: whoever holds the list sees it")
+        self:assertEquals(Attachments.labels(own), "")
+        self:assertEquals(Attachments.count(), 1)
+        Attachments.clear()
+    end)
+
+    self:test("an Allow once at a pick stays with the entry, for the provider it named; two books' picks both go", function()
+        local values = {}
+        local saved = package.loaded["koassistant.storage.doc_settings"]
+        package.loaded["koassistant.storage.doc_settings"] = {
+            resolve = function(path)
+                return { readSetting = function(_s, key) return values[path] and values[path][key] end }
+            end,
+        }
+        local ok, err = pcall(function()
+            local function summary(book)
+                return { type = "artifact", label = "Summary", text = "x", path = book, used_book_text = true }
+            end
+            local granted = { once = { "book_text" }, asked = true }
+            local one = Attachments.allowedOnce(summary("/a.epub"), granted, "anthropic")
+            local two = Attachments.allowedOnce(summary("/b.epub"), granted, "anthropic")
+            local three = Attachments.allowedOnce(summary("/c.epub"), { asked = false }, "anthropic")
+            self:assertEquals(three.once, nil, "nothing was allowed once there")
+            -- the request's own record holds one book's allowance: the last one asked about
+            local features = { _data_once = { book = "/b.epub", kinds = { book_text = true } } }
+            self:assertEquals(#(Attachments.forProvider({ one, two }, features, "anthropic") or {}), 2,
+                "the first book's went out with the second's")
+            self:assertEquals(Attachments.forProvider({ one }, features, "openai"), nil, "nobody else was named")
+            self:assertEquals(Attachments.entryAllowed(three, {}, "anthropic"), false)
+            -- a book's Never beats it
+            values["/a.epub"] = { [require("koassistant.books.book_settings").PRIVACY_KEY_OF_KIND.book_text] = false }
+            self:assertEquals(Attachments.entryAllowed(one, features, "anthropic"), false)
+            -- a notebook the same way
+            local notes = Attachments.allowedOnce({ type = "notebook", label = "Notebook", text = "x", path = "/d.epub" },
+                { once = { "notebook" } }, "anthropic")
+            self:assertEquals(Attachments.entryAllowed(notes, {}, "anthropic"), true)
+            self:assertEquals(Attachments.entryAllowed(notes, {}, "openai"), false)
+            values["/d.epub"] = { [require("koassistant.books.book_settings").PRIVACY_KEY_OF_KIND.notebook] = false }
+            self:assertEquals(Attachments.entryAllowed(notes, {}, "anthropic"), false)
+            -- what holds nothing of the reader's data needs nobody's yes
+            self:assertEquals(Attachments.entryAllowed({ type = "chat", text = "x" }, {}, "anthropic"), true)
+        end)
+        package.loaded["koassistant.storage.doc_settings"] = saved
+        if not ok then error(err, 0) end
+    end)
+
     print(string.format("\n  Results: %d passed, %d failed", self.passed, self.failed))
     return self.failed == 0
 end

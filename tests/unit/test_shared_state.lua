@@ -1517,5 +1517,53 @@ TestRunner:test("a run on a picture of the page, then one on a selection: no pic
     TestRunner:assertEqual(shared.features._picture_model, nil, "gone after a cancelled question")
 end)
 
+-- B965. What is attached in a chat window and its Spoiler button go with the
+-- picture started there. The staged list is the module's, one for every window,
+-- and the button's value stands on the shared table from the tap on: neither
+-- may be there for what comes after a popup that was closed with no picture.
+TestRunner:test("Generate Image from a window with something attached and Spoiler off, its popup closed: the next chat and the next run have none of it", function()
+    local dialogs = read("koassistant/ui/dialogs.lua")
+    local Attachments = require("koassistant.request.attachments")
+    Attachments.clear()
+    local a = assert(dialogs:find("\n        if action.local_handler then\n", 1, true), "a local action's own way out of the window")
+    local b = assert(dialogs:find("\n            return\n        end\n", a, true))
+    local handed
+    local env = setmetatable({
+        require = function(name)
+            if name == "koassistant.ui.dialogs" then
+                return { executeDirectAction = function(_ui, _action, _text, config, _plugin, opts)
+                    handed = { opts = opts, spoiler_on_table = config.features._spoiler_free_active,
+                        staged = Attachments.count() }
+                end }
+            end
+            return require(name)
+        end,
+    }, { __index = _G })
+    local tap = chunkIn("local action, configuration, from_window, additional_input = ...\n"
+        .. "local cf, ended = configuration.features, 0\nlocal function endWindow() ended = ended + 1 end\n"
+        .. "local ui_instance, highlighted_text, plugin, document_path = {}, nil, {}, '/books/Open.epub'\n"
+        .. dialogs:sub(a, b) .. "            return ended\n        end\nreturn 'not a local action'", "the tap", env)
+    local shared = { features = { _spoiler_free_active = false, spoiler_free_chat = true } }
+    Attachments.add({ type = "chat", label = "Who is Mara?", text = "Reader: Who?" })
+    local list = Attachments.getList()
+    -- A: the tap; the popup it opens is closed again, nothing is drawn
+    local ended = tap({ id = "image_words", local_handler = "image_words" }, shared,
+        { state = { _spoiler_free_active = false } }, "Mara at the rail")
+    TestRunner:assertEqual(ended, 1, "the window ended")
+    TestRunner:assertEqual(handed.opts.attached, list, "the picture has what was attached")
+    TestRunner:assertEqual(handed.opts.spoiler, false, "and the window's Spoiler button, off")
+    TestRunner:assertEqual(handed.opts.typed, "Mara at the rail")
+    -- B: the next chat's first reply, and the next run about the book
+    TestRunner:assertEqual(handed.staged, 0, "nothing is staged from the tap on")
+    TestRunner:assertEqual(Attachments.getList(), nil)
+    TestRunner:assertEqual(shared.features._spoiler_free_active, nil, "the button's value is off the shared table")
+    TestRunner:assertEqual(handed.spoiler_on_table, nil)
+    TestRunner:assertEqual(shared.features.spoiler_free_chat, true, "the setting stays")
+    -- what a later chat attaches is a list of its own
+    Attachments.add({ type = "note", label = "a note", text = "x" })
+    TestRunner:assertEqual(#handed.opts.attached, 1, "the picture's list is not the chat's")
+    Attachments.clear()
+end)
+
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

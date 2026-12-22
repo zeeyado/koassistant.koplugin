@@ -2320,7 +2320,7 @@ local function runAll()
     TestRunner:test("the reader's own words refused (B965): theirs to change, from the notice; any other failure says where they are kept", function()
         withApikeys({ openai = "sk-real-key", gemini = "gm-real-key" }, function()
             local changed = 0
-            local function own() return { words = true, change_words = function() changed = changed + 1 end } end
+            local function own() return { words = true, back = function() changed = changed + 1 end } end
             -- as typed: no writer, so nothing to write more plainly
             withTransport({ respond = function() return 400, MODERATION end }, function(cap)
                 ImageGenerator._askAndRun("openai", "a duel at dawn", config(), mockSettings({}), nil, own())
@@ -2353,7 +2353,7 @@ local function runAll()
             for _idx, answer in ipairs({ MODERATION, MODERATION_INPUT }) do
                 withTransport({ respond = function() return 400, answer end }, function(cap)
                     ImageGenerator._askAndRun("openai", "a duel at dawn", config(), mockSettings({}), nil,
-                        { words = true, change_words = function() end })
+                        { words = true, back = function() end })
                     cap.step()
                     TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Change the words… | Close")
                     local title = cap.shown[#cap.shown].title
@@ -2572,7 +2572,7 @@ local function runAll()
                     TestRunner:assertEquals(#cap.requests, 1, "nothing goes to Gemini before its own question")
                     local q = cap.shown[#cap.shown]
                     TestRunner:assert(q.title:find("Generate Image will send to Gemini:", 1, true), q.title)
-                    TestRunner:assert(q.title:find("the text around the passage, in this picture's prompt", 1, true), q.title)
+                    TestRunner:assert(q.title:find("text from the book's pages, in this picture's prompt", 1, true), q.title)
                     for _idx, row in ipairs(q.buttons) do
                         for _j, b in ipairs(row) do
                             TestRunner:assert(b.text ~= "Continue without", "the prompt cannot go without what is in it")
@@ -6735,7 +6735,7 @@ local function runAll()
                 local got = askFor(book, { enable_book_text_extraction = true, nearby_text_sharing = "ask" }, from)
                 TestRunner:assertEquals(#cap.writers, 0)
                 local q = cap.shown[#cap.shown]
-                TestRunner:assert(q.title:find("the text around the passage, in this picture's prompt", 1, true), q.title)
+                TestRunner:assert(q.title:find("text from the book's pages, in this picture's prompt", 1, true), q.title)
                 cap.tap("Allow once")
                 TestRunner:assertEquals(got.done, "A wiry man.")
             end)
@@ -7398,6 +7398,362 @@ local function runAll()
             local written = ImageGenerator.wordsTemplateText({ image_gen_words_writer = true })
             TestRunner:assert(written:find("<reader_request>{your words}</reader_request>", 1, true), written)
             TestRunner:assert(written:find(plain, 1, true), "the fallback is the plain one")
+        end)
+
+        print("  [What was attached in the chat window (B965)]")
+        local KEY_OF = require("koassistant.books.book_settings").PRIVACY_KEY_OF_KIND
+        -- attachments as the module makes them: a chat (holds no kinds), a saved
+        -- result made from a book's text, a notebook
+        local function aChat() return { type = "chat", label = "Who is Mara?", title = "Who is Mara?", text = "Reader: Who?\n\nAssistant: She keeps the ledger." } end
+        local function aSummary(book) return { type = "artifact", label = "Summary", name = "Summary", path = book,
+            text = "Mara's coat is red.", used_book_text = true } end
+        local function aNotebook(book) return { type = "notebook", label = "Notebook (this book)", path = book, text = "Mara limps." } end
+        local function drawing() return 200, PICTURE end
+        local function ask(o)
+            ImageGenerator._askAndRun(o.provider or "openai", o.text or "Mara at the rail", { provider = "anthropic", features = o.features or {} },
+                mockSettings(o.features or {}), o.book and { file = o.book, title = "Salt" } or nil, o.opts)
+        end
+        local function title(cap) return cap.shown[#cap.shown].title end
+        -- the paragraph the writer wrote, as the picture is asked for with it
+        local RED = "A woman in a red coat. The picture contains no text, letters, titles or captions."
+        -- books without an X-Ray, their settings in memory
+        local function withPlainBook(fn)
+            local real_ac = package.loaded["koassistant.artifacts.action_cache"]
+            package.loaded["koassistant.artifacts.action_cache"] = { parsedXrayFor = function() return nil end }
+            local ok, err = pcall(withBook, fn)
+            package.loaded["koassistant.artifacts.action_cache"] = real_ac
+            if not ok then error(err, 0) end
+        end
+
+        TestRunner:test("the writer reads it, whatever the setting says; the picture is drawn from what it wrote, and the record says so", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                withTransport({ respond = drawing, writer = function() return "A woman in a red coat." end }, function(cap)
+                    ask{ opts = { words = true, attached = { aChat() } } }
+                    TestRunner:assertEquals(#cap.shown, 0, "a chat holds none of the kinds: nothing to ask")
+                    TestRunner:assertEquals(#cap.writers, 1, "As you typed it is the setting, and a writer there is")
+                    local w = cap.writers[1]
+                    local message = w.messages[#w.messages]
+                    TestRunner:assert(message.content:find('^<attached what="[^"]*conversation[^"]*Who is Mara%?[^"]*">Reader: Who%?'), message.content)
+                    TestRunner:assert(message.content:find("<reader_request>Mara at the rail</reader_request>", 1, true), message.content)
+                    TestRunner:assertEquals(message.pictures, nil)
+                    TestRunner:assert(w.cfg.system.text:find("\n<attached>: something they attached to the request", 1, true), w.cfg.system.text)
+                    TestRunner:assert(w.cfg.system.text:find("\n- The prompt never says where you know a thing from", 1, true), w.cfg.system.text)
+                    TestRunner:assertEquals(cap.body(1).prompt, RED)
+                    cap.step()
+                    TestRunner:assert(cap.saved.provenance:find("from: your words, what you attached (Who is Mara?).", 1, true), cap.saved.provenance)
+                    TestRunner:assertEquals(cap.saved.meta.written, true)
+                    TestRunner:assertEquals(#cap.saved.meta.kinds, 0)
+                end)
+                -- a passage's picture the same way, its writer turned off in the settings
+                withTransport({ respond = drawing }, function(cap)
+                    ask{ features = { image_gen_writer = false }, opts = { attached = { aChat() } } }
+                    TestRunner:assertEquals(#cap.writers, 1)
+                    TestRunner:assert(cap.writers[1].cfg.system.text:find("\n<attached>: something the reader attached for this picture", 1, true))
+                    TestRunner:assert(cap.writers[1].cfg.system.text:find("\n- The prompt never says where you know a thing from", 1, true))
+                    TestRunner:assert(cap.writers[1].messages[1].content:find("<passage>Mara at the rail</passage>", 1, true))
+                end)
+                -- the popup's Prompt: as typed, so nothing attached goes (written = false, no list)
+                withTransport({ respond = drawing }, function(cap)
+                    ask{ features = { image_gen_words_writer = true }, opts = { words = true, written = false } }
+                    TestRunner:assertEquals(#cap.writers, 0, "for this picture alone: the setting is on")
+                    TestRunner:assertEquals(cap.body(1).prompt, "An illustration.\n\nMara at the rail")
+                end)
+            end)
+        end)
+
+        TestRunner:test("one question for its kinds, naming both who read it; Cancel leads back to the popup, and nobody can go without it", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    local back = 0
+                    local function o() return { book = book, opts = { words = true, attached = { aSummary(book), aNotebook(book) },
+                        back = function() back = back + 1 end } } end
+                    withTransport({ respond = drawing }, function(cap)
+                        ask(o())
+                        TestRunner:assertEquals(#cap.shown, 1)
+                        TestRunner:assert(title(cap):find("Generate Image will send to anthropic, to write the prompt, and to OpenAI, to draw it:\n"
+                            .. "• Summary (attached, built from the book's text)\n• your notebook for this book", 1, true), title(cap))
+                        local texts = table.concat(cap.texts(), " | ")
+                        TestRunner:assert(not texts:find("ithout", 1, true), "nothing goes without it: " .. texts)
+                        cap.tap("Cancel")
+                        TestRunner:assertEquals(back, 1)
+                        TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                    end)
+                    withTransport({ respond = drawing }, function(cap)
+                        ask(o())
+                        cap.tap("Allow once")
+                        TestRunner:assertEquals(#cap.writers, 1)
+                        TestRunner:assert(cap.writers[1].messages[1].content:find("Mara's coat is red.", 1, true)
+                            and cap.writers[1].messages[1].content:find("Mara limps.", 1, true), cap.writers[1].messages[1].content)
+                        cap.step()
+                        TestRunner:assertEquals(table.concat(cap.saved.meta.kinds, ","), "book_text,notebook",
+                            "what Regenerate asks about")
+                        TestRunner:assertEquals(back, 1)
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("an Allow once given at the pick holds where nobody else gets it, and only there", function()
+            withPlainBook(function(book)
+                local function picked(provider)
+                    return require("koassistant.request.attachments").allowedOnce(aSummary(book), { once = { "book_text" } }, provider)
+                end
+                withApikeys({ gemini = "gm-real-key", openai = "sk-real-key" }, function()
+                    withTransport({ respond = function() return 200, GEMINI_PICTURE end }, function(cap)
+                        ImageGenerator._askAndRun("gemini", "Mara", { provider = "gemini", features = {} }, mockSettings({}),
+                            { file = book, title = "Salt" }, { words = true, attached = { picked("gemini") } })
+                        TestRunner:assertEquals(#cap.shown, 0, "Gemini writes and draws: asked once, at the pick")
+                        TestRunner:assertEquals(#cap.writers, 1)
+                    end)
+                    withTransport({ respond = drawing }, function(cap)
+                        ask{ book = book, opts = { words = true, attached = { picked("anthropic") } } }
+                        TestRunner:assert(title(cap):find("and to OpenAI, to draw it:", 1, true), title(cap))
+                        TestRunner:assertEquals(#cap.writers, 0, "OpenAI was not named at the pick")
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("another book's is asked for by itself, first, by that book's settings; an allowance stays with its book", function()
+            withPlainBook(function(mine)
+                withPlainBook(function(other, store)
+                    withApikeys({ openai = "sk-real-key" }, function()
+                        local function o(more)
+                            local opts = { words = true, attached = { aSummary(mine), aSummary(other) } }
+                            opts.attached[2].label = "Analysis"
+                            for k, v in pairs(more or {}) do opts[k] = v end
+                            return { book = mine, opts = opts }
+                        end
+                        withTransport({ respond = drawing }, function(cap)
+                            ask(o())
+                            TestRunner:assert(title(cap):find("• Analysis (attached, built from the book's text)", 1, true)
+                                and not title(cap):find("Summary", 1, true), title(cap))
+                            cap.tap("Allow once")
+                            TestRunner:assertEquals(#cap.shown, 2, "this book's own is still to be asked")
+                            TestRunner:assert(title(cap):find("• Summary (attached, built from the book's text)", 1, true)
+                                and not title(cap):find("Analysis", 1, true), title(cap))
+                            TestRunner:assertEquals(#cap.writers, 0)
+                            cap.tap("Allow once")
+                            TestRunner:assertEquals(#cap.writers, 1)
+                            local text = cap.writers[1].messages[1].content
+                            TestRunner:assertEquals(select(2, text:gsub("<attached ", "")), 2, text)
+                        end)
+                        -- a standing Allow for the other book: only this book's own is asked (one store
+                        -- stands for both here, so the value is judged for both: nothing is asked)
+                        store.data[KEY_OF.book_text] = true
+                        withTransport({ respond = drawing }, function(cap)
+                            ask(o())
+                            TestRunner:assertEquals(#cap.shown, 0)
+                            TestRunner:assertEquals(#cap.writers, 1)
+                        end)
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("on Never nothing is sent: the refusal stands over the picture's popup; found only at the run, a notice", function()
+            withPlainBook(function(book, store)
+                store.data[KEY_OF.book_text] = false
+                withApikeys({ openai = "sk-real-key" }, function()
+                    withTransport({ respond = drawing }, function(cap)
+                        local shown_at
+                        ask{ book = book, opts = { words = true, attached = { aSummary(book) },
+                            back = function() shown_at = #cap.shown end } }
+                        TestRunner:assertEquals(shown_at, 0, "the popup first, the refusal on top of it")
+                        TestRunner:assert(title(cap):find("which is set to Never for this book", 1, true), title(cap))
+                        TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                    end)
+                    withTransport({ respond = drawing }, function(cap)
+                        local entry = aSummary(book)
+                        ImageGenerator._run({ provider = "openai", description = "Mara", config_table = { provider = "anthropic", features = {} },
+                            settings = mockSettings({}), opts = { words = true }, features = {}, writer_on = true, writer_provider = "anthropic",
+                            recipients = { "anthropic", "openai" }, entries = {}, path = book, looks = {},
+                            attached = { entry }, judged_by = { [entry] = {} } })
+                        TestRunner:assert(cap.shown[1].text:find("What is attached can't be sent", 1, true), tostring(cap.shown[1].text))
+                        TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("a writer that fails draws nothing by itself: again, without it, or not at all", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                local function o(more)
+                    local opts = { words = true, attached = { aChat() } }
+                    for k, v in pairs(more or {}) do opts[k] = v end
+                    return { opts = opts }
+                end
+                withTransport({ respond = drawing, writer = function(n) if n < 3 then return false end return "A woman in a red coat." end }, function(cap)
+                    ask(o())
+                    TestRunner:assert(title(cap):find("The prompt writer failed (HTTP 500: upstream down), so nothing was drawn", 1, true), title(cap))
+                    TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try again | Draw without it | Close")
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    cap.tap("Try again")
+                    TestRunner:assertEquals(#cap.writers, 2)
+                    TestRunner:assertEquals(cap.writers[2].messages[1].content, cap.writers[1].messages[1].content, "the same material")
+                    TestRunner:assertEquals(#cap.requests, 0, "failed once more: asked once more")
+                    cap.tap("Try again")
+                    TestRunner:assertEquals(cap.body(1).prompt, RED)
+                    TestRunner:assertEquals(cap.windows, 3, "each try has its window")
+                end)
+                withTransport({ respond = drawing, writer = function() return false end }, function(cap)
+                    ask(o())
+                    cap.tap("Draw without it")
+                    TestRunner:assertEquals(cap.body(1).prompt, "An illustration.\n\nMara at the rail")
+                    cap.step()
+                    TestRunner:assertEquals(cap.saved.provenance,
+                        "The prompt writer failed (HTTP 500: upstream down), so the picture was made without what you attached.")
+                    TestRunner:assertEquals(cap.saved.meta.written, false)
+                end)
+                withTransport({ respond = drawing, writer = function() return false end, offline = true }, function(cap)
+                    ask(o())
+                    cap.tap("Try again")
+                    TestRunner:assertEquals(cap.network_checks, 1, "the network first")
+                    TestRunner:assertEquals(#cap.writers, 1)
+                    TestRunner:assertEquals(cap.windows, 1, "no window is left waiting")
+                end)
+                -- nothing attached: the picture is drawn all the same, as ever
+                withTransport({ respond = drawing, writer = function() return false end }, function(cap)
+                    ask{ features = { image_gen_words_writer = true }, opts = { words = true } }
+                    TestRunner:assertEquals(#cap.shown, 0)
+                    TestRunner:assertEquals(#cap.requests, 1)
+                end)
+            end)
+        end)
+
+        TestRunner:test("a picture of a page goes beside the message; a writer that reads none is named before anything is asked", function()
+            local record = { id = "p1", mime = "image/png", kind = "page", page = 12 }
+            local function aPage() return { type = "picture", label = "Picture: page 12", record = record } end
+            withApikeys({ openai = "sk-real-key" }, function()
+                withTransport({ respond = drawing }, function(cap)
+                    ask{ opts = { words = true, attached = { aPage(), aChat() } } }
+                    if #cap.shown > 0 then cap.tap("Generate") end
+                    local message = cap.writers[1].messages[1]
+                    TestRunner:assertEquals(#(message.pictures or {}), 1)
+                    TestRunner:assertEquals(message.pictures[1], record)
+                    TestRunner:assert(message.content:find('^<attached what="[^"]*of the book, as the picture that comes with this message"/>'), message.content)
+                    cap.step()
+                    TestRunner:assertEquals(table.concat(cap.saved.meta.kinds, ","), "nearby_text")
+                end)
+                withTransport({ respond = drawing }, function(cap)
+                    local back = 0
+                    local plugin = { settings = { readSetting = function() return {} end, saveSetting = function() end, flush = function() end } }
+                    local o = { features = { image_gen_writer_model = "pick", image_gen_writer_pick = { provider = "zai", model = "glm-5.2" } },
+                        opts = { words = true, plugin = plugin, attached = { aPage() }, back = function() back = back + 1 end } }
+                    ask(o)
+                    TestRunner:assert(title(cap):find("glm-5.2 does not read pictures", 1, true), title(cap))
+                    TestRunner:assertEquals(#cap.writers, 0)
+                    cap.tap("Cancel")
+                    TestRunner:assertEquals(back, 1)
+                    -- another model for this picture: it writes the prompt, and no setting changes
+                    ask(o)
+                    local ModelSwitch = require("koassistant.ui.model_switch")
+                    local real, list = ModelSwitch.show, nil
+                    ModelSwitch.show = function(_plugin, _done, spec) list = spec end
+                    cap.tap("Choose another model…")
+                    ModelSwitch.show = real
+                    list.pick("anthropic", "claude-opus-5-6")
+                    if title(cap):find("will send", 1, true) or title(cap):find("shows everything", 1, true) then cap.tap("Generate") end
+                    TestRunner:assertEquals(#cap.writers, 1)
+                    TestRunner:assertEquals(cap.writers[1].cfg.provider, "anthropic")
+                    TestRunner:assertEquals(cap.writers[1].cfg.model, "claude-opus-5-6")
+                    TestRunner:assertEquals(o.features.image_gen_writer_pick.model, "glm-5.2")
+                end)
+            end)
+        end)
+
+        TestRunner:test("kindsSent: what was attached counts for a written prompt alone, each kind once", function()
+            local list = { aSummary("/b"), aNotebook("/b"), aSummary("/c"), aChat() }
+            TestRunner:assertEquals(table.concat(ImageGenerator.kindsSent({ attached = list }), ","), "book_text,notebook")
+            TestRunner:assertEquals(table.concat(ImageGenerator.kindsSent({ around = true, attached = list, written = true, entries = 1,
+                stored = { used_book_text = true, used_highlights = true } }), ","), "nearby_text,book_text,highlights,notebook")
+            TestRunner:assertEquals(ImageGenerator.promptAmounts().notebook, "what your notebook gave this picture's prompt")
+        end)
+
+        TestRunner:test("the popup: a button for it only when the window had some; the prompt is then written, and as typed is this picture's choice", function()
+            withBook(function(book)
+                local features = { image_gen_provider = "openai", image_gen_words_writer = false }
+                local popup
+                local plugin = {
+                    settings = { data = { features = features },
+                        readSetting = function(_self, k) return k == "features" and features or nil end,
+                        saveSetting = function(_self, k, v) if k == "features" then features = v end end,
+                        flush = function() end },
+                    updateConfigFromSettings = function() end,
+                    getCurrentModel = function() return "claude-big" end,
+                    imageStyleItems = function() return {} end,
+                    showQuickSettingsPopup = function(_self, title_, items, _close, on_close)
+                        popup = { title = title_, items = items, on_close = on_close }
+                    end,
+                }
+                local state = { words = "Mara at the rail" }
+                local menu
+                local spec = { words = true, writer = true, book = book, xray = xrayData(), state = state,
+                    attach = function(providers, on_change) menu = { providers = providers, on_change = on_change } end }
+                local rebuilt = 0
+                local function rowsOf()
+                    local ids, by = {}, {}
+                    for _idx, r in ipairs(ImageOptions.rows(plugin, spec, function() rebuilt = rebuilt + 1 end)) do
+                        ids[#ids + 1] = r.id
+                        by[r.id] = r.items and r.items[1] or r
+                    end
+                    return table.concat(ids, ","), by
+                end
+                withApikeys({ openai = "sk-real-key" }, function()
+                    TestRunner:assertEquals(rowsOf(), "words,picture,prompt,style,look,drawn", "nothing attached: the popup as it was")
+                    state.attached = { aNotebook(book), aSummary(book) }
+                    local ids, by = rowsOf()
+                    TestRunner:assertEquals(ids, "words,picture,attached,prompt,style,look,drawn")
+                    TestRunner:assertEquals(by.attached.text, "Attached: Notebook (this book), Summary ▾")
+                    TestRunner:assertEquals(by.prompt.text, "Prompt: Written by AI ▾", "whatever the setting says")
+                    -- its menu, for those who get it: the writer, and who draws
+                    by.attached.callback()
+                    TestRunner:assertEquals(table.concat(menu.providers, ","), "anthropic,openai")
+                    -- as typed: this picture alone, and nothing attached goes
+                    by.prompt.callback()
+                    TestRunner:assert(popup.items[2].checked_func() and not popup.items[1].checked_func(), "the chat model is marked")
+                    popup.items[1].callback()
+                    ids, by = rowsOf()
+                    TestRunner:assertEquals(by.prompt.text, "Prompt: As you typed it ▾")
+                    TestRunner:assertEquals(by.attached.text, "Attached, not used: Notebook (this book), Summary ▾")
+                    TestRunner:assertEquals(ImageOptions.attachedOf(state), nil)
+                    TestRunner:assertEquals(ImageOptions.writes(state, { image_gen_words_writer = true }, true), false, "over the setting too")
+                    TestRunner:assertEquals(features.image_gen_words_writer, false, "no setting is touched")
+                    -- something taken off keeps the choice; something new is there to be used
+                    menu.on_change()
+                    TestRunner:assertEquals(state.as_is, true)
+                    state.attached[3] = aChat()
+                    menu.on_change()
+                    TestRunner:assertEquals(state.as_is, nil)
+                    TestRunner:assertEquals(rebuilt, 2)
+                    -- written by AI again, from the Prompt list: the setting stays off
+                    state.as_is = true
+                    select(2, rowsOf()).prompt.callback()
+                    popup.items[2].callback()
+                    TestRunner:assertEquals(state.as_is, nil)
+                    TestRunner:assertEquals(features.image_gen_words_writer, false)
+                    TestRunner:assertEquals(#ImageOptions.attachedOf(state), 3)
+                    -- all of it taken off: the setting decides again, and the way to add one stays
+                    state.attached = {}
+                    ids, by = rowsOf()
+                    TestRunner:assertEquals(ids, "words,picture,attached,prompt,style,look,drawn")
+                    TestRunner:assertEquals(by.attached.text, "Attach…")
+                    TestRunner:assertEquals(by.prompt.text, "Prompt: As you typed it ▾")
+                    -- a passage's picture whose writer is off: its entries are live while something is attached
+                    features.image_gen_writer = false
+                    spec.words, spec.note = nil, true
+                    local function picks()
+                        for _idx, r in ipairs(ImageOptions.rows(plugin, spec, function() end)) do
+                            for _j, it in ipairs(r.items or {}) do
+                                if it.id == "picks" then return it.enabled end
+                            end
+                        end
+                    end
+                    TestRunner:assertEquals(picks(), false)
+                    state.attached = { aChat() }
+                    TestRunner:assertEquals(picks(), true)
+                end)
+            end)
         end)
     end
 

@@ -6,7 +6,9 @@ First the note and the X-Ray entries the prompt writer reads (a passage
 picture: at first the entries the passage and the note name, carried entries
 among them), both gone after the run; a picture in the reader's own words
 (B965) has those words there, "What to draw: …", in the note's place, and its
-entries go along whether or not a writer reads them. Then the settings (image round S9,
+entries go along whether or not a writer reads them. What was attached in the
+chat window (B965) has a button there too, and only then: "Attached: …" opens
+the window's own Attach menu on this picture's list. Then the settings (image round S9,
 B496), each a button that names it and shows its value, a tap opens its list
 (the X-Ray creation form's dials: "Shape: Portrait ▾", two to a row): Prompt
 (Write the prompt with AI; for the reader's own words Write it out with AI,
@@ -590,6 +592,32 @@ function ImageOptions.keptLine(names)
     return T(_("Uses the looks you kept for %1 people. Tap to change."), #names)
 end
 
+--- What a picture is made with of the things attached to it (B965): nil with
+--- none, and while the words go as they are (state.as_is, picked in the Prompt
+--- list): only a written prompt has anything of them. Pure.
+function ImageOptions.attachedOf(state)
+    local list = state and state.attached
+    if type(list) ~= "table" or #list == 0 or state.as_is then return nil end
+    return list
+end
+
+--- Whether AI writes this picture's prompt: the setting of its kind (a
+--- passage's, or the reader's own words'); with something attached it does
+--- whatever the setting says, unless the words are to go as they are. Pure.
+function ImageOptions.writes(state, features, words)
+    if state and type(state.attached) == "table" and #state.attached > 0 then return not state.as_is end
+    return require("koassistant.images.prompt_writer").writerOn(features, words)
+end
+
+--- The attached things' button: their names, or the way to add one after the
+--- last was taken off. Pure.
+function ImageOptions.attachedLabel(state)
+    if #state.attached == 0 then return _("Attach…") end
+    local names = shown(require("koassistant.request.attachments").labels(state.attached))
+    if state.as_is then return T(_("Attached, not used: %1 ▾"), names) end
+    return T(_("Attached: %1 ▾"), names)
+end
+
 --- The people whose kept look a picture will use (B883), as the run reads
 --- them (ImageGenerator.looksFor): the entry to draw (spec.subject), or with
 --- the prompt writer on, and always under the reader's own words
@@ -613,7 +641,7 @@ function ImageOptions.keptLooks(spec, state, features)
     local subject = spec.subject
     if type(subject) == "table" then
         add(subject.data, subject.item, subject.category_key)
-    elseif type(spec.xray) == "table" and (spec.words or PromptWriter.writerOn(features)) then
+    elseif type(spec.xray) == "table" and (spec.words or ImageOptions.writes(state, features)) then
         for _idx, name in ipairs(type(state.picked) == "table" and state.picked or {}) do
             add(spec.xray, ImageGenerator.entryNamed(spec.xray, name))
         end
@@ -860,9 +888,13 @@ end
 --- shows the style in effect for that book and opens the For this book /
 --- Global picker; nil = a picture without a book), ui (the reader's, for the
 --- book's settings), subject (Illustrate: { data, item, category_key } = the
---- X-Ray entry the picture draws, for its kept look), state = { note, words,
+--- X-Ray entry the picture draws, for its kept look), attach =
+--- function(providers, on_change) (the Attach menu on state.attached; a pick
+--- is judged for those providers), state = { note, words,
 --- picked, from_note, style_over (the Style goes although the words say how
---- the picture is made) } (the picture's own) }.
+--- the picture is made), attached (attachments.lua's entries, nil = the
+--- window had none), as_is (the words go as they are, nothing attached with
+--- them) } (the picture's own) }.
 function ImageOptions.rows(plugin, spec, rebuild)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
@@ -930,7 +962,7 @@ function ImageOptions.rows(plugin, spec, rebuild)
             text = ImageOptions.picksLabel(state.picked),
             -- only the prompt writer reads them; under the reader's own
             -- words they go along by themselves
-            enabled = spec.words or not spec.writer or PromptWriter.writerOn(features),
+            enabled = spec.words or not spec.writer or ImageOptions.writes(state, features),
             callback = function()
                 ImageGenerator.pickEntries(
                     PromptWriter.pickerTiers(spec.xray, spec.passage, state.note or state.words, state.picked),
@@ -943,6 +975,25 @@ function ImageOptions.rows(plugin, spec, rebuild)
     end
     if #mine > 0 then
         rows[#rows + 1] = { id = "picture", kind = "buttons", items = mine }
+    end
+    if spec.attach and type(state.attached) == "table" then
+        rows[#rows + 1] = { id = "attached", kind = "buttons", items = { {
+            id = "attached",
+            text = ImageOptions.attachedLabel(state),
+            callback = function()
+                local had = #state.attached
+                -- who gets what is attached: the prompt writer, and whoever
+                -- draws from the prompt it wrote
+                local writer = PromptWriter.target(features, require("koassistant.core.config_helper").mainProvider(features))
+                local providers = { writer }
+                if drawing and drawing ~= writer then providers[#providers + 1] = drawing end
+                spec.attach(providers, function()
+                    -- (something new is there to be used)
+                    if #state.attached > had then state.as_is = nil end
+                    rebuild()
+                end)
+            end,
+        } } }
     end
     -- The looks the reader kept for the people this picture draws (B883): a
     -- standing choice made on their entries, so one grey line says it, only
@@ -988,22 +1039,33 @@ function ImageOptions.rows(plugin, spec, rebuild)
     if writer_mi then
         -- the Write the prompt with AI setting (for the reader's own words
         -- the setting of theirs) as two choices; a pick that matches the
-        -- setting leaves it
+        -- setting leaves it. With something attached the choice is this
+        -- picture's alone: only a written prompt has anything of it, so the
+        -- setting does not decide and is not changed
+        local has_attached = type(state.attached) == "table" and #state.attached > 0
+        local function written()
+            if has_attached then return not state.as_is end
+            return writer_mi.checked_func() and true or false
+        end
         local function choose(on)
             return function()
-                if (writer_mi.checked_func() and true or false) ~= on then writer_mi.callback() end
+                if has_attached then
+                    state.as_is = not on or nil
+                elseif written() ~= on then
+                    writer_mi.callback()
+                end
             end
         end
         local as_is = spec.words and _("As you typed it") or _("Passage as is")
         first[#first + 1] = {
             id = "prompt",
-            text = T(_("Prompt: %1 ▾"), writer_mi.checked_func() and _("Written by AI") or as_is),
+            text = T(_("Prompt: %1 ▾"), written() and _("Written by AI") or as_is),
             callback = function()
                 -- who writes it: Prompt writer's three choices (B850; a pick
                 -- turns the writer on), or nobody
                 local items = ImageOptions.writerModelItems(plugin, rebuild, {
                     written = true,
-                    on = function() return writer_mi.checked_func() and true or false end,
+                    on = written,
                     turn_on = choose(true),
                 })
                 -- (as typed is the shipped choice for the reader's own words,
@@ -1011,7 +1073,7 @@ function ImageOptions.rows(plugin, spec, rebuild)
                 table.insert(items, spec.words and 1 or #items + 1, {
                     text = spec.words and _("Your words as you typed them, with the style")
                         or _("The passage as is, with your note and the style"),
-                    checked_func = function() return not writer_mi.checked_func() end,
+                    checked_func = function() return not written() end,
                     callback = choose(false),
                 })
                 picker(_("Prompt"), items)

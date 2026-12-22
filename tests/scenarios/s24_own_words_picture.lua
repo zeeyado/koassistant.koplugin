@@ -7,7 +7,10 @@
 -- words name on the list. The words go as typed unless the reader picks
 -- Written by AI, a setting of this kind of picture alone. Words that say how
 -- the picture is made ("a photo of ...") win over the Style: its button says
--- so and leads back to it (B1007). The gallery's menu starts one too.
+-- so and leads back to it (B1007). What is attached in the window goes with
+-- the picture and no further (its own button in the popup, only then; the
+-- prompt is written by AI for it), and the window's Spoiler button counts, for
+-- a passage's picture too. The gallery's menu starts one too.
 -- Nothing is drawn: the generator is replaced by a recorder (the network is
 -- blocked anyway).
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
@@ -176,6 +179,122 @@ S.check(drawn and drawn.text == "Jory alone at the gate" and drawn.book_info and
     and table.concat(drawn.gen_opts.picked or {}, "|") == "Jory", "Generate draws them for this book")
 S.check(drawn and drawn.gen_opts.book_metadata and drawn.gen_opts.book_metadata.title ~= nil, "with its title for the prompt")
 S.check(S.plugin._last_input == "Jory alone at the gate", "and they are there again under Restore last input")
+
+-- ── What is attached in the window, and its Spoiler button ──
+local Attachments = require("koassistant.request.attachments")
+local function attachNote(words)
+    S.tap("Note…")
+    for i = #S.UIManager._window_stack, 1, -1 do
+        local w = S.UIManager._window_stack[i].widget
+        if w.title == "Attach a note" then w:setInputText(words) S.tap("Attach", w) return end
+    end
+    error("no box for a note")
+end
+S.closeAll()
+drawn = nil
+S.features({ image_gen_words_writer = false, spoiler_free_chat = true })
+S.plugin:onKOAssistantBookChat()
+S.settle()
+S.plugin.current_input_dialog:setInputText("Jory at the gate")
+S.tap({ "^Attach" })
+S.note("attach menu, chat:", texts())
+attachNote("Jory wears a green cloak")
+S.check(Attachments.count() == 1 and S.find("Attach (1)") ~= nil, "a note is attached in the window")
+S.shot("window_attached")
+S.tap("Generate Image")
+all = texts()
+S.note("popup, attached:", all)
+S.check(all:find("What to draw: Jory at the gate | X-Ray entries: Jory ▾ | Attached: Jory wears a green cloak ▾ | Prompt: Written by AI ▾", 1, true) == 1,
+    "the popup has it on a row of its own, and says the prompt is written by AI")
+S.check(features().image_gen_words_writer == false, "the setting is not touched")
+S.check(Attachments.count() == 0, "nothing is left attached for the next chat")
+S.check(S.top()._scroll == nil, "it fits the screen")
+S.shot("popup_attached")
+-- the window's own menu, on this picture's list
+S.tap({ "^Attached:" })
+rows = texts()
+S.note("attach menu, picture:", rows)
+S.check(rows:find("Attached (1): manage… | Notebook (this book) | Select from Page… | Artifact… | Chat… | Text file… | Cancel", 1, true) == 1,
+    "its menu: no Note… there, the popup has the words")
+S.shot("popup_attach_menu")
+S.tap("Cancel")
+S.check(popupTitle() == "Generate Image", "closed, the popup is there")
+-- a chat from the history too, picked from its browser over the popup
+S.tap({ "^Attached:" })
+S.tap("Attached (1): manage…")
+S.check(S.find("Remove: Jory wears a green cloak") ~= nil, "what is attached can be taken off")
+S.shot("popup_attach_manage")
+S.tap("Close")
+-- as typed after all: this picture alone
+S.tap("Prompt: Written by AI ▾")
+S.tap("Your words as you typed them, with the style")
+S.check(S.find("Attached, not used: Jory wears a green cloak ▾") ~= nil and S.find("Prompt: As you typed it ▾") ~= nil,
+    "as typed: the row says it is not used")
+S.shot("popup_attached_not_used")
+S.tap("Generate")
+S.check(drawn and drawn.gen_opts.attached == nil and drawn.gen_opts.written == false, "and it is not")
+-- Cancel at the question that comes with Generate leads back here, with all of it
+drawn.gen_opts.back()
+S.settle()
+S.check(popupTitle() == "Generate Image" and S.find("What to draw: Jory at the gate") ~= nil
+    and S.find("Attached, not used: Jory wears a green cloak ▾") ~= nil, "the popup again, as it was left")
+S.tap("Prompt: As you typed it ▾")
+S.tap({ "^Written by AI: chat model" })
+S.check(S.find("Attached: Jory wears a green cloak ▾") ~= nil and features().image_gen_words_writer == false,
+    "Written by AI again: used, and still no setting")
+S.tap("Generate")
+S.check(drawn and #(drawn.gen_opts.attached or {}) == 1 and drawn.gen_opts.attached[1].text == "Jory wears a green cloak"
+    and drawn.gen_opts.written == true and drawn.gen_opts.spoiler == true, "Generate takes it along, under the book's spoiler protection")
+-- the last one taken off: the way to add one stays, and the setting decides again
+drawn.gen_opts.back()
+S.settle()
+S.tap({ "^Attached:" })
+S.tap("Attached (1): manage…")
+S.tap("Remove: Jory wears a green cloak")
+S.check(S.find("Attach…") ~= nil and S.find("Prompt: As you typed it ▾") ~= nil, "taken off: Attach…, and as typed")
+S.closeAll()
+
+-- A passage's picture from the window its highlight opens: the Spoiler button
+-- there counts for it, and what is attached goes along (the writer is on for a
+-- passage as shipped). The words are the page's own, held and dragged.
+local function passageWindow()
+    S.closeAll()
+    local doc, hl = ui.document, ui.highlight
+    local from = doc:getNextVisibleWordStart(doc:getXPointer())
+    local to = from
+    for _i = 1, 6 do to = doc:getNextVisibleWordEnd(to) or to end
+    local boxes = doc:getScreenBoxesFromPositions(from, to, true)
+    local first, last = boxes[1], boxes[#boxes]
+    local page = ui.view.state.page
+    hl.hold_pos = { x = first.x + 1, y = first.y + math.floor(first.h / 2), page = page }
+    hl.holdpan_pos = { x = last.x + last.w - 1, y = last.y + math.floor(last.h / 2), page = page }
+    hl.selected_text = doc:getTextFromPositions(hl.hold_pos, hl.holdpan_pos)
+    local words = hl.selected_text.text
+    hl:onShowHighlightMenu()
+    S.settle()
+    S.tap({ "^Chat/Action" })
+    return words
+end
+for _idx, on in ipairs({ true, false }) do
+    drawn = nil
+    local words = passageWindow()
+    S.check(S.find("Spoiler Protection ON") ~= nil, "a passage's window, protected as the book is")
+    if not on then S.tap("Spoiler Protection ON") end
+    S.tap({ "^Attach" })
+    attachNote("The keeper is an old woman")
+    if on then S.shot("passage_window_attached") end
+    S.tap("Show More Actions…")
+    S.tap("Generate Image")
+    S.check(S.find("Attached: The keeper is an old woman ▾") ~= nil and S.find("Prompt: Written by AI ▾") ~= nil,
+        "its popup has the row too")
+    S.check(S.top()._scroll == nil, "and fits the screen")
+    if on then S.shot("passage_popup_attached") end
+    S.tap("Generate")
+    S.check(drawn and drawn.text == words and #(drawn.gen_opts.attached or {}) == 1 and drawn.gen_opts.spoiler == on,
+        "the picture is made with it, spoiler protection " .. (on and "on" or "off, as the window's button says"))
+end
+S.check(Attachments.count() == 0 and features().spoiler_free_chat == true, "nothing stays behind: no attachment, no setting")
+S.closeAll()
 
 -- ── The gallery starts one ──
 local Blitbuffer = require("ffi/blitbuffer")

@@ -556,6 +556,49 @@ TestRunner:test("a refusal or a Cancel runs the caller's hook; nothing runs", fu
     TestRunner:assertFalse(ran, "the run did not")
 end)
 
+TestRunner:test("a pick for something that asks where it is sent: only a Never is told, for whoever will get it", function()
+    local ran, refused = 0, 0
+    local function pick(features, providers)
+        return DataAccess.withAccess(nil, nil, {
+            features = features, provider = "anthropic", providers = providers, kinds = { "book_text" }, ask_later = true,
+            action_name = "Attach", on_refused = function() refused = refused + 1 end,
+        }, function(granted) ran = ran + 1 assert(granted.asked == false and granted.once == nil) end)
+    end
+    TestRunner:assertEqual(pick({}, { "anthropic", "openai" }), true)
+    TestRunner:assertEqual(ran, 1, "on Ask: picked at once, the question comes with the request")
+    TestRunner:assertEqual(pick({ enable_book_text_extraction = "never" }, { "anthropic", "openai" }), false)
+    TestRunner:assertEqual(ran .. "/" .. refused, "1/1")
+    -- one of the two may not have it: refused as well
+    local trusted_only = { enable_book_text_extraction = "never", trusted_providers = { "anthropic" } }
+    TestRunner:assertEqual(pick(trusted_only, { "anthropic" }), true)
+    TestRunner:assertEqual(pick(trusted_only, { "anthropic", "openai" }), false)
+end)
+
+TestRunner:test("attachedKinds: a line for each thing under its kind, all of it required", function()
+    local kinds, amounts, shows = DataAccess.attachedKinds({
+        { type = "artifact", label = "Summary", used_book_text = true, used_highlights = true },
+        { type = "notebook", label = "Notebook (this book)" },
+        { type = "artifact", label = "Analysis", used_book_text = true },
+        { type = "chat", label = "Who is Mara?" },
+        { type = "picture", record = { kind = "page", page = "12" } },
+    })
+    local names = {}
+    for _idx, k in ipairs(kinds) do
+        TestRunner:assertEqual(k.required, true)
+        names[#names + 1] = k.kind
+    end
+    TestRunner:assertEqual(table.concat(names, ","), "book_text,highlights,notebook,nearby_text")
+    TestRunner:assertEqual(amounts.book_text, "Summary (attached, built from the book's text)\n\u{2022} Analysis (attached, built from the book's text)")
+    TestRunner:assertEqual(amounts.highlights, "Summary (attached, built with your highlights)")
+    TestRunner:assertEqual(amounts.notebook, "your notebook for this book")
+    TestRunner:assertEqual(amounts.nearby_text, "a picture of page 12")
+    TestRunner:assertTrue(shows:find("everything on the page", 1, true) ~= nil, tostring(shows))
+    kinds, amounts, shows = DataAccess.attachedKinds({})
+    TestRunner:assertEqual(#kinds, 0)
+    TestRunner:assertEqual(next(amounts), nil)
+    TestRunner:assertEqual(shows, nil)
+end)
+
 TestRunner:test("the funnel's Cancel clears every dispatch transient, as the dispatch would have (the sweep of 2026-11-06)", function()
     -- A direct entry sets its run option, the chips' state and the allowance
     -- on a shared config just in time; handlePredefinedPrompt consumes them.

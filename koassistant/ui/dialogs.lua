@@ -7776,7 +7776,10 @@ end
 -- whichever dialog opened the menu (the input dialog's refreshInputDialog, or the
 -- reply dialog's reopenWithDraft). Returns { open = typeMenuFn, manage = manageFn } so
 -- callers can wire tap vs hold. opts = { configuration, ui, document_path, enable_emoji,
--- chips_book_or_highlight, on_change }.
+-- chips_book_or_highlight, on_change, list, providers }. list = the list to change in
+-- place of the chat's staged one: a picture's own (Generate Image). What that picture
+-- sends is asked for when it is drawn, by everybody who gets it (providers), so a
+-- pick for it asks nothing and only a Never is told at once.
 local function showAttachMenu(opts)
     opts = opts or {}
     local configuration = opts.configuration or {}
@@ -7787,6 +7790,20 @@ local function showAttachMenu(opts)
     local chips_book_or_highlight = opts.chips_book_or_highlight
     local on_change = opts.on_change or function() end
     local plugin = opts.plugin
+    local own = opts.list
+
+    -- A pick that asks (the notebook, a saved result): what its answer allowed
+    -- once stays with the entry
+    local function askThen(spec, stage)
+        spec.features, spec.provider, spec.ui = feats, configuration.provider, ui_instance
+        spec.providers, spec.ask_later, spec.action_name = opts.providers, own ~= nil, _("Attach")
+        require("koassistant.ui.data_access").withAccess(plugin, nil, spec, stage)
+    end
+    local function add(entry, granted)
+        local Attachments = require("koassistant.request.attachments")
+        Attachments.add(Attachments.allowedOnce(entry, granted, configuration.provider), own)
+        on_change()
+    end
 
     -- Manage list (hold, or the "manage…" row): stays open across removals,
     -- fires on_change once at close — the Toolbar-Buttons-manager pattern.
@@ -7794,7 +7811,7 @@ local function showAttachMenu(opts)
     local showManage
     showManage = function(changed)
         local Attachments = require("koassistant.request.attachments")
-        local list = Attachments.getList() or {}
+        local list = own or Attachments.getList() or {}
         local rows = {}
         for i, entry in ipairs(list) do
             local idx = i
@@ -7803,8 +7820,8 @@ local function showAttachMenu(opts)
                 text = T(_("Remove: %1"), entry_label),
                 callback = function()
                     UIManager:close(manage_dialog)
-                    Attachments.remove(idx)
-                    if Attachments.count() > 0 then
+                    Attachments.remove(idx, own)
+                    if Attachments.count(own) > 0 then
                         showManage(true)
                     else
                         on_change()
@@ -7817,7 +7834,7 @@ local function showAttachMenu(opts)
                 text = _("Remove all"),
                 callback = function()
                     UIManager:close(manage_dialog)
-                    Attachments.clear()
+                    Attachments.clear(own)
                     on_change()
                 end,
             }})
@@ -7830,7 +7847,7 @@ local function showAttachMenu(opts)
             end,
         }})
         manage_dialog = require("ui/widget/buttondialog"):new{
-            title = _("Attached to this chat"),
+            title = own and _("Attached to this picture") or _("Attached to this chat"),
             buttons = rows,
             tap_close_callback = function()
                 if changed then on_change() end
@@ -7844,7 +7861,7 @@ local function showAttachMenu(opts)
             or (ui_instance and ui_instance.document and ui_instance.document.file)
         local type_dialog
         local rows = {}
-        local n = Attachments.count()
+        local n = Attachments.count(own)
         if n > 0 then
             table.insert(rows, {{
                 text = T(_("Attached (%1): manage…"), n),
@@ -7862,21 +7879,18 @@ local function showAttachMenu(opts)
                     -- explicit pick starts the question when nothing stands,
                     -- passes when a value stands, is refused under Never. The
                     -- allowance lives on this dialog's config for its sends.
-                    local function stage()
+                    askThen({
+                        path = book_path, kinds = { "notebook" },
+                        amounts = { notebook = _("your notebook for this book") },
+                    }, function(granted)
                         local entry, err = Attachments.makeNotebook(book_path)
                         if not entry then
                             UIManager:show(InfoMessage:new{ text = err })
                             return
                         end
-                        Attachments.add(entry)
                         UIManager:close(type_dialog)
-                        on_change()
-                    end
-                    require("koassistant.ui.data_access").withAccess(plugin, nil, {
-                        features = feats, provider = configuration.provider, path = book_path, ui = ui_instance,
-                        kinds = { "notebook" }, action_name = _("Attach"),
-                        amounts = { notebook = _("your notebook for this book") },
-                    }, stage)
+                        add(entry, granted)
+                    end)
                 end,
             }})
         end
@@ -7888,7 +7902,7 @@ local function showAttachMenu(opts)
                     UIManager:close(type_dialog)
                     require("koassistant.ui.picture_menu").attach(plugin, {
                         features = feats, provider = configuration.provider, ui = ui_instance,
-                        done = on_change,
+                        list = own, providers = opts.providers, done = on_change,
                     })
                 end,
             }})
@@ -7909,19 +7923,14 @@ local function showAttachMenu(opts)
                             -- Stored material follows its stamps (B395 slice 5):
                             -- the kinds this artifact was built from, for this
                             -- chat's provider; Ask asks here, Never refuses
-                            require("koassistant.ui.data_access").withAccess(plugin, nil, {
-                                features = configuration.features, provider = configuration.provider,
-                                path = entry.path, ui = ui_instance,
+                            askThen({
+                                path = entry.path,
                                 kinds = require("koassistant.request.privacy_gates").stampedList(entry),
-                                action_name = _("Attach"),
                                 amounts = { book_text = _("this artifact, built from the book's text"),
                                     highlights = _("this artifact, built with your highlights"),
                                     annotations = _("this artifact, built with your notes"),
                                     notebook = _("this artifact, built with your notebook") },
-                            }, function()
-                                require("koassistant.request.attachments").add(entry)
-                                on_change()
-                            end)
+                            }, function(granted) add(entry, granted) end)
                         end,
                     },
                 }
@@ -7942,12 +7951,7 @@ local function showAttachMenu(opts)
                         level = "documents",
                         came_from_document = book_path ~= nil,
                         initial_document = book_path,
-                        select_mode = {
-                            on_select = function(entry)
-                                require("koassistant.request.attachments").add(entry)
-                                on_change()
-                            end,
-                        },
+                        select_mode = { on_select = function(entry) add(entry) end },
                     })
             end,
         }})
@@ -7969,14 +7973,12 @@ local function showAttachMenu(opts)
                         return lower:match("%.txt$") ~= nil or lower:match("%.md$") ~= nil
                     end,
                     onConfirm = function(file_path)
-                        local A = require("koassistant.request.attachments")
-                        local entry, err = A.makeFile(file_path)
+                        local entry, err = require("koassistant.request.attachments").makeFile(file_path)
                         if not entry then
                             UIManager:show(InfoMessage:new{ text = err })
                             return
                         end
-                        A.add(entry)
-                        on_change()
+                        add(entry)
                     end,
                 })
             end,
@@ -8004,15 +8006,14 @@ local function showAttachMenu(opts)
                         {
                             text = _("Attach"),
                             callback = function()
-                                local A = require("koassistant.request.attachments")
-                                local entry, err = A.makeNote(note_dialog:getInputText())
+                                local entry, err = require("koassistant.request.attachments").makeNote(
+                                    note_dialog:getInputText())
                                 if not entry then
                                     UIManager:show(InfoMessage:new{ text = err })
                                     return
                                 end
                                 UIManager:close(note_dialog)
-                                A.add(entry)
-                                on_change()
+                                add(entry)
                             end,
                         },
                     }},
@@ -8021,12 +8022,14 @@ local function showAttachMenu(opts)
                 note_dialog:onShowKeyboard()
             end,
         }})
+        -- (not for a picture: its popup has a box of its own for the reader's words)
+        if own then table.remove(rows) end
         table.insert(rows, {{
             text = _("Cancel"),
             callback = function() UIManager:close(type_dialog) end,
         }})
         type_dialog = require("ui/widget/buttondialog"):new{
-            title = _("Attach to this chat"),
+            title = own and _("Attach to this picture") or _("Attach to this chat"),
             buttons = rows,
         }
         UIManager:show(type_dialog)
@@ -8539,10 +8542,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         if action.local_handler then
             -- Generate Image takes what was typed: the note of a passage's
             -- picture (S5, D9), or, with no passage, what to draw (B965).
-            -- Its popup opens with it
+            -- Its popup opens with it. What is attached goes along too, and
+            -- the Spoiler button counts; neither stays behind for a later
+            -- chat, whatever the handler does with them
+            cf._spoiler_free_active = nil
             require("koassistant.ui.dialogs").executeDirectAction(
                 ui_instance, action, highlighted_text or "", configuration, plugin,
-                { document_path = document_path, typed = additional_input })
+                { document_path = document_path, typed = additional_input,
+                  attached = require("koassistant.request.attachments").take(),
+                  spoiler = from_window.state._spoiler_free_active })
             endWindow()
             return
         end
@@ -14085,7 +14093,9 @@ end
 -- is framed, the run itself, and the X-Ray its entries are picked from.
 -- opts = handleLocalAction's.
 -- @return table { book = { file, title }|nil, gen = the generator's options,
---   run = function(text), xray = function(writer_on) -> data|nil }
+--   run = function(text), xray = function(writer_on) -> data|nil,
+--   popup = function(state, spec): the picture popup, with what the two kinds
+--   have in common; spec.generate(state) puts the rest on gen and runs }
 local function pictureRun(ui, document_path, book_metadata, config, plugin, opts)
     opts = opts or {}
     -- same network gate + settings refresh as the old hardcoded button;
@@ -14115,7 +14125,8 @@ local function pictureRun(ui, document_path, book_metadata, config, plugin, opts
     -- posture and the reader's note
     local features = (config and config.features) or {}
     local book_ds = book_info and require("koassistant.storage.doc_settings").resolve(book_info.file, ui) or nil
-    local spoiler = BookSettings.resolveSpoilerFree(book_ds, features) or false
+    -- (the chat window's own Spoiler button first, where it was started there)
+    local spoiler = BookSettings.resolveSpoilerPosture(book_ds, features, { session = opts.spoiler }).protected
     local gen = {
         book_metadata = book_metadata,
         after_limit = contextAfterLimit(features, spoiler),
@@ -14128,9 +14139,33 @@ local function pictureRun(ui, document_path, book_metadata, config, plugin, opts
         on_viewer_close = opts.on_viewer_close,
     }
     local ImageGenerator = require("koassistant.images.image_generator")
+    local ImageOptions = require("koassistant.images.image_options")
+    -- The popup, and the same again with all it had: after a Cancel of the
+    -- question that comes with Generate, and to change the words of a refused
+    -- picture
+    local function popup(state, spec)
+        spec.title, spec.writer, spec.state = _("Generate Image"), true, state
+        spec.book, spec.ui = book_info and book_info.file, ui
+        -- What was attached in the window is this picture's now
+        spec.attach = function(providers, on_change)
+            showAttachMenu({
+                configuration = config, plugin = plugin, ui = ui, document_path = spec.book,
+                enable_emoji = features.enable_emoji_icons == true, chips_book_or_highlight = spec.book ~= nil,
+                list = state.attached, providers = providers, on_change = on_change,
+            }).open()
+        end
+        spec.actions = { { text = _("Generate"), needs_words = spec.words, callback = function()
+            gen.attached = ImageOptions.attachedOf(state)
+            gen.written = ImageOptions.writes(state, plugin.settings:readSetting("features"), spec.words)
+            gen.back = function() popup(state, spec) end
+            spec.generate(state)
+        end } }
+        ImageOptions.show(plugin, spec)
+    end
     return {
         book = book_info,
         gen = gen,
+        popup = popup,
         run = function(text)
             require("ui/network/manager"):runWhenConnected(function()
                 if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
@@ -14157,12 +14192,21 @@ end
 
 -- Dispatch a local (non-AI) action handler. opts (optional): typed (the text
 -- typed in the input dialog: the note of a passage's picture, or what to draw
--- where there is no passage), no_book (the request belongs to no book,
+-- where there is no passage), attached (what was staged there: attachments.lua's
+-- entries, for a picture alone), spoiler (the dialog's Spoiler button, true or
+-- false; nil = no dialog), no_book (the request belongs to no book,
 -- whatever book is open: the general chat window, a general gesture),
 -- on_viewer_close (runs when a new picture's viewer closes: the gallery)
 local function handleLocalAction(handler_name, ui, highlighted_text, document_path, book_metadata, config, plugin, opts)
     local logger = require("koassistant.core.logger")
     local typed = opts and type(opts.typed) == "string" and opts.typed:match("%S") and opts.typed or nil
+    local attached = opts and type(opts.attached) == "table" and #opts.attached > 0 and opts.attached or nil
+    if attached and handler_name ~= "image_gen" and handler_name ~= "image_words" then
+        -- as after an action that takes none (B525)
+        UIManager:show(require("ui/widget/notification"):new{
+            text = _("This action takes no attachments: they were not sent."), timeout = 3,
+        })
+    end
 
     if handler_name == "xray_lookup" then
         handleLocalXrayLookup(ui, highlighted_text, document_path, book_metadata, config, plugin)
@@ -14190,36 +14234,23 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
                 -- B535: the entries the prompt writer reads start as the
                 -- ones the passage and the note name and can be changed by hand
                 local PromptWriter = require("koassistant.images.prompt_writer")
-                local xray_data = picture.xray(PromptWriter.writerOn(plugin.settings:readSetting("features")))
-                local state = { note = typed }
+                local ImageOptions = require("koassistant.images.image_options")
+                local state = { note = typed, attached = attached }
+                local xray_data = picture.xray(ImageOptions.writes(state, plugin.settings:readSetting("features")))
                 if xray_data then
                     state.picked = {}
                     for _idx, e in ipairs(PromptWriter.entriesFor(highlighted_text, xray_data)) do
                         state.picked[#state.picked + 1] = e.name
                     end
                     -- the input dialog's note: its entries first, as a note's are
-                    if typed then
-                        require("koassistant.images.image_options").addNoteEntries(state, xray_data,
-                            typed, highlighted_text)
-                    end
+                    if typed then ImageOptions.addNoteEntries(state, xray_data, typed, highlighted_text) end
                 end
-                require("koassistant.images.image_options").show(plugin, {
-                    title = _("Generate Image"),
-                    passage = highlighted_text,
-                    writer = true,
-                    note = true,
-                    xray = xray_data,
-                    book = picture.book and picture.book.file,
-                    ui = ui,
-                    state = state,
-                    actions = {
-                        { text = _("Generate"), callback = function()
-                            gen_opts.note = state.note
-                            gen_opts.picked = state.picked
-                            picture.run(highlighted_text)
-                        end },
-                    },
-                })
+                picture.popup(state, { passage = highlighted_text, note = true, xray = xray_data,
+                    generate = function()
+                        gen_opts.note = state.note
+                        gen_opts.picked = state.picked
+                        picture.run(highlighted_text)
+                    end })
             end)
         end
     elseif handler_name == "image_words" then
@@ -14230,35 +14261,18 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
         local picture = pictureRun(ui, document_path, book_metadata, config, plugin, opts)
         picture.gen.words = true
         local ImageOptions = require("koassistant.images.image_options")
-        -- state = the picture's own, kept when the popup opens again (a
-        -- refused picture's Change the words…)
-        local function popup(words, state)
-            local xray_data = picture.xray(require("koassistant.images.prompt_writer").writerOn(
-                plugin.settings:readSetting("features"), true))
-            if not state then
-                state = {}
-                ImageOptions.setWords(state, xray_data, words)
-            end
-            ImageOptions.show(plugin, {
-                title = _("Generate Image"),
-                words = true,
-                writer = true,
-                xray = xray_data,
-                book = picture.book and picture.book.file,
-                ui = ui,
-                state = state,
-                actions = {
-                    { text = _("Generate"), needs_words = true, callback = function()
-                        -- a refused picture does not take the words: the chat
-                        -- window's Restore last input has them, as after a Send
-                        plugin._last_input = state.words
-                        picture.gen.picked = state.picked
-                        picture.gen.style_over = state.style_over
-                        picture.gen.change_words = function() popup(nil, state) end
-                        picture.run(state.words)
-                    end },
-                },
-            })
+        local function popup(words)
+            local state = { attached = attached }
+            local xray_data = picture.xray(ImageOptions.writes(state, plugin.settings:readSetting("features"), true))
+            ImageOptions.setWords(state, xray_data, words)
+            picture.popup(state, { words = true, xray = xray_data, generate = function()
+                -- a refused picture does not take the words: the chat
+                -- window's Restore last input has them, as after a Send
+                plugin._last_input = state.words
+                picture.gen.picked = state.picked
+                picture.gen.style_over = state.style_over
+                picture.run(state.words)
+            end })
         end
         require("koassistant.images.image_generator").providerFirst(plugin, function()
             if typed then
@@ -14458,6 +14472,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         -- no book, whatever book is open; so does one that says so itself)
         handleLocalAction(action.local_handler, ui, highlighted_text, document_path, book_metadata, configuration, plugin,
             { typed = opts and opts.typed, on_viewer_close = opts and opts.on_viewer_close,
+              attached = opts and opts.attached, spoiler = opts and opts.spoiler,
               no_book = no_book_store ~= nil
                   or (not forced_path and getPromptContext(configuration) == "general") })
         return

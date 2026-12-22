@@ -42,7 +42,7 @@ Closing the menu brings you back to the frame. The answer opens where that actio
 
 In any chat while a book is on the screen, tap the **Attach** chip and then **Select from Page…**. Mark what you want as above, and it is attached to your next message, beside whatever else you attach. It works in the input dialog and in a reply, so you can ask about a passage and add the figure it refers to, or attach a second figure to go with the first. What you have typed stays in the box.
 
-A picture goes with your typed messages and with the actions that take attachments ([Session controls](Contexts-and-Chat#session-controls-chips)).
+A picture goes with your typed messages and with the actions that take attachments ([Session controls](Contexts-and-Chat#session-controls-chips)). It can also go with a picture you have drawn: attach a page with a map or a portrait, type what you want and tap **Generate Image** ([Image Generation](Image-Generation#with-something-attached)).
 
 ## Models that read pictures
 

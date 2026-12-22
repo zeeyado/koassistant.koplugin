@@ -630,7 +630,8 @@ end
 --- of kinds, for a pick that is not an action), books (a set, see needsForSet),
 --- hint, required (with kinds: whether they are required), exists (what the
 --- run has to send, Gates.needs), on_cancel (after Cancel), on_refused
---- (after a refusal).
+--- (after a refusal), ask_later (a pick for something that asks where it is
+--- sent: only the refusal is this call's).
 --- run_fn(granted) runs the request; granted.once = the kinds allowed once,
 --- with the declined ones mapped to false (Continue without, Allow once
 --- without), for the caller's own allowance record (Gates.grantOnce takes
@@ -648,6 +649,10 @@ function DataAccess.withAccess(plugin, action, opts, run_fn)
             action_name = opts.action_name or action.text, path = opts.path, ui = opts.ui, hint = opts.hint })
         if opts.on_refused then opts.on_refused() end
         return false
+    end
+    if opts.ask_later then
+        run_fn({ asked = false })
+        return true
     end
     -- The folder window (round 2, 2026-10-20): with opts.folders (the funnel's
     -- { defaults }), a run that reads the library shows the scan folders to
@@ -1666,6 +1671,45 @@ function DataAccess.pictureKinds(records)
         Words.shows(records)
 end
 
+--- What attached material is, in a question's words: the kinds it was made
+--- from, each required (the reader put it there for this very request), a line
+--- for each, and what a picture of a page among it shows.
+--- @param entries table  attachments (attachments.lua), all of them of one book
+--- @return table kinds, table amounts, string|nil shows
+function DataAccess.attachedKinds(entries)
+    local Attachments = require("koassistant.request.attachments")
+    local kinds, lines, records = {}, {}, {}
+    local function line(kind, text)
+        if not lines[kind] then
+            kinds[#kinds + 1] = { kind = kind, required = true }
+            lines[kind] = {}
+        end
+        table.insert(lines[kind], text)
+    end
+    local built = {
+        book_text = _("%1 (attached, built from the book's text)"),
+        highlights = _("%1 (attached, built with your highlights)"),
+        annotations = _("%1 (attached, built with your notes)"),
+        notebook = _("%1 (attached, built with your notebook)"),
+    }
+    for _idx, entry in ipairs(entries) do
+        if entry.type == "notebook" then
+            line("notebook", _("your notebook for this book"))
+        elseif entry.type == "picture" then
+            records[#records + 1] = entry.record
+        else
+            for _k, kind in ipairs(Attachments.kindsOf({ entry })) do
+                line(kind, T(built[kind], entry.label or ""))
+            end
+        end
+    end
+    local _picture, picture_amounts, shows = DataAccess.pictureKinds(records)
+    if picture_amounts then line("nearby_text", picture_amounts.nearby_text) end
+    local amounts = {}
+    for kind, list in pairs(lines) do amounts[kind] = table.concat(list, "\n\u{2022} ") end
+    return kinds, amounts, shows
+end
+
 --- The one question of a message the reader typed (a Send, a reply), with the
 --- pictures that go with it (B085): their line among the others, what they
 --- show, and where nothing is asked the notice that is shown once.
@@ -1717,13 +1761,14 @@ end
 --- shows and which setting it goes by, once (the text around what you tap is
 --- on Allow as shipped, and a reader may not think of a page as that). A
 --- reader who was asked about one has read the same in the question.
---- spec: records, provider, action_name, run_label (nil = Run), on_cancel
+--- spec: records, provider (or provider_name, for more than one), action_name,
+--- run_label (nil = Run), on_cancel
 --- @return boolean true when the notice is up (go runs after its first button)
 function DataAccess.pictureNotice(plugin, spec, go)
     local kinds, amounts = DataAccess.pictureKinds(spec.records)
     if not kinds or DataAccess.pictureNoticeSeen(plugin) then return false end
     DataAccess.ask(plugin, {
-        action_name = spec.action_name, provider_name = providerName(plugin, spec.provider),
+        action_name = spec.action_name, provider_name = spec.provider_name or providerName(plugin, spec.provider),
         asked = { { kind = "nearby_text", state = "allow", required = true } }, amounts = amounts,
         note = pictureNote(plugin, spec.records, { asked = {} }), run_only = true, run_label = spec.run_label,
     }, function(choice)
