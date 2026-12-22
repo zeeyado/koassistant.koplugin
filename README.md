@@ -11,10 +11,11 @@
 **Documentation:** the [Wiki](https://github.com/zeeyado/koassistant.koplugin/wiki) has a page for every feature; the full list is at the [end of this page](#documentation).
 
 <p align="center">
-  <a href="screenshots/ELI5highlightchat.png"><img src="screenshots/ELI5highlightchat.png" width="180" alt="AI explains highlighted text"></a>
-  <a href="screenshots/Xraybrowser.png"><img src="screenshots/Xraybrowser.png" width="180" alt="X-Ray browser"></a>
-  <a href="screenshots/compactdict.png"><img src="screenshots/compactdict.png" width="180" alt="Dictionary integration"></a>
-  <a href="screenshots/settingsui.png"><img src="screenshots/settingsui.png" width="180" alt="Settings and menu"></a>
+  <a href="screenshots/readme/explain.gif"><img src="screenshots/readme/explain.gif" width="270" alt="A line in dialect is held on a novel's page, Quick Explain is tapped, and the explanation appears in a small popup under the line"></a>
+  <a href="screenshots/readme/card.png"><img src="screenshots/readme/card.png" width="270" alt="An underlined name is tapped on the page, and a card at the foot of the page says who it is"></a>
+  <a href="screenshots/readme/translate.png"><img src="screenshots/readme/translate.png" width="270" alt="An Arabic sentence is marked on the page, with its English translation in a small popup under it"></a>
+  <br>
+  <sub>Hold a passage and have it <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat">explained</a> · tap a name to see <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">who it is</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation">translate</a> a sentence in place. KOAssistant 0.26.0</sub>
 </p>
 
 <details>
@@ -30,7 +31,7 @@
   <tr>
     <td align="center"><a href="screenshots/wiki/xray-browser.png"><img src="screenshots/wiki/xray-browser.png" width="190" alt="The X-Ray browser's categories"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray: the categories</a></sub></td>
     <td align="center"><a href="screenshots/wiki/xray-entry-list.png"><img src="screenshots/wiki/xray-entry-list.png" width="190" alt="A list of X-Ray entries, each with a role and a line of description"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray: a list of entries</a></sub></td>
-    <td align="center"><a href="screenshots/wiki/xray-card.png"><img src="screenshots/wiki/xray-card.png" width="190" alt="A card at the foot of the page for a name tapped in the text"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray: a tapped name's card</a></sub></td>
+    <td align="center"><a href="screenshots/wiki/xray-chapter-appearances.png"><img src="screenshots/wiki/xray-chapter-appearances.png" width="190" alt="Where a character appears, chapter by chapter, up to the page reached"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">X-Ray: where a name appears</a></sub></td>
     <td align="center"><a href="screenshots/wiki/quick-settings-panel.png"><img src="screenshots/wiki/quick-settings-panel.png" width="190" alt="The Quick Settings panel"></a><br><sub><a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels">Quick Settings</a></sub></td>
   </tr>
 </table>
