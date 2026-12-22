@@ -1,6 +1,6 @@
 # KOAssistant v0.26.1 Release Notes
 
-Everything that changed in v0.26.1, a small release on top of v0.26.0: Anthropic's two new models and what they need to work. The short version is the [release text](https://github.com/zeeyado/koassistant.koplugin/releases/tag/v0.26.1); what v0.26.0 changed is on [its own page](Release-Notes-v0-26-0).
+Everything that changed in v0.26.1, a small release on top of v0.26.0: Anthropic's two new models and what they need to work, and one fix for a saved result that could be lost. The short version is the [release text](https://github.com/zeeyado/koassistant.koplugin/releases/tag/v0.26.1); what v0.26.0 changed is on [its own page](Release-Notes-v0-26-0).
 
 ## Providers and Models
 
@@ -10,6 +10,10 @@ Everything that changed in v0.26.1, a small release on top of v0.26.0: Anthropic
 - **A hard question at Extra High or Max gets its whole answer.** What a Claude model thinks counts in the length of its answer, and at the two highest reasoning levels it could use up nearly all of it: the answer then stopped after a few lines. With an Anthropic key and streaming on, an answer at these levels may now be as long as the model allows (128,000 tokens). Most answers stay far below that; a hard question at Max can take several minutes, and an answer that used all of it would cost about $2.60 on Opus 5.6.
 - **The next new Claude model works as soon as you add it.** When Anthropic brings out a model newer than your KOAssistant and you add it with **Add custom model...** (or pick it from **Fetch models from provider...**), it is treated as the newest kind of Claude: where an action asks for no reasoning it reasons as little as the model allows, the book search works, and its reasoning settings do not offer an Off that the model would refuse. Before, every action that turns reasoning off failed with an error from Anthropic, and so did the book search.
 - **Claude Opus 4.6 and Sonnet 4.6 offer the reasoning levels they really have.** Opus 4.6 offered Extra High, which Anthropic refuses, so a request with it failed; it now offers Low, Medium, High and Max. Sonnet 4.6 stopped at High and now offers Max too, which the Maximum setting uses. Neither is in the model menu any more: this is for readers who kept one as their pick.
+
+## Fixed
+
+- **Picking a section no longer costs you a longer saved result.** You had Key Arguments saved up to 42% of a book and then ran it on chapter 1 alone: KOAssistant said that a result "for this page range already exists" and asked whether to replace it, although yours covers much more. **Replace** deleted it on the spot, even when you then closed the popup without running anything, or the request failed. Now a chapter inside a longer result is saved beside it and nothing is asked. The question comes only when you give a new name to exactly the same pages, and the older result goes once the new one is saved. **Cancel** there brings the popup back.
 
 ## Updating
 

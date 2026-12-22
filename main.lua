@@ -10230,9 +10230,9 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                   -- Book scope: name the section now (shows in popup before Run)
                   self_ref:_showSectionNameInput(action, action_id, entry, {
                     on_cancel = function() buildAndShow() end,
-                    on_confirm = function(label)
+                    on_confirm = function(label, named)
                       state.scope = "section"
-                      state.section_entry = entry
+                      state.section_entry = named
                       state.section_label = label
                       if state.source == "section_summary" then
                         -- Check if new section already has a summary
@@ -13453,9 +13453,11 @@ function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel)
                     text = _("Cancel"),
                     callback = function()
                       UIManager:close(confirm_dialog)
+                      if on_cancel then on_cancel() end
                     end,
                   }},
                 },
+                tap_close_callback = on_cancel,
               }
               UIManager:show(confirm_dialog)
             else
@@ -13570,6 +13572,9 @@ function AskGPT:_executeSectionAction(action, action_id, entry, label, opts)
   local scope
   if prefix then
     scope = self:_buildSectionScope(entry, label, cache_label, prefix)
+    -- (an older result the reader said this one replaces, _showSectionNameInput:
+    -- the write of this one takes it out, ActionCache.clearReplaced)
+    scope.replaces = entry.replaces
   else
     -- Section action without cache prefix: build scope without cache key
     local vis_sp = self.ui.document.getPageNumberInFlow
@@ -13638,8 +13643,11 @@ end
 --- @param action table The action definition
 --- @param action_id string The action ID
 --- @param entry table TOC entry { title, start_page, end_page }
---- @param opts table|nil { source_mode = string, action_label = string, on_confirm = function(label) }
----   When on_confirm is provided, calls it with the confirmed name instead of executing.
+--- @param opts table|nil { source_mode = string, action_label = string, on_cancel = function(),
+---   on_confirm = function(label, entry) }
+---   When on_confirm is provided, calls it with the confirmed name instead of executing, and
+---   with the entry to run: a copy that says which older result the reader wants replaced
+---   (`replaces`). Nothing is deleted here: the write of the new result does that (B1011).
 function AskGPT:_showSectionNameInput(action, action_id, entry, opts)
   local InputDialog = require("ui/widget/inputdialog")
   local ActionCache = require("koassistant.artifacts.action_cache")
@@ -13656,12 +13664,20 @@ function AskGPT:_showSectionNameInput(action, action_id, entry, opts)
     default_name = parent .. " > " .. default_name
   end
 
-  local function onNameConfirmed(label)
+  local function onNameConfirmed(label, replaces)
+    local named = {}
+    for k, v in pairs(entry) do named[k] = v end
+    named.replaces = replaces
     if on_confirm then
-      on_confirm(label)
+      on_confirm(label, named)
     else
-      self_ref:_executeSectionAction(action, action_id, entry, label, opts)
+      self_ref:_executeSectionAction(action, action_id, named, label, opts)
     end
+  end
+  -- The popup the section was picked from comes back (B360): from the box's
+  -- Cancel, and from the Cancel of a "Replace it?" and a tap outside it
+  local function back()
+    if opts and opts.on_cancel then opts.on_cancel() end
   end
 
   local input_dialog
@@ -13679,8 +13695,7 @@ function AskGPT:_showSectionNameInput(action, action_id, entry, opts)
           id = "close",
           callback = function()
             UIManager:close(input_dialog)
-            -- the popup the section was picked from comes back (B360)
-            if opts and opts.on_cancel then opts.on_cancel() end
+            back()
           end,
         },
         {
@@ -13718,16 +13733,20 @@ function AskGPT:_showSectionNameInput(action, action_id, entry, opts)
                     text = _("Cancel"),
                     callback = function()
                       UIManager:close(confirm_dialog)
+                      back()
                     end,
                   }},
                 },
+                tap_close_callback = back,
               }
               UIManager:show(confirm_dialog)
             else
               -- Scope-based duplicate: different name but same page range — replace old entry
+              -- (a longer result these pages lie in is another one, and stays)
               local doc = self_ref.ui and self_ref.ui.document
               local scope_match = file and doc and entry.start_page and entry.end_page
-                  and ActionCache.findBestSectionForScope(file, doc, prefix, entry.start_page, entry.end_page)
+                  and ActionCache.findBestSectionForScope(file, doc, prefix, entry.start_page, entry.end_page,
+                    { exact = true })
               if scope_match and scope_match.key ~= cache_key then
                 local confirm_dialog
                 confirm_dialog = ButtonDialog:new{
@@ -13737,18 +13756,18 @@ function AskGPT:_showSectionNameInput(action, action_id, entry, opts)
                       text = _("Replace"),
                       callback = function()
                         UIManager:close(confirm_dialog)
-                        -- Delete old entry (different name, same scope)
-                        ActionCache.clear(file, scope_match.key)
-                        onNameConfirmed(label)
+                        onNameConfirmed(label, { key = scope_match.key, timestamp = scope_match.data.timestamp })
                       end,
                     }},
                     {{
                       text = _("Cancel"),
                       callback = function()
                         UIManager:close(confirm_dialog)
+                        back()
                       end,
                     }},
                   },
+                  tap_close_callback = back,
                 }
                 UIManager:show(confirm_dialog)
               else
