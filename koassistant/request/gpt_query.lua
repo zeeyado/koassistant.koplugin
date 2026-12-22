@@ -1209,7 +1209,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
                     return
                 end
                 if stream_handler.user_interrupted then
-                    if on_complete then on_complete(false, nil, "Request cancelled by user.") end
+                    if on_complete then on_complete(false, nil, _("Request cancelled by user.")) end
                     return
                 end
 

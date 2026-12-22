@@ -106,6 +106,8 @@ The Reply box keeps what you type for as long as the chat window stays open. You
 
 The draft is cleared when you send the message or start a new chat. Closing the chat window drops it.
 
+**When a reply fails, or you stop it,** what you typed is back in the Reply box: tap **Reply** to change it or send it again. The message that says why stays until you tap it, and a rate limit, an overloaded model or an account out of credits comes with **Try again**, which sends the same reply once more. If the reply used web search or book tools, a rate limit also offers to try again without them, for that reply only.
+
 ## Streaming
 
 ![Streaming response](https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/streaming.png)

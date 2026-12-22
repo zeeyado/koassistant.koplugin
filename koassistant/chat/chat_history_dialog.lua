@@ -1910,8 +1910,10 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     -- @param message string: The user's message
     -- @param is_context boolean: Whether this is a context message (hidden from display)
     -- @param on_complete function: Optional callback(success, answer, error) for streaming
+    -- @param send_cfg table: what this one send goes out with (default: the chat's config)
     -- @return answer string (non-streaming) or nil (streaming - result via callback)
-    local function addMessage(message, is_context, on_complete)
+    local function addMessage(message, is_context, on_complete, send_cfg)
+        send_cfg = send_cfg or config
         if not message or message == "" then
             logger.warn("KOAssistant: addMessage called with empty message")
             if on_complete then on_complete(false, nil, "Empty message") end
@@ -1933,12 +1935,12 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
         local tool_ui = (ui and ui.document and ui.document.file == document_path) and ui or nil
         local answer_result = BookToolRunner.queryWith(queryChatGPT,
             require("koassistant.ui.data_access").sendableMessages(history:getMessages(), config.features),
-            config, function(success, answer, err, reasoning, web_search_used)
+            send_cfg, function(success, answer, err, reasoning, web_search_used)
             logger.dbg("KOAssistant: queryChatGPT callback - success: " .. tostring(success) .. ", answer length: " .. tostring(answer and #answer or 0) .. ", err: " .. tostring(err))
             -- Only save if we got a non-empty answer
             if success and answer and answer ~= "" then
                 -- Reasoning only passed for non-streaming responses when model actually used it
-                history:addAssistantMessage(answer, history:getModel() or (config and config.model), reasoning, ConfigHelper:buildDebugInfo(config), web_search_used)
+                history:addAssistantMessage(answer, history:getModel() or (config and config.model), reasoning, ConfigHelper:buildDebugInfo(send_cfg), web_search_used)
                 answered_provider = config.provider or config.default_provider or answered_provider
 
                 -- Auto-save continued chats
@@ -2174,7 +2176,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                     history.show_debug_in_chat = show_debug
                 end
             end,
-            onAskQuestion = function(self_viewer, question, access_ok)
+            -- (without: as in the dialogs module's reply)
+            onAskQuestion = function(self_viewer, question, access_ok, without)
                 -- Store session overrides before viewer is closed
                 local viewer_web_search = self_viewer.session_web_search_override
                 local viewer_tools = self_viewer.session_tools_override
@@ -2221,6 +2224,9 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                     config.features._tools_active = viewer_tools
                 end
 
+                local D = require("koassistant.ui.dialogs")
+                local send_cfg = without and D.withoutExtras(config, without) or config
+
                 showLoadingDialog()
 
                 UIManager:nextTick(function()
@@ -2230,10 +2236,12 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                             local new_content = history:createResultText(chat_highlighted_text, config)
                             showChatViewer(new_content, nil, viewer_web_search, viewer_tools, viewer_mode)
                         else
-                            UIManager:show(InfoMessage:new{
-                                text = _("Failed to get response: ") .. (err or "Unknown error"),
-                                timeout = 2,
-                            })
+                            local tool_ui = (ui and ui.document and ui.document.file == document_path) and ui or nil
+                            D.showReplyError(function()
+                                return self_ref.current_chat_viewer or self_viewer
+                            end, question, err, D.retryOffer(send_cfg, tool_ui), function(window, dropped)
+                                window.onAskQuestion(window, question, true, dropped or without)
+                            end)
                         end
                     end
 
@@ -2255,7 +2263,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         end
                     end
 
-                    local answer = addMessage(question, false, onResponseComplete)
+                    local answer = addMessage(question, false, onResponseComplete, send_cfg)
 
                     -- For non-streaming, the answer is returned directly and callback was already called
                     -- For streaming, answer is nil and callback will be called when stream completes
@@ -2528,6 +2536,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
             -- where the reader was before a rotation or a size toggle (the
             -- viewer lands there before its first paint)
             _initial_place = state and state.place or nil,
+            -- what is typed and not sent, a failed reply's question included
+            reply_draft = state and state.reply_draft or nil,
         }
 
         self_ref.current_chat_viewer = viewer

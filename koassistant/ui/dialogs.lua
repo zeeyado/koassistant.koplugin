@@ -2940,7 +2940,9 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                 history.show_debug_in_chat = enabled
             end
         end,
-        onAskQuestion = function(viewer, question, access_ok)
+        -- (without: this one send leaves out web search or book tools, the
+        -- "Try again without …" row of a failed reply)
+        onAskQuestion = function(viewer, question, access_ok, without)
             -- Use the viewer's configuration (which may have been updated by expand)
             -- This is critical for compact→full view transition to work correctly
             local cfg = viewer.configuration or temp_config or CONFIGURATION
@@ -3124,12 +3126,15 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             -- Process the question with callback for streaming support
             -- IMPORTANT: Use viewer's cfg for the query, not the closure-captured temp_config
             -- This ensures expanded views use large_stream_dialog=true
+            -- (runtime self-require: the reply's helpers stand further down)
+            local D = require("koassistant.ui.dialogs")
+            local send_cfg = without and D.withoutExtras(cfg, without) or cfg
             history:addUserMessage(question, false)
             BookToolRunner.queryWith(queryChatGPT,
                 require("koassistant.ui.data_access").sendableMessages(history:getMessages(), cfg.features),
-                cfg, function(success, answer, err, reasoning, web_search_used)
+                send_cfg, function(success, answer, err, reasoning, web_search_used)
                 if success and answer and answer ~= "" then
-                    history:addAssistantMessage(answer, ConfigHelper:getModelInfo(cfg), reasoning, ConfigHelper:buildDebugInfo(cfg), web_search_used)
+                    history:addAssistantMessage(answer, ConfigHelper:getModelInfo(send_cfg), reasoning, ConfigHelper:buildDebugInfo(send_cfg), web_search_used)
                     -- the provider that answered is now this one (B806: what
                     -- the next reply's question and the saved chat go by)
                     if history.provider then
@@ -3305,12 +3310,16 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                 else
                     -- Roll the unanswered question back out of the history so it can't
                     -- silently ride into the next request (cancelled/failed replies).
+                    -- It goes back into the reply box, beside the reason (B618).
                     history:removeLastUserMessage()
                     closeLoadingDialog()
-                    UIManager:show(InfoMessage:new{
-                        text = _("Failed to get response: ") .. (err or "Unknown error"),
-                        timeout = 2,
-                    })
+                    D.showReplyError(function()
+                        local active = _G.ActiveChatViewer
+                        if active and active.original_history == history then return active end
+                        return viewer
+                    end, question, err, D.retryOffer(send_cfg, ui_instance), function(window, dropped)
+                        window.onAskQuestion(window, question, true, dropped or without)
+                    end)
                 end
             end, plugin, ui_instance)
 
@@ -4212,6 +4221,59 @@ end
 
 -- Forward declaration (assigned as function expression below)
 local handlePredefinedPrompt
+
+--- What a failed request can be tried again without (showRequestError's row):
+--- web search and book tools, as that request had them.
+--- @return table|nil { web = bool, tools = bool }, nil when it had neither
+local function retryOffer(cfg, ui)
+    local features = cfg.features or {}
+    local web = cfg.enable_web_search == true
+        or (cfg.enable_web_search == nil and features.enable_web_search == true)
+    local tools = BookToolRunner.shouldUse(cfg, ui)
+    if not (web or tools) then return nil end
+    return { web = web, tools = tools }
+end
+
+--- The config such a retry goes out with: a copy with the offered extras off,
+--- for that one send (the chat's own config and settings stay as they are).
+local function withoutExtras(cfg, offer)
+    local copy = {}
+    for k, v in pairs(cfg) do copy[k] = v end
+    copy.features = {}
+    for k, v in pairs(cfg.features or {}) do copy.features[k] = v end
+    if offer.web then
+        copy.enable_web_search = false
+        copy.features.enable_web_search = false
+    end
+    if offer.tools then copy.features._tools_active = false end
+    return copy
+end
+
+--- A reply that got no answer, failed or stopped by the reader (B618). ONE
+--- function for the two chat windows, the one a chat was made in and a chat
+--- reopened from the history. The caller has taken the question back out of
+--- the history (it must not ride into the next request); here it goes back
+--- into the reply box, and the failure is told the way a first request's is
+--- (showRequestError: a notice that stays, or a dialog with Try again).
+--- @param window function: the window that shows the chat NOW (a turned
+---        screen builds it again, during the request or under this message)
+--- @param question string: what was typed
+--- @param err string|nil
+--- @param offer table|nil: retryOffer of the config the reply was sent with
+--- @param resend function: resend(window, without) sends the same question
+---        again; `without` = the offer, when the reader picked that row
+local function showReplyError(window, question, err, offer, resend)
+    local shown = window()
+    if shown then shown.reply_draft = question end
+    local text = isUserCancel(err) and err or (_("Error: ") .. (err or _("Unknown error")))
+    showRequestError(text .. "\n\n" .. _("What you typed is kept: tap Reply to change it or send it again."),
+        function(drop)
+            local now = window()
+            if not now then return end
+            now.reply_draft = nil
+            resend(now, drop and offer or nil)
+        end, 6, offer)
+end
 
 --- Handle a predefined prompt query
 --- @param prompt_type_or_action string|table: The prompt type string ID or action object
@@ -11572,33 +11634,14 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             -- send_cfg so retries stay stripped and a further failure
                             -- offers no second drop; on success the viewer keeps the
                             -- original config, so replies keep the chat's settings).
-                            local had_web = send_cfg.enable_web_search == true
-                                or (send_cfg.enable_web_search == nil
-                                    and send_cfg.features
-                                    and send_cfg.features.enable_web_search == true)
-                            local had_tools = BookToolRunner.shouldUse(send_cfg, ui_instance)
+                            -- (runtime self-require: the 60-upvalue cap)
+                            local D = require("koassistant.ui.dialogs")
+                            local offer = D.retryOffer(send_cfg, ui_instance)
                             showRequestError(err_text, function(drop)
-                                if drop then
-                                    local cfg = {}
-                                    for k, v in pairs(send_cfg) do cfg[k] = v end
-                                    cfg.features = {}
-                                    for k, v in pairs(send_cfg.features or {}) do
-                                        cfg.features[k] = v
-                                    end
-                                    if had_web then
-                                        cfg.enable_web_search = false
-                                        cfg.features.enable_web_search = false
-                                    end
-                                    if had_tools then
-                                        cfg.features._tools_active = false
-                                    end
-                                    send_cfg = cfg
-                                end
+                                if drop then send_cfg = D.withoutExtras(send_cfg, offer) end
                                 BookToolRunner.queryWith(queryChatGPT, history:getMessages(),
                                     send_cfg, onResponseReady, plugin, ui_instance)
-                            end, recoverable and 6 or 3,
-                                (had_web or had_tools)
-                                and { web = had_web, tools = had_tools } or nil)
+                            end, recoverable and 6 or 3, offer)
                         end
                     end
 
@@ -15657,32 +15700,12 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
             -- The "without …" row re-issues on a copy with web search and/or book tools
             -- forced off, rebased into send_cfg (sticky across retries, no second drop
             -- offer; the chat's own settings are untouched).
-            local had_web = send_cfg.enable_web_search == true
-                or (send_cfg.enable_web_search == nil
-                    and send_cfg.features
-                    and send_cfg.features.enable_web_search == true)
-            local had_tools = BookToolRunner.shouldUse(send_cfg, ui)
+            local offer = retryOffer(send_cfg, ui)
             showRequestError(_("Error: ") .. (err or "Unknown error"), function(drop)
-                if drop then
-                    local cfg = {}
-                    for k, v in pairs(send_cfg) do cfg[k] = v end
-                    cfg.features = {}
-                    for k, v in pairs(send_cfg.features or {}) do
-                        cfg.features[k] = v
-                    end
-                    if had_web then
-                        cfg.enable_web_search = false
-                        cfg.features.enable_web_search = false
-                    end
-                    if had_tools then
-                        cfg.features._tools_active = false
-                    end
-                    send_cfg = cfg
-                end
+                if drop then send_cfg = withoutExtras(send_cfg, offer) end
                 BookToolRunner.queryWith(queryChatGPT, history:getMessages(), send_cfg,
                     onResponseReady, plugin, ui)
-            end, nil, (had_web or had_tools)
-                and { web = had_web, tools = had_tools } or nil)
+            end, nil, offer)
         end
     end
 
@@ -15711,6 +15734,12 @@ return {
     showQuickPresetNudge = showQuickPresetNudge,
     quickPresetNudgeLabel = quickPresetNudgeLabel,
     applyQuickReplyOverrides = applyQuickReplyOverrides,
+    -- A failed reply, and what a failed request can be tried again without:
+    -- the reopened chat's reply (chat_history_dialog.lua) and a runtime
+    -- self-require in the input dialog's Send
+    showReplyError = showReplyError,
+    retryOffer = retryOffer,
+    withoutExtras = withoutExtras,
     -- Exported for the chat window's model row (B806) and for the reply send's
     -- runtime self-require
     privateChatConfig = privateChatConfig,
