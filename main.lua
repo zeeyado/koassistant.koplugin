@@ -4895,6 +4895,19 @@ function AskGPT:buildModelMenu(simplified, provider_override)
         end,
       })
     end
+    -- What this provider's refusals of a setting taught about its models
+    -- (B953), listed and forgotten: the row is there while there is a lesson,
+    -- about a listed model too
+    local taught = #require("koassistant.request.model_overrides").learnedModels(provider)
+    if taught > 0 then
+      table.insert(items, {
+        text = T(_("Forget refused settings (%1)..."), taught),
+        keep_menu_open = true, -- the question stacks on top; the row leaves in place
+        callback = function(touchmenu_instance)
+          self_ref:showRefusedSettings(provider, menuRefresher(touchmenu_instance))
+        end,
+      })
+    end
     -- Tier GUI (docs/tier_gui_plan.md): per-provider speed-ladder editor
     table.insert(items, {
       text = _("Model tiers..."),
@@ -5155,6 +5168,62 @@ function AskGPT:buildGlobalTierMenu()
     end,
   }
   return items
+end
+
+--- What a provider's refusals of a setting taught about its models (B953;
+--- ModelOverrides.learned), in words, and the one way to forget it: the row
+--- "Forget refused settings (N)..." of the provider's model menu. A lesson can
+--- be wrong (a refusal's sentence is read, not a stated rule) and a provider
+--- can change a model's rules: forgotten, the settings go out as before at the
+--- next request, and a refusal teaches again.
+--- @param provider string  the provider's id (a reader's own: custom_<slug>)
+--- @param on_change function|nil  run after a forget (the menu's refresh)
+function AskGPT:showRefusedSettings(provider, on_change)
+  local ConfirmBox = require("ui/widget/confirmbox")
+  local ModelOverrides = require("koassistant.request.model_overrides")
+  local models = ModelOverrides.learnedModels(provider)
+  if #models == 0 then return end
+  local SHOWN = 6  -- models named: the question stays on one screen
+  local lines = { _("A provider refused a setting for these models. KOAssistant now sends them what they accept:"), "" }
+  for i = 1, math.min(#models, SHOWN) do
+    local learned = models[i].learned
+    lines[#lines + 1] = models[i].model
+    if learned.reasoning_param == false then
+      lines[#lines + 1] = "• " .. _("Takes no reasoning setting")
+    else
+      if learned.can_disable == false then
+        lines[#lines + 1] = "• " .. _("Always reasons: Off sends its lowest level")
+      end
+      if type(learned.efforts) == "table" and #learned.efforts > 0 then
+        lines[#lines + 1] = "• " .. T(_("Reasoning levels: %1"), table.concat(learned.efforts, ", "))
+      elseif type(learned.no_efforts) == "table" and #learned.no_efforts > 0 then
+        lines[#lines + 1] = "• " .. T(_("Lacks the reasoning level: %1"), table.concat(learned.no_efforts, ", "))
+      end
+    end
+    if learned.forced_tool == false then
+      lines[#lines + 1] = "• " .. _("Picks for itself whether to search the book")
+    end
+    if learned.temperature == false then
+      lines[#lines + 1] = "• " .. _("Takes no temperature")
+    end
+  end
+  if #models > SHOWN then
+    lines[#lines + 1] = T(_("and %1 more"), #models - SHOWN)
+  end
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = _("Forget this? The next request tries the settings again.")
+  UIManager:show(ConfirmBox:new{
+    text = table.concat(lines, "\n"),
+    ok_text = _("Forget"),
+    ok_callback = function()
+      ModelOverrides.forgetLearned(provider)
+      UIManager:show(Notification:new{
+        text = _("Forgotten. The next request tries the settings again."),
+        timeout = 2,
+      })
+      if on_change then on_change() end
+    end,
+  })
 end
 
 -- Helper: Show manage custom models menu

@@ -250,9 +250,14 @@ function GeminiHandler:buildRequestBody(message_history, config)
         table.insert(tools, {
             functionDeclarations = declarations,
         })
+        -- a model that refuses a forced call gets AUTO (no_forced_tool_choice)
+        local tool_mode = config.tools.mode or "AUTO"
+        if tool_mode == "ANY" and ModelConstraints.supportsCapability("gemini", model, "no_forced_tool_choice") then
+            tool_mode = "AUTO"
+        end
         request_body.toolConfig = {
             functionCallingConfig = {
-                mode = config.tools.mode or "AUTO",
+                mode = tool_mode,
             },
         }
     end

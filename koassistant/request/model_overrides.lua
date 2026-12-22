@@ -8,7 +8,8 @@
 --   DERIVED <settings_dir>/koassistant_model_caps.lua — machine-owned cache of
 --           provider-reported metadata, per exact model id: `params` (the wire
 --           parameters Ollama or Test provider reported; consulted AFTER the
---           curated lists), `max_output` (learned from a refusal) and `stated`
+--           curated lists), `max_output` (learned from a refusal), `learned`
+--           (what a refusal of a setting taught: ModelOverrides.learned) and `stated`
 --           (what the provider's own model list states, koassistant/request/
 --           model_facts.lua; used for a model the plugin does not list, BEFORE
 --           any guess from its name: ModelConstraints.statedFacts).
@@ -252,12 +253,29 @@ local STATED_FIELDS = {
     { "retires", "string" },
 }
 
-local function serializeStated(stated)
-    if type(stated) ~= "table" then return "" end
+-- What this device learned from a provider's own refusals of a setting, for
+-- one exact id (B953): each field is one lesson, and lessons add up.
+--   can_disable = false      an explicit "reasoning off" was refused
+--   reasoning_param = false  the reasoning parameter itself was refused
+--   efforts                  the levels a refusal named as the ones it takes
+--   no_efforts               levels refused with no such list
+--   forced_tool = false      a forced tool call was refused
+--   temperature = false      a temperature was refused
+--   at                       when the newest lesson was learned
+local LEARNED_FIELDS = {
+    { "at", "number" }, { "can_disable", "boolean" }, { "reasoning_param", "boolean" },
+    { "efforts", "list" }, { "no_efforts", "list" }, { "forced_tool", "boolean" },
+    { "temperature", "boolean" },
+}
+
+-- One record of an entry as text: ` <key> = { ... },`, or "" when it holds
+-- nothing its field list names.
+local function serializeRecord(key, record, fields)
+    if type(record) ~= "table" then return "" end
     local parts = {}
-    for _idx, field in ipairs(STATED_FIELDS) do
+    for _idx, field in ipairs(fields) do
         local name, kind = field[1], field[2]
-        local v = stated[name]
+        local v = record[name]
         if kind == "list" then
             if type(v) == "table" then
                 local items = {}
@@ -277,11 +295,11 @@ local function serializeStated(stated)
         end
     end
     if #parts == 0 then return "" end
-    return string.format(" stated = { %s },", table.concat(parts, ", "))
+    return string.format(" %s = { %s },", key, table.concat(parts, ", "))
 end
 
 -- Flat serializer for the derived cache (shape: provider -> model ->
--- {fetched, params, max_output, stated}). ⚠ Manual field-by-field, same
+-- {fetched, params, max_output, stated, learned}). ⚠ Manual field-by-field, same
 -- convention as ActionCache: a new entry field must ALSO be written here or it
 -- silently vanishes on the next load.
 local function serializeDerived(data)
@@ -300,8 +318,10 @@ local function serializeDerived(data)
                 table.sort(params)
                 local max_output = type(entry.max_output) == "number"
                     and string.format(" max_output = %d,", entry.max_output) or ""
-                out[#out + 1] = string.format("        [%q] = { fetched = %d,%s%s params = { %s } },",
-                    model, entry.fetched or 0, max_output, serializeStated(entry.stated),
+                out[#out + 1] = string.format("        [%q] = { fetched = %d,%s%s%s params = { %s } },",
+                    model, entry.fetched or 0, max_output,
+                    serializeRecord("stated", entry.stated, STATED_FIELDS),
+                    serializeRecord("learned", entry.learned, LEARNED_FIELDS),
                     table.concat(params, ", "))
             end
             out[#out + 1] = "    },"
@@ -338,6 +358,7 @@ function ModelOverrides.recordDerived(provider, model, params)
         params = params or {},
         max_output = prev and prev.max_output or nil,
         stated = prev and prev.stated or nil,
+        learned = prev and prev.learned or nil,
     }
     return persistDerived(derived)
 end
@@ -367,6 +388,102 @@ function ModelOverrides.recordStated(provider, facts_by_model)
     if not any then return false end
     derived[provider] = models
     return persistDerived(derived)
+end
+
+--- What this device learned from the provider's refusals of a setting, for
+--- this exact id (B953; the fields: LEARNED_FIELDS above). It counts for every
+--- model, the plugin's listed ones included (a provider changes a model's rules
+--- after a release), and only the reader's own custom_models.lua comes before it.
+--- @return table|nil
+function ModelOverrides.learned(provider, model)
+    local derived = ensureDerived()
+    local entry = derived and derived[provider] and derived[provider][model]
+    local learned = type(entry) == "table" and entry.learned or nil
+    return type(learned) == "table" and learned or nil
+end
+
+--- Add one lesson (or several) to what was learned about a model, and persist.
+--- A boolean replaces the earlier one, `efforts` replaces the earlier list (the
+--- newest refusal's is the provider's word), `no_efforts` adds its names.
+--- The lesson holds in this session even where the file cannot be written.
+--- @param provider string
+--- @param model string  exact model id
+--- @param lesson table  fields of LEARNED_FIELDS (never `at`)
+--- @return boolean recorded
+function ModelOverrides.recordLearned(provider, model, lesson)
+    if type(provider) ~= "string" or type(model) ~= "string" or model == ""
+            or type(lesson) ~= "table" or next(lesson) == nil then
+        return false
+    end
+    local derived = ensureDerived() or { version = 1 }
+    derived[provider] = derived[provider] or {}
+    local entry = derived[provider][model] or { fetched = 0, params = {} }
+    local record = {}
+    for name, value in pairs(type(entry.learned) == "table" and entry.learned or {}) do
+        record[name] = value
+    end
+    for name, value in pairs(lesson) do
+        if name == "no_efforts" and type(value) == "table" then
+            local names, seen = {}, {}
+            for _idx, list in ipairs({ record.no_efforts or {}, value }) do
+                for _i, level in ipairs(list) do
+                    if type(level) == "string" and not seen[level] then
+                        seen[level] = true
+                        names[#names + 1] = level
+                    end
+                end
+            end
+            record.no_efforts = names
+        elseif name ~= "at" then
+            record[name] = value
+        end
+    end
+    record.at = os.time()
+    entry.learned = record
+    derived[provider][model] = entry
+    persistDerived(derived)
+    return true
+end
+
+--- Every model of this provider that a refusal taught something about, in the
+--- order of their ids: { { model = <exact id>, learned = <its record> }, ... }
+--- (empty when there is none).
+function ModelOverrides.learnedModels(provider)
+    local derived = ensureDerived()
+    local entries = derived and derived[provider]
+    local list = {}
+    if type(entries) ~= "table" then return list end
+    for model, entry in pairs(entries) do
+        if type(entry) == "table" and type(entry.learned) == "table" then
+            list[#list + 1] = { model = model, learned = entry.learned }
+        end
+    end
+    table.sort(list, function(a, b) return tostring(a.model) < tostring(b.model) end)
+    return list
+end
+
+--- Forget what was learned about a provider's models (a fresh start: the next
+--- refusal teaches again). @param models table|nil  array of exact model ids;
+--- nil = every model of the provider
+--- @return number how many had something to forget
+function ModelOverrides.forgetLearned(provider, models)
+    local derived = ensureDerived()
+    local entries = derived and derived[provider]
+    if type(entries) ~= "table" then return 0 end
+    if models == nil then
+        models = {}
+        for model in pairs(entries) do models[#models + 1] = model end
+    end
+    if type(models) ~= "table" then return 0 end
+    local n = 0
+    for _idx, model in ipairs(models) do
+        if type(entries[model]) == "table" and entries[model].learned ~= nil then
+            entries[model].learned = nil
+            n = n + 1
+        end
+    end
+    if n > 0 then persistDerived(derived) end
+    return n
 end
 
 --- Record a max-output ceiling learned from a provider rejection, preserving

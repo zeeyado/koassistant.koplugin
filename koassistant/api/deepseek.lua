@@ -114,7 +114,9 @@ function DeepSeekHandler:buildRequestBody(message_history, config)
         if config.tools.mode == "NONE" then
             request_body.tool_choice = "none"
         elseif config.tools.mode == "ANY" then
-            request_body.tool_choice = "required"
+            -- a model that refuses a forced call gets auto (no_forced_tool_choice)
+            request_body.tool_choice = ModelConstraints.supportsCapability("deepseek", model, "no_forced_tool_choice")
+                and "auto" or "required"
         else
             request_body.tool_choice = "auto"
         end

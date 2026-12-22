@@ -265,7 +265,9 @@ local function applyToolDeclarations(request_body, config)
             },
         })
     end
-    if config.tools.mode == "ANY" then
+    -- a model that refuses a forced call is left to choose (no_forced_tool_choice)
+    if config.tools.mode == "ANY"
+            and not ModelConstraints.supportsCapability("ollama", request_body.model, "no_forced_tool_choice") then
         request_body.tool_choice = "required"
     end
 end

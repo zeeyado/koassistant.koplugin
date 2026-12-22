@@ -403,7 +403,7 @@ end
 -- The floor is a constant, not the provider's fallback: on providers whose
 -- fallback IS 4096 a pinned 4096 is not "< fallback", so the net never fired
 -- precisely where the budget was tightest.
-local REASONING_HEADROOM_FLOOR = 16384
+local REASONING_HEADROOM_FLOOR = ModelConstraints.REASONING_HEADROOM_FLOOR
 -- The ⚡ Quick preset's facet-off rule, ONE implementation (six-pack [1] —
 -- this was hand-duplicated at ~12 dispatch/label/toast sites and the copies
 -- could drift silently). Returns true when the preset forces `facet`

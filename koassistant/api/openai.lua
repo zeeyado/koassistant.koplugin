@@ -136,7 +136,9 @@ function OpenAIHandler:buildResponsesRequest(message_history, config, model)
         if config.tools.mode == "NONE" then
             request_body.tool_choice = "none"
         elseif config.tools.mode == "ANY" then
-            request_body.tool_choice = "required"
+            -- a model that refuses a forced call gets auto (no_forced_tool_choice)
+            request_body.tool_choice = ModelConstraints.supportsCapability("openai", model, "no_forced_tool_choice")
+                and "auto" or "required"
         else
             request_body.tool_choice = "auto"
         end
@@ -281,8 +283,10 @@ function OpenAIHandler:buildRequestBody(message_history, config)
             request_body.tool_choice = "none"
         elseif config.tools.mode == "ANY" then
             -- Gather rounds force a tool call (search or done) so the model can never
-            -- answer in prose on the non-streamed gather path.
-            request_body.tool_choice = "required"
+            -- answer in prose on the non-streamed gather path. A model that refuses a
+            -- forced call gets auto (no_forced_tool_choice).
+            request_body.tool_choice = ModelConstraints.supportsCapability("openai", model, "no_forced_tool_choice")
+                and "auto" or "required"
         else
             request_body.tool_choice = "auto"
         end

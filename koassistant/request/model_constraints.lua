@@ -2469,6 +2469,14 @@ function ModelConstraints.supportsCapability(provider, model, capability)
         return override
     end
 
+    -- What the provider's own refusal taught about this exact id (B953): it
+    -- counts for a listed model too, above its row
+    local learned = type(model) == "string" and ModelOverrides.learned(provider, model) or nil
+    if learned then
+        if capability == "no_forced_tool_choice" and learned.forced_tool == false then return true end
+        if capability == "no_sampling_params" and learned.temperature == false then return true end
+    end
+
     local stated = ModelConstraints.statedFacts(provider, model)
     if stated then
         local answer = statedCapability(stated, capability)
@@ -2578,6 +2586,19 @@ function ModelConstraints.apply(provider, model, params)
     -- work for providers with no builtin table (custom providers) and can correct
     -- a builtin value.
     local user_constraints = ModelOverrides.constraintsFor(provider, model)
+
+    -- A temperature this model's provider refused (B953; the lesson of a
+    -- refusal, ModelOverrides.learned): left out, on every wire, unless the
+    -- reader's own file sets one
+    if params.temperature ~= nil and type(model) == "string"
+            and not (user_constraints and user_constraints.temperature ~= nil) then
+        local learned = ModelOverrides.learned(provider, model)
+        if learned and learned.temperature == false then
+            adjustments.temperature = { from = params.temperature, reason = "refused by the provider" }
+            params.temperature = nil
+        end
+    end
+
     if user_constraints then
         for param, required_value in pairs(user_constraints) do
             if params[param] ~= nil and params[param] ~= required_value then
@@ -2777,6 +2798,252 @@ end
 function ModelConstraints.learnMaxOutput(provider, model, cap)
     if not (provider and model and type(cap) == "number") then return false end
     return ModelOverrides.recordDerivedMaxOutput(provider, model, cap)
+end
+
+--------------------------------------------------------------------------------
+-- A refusal of a setting the plugin chose (B953)
+--------------------------------------------------------------------------------
+-- A provider that refuses a request for one of its optional settings says so
+-- in a sentence that names the setting. The router answers such a refusal once
+-- (koassistant/request/gpt_query.lua): the lesson is kept for this exact model
+-- (ModelOverrides.learned) and the request goes out again as the lesson says.
+-- Only four settings, all the plugin's own choice: reasoning off, a reasoning
+-- level, a forced tool call, a temperature. Never the messages, the model, the
+-- key or the tools an action needs.
+
+local function listedIn(options, name)
+    for _idx, option in ipairs(options) do
+        if option == name then return true end
+    end
+    return false
+end
+
+-- Words by which a provider refuses a field. A wide net on purpose: what a
+-- sentence is read as is decided below, by the setting it names and by what
+-- the request carried.
+local REFUSAL_WORDS = {
+    "not supported", "does not support", "doesn't support", "do not support", "unsupported",
+    "deprecated", "cannot be disabled", "can't be disabled", "can not be disabled", "mandatory",
+    "not allowed", "not permitted", "may not", "unknown", "unrecognized", "unexpected",
+    "must be", "should be", "only ", "invalid", "not valid", "not a valid", "always engages",
+    "cannot find field",
+}
+-- A temperature refused for its VALUE (out of range) or under a condition is
+-- the reader's setting to change, never a fact about the model.
+local TEMPERATURE_RANGE_WORDS = {
+    "should be in", "between", "range", "less than", "greater than", "at most", "at least",
+    "<=", ">=", "maximum", "minimum", "exceed", " when ", " while ", " if ",
+}
+-- Off itself is refused: the model reasons whatever is asked.
+local OFF_REFUSAL_WORDS = {
+    "cannot be disabled", "can't be disabled", "can not be disabled", "always engages",
+    "reasoning is mandatory", "thinking is mandatory", "mandatory reasoning", "mandatory thinking",
+    "disabling", "thinking.type.disabled", "thinking.type.between_tools",
+}
+-- The values that stand for off on the wires the plugin speaks.
+local OFF_VALUES = { "none", "disabled", "false", "off" }
+-- The reasoning parameter itself is refused (never one value of it). The
+-- first list is followed by the parameter's name, the second comes after it.
+local PARAM_NAMED_AFTER = {
+    "unsupported parameter", "unknown parameter", "unrecognized request argument supplied",
+    "unrecognized request argument", "unrecognized parameter", "unexpected parameter",
+    "unexpected keyword argument", "does not support the parameter", "does not support parameter",
+    "unknown name", "unknown field", "unrecognized field", "unexpected field", "unsupported field",
+}
+local PARAM_NAMED_BEFORE = { "extra inputs are not permitted", "extra fields not permitted" }
+-- The model takes no reasoning setting at all.
+local NO_REASONING_WORDS = {
+    "does not support reasoning", "does not support thinking",
+    "doesn't support reasoning", "doesn't support thinking",
+    "reasoning is not supported", "thinking is not supported",
+    "reasoning not supported", "thinking not supported",
+}
+-- What goes before a list of the levels a model takes.
+local LEVEL_LIST_WORDS = {
+    "supported levels", "supported values", "supported efforts", "valid values", "allowed values",
+    "expected one of", "must be one of", "should be one of", "one of", "must be", "should be",
+    "please use",
+}
+-- Words a list of levels may hold between its names ("are: 'low', 'medium', and 'high'").
+local LIST_FILLER = { ["are"] = true, ["is"] = true, ["or"] = true, ["and"] = true, ["either"] = true }
+
+local function findAny(text, words)
+    for _idx, word in ipairs(words) do
+        if text:find(word, 1, true) then return true end
+    end
+    return false
+end
+
+-- Whether the sentence names `value` as a value: in quotes, or right after the
+-- word for what it is a value of ("level minimal", "effort: high", "thinking=false").
+-- A bare "high" or "none" in running text is no such thing.
+local function namesValue(l, value)
+    local v = value:gsub("%p", "%%%0")
+    if l:find("['\"`]" .. v .. "\\?['\"`]") then return true end
+    for _idx, before in ipairs({ "level", "effort", "value", "type", "thinking", "reasoning" }) do
+        if l:find(before .. "['\"`]?%s*[:=]?%s*" .. v .. "%f[^%w_]") then return true end
+    end
+    return false
+end
+
+-- The levels a refusal lists as the ones the model takes ("Supported levels:
+-- high, low, max, medium."), lowest first, or nil; and whether "none" is one.
+-- Only a list that starts right after its marker counts: "must be at least
+-- 1024" lists nothing, and "max_tokens" is no level.
+local function levelsNamed(l)
+    for _idx, marker in ipairs(LEVEL_LIST_WORDS) do
+        local from, to = l:find(marker, 1, true)
+        if from then
+            local names = {}
+            for word in l:sub(to + 1):gmatch("[%w_]+") do
+                if word == "none" or listedIn(ModelFacts.EFFORT_ORDER, word) then
+                    names[#names + 1] = word
+                elseif not LIST_FILLER[word] then
+                    break
+                end
+            end
+            local levels, has_none = ModelFacts.sortEfforts(names)
+            if levels or has_none then return levels, has_none end
+        end
+    end
+    return nil, false
+end
+
+-- Whether a refusal of a parameter names a reasoning parameter as the one it
+-- refuses ("Unsupported parameter: 'reasoning_effort'", never "'tools' is not
+-- supported with reasoning models").
+local function refusesReasoningParam(l)
+    local function reasoningName(name)
+        return name ~= nil and (name:find("reason", 1, true) or name:find("think", 1, true)
+            or name:find("effort", 1, true)) ~= nil
+    end
+    for _idx, phrase in ipairs(PARAM_NAMED_AFTER) do
+        local from, to = l:find(phrase, 1, true)
+        if from and reasoningName(l:sub(to + 1):match("^[%s:'\"`%(\\]*([%w_%.]+)")) then return true end
+    end
+    for _idx, phrase in ipairs(PARAM_NAMED_BEFORE) do
+        local from = l:find(phrase, 1, true)
+        if from and reasoningName(l:sub(1, from - 1):match("([%w_%.]+)[%s:'\"`%)\\]*$")) then return true end
+    end
+    return false
+end
+
+--- Read a provider's refusal of a setting this request carried.
+--- @param err_text string  the error as the router holds it (the status where
+---        the transport gave one: "HTTP 400: ...", with or without the
+---        "provider/model: " before it and the hints after a blank line)
+--- @param carried table  what the request carried of the plugin's own choice:
+---        { reasoning = "off"|"on"|nil, effort = string|nil, forced_tool = boolean,
+---          temperature = false where none was sent,
+---          provider, model = the ids it went out under (a name like
+---          "x-reasoning" must not read as a word of the sentence) }
+--- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature",
+---        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature",
+---        level = the refused level, supported = the levels named as taken }
+function ModelConstraints.parseSettingRefusal(err_text, carried)
+    if type(err_text) ~= "string" or err_text == "" then return nil end
+    carried = type(carried) == "table" and carried or {}
+    -- Where the text states the status, only a 400 or a 422 refuses a field
+    local head = err_text:match("^[^\n]*") or ""
+    local status = head:match("HTTP%s+(%d%d%d)%s*:") or head:match("^%s*Error:?%s+(%d%d%d)")
+    if status and status ~= "400" and status ~= "422" then return nil end
+    -- A size refusal is the other repair's
+    if ModelConstraints.parseMaxTokensError(err_text) then return nil end
+    -- The provider's own sentence: without the hints added after a blank line,
+    -- and without the ids the request went out under
+    local l = err_text:lower()
+    l = l:match("^(.-)\n\n") or l
+    for _idx, id in ipairs({ carried.model, carried.provider }) do
+        if type(id) == "string" and id ~= "" then
+            local from = 1
+            id = id:lower()
+            while true do
+                local a, b = l:find(id, from, true)
+                if not a then break end
+                l = l:sub(1, a - 1) .. " " .. l:sub(b + 1)
+                from = a + 1
+            end
+        end
+    end
+    if not findAny(l, REFUSAL_WORDS) then return nil end
+
+    -- A forced tool call (named first: "not supported in thinking mode" is
+    -- still the forced call's refusal, and auto is its answer)
+    if l:find("tool_choice", 1, true) or l:find("tool choice", 1, true) or l:find("forced tool", 1, true) then
+        if carried.forced_tool then return { kind = "forced_tool", setting = "forced_tool" } end
+        return nil
+    end
+    -- A temperature
+    if l:find("temperature", 1, true) then
+        if carried.temperature == false or findAny(l, TEMPERATURE_RANGE_WORDS) then return nil end
+        return { kind = "temperature", setting = "temperature" }
+    end
+    -- Reasoning: only where this request said something about it
+    if carried.reasoning ~= "off" and carried.reasoning ~= "on" then return nil end
+    local names_effort = l:find("effort", 1, true) or l:find("thinking_level", 1, true)
+        or l:find("thinkinglevel", 1, true) or l:find("thinking level", 1, true)
+        or l:find("reasoning level", 1, true)
+    if not (names_effort or l:find("thinking", 1, true) or l:find("reasoning", 1, true)) then return nil end
+    local supported, takes_none = levelsNamed(l)
+    -- Off: the sentence says so in its own words, names the off value that was
+    -- sent, or lists the levels the field takes with no "none" among them
+    local says_off = findAny(l, OFF_REFUSAL_WORDS)
+    if carried.reasoning == "off" and not takes_none then
+        local off_named = false
+        for _idx, value in ipairs(OFF_VALUES) do
+            if namesValue(l, value) then off_named = true end
+        end
+        if says_off or off_named or (supported and names_effort) then
+            return { kind = "reasoning", setting = "reasoning_off", supported = supported }
+        end
+    end
+    -- An off that this request's record did not ask for (a handler's own) is
+    -- nothing a lesson about a level or the parameter could mend
+    if says_off then return nil end
+    -- A level: the sentence lists the levels the model takes and the one sent
+    -- is not among them, or it names the level that was sent
+    if carried.reasoning == "on" and type(carried.effort) == "string" and names_effort then
+        local effort = carried.effort:lower()
+        if (supported and not listedIn(supported, effort)) or (not supported and namesValue(l, effort)) then
+            return { kind = "reasoning", setting = "effort", level = effort, supported = supported }
+        end
+    end
+    -- The parameter itself, or reasoning as such
+    if refusesReasoningParam(l) or findAny(l, NO_REASONING_WORDS) then
+        return { kind = "reasoning", setting = "reasoning_param" }
+    end
+    return nil
+end
+
+--- Keep what a refusal taught about a model (ModelOverrides.learned), so that
+--- every later request for it is right the first time.
+--- @param provider string
+--- @param model string  the exact id the request went out under
+--- @param refusal table  parseSettingRefusal's
+--- @return table|nil lesson  what was kept, nil when there was nothing to keep
+function ModelConstraints.learnFromRefusal(provider, model, refusal)
+    if type(provider) ~= "string" or type(model) ~= "string" or model == ""
+            or type(refusal) ~= "table" then
+        return nil
+    end
+    local lesson
+    if refusal.setting == "reasoning_off" then
+        lesson = { can_disable = false, efforts = refusal.supported }
+    elseif refusal.setting == "reasoning_param" then
+        lesson = { reasoning_param = false }
+    elseif refusal.setting == "effort" then
+        if refusal.supported then
+            lesson = { efforts = refusal.supported }
+        elseif type(refusal.level) == "string" then
+            lesson = { no_efforts = { refusal.level } }
+        end
+    elseif refusal.setting == "forced_tool" then
+        lesson = { forced_tool = false }
+    elseif refusal.setting == "temperature" then
+        lesson = { temperature = false }
+    end
+    if not lesson or not ModelOverrides.recordLearned(provider, model, lesson) then return nil end
+    return lesson
 end
 
 --- Default max_tokens for a request that carries no explicit value (no action
@@ -3471,13 +3738,6 @@ local STATED_SHAPE = {
     opencode_go = { axis = "effort", off_option = "none" },
 }
 
-local function listedIn(options, name)
-    for _idx, option in ipairs(options) do
-        if option == name then return true end
-    end
-    return false
-end
-
 -- The level a profile takes in place of one it does not have: the nearest lower
 -- level it has, its lowest when it has none below (a low wish never becomes a
 -- high bill). A name outside the plugin's ladder, or a profile whose levels are,
@@ -3560,7 +3820,85 @@ local function statedProfile(provider, model, stated)
         needs_no_sampling = base and base.needs_no_sampling or nil }
 end
 
+-- A profile as a refusal's lesson corrects it (ModelOverrides.learned), or the
+-- profile itself where the lesson changes nothing. "Off is refused" makes off
+-- the lowest level and the model one that reasons; "the parameter is refused"
+-- leaves nothing to send; the levels are the ones the refusal named, or the
+-- profile's without the refused ones (an effort axis only: a budget profile's
+-- names stand for numbers). The copy carries `learned = true`.
+local function learnedProfile(profile, learned)
+    if profile.axis == "none" then return profile end
+    if learned.reasoning_param == false then
+        return { match = profile.match, learned = true, axis = "none",
+            default_state = profile.default_state, can_disable = false, can_enable = false }
+    end
+    local out, changed = {}, false
+    for key, value in pairs(profile) do out[key] = value end
+    if (profile.axis == "effort" or profile.axis == "adaptive_effort")
+            and type(profile.options) == "table" and #profile.options > 0 then
+        local options
+        if type(learned.efforts) == "table" and #learned.efforts > 0 then
+            options = {}
+            for _idx, level in ipairs(learned.efforts) do options[#options + 1] = level end
+        elseif type(learned.no_efforts) == "table" and #learned.no_efforts > 0 then
+            options = {}
+            for _idx, level in ipairs(profile.options) do
+                if not listedIn(learned.no_efforts, level) then options[#options + 1] = level end
+            end
+        end
+        if options and #options > 0 and table.concat(options, ",") ~= table.concat(profile.options, ",") then
+            out.options = options
+            changed = true
+        end
+    end
+    if learned.can_disable == false and profile.can_disable ~= false then
+        out.can_disable = false
+        out.off_option = nil
+        out.default_state = "on"
+        changed = true
+    end
+    if not changed then return profile end
+    out.learned = true
+    local options = out.options
+    local function fits(level)
+        return type(level) == "string" and type(options) == "table" and listedIn(options, level)
+    end
+    if type(options) == "table" and #options > 0 and type(out.default_option) == "string"
+            and not fits(out.default_option) then
+        out.default_option = nearestLevel({ options = options }, out.default_option)
+    end
+    -- the stances follow what the model takes now: one that stood at an end of
+    -- the levels stands at that end of the new ones, one that names a level
+    -- the model lacks moves to the end it was nearer
+    local map = profile.stance_map or {}
+    local was = type(profile.options) == "table" and profile.options or {}
+    local lowest = type(options) == "table" and options[1] or nil
+    local highest = type(options) == "table" and options[#options] or nil
+    local minimal, maximum = map.minimal, map.maximum
+    if type(minimal) == "table" then
+        if minimal.state == "off" and out.can_disable == false then
+            minimal = { state = "on", option = type(lowest) == "string" and lowest or nil }
+        elseif type(minimal.option) == "string" and type(lowest) == "string"
+                and (minimal.option == was[1] or not fits(minimal.option)) then
+            minimal = { state = minimal.state, option = lowest }
+        end
+    end
+    if type(maximum) == "table" and type(maximum.option) == "string" and type(highest) == "string"
+            and (maximum.option == was[#was] or not fits(maximum.option)) then
+        maximum = { state = maximum.state, option = highest }
+    end
+    out.stance_map = { minimal = minimal, maximum = maximum }
+    return out
+end
+
+-- The profile before any lesson: the second value says it is the reader's own
+-- (custom_models.lua), which nothing corrects.
+local baseReasoningProfile
+
 --- Look up the reasoning profile for a provider/model.
+--- What the provider's own refusal taught about this exact id (B953,
+--- ModelOverrides.learned) corrects whatever the steps below give, the
+--- reader's own profile excepted.
 --- Resolution: user profile (custom_models.lua, first match) → for a model the
 --- plugin does not list, the profile its provider's own list gives it
 --- (ModelConstraints.statedFacts), then its family's unlisted profile (ModelConstraints.unlisted),
@@ -3572,9 +3910,17 @@ end
 --- @param model string|nil
 --- @return table profile
 function ModelConstraints.getReasoningProfile(provider, model)
+    local profile, readers_own = baseReasoningProfile(provider, model)
+    if readers_own or type(model) ~= "string" then return profile end
+    local learned = ModelOverrides.learned(provider, model)
+    if learned then return learnedProfile(profile, learned) end
+    return profile
+end
+
+baseReasoningProfile = function(provider, model)
     local user_profile = ModelOverrides.findProfile(provider, model)
     if user_profile then
-        return user_profile
+        return user_profile, true
     end
     local stated = ModelConstraints.statedFacts(provider, model)
     if stated then
@@ -3786,6 +4132,52 @@ function ModelConstraints.parseActionReasoning(action, provider)
     end
 
     return nil
+end
+
+-- An answer budget below this is left to the handler's own default when the
+-- model reasons or may reason: reasoning spends the same budget, and a small
+-- one came back as an empty answer (koassistant/ui/dialogs.lua's headroom rule
+-- at the bake; healedApiParams below when a lesson turns reasoning on).
+ModelConstraints.REASONING_HEADROOM_FLOOR = 16384
+
+--- A request's baked parameters as a lesson about its model corrects them
+--- (B953): a config baked before the lesson (the request that was refused, a
+--- chat's later reply) asked for an off or a level the model refuses. Returns
+--- a corrected COPY, or nil where nothing changes (no lesson about reasoning,
+--- a request that says nothing about reasoning, a decision the lesson leaves
+--- as it is). The tool choice and the temperature need no such step: the body
+--- builders ask supportsCapability and apply() at each request.
+--- @param provider string
+--- @param model string  the exact id the request goes out under
+--- @param api_params table|nil  the baked parameters (never changed)
+--- @return table|nil
+function ModelConstraints.healedApiParams(provider, model, api_params)
+    if type(api_params) ~= "table" or type(model) ~= "string" then return nil end
+    local learned = ModelOverrides.learned(provider, model)
+    if not learned or (learned.can_disable == nil and learned.reasoning_param == nil
+            and learned.efforts == nil and learned.no_efforts == nil) then
+        return nil
+    end
+    local old = api_params._reasoning
+    if type(old) ~= "table" or old.send_nothing or old.axis == "none" then return nil end
+    -- what the baked decision asked for, resolved again on the corrected profile
+    local intent = old.mode == "off" and { force = "off" }
+        or { force = "on", effort = old.effort, budget = old.budget }
+    local decision = ModelConstraints.resolveReasoning(provider, model, { action_override = intent })
+    if decision.mode == old.mode and decision.effort == old.effort
+            and decision.budget == old.budget and decision.axis == old.axis then
+        return nil
+    end
+    local healed = {}
+    for key, value in pairs(api_params) do healed[key] = value end
+    for _idx, key in ipairs(ModelConstraints.REASONING_WIRE_KEYS) do healed[key] = nil end
+    healed._reasoning = decision
+    ModelConstraints.applyReasoningParams(provider, healed, decision)
+    if decision.mode == "on" and type(healed.max_tokens) == "number"
+            and healed.max_tokens < ModelConstraints.REASONING_HEADROOM_FLOOR then
+        healed.max_tokens = nil
+    end
+    return healed
 end
 
 --- Translate a resolved reasoning decision into provider-specific api_params keys

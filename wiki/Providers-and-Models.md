@@ -140,6 +140,7 @@ The credits arrive each billing month, are spent before any credits you bought, 
   - For Z.AI, Gemini, Qwen, Kimi and Amazon Bedrock: the provider's own settings (region, search engine, content filter), the same as [Provider settings](#provider-settings).
   - **Add custom model...** and **Manage custom models (N)...** ([Custom models](#custom-models)).
   - **Fetch models from provider...** (Ollama: **Refresh installed models**) and **Test provider...** ([Fetching and testing models](#fetching-and-testing-models)).
+  - **Forget refused settings (N)...**, only while KOAssistant remembers a setting that one of this provider's models refused ([When a provider refuses a setting](#when-a-provider-refuses-a-setting)).
   - **Model tiers...** ([Model speed tiers](#model-speed-tiers)).
   - Custom providers also have **Edit provider...**.
 
@@ -265,11 +266,26 @@ Add models not in the built-in list, for any provider (built-in or custom).
 - **Manage custom models (N)...** in the model menu has a **Remove:** row per model (with confirmation) and **Clear all custom models**; for Anthropic, OpenRouter, OpenCode Zen, OpenCode Go and Ollama it also offers **Refresh model capabilities**, which asks the provider again about every model you added. You can also hold a custom model and pick **Remove custom model**. Removing the model in use returns the provider to its default.
 - A custom model uses the same request path as the listed ones, streaming included. What else it can do (reasoning controls, AI Book Tools, web search) depends on what KOAssistant knows about the id. In this order:
   - **What you set** in `custom_models.lua` (below) always comes first.
+  - **What a refused request taught.** When a provider refuses a setting KOAssistant sent to a model, KOAssistant remembers it for that model, and it counts before everything below ([When a provider refuses a setting](#when-a-provider-refuses-a-setting)).
   - **What the provider says about the model.** Anthropic, OpenRouter, OpenCode Zen and OpenCode Go publish, for each model, whether its reasoning can be turned off, which effort levels it has, whether it takes tools and how long an answer may be. For a model that is not on KOAssistant's list, KOAssistant reads that and sends the model accordingly: where a model always reasons, an action's Off and the Minimal stance give its lowest effort; AI Book Tools are offered where the model takes tools; an answer is never asked to be longer than the model allows. It is read when you add the model from **Fetch models from provider...**, when you pick a model you typed in with **Add custom model...** (one small request to that provider, with your key, while Wi-Fi is on), and when you tap **Refresh model capabilities**; a short notice says "Model capabilities detected". The models on KOAssistant's own list keep the settings KOAssistant tested for them. On Ollama, KOAssistant asks your server about a model whenever you pick one.
   - **Where the provider says nothing about the model:** on Anthropic only a dated version counts as the listed model, and any other Claude id that is not on the list (a model newer than your KOAssistant) is sent what every recent Claude accepts: reasoning always on, with an action's Off and the Minimal stance as its lowest effort, AI Book Tools, and no temperature. On the other providers an id that starts like a known model (a dated version, for example) is treated like it.
   - **Test provider...** can record tool calling and the reasoning parameter on OpenAI-style providers.
 
 **Advanced: custom_models.lua.** For finer control than the in-app picker gives you, copy `custom_models.lua.sample` to `custom_models.lua` in the plugin folder. It lets you grant or deny capabilities (tools, web search, thinking) for any model by id prefix, declare a reasoning profile for models KOAssistant doesn't already know, set parameter constraints (forced values such as temperature 1.0, which apply on every provider) and output caps, and place models into speed tiers, all without waiting for a plugin update. It also covers custom-provider models (target them with the `custom_<name>` provider id) and their reasoning wire type (effort-style vs `enable_thinking`-style). Your entries win over the built-in lists and over what providers report, and updates keep the file. The full format: [Advanced Configuration and Development](Advanced-Configuration-and-Development).
+
+## When a provider refuses a setting
+
+KOAssistant sends each model the settings it knows the model takes. What it knows can be wrong: a model you added that nothing describes, a provider's list that promises more than the model keeps, or a provider that changed a model's rules after your KOAssistant was released. The provider then refuses the request and names the setting. KOAssistant reads that, sends the request again once as the model takes it, and remembers it for that model:
+
+- **Reasoning that cannot be turned off:** Off (an action's, the Quick Answer preset's, the Minimal stance) gives the model's lowest effort from then on, and the model's reasoning rows no longer offer Off.
+- **A reasoning level the model lacks:** the nearest level it has is sent.
+- **No reasoning setting at all:** none is sent.
+- **The required lookup of AI Book Tools** (each round of a book search normally requires the model to call a tool): the model is asked without the requirement and decides for itself whether to search.
+- **A temperature:** it is left out.
+
+A short line at the top of the screen says what changed, once ("This model always reasons: Off now sends its lowest level."). Every later request to that model is right the first time, after a restart too. A request is sent again at most once for each of these settings; a second refusal of the same kind, and a refusal that names none of them, is shown as the provider wrote it.
+
+What was learned stays on your device, is kept for the exact model id, and counts for the models on KOAssistant's own list too. Only your own `custom_models.lua` comes before it. To see it or undo it, open the provider's model menu (**Settings → Model**, then the provider): **Forget refused settings (N)...** is there while something is remembered. It lists each model with what it refused and asks before it forgets; after **Forget** the next request tries the settings again.
 
 ## Favorite models
 

@@ -124,9 +124,11 @@ function Handler:buildRequestBody(message_history, config)
             })
         end
         request_body.toolConfig = { tools = tools }
-        if config.tools.mode == "ANY" then
+        -- a model that refuses a forced call gets auto (no_forced_tool_choice)
+        if config.tools.mode == "ANY"
+                and not ModelConstraints.supportsCapability("bedrock", model, "no_forced_tool_choice") then
             request_body.toolConfig.toolChoice = { any = {} }
-        elseif config.tools.mode == "AUTO" then
+        elseif config.tools.mode == "AUTO" or config.tools.mode == "ANY" then
             request_body.toolConfig.toolChoice = { auto = {} }
         end
         -- Converse has no "none" tool choice; the runner's final-pass

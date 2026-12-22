@@ -812,10 +812,92 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         return true
     end
 
+    -- A setting the provider refuses (B953). A request carries a few settings
+    -- the plugin chose from what it knows of the model: reasoning off, a
+    -- reasoning level, a forced tool call, a temperature. When the provider
+    -- refuses one of them in a sentence that names it, the lesson is kept for
+    -- this exact model (ModelConstraints.learnFromRefusal) and the request goes
+    -- out again, ONCE per kind of setting in a query, as the lesson says. A
+    -- model nobody described costs one refused request, once; every later
+    -- request is right the first time. Reasoning is
+    -- corrected where a request leaves (healedApiParams at the top of
+    -- dispatchRequest: the parameters were baked before the lesson); the tool
+    -- choice and the temperature are read by the body builders at each
+    -- request. A second refusal of the same kind is shown as it is.
+    local heal = {
+        last = config,   -- the config the last dispatch was handed
+        params = nil,    -- the parameters it went out with
+        done = {},       -- kind of setting -> true
+    }
+    local function trySettingSelfHeal(err)
+        if type(dispatch_model) ~= "string" or dispatch_model == "" then return false end
+        local decision = type(heal.params) == "table" and heal.params._reasoning or nil
+        local says_reasoning = type(decision) == "table" and not decision.send_nothing
+            and decision.axis ~= "none"
+        local tools = heal.last.tools
+        local refusal = ModelConstraints.parseSettingRefusal(err, {
+            provider = provider,
+            model = dispatch_model,
+            reasoning = says_reasoning and decision.mode or nil,
+            effort = says_reasoning and decision.effort or nil,
+            forced_tool = type(tools) == "table" and tools.mode == "ANY"
+                and not ModelConstraints.supportsCapability(provider, dispatch_model, "no_forced_tool_choice"),
+            -- a model already known to take none was sent none
+            temperature = not ModelConstraints.supportsCapability(provider, dispatch_model, "no_sampling_params"),
+        })
+        if not refusal or heal.done[refusal.kind] then return false end
+        if not ModelConstraints.learnFromRefusal(provider, dispatch_model, refusal) then return false end
+        -- Nothing to send differently (the reader's own file decides for this
+        -- model): the lesson is kept, the refusal is shown
+        if refusal.kind == "reasoning"
+                and not ModelConstraints.healedApiParams(provider, dispatch_model, heal.last.api_params) then
+            return false
+        end
+        if refusal.kind == "forced_tool"
+                and not ModelConstraints.supportsCapability(provider, dispatch_model, "no_forced_tool_choice") then
+            return false
+        end
+        heal.done[refusal.kind] = true
+        logger.warn("KOAssistant: the provider refused a setting (" .. refusal.setting .. ") for",
+            provider, dispatch_model, "- kept for this model, sending again")
+        local f = heal.last.features
+        if not (f and (f._background_request or f.hidden_streaming)) then
+            local line = ({
+                reasoning_off = _("This model always reasons: Off now sends its lowest level."),
+                reasoning_param = _("This model takes no reasoning setting: none is sent now."),
+                effort = _("This model lacks that reasoning level: the nearest is sent."),
+                forced_tool = _("This model picks for itself whether to search the book."),
+                temperature = _("This model takes no temperature: it is left out now."),
+            })[refusal.setting]
+            if line then
+                require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = line, timeout = 3 })
+            end
+        end
+        dispatchRequest(heal.last)
+        return true
+    end
+
     -- The parameter shadows the outer `config` on purpose: the body below is
     -- the original request flow, unchanged; the self-heal re-enters it with its
     -- corrected copy while the first pass uses the caller's config verbatim.
     dispatchRequest = function(config) --luacheck: ignore 431
+
+    -- What an earlier refusal taught about this model (B953): parameters baked
+    -- before the lesson go out as the lesson says, on a copy
+    heal.last = config
+    do
+        local healed = type(dispatch_model) == "string"
+            and ModelConstraints.healedApiParams(provider, dispatch_model, config.api_params)
+        if healed then
+            -- an answer budget the size repair set stays: the provider stated it
+            if max_tokens_retry_done then healed.max_tokens = config.api_params.max_tokens end
+            local healed_config = {}
+            for k, v in pairs(config) do healed_config[k] = v end
+            healed_config.api_params = healed
+            config = healed_config
+        end
+    end
+    heal.params = config.api_params
 
     -- Plan-fit budget: when this session already knows the plan's per-minute
     -- allowance (headers of an earlier response, the "Test provider" probe, or
@@ -832,7 +914,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         -- reader already saw the first pass, "before sending" would be a lie on
         -- a resend, and the pin they would name is the retry budget, a number
         -- the reader never chose.
-        local first_pass = not max_tokens_retry_done
+        local first_pass = not max_tokens_retry_done and next(heal.done) == nil
         local cap = RateLimits.budgetCap(provider, dispatch_model, prompt_chars, exact_prompt_tokens)
         local current = ModelConstraints.effectiveMaxTokens(provider, dispatch_model, config)
         local capped, changed = RateLimits.applyCap(current, cap)
@@ -944,7 +1026,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             non_streaming_bg_fn,
             provider,
             function(bg_success, content, err, reasoning, web_search_used, usage)
-                if not bg_success and tryMaxTokensSelfHeal(err) then return end
+                if not bg_success and (tryMaxTokensSelfHeal(err) or trySettingSelfHeal(err)) then return end
                 if on_complete then
                     on_complete(bg_success, content, err, reasoning, web_search_used, usage)
                 end
@@ -1042,7 +1124,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
                 if not stream_success then
                     -- Self-heal before surfacing: finishStream has already
                     -- closed the stream dialog, so the retry opens a fresh one.
-                    if tryMaxTokensSelfHeal(err) then return end
+                    if tryMaxTokensSelfHeal(err) or trySettingSelfHeal(err) then return end
                     -- Debug: keep the undecorated extracted error in the log for
                     -- quota forensics (the streaming raw body never reaches here).
                     if config.features and config.features.debug then

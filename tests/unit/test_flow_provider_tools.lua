@@ -95,7 +95,7 @@ local chunk = table.concat({
     cut("modelListRequest"), cut("parseModelList"), cut("fetchProviderModels"),
     cut("fetchModelListAsync"), cut("startFetchModels"), cut("testProvider"),
     cut("keepStatedFacts"), cut("readStatedFacts"), cut("refreshStatedFacts"),
-    cut("showFetchedModelsPicker"),
+    cut("showFetchedModelsPicker"), cut("showRefusedSettings"),
     "return AskGPT",
 }, "\n")
 local wifi_on = true
@@ -575,6 +575,112 @@ TestRunner:test("neither flow holds the loop for a request", function()
     TestRunner:assertTrue(read:find("fetchAsync", 1, true) ~= nil, "readStatedFacts asks off the loop")
     TestRunner:assertTrue(read:find("fetchInSubprocess", 1, true) == nil and read:find("fetchProviderModels", 1, true) == nil,
         "and never while the loop waits")
+end)
+
+-- ------------------------------------------------------------------ what refusals taught (B953)
+-- A provider's refusal of a setting is kept per model (ModelOverrides.learned,
+-- tests/unit/test_setting_refusal.lua). The provider's model menu lists what
+-- was kept and forgets it: the one way back in the app.
+TestRunner:test("Forget refused settings: what was learned, in words, and a question before it is forgotten", function()
+    reset()
+    withStore(function()
+        ModelOverrides.recordLearned("openrouter", "newlab/reasoner-1", { can_disable = false, efforts = { "low", "high" } })
+        ModelOverrides.recordLearned("openrouter", "newlab/reasoner-1", { forced_tool = false })
+        ModelOverrides.recordLearned("openrouter", "another/model", { temperature = false })
+        ModelOverrides.recordLearned("openrouter", "third/model", { reasoning_param = false, can_disable = false })
+        ModelOverrides.recordLearned("openrouter", "fourth/model", { no_efforts = { "xhigh", "max" } })
+        ModelOverrides.recordLearned("anthropic", "claude-haiku-5-5", { can_disable = false })
+        local p = plugin(OPENROUTER)
+        local changed = 0
+        p:showRefusedSettings("openrouter", function() changed = changed + 1 end)
+        local box = ui:top()
+        TestRunner:assertEqual(box and box._widget, "ui/widget/confirmbox", "a question")
+        TestRunner:assertEqual(box.text, table.concat({
+            "A provider refused a setting for these models. KOAssistant now sends them what they accept:",
+            "",
+            "another/model",
+            "• Takes no temperature",
+            "fourth/model",
+            "• Lacks the reasoning level: xhigh, max",
+            "newlab/reasoner-1",
+            "• Always reasons: Off sends its lowest level",
+            "• Reasoning levels: low, high",
+            "• Picks for itself whether to search the book",
+            "third/model",
+            "• Takes no reasoning setting",
+            "",
+            "Forget this? The next request tries the settings again.",
+        }, "\n"), "each model by its id, each lesson a line; this provider's alone")
+        TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Forget | Cancel")
+        TestRunner:assertTrue(not box.text:find("\226\128\148", 1, true), "no em dash")
+        -- Cancel (KOReader closes the box itself) changes nothing
+        ui:tap("Cancel")
+        UIManager:close(box)
+        TestRunner:assertEqual(#ModelOverrides.learnedModels("openrouter"), 4, "Cancel keeps every lesson")
+        TestRunner:assertEqual(changed, 0, "and the menu is not built again")
+        TestRunner:assertEqual(#notices(), 0, "nothing is said")
+        -- Forget
+        p:showRefusedSettings("openrouter", function() changed = changed + 1 end)
+        box = ui:top()
+        ui:tap("Forget")
+        UIManager:close(box)
+        TestRunner:assertEqual(#ModelOverrides.learnedModels("openrouter"), 0, "forgotten for the provider's models")
+        TestRunner:assertEqual(ModelOverrides.learned("anthropic", "claude-haiku-5-5").can_disable, false,
+            "another provider's lesson stays")
+        TestRunner:assertEqual(changed, 1, "the menu is built again: the row leaves")
+        TestRunner:assertEqual(table.concat(notices(), " | "), "Forgotten. The next request tries the settings again.")
+        ModelOverrides._setDerivedForTests(nil)  -- the next read loads the file
+        TestRunner:assertEqual(#ModelOverrides.learnedModels("openrouter"), 0, "forgotten in the file too")
+        TestRunner:assertEqual(#ModelOverrides.learnedModels("anthropic"), 1, "where the other one still is")
+        -- nothing learned: nothing to ask
+        reset()
+        p:showRefusedSettings("openrouter")
+        TestRunner:assertEqual(#ui.shown, 0, "no lesson, no question")
+    end)
+end)
+
+TestRunner:test("Forget refused settings: a long list names six models and counts the rest", function()
+    reset()
+    withStore(function()
+        for i = 1, 8 do
+            ModelOverrides.recordLearned("openrouter", "lab/model-" .. i, { temperature = false })
+        end
+        plugin(OPENROUTER):showRefusedSettings("openrouter")
+        local text = ui:top().text
+        TestRunner:assertTrue(text:find("lab/model-6\n• Takes no temperature\nand 2 more\n\nForget this?", 1, true) ~= nil,
+            "six named, the rest counted: " .. text)
+        TestRunner:assertTrue(text:find("lab/model-7", 1, true) == nil, "the seventh is not named")
+        local _n, line_count = text:gsub("\n", "\n")
+        TestRunner:assertTrue(line_count + 1 <= 17, "which keeps the question on one screen: " .. (line_count + 1) .. " lines")
+    end)
+end)
+
+TestRunner:test("the model menu shows the row while there is a lesson, and only then", function()
+    -- the row's own lines of buildModelMenu, run on a stand-in menu
+    local body = cut("buildModelMenu")
+    local row = body:match("\n(    local taught = #require%(\"koassistant%.request%.model_overrides\"%)%.learnedModels%(provider%)\n"
+        .. ".-\n    end)\n    %-%- Tier GUI")
+    TestRunner:assertTrue(row ~= nil, "buildModelMenu has the row's block, before Model tiers")
+    local build = assert(load("local items, provider, self_ref, menuRefresher, T, _ = ...\n" .. row, "=the row (cut)"))
+    local function rowsFor(provider)
+        local items, asked = {}, {}
+        build(items, provider, { showRefusedSettings = function(_self, id, refresh) asked[#asked + 1] = { id, refresh } end },
+            function(menu) return "refresh of " .. tostring(menu) end, T, _)
+        return items, asked
+    end
+    withStore(function()
+        TestRunner:assertEqual(#rowsFor("openrouter"), 0, "nothing learned: no row")
+        ModelOverrides.recordLearned("openrouter", "newlab/reasoner-1", { can_disable = false })
+        ModelOverrides.recordLearned("openrouter", "claude-listed", { temperature = false })
+        local items, asked = rowsFor("openrouter")
+        TestRunner:assertEqual(#items, 1, "one row")
+        TestRunner:assertEqual(items[1].text, "Forget refused settings (2)...", "which counts the models")
+        TestRunner:assertEqual(items[1].keep_menu_open, true, "the menu stays open under the question")
+        items[1].callback("the menu")
+        TestRunner:assertEqual(asked[1][1], "openrouter", "the question is about this provider")
+        TestRunner:assertEqual(asked[1][2], "refresh of the menu", "and a forget builds the menu again")
+        TestRunner:assertEqual(#rowsFor("anthropic"), 0, "another provider's menu has none")
+    end)
 end)
 
 -- everything replaced goes back: one Lua process runs the whole suite
