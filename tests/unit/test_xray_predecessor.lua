@@ -44,7 +44,6 @@ print("")
 local TMP_ROOT = "/tmp/koassistant_xray_pred_test_" .. tostring(os.time())
     .. "_" .. tostring(math.random(10000))
 os.execute(string.format("mkdir -p %q", TMP_ROOT))
-os.execute("mkdir -p /tmp/koreader/settings")
 
 local VOL1 = TMP_ROOT .. "/vol1.epub"
 local VOL2 = TMP_ROOT .. "/vol2.epub"

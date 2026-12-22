@@ -218,10 +218,14 @@ package.loaded["ui/constants"] = {
     DIALOG_WIDTH = 600,
 }
 
--- Mock datastorage (used by koassistant/chat/export.lua)
+-- Mock datastorage (used by koassistant/chat/export.lua). The settings folder is
+-- this run's own and nobody makes it: several sessions run the suite at once, and
+-- what one run wrote there stayed for the next. A test that keeps something in it
+-- makes a folder of its own (test_setting_refusal's withStore).
+local SETTINGS_DIR = string.format("/tmp/koreader/settings_%d_%d", os.time(), math.random(1, 1e9))
 package.loaded["datastorage"] = {
     getDataDir = function() return "/tmp/koreader" end,
-    getSettingsDir = function() return "/tmp/koreader/settings" end,
+    getSettingsDir = function() return SETTINGS_DIR end,
 }
 
 -- Keep unit tests hermetic: the capability resolution layer must never read the

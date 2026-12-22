@@ -182,21 +182,24 @@ end)
 
 TestRunner:test("booksInfoFor: reading order kept, {title, authors, file} shape, missing skipped", function()
     -- Real temp files so fileExists passes; doc-settings resolution has no
-    -- sidecar → the filename fallback names the rows
+    -- sidecar → the filename fallback names the rows. The names are this run's
+    -- own: several sessions run the suite at once, and another run's
+    -- os.remove() below took these files away in between
     local dir = (os.getenv("TMPDIR") or "/tmp"):gsub("/$", "")
-    local beta, alpha = dir .. "/koa_bg_beta.epub", dir .. "/koa_bg_alpha.epub"
+    local run = string.format("koa_bg_%d_%d", os.time(), math.random(1, 1e9))
+    local beta, alpha = dir .. "/" .. run .. "_beta.epub", dir .. "/" .. run .. "_alpha.epub"
     for _idx, p in ipairs({ beta, alpha }) do
         local fh = assert(io.open(p, "w")); fh:write("x"); fh:close()
     end
     local group = { id = "gx", name = "Shape",
-        books = { beta, alpha, dir .. "/koa_bg_gone.epub" } }
+        books = { beta, alpha, dir .. "/" .. run .. "_gone.epub" } }
     local rows = BookGroups.booksInfoFor(group, nil)
     os.remove(beta); os.remove(alpha)
     TestRunner:assertEqual(#rows, 2, "missing member skipped")
     TestRunner:assertEqual(rows[1].file, beta, "reading order kept (not alphabetical)")
-    TestRunner:assertEqual(rows[1].title, "koa_bg_beta", "filename fallback strips extension")
+    TestRunner:assertEqual(rows[1].title, run .. "_beta", "filename fallback strips extension")
     TestRunner:assertEqual(rows[1].authors, "", "authors default to empty string")
-    TestRunner:assertEqual(rows[2].title, "koa_bg_alpha", "second member follows")
+    TestRunner:assertEqual(rows[2].title, run .. "_alpha", "second member follows")
 end)
 
 TestRunner:test("orderCandidates: group_id lens picks the ordering group (multi-group book)", function()
