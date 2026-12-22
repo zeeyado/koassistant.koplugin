@@ -65,13 +65,16 @@ print(string.rep("=", 50))
 print("  A model the plugin does not list (B953)")
 print(string.rep("=", 50))
 
--- Ids the plugin did not list on the day this was written, and shapes of ids to
--- come: the next release of a line, a new line, a new generation, a dated
--- snapshot of a release the plugin does not list
+-- Shapes of ids to come: the next release of a line, a new line, a new
+-- generation, a dated snapshot of a release the plugin does not list. (The two
+-- ids that showed the fault, "claude-opus-5-6" and "claude-sonnet-5-6", have
+-- rows of their own since their battery of 2026-12-22: an id here must be one
+-- the plugin does not list, so a model that gets its row leaves this table for
+-- LISTED below.)
 local UNLISTED = {
-    "claude-opus-5-6", "claude-sonnet-5-6",
+    "claude-opus-5-7", "claude-sonnet-5-7",
     "claude-haiku-5-6", "claude-fable-5-3", "claude-mythos-5-2",
-    "claude-opus-6", "claude-newline-1", "claude-opus-5-6-20261221",
+    "claude-opus-6", "claude-newline-1", "claude-opus-5-7-20270301",
 }
 
 -- ── The rule ────────────────────────────────────────────────────────────────
@@ -81,6 +84,7 @@ print("  [the rule]")
 TestRunner:test("a row's id and its dated forms are listed", function()
     for _idx, id in ipairs({
         "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5", "claude-sonnet-5-5",
+        "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-6-20261221",
         "claude-haiku-5-5", "claude-fable-5", "claude-fable-5-1", "claude-opus-4-8",
         "claude-opus-5-20260724", "claude-opus-4-8-20260115", "claude-haiku-4-5-20251001",
         "claude-sonnet-4-6@20260217", "claude-sonnet-5-latest",
@@ -186,7 +190,7 @@ end)
 TestRunner:test("the reader's custom_models.lua still comes first", function()
     ModelOverrides._setUserForTests({
         capabilities = { anthropic = {
-            no_forced_tool_choice = { ["claude-opus-5-6"] = false },
+            no_forced_tool_choice = { ["claude-opus-5-7"] = false },
         } },
         reasoning_profiles = { anthropic = {
             { match = "claude-haiku-5-6", axis = "adaptive_effort", default_state = "on",
@@ -195,9 +199,9 @@ TestRunner:test("the reader's custom_models.lua still comes first", function()
         } },
     })
     local ok, err = pcall(function()
-        TestRunner:assertEqual(ModelConstraints.supportsCapability("anthropic", "claude-opus-5-6",
+        TestRunner:assertEqual(ModelConstraints.supportsCapability("anthropic", "claude-opus-5-7",
             "no_forced_tool_choice"), false, "a denied capability")
-        TestRunner:assertEqual(ModelConstraints.supportsCapability("anthropic", "claude-opus-5-6",
+        TestRunner:assertEqual(ModelConstraints.supportsCapability("anthropic", "claude-opus-5-7",
             "no_sampling_params"), true, "a capability the reader said nothing about")
         local own = ModelConstraints.getReasoningProfile("anthropic", "claude-haiku-5-6")
         TestRunner:assertEqual(own.can_disable, true, "the reader's own profile")
@@ -220,7 +224,7 @@ TestRunner:test("only a provider with an entry is touched, and only its own fami
     TestRunner:assertEqual(gpt.unlisted, nil, "OpenAI: no unlisted entry")
     TestRunner:assertTrue(gpt.axis ~= "none", "OpenAI: its family row")
     -- a Claude behind another provider is that provider's matter
-    local via = ModelConstraints.getReasoningProfile("openrouter", "anthropic/claude-opus-5.6")
+    local via = ModelConstraints.getReasoningProfile("openrouter", "anthropic/claude-opus-5.7")
     TestRunner:assertEqual(via.unlisted, nil, "OpenRouter: its own rows")
 end)
 
@@ -334,7 +338,7 @@ TestRunner:test("a reader's action with a small answer cap and reasoning off los
     local capped = { id = "config_1", text = "Short answer", context = "highlight",
         prompt = "Say it in one line: {highlighted_text}", reasoning_config = "off",
         api_params = { max_tokens = 1024 } }
-    local cfg = { provider = "anthropic", model = "claude-opus-5-6", provider_settings = {},
+    local cfg = { provider = "anthropic", model = "claude-opus-5-7", provider_settings = {},
         features = {}, api_key = "test" }
     Dialogs._buildUnifiedRequestConfig(cfg, nil, capped, nil)
     TestRunner:assertEqual(cfg.api_params.max_tokens, nil, "the cap is dropped")
@@ -352,8 +356,12 @@ print("  [listed models are as they were]")
 -- What each listed model's requests carried before this change (run on the
 -- commit before it, 2026-12-22): { off = the thinking type an action's off
 -- sends ("-" = no thinking field), effort = with it, forced = a search's first
--- round, temperature = whether a set temperature is sent }
+-- round, temperature = whether a set temperature is sent }. The two 5.6 lines
+-- came with their rows the same day: what Anthropic accepted from them in their
+-- batteries, and what the unlisted entry had sent for them until then.
 local LISTED = {
+    ["claude-opus-5-6"]   = { off = "adaptive",      effort = "low", forced = "auto", temperature = false },
+    ["claude-sonnet-5-6"] = { off = "adaptive",      effort = "low", forced = "auto", temperature = false },
     ["claude-opus-5-5"]   = { off = "adaptive",      effort = "low", forced = "auto", temperature = false },
     ["claude-sonnet-5-5"] = { off = "between_tools",                 forced = "auto", temperature = false },
     ["claude-fable-5-2"]  = { off = "adaptive",      effort = "low", forced = "auto", temperature = false },

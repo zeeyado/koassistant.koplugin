@@ -21,6 +21,10 @@ local ModelLists = {
         "claude-fable-5-2",             -- frontier: most capable (2026-11-09, $8/$40; battery 2026-11-18); thinks by default, NO disable, effort low..max, no forced tool calls
         "claude-haiku-5-5",             -- fast + ultrafast (2026-10-07, $0.10/$0.50 up to 100K prompt tokens, 5x above); adaptive thinking on, disable ok
                                         -- (replaces claude-haiku-4-5-20251001, still served: saved picks keep working)
+        -- New 2026-12-21 (batteries 2026-12-22): listed, and not a tier pick until the
+        -- maintainer rules whether they take the 5.5 pair's places (same prices).
+        "claude-sonnet-5-6",            -- Sonnet 5.6 ($2/$10): adaptive thinking on, NO disable (off = effort low), no forced tool calls
+        "claude-opus-5-6",              -- Opus 5.6 ($4/$20): thinking on, NO disable, no forced tool calls
         -- Previous generation, one per line. Still served, so an explicit pick of an id
         -- that left the picker is kept (resolveModelRefresh); a default baked long ago
         -- moves to today's default. Left 2026-10-11: claude-sonnet-4-6, claude-opus-4-8.
@@ -250,6 +254,8 @@ local ModelLists = {
         "anthropic/claude-opus-5.5",    -- deep reasoning flagship (2026-09-22; battery 2026-09-28)
         "anthropic/claude-fable-5.2",   -- most capable / frontier (2026-11-09; battery 2026-11-18: reasoning mandatory, forced tool calls refused)
         "anthropic/claude-haiku-5.5",   -- fast (2026-10-07; battery 2026-10-08: reasons by default, turns off here)
+        "anthropic/claude-sonnet-5.6",  -- new 2026-12-21 (battery 2026-12-22: reasoning mandatory, forced tool calls refused);
+        "anthropic/claude-opus-5.6",    -- the same; neither is a default or a tier pick yet (the maintainer's ruling owed)
         "anthropic/claude-sonnet-5",    -- previous default
         "anthropic/claude-opus-5",      -- previous flagship (a -fast variant exists at 2x price; not listed)
         "anthropic/claude-fable-5.1",   -- previous frontier (2026-09-01; battery 2026-09-28)
@@ -368,6 +374,8 @@ local ModelLists = {
         -- Fable 5.1 with a dot, unlike Sonnet/Opus 5.5)
         "anthropic/claude-sonnet-5-5",
         "anthropic/claude-opus-5-5",    -- deep-reasoning flagship
+        "anthropic/claude-sonnet-5-6",  -- new 2026-12-21 (in the catalog 2026-12-22, hyphenated; mirrors the OpenRouter rows)
+        "anthropic/claude-opus-5-6",    -- the same
         "anthropic/claude-fable-5.2",   -- frontier (in the catalog 2026-11-18, dotted like 5.1)
         "anthropic/claude-fable-5.1",   -- previous frontier
         "anthropic/claude-sonnet-5",
@@ -535,6 +543,7 @@ local ModelLists = {
                                         -- (openai/gpt-6-sol left the picker 2026-11-18: one previous sol)
         "openai/gpt-6.1-terra",         -- searched and cited 2026-11-06; takes temperature and effort none..high
         "anthropic/claude-sonnet-5-5",  -- replaces claude-sonnet-5 (same price; searched and cited 2026-09-29)
+        "anthropic/claude-sonnet-5-6",  -- new 2026-12-21 (same price; searched and cited 2026-12-22, web on and off, effort none..high accepted)
         "anthropic/claude-haiku-5-5",   -- searched and cited 2026-11-06
         "google/gemini-3.8-flash",
         "google/gemini-4-neon",         -- searched and cited 2026-12-08 (web on and off, effort none..high accepted);

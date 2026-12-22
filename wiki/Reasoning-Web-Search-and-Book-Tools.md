@@ -26,10 +26,11 @@ The Reasoning tile in Quick Settings shows the effective state for the current m
 |---|---|---|
 | Claude Sonnet 5.5 | adaptive, on by default (thinks on harder questions) | Off (Anthropic's lowest setting) / effort low to max, xhigh included |
 | Claude Sonnet 5, Opus 5, Haiku 5.5 | adaptive, on by default | Off / effort low to max, xhigh included |
-| Claude Opus 5.5 | adaptive, on by default | effort low to max, xhigh included; cannot be fully disabled |
+| Claude Opus 5.6, Sonnet 5.6, Opus 5.5 | adaptive, on by default | effort low to max, xhigh included; cannot be fully disabled (Off gives the lowest effort) |
 | Claude Fable 5.1 | adaptive, off by default (thinks when asked) | Off / effort low to max, xhigh included |
 | Claude Fable 5.2, Fable 5 | adaptive, always on | effort low to max, xhigh included; cannot be fully disabled |
-| Claude Opus 4.8 / 4.7 / 4.6, Sonnet 4.6 | adaptive, off by default | Off / effort low to high; Opus adds xhigh, max |
+| Claude Opus 4.8 / 4.7 | adaptive, off by default | Off / effort low to max, xhigh included |
+| Claude Opus 4.6, Sonnet 4.6 | adaptive, off by default | Off / effort low, medium, high and max (no xhigh) |
 | A Claude model on Anthropic newer than KOAssistant's list (one you [added yourself](Providers-and-Models#custom-models)) | treated as the newest kind of Claude: adaptive, on by default | effort low to max, xhigh included; no Off (an action's Off, the Quick Answer preset's and the Minimal stance give its lowest effort) |
 | Gemini 4 (Carbon, Neon, Hydrogen), Gemini 3 (3.8 / 3.6 flash, 3.1 pro) | thinks by default | effort low to high (Neon and Hydrogen also xhigh, 3.6 flash also minimal); cannot be fully disabled |
 | Gemini 3 flash-lite (3.5, 3.1) | off by default | Off / effort minimal to high |
