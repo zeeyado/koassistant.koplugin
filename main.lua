@@ -2624,7 +2624,8 @@ end
 -- M2): its list endpoint, its auth and the fields its answer names the ids in.
 -- With `model`, the request for that one model's entry where the provider has
 -- an address for one (ModelFacts.oneModelUrl), else the list again.
--- Returns { url, headers, list_field, name_field, provider }, or nil + error.
+-- Returns { url, headers, list_field, name_field, provider, key_sent }, or nil
+-- + error.
 function AskGPT:modelListRequest(provider_id, model)
   local d = self:getProviderDescriptor(provider_id)
   if not d or not d.base_url or d.base_url == "" then
@@ -2672,7 +2673,7 @@ function AskGPT:modelListRequest(provider_id, model)
       or models_url
   end
   return { url = models_url, headers = headers, list_field = list_field, name_field = name_field,
-    provider = provider_id }
+    provider = provider_id, key_sent = key ~= nil }
 end
 
 -- The ids in a model list's answer (`req` = modelListRequest's): a sorted
@@ -2689,7 +2690,17 @@ function AskGPT:parseModelList(req, code, body)
     local msg = T(_("HTTP %1 from %2"), tostring(code), req.url:gsub("key=[^&]+", "key=***"))
     local n = tonumber(code)
     if n == 401 or n == 403 then
-      msg = msg .. "\n" .. _("This provider needs an API key. Add one in Settings → API Keys & Auth.")
+      if req.key_sent then
+        msg = msg .. "\n" .. _("The provider did not accept your API key. Check it in Settings → API Keys & Auth.")
+        local features = self.settings:readSetting("features") or {}
+        local region = require("koassistant.request.model_constraints").regionTip(req.provider, {
+          features = features,
+          base_url = require("koassistant.core.config_helper").ownAddress(req.provider, features),
+        })
+        if region then msg = msg .. "\n\n" .. region end
+      else
+        msg = msg .. "\n" .. _("This provider needs an API key. Add one in Settings → API Keys & Auth.")
+      end
     end
     return nil, msg
   end
@@ -3089,7 +3100,8 @@ function AskGPT:testProvider(provider_id)
           return true, _("answered without text (the 16-token probe starves a model that reasons first)")
         end
         if n == 401 or n == 403 then
-          return false, T(_("auth failed (HTTP %1) - check the API key"), n)
+          local region = require("koassistant.request.model_constraints").regionTip(provider_id, base)
+          return false, T(_("auth failed (HTTP %1) - check the API key"), n) .. (region and "\n   " .. region or "")
         end
         -- Surface the server's own explanation when it gives one: NVIDIA
         -- retires models with a 410 whose body names the end-of-life date,

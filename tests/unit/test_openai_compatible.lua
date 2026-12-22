@@ -191,12 +191,6 @@ TestRunner:test("validateConfig returns true with api_key", function()
     TestRunner:assertNil(err, "no error")
 end)
 
-TestRunner:test("enhanceErrorMessage returns message unchanged", function()
-    local handler = createTestHandler()
-    local result = handler:enhanceErrorMessage("Test error", {})
-    TestRunner:assertEqual(result, "Test error", "error unchanged")
-end)
-
 TestRunner:test("supportsReasoningExtraction returns false by default", function()
     local handler = createTestHandler()
     TestRunner:assertFalse(handler:supportsReasoningExtraction(), "default false")

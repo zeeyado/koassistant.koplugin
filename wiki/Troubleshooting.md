@@ -94,6 +94,7 @@ The provider did not recognize the key it was sent. Under such an error, KOAssis
 
 - **The start differs?** A key copied from a file opened in KOReader often loses its start. KOReader's selection starts at the start of the letters and digits under your finger, and a dot, dash or underscore ends them, so a selection that does not begin on the key's first character leaves out its first few characters (the `AQ.` of a Gemini key, the `sk-` of an OpenAI key). What is left still looks like a key, so it saves without complaint. Hold the key's first character and drag to its end, check the start after pasting (the key window's gray note says the same), or put the key in `apikeys.lua`.
 - **Not the key you meant?** The key in use is the one marked ● in the provider's key list (**Settings → API Keys & Auth**, then the provider). A key you save in the app becomes the one in use; a key you add to `apikeys.lua` does not replace one entered in the app, so tap it in the list.
+- **Made for another region?** Z.AI, Qwen, Kimi and Amazon Bedrock have a server for each region, and a key made for one region can be refused by the others. The error then names the region your request went to; pick the one your key was made for in **Settings → Advanced → Provider Settings**.
 
 ## No response or a timeout
 

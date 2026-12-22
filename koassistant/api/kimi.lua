@@ -65,13 +65,4 @@ function KimiHandler:customizeRequestBody(request_body, config)
     return request_body
 end
 
--- Add hint for auth errors about region setting (keys are region-locked)
-function KimiHandler:enhanceErrorMessage(error_msg, config)
-    local err_lower = error_msg:lower()
-    if err_lower:find("401") or err_lower:find("auth") or err_lower:find("invalid") or err_lower:find("key") then
-        return error_msg .. "\n\nHint: Kimi API keys only work on the platform that issued them. Check Settings → Advanced → Provider Settings → Kimi Region."
-    end
-    return error_msg
-end
-
 return KimiHandler

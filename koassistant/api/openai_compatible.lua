@@ -11,7 +11,6 @@ Child classes override:
 - customizeRequestBody(body, config) - Modify request body
 - customizeUrl(url, config) - Override URL (e.g., regional endpoints)
 - validateConfig(config) - Custom validation (returns bool, error_string)
-- enhanceErrorMessage(error, config) - Add hints to errors
 - supportsReasoningExtraction() - Return true if <think> tags should be parsed
 - getResponseParserKey() - Override parser key (default: getProviderKey())
 
@@ -92,14 +91,6 @@ function OpenAICompatibleHandler:validateConfig(config)
         return false, "Error: Missing API key in configuration"
     end
     return true
-end
-
---- Add hints to error messages (e.g., region-specific hints)
---- @param error_msg string Original error message
---- @param config table Unified config
---- @return string error_msg Enhanced error message
-function OpenAICompatibleHandler:enhanceErrorMessage(error_msg, config)
-    return error_msg
 end
 
 --- Whether this provider extracts reasoning from <think> tags
@@ -302,7 +293,6 @@ function OpenAICompatibleHandler:query(message_history, config)
     -- "openai_responses") wins over the provider's static parser key.
     local parser_key = built.parser or self:getResponseParserKey()
     local debug_enabled = config and config.features and config.features.debug
-    local self_ref = self  -- Capture for closure
 
     local response_parser = function(response)
         -- Debug: Print parsed response
@@ -312,8 +302,7 @@ function OpenAICompatibleHandler:query(message_history, config)
 
         local parse_success, result, reasoning, web_search_used = ResponseParser:parseResponse(response, parser_key)
         if not parse_success then
-            -- Hook: Allow child classes to enhance error messages
-            return false, self_ref:enhanceErrorMessage("Error: " .. result, config)
+            return false, "Error: " .. result
         end
 
         return true, result, reasoning, web_search_used

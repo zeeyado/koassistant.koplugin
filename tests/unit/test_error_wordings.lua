@@ -875,6 +875,85 @@ local CORPUS = {
         hint = "billing",
         ladder = { kind = "billing", transient = false },
     },
+
+    ----------------------------------------------------------------------------
+    -- A refused key (B614). Z.AI, Qwen, Kimi and Amazon Bedrock have a server
+    -- for each region, and the region is a setting: a key made for another
+    -- region is refused in these ordinary words for a wrong key, so the tip
+    -- names the region the request went to. Read from the servers with a
+    -- made-up key; `text` is the line as the plugin words it, status first,
+    -- since Kimi's and Z.AI's sentences name no key.
+    ----------------------------------------------------------------------------
+    {
+        id = "qwen_401_key",
+        provider = "qwen",
+        status = 401,
+        source = "dashscope-intl.aliyuncs.com and dashscope-us.aliyuncs.com to a made-up key, 2026-12-22 (the Beijing "
+            .. "server the same with its Chinese page); help.aliyun.com/en/model-studio/error-code names a key of another "
+            .. "region among the causes",
+        envelope = '{"error":{"message":"...","id":"...","type":"invalid_request_error","code":"invalid_api_key"}}',
+        text = "HTTP 401: Invalid API-key provided. For details, see: "
+            .. "https://www.alibabacloud.com/help/en/model-studio/error-code#apikey-error (invalid_api_key)",
+        expect = { kind = "other", rate_limit = false },
+        hint = "region",
+        ladder = { kind = "other", transient = false },
+    },
+    {
+        id = "kimi_401_key",
+        provider = "kimi",
+        status = 401,
+        source = "api.moonshot.ai and api.moonshot.cn to a made-up key, 2026-12-22; "
+            .. "kimi.ai/help/kimi-api/api-troubleshooting names the other platform's key among the causes",
+        envelope = '{"error":{"message":"Invalid Authentication","type":"invalid_authentication_error"}}',
+        text = "HTTP 401: Invalid Authentication (invalid_authentication_error)",
+        expect = { kind = "other", rate_limit = false },
+        hint = "region",
+        ladder = { kind = "other", transient = false },
+    },
+    {
+        id = "zai_401_key",
+        provider = "zai",
+        status = 401,
+        source = "api.z.ai to a made-up key, 2026-12-22",
+        envelope = '{"error":{"code":"401","message":"token expired or incorrect"}}',
+        text = "HTTP 401: token expired or incorrect",
+        expect = { kind = "other", rate_limit = false },
+        hint = "region",
+        ladder = { kind = "other", transient = false },
+    },
+    {
+        id = "zai_401_key_china",
+        provider = "zai",
+        status = 401,
+        source = "open.bigmodel.cn to a made-up key, 2026-12-22",
+        envelope = '{"error":{"code":"401","message":"令牌已过期或验证不正确"}}',
+        text = "HTTP 401: 令牌已过期或验证不正确",
+        expect = { kind = "other", rate_limit = false },
+        hint = "region",
+        ladder = { kind = "other", transient = false },
+    },
+    {
+        id = "bedrock_403_key",
+        provider = "bedrock",
+        status = 403,
+        source = "bedrock-runtime.us-east-1.amazonaws.com to a made-up key, 2026-12-22",
+        envelope = '{"Message":"Invalid API Key format: Must start with pre-defined prefix"}',
+        text = "HTTP 403: Invalid API Key format: Must start with pre-defined prefix",
+        expect = { kind = "other", rate_limit = false },
+        hint = "region",
+        ladder = { kind = "other", transient = false },
+    },
+    {
+        id = "mistral_401_key",
+        provider = "mistral",
+        status = 401,
+        source = "api.mistral.ai to a made-up key, 2026-12-22: a provider with one server for everybody, so no tip",
+        envelope = '{"detail":"Invalid API Key"}',
+        text = "HTTP 401: Invalid API Key",
+        expect = { kind = "other", rate_limit = false },
+        hint = "none",
+        ladder = { kind = "other", transient = false },
+    },
 }
 
 --------------------------------------------------------------------------------

@@ -40,15 +40,6 @@ function ZaiHandler:customizeUrl(url, config)
     return REGIONAL_ENDPOINTS[region] or REGIONAL_ENDPOINTS.international
 end
 
--- Add hint for auth errors about region setting
-function ZaiHandler:enhanceErrorMessage(error_msg, config)
-    local err_lower = error_msg:lower()
-    if err_lower:find("401") or err_lower:find("auth") or err_lower:find("invalid") or err_lower:find("key") then
-        return error_msg .. "\n\nHint: Check Settings → Advanced → Provider Settings → Z.AI Region."
-    end
-    return error_msg
-end
-
 function ZaiHandler:customizeRequestBody(body, config)
     local model = body.model or ""
 

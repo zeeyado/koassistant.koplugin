@@ -444,7 +444,7 @@ The built-in picks, generated from the plugin's tier table when the page is publ
 - **Kimi Region:** International (`api.moonshot.ai`, the default) or China (`api.moonshot.cn`). Keys are not interchangeable between the two platforms.
 - **Amazon Bedrock Region:** the AWS region whose Bedrock runtime answers (US East (N. Virginia) by default, 13 others). A key works in the region it was made for, and a model must be enabled there. A `base_url` in `configuration.lua` overrides it.
 
-Set the Qwen and Kimi regions to the platform that issued your key; Fetch models and Test provider follow the region too.
+Set the region to the one your key was made for. When one of these four providers refuses your key, the error names the region the request went to. Fetch models and Test provider follow the region and name it too.
 
 ## Provider quirks
 

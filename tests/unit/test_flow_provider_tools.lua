@@ -99,20 +99,23 @@ local chunk = table.concat({
     "return AskGPT",
 }, "\n")
 local wifi_on = true
-local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, Notification, T, _, logger, {},
+local configuration = {}  -- configuration.lua, as main.lua holds it
+local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, Notification, T, _, logger, configuration,
     { isWifiOn = function() return wifi_on end })
 
 local STUB = { id = "custom_stub", name = "Stub", base_url = "http://127.0.0.1:1/v1/chat/completions",
     default_model = "stub-model", api_key_required = false }
 local reports, pickers
--- `at` = { id, base_url }: the plugin as a built-in provider at that address
+-- `at` = { id, base_url, model }: the plugin as a built-in provider at that address
 -- (the stub server of the reader's own by default)
 local function plugin(at)
     reports, pickers = {}, {}
     return setmetatable({
         settings = { readSetting = function() return { provider = "anthropic" } end },
         getProviderDescriptor = function()
-            if at then return { id = at.id, name = at.id, base_url = at.base_url, is_custom = false } end
+            if at then
+                return { id = at.id, name = at.id, base_url = at.base_url, default_model = at.model, is_custom = false }
+            end
             return { id = STUB.id, name = STUB.name, base_url = STUB.base_url,
                 default_model = STUB.default_model, is_custom = true }
         end,
@@ -177,7 +180,15 @@ TestRunner:test("Fetch models: a list that cannot be fetched says why", function
     p:startFetchModels("custom_stub")
     answer(1, 401, '{"error":"no"}')
     TestRunner:assertTrue(topText():find("Could not fetch models: HTTP 401", 1, true) ~= nil, topText())
-    TestRunner:assertTrue(topText():find("needs an API key", 1, true) ~= nil, "with what to do about it")
+    TestRunner:assertTrue(topText():find("did not accept your API key", 1, true) ~= nil, "a key was sent: " .. topText())
+    TestRunner:assertTrue(topText():find("region", 1, true) == nil, "a server of the reader's own has no region")
+    reset()
+    local real_key = BaseHandler.getApiKey
+    BaseHandler.getApiKey = function() return nil end
+    p:startFetchModels("custom_stub")
+    BaseHandler.getApiKey = real_key
+    answer(1, 401, '{"error":"no"}')
+    TestRunner:assertTrue(topText():find("needs an API key", 1, true) ~= nil, "no key was sent: " .. topText())
     reset()
     p:startFetchModels("custom_stub")
     answer(1, nil, "connection refused")
@@ -202,6 +213,52 @@ TestRunner:test("the fetch that waits (Ollama's installed models) reads the same
     TestRunner:assertEqual(asked.url, "http://127.0.0.1:1/v1/models")
     TestRunner:assertEqual(asked.timeout, 3)
     TestRunner:assertEqual(table.concat(ids, ","), "a,b")
+end)
+
+-- A key made for another region is refused as a wrong key is (B614): both
+-- tools go to the region of the settings, and say which that is
+local QWEN = { id = "qwen", base_url = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+    model = "qwen4-max" }
+local REGION = "(Qwen Region: International)"
+
+TestRunner:test("Fetch models and Test provider name the region on a refused key", function()
+    reset()
+    local p = plugin(QWEN)
+    p:startFetchModels("qwen")
+    answer(1, 401, '{"error":{"message":"Invalid API-key provided."}}')
+    TestRunner:assertTrue(topText():find(REGION, 1, true) ~= nil, "Fetch models: " .. topText())
+    TestRunner:assertTrue(topText():find("Settings → Advanced → Provider Settings", 1, true) ~= nil, "with the place")
+    reset()
+    p:startFetchModels("qwen")
+    answer(1, 500, "")
+    TestRunner:assertTrue(topText():find("Region", 1, true) == nil, "not on a server's fault: " .. topText())
+    reset()
+    p:testProvider("qwen")
+    answer(1, 401, '{"error":{"message":"Invalid API-key provided."}}')
+    TestRunner:assertTrue(reports[1].results[1].detail:find("auth failed (HTTP 401)", 1, true) ~= nil, reports[1].results[1].detail)
+    TestRunner:assertTrue(reports[1].results[1].detail:find(REGION, 1, true) ~= nil, "Test provider: " .. reports[1].results[1].detail)
+end)
+
+TestRunner:test("with an address of the reader's own in configuration.lua neither names a region", function()
+    local ConfigHelper = require("koassistant.core.config_helper")
+    local own = { qwen = { base_url = "http://127.0.0.1:9/v1/chat/completions" } }
+    ConfigHelper.setFileProviderSettings(own)
+    configuration.provider_settings = own
+    local ok, err = pcall(function()
+        reset()
+        local p = plugin(QWEN)
+        p:startFetchModels("qwen")
+        answer(1, 401, "{}")
+        TestRunner:assertTrue(topText():find("Region", 1, true) == nil, "Fetch models: " .. topText())
+        reset()
+        p:testProvider("qwen")
+        TestRunner:assertEqual(sent[1].url, own.qwen.base_url, "the test goes to that address")
+        answer(1, 401, "{}")
+        TestRunner:assertTrue(reports[1].results[1].detail:find("Region", 1, true) == nil, "Test provider: " .. reports[1].results[1].detail)
+    end)
+    ConfigHelper.setFileProviderSettings(nil)
+    configuration.provider_settings = nil
+    if not ok then error(err, 0) end
 end)
 
 -- ------------------------------------------------------------------ Test provider

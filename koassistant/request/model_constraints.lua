@@ -3637,6 +3637,8 @@ ModelConstraints.HINT_HEADS = {
     -- generic wait-and-retry tip (bursts, daily buckets, requests-per-minute,
     -- and every per-minute wording that states no numbers)
     burst = "own rate limit, not a plugin error",
+    -- a refused key at a provider with a server for each region (regionTip)
+    region = "went to the region in your settings",
     -- context window overflow with a computable resend
     context = "this model's context window is",
     -- the book-text tip: a size error that is not a per-minute refusal
@@ -3648,18 +3650,62 @@ ModelConstraints.HINT_HEADS = {
     plan = "Tip: your ChatGPT plan",
 }
 
---- The key a refused request carried, when the refusal is about the key (#125): an
---- authentication status (401), a 403 that names the key, or a sentence saying the
---- key is not valid whatever the status (Google answers a key it cannot read with
---- 400). Its name and source, its first 3 characters and its length, so a key cut
+-- Whether a refusal is about the key the request carried: an authentication
+-- status (401), a 403 that names the key, or a sentence saying the key is not
+-- valid whatever the status (Google answers a key it cannot read with 400). Read
+-- on the provider's words before a tip adds any: a message that already carries
+-- one is never.
+local function isKeyRefusal(err_msg)
+    for _name, head in pairs(ModelConstraints.HINT_HEADS) do
+        if err_msg:find(head, 1, true) then return false end
+    end
+    local status = err_msg:match("HTTP%s+(%d%d%d)") or err_msg:match("Error%s+(%d%d%d)")
+    local l = err_msg:lower()
+    local names_key = l:find("api[ _%-]?key") ~= nil
+    local says_invalid = l:find("not valid", 1, true) or l:find("invalid", 1, true)
+        or l:find("incorrect", 1, true)
+    return status == "401" or (names_key and (status == "403" or says_invalid)) or false
+end
+
+--- The line that names the region a request went to, for the providers with a
+--- server for each region (B614): a key made for another region is refused there
+--- in the provider's ordinary words for a wrong key, so nothing in the refusal
+--- points at the setting. Named as its row in Settings names itself
+--- (Constants.providerRegionLabel). nil for a provider with one server, and with
+--- an address of the reader's own (config.base_url), where the setting decides
+--- nothing. Whoever shows a refused key asks this: the request's own error
+--- (maybeAppendRegionHint), Fetch models, Test provider.
+--- @param provider string|nil
+--- @param config table|nil: `base_url` and `features` are read
+--- @return string|nil
+function ModelConstraints.regionTip(provider, config)
+    config = type(config) == "table" and config or {}
+    if config.base_url then return nil end
+    local label = require("koassistant.core.constants").providerRegionLabel(provider, config.features)
+    if not label then return nil end
+    local _ = require("koassistant.core.gettext")
+    return require("ffi/util").template(_("Tip: the request went to the region in your settings (%1). If your key was made for another region, pick that one in Settings → Advanced → Provider Settings."), label)
+end
+
+--- Append regionTip to a refused key's message, once.
+function ModelConstraints.maybeAppendRegionHint(err_msg, provider, _model, config)
+    if type(err_msg) ~= "string" or not isKeyRefusal(err_msg) then return err_msg end
+    local tip = ModelConstraints.regionTip(provider, config)
+    -- (translated, so HINT_HEADS cannot tell that it stands there already)
+    if not tip or err_msg:find(tip, 1, true) then return err_msg end
+    return err_msg .. "\n\n" .. tip
+end
+
+--- The key a refused request carried, when the refusal is about the key (#125,
+--- isKeyRefusal). Its name and source, its first 3 characters and its length, so a key cut
 --- short on its way in (copied in KOReader without its start) or not the key the
 --- reader meant shows at the moment it fails. Never the key's end: a decorated
 --- error reaches crash.log (a background update's failure, an AI merge's) and the
 --- image index (the prompt writer's failure), and a key's start is mostly its
 --- public prefix ("AQ.", "sk-") while its end is not. Only a key among the
 --- reader's own (the app's or apikeys.lua's): an OAuth token is nothing to compare.
---- Read on the provider's words before a tip adds any; a message already decorated
---- gets none. A fact under the refusal, not a tip (no HINT_HEADS entry).
+--- A message already decorated gets none. A fact under the refusal, not a tip (no
+--- HINT_HEADS entry).
 --- @param err_msg string: the refusal, prefixed with the provider and model
 --- @param provider string|nil
 --- @param config table|nil: the request's config (api_key, features.api_keys)
@@ -3669,18 +3715,7 @@ function ModelConstraints.keySentLine(err_msg, provider, config)
     if type(err_msg) ~= "string" or err_msg == "" or type(config) ~= "table" then return nil end
     local key = config.api_key
     if type(key) ~= "string" or key == "" then return nil end
-    if err_msg:find(KEY_SENT_HEAD, 1, true) then return nil end
-    for _name, head in pairs(ModelConstraints.HINT_HEADS) do
-        if err_msg:find(head, 1, true) then return nil end
-    end
-    local status = err_msg:match("HTTP%s+(%d%d%d)") or err_msg:match("Error%s+(%d%d%d)")
-    local l = err_msg:lower()
-    local names_key = l:find("api[ _%-]?key") ~= nil
-    local says_invalid = l:find("not valid", 1, true) or l:find("invalid", 1, true)
-        or l:find("incorrect", 1, true)
-    if not (status == "401" or (names_key and (status == "403" or says_invalid))) then
-        return nil
-    end
+    if err_msg:find(KEY_SENT_HEAD, 1, true) or not isKeyRefusal(err_msg) then return nil end
     local Base = require("koassistant.api.base")
     local features = type(config.features) == "table" and config.features or {}
     local entry
@@ -3708,7 +3743,9 @@ end
 --- @return string
 function ModelConstraints.decorateRequestError(err_msg, provider, model, config)
     local out = ModelConstraints.prefixProviderModel(err_msg, provider, model)
+    -- (both read the provider's own words, so before any tip is added)
     local key_line = ModelConstraints.keySentLine(out, provider, config)
+    out = ModelConstraints.maybeAppendRegionHint(out, provider, model, config)
     out = ModelConstraints.maybeAppendGemini3GroundingHint(out, provider, model, config)
     out = ModelConstraints.maybeAppendRateLimitHint(out, provider, model, config)
     out = ModelConstraints.maybeAppendContextLimitHint(out, provider, model, config)

@@ -3957,13 +3957,7 @@ local SettingsSchema = {
                             id = "zai_region",
                             type = "radio",
                             text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local region = f.zai_region or "international"
-                                local labels = {
-                                    international = _("International"),
-                                    china = _("China"),
-                                }
-                                return T(_("Z.AI Region: %1"), labels[region] or region)
+                                return Constants.providerRegionLabel("zai", plugin.settings:readSetting("features"))
                             end,
                             help_text = _("Select the Z.AI API endpoint.\n\nThe same API key works on both endpoints:\n- International: api.z.ai\n- China: open.bigmodel.cn"),
                             path = "features.zai_region",
@@ -4017,14 +4011,7 @@ local SettingsSchema = {
                             id = "qwen_region",
                             type = "radio",
                             text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local region = f.qwen_region or "international"
-                                local labels = {
-                                    international = _("International"),
-                                    china = _("China"),
-                                    us = _("US"),
-                                }
-                                return T(_("Qwen Region: %1"), labels[region] or region)
+                                return Constants.providerRegionLabel("qwen", plugin.settings:readSetting("features"))
                             end,
                             help_text = _("Select your Alibaba Cloud region.\n\nAPI keys are region-specific and NOT interchangeable:\n- International: Singapore (dashscope-intl)\n- China: Beijing (dashscope)\n- US: Virginia (dashscope-us)"),
                             path = "features.qwen_region",
@@ -4039,13 +4026,7 @@ local SettingsSchema = {
                             id = "kimi_region",
                             type = "radio",
                             text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local region = f.kimi_region or "international"
-                                local labels = {
-                                    international = _("International"),
-                                    china = _("China"),
-                                }
-                                return T(_("Kimi Region: %1"), labels[region] or region)
+                                return Constants.providerRegionLabel("kimi", plugin.settings:readSetting("features"))
                             end,
                             help_text = _("Select the Kimi (Moonshot) platform your API key was issued on.\n\nKeys are NOT interchangeable between the two platforms:\n- International: platform.kimi.ai (api.moonshot.ai)\n- China: platform.moonshot.cn (api.moonshot.cn)"),
                             path = "features.kimi_region",
@@ -4059,8 +4040,7 @@ local SettingsSchema = {
                             id = "bedrock_region",
                             type = "radio",
                             text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Amazon Bedrock Region: %1"), f.bedrock_region or "us-east-1")
+                                return Constants.providerRegionLabel("bedrock", plugin.settings:readSetting("features"))
                             end,
                             help_text = _("The AWS region whose Bedrock runtime answers. A Bedrock API key is made in one region and works there; a model must be enabled for the account in that region. A base_url in configuration.lua overrides this setting."),
                             path = "features.bedrock_region",

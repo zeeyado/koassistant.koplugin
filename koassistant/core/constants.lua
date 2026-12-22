@@ -561,6 +561,30 @@ function Constants.leastStrictFilter(features)
     return not (type(features) == "table" and features.gemini_safety == "google")
 end
 
+--- What a provider's Region row says in Settings → Advanced → Provider Settings
+--- ("Qwen Region: China"): the row's own text, and the name a refused key's tip
+--- gives the region (ModelConstraints.regionTip), so the reader finds the row by
+--- the words of the tip. nil for a provider with one server for everybody.
+--- @param provider string|nil
+--- @param features table|nil the saved features
+--- @return string|nil
+function Constants.providerRegionLabel(provider, features)
+    features = type(features) == "table" and features or {}
+    local T = require("ffi/util").template
+    if provider == "bedrock" then
+        return T(_("Amazon Bedrock Region: %1"), features.bedrock_region or "us-east-1")
+    end
+    local names = { international = _("International"), china = _("China"), us = _("US") }
+    local function name(key)
+        local region = features[key] or "international"
+        return names[region] or region
+    end
+    if provider == "zai" then return T(_("Z.AI Region: %1"), name("zai_region")) end
+    if provider == "qwen" then return T(_("Qwen Region: %1"), name("qwen_region")) end
+    if provider == "kimi" then return T(_("Kimi Region: %1"), name("kimi_region")) end
+    return nil
+end
+
 --- The names of what a copy, a note or a saved file holds, one copy for every
 --- list that offers them (the settings' pickers, the long-press lists, the
 --- chat history's export). "qa" is the whole chat as it is shown: every
