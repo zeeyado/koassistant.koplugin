@@ -2309,6 +2309,119 @@ TestRunner:test("a closed book's menu offers the free switch to the complete ver
     if not ok then error(err, 0) end
 end)
 
+print("")
+print("  [Full View, the AI Wiki's window and the line for another book (B967, B968)]")
+
+TestRunner:test("Full View's Delete asks whether the earlier versions are kept, as the menu's Delete does", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local had_viewer = package.loaded["koassistant.ui.chatgptviewer"]
+    local saved_count, saved_prepared = ActionCache.getXrayCheckpointCount, ActionCache.getXrayLadderCount
+    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) o._widget = "full"; return o end }
+    local versions, prepared = 2, 0
+    ActionCache.getXrayCheckpointCount = function() return versions end
+    ActionCache.getXrayLadderCount = function() return prepared end
+    local ok, err = pcall(function()
+        local function fullView(b)
+            ui.stack = {}
+            b:showFullView()
+            local w = ui:top()
+            TestRunner:assertTrue(w and w._widget == "full", "Full View is shown")
+            return w
+        end
+        local b = browser(data, file)
+        local picks = {}
+        b.on_delete = function(keep) picks[#picks + 1] = tostring(keep) end
+        -- two earlier versions: the window gets the menu's own choice
+        local w = fullView(b)
+        local choice = require("koassistant.xray.xray_rows").deleteChoice(file)
+        TestRunner:assertEqual(w.delete_title, choice.title, "the question the menu's Delete asks")
+        TestRunner:assertEqual(#w.delete_options, 2)
+        TestRunner:assertEqual(w.delete_options[1].text, "Archive X-Ray (keep 2 versions)")
+        TestRunner:assertEqual(w.delete_options[2].text, "Delete X-Ray and 2 versions")
+        -- the window hands a row's `arg` to on_delete: the pick reaches the delete
+        w.on_delete(w.delete_options[1].arg)
+        w.on_delete(w.delete_options[2].arg)
+        TestRunner:assertEqual(table.concat(picks, " "), "true false", "Archive keeps the versions, Delete takes them")
+        -- only prepared checkpoints: one confirm that names them, nothing to keep
+        versions, prepared = 0, 3
+        w = fullView(b)
+        TestRunner:assertEqual(w.delete_options, nil)
+        TestRunner:assertTrue(w.delete_title:find("Its 3 checkpoints are deleted with it", 1, true) ~= nil, w.delete_title)
+        -- no versions at all: the window's own plain confirm
+        versions, prepared = 0, 0
+        w = fullView(b)
+        TestRunner:assertEqual(w.delete_options, nil)
+        TestRunner:assertEqual(w.delete_title, nil)
+        -- a section X-Ray owns no versions: never the choice
+        versions = 2
+        b.scope = { label = "Part One" }
+        w = fullView(b)
+        TestRunner:assertEqual(w.delete_options, nil, "a section X-Ray")
+        TestRunner:assertEqual(w.delete_title, nil, "a section X-Ray")
+        -- an X-Ray that cannot be deleted from here: no Delete, no question
+        w = fullView(browser(data, file))
+        TestRunner:assertEqual(w.on_delete, nil)
+        TestRunner:assertEqual(w.delete_options, nil)
+        TestRunner:assertEqual(w.delete_title, nil)
+    end)
+    package.loaded["koassistant.ui.chatgptviewer"] = had_viewer
+    ActionCache.getXrayCheckpointCount, ActionCache.getXrayLadderCount = saved_count, saved_prepared
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an AI Wiki's window is handed the reader's settings, as Full View is", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local gil = entry(data, "characters", "Gil Rook")
+    local had_viewer = package.loaded["koassistant.ui.chatgptviewer"]
+    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) return o end }
+    local ok, err = pcall(function()
+        local b = browser(data, file)
+        ui.stack = {}
+        b:showWikiViewer(gil, "characters", { result = "A grafter." }, "Gil Rook")
+        local wiki = ui:top()
+        TestRunner:assertEqual(wiki.text, "A grafter.")
+        TestRunner:assertTrue(wiki.configuration ~= nil and wiki.configuration == b.metadata.configuration,
+            "the text size and the Markdown choice come from the reader's settings")
+        ui.stack = {}
+        b:showFullView()
+        TestRunner:assertTrue(ui:top().configuration == wiki.configuration, "the same table Full View hands its window")
+    end)
+    package.loaded["koassistant.ui.chatgptviewer"] = had_viewer
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the page's line for another book of the group runs on past a short first sentence", function()
+    local saved_also = ActionCache.alsoInGroup
+    local long_text = "Is now dead. " .. string.rep("Before that she kept the nets at the weir and taught the knots. ", 6)
+    ActionCache.alsoInGroup = function()
+        return {
+            { title = "Mock Series 2", direction = "earlier",
+              item = { name = "Tamsin Vael", description = "Is now dead. Before that she kept the nets at the weir." } },
+            { title = "Mock Series 1", direction = "earlier", item = { name = "Tamsin Vael", description = long_text } },
+            { title = "Mock Series 0", direction = "earlier", item = { name = "Tamsin Vael" } },
+        }
+    end
+    local h
+    local ok, err = pcall(function()
+        h = connectionsHarness()
+        local text = h.page.text
+        TestRunner:assertTrue(text:find("In other books of the group:", 1, true) ~= nil, "the block is on the page")
+        TestRunner:assertTrue(text:find("Mock Series 2: Is now dead. Before that she kept the nets at the weir.", 1, true) ~= nil,
+            "a first sentence of three words is not all the page says of that book")
+        -- a long text is cut where the lists cut theirs, the cut marked
+        local line = text:match("Mock Series 1: ([^\n]*)")
+        TestRunner:assertTrue(line ~= nil and #line <= 223 and line:sub(-3) == "\u{2026}"
+            and line:find("Is now dead. Before that she kept the nets", 1, true) == 1, tostring(line))
+        TestRunner:assertEqual(line, require("koassistant.xray.xray_card").listLine({ description = long_text }),
+            "the lists' own line, whole (no name is cut from its start)")
+        -- an entry with no text: the book alone
+        TestRunner:assertTrue(text:find("\nMock Series 0\n", 1, true) ~= nil or text:sub(-14) == "\nMock Series 0", text:sub(-80))
+    end)
+    if h then h.restore() end
+    ActionCache.alsoInGroup = saved_also
+    if not ok then error(err, 0) end
+end)
+
 -- ------------------------------------------------------------------ cleanup
 ui:restore()
 ActionCache.getPromotedStubs, ActionCache.getXrayLadderCount = saved_promoted, saved_ladder

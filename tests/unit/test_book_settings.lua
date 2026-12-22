@@ -1990,8 +1990,16 @@ TestRunner:test("X-Ray updates: the row says what holds now, and one picker keep
                 on_close = function() closed = closed + 1 end })
         end
         local picker = open()
-        TestRunner:assertEqual(picker.title, "X-Ray updates (this book)", "no line about protection while it is off")
-        presetTrue(picker.buttons[1][1].text:find("\u{25CF} Newest first", 1, true) ~= nil, picker.buttons[1][1].text)
+        TestRunner:assertEqual(picker.title,
+            "X-Ray updates (this book)\nNewest first shows each checkpoint as soon as it is built.",
+            "one line under the title, about the default; none about protection while it is off")
+        TestRunner:assertEqual(picker.buttons[1][1].text, "\u{25CF} Newest first (default)")
+        -- a row wider than the popup is drawn in a smaller font than its
+        -- neighbours: every row stays short (letters counted, not bytes)
+        for _idx, row in ipairs(picker.buttons) do
+            local letters = select(2, row[1].text:gsub("[^\128-\191]", ""))
+            presetTrue(letters <= 32, row[1].text .. " (" .. letters .. " letters)")
+        end
         tapRow(picker, "Follow my reading position")
         TestRunner:assertEqual(ds._data[HOLD], "position", "the pick is the book's")
         TestRunner:assertEqual(closed, 1, "a pick tells the screen that opened the picker")
@@ -2009,8 +2017,9 @@ TestRunner:test("X-Ray updates: the row says what holds now, and one picker keep
         TestRunner:assertEqual(ds.deleted[#ds.deleted], HOLD)
         -- under protection the title says that the pick waits
         picker = BookSettings.showXrayUpdatesPicker({ doc_settings = ds, plugin = presetPlugin({}) })
-        presetTrue(picker.title:find("Spoiler protection is on: updates follow your position regardless of this pick.",
-            1, true) ~= nil, picker.title)
+        TestRunner:assertEqual(picker.title, "X-Ray updates (this book)\n"
+            .. "Spoiler protection is on: updates follow your position regardless of this pick.",
+            "still one line under the title: what the pick does waits while protection decides")
     end)
     BD.new = orig_new
     if not ok then error(err, 0) end

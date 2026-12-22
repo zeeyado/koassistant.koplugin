@@ -3542,7 +3542,9 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             local XrayCard = require("koassistant.xray.xray_card")
             local lines = { "", _("In other books of the group:") }
             for _idx, b in ipairs(also) do
-                local first = XrayCard.firstSentence(XrayCard.itemText(b.item))
+                -- the lists' line (the text as it runs on, cut and marked),
+                -- whole: the book's title stands before it, not the entry's name
+                local first = XrayCard.listLine(b.item)
                 local label = b.direction == "later"
                     and require("koassistant.books.book_groups_ui").laterLabel(b.title) or b.title
                 lines[#lines + 1] = first ~= "" and T(_("%1: %2"), label, first) or label
@@ -6105,6 +6107,9 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
         title = wiki_title,
         text = cached.result,
         simple_view = true,
+        -- the reader's text size and Markdown choice, as Full View has them:
+        -- a window handed none falls back to the shipped ones (B968)
+        configuration = self.metadata.configuration,
         cache_type_name = _("AI Wiki"),
         on_regenerate = function()
             self_ref:runWikiForItem(item, category_key, title, source, nav_context, opts)
@@ -8953,16 +8958,22 @@ function XrayBrowser:showFullView()
         end
     end
 
-    -- Wrap on_delete to also close the browser since the cache is gone
-    local on_delete_fullview
+    -- Wrap on_delete to also close the browser since the cache is gone. A main
+    -- X-Ray with earlier versions asks whether they are kept, as the ☰ menu's
+    -- Delete does: the same choice (XrayRows.deleteChoice) in the shape the
+    -- window takes, and the reader's pick goes on to on_delete (B967: this
+    -- Delete took the versions without a word)
+    local on_delete_fullview, delete_choice
     if self.on_delete then
         local self_ref = self
-        on_delete_fullview = function()
-            self_ref.on_delete()
+        on_delete_fullview = function(keep_versions)
+            self_ref.on_delete(keep_versions)
             if self_ref.menu then
                 UIManager:close(self_ref.menu)
             end
         end
+        delete_choice = (not self.scope and self.metadata.book_file)
+            and require("koassistant.xray.xray_rows").deleteChoice(self.metadata.book_file) or nil
     end
 
     -- Combined inline usage indicator (matching chat viewer style AND its
@@ -8988,6 +8999,11 @@ function XrayBrowser:showFullView()
         cache_metadata = self.metadata.cache_metadata,
         cache_type_name = "X-Ray",
         on_delete = on_delete_fullview,
+        delete_options = (delete_choice and delete_choice.two_way) and {
+            { text = delete_choice.keep_text, arg = true },
+            { text = delete_choice.drop_text, arg = false },
+        } or nil,
+        delete_title = delete_choice and delete_choice.title or nil,
         configuration = self.metadata.configuration,
         _info_text = self.metadata.info_popup_text,
         _artifact_file = self.metadata.book_file,

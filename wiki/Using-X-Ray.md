@@ -226,7 +226,7 @@ Entries of Story Arc, Argument Development, Arguments, Findings and Figures & Da
 - Under the **Edit this entry** divider: **Names and matching…**, **Merge with another entry…**, and **Link with a group member's entry…** in a book group. See [Managing entries](#managing-entries). An entry you added from the carried list (**Add as a new entry**) also has **Move back to carried list** (see [Book Groups and Series](Book-Groups-and-Series)).
 - Under a double line, the page's own settings: **Buttons on this page…**, **Entry Page Connections: …** and **X-Ray Settings…** ([the X-Ray Settings panel](#the-x-ray-settings-panel)).
 
-In a book group, an entry page also lists what the group's other X-Rays say about it, under "In other books of the group:" (one line per book, display only; a later volume appears only once every book before it is read or has spoiler protection off).
+In a book group, an entry page also lists what the group's other X-Rays say about it, under "In other books of the group:" (the start of each book's entry, display only; a later volume appears only once every book before it is read or has spoiler protection off).
 
 ### Chapter Appearances
 
@@ -441,7 +441,7 @@ Every update or rebuild archives the version it replaces, so an X-Ray is never s
 
 **How many are kept.** Settings → Reading & Library → X-Ray → X-Ray Versions to Keep (default 5, range 0-20). The versions covering the least of the book are dropped first, the oldest first among equals. 0 stops archiving new versions; versions already archived stay until you delete them or the X-Ray itself. Checkpoints are stored separately and never trimmed by this.
 
-**Deleting the X-Ray.** ☰ → **Delete X-Ray**. When it has archived versions, you choose: **Archive X-Ray (keep N versions)** keeps them reachable under "Archived X-Ray Versions" in View Artifacts, and **Delete X-Ray and N versions** removes them too. The book's AI Wiki entries (the ones made from highlighted text included) and the prepared checkpoints are deleted either way, and the book's Automatic X-Ray is turned off. The [Book Hub](Book-Settings-and-Book-Hub)'s ☰ menu → **Delete all artifacts…** deletes every saved result of the book at once. Deleting is also a way to start over, for example to change [tracks](#two-tracks-incremental-and-complete).
+**Deleting the X-Ray.** ☰ → **Delete X-Ray**, or **Delete** in Full View. When it has archived versions, you choose: **Archive X-Ray (keep N versions)** keeps them reachable under "Archived X-Ray Versions" in View Artifacts, and **Delete X-Ray and N versions** removes them too. The book's AI Wiki entries (the ones made from highlighted text included) and the prepared checkpoints are deleted either way, and the book's Automatic X-Ray is turned off. The [Book Hub](Book-Settings-and-Book-Hub)'s ☰ menu → **Delete all artifacts…** deletes every saved result of the book at once. Deleting is also a way to start over, for example to change [tracks](#two-tracks-incremental-and-complete).
 
 ## Section X-Rays
 

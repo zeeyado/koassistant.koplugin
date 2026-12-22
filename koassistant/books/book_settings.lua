@@ -4135,18 +4135,22 @@ function BookSettings.showXrayUpdatesPicker(opts)
         UIManager:close(picker)
         done()
     end
-    local xr_title = _("X-Ray updates (this book)")
+    -- ONE line under the title: under spoiler protection, that updates follow
+    -- the position regardless (the research labelling rule applied here too;
+    -- the stored pick stays editable); otherwise what Newest first does. The
+    -- rows stay short: KOReader draws a row wider than the popup in a
+    -- smaller font than its neighbours.
+    local xr_title = _("X-Ray updates (this book)") .. "\n"
     if (BookSettings.resolveXrayPosture(doc_settings, features)) == "track" then
-        -- Research labelling rule applied here too: under spoiler
-        -- protection updates follow the position regardless — say so,
-        -- keep the stored pick editable.
-        xr_title = xr_title .. "\n"
+        xr_title = xr_title
             .. _("Spoiler protection is on: updates follow your position regardless of this pick.")
+    else
+        xr_title = xr_title .. _("Newest first shows each checkpoint as soon as it is built.")
     end
     picker = ButtonDialog:new{
         title = xr_title,
         buttons = {
-            {{ text = dot(not hold) .. _("Newest first (default: install checkpoints as they are built)"),
+            {{ text = dot(not hold) .. _("Newest first (default)"),
                 callback = function() pickHold(false) end }},
             {{ text = dot(hold) .. _("Follow my reading position"),
                 callback = function() pickHold(true) end }},
