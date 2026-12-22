@@ -821,7 +821,13 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
   end
 
   -- Pinned file browser actions (user-selected via Action Manager hold menu)
-  local fb_actions = self.action_service and self.action_service:getFileBrowserActions() or {}
+  local fb_actions = {}
+  for _idx, item in ipairs(self.action_service and self.action_service:getFileBrowserActions() or {}) do
+    -- (one that needs an image provider only while a picture could be drawn)
+    if self.action_service:offersAction(self.action_service:getAction("book", item.id)) then
+      fb_actions[#fb_actions + 1] = item
+    end
+  end
   if #fb_actions > 0 then
     local self_ref = self
     -- the marks say what a tap runs with for THIS book (read once for the menu)
@@ -7847,7 +7853,8 @@ function AskGPT:showImageGenPromptTemplate()
   UIManager:show(TextViewer:new{
     title = _("Image prompt template"),
     text = ImageGenerator.promptTemplateText(features)
-        .. "\n\n" .. _("Book title/author and surrounding text are included only when available for the request."),
+        .. "\n\n" .. _("Book title/author and surrounding text are included only when available for the request.")
+        .. "\n\n" .. _("─── In your own words ───") .. "\n" .. ImageGenerator.wordsTemplateText(features),
   })
 end
 
@@ -18892,7 +18899,7 @@ function AskGPT:_executeBookLevelActionDirect(action, action_id, opts)
   config_copy.features._is_book_level_action = true
 
   -- Execute the action with book context as highlighted text
-  NetworkMgr:runWhenConnected(function()
+  self:_whenOnlineFor(action, function()
     Dialogs.executeDirectAction(
       self.ui,
       action,
@@ -18902,6 +18909,17 @@ function AskGPT:_executeBookLevelActionDirect(action, action_id, opts)
       opts and opts.run_variant and { run_variant = opts.run_variant } or nil
     )
   end)
+end
+
+--- Run an action once the network is there; a local action at once: it asks
+--- for the network itself where it sends something (Generate Image's popup
+--- opens with the Wi-Fi off), as from the highlight menu.
+function AskGPT:_whenOnlineFor(action, run)
+  if type(action) == "table" and action.local_handler then
+    run()
+  else
+    NetworkMgr:runWhenConnected(run)
+  end
 end
 
 --- Execute an action from the file browser long-press menu (pinned action)
@@ -18930,7 +18948,10 @@ function AskGPT:executeFileBrowserAction(file, title, authors, book_props, actio
   local book_context = bookContextString(own_metadata)
   configuration.features.book_context = book_context
 
-  NetworkMgr:runWhenConnected(function()
+  -- (the action as listed says whether it is a local one; the run reads it
+  -- again once everything is loaded)
+  local listed = self.action_service and self.action_service:getAction("book", action_id)
+  self:_whenOnlineFor(listed, function()
     self:ensureInitialized()
     self:updateConfigFromSettings()
 
@@ -19049,7 +19070,7 @@ function AskGPT:executeGeneralAction(action_id)
   config_copy.features.is_general_context = true
 
   -- Execute the action
-  NetworkMgr:runWhenConnected(function()
+  self:_whenOnlineFor(action, function()
     Dialogs.executeDirectAction(
       self.ui,
       action,
@@ -19058,6 +19079,30 @@ function AskGPT:executeGeneralAction(action_id)
       self
     )
   end)
+end
+
+--- A picture from the reader's own words (Generate Image with no highlight)
+--- for the gallery, which shows one place's pictures: a book's, that need not
+--- be the open one, or nobody's. A run on its own copy of the configuration,
+--- so the shared table is neither read for a book nor written.
+--- @param file string|nil the book's path; nil = a picture without a book
+--- @param on_viewer_close function|nil runs when the new picture's viewer closes
+function AskGPT:newPicture(file, on_viewer_close)
+  self:updateConfigFromSettings()
+  local action = self.action_service:getAction(file and "book" or "general", "image_words")
+  if not action then return end
+  local config_copy = {}
+  for k, v in pairs(configuration or {}) do config_copy[k] = v end
+  config_copy.features = {}
+  for k, v in pairs((configuration or {}).features or {}) do config_copy.features[k] = v end
+  self:_scrubContextFeatures(config_copy.features)
+  if file then
+    config_copy.features.is_book_context = true
+  else
+    config_copy.features.is_general_context = true
+  end
+  Dialogs.executeDirectAction(self.ui, action, nil, config_copy, self,
+    { document_path = file, on_viewer_close = on_viewer_close })
 end
 
 --- Open KOAssistant settings via menu traversal
@@ -20697,7 +20742,7 @@ function AskGPT:onKOAssistantQuickActions()
   local quick_action_ids = self.action_service:getQuickActions()
   for _idx, action_id in ipairs(quick_action_ids) do
     local action = self.action_service:getAction("book", action_id)
-    if action and action.enabled ~= false then
+    if action and action.enabled ~= false and self.action_service:offersAction(action) then
       addButton({
         text = ActionService.getActionDisplayText(action, features, qa_marks),
         allow_hold_when_disabled = true,

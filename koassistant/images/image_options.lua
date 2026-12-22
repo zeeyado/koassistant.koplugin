@@ -4,10 +4,13 @@ Image, at Illustrate… and from a gallery picture's Image settings…, in the
 shape of the scope and source popup (the button that draws at the foot).
 First the note and the X-Ray entries the prompt writer reads (a passage
 picture: at first the entries the passage and the note name, carried entries
-among them), both gone after the run. Then the settings (image round S9,
+among them), both gone after the run; a picture in the reader's own words
+(B965) has those words there, "What to draw: …", in the note's place, and its
+entries go along whether or not a writer reads them. Then the settings (image round S9,
 B496), each a button that names it and shows its value, a tap opens its list
 (the X-Ray creation form's dials: "Shape: Portrait ▾", two to a row): Prompt
-(Write the prompt with AI) beside Style, Shape beside Detail, the provider
+(Write the prompt with AI; for the reader's own words Write it out with AI,
+a setting of its own) beside Style, Shape beside Detail, the provider
 beside the model that draws. Those are the Settings rows themselves, built
 from the schema through SettingsManager, so a pick is the setting, saved as
 Settings → Advanced → Image Generation saves it. The popup stays open under
@@ -589,7 +592,8 @@ end
 
 --- The people whose kept look a picture will use (B883), as the run reads
 --- them (ImageGenerator.looksFor): the entry to draw (spec.subject), or with
---- the prompt writer on the people on the picture's list of entries
+--- the prompt writer on, and always under the reader's own words
+--- (spec.words), the people on the picture's list of entries
 --- (state.picked, in spec.xray). Each { name, item, category_key, data }.
 function ImageOptions.keptLooks(spec, state, features)
     local out = {}
@@ -609,7 +613,7 @@ function ImageOptions.keptLooks(spec, state, features)
     local subject = spec.subject
     if type(subject) == "table" then
         add(subject.data, subject.item, subject.category_key)
-    elseif type(spec.xray) == "table" and features.image_gen_writer ~= false then
+    elseif type(spec.xray) == "table" and (spec.words or PromptWriter.writerOn(features)) then
         for _idx, name in ipairs(type(state.picked) == "table" and state.picked or {}) do
             add(spec.xray, ImageGenerator.entryNamed(spec.xray, name))
         end
@@ -731,6 +735,23 @@ function ImageOptions.noteLabel(note)
     return T(_("Note: %1"), shown(note))
 end
 
+--- The words' button (a picture in the reader's own words, B965): What to
+--- draw…, or their start. Pure.
+function ImageOptions.wordsLabel(words)
+    if not (type(words) == "string" and words:match("%S")) then return _("What to draw…") end
+    return T(_("What to draw: %1"), shown(words))
+end
+
+--- The box a picture in the reader's own words is typed in (B965): the
+--- note's box under a title and a hint of its own. on_ok(words), nil when it
+--- was left empty; Cancel does nothing.
+function ImageOptions.askWords(prefill, on_ok)
+    require("koassistant.images.image_generator").askNote(prefill, on_ok, {
+        title = _("What to draw"),
+        hint = _("The picture in your own words: who or what is in it, where, the light, the mood, how it is drawn"),
+    })
+end
+
 --- The picks' button: the names on the list, or none. Pure.
 function ImageOptions.picksLabel(picked)
     if type(picked) ~= "table" or #picked == 0 then return T(_("X-Ray entries: %1 ▾"), _("none")) end
@@ -801,6 +822,26 @@ function ImageOptions.addNoteEntries(state, data, note, passage)
     return left_out
 end
 
+--- The words a picture is asked for in (B965), kept as this picture's, and
+--- the entries of the book's X-Ray (data, nil = none) they name put on its
+--- list, as a note's are. Pure. Returns the names that did not fit.
+--- @param state table { words, picked, from_note }
+function ImageOptions.setWords(state, data, words)
+    state.words = type(words) == "string" and words:match("%S") and words or nil
+    if type(data) ~= "table" then return {} end
+    return ImageOptions.addNoteEntries(state, data, state.words, nil)
+end
+
+-- What a note or the words name and the list had no room for, said once
+local function sayLeftOut(left)
+    if #left == 0 then return end
+    require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+        text = T(_("Not added (a picture takes %1 entries at most): %2"),
+            require("koassistant.images.prompt_writer").ENTRIES_MAX, table.concat(left, ", ")),
+        timeout = 3,
+    })
+end
+
 --- The popup's rows in order, without widgets. Each:
 ---   { id, gap = true|nil, kind = "buttons", items = { { id, text, enabled, callback } } }
 ---   { id, kind = "line", text, callback } (a grey line that takes a tap:
@@ -808,15 +849,17 @@ end
 --- Rows of buttons draw as one table; gap starts another below a space. A
 --- callback changes a setting or the picture's state and then calls rebuild;
 --- one that opens a picker leaves the popup open under it.
---- spec: { writer (the Prompt button), note (offer the note), passage (the
+--- spec: { writer (the Prompt button), note (offer the note), words (the
+--- picture is asked for in the reader's own words, state.words, B965),
+--- passage (the
 --- selection, read for the entry suggestions), xray (the X-Ray whose entries
 --- can be picked, carried ones folded in by PromptWriter.withCarried; nil =
 --- no picks), book (the picture's book, by its path: the Style button then
 --- shows the style in effect for that book and opens the For this book /
 --- Global picker; nil = a picture without a book), ui (the reader's, for the
 --- book's settings), subject (Illustrate: { data, item, category_key } = the
---- X-Ray entry the picture draws, for its kept look), state = { note, picked,
---- from_note } (the picture's own) }.
+--- X-Ray entry the picture draws, for its kept look), state = { note, words,
+--- picked, from_note } (the picture's own) }.
 function ImageOptions.rows(plugin, spec, rebuild)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
@@ -847,7 +890,21 @@ function ImageOptions.rows(plugin, spec, rebuild)
     end
     local rows = {}
 
-    -- The picture's own: the note, and the entries the writer reads
+    -- The picture's own: what to draw in the reader's words, on a row of its
+    -- own; or the note; and the entries the writer reads
+    if spec.words then
+        rows[#rows + 1] = { id = "words", kind = "buttons", items = { {
+            id = "words",
+            text = ImageOptions.wordsLabel(state.words),
+            callback = function()
+                ImageOptions.askWords(state.words, function(text)
+                    -- an emptied box leaves the words that were there
+                    if text then sayLeftOut(ImageOptions.setWords(state, spec.xray, text)) end
+                    rebuild()
+                end)
+            end,
+        } } }
+    end
     local mine = {}
     if spec.note then
         mine[#mine + 1] = {
@@ -857,14 +914,7 @@ function ImageOptions.rows(plugin, spec, rebuild)
                 ImageGenerator.askNote(state.note, function(text)
                     state.note = text
                     if type(spec.xray) == "table" then
-                        local left = ImageOptions.addNoteEntries(state, spec.xray, text, spec.passage)
-                        if #left > 0 then
-                            require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
-                                text = T(_("Not added (the prompt writer reads %1 entries at most): %2"),
-                                    PromptWriter.ENTRIES_MAX, table.concat(left, ", ")),
-                                timeout = 3,
-                            })
-                        end
+                        sayLeftOut(ImageOptions.addNoteEntries(state, spec.xray, text, spec.passage))
                     end
                     rebuild()
                 end)
@@ -875,11 +925,12 @@ function ImageOptions.rows(plugin, spec, rebuild)
         mine[#mine + 1] = {
             id = "picks",
             text = ImageOptions.picksLabel(state.picked),
-            -- only the prompt writer reads them
-            enabled = not spec.writer or features.image_gen_writer ~= false,
+            -- only the prompt writer reads them; under the reader's own
+            -- words they go along by themselves
+            enabled = spec.words or not spec.writer or PromptWriter.writerOn(features),
             callback = function()
                 ImageGenerator.pickEntries(
-                    PromptWriter.pickerTiers(spec.xray, spec.passage, state.note, state.picked),
+                    PromptWriter.pickerTiers(spec.xray, spec.passage, state.note or state.words, state.picked),
                     state.picked, function(names)
                         state.picked = names
                         rebuild()
@@ -930,18 +981,20 @@ function ImageOptions.rows(plugin, spec, rebuild)
     -- of picture: B882), then Shape and Detail; a tap opens the list
     -- (Style's Custom… asks for the reader's words in a box of its own).
     local first = {}
-    local writer_mi = spec.writer and menuItem("image_gen_writer")
+    local writer_mi = spec.writer and menuItem(spec.words and "image_gen_words_writer" or "image_gen_writer")
     if writer_mi then
-        -- the Write the prompt with AI setting as two choices; a pick that
-        -- matches the setting leaves it
+        -- the Write the prompt with AI setting (for the reader's own words
+        -- the setting of theirs) as two choices; a pick that matches the
+        -- setting leaves it
         local function choose(on)
             return function()
                 if (writer_mi.checked_func() and true or false) ~= on then writer_mi.callback() end
             end
         end
+        local as_is = spec.words and _("As you typed it") or _("Passage as is")
         first[#first + 1] = {
             id = "prompt",
-            text = T(_("Prompt: %1 ▾"), writer_mi.checked_func() and _("Written by AI") or _("Passage as is")),
+            text = T(_("Prompt: %1 ▾"), writer_mi.checked_func() and _("Written by AI") or as_is),
             callback = function()
                 -- who writes it: Prompt writer's three choices (B850; a pick
                 -- turns the writer on), or nobody
@@ -950,11 +1003,14 @@ function ImageOptions.rows(plugin, spec, rebuild)
                     on = function() return writer_mi.checked_func() and true or false end,
                     turn_on = choose(true),
                 })
-                items[#items + 1] = {
-                    text = _("The passage as is, with your note and the style"),
+                -- (as typed is the shipped choice for the reader's own words,
+                -- so it leads their list)
+                table.insert(items, spec.words and 1 or #items + 1, {
+                    text = spec.words and _("Your words as you typed them, with the style")
+                        or _("The passage as is, with your note and the style"),
                     checked_func = function() return not writer_mi.checked_func() end,
                     callback = choose(false),
-                }
+                })
                 picker(_("Prompt"), items)
             end,
         }
@@ -1083,10 +1139,12 @@ end
 
 --- Show the popup. spec = { title, passage (the selection, read for the entry
 --- suggestions; the reader has just selected it, so it is not shown again),
---- writer (the Prompt button), note (the note), xray (the X-Ray whose entries
+--- writer (the Prompt button), note (the note), words (asked for in the
+--- reader's own words), xray (the X-Ray whose entries
 --- can be picked), book and ui (the picture's book, for its own style),
---- state = { note, picked }, actions = { { text, callback },
---- ... } (each closes the popup first), on_close (runs when the popup closes
+--- state = { note, words, picked }, actions = { { text, callback, needs_words },
+--- ... } (each closes the popup first; one that needs words asks for them
+--- while there are none, and the popup stays), on_close (runs when the popup closes
 --- for good: a tap outside, Back, its close mark or one of its actions,
 --- never the rebuild after a pick; the gallery's hold view re-reads the
 --- settings then) }. plugin = the KOAssistant instance (its settings, the
@@ -1180,6 +1238,12 @@ function ImageOptions.show(plugin, spec)
             line[#line + 1] = {
                 text = action.text,
                 callback = function()
+                    if action.needs_words and not spec.state.words then
+                        for _j, row in ipairs(rows) do
+                            if row.id == "words" then row.items[1].callback() end
+                        end
+                        return
+                    end
                     UIManager:close(window)
                     action.callback()
                 end,

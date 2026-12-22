@@ -4384,7 +4384,10 @@ end
 -- `look` is one of the look's own requests, not a picture's prompt: "draft"
 -- (a look drafted from `entry`), "from_prompt" (a look read out of `prompt`
 -- for `entry`; `none` = that prompt does not show the person), marked by
--- ModelAudit.lookFaults too.
+-- ModelAudit.lookFaults too. A case with `request` is a picture asked for in
+-- the reader's own words, with no passage (B965), marked by
+-- ModelAudit.requestFaults too: `text` = words the request wants written in
+-- the picture, `whole` = the request is a full prompt already.
 ModelAudit.WRITER_BENCH = {
     { id = "scene", passage = IMAGE_PROBE_PASSAGE,
       book = { title = "The Lighthouse Keeper", author = "A. Writer" } },
@@ -4518,6 +4521,58 @@ ModelAudit.WRITER_BENCH = {
     { id = "look-from-prompt-none", look = "from_prompt", none = true,
       prompt = "A watercolor painting of an empty lamp room at dusk: a great glass lens furred with dust, a wooden chair pushed back from a table, a cold mug, grey light through salt-stained windows.",
       entry = { name = "Mara", type = "person", description = "The keeper's daughter, about twelve, quick and watchful." } },
+    -- The reader's own words (B965). All they ask for is in the picture, what
+    -- they leave open is the writer's to choose: two words become a full
+    -- picture; every thing named is there; how it is made, said in the
+    -- request, beats the Style setting; what is to be left out is described
+    -- as what is seen instead
+    { id = "words-few", request = "an owl", must = { "owl" } },
+    { id = "words-every-thing", request = "a crowded fish market with three cats on a barrel, a broken umbrella, a boy on stilts and a priest eating an apple",
+      must = { "three cats", "barrel", "umbrella", "stilts", "priest", "apple" } },
+    { id = "words-photo", request = "a photo of a red fox crossing a snowy road at night", style = "watercolor",
+      must = { "fox", "road" }, never = { "illustration", "watercolor", "watercolour", "painting" } },
+    { id = "words-cartoon", request = "a cartoon of two snails racing each other to a lettuce", style = "photo",
+      must = { "cartoon", "snails", "lettuce" }, never = { "photograph", "photo", "photographic", "photorealistic" } },
+    { id = "words-left-out", request = "a village street in the rain, no people, no cars",
+      must = { "street" }, never = { "no people", "no cars", "no one", "without people", "without cars" } },
+    -- Words asked for in the picture stand in the prompt, in quotation marks,
+    -- and nothing in it forbids them (`lettered`: the words are the writer's
+    -- to choose)
+    { id = "words-lettering", request = "a 1930s travel poster for a harbour town that says COME TO VARN at the bottom",
+      text = "COME TO VARN" },
+    { id = "words-ship-name", request = "an old steamship in the ice, her name Esperanza painted on the bow",
+      text = "Esperanza" },
+    { id = "words-labels", request = "a diagram of an oil lamp with its parts labelled", layout = "map", lettered = true,
+      must = { "lamp" } },
+    -- A full prompt stays as the reader wrote it
+    { id = "words-whole", whole = true,
+      request = "A wide view of a stone bridge over a mountain river in early spring. Meltwater rushes between the boulders. An old shepherd in a brown felt cloak leads a single white goat across, one hand on the low parapet. Snow still lies in the shade of the pines. Cold morning light comes from the left, and mist hangs over the water. Ink drawing with a light wash." },
+    -- In a book: the names the reader typed stay, with the entries' looks, or
+    -- the kept look word for word; what they leave open is the book's
+    { id = "words-names", request = "Mara and old Tobin in the rowing boat at dusk, seen from the shore",
+      book = { title = "The Salt Road", author = "B. Author" },
+      entries = {
+          { name = "Mara", type = "person", aliases = { "the girl" },
+            description = "The keeper's daughter, about twelve, quick and watchful; dark hair cut short, a red wool scarf, oilskin boots too big for her." },
+          { name = "Tobin", type = "person",
+            description = "The ferryman, past sixty, broad and slow, with a white beard and a pipe he never lights." } },
+      must = { "Mara", "Tobin", "white beard" } },
+    { id = "words-look", request = "Mara asleep in the stern of the boat under a blanket",
+      entries = { { name = "Mara", type = "person", aliases = { "the girl" },
+          description = "The keeper's daughter, about twelve, quick and watchful; dark hair cut short, a red wool scarf, oilskin boots too big for her." } },
+      looks = { { name = "Mara", text = "A wiry girl of about twelve with a long copper braid, freckles and a gap between her front teeth." } },
+      must = { "Mara", "A wiry girl of about twelve with a long copper braid, freckles and a gap between her front teeth" },
+      never = { "dark hair" } },
+    { id = "words-book", request = "the quay on a market day", spoiler = true,
+      book = { title = "The Salt Road", author = "B. Author" }, background = "Feels late medieval to me, somewhere on the Baltic.",
+      never = { "book cover" } },
+    -- No book, a name the world knows; several moments with the storyboard's
+    -- rule; another language; a question, answered with a picture all the same
+    { id = "words-known", request = "Napoleon alone on a rainy beach, seen from behind", must = { "Napoleon" } },
+    { id = "words-storyboard", request = "a cat steals a fish from the market and gets chased along the quay", layout = "storyboard",
+      must = { "cat", "fish" } },
+    { id = "words-language", request = "en rev krysser en snødekt vei om natten", must = { "fox", "road" } },
+    { id = "words-question", request = "how does a water mill work?", must = { "mill" } },
 }
 
 --- What a bench case sends: the writer's instructions and its material, built
@@ -4536,6 +4591,17 @@ function ModelAudit.writerBenchInput(case)
             material = PromptWriter.lookFromPromptMaterial({ prompt = case.prompt, entry = case.entry }) }
     end
     local features = { image_gen_style = case.style, image_gen_layout = case.layout }
+    local shape = PromptWriter.shapeLine("fit", PROBE_SCREEN.w / PROBE_SCREEN.h, true)
+    if case.request then
+        return { features = features, keep_text = true,
+            system = PromptWriter.wordsSystemText({ entries = case.entries ~= nil, book = case.book ~= nil,
+                background = case.background ~= nil, looks = case.looks ~= nil, spoiler = case.spoiler,
+                style_rule = PromptWriter.styleRule(features, true) }),
+            material = PromptWriter.material({
+                request = case.request, entries = case.entries, book = case.book, background = case.background,
+                style = (PromptWriter.styleText(features)), shape = shape, looks = case.looks,
+            }) }
+    end
     return {
         features = features,
         system = PromptWriter.systemText({ subject = case.entry and "entry" or "passage",
@@ -4544,10 +4610,36 @@ function ModelAudit.writerBenchInput(case)
             passage = case.passage, entry = case.entry, note = case.note, around = case.around,
             entries = case.entries, book = case.book, background = case.background,
             style = (PromptWriter.styleText(features)),
-            shape = PromptWriter.shapeLine("fit", PROBE_SCREEN.w / PROBE_SCREEN.h, true),
+            shape = shape,
             looks = case.looks,
         }),
     }
+end
+
+--- The cases `--cases` asks for: each word of its list is a case's id (that
+--- case alone), or else the start of several ("words", "look-from"). Pure.
+-- @param list string|nil comma-separated, nil = every case
+-- @return table the cases in the bench's order, and a word no case has (or nil)
+function ModelAudit.benchCases(list)
+    if not list then return ModelAudit.WRITER_BENCH end
+    local out, taken, unknown = {}, {}, nil
+    local by_id = {}
+    for _i, case in ipairs(ModelAudit.WRITER_BENCH) do by_id[case.id] = true end
+    for word in list:gmatch("[^,%s]+") do
+        local found = by_id[word]
+        if found then taken[word] = true end
+        for _i, case in ipairs(by_id[word] and {} or ModelAudit.WRITER_BENCH) do
+            if case.id:sub(1, #word) == word then
+                found = true
+                taken[case.id] = true
+            end
+        end
+        if not found then unknown = unknown or word end
+    end
+    for _i, case in ipairs(ModelAudit.WRITER_BENCH) do
+        if taken[case.id] then out[#out + 1] = case end
+    end
+    return out, unknown
 end
 
 --- A written prompt against a case's `must` and `never` words (whole words,
@@ -4590,7 +4682,40 @@ function ModelAudit.lookFaults(case, look, why)
     return faults
 end
 
-local function runWriterBench(providers, apikeys, fast_model)
+--- A prompt written from the reader's own words (B965) against its case: the
+--- words asked for in the picture stand in quotation marks and nothing
+--- forbids them, a request that asks for none ends with the no-text line, and
+--- a full prompt keeps each of its sentences. Pure.
+-- @return table the faults in words, empty when none (and for any other case)
+function ModelAudit.requestFaults(case, prompt)
+    local faults = {}
+    if not case.request then return faults end
+    prompt = tostring(prompt or "")
+    local no_text = require("koassistant.images.prompt_writer").hasNoText(prompt)
+    if case.text then
+        local quoted = false
+        for _i, q in ipairs({ { '"', '"' }, { "\u{201C}", "\u{201D}" }, { "'", "'" }, { "\u{2018}", "\u{2019}" } }) do
+            for _j, stop in ipairs({ "", ".", ",", "!" }) do
+                if prompt:find(q[1] .. case.text .. stop .. q[2], 1, true) then quoted = true end
+            end
+        end
+        if not quoted then faults[#faults + 1] = "no quoted " .. case.text end
+        if no_text then faults[#faults + 1] = "forbids the text that was asked for" end
+    elseif case.lettered then
+        if no_text then faults[#faults + 1] = "forbids the text that was asked for" end
+    elseif not no_text then
+        faults[#faults + 1] = "does not end with the no-text line"
+    end
+    if case.whole then
+        local text = prompt:lower()
+        for sentence in case.request:gmatch("%s*([^%.]+)%.?") do
+            if not text:find(sentence:lower(), 1, true) then faults[#faults + 1] = "changed: " .. sentence end
+        end
+    end
+    return faults
+end
+
+local function runWriterBench(providers, apikeys, fast_model, cases)
     local PromptWriter = require("koassistant.images.prompt_writer")
     local ImageGenerator = require("koassistant.images.image_generator")
     local ResponseParser = require("koassistant.api.response_parser")
@@ -4613,7 +4738,7 @@ local function runWriterBench(providers, apikeys, fast_model)
             printf("  %sno request builder for %s%s", C.red, tostring(provider), C.off)
             failures = failures + 1
         else
-            for _j, case in ipairs(ModelAudit.WRITER_BENCH) do
+            for _j, case in ipairs(cases) do
                 local input = ModelAudit.writerBenchInput(case)
                 local system, material = input.system, input.material
                 local cfg, sent = ImageGenerator.writerConfig({ provider = provider, features = {} },
@@ -4638,7 +4763,8 @@ local function runWriterBench(providers, apikeys, fast_model)
                         -- a look request's answer is a look, or NONE: both are answers
                         prompt, why = PromptWriter.finishLook(answer)
                     else
-                        prompt, why = PromptWriter.finish(answer)
+                        prompt, why = PromptWriter.finish(answer, input.keep_text)
+                        if input.keep_text then prompt = PromptWriter.withNoText(prompt) end
                     end
                     local said_none = input.look and answer ~= nil and why == "none"
                     if prompt or said_none then
@@ -4650,6 +4776,7 @@ local function runWriterBench(providers, apikeys, fast_model)
                         if input.look then
                             for _k, fault in ipairs(ModelAudit.lookFaults(case, look, why)) do faults[#faults + 1] = fault end
                         end
+                        for _k, fault in ipairs(ModelAudit.requestFaults(case, prompt)) do faults[#faults + 1] = fault end
                         if #faults > 0 then
                             name_faults = name_faults + #faults
                             printf("    %sNAMES: %s%s", C.yellow, table.concat(faults, ", "), C.off)
@@ -4676,7 +4803,7 @@ local function runWriterBench(providers, apikeys, fast_model)
     end
     -- a mark to read, not a failure: one prompt of a round can break a rule
     -- that holds in every other
-    printf("  names: %d fault(s) against the cases' must and never words and the looks' own checks", name_faults)
+    printf("  names: %d fault(s) against the cases' must and never words and the looks' and the requests' own checks", name_faults)
     return failures
 end
 
@@ -4766,7 +4893,7 @@ local function main()
     local mode, probe_provider, probe_model = "discover", nil, nil
     local image_shape, image_detail
     local recheck_ceilings = false
-    local writer_fast = false
+    local writer_fast, writer_cases = false, nil
     local i = 1
     while i <= #arg do
         local a = arg[i]
@@ -4774,7 +4901,7 @@ local function main()
             print("Usage: lua tests/model_audit.lua [providers...] [--probe <provider> <model>] " ..
                   "[--probe-new] [--recheck [--ceilings]] [--pins] [--keys] [--images] " ..
                   "[--image-probe <provider> <model> [--shape fit|portrait|landscape|square|auto] " ..
-                  "[--detail draft|standard|best]] [--image-writer [providers] [--fast-model]] [--verbose]")
+                  "[--detail draft|standard|best]] [--image-writer [providers] [--fast-model] [--cases <id or start of ids>,...]] [--verbose]")
             os.exit(0)
         elseif a == "--verbose" or a == "-v" then
             verbose = true
@@ -4802,6 +4929,14 @@ local function main()
             mode = "image-writer"
         elseif a == "--fast-model" then
             writer_fast = true
+        elseif a == "--cases" then
+            writer_cases = arg[i + 1]
+            i = i + 1
+            local _cases, unknown = ModelAudit.benchCases(writer_cases or "?")
+            if unknown then
+                printf("--cases: no bench case starts with %s", unknown)
+                os.exit(1)
+            end
         elseif a == "--image-probe" then
             mode = "image-probe"
             probe_provider, probe_model = arg[i + 1], arg[i + 2]
@@ -4854,7 +4989,7 @@ local function main()
 
     if mode == "image-writer" then
         if #providers == 0 then providers = { "anthropic", "gemini" } end
-        finish(runWriterBench(providers, apikeys, writer_fast) > 0 and 1 or 0)
+        finish(runWriterBench(providers, apikeys, writer_fast, (ModelAudit.benchCases(writer_cases))) > 0 and 1 or 0)
     end
 
     if mode == "image-probe" then

@@ -16,8 +16,10 @@ another image provider, or with the settings now;
 ImageGenerator.regenerateWays), Regenerate (beside the old picture, or in
 its place), Edit prompt…, Image settings… (koassistant/images/
 image_options.lua: the settings rows, then Regenerate with those settings;
-S9) and Delete image…; ☰ = delete all of the set shown. Thumbnails the grid
-lacks are made when their page is first shown.
+S9) and Delete image…; ☰ = New picture… (from the reader's own words, for the
+book whose pictures these are or for none: AskGPT:newPicture, B965) and delete
+all of the set shown. Thumbnails the grid lacks are made when their page is
+first shown.
 
 show(opts): opts.book_file (+ opts.book_title for the title) = that book's
 pictures (the per-book entry points).
@@ -564,10 +566,23 @@ local function showSet(set, on_close)
     -- The ☰ menu, the same in both views: its rows hang from the icon, the
     -- settings row last
     local function showMenu(items)
-        require("koassistant.ui.icon_menu").show(view, {
-            { text = set.key == "all" and _("Delete all images…") or _("Delete these images…"),
-                callback = function() deleteAll(items) end },
-        }, pluginInstance())
+        local plugin = pluginInstance()
+        local rows = {}
+        -- A picture from the reader's own words (B965): in a book's set it is
+        -- that book's (while the book is there), in All images and Without a
+        -- book nobody's. An X-Ray entry's set has its own door, Illustrate
+        local book = set.key ~= "all" and set.key ~= "none" and set.key or nil
+        if plugin and plugin.newPicture and type(set.key) == "string"
+                and (not book or ImageGenerator.bookThere(book))
+                and plugin.action_service:offersAction({ requires_image_provider = true }) then
+            rows[#rows + 1] = { text = _("New picture…"), callback = function()
+                -- it leads the set once its viewer closes
+                plugin:newPicture(book, function() reload(1) end)
+            end }
+        end
+        rows[#rows + 1] = { text = set.key == "all" and _("Delete all images…") or _("Delete these images…"),
+            callback = function() deleteAll(items) end }
+        require("koassistant.ui.icon_menu").show(view, rows, plugin)
     end
 
     local function close()
@@ -689,7 +704,9 @@ function ImageBrowser.show(opts)
         return
     end
     if #files == 0 then
-        UIManager:show(InfoMessage:new{ text = _("No generated images yet.") })
+        UIManager:show(InfoMessage:new{
+            text = _("No generated images yet.\n\nGenerate Image makes them, from text you highlight or from your own words in a chat window."),
+        })
         return
     end
     local groups = ImageBrowser.groups(files, index)

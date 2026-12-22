@@ -1031,14 +1031,17 @@ function PromptsManager:showPromptDetails(prompt)
         -- was misleading, device 2026-08-13)
         info_text = info_text .. "\n\n"
             .. (prompt.local_note or _("This is a local action: no AI call is made."))
-        if prompt.id == "image_gen" then
+        if prompt.id == "image_gen" or prompt.id == "image_words" then
             -- The REAL prompt template, rendered through the live builder with
             -- the current framing toggles — display can never drift from wire
             local ImageGenerator = require("koassistant.images.image_generator")
             local feats = self.plugin.settings:readSetting("features") or {}
+            local own_words = prompt.id == "image_words"
             info_text = info_text .. "\n\n" .. _("─── Image Prompt ───")
-                .. "\n" .. ImageGenerator.promptTemplateText(feats)
-                .. "\n\n" .. _("Book title/author and surrounding text are included only when available for the request.")
+                .. "\n" .. (own_words and ImageGenerator.wordsTemplateText(feats)
+                    or ImageGenerator.promptTemplateText(feats))
+                .. "\n\n" .. (own_words and _("The lines about the book are there only when you ask from a book.")
+                    or _("Book title/author and surrounding text are included only when available for the request."))
         end
     else
         -- Flags section (grouped together)

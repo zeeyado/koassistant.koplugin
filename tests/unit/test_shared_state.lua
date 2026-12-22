@@ -236,7 +236,7 @@ TestRunner:test("a file-browser action runs on a scrubbed copy about its own boo
         Notification = { new = function() return {} end },
         UIManager = { show = function() end },
     }, { __index = _G })
-    for _i, name in ipairs({ "_scrubContextFeatures", "_asBookRunFor", "executeFileBrowserAction" }) do
+    for _i, name in ipairs({ "_scrubContextFeatures", "_asBookRunFor", "_whenOnlineFor", "executeFileBrowserAction" }) do
         chunkIn("local AskGPT = ...\n" .. methodSource(main, name), name, env)(AskGPT)
     end
     local plugin = setmetatable({
@@ -872,7 +872,7 @@ TestRunner:test("a run started in the background, then the next run about that b
         NetworkMgr = { runWhenConnected = function(_s, f) f() end },
         Dialogs = { executeDirectAction = function(_ui, _action, _text, config) got = config end },
     }, { __index = _G })
-    for _i, name in ipairs({ "_scrubContextFeatures", "_executeBookLevelActionDirect" }) do
+    for _i, name in ipairs({ "_scrubContextFeatures", "_whenOnlineFor", "_executeBookLevelActionDirect" }) do
         chunkIn("local AskGPT = ...\n" .. methodSource(main, name), name, env)(AskGPT)
     end
     local plugin = setmetatable({

@@ -95,7 +95,7 @@ The chips of an input dialog (your domain, Web, Tools, Quick, Ctx, Attach, Spoil
 
 Change what an action follows in its editor (**Edit…**): the domain, web search, **Takes the Quick preset** and the checkboxes.
 
-Look up in X-Ray, Generate Image and the model button run handlers of their own: their menu has the placement rows, with no Edit and no Duplicate, no run buttons and no such line. Generate Image's choices are all in the popup its tap opens (a note, X-Ray entries, the style and the rest: [Image Generation](Image-Generation)), as an action's with a scope popup are.
+Look up in X-Ray, Generate Image and the model button run handlers of their own: their menu has the placement rows, with no Edit and no Duplicate, no run buttons and no such line. Generate Image's choices are all in the popup its tap opens (a note or your own words, X-Ray entries, the style and the rest: [Image Generation](Image-Generation)), as an action's with a scope popup are.
 
 A long-press on **Send** (in an input dialog, the reply window, or a chat about an artifact) offers the model buttons, **No reasoning** and **More models…** for that message and the rest of the chat: see [Contexts and Chat](Contexts-and-Chat#managing-the-input-dialog). To make a model a favorite, long-press it in any model list; ♥ marks favorites ([Providers and Models](Providers-and-Models#favorite-models)).
 

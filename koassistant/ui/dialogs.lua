@@ -8744,12 +8744,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- showChatGPTDialog, which sits near the 60-upvalue LuaJIT cap). The
         -- dialog's own book beats whatever the reader has open.
         if action.local_handler then
-            -- Generate Image takes what was typed as its note (S5, D9): its
-            -- popup opens with it
+            -- Generate Image takes what was typed: the note of a passage's
+            -- picture (S5, D9), or, with no passage, what to draw (B965).
+            -- Its popup opens with it
             require("koassistant.ui.dialogs").executeDirectAction(
                 ui_instance, action, highlighted_text or "", configuration, plugin,
-                { document_path = document_path,
-                  note = action.local_handler == "image_gen" and additional_input or nil })
+                { document_path = document_path, typed = additional_input })
             return
         end
 
@@ -11864,7 +11864,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         if input_context == "general" then
             local all_general = action_service:getAllActions("general", false, has_open_book)
             for _idx2, action in ipairs(all_general) do
-                if action.id and not shown_set[action.id] and action.enabled then
+                if action.id and not shown_set[action.id] and action.enabled
+                        and action_service:offersAction(action) then
                     table.insert(more_actions, action)
                 end
             end
@@ -11889,14 +11890,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             end
                         end
                         -- Same provider gate as the action_service getters
-                        if not excluded and action.requires_image_provider then
-                            local ImageGenerator = require("koassistant.images.image_generator")
-                            local feats = (configuration and configuration.features) or {}
-                            excluded = not ImageGenerator.offered(feats,
-                                require("koassistant.core.config_helper").mainProvider(feats),
-                                plugin and plugin.settings)
-                        end
-                        if not excluded then
+                        if not excluded and action_service:offersAction(action) then
                             table.insert(more_actions, action)
                         end
                     end
@@ -14341,103 +14335,128 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
     end
 end
 
--- Dispatch a local (non-AI) action handler. opts (optional): note (the text
--- typed in the input dialog: Generate Image's note)
+-- What the two kinds of Generate Image share: a passage's (image_gen) and one
+-- from the reader's own words (image_words, B965). The book the picture
+-- belongs to (nil: nobody's), what of that book the run may read and how it
+-- is framed, the run itself, and the X-Ray its entries are picked from.
+-- opts = handleLocalAction's.
+-- @return table { book = { file, title }|nil, gen = the generator's options,
+--   run = function(text), xray = function(writer_on) -> data|nil }
+local function pictureRun(ui, document_path, book_metadata, config, plugin, opts)
+    opts = opts or {}
+    -- same network gate + settings refresh as the old hardcoded button;
+    -- book association follows document_path, so viewer/file-browser launches
+    -- credit the right book in the images index instead of silently dropping
+    -- it. A request that belongs to no book borrows nothing of the open one.
+    local book_info
+    if opts.no_book then
+        book_metadata = nil
+    elseif ui and ui.document and ui.document.file
+        and (not document_path or ui.document.file == document_path) then
+        book_info = {
+            file = ui.document.file,
+            title = ui.doc_props and (ui.doc_props.display_title or ui.doc_props.title),
+        }
+    elseif document_path then
+        book_info = {
+            file = document_path,
+            title = book_metadata and book_metadata.title,
+        }
+    end
+    -- The frame follows chat's rules: the text after the selection is cut by
+    -- Context Direction and the spoiler clamp (B461), the title and author
+    -- by the Book info level (data_access_picture.md P7), and the book's own
+    -- privacy values reach the generator's gate for the text around it. The
+    -- prompt writer (S5) also reads the book's Background, the spoiler
+    -- posture and the reader's note
+    local features = (config and config.features) or {}
+    local book_ds = book_info and require("koassistant.storage.doc_settings").resolve(book_info.file, ui) or nil
+    local spoiler = BookSettings.resolveSpoilerFree(book_ds, features) or false
+    local gen = {
+        book_metadata = book_metadata,
+        after_limit = contextAfterLimit(features, spoiler),
+        book_info_level = BookSettings.resolveBookInfoLevel(book_ds, features),
+        book_privacy = require("koassistant.request.privacy_gates").overridesOf(book_ds),
+        spoiler = spoiler,
+        background = BookSettings.getBackground(book_ds),
+        ui = ui,
+        plugin = plugin,
+        on_viewer_close = opts.on_viewer_close,
+    }
+    local ImageGenerator = require("koassistant.images.image_generator")
+    return {
+        book = book_info,
+        gen = gen,
+        run = function(text)
+            require("ui/network/manager"):runWhenConnected(function()
+                if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
+                ImageGenerator.generate(text, config, plugin and plugin.settings, book_info, gen)
+            end)
+        end,
+        -- B535: the entries of the book's X-Ray, carried ones among them,
+        -- none from a book whose text is Never for the providers set now (the
+        -- run judges again with the providers it goes to)
+        xray = function(writer_on)
+            if not (book_info and book_info.file) then return nil end
+            local f = plugin.settings:readSetting("features") or {}
+            local main = require("koassistant.core.config_helper").mainProvider(f)
+            local providers = {}
+            local drawing = ImageGenerator.effectiveProvider(f, main, plugin.settings)
+            if drawing then providers[#providers + 1] = drawing end
+            if writer_on then
+                providers[#providers + 1] = require("koassistant.images.prompt_writer").target(f, main)
+            end
+            return (ImageGenerator.pictureXray(book_info.file, f, providers, ui))
+        end,
+    }
+end
+
+-- Dispatch a local (non-AI) action handler. opts (optional): typed (the text
+-- typed in the input dialog: the note of a passage's picture, or what to draw
+-- where there is no passage), no_book (the request belongs to no book,
+-- whatever book is open: the general chat window, a general gesture),
+-- on_viewer_close (runs when a new picture's viewer closes: the gallery)
 local function handleLocalAction(handler_name, ui, highlighted_text, document_path, book_metadata, config, plugin, opts)
     local logger = require("koassistant.core.logger")
+    local typed = opts and type(opts.typed) == "string" and opts.typed:match("%S") and opts.typed or nil
 
     if handler_name == "xray_lookup" then
         handleLocalXrayLookup(ui, highlighted_text, document_path, book_metadata, config, plugin)
     elseif handler_name == "image_gen" then
-        -- The old hardcoded highlight button as a local action (2026-08-13):
-        -- same network gate + settings refresh; book association now follows
-        -- document_path too, so viewer/file-browser launches credit the right
-        -- book in the images index instead of silently dropping it.
-        local book_info
-        if ui and ui.document and ui.document.file
-            and (not document_path or ui.document.file == document_path) then
-            book_info = {
-                file = ui.document.file,
-                title = ui.doc_props and (ui.doc_props.display_title or ui.doc_props.title),
-            }
-        elseif document_path then
-            book_info = {
-                file = document_path,
-                title = book_metadata and book_metadata.title,
-            }
-        end
+        -- The old hardcoded highlight button as a local action (2026-08-13).
         -- Consume-once framing context: the pre-extracted selection window
         -- rides _selection_context_window only for this handler (the entry
         -- points nil it for other local handlers)
         local window = config and config.features and config.features._selection_context_window
         if config and config.features then config.features._selection_context_window = nil end
-        -- The frame follows chat's rules: the text after the selection is cut by
-        -- Context Direction and the spoiler clamp (B461), the title and author
-        -- by the Book info level (data_access_picture.md P7), and the book's own
-        -- privacy values reach the generator's gate for the text around it. The
-        -- prompt writer (S5) also reads the book's Background, the spoiler
-        -- posture and the reader's note (the input dialog's text, or the one
-        -- typed in the popup)
-        local features = (config and config.features) or {}
-        local book_ds = book_info and require("koassistant.storage.doc_settings").resolve(book_info.file, ui) or nil
-        local spoiler = BookSettings.resolveSpoilerFree(book_ds, features) or false
-        local gen_opts = {
-            window = window,
-            book_metadata = book_metadata,
-            after_limit = contextAfterLimit(features, spoiler),
-            book_info_level = BookSettings.resolveBookInfoLevel(book_ds, features),
-            book_privacy = require("koassistant.request.privacy_gates").overridesOf(book_ds),
-            spoiler = spoiler,
-            background = BookSettings.getBackground(book_ds),
-            note = opts and type(opts.note) == "string" and opts.note:match("%S") and opts.note or nil,
-            ui = ui,
-            plugin = plugin,
-        }
-        local ImageGenerator = require("koassistant.images.image_generator")
-        local function run()
-            local NetworkMgr = require("ui/network/manager")
-            NetworkMgr:runWhenConnected(function()
-                if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
-                ImageGenerator.generate(highlighted_text, config, plugin and plugin.settings, book_info, gen_opts)
-            end)
-        end
+        local picture = pictureRun(ui, document_path, book_metadata, config, plugin, opts)
+        local gen_opts = picture.gen
+        gen_opts.window = window
+        -- the reader's note: the input dialog's text, or the one typed in the popup
+        gen_opts.note = typed
         if not (plugin and plugin.settings) then
-            run()
+            picture.run(highlighted_text)
         else
             -- B537: a tap opens the picture popup (the scope popup's shape):
             -- a note and X-Ray entries for this picture, then the settings it
             -- is drawn with (a pick is the setting), then Generate, from the
             -- selection taken at the start. The provider question first,
             -- when the chat provider cannot draw
-            ImageGenerator.providerFirst(plugin, function()
+            require("koassistant.images.image_generator").providerFirst(plugin, function()
                 -- B535: the entries the prompt writer reads start as the
-                -- ones the passage and the note name and can be changed by
-                -- hand; carried entries among them, none from a book whose
-                -- text is Never for the providers set now (the run judges
-                -- again with the providers it goes to)
-                local xray_data
-                if book_info and book_info.file then
-                    local f = plugin.settings:readSetting("features") or {}
-                    local main = require("koassistant.core.config_helper").mainProvider(f)
-                    local providers = {}
-                    local drawing = ImageGenerator.effectiveProvider(f, main, plugin.settings)
-                    if drawing then providers[#providers + 1] = drawing end
-                    if f.image_gen_writer ~= false then
-                        providers[#providers + 1] = require("koassistant.images.prompt_writer").target(f, main)
-                    end
-                    xray_data = ImageGenerator.pictureXray(book_info.file, f, providers, ui)
-                end
-                local state = { note = gen_opts.note }
+                -- ones the passage and the note name and can be changed by hand
+                local PromptWriter = require("koassistant.images.prompt_writer")
+                local xray_data = picture.xray(PromptWriter.writerOn(plugin.settings:readSetting("features")))
+                local state = { note = typed }
                 if xray_data then
                     state.picked = {}
-                    for _idx, e in ipairs(require("koassistant.images.prompt_writer").entriesFor(
-                            highlighted_text, xray_data)) do
+                    for _idx, e in ipairs(PromptWriter.entriesFor(highlighted_text, xray_data)) do
                         state.picked[#state.picked + 1] = e.name
                     end
                     -- the input dialog's note: its entries first, as a note's are
-                    if gen_opts.note then
+                    if typed then
                         require("koassistant.images.image_options").addNoteEntries(state, xray_data,
-                            gen_opts.note, highlighted_text)
+                            typed, highlighted_text)
                     end
                 end
                 require("koassistant.images.image_options").show(plugin, {
@@ -14446,19 +14465,65 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
                     writer = true,
                     note = true,
                     xray = xray_data,
-                    book = book_info and book_info.file,
+                    book = picture.book and picture.book.file,
                     ui = ui,
                     state = state,
                     actions = {
                         { text = _("Generate"), callback = function()
                             gen_opts.note = state.note
                             gen_opts.picked = state.picked
-                            run()
+                            picture.run(highlighted_text)
                         end },
                     },
                 })
             end)
         end
+    elseif handler_name == "image_words" then
+        -- Generate Image from the reader's own words (B965): what was typed
+        -- in the chat window is what to draw; with nothing typed the box
+        -- asks first. Then the same popup, its first row the words
+        if not (plugin and plugin.settings) then return end
+        local picture = pictureRun(ui, document_path, book_metadata, config, plugin, opts)
+        picture.gen.words = true
+        local ImageOptions = require("koassistant.images.image_options")
+        -- state = the picture's own, kept when the popup opens again (a
+        -- refused picture's Change the words…)
+        local function popup(words, state)
+            local xray_data = picture.xray(require("koassistant.images.prompt_writer").writerOn(
+                plugin.settings:readSetting("features"), true))
+            if not state then
+                state = {}
+                ImageOptions.setWords(state, xray_data, words)
+            end
+            ImageOptions.show(plugin, {
+                title = _("Generate Image"),
+                words = true,
+                writer = true,
+                xray = xray_data,
+                book = picture.book and picture.book.file,
+                ui = ui,
+                state = state,
+                actions = {
+                    { text = _("Generate"), needs_words = true, callback = function()
+                        -- a refused picture does not take the words: the chat
+                        -- window's Restore last input has them, as after a Send
+                        plugin._last_input = state.words
+                        picture.gen.picked = state.picked
+                        picture.gen.change_words = function() popup(nil, state) end
+                        picture.run(state.words)
+                    end },
+                },
+            })
+        end
+        require("koassistant.images.image_generator").providerFirst(plugin, function()
+            if typed then
+                popup(typed)
+            else
+                ImageOptions.askWords(nil, function(words)
+                    if words then popup(words) end
+                end)
+            end
+        end)
     else
         logger.warn("KOAssistant: Unknown local handler: " .. tostring(handler_name))
         UIManager:show(InfoMessage:new{
@@ -14644,8 +14709,12 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             configuration.features._window_selection = nil
             if type(window_selection.clear) == "function" then window_selection.clear() end
         end
+        -- (the general chat window's and a general gesture's request belongs to
+        -- no book, whatever book is open; so does one that says so itself)
         handleLocalAction(action.local_handler, ui, highlighted_text, document_path, book_metadata, configuration, plugin,
-            opts and { note = opts.note } or nil)
+            { typed = opts and opts.typed, on_viewer_close = opts and opts.on_viewer_close,
+              no_book = no_book_store ~= nil
+                  or (not forced_path and getPromptContext(configuration) == "general") })
         return
     end
 

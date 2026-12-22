@@ -23,7 +23,7 @@ This wiki documents KOAssistant <!-- koa-version -->on the main branch<!-- /koa-
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): per-book settings and the one page per book.
 - [Conversations, Notebooks and Export](Conversations-Notebooks-and-Export): history, notebooks, export, tags, pins.
 - [Artifacts and Caching](Artifacts-and-Caching): saved results, updates, pinned responses, costs.
-- [Image Generation](Image-Generation): a picture from a highlight or an X-Ray entry.
+- [Image Generation](Image-Generation): a picture from a highlight, an X-Ray entry or your own words.
 
 ## Customization
 

@@ -1199,6 +1199,53 @@ do
         lookFaults({}, nil, "none") == "answered NONE" and lookFaults({}, nil, "empty") == "no look")
     TestRunner:check("look marks: a prompt that shows nobody wants NONE",
         lookFaults({ none = true }, nil, "none") == "" and lookFaults({ none = true }, "A girl.") == "wrote a look for a prompt that shows nobody")
+
+    -- the reader's own words (B965): what is sent, and what each is held to
+    local few, wnames, wlook = by_id["words-few"], by_id["words-names"], by_id["words-look"]
+    local few_in = few and ModelAudit.writerBenchInput(few)
+    TestRunner:check("a request outside a book: its own instructions, which say nothing of one, and the request as the material",
+        few ~= nil and few_in.keep_text == true and few_in.system == PromptWriter.wordsSystemText({})
+        and few_in.system:find("<book>", 1, true) == nil and few_in.system:find("<xray_entry>", 1, true) == nil
+        and few_in.material:find("^<reader_request>an owl</reader_request>\n<style>") ~= nil)
+    TestRunner:check("in a book: the entries, the book and the kept look, each with its line in the instructions",
+        ModelAudit.writerBenchInput(wnames).system == PromptWriter.wordsSystemText({ entries = true, book = true })
+        and ModelAudit.writerBenchInput(wlook).system == PromptWriter.wordsSystemText({ entries = true, looks = true })
+        and ModelAudit.writerBenchInput(by_id["words-book"]).system
+            == PromptWriter.wordsSystemText({ book = true, background = true, spoiler = true }))
+    TestRunner:check("a storyboard asked for in words gets the rule, worded for a request",
+        ModelAudit.writerBenchInput(by_id["words-storyboard"]).system:find("divide what the request tells", 1, true) ~= nil)
+    TestRunner:check("the request that says how it is made has another Style set beside it",
+        ModelAudit.writerBenchInput(by_id["words-photo"]).material:find("<style>a watercolor painting</style>", 1, true) ~= nil)
+    local function requestFaults(case, prompt) return table.concat(ModelAudit.requestFaults(case, prompt), "; ") end
+    local ends = " " .. PromptWriter.NO_TEXT
+    TestRunner:check("request marks: a prompt with no text asked for ends with the no-text line",
+        requestFaults({ request = "an owl" }, "An owl." .. ends) == ""
+        and requestFaults({ request = "an owl" }, "An owl.") == "does not end with the no-text line")
+    TestRunner:check("request marks: the words asked for stand in quotation marks and nothing forbids them",
+        requestFaults({ request = "x", text = "COME" }, 'A poster. At the bottom: "COME".') == ""
+        and requestFaults({ request = "x", text = "COME" }, "It says \u{201C}COME.\u{201D}") == ""
+        and requestFaults({ request = "x", text = "COME" }, "A poster that says COME." .. ends)
+            == "no quoted COME; forbids the text that was asked for")
+    TestRunner:check("request marks: a full prompt keeps each of its sentences",
+        requestFaults({ request = "A bridge. An old man.", whole = true }, "A bridge. An old man. Ink." .. ends) == ""
+        and requestFaults({ request = "A bridge. An old man.", whole = true }, "A stone bridge. An old man." .. ends) == "changed: A bridge")
+    TestRunner:check("request marks: labels the writer chooses are only not forbidden",
+        requestFaults({ request = "x", lettered = true }, "Each part labelled.") == ""
+        and requestFaults({ request = "x", lettered = true }, "A lamp." .. ends) == "forbids the text that was asked for")
+    TestRunner:check("request marks: another kind of case has none", requestFaults({ passage = "x" }, "x") == "")
+
+    -- --cases: ids, or the start of several
+    local function ids(list)
+        local out = {}
+        for _i, case in ipairs((ModelAudit.benchCases(list))) do out[#out + 1] = case.id end
+        return table.concat(out, ",")
+    end
+    TestRunner:check("--cases: every case without it", #ModelAudit.benchCases(nil) == #ModelAudit.WRITER_BENCH)
+    TestRunner:check("--cases: ids, and the start of several, in the bench's order and once each",
+        ids("look-from,note") == "note,look-from-prompt,look-from-prompt-none"
+        and ids("look-from-prompt") == "look-from-prompt" and ids("words-few,words-few") == "words-few")
+    local _some, missing = ModelAudit.benchCases("words,nothing-like-it")
+    TestRunner:check("--cases: a word no case starts with is said", missing == "nothing-like-it")
 end
 
 -- Summary

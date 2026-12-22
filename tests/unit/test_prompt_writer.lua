@@ -764,5 +764,94 @@ TestRunner:test("the provenance names the looks that went", function()
     TestRunner:assertEquals(line, "Prompt written by m from: the passage.")
 end)
 
+print("  [The reader's own words (B965)]")
+TestRunner:test("writerOn: a passage's prompt is written unless turned off, the reader's own words only when turned on", function()
+    for _idx, f in ipairs({ {}, { image_gen_writer = true } }) do
+        TestRunner:assertEquals(PromptWriter.writerOn(f), true)
+        TestRunner:assertEquals(PromptWriter.writerOn(f, true), false, "a passage's setting decides nothing here")
+    end
+    TestRunner:assertEquals(PromptWriter.writerOn({ image_gen_writer = false }), false)
+    TestRunner:assertEquals(PromptWriter.writerOn({ image_gen_writer = false, image_gen_words_writer = true }, true), true)
+    TestRunner:assertEquals(PromptWriter.writerOn({ image_gen_writer = false, image_gen_words_writer = true }), false)
+end)
+TestRunner:test("wordsSystemText: what is asked for stays, what is open is the writer's; only the blocks there are", function()
+    local bare = PromptWriter.wordsSystemText({})
+    TestRunner:assert(has(bare, "<reader_request>") and has(bare, "- Keep everything the request asks for"), "the request")
+    TestRunner:assert(has(bare, "What it leaves open") and has(bare, "never make it milder, and leave no part of it out"), "both halves of the rule")
+    TestRunner:assert(has(bare, "Where the request itself says how the picture is made (a photo, an oil painting, a cartoon), it is made that way and <style> is left out altogether."),
+        "the style gives way")
+    TestRunner:assert(has(bare, "copy its sentences word for word, in their order"), "a full prompt is not told again")
+    TestRunner:assert(has(bare, "A name or a special word the request uses stays in the prompt as the request writes it"), "the names typed stay")
+    for _idx, block in ipairs({ "<xray_entry>", "<book>", "<background>", "<look>", "<passage>", "<text_around>" }) do
+        TestRunner:assert(not has(bare, block), "no word of a block that is not there: " .. block)
+    end
+    TestRunner:assert(not has(bare, "Of the book itself"), "nor of a book")
+    local all = PromptWriter.wordsSystemText({ entries = true, book = true, background = true, looks = true, spoiler = true })
+    for _idx, piece in ipairs({ "<xray_entry>", "<book>", "<background>", "<look>", PromptWriter.LOOK_RULE,
+            "The reader has not finished it: show nothing from later in the story." }) do
+        TestRunner:assert(has(all, piece), "missing: " .. piece)
+    end
+    TestRunner:assert(not has(PromptWriter.wordsSystemText({ book = true }), "has not finished it"), "a finished book has no such line")
+    -- the no-text sentence is quoted as finish() knows it, or a prompt that
+    -- ends with it would be read as one that may have text (hasNoText)
+    TestRunner:assert(has(bare, '"' .. PromptWriter.NO_TEXT .. '"'), "the sentence itself")
+end)
+TestRunner:test("styleRule under the reader's own words speaks of the request; a layout without a rule has none", function()
+    local rule = PromptWriter.styleRule({ image_gen_layout = "storyboard" }, true)
+    TestRunner:assert(has(rule, "divide what the request tells") and not has(rule, "the passage"), rule)
+    TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_layout = "map" }, true), nil)
+    TestRunner:assert(has(PromptWriter.wordsSystemText({ style_rule = rule }), rule))
+end)
+TestRunner:test("material: the request in the passage's place, the book's blocks after it", function()
+    local m = PromptWriter.material({ request = "an owl & <two> mice", book = { title = "T" }, style = "ink" })
+    TestRunner:assertEquals(m, '<reader_request>an owl &amp; &lt;two&gt; mice</reader_request>\n<book title="T"/>\n<style>ink</style>')
+end)
+TestRunner:test("finish with keep_text: the answer whole; without it the no-text line; hasNoText tells them apart", function()
+    local with = PromptWriter.finish("An owl on a post.")
+    local poster = PromptWriter.finish('A poster that says "COME".', true)
+    TestRunner:assertEquals(poster, 'A poster that says "COME".')
+    TestRunner:assert(PromptWriter.hasNoText(with) and not PromptWriter.hasNoText(poster) and not PromptWriter.hasNoText(nil))
+    TestRunner:assertEquals(PromptWriter.finish("  ", true), nil)
+    -- a rewrite of a prompt that may have text keeps it, and says no line against it
+    for _idx, text in ipairs({ PromptWriter.restyleSystemText("ink", true), PromptWriter.plainerSystemText(true) }) do
+        TestRunner:assert(has(text, "Words the prompt asks to be written in the picture stay, letter for letter."), text)
+        TestRunner:assert(not has(text, "- No text, letters"), text)
+    end
+    for _idx, text in ipairs({ PromptWriter.restyleSystemText("ink"), PromptWriter.plainerSystemText() }) do
+        TestRunner:assert(has(text, "- No text, letters, titles, captions or signatures in the picture."), text)
+    end
+end)
+TestRunner:test("withNoText: the line a writer forgot, never against words the reader may have asked for", function()
+    local line = " " .. PromptWriter.NO_TEXT
+    for _idx, bare in ipairs({
+        "A fox crosses a snowy road at night.",
+        "A wordless storyboard of three panels.",
+        -- not the words it looks for: a texture is no text, a design no sign
+        "Ink-like textures, a clear design, the day\u{2019}s catch.",
+    }) do
+        TestRunner:assertEquals(PromptWriter.withNoText(bare), bare .. line)
+        TestRunner:assertEquals(PromptWriter.withNoText(bare .. line), bare .. line, "never twice")
+    end
+    for _idx, kept in ipairs({
+        'A poster that says "COME TO VARN".',
+        "Large lettering at the bottom: \u{201C}COME TO VARN\u{201D}",
+        "Plakat: \u{201E}Komm nach Varn\u{201C}",
+        "A map with the names of the towns written beside them.",
+        "A cutaway lamp, each part LABELLED.",
+    }) do
+        TestRunner:assertEquals(PromptWriter.withNoText(kept), kept)
+    end
+    TestRunner:assertEquals(PromptWriter.withNoText(nil), nil)
+    -- the line with something after it is the line all the same; one that
+    -- makes an exception is not
+    TestRunner:assert(PromptWriter.hasNoText("A boat at dusk. " .. PromptWriter.NO_TEXT .. " Portrait, 3:4."))
+    TestRunner:assert(not PromptWriter.hasNoText("The picture contains no text, letters, titles or captions other than the name on the bow."))
+end)
+TestRunner:test("the provenance of a picture in the reader's own words", function()
+    TestRunner:assertEquals(PromptWriter.provenance({ model = "m", words = true }), "Prompt written by m from: your words.")
+    local line = PromptWriter.provenance({ failed = "x", words = true })
+    TestRunner:assert(has(line, "so the picture was made from your words as typed."), line)
+end)
+
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

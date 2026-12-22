@@ -23,4 +23,17 @@ S.settle()
 S.wiki("picture-popup.png")
 S.closeAll()
 
+-- A picture in the reader's own words: the general chat window with them
+-- typed, then the popup a tap of its Generate Image opens
+ui.highlight:clear()
+S.plugin:onKOAssistantGeneralChat()
+S.settle()
+S.plugin.current_input_dialog:setInputText("a photo of an owl on a gate at dusk")
+S.settle()
+S.wiki("picture-own-words-window.png")
+S.tap("Generate Image")
+S.settle()
+S.wiki("picture-own-words-popup.png")
+S.closeAll()
+
 S.finish()

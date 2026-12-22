@@ -74,11 +74,12 @@ local Constants = require("koassistant.core.constants")
 --                      provider/model pins and ⚡ session picks win; providers without
 --                      tier placements keep the current model (optional)
 --   local_handler    - Dispatch to a named handler (dialogs handleLocalAction) instead
---                      of the chat pipeline (xray_lookup, image_gen). The details view
---                      hides chat flags, AI settings and prompt sections for these
+--                      of the chat pipeline (xray_lookup, image_gen, image_words). The
+--                      details view hides chat flags, AI settings and prompt sections
+--                      for these
 --   local_note       - Details-view note replacing the generic "local action: no AI
 --                      call is made" line — for local handlers that DO call an API
---                      (image_gen); translated string (optional)
+--                      (image_gen, image_words); translated string (optional)
 --   popup_only       - With menu_button: a button of the dictionary popup alone
 --                      (lookup_chat); the highlight menu's manager does not list it.
 --   keeps_koa_mark   - The button keeps its (KOA) mark where the reader marks only the
@@ -1583,8 +1584,30 @@ function Actions.xrayCategoryKeysFor(selection, artifact_type)
     return keys
 end
 
+-- Generate Image from the reader's own words, with no highlight (B965): one
+-- definition for a book's lists and the general ones (`book+general`), under
+-- an id of its own: `image_gen` is the highlight's, and an id is looked up
+-- across the contexts. What was typed in the chat window is what to draw;
+-- with nothing typed the action asks. Local dispatch to ImageGenerator, as
+-- the highlight's, and hidden while nobody can draw
+-- (ActionService:offersAction).
+local IMAGE_WORDS = {
+    id = "image_words",
+    text = _("Generate Image"),
+    description = _("Draws a picture from your own words: type what to draw, then tap this. With nothing typed, it asks. In a book, the picture can use the book's image style and its X-Ray entries."),
+    context = "book+general",
+    local_handler = "image_words",
+    local_note = _("This action skips the chat pipeline: your words go to the image provider as you typed them, with the style. Prompt → Written by AI, in the popup a tap opens, has the prompt writer turn them into a full prompt first (one more request). In a book, the X-Ray entries on the popup's list go along, and the book's title and author as Send book info says. From the general chat nothing about a book goes along."),
+    requires_image_provider = true,
+    in_general_menu = 1,
+    exclude_from_compact = true,
+    no_duplicate = true,
+    builtin = true,
+}
+
 -- Built-in actions for book context (single book from file browser)
 Actions.book = {
+    image_words = IMAGE_WORDS,
     book_info = {
         id = "book_info",
         -- skip_spoiler nil (2026-08-11, was true): the wiki pattern — the template
@@ -2668,6 +2691,7 @@ Actions.library = {
 
 -- Built-in actions for general context
 Actions.general = {
+    image_words = IMAGE_WORDS,
     news_update = {
         id = "news_update",
         reasoning_config = "off",  -- News fetching doesn't benefit from reasoning

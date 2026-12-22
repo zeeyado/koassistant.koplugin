@@ -3698,7 +3698,7 @@ local SettingsSchema = {
                     items = {
                         {
                             type = "info",
-                            text = _("Generate images from highlighted text (button in the highlight menu)"),
+                            text = _("Pictures from a highlight or your own words"),
                         },
                         {
                             -- A list built when opened (main.lua
@@ -3714,7 +3714,7 @@ local SettingsSchema = {
                                 return T(_("Provider: %1"), require("koassistant.images.image_generator")
                                     .providerOptionText(f, f.image_gen_provider, plugin))
                             end,
-                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it is one of the four that also make images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nReplicate makes images only (it is no chat provider): pick it here, with its API token under Settings → API Keys & Auth.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Another provider… lists every other provider you have set up whose server can be asked for images the same way (Z.AI, for example, with the model ID glm-image), and ends with Add custom provider..., for a server you have not added yet. Apart from Z.AI, KOAssistant has not tested these for images: pick one if its server makes images, then name its image model under Other provider model. A provider outside the four is never used for images unless you pick it.\n\nThe highlight-menu button appears when the provider in effect has an API key. If your chat provider is not one of those four, it appears when an image provider (one of them, or Replicate) has a key, and the first tap asks who makes the images: the image providers with a key, your custom providers, or Another provider… (the answer is saved here)."),
+                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it is one of the four that also make images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nReplicate makes images only (it is no chat provider): pick it here, with its API token under Settings → API Keys & Auth.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Another provider… lists every other provider you have set up whose server can be asked for images the same way (Z.AI, for example, with the model ID glm-image), and ends with Add custom provider..., for a server you have not added yet. Apart from Z.AI, KOAssistant has not tested these for images: pick one if its server makes images, then name its image model under Other provider model. A provider outside the four is never used for images unless you pick it.\n\nGenerate Image appears in the highlight menu and the chat windows when the provider in effect has an API key. If your chat provider is not one of those four, it appears when an image provider (one of them, or Replicate) has a key, and the first tap asks who makes the images: the image providers with a key, your custom providers, or Another provider… (the answer is saved here)."),
                             path = "features.image_gen_provider",
                             default = "auto",
                             options = {
@@ -3864,7 +3864,18 @@ local SettingsSchema = {
                             text = _("Write the prompt with AI"),
                             path = "features.image_gen_writer",
                             default = true,
-                            help_text = _("Before each picture, a text model (Prompt writer, below) writes the prompt the image model receives: from the passage, the text around it, the book's title and author, the book's Background, the X-Ray entries the passage names and your note, under rules that keep it to what the book says (and, with spoiler protection on, to nothing later than the passage).\n\nIt adds one text request (usually a fraction of a cent) and sends that material to the provider of the Prompt writer's model as well: your chat provider, unless Prompt writer names a model of another one. The viewer's caption and the gallery say who wrote the prompt and from what.\n\nOff: the passage goes to the image model framed as before."),
+                            help_text = _("Before each picture of a passage or an X-Ray entry, a text model (Prompt writer, below) writes the prompt the image model receives: from the passage, the text around it, the book's title and author, the book's Background, the X-Ray entries the passage names and your note, under rules that keep it to what the book says (and, with spoiler protection on, to nothing later than the passage).\n\nIt adds one text request (usually a fraction of a cent) and sends that material to the provider of the Prompt writer's model as well: your chat provider, unless Prompt writer names a model of another one. The viewer's caption and the gallery say who wrote the prompt and from what.\n\nOff: the passage goes to the image model framed as before."),
+                        },
+                        -- The reader's own words (B965): who types what to
+                        -- draw writes the prompt, so the writer is opt-in
+                        -- there: read == true (PromptWriter.writerOn)
+                        {
+                            id = "image_gen_words_writer",
+                            type = "toggle",
+                            text = _("Write out your own words with AI"),
+                            path = "features.image_gen_words_writer",
+                            default = false,
+                            help_text = _("For a picture you ask for in your own words (Generate Image in a chat window, without a highlight).\n\nOff: the image model gets your words as you typed them, then the style and, in a book, its title and author and what the X-Ray says of the people and places you name.\n\nOn: the Prompt writer reads them first and writes them out as a full prompt. Everything you asked for stays; what you left open (the light, the distance, the small things) is the writer's to choose. It adds one text request (usually a fraction of a cent).\n\nThe picture's own window has the same choice: Prompt."),
                         },
                         {
                             -- A submenu built when opened (main.lua
@@ -3879,13 +3890,14 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Prompt writer: %1"), require("koassistant.images.image_options").writerModelLabel(f))
                             end,
-                            help_text = _("The model that writes the prompt when Write the prompt with AI is on.\n\nChat model (the default): the model you chat with. Fast model: your chat provider's fast model (or the one a global Fast tier pin names), quicker and cheaper but less careful with the writer's rules. A provider without a fast model uses the chat model either way.\n\nAnother model…: any model of a provider you have set up, picked from your favorites, your recent picks or the full list. A larger model often writes a more detailed prompt. The material then goes to that model's provider."),
+                            help_text = _("The model that writes the prompt when Write the prompt with AI or Write out your own words with AI is on.\n\nChat model (the default): the model you chat with. Fast model: your chat provider's fast model (or the one a global Fast tier pin names), quicker and cheaper but less careful with the writer's rules. A provider without a fast model uses the chat model either way.\n\nAnother model…: any model of a provider you have set up, picked from your favorites, your recent picks or the full list. A larger model often writes a more detailed prompt. The material then goes to that model's provider."),
                             path = "features.image_gen_writer_model",
                             default = "chat",
                             options = IMAGE_WRITER_MODEL_OPTIONS,
                             enabled_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
-                                return f.image_gen_writer ~= false
+                                local writerOn = require("koassistant.images.prompt_writer").writerOn
+                                return writerOn(f) or writerOn(f, true)
                             end,
                         },
                         {
@@ -3925,7 +3937,7 @@ local SettingsSchema = {
                             text = _("Include book title/author in prompt"),
                             path = "features.image_gen_frame_identity",
                             default = true,
-                            help_text = _("Frame image prompts with the book's title and author, so illustrations can match the work's setting and era.\n\nApplies when generating from a book."),
+                            help_text = _("Frame image prompts with the book's title and author, so illustrations can match the work's setting and era.\n\nApplies when generating from a book: from a passage, an X-Ray entry or your own words."),
                         },
                         {
                             id = "image_gen_frame_context",
@@ -3941,7 +3953,7 @@ local SettingsSchema = {
                             text = _("Prompt template…"),
                             callback = "showImageGenPromptTemplate",
                             keep_menu_open = true,
-                            help_text = _("Shows what goes to the models, with your current settings applied: the prompt writer's instructions and the material it reads when Write the prompt with AI is on, and the framed prompt (the writer's fallback, or the prompt itself with the writer off)."),
+                            help_text = _("Shows what goes to the models, with your current settings applied: the prompt writer's instructions and the material it reads when Write the prompt with AI is on, and the framed prompt (the writer's fallback, or the prompt itself with the writer off). The prompt for a picture in your own words follows."),
                             separator = true,
                         },
                         {

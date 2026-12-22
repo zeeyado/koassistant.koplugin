@@ -459,11 +459,44 @@ TestRunner:test("each context table has at least one action", function()
     end
 end)
 
+-- The lists ask who can draw before they show Generate Image (offersAction):
+-- a stand-in answers here
+local function withImageProvider(offered, fn)
+    local ID = "koassistant.images.image_generator"
+    local saved = package.loaded[ID]
+    package.loaded[ID] = { offered = function() return offered end }
+    local ok, err = pcall(fn)
+    package.loaded[ID] = saved
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("Generate Image from the reader's own words: in the general and both book windows, only while somebody can draw (B965)", function()
+    local function has(list)
+        for _, action in ipairs(list) do
+            if action.id == "image_words" then return true end
+        end
+        return false
+    end
+    for _, offered in ipairs({ true, false }) do
+        withImageProvider(offered, function()
+            local service = createService()
+            service:loadActions()
+            for _, ctx_name in ipairs({ "book", "book_filebrowser" }) do
+                TestRunner:assertEqual(has(service:getInputActionObjects(ctx_name)), offered,
+                    ctx_name .. ": there exactly while an image provider can draw")
+            end
+            TestRunner:assertEqual(has(service:getGeneralMenuActionObjects()), offered, "the general chat window too")
+            TestRunner:assertFalse(has(service:getInputActionObjects("highlight")),
+                "a highlight has the passage's own Generate Image")
+        end)
+    end
+end)
+
 TestRunner:test("getInputActionObjects returns enabled actions with correct structure", function()
     local service = createService()
     service:loadActions()
 
-    for _, ctx_name in ipairs({"book", "highlight", "library"}) do
+    withImageProvider(true, function() for _, ctx_name in ipairs({"book", "highlight", "library"}) do
         local objects = service:getInputActionObjects(ctx_name)
         for _, action in ipairs(objects) do
             TestRunner:assertNotNil(action.id,
@@ -473,7 +506,7 @@ TestRunner:test("getInputActionObjects returns enabled actions with correct stru
             TestRunner:assertTrue(action.enabled,
                 ctx_name .. ": input action object '" .. action.id .. "' not enabled")
         end
-    end
+    end end)
 end)
 
 -- ============================================================

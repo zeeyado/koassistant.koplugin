@@ -2249,6 +2249,51 @@ local function runAll()
             end)
         end)
     end)
+    TestRunner:test("the reader's own words refused (B965): theirs to change, from the notice; any other failure says where they are kept", function()
+        withApikeys({ openai = "sk-real-key", gemini = "gm-real-key" }, function()
+            local changed = 0
+            local function own() return { words = true, change_words = function() changed = changed + 1 end } end
+            -- as typed: no writer, so nothing to write more plainly
+            withTransport({ respond = function() return 400, MODERATION end }, function(cap)
+                ImageGenerator._askAndRun("openai", "a duel at dawn", config(), mockSettings({}), nil, own())
+                cap.step()
+                TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try with Gemini | Change the words… | Close")
+                TestRunner:assert(not cap.shown[#cap.shown].title:find("Restore last input", 1, true), "a button, not a hint")
+                cap.tap("Change the words…")
+                TestRunner:assertEquals(changed, 1)
+                TestRunner:assertEquals(#cap.requests, 1, "nothing is sent by it")
+            end)
+            -- written out by AI: the plainer description too
+            withTransport({ respond = function() return 400, MODERATION end }, function(cap)
+                ImageGenerator._askAndRun("openai", "a duel at dawn", config({ image_gen_words_writer = true }),
+                    mockSettings({}), nil, own())
+                cap.step()
+                TestRunner:assertEquals(table.concat(cap.texts(), " | "),
+                    "Try a plainer description | Try with Gemini | Change the words… | Close")
+            end)
+            withTransport({ respond = function() return 500, '{"error":{"message":"upstream down"}}' end }, function(cap)
+                ImageGenerator._askAndRun("openai", "a duel at dawn", config(), mockSettings({}), nil, own())
+                cap.step()
+                local last = cap.shown[#cap.shown]
+                TestRunner:assertEquals(last.buttons, nil, "a server's fault: a notice")
+                TestRunner:assertEquals(last.text, "Image generation failed:\n\nHTTP 500: upstream down\n\n"
+                    .. "Your words are kept: open a chat window and tap the gear ⚙, then \"Restore last input\".")
+            end)
+        end)
+        withApikeys({ openai = "sk-real-key" }, function()
+            -- nobody else to ask: the words alone, for a refused picture and a refused prompt
+            for _idx, answer in ipairs({ MODERATION, MODERATION_INPUT }) do
+                withTransport({ respond = function() return 400, answer end }, function(cap)
+                    ImageGenerator._askAndRun("openai", "a duel at dawn", config(), mockSettings({}), nil,
+                        { words = true, change_words = function() end })
+                    cap.step()
+                    TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Change the words… | Close")
+                    local title = cap.shown[#cap.shown].title
+                    TestRunner:assert(not title:find("nother provider", 1, true), "and no word of another provider: " .. title)
+                end)
+            end
+        end)
+    end)
     TestRunner:test("Google's refusal offers it too; no plainer description where no writer wrote the prompt, no offer for another failure", function()
         withApikeys({ gemini = "gm-real-key", openai = "sk-real-key" }, function()
             withTransport({ respond = function(n)
@@ -6938,6 +6983,258 @@ local function runAll()
                 package.loaded["koassistant.artifacts.action_cache"] = real_ac
                 if not ok then error(err, 0) end
             end)
+        end)
+
+        print("  [A picture in the reader's own words (B965)]")
+        local PromptWriter = require("koassistant.images.prompt_writer")
+        -- The block that lets the words say how the picture is made, as it was
+        -- measured: an earlier wording ("Style: ..., unless the words above say
+        -- otherwise.") drew a photo asked for as an illustration
+        local OWN_KIND = "\n\nIf the words above say what kind of picture this is (a photo, an oil painting, a cartoon), "
+            .. "make exactly that kind of picture. Only if they do not, make it "
+        local AS_DEFAULT = OWN_KIND .. "a book illustration."
+        TestRunner:test("buildWordsPrompt: the words first and unchanged; the style gives way to them; outside a book nothing else", function()
+            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("A photo of an owl.", {}, {}), "A photo of an owl." .. AS_DEFAULT)
+            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("an owl", nil, { image_gen_style = "ink" }),
+                "an owl" .. OWN_KIND .. "an ink drawing.")
+            -- a style typed with a full stop does not end the line early
+            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("an owl", nil,
+                { image_gen_style = "custom", image_gen_style_custom = "a 1920s travel poster." }),
+                "an owl" .. OWN_KIND .. "a 1920s travel poster.")
+            -- a layout the reader picked is asked for whatever the words say, its look with it
+            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("a cartoon of an owl hunting", nil, { image_gen_layout = "storyboard" }),
+                "a cartoon of an owl hunting\n\nThe kind of picture: a wordless storyboard of three or four panels in reading order.")
+            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("the owl's wood", nil, { image_gen_layout = "map", image_gen_style = "ink" }),
+                "the owl's wood\n\nThe kind of picture: a map or diagram, drawn as an ink drawing.")
+            -- nothing says there is to be no text: a poster with a title is the reader's to ask for
+            TestRunner:assert(not ImageGenerator.buildWordsPrompt("a poster that says HOLLOWMERE", {}, {}):find("no text", 1, true))
+        end)
+        TestRunner:test("buildWordsPrompt in a book: who the words name, by the kept look or the description, and the book by the Book info level", function()
+            local meta = { title = "Salt", author = "A. Writer" }
+            local entries = { { name = "Gil Rook", type = "person", description = "Grafts the rows." },
+                { name = "Hollowmere", type = "place", description = "A drowned village." },
+                { name = "Nobody", type = "person" } }
+            local prompt = ImageGenerator.buildWordsPrompt("Gil Rook at Hollowmere", { entries = entries,
+                looks = { { name = "Gil Rook", text = LOOK } }, book_metadata = meta }, {})
+            TestRunner:assert(prompt:find("^Gil Rook at Hollowmere\n\n"), prompt)
+            TestRunner:assert(prompt:find("\n- Gil Rook (person): " .. LOOK .. "\n- Hollowmere (place): A drowned village.\n", 1, true),
+                "the kept look instead of the description, the place by its description: " .. prompt)
+            TestRunner:assert(not prompt:find("Grafts the rows", 1, true), "not both")
+            TestRunner:assert(not prompt:find("Nobody", 1, true), "an entry with nothing to say is no line")
+            TestRunner:assert(prompt:find('the book "Salt" by A. Writer', 1, true), prompt)
+            local title_only = ImageGenerator.buildWordsPrompt("x", { book_metadata = meta, book_info_level = "title" }, {})
+            TestRunner:assert(title_only:find('the book "Salt":', 1, true) and not title_only:find("A. Writer", 1, true), title_only)
+            TestRunner:assertEquals(ImageGenerator.buildWordsPrompt("x", { book_metadata = meta, book_info_level = "none" }, {}),
+                "x" .. AS_DEFAULT, "nothing names the book")
+            TestRunner:assert(not ImageGenerator.buildWordsPrompt("x", { book_metadata = meta }, { image_gen_frame_identity = false })
+                :find("Salt", 1, true), "Include book title/author off")
+        end)
+        TestRunner:test("restyleFramed under the reader's own words: the style asked for now, whatever the words call the picture", function()
+            local prompt = ImageGenerator.buildWordsPrompt("a photo of an owl", nil, { image_gen_style = "ink" })
+            local woodcut = "a photo of an owl\n\nThe kind of picture: a woodcut print, whatever the words above call it."
+            TestRunner:assertEquals(ImageGenerator.restyleFramed(prompt, "a woodcut print", false), woodcut)
+            TestRunner:assertEquals(ImageGenerator.restyleFramed(woodcut, "a book illustration", true),
+                "a photo of an owl\n\nThe kind of picture: a book illustration, whatever the words above call it.",
+                "again, and to the default: swapped, never added to")
+            local panels = ImageGenerator.buildWordsPrompt("an owl hunting", nil, { image_gen_layout = "storyboard" })
+            TestRunner:assertEquals(ImageGenerator.restyleFramed(panels, "a pencil sketch", false),
+                "an owl hunting\n\nThe kind of picture: a pencil sketch, whatever the words above call it.")
+            -- what the reader wrote in several paragraphs stays whole
+            local long = ImageGenerator.buildWordsPrompt("An owl.\n\nStyle: like my aunt's drawings.", nil, {})
+            TestRunner:assertEquals(ImageGenerator.restyleFramed(long, "a pencil sketch", false),
+                "An owl.\n\nStyle: like my aunt's drawings.\n\nThe kind of picture: a pencil sketch, whatever the words above call it.")
+        end)
+        -- The run, with the book's X-Ray and its kept looks
+        local function withXray(book, fn)
+            local Gates = require("koassistant.request.privacy_gates")
+            local real_ac, real_overrides = package.loaded["koassistant.artifacts.action_cache"], Gates.bookOverrides
+            package.loaded["koassistant.artifacts.action_cache"] = { parsedXrayFor = function(file)
+                return file == book and { data = xrayData(), entry = { used_book_text = true } } or nil
+            end }
+            Gates.bookOverrides = function() return {} end
+            local ok, err = pcall(withApikeys, { openai = "sk-real-key" }, fn)
+            package.loaded["koassistant.artifacts.action_cache"], Gates.bookOverrides = real_ac, real_overrides
+            if not ok then error(err, 0) end
+        end
+        TestRunner:test("the run: as typed unless the reader turned the writer on for their own words; a passage's setting decides nothing here", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                for _idx, features in ipairs({ {}, { image_gen_writer = true }, { image_gen_writer = false } }) do
+                    withRun("unused", function(cap)
+                        ImageGenerator._askAndRun("openai", "a photo of an owl", config(features), mockSettings({}), nil, { words = true })
+                        TestRunner:assertEquals(cap.writer, nil, "no text request")
+                        for _j, w in ipairs(cap.shown) do
+                            TestRunner:assertEquals(w.buttons, nil, "and no question: the words are the reader's own")
+                        end
+                        TestRunner:assertEquals(cap.image.prompt,
+                            ImageGenerator.buildWordsPrompt("a photo of an owl", nil, {}))
+                    end)
+                end
+                withRun("A photograph of a barn owl on a post at dusk. The sign says \"KEEP OUT\".", function(cap)
+                    ImageGenerator._askAndRun("openai", "a photo of an owl on a sign that says KEEP OUT",
+                        config({ image_gen_words_writer = true, image_gen_writer = false }), mockSettings({}), nil, { words = true })
+                    TestRunner:assert(cap.writer, "the writer reads them")
+                    local system = cap.writer.cfg.system.text
+                    TestRunner:assertEquals(system, PromptWriter.wordsSystemText({}), "with no book, nothing about one")
+                    local material = cap.writer.messages[#cap.writer.messages].content
+                    TestRunner:assert(material:find("<reader_request>a photo of an owl on a sign that says KEEP OUT</reader_request>", 1, true), material)
+                    TestRunner:assert(not material:find("<passage>", 1, true), material)
+                    TestRunner:assertEquals(cap.image.prompt,
+                        "A photograph of a barn owl on a post at dusk. The sign says \"KEEP OUT\".",
+                        "its answer whole: no line that forbids the words the reader asked for")
+                end)
+                -- the writer fails: the words as typed
+                withRun(false, function(cap)
+                    ImageGenerator._askAndRun("openai", "an owl", config({ image_gen_words_writer = true }), mockSettings({}), nil, { words = true })
+                    TestRunner:assertEquals(cap.image.prompt, ImageGenerator.buildWordsPrompt("an owl", nil, {}))
+                    TestRunner:assert(cap.status_text:find("drawing from your words as typed", 1, true), cap.status_text)
+                end)
+            end)
+        end)
+        TestRunner:test("the run in a book: the picked entries go along as typed too, asked for as X-Ray descriptions are; the writer reads the same", function()
+            withBook(function(book, store)
+                withXray(book, function()
+                    store.data[ImageGenerator.LOOKS_KEY] = { ["gil rook"] = { name = "Gil Rook", text = LOOK } }
+                    local info = { file = book, title = "Salt" }
+                    local function opts() return { words = true, picked = { "Gil Rook" },
+                        book_metadata = { title = "Salt", author = "A" } } end
+                    withRun("unused", function(cap)
+                        ImageGenerator._askAndRun("openai", "Gil Rook at the gate", config({ enable_book_text_extraction = true }),
+                            mockSettings({}), info, opts())
+                        TestRunner:assertEquals(cap.writer, nil)
+                        TestRunner:assert(cap.image.prompt:find("- Gil Rook (person): " .. LOOK, 1, true), cap.image.prompt)
+                        TestRunner:assert(cap.image.prompt:find('"Salt" by A', 1, true), cap.image.prompt)
+                        -- a name the words hold and the reader took off the list stays out
+                        local o = opts()
+                        o.picked = {}
+                        ImageGenerator._askAndRun("openai", "Gil Rook at the gate", config({ enable_book_text_extraction = true }),
+                            mockSettings({}), info, o)
+                        TestRunner:assert(not cap.image.prompt:find("- Gil Rook", 1, true), cap.image.prompt)
+                    end)
+                    -- book text on Ask: the question names the descriptions, and only the image provider
+                    withRun("unused", function(cap)
+                        ImageGenerator._askAndRun("openai", "Gil Rook at the gate", config({}), mockSettings({}), info, opts())
+                        TestRunner:assertEquals(cap.image, nil, "nothing sent before the answer")
+                        local title = cap.shown[1] and cap.shown[1].title or ""
+                        TestRunner:assert(title:find("Gil Rook", 1, true) and title:find("OpenAI", 1, true), title)
+                        TestRunner:assert(not title:find("write the prompt", 1, true), "nobody writes it: " .. title)
+                    end)
+                    withRun("A lean man at a gate.", function(cap)
+                        local o = opts()
+                        o.background, o.spoiler = "Cornwall", true
+                        ImageGenerator._askAndRun("openai", "Gil Rook at the gate",
+                            config({ enable_book_text_extraction = true, image_gen_words_writer = true }), mockSettings({}), info, o)
+                        local material = cap.writer.messages[#cap.writer.messages].content
+                        TestRunner:assert(material:find('<look of="Gil Rook"', 1, true), material)
+                        TestRunner:assert(material:find("<background>Cornwall</background>", 1, true), material)
+                        TestRunner:assertEquals(cap.writer.cfg.system.text, PromptWriter.wordsSystemText({ entries = true,
+                            book = true, background = true, looks = true, spoiler = true }))
+                    end)
+                end)
+            end)
+        end)
+        TestRunner:test("the popup in the reader's own words: the words on a row of their own, the entries live either way, Prompt on As you typed it", function()
+            withBook(function(book, store)
+                withBox(function(ui)
+                    local data = xrayData()
+                    local features = { image_gen_provider = "openai" }
+                    local popup
+                    local plugin = {
+                        settings = { data = { features = features },
+                            readSetting = function(_self, k) return k == "features" and features or nil end,
+                            saveSetting = function(_self, k, v) if k == "features" then features = v end end,
+                            flush = function() end },
+                        updateConfigFromSettings = function() end,
+                        getCurrentModel = function() return "claude-big" end,
+                        imageStyleItems = function() return {} end,
+                        showQuickSettingsPopup = function(_self, title, items, _close, on_close)
+                            popup = { title = title, items = items, on_close = on_close }
+                        end,
+                    }
+                    local rebuilt = 0
+                    local state = {}
+                    local spec = { words = true, writer = true, book = book, xray = data, state = state }
+                    local function rowsOf()
+                        local ids, by = {}, {}
+                        for _idx, r in ipairs(ImageOptions.rows(plugin, spec, function() rebuilt = rebuilt + 1 end)) do
+                            ids[#ids + 1] = r.id
+                            by[r.id] = r
+                        end
+                        return table.concat(ids, ","), by
+                    end
+                    withApikeys({ openai = "sk-real-key" }, function()
+                        local ids, by = rowsOf()
+                        TestRunner:assertEquals(ids, "words,picture,prompt,style,look,drawn")
+                        TestRunner:assertEquals(by.words.items[1].text, "What to draw…", "nothing typed yet")
+                        TestRunner:assertEquals(#by.picture.items, 1, "the entries, and no note: the words say it all")
+                        TestRunner:assertEquals(by.prompt.items[1].text, "Prompt: As you typed it ▾")
+                        -- the box: the words, then the entries they name on the list
+                        by.words.items[1].callback()
+                        local box = ui.boxes[#ui.boxes]
+                        TestRunner:assertEquals(box.title, "What to draw")
+                        TestRunner:assertEquals(box.input, "")
+                        box.typed = "Gil Rook at Hollowmere, at dusk"
+                        ui.tap(box, "OK")
+                        TestRunner:assertEquals(state.words, "Gil Rook at Hollowmere, at dusk")
+                        TestRunner:assertEquals(table.concat(state.picked, "|"), "Gil Rook|Hollowmere")
+                        TestRunner:assertEquals(rebuilt, 1)
+                        store.data[ImageGenerator.LOOKS_KEY] = { ["gil rook"] = { name = "Gil Rook", text = LOOK } }
+                        ids, by = rowsOf()
+                        TestRunner:assertEquals(ids, "words,picture,kept_look,prompt,style,look,drawn", "a kept look goes as typed too")
+                        TestRunner:assertEquals(by.words.items[1].text, "What to draw: Gil Rook at Hollowmere, at dusk")
+                        TestRunner:assert(by.picture.items[1].enabled ~= false, "the entries go along without a writer")
+                        -- other words: the entries the first ones brought go, a hand pick stays
+                        state.picked[#state.picked + 1] = "Mara Venn"
+                        by.words.items[1].callback()
+                        box = ui.boxes[#ui.boxes]
+                        TestRunner:assertEquals(box.input, "Gil Rook at Hollowmere, at dusk", "the words, to change")
+                        box.typed = "Hollowmere in the snow"
+                        ui.tap(box, "OK")
+                        TestRunner:assertEquals(table.concat(state.picked, "|"), "Hollowmere|Mara Venn")
+                        -- an emptied box and a Cancel leave the words that were there
+                        select(2, rowsOf()).words.items[1].callback()
+                        box = ui.boxes[#ui.boxes]
+                        box.typed = "  "
+                        ui.tap(box, "OK")
+                        TestRunner:assertEquals(state.words, "Hollowmere in the snow")
+                        -- the Prompt list: as typed first; a pick is this kind's own setting
+                        by.prompt.items[1].callback()
+                        TestRunner:assertEquals(popup.title, "Prompt")
+                        TestRunner:assertEquals(popup.items[1].text, "Your words as you typed them, with the style")
+                        TestRunner:assert(popup.items[1].checked_func() and not popup.items[2].checked_func())
+                        popup.items[2].callback()
+                        TestRunner:assertEquals(features.image_gen_words_writer, true)
+                        TestRunner:assertEquals(features.image_gen_writer, nil, "a passage's setting is left alone")
+                        ids, by = rowsOf()
+                        TestRunner:assertEquals(by.prompt.items[1].text, "Prompt: Written by AI ▾")
+                        by.prompt.items[1].callback()
+                        popup.items[1].callback()
+                        TestRunner:assertEquals(features.image_gen_words_writer, false)
+                        -- without a book: no entries, the words and the settings
+                        spec.xray, spec.book = nil, nil
+                        TestRunner:assertEquals(rowsOf(), "words,prompt,style,look,drawn")
+                    end)
+                end)
+            end)
+        end)
+        TestRunner:test("Settings: Write out your own words with AI is off by default, and Prompt writer is live while either writes", function()
+            local schema = require("koassistant.ui.settings_schema")
+            TestRunner:assertEquals(schema:getItemById("image_gen_words_writer").default, false)
+            TestRunner:assert(not PromptWriter.writerOn({}, true) and PromptWriter.writerOn({}), "their own defaults")
+            local writer = schema:getItemById("image_gen_writer_model")
+            local function live(features)
+                return writer.enabled_func({ settings = { readSetting = function() return features end } })
+            end
+            TestRunner:assertEquals(live({}), true)
+            TestRunner:assertEquals(live({ image_gen_writer = false }), false)
+            TestRunner:assertEquals(live({ image_gen_writer = false, image_gen_words_writer = true }), true)
+        end)
+        TestRunner:test("the template shown for it: the words as typed, or the writer's instructions and the fallback", function()
+            local plain = ImageGenerator.wordsTemplateText({})
+            TestRunner:assert(plain:find("^{your words}\n\n"), plain)
+            TestRunner:assert(plain:find("{book title}", 1, true) and plain:find("Only if they do not, make it a book illustration.", 1, true), plain)
+            local written = ImageGenerator.wordsTemplateText({ image_gen_words_writer = true })
+            TestRunner:assert(written:find("<reader_request>{your words}</reader_request>", 1, true), written)
+            TestRunner:assert(written:find(plain, 1, true), "the fallback is the plain one")
         end)
     end
 

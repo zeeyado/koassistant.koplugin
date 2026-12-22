@@ -7,9 +7,9 @@ KOAssistant works in four contexts: a passage you highlight, a book, your librar
 | Context | How you start it | Built-in actions |
 |---|---|---|
 | **Highlight** | Select text in a book, then tap **Chat/Action** in the highlight menu. See [Highlight mode](#highlight-mode) | Explain, Quick Explain, ELI5, Summarize, Elaborate, Connect, Connect (With Notes), Explain in Context, Analyze in Context, Thematic Connection, Fact Check, Counterpoint, Current Context, Translate, AI Wiki, Grammar, Dictionary, Quick Define, Deep Analysis, Look up in X-Ray, Generate Image |
-| **Book** | Long-press a book in the file browser, then **Chat/Action**; while reading, Settings → Book Chat/Action or a gesture. See [Book/document mode](#bookdocument-mode) | About, Find Similar, Suggest from Library, About Author, Historical Context, Related Thinkers, Reviews, X-Ray, X-Ray (Simple), Recap, Analyze Notes, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Document Analysis, Document Summary, Extract Key Insights |
+| **Book** | Long-press a book in the file browser, then **Chat/Action**; while reading, Settings → Book Chat/Action or a gesture. See [Book/document mode](#bookdocument-mode) | About, Find Similar, Suggest from Library, About Author, Historical Context, Related Thinkers, Reviews, X-Ray, X-Ray (Simple), Recap, Analyze Notes, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Document Analysis, Document Summary, Extract Key Insights, Generate Image |
 | **Library** | Settings → Library Chat/Action, the Quick Settings panel, a gesture, or several books selected in the file browser. See [Library mode](#library-mode) | Next Read, Discover New, Analyze Library, Challenge My Taste, Compare, Find Common Themes, Analyze Collection, Quick Summaries, Reading Order, Recommend, Analyze Notes |
-| **General** | Settings → General Chat/Action, the Quick Settings panel, or a gesture. See [General chat](#general-chat) | News Update |
+| **General** | Settings → General Chat/Action, the Quick Settings panel, or a gesture. See [General chat](#general-chat) | Generate Image, News Update |
 
 - **Twelve actions work with your library:** the eleven library actions (four scan-based, seven that work on books you select) and Suggest from Library, a book action that uses library data.
 - **Fact Check, Current Context, Reviews and News Update use web search**, which works with Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI, Qwen and DeepSeek (`deepseek-flash`). See [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
@@ -53,7 +53,7 @@ Two faster routes skip the dialog:
 | **Look up in X-Ray** | Local, no AI call, works offline: searches the book's X-Rays (the main one and section X-Rays) by name and alias for the selected text. An exact match opens that entry (or its compact entity card first), several entries with the same name give a short chooser, and partial matches open a results list grouped by X-Ray. In the highlight menu and the dictionary popup, only when the book has an X-Ray. See [Using X-Ray](Using-X-Ray) |
 | **Generate Image** | Turns the selected text into an image (below) |
 
-**Generate Image** is a highlight action like the others, last in the highlight menu by default, but it goes to an image-generation provider (OpenAI, xAI, Gemini, OpenRouter or Replicate, or another provider of yours that you pick for images) instead of the chat pipeline, with its own provider, model and settings. Its **Generate Image** button shows when the image provider in effect can generate images and has an API key, or, while the image Provider setting is on Follow main provider and your chat provider is not one of the image providers, when any image provider has a key (the first tap asks who makes your images), and you place it from the Highlight Menu manager like any other highlight action. Where images are kept, the Generated Images gallery and each book's images: [Image Generation](Image-Generation).
+**Generate Image** is a highlight action like the others, last in the highlight menu by default, but it goes to an image-generation provider (OpenAI, xAI, Gemini, OpenRouter or Replicate, or another provider of yours that you pick for images) instead of the chat pipeline, with its own provider, model and settings. Its **Generate Image** button shows when the image provider in effect can generate images and has an API key, or, while the image Provider setting is on Follow main provider and your chat provider is not one of the image providers, when any image provider has a key (the first tap asks who makes your images), and you place it from the Highlight Menu manager like any other highlight action. Where images are kept, the Generated Images gallery and each book's images: [Image Generation](Image-Generation). The book and general windows have a **Generate Image** of their own, which draws what you type ([A picture in your own words](Image-Generation#a-picture-in-your-own-words)).
 
 **What the AI sees:** your highlighted text, plus the document's metadata (title and author, as set by [Book info](Privacy-and-Data#what-gets-sent); Translate, Dictionary, Quick Define, Deep Analysis and Grammar leave it out). Explain in Context and Analyze in Context also use extracted document text to understand the surrounding content. Custom actions can use reading progress, chapter info, your highlights and annotations, the notebook, and extracted book text, depending on the action's settings and your [privacy settings](Privacy-and-Data). See [Template Variables](Template-Variables).
 
@@ -161,6 +161,7 @@ Some actions work from the file browser, using the document's metadata (title, a
 | **Document Summary** | Comprehensive summary, saved as a Summary artifact that other actions can use as their document source. Supports section scope. ⚠️ *Requires: book text (asked the first time)* |
 | **Extract Key Insights** | The most important takeaways: ideas worth remembering, novel perspectives, actionable conclusions. Source selection: full text, summary, or AI knowledge. Supports section scope |
 | **Suggest from Library** | What to read next from your own library, based on the current book and your reading patterns. Also offered by the end-of-book popup. ⚠️ *Requires: Library Scan and a folder ticked for the run ([the folder window](Privacy-and-Data#the-folder-window))* |
+| **Generate Image** | A picture in your own words: type what to draw, then tap it. The entries of the book's X-Ray that your words name, and the book's image style, go along. Shown while an image provider is set up. See [Image Generation](Image-Generation#a-picture-in-your-own-words) |
 
 **What the AI sees:** the document's metadata (title, author, and the DOI when one is detected). How much book information goes with freeform chats and book-aware actions is set in **Settings → Privacy & Data → Book info**: None, Title only, Title & author (the default), or Title, author & position, which adds reading progress, chapter and page when Reading position is on (a book that is not open sends its saved progress only). A book whose metadata has no title is named by its file name, as a file name: an action's context line says the metadata has no title and gives the name, and the action's own words say "this book" (an AI title set in Book Settings counts as a title). None sends nothing that names the book, the title in an action's own prompt included, so the actions that answer only from what the AI knows about the book (About, Find Similar, Reviews and the like) say they cannot run ([Privacy and Data](Privacy-and-Data#what-gets-sent)). For Analyze Notes: your annotations. For full-document actions: the entire document text. For Suggest from Library: your library catalog (title, author, series, reading status, and progress for the books you are reading or have on hold). For library scan actions, when reading habits are allowed: curated engagement groups (lists of books sorted by reading patterns; see [Privacy and Data](Privacy-and-Data)).
 
@@ -210,6 +211,7 @@ A free-form conversation without document context. If you start it while a book 
 
 | Action | What it does |
 |---|---|
+| **Generate Image** | A picture of anything, in your own words: type what to draw, then tap it. Shown while an image provider is set up. See [Image Generation](Image-Generation#a-picture-in-your-own-words) |
 | **News Update** | Today's top news stories from Al Jazeera, with links. ⚠️ *Requires: Web Search* |
 
 News Update is in the gesture menu by default but not in the general input dialog; to add it there, see [Actions in the input dialog](#actions-in-the-input-dialog). It shows the per-action web search override (`enable_web_search = true`): even with web search off globally, this action uses it. See [Reasoning, Web Search and Book Tools](Reasoning-Web-Search-and-Book-Tools).
@@ -250,11 +252,11 @@ Under the text field come, in order:
 | Context | Default actions |
 |---|---|
 | **Highlight** | ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint, Explain in Context, Translate, Explain, Summarize |
-| **Book** | About, Find Similar, Key Arguments, Counterarguments, Extract Key Insights, Discussion Questions, About Author, Reviews |
-| **Closed Book (file browser)** | About, Find Similar, Analyze Notes, Related Thinkers, About Author, Historical Context, Reviews, Suggest from Library, X-Ray (Simple) |
+| **Book** | About, Find Similar, Key Arguments, Counterarguments, Extract Key Insights, Discussion Questions, About Author, Reviews, Generate Image |
+| **Closed Book (file browser)** | About, Find Similar, Analyze Notes, Related Thinkers, About Author, Historical Context, Reviews, Suggest from Library, X-Ray (Simple), Generate Image |
 | **X-Ray Chat** | Explain, Elaborate, ELI5, Fact Check, Connect |
 | **Library** | Next Read, Discover New, Analyze Library, Challenge My Taste, Compare, Find Common Themes, Analyze Collection, Quick Summaries, Reading Order, Recommend, Analyze Notes |
-| **General** | None: use Send for freeform chat |
+| **General** | Generate Image; use Send for freeform chat |
 
 X-Ray Chat is the chat that "Chat about this" opens from an X-Ray entry ([Using X-Ray](Using-X-Ray)); Explain in Context and Analyze in Context are not offered there.
 
@@ -266,7 +268,9 @@ To change which actions appear:
 - **In the Action Manager** (Settings → Actions & Prompts → Manage Actions): hold an action → **+ Input Dialog** adds it to its context's dialog.
 - **For any context:** Settings → Menus & Buttons → Input Dialog Actions, then pick Book, Closed Book, Highlight, X-Ray Chat, Library or General.
 
-The general input dialog shows only actions you have added; it starts empty. To add one, open Settings → Actions & Prompts → Manage Actions, find the action under the **General Context** heading, hold it, and tap **+ General Input**.
+Generate Image shows in these windows only while an image provider is set up.
+
+The general input dialog starts with Generate Image alone and shows the actions you add. To add one, open Settings → Actions & Prompts → Manage Actions, find the action under the **General Context** heading, hold it, and tap **+ General Input**.
 
 Actions that need web search, such as News Update, are in the gesture menu by default but not in the input dialog, so readers without a provider that can search don't see them. Add them as above if your provider can search ([which ones can](#the-four-contexts)).
 
