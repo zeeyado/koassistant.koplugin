@@ -2568,6 +2568,23 @@ end
 --         it follows the reader's web search value and that is on
 --     ⚡  the action takes the Quick preset and this tap runs with it
 --
+-- A mark CROSSED OUT says the thing is asked for and this tap will not do it
+-- (B920; koassistant/ui/mark_font.lua draws them). They stand after the marks
+-- of what the tap uses, and only for a contradiction:
+--   the tap is refused   the action needs a kind of data that is on Never,
+--                        or that is switched off for this action: that kind
+--                        crossed out, and no other mark
+--   it cannot            the action always searches the web, and nothing here
+--                        can
+--   the preset           the action follows Web or Tools, that is on, and the
+--                        Quick preset turns it off for this tap
+--   the action itself    a chip of the window the button stands in is on, and
+--                        the action does not take it (chips = true)
+-- A kind the action merely uses, on Never, has no mark at all: the run goes
+-- without it. A search of the book is not crossed out beside the book's text:
+-- the action has the book. What an action takes of the chips is told in words
+-- by its long-press menu (ActionHold.chipFacts), from the same functions.
+--
 -- What decides "as they are now" is handed in by the place (opts):
 --   usable              { kind = false } for a kind Privacy & Data holds back
 --                       (Never) for this book and provider: no mark for it
@@ -2597,6 +2614,18 @@ end
 --   quick_on            Quick is on for a tap here
 --   quick_web_strip, quick_tools_strip   the Quick preset turns that off
 --                       for an action that takes it
+--   tools_on            Tools is switched on here and can run (the window's
+--                       chip; elsewhere the book's value over the setting)
+--   research            what the book says about Research Mode (researchOf):
+--                       an action that never searches follows the web search
+--                       value in it when it says so (webRule)
+--   can_pick_source     the scope and source popup can open for a tap here (the
+--                       buttons are about the open book): where the book's text
+--                       is on Never it opens with AI knowledge picked, and such
+--                       a run follows the web search value too
+--   chips               the button stands in a window beside its chips: one
+--                       that is on and that the action does not take is
+--                       crossed out on its button
 -- A place where a tap RUNS the action hands them in (the input window its
 -- chips, any other place tapIndicatorOpts). A list that only names actions
 -- (the managers, a picker of which action a hold runs) hands none and says
@@ -2646,6 +2675,122 @@ function ActionService.offersBookSearch(action)
     return not requiresBookText(action)
 end
 
+--- Whether an action takes the Quick preset: it says so, and it saves no
+--- result (the bake refuses the preset for one that does, whatever the flag:
+--- RunOptions.isModelOnly). THE answer of the marks and of the hold menu's line.
+--- @param action table|nil
+--- @return boolean
+function ActionService.takesQuick(action)
+    return type(action) == "table" and action.accept_quick_answer == true
+        and not require("koassistant.request.run_options").isModelOnly(action)
+end
+
+--- Whether a run of an action is in Research Mode. THE rule of the request
+--- (Dialogs, handlePredefinedPrompt) and of the marks. In this order: the type
+--- set for X-Rays, for a run that builds one (Academic is the research one);
+--- the action's own value; the book's. Pure.
+--- @param action table|nil
+--- @param run table { research = BookSettings.resolveResearch's answer for the
+---   run's book, false for a run about no book (B420); xray_type = the type set
+---   for the book's X-Rays, for a run that builds one alone }
+--- @return boolean
+function ActionService.runsInResearch(action, run)
+    if run.xray_type then return run.xray_type == "academic" end
+    if type(action) == "table" and type(action.research_mode) == "boolean" then
+        return action.research_mode
+    end
+    return run.research == true
+end
+
+--- What a run of an action does about the web: "always", "follows" (the
+--- reader's web search value) or "never". The action's own flag says it
+--- (enable_web_search), and a "never" becomes "follows" for two kinds of run:
+---   research   Research Mode is on for it and the action says so
+---              (doi_web_override): a paper gains from the web
+---   source     it answers from AI knowledge, with none of the book's text to
+---              hold on to (the source popup's pick)
+--- THE rule of the request (handlePredefinedPrompt) and of the marks. Pure.
+--- @param action table
+--- @param run table|nil { research = runsInResearch's answer, source = the
+---   run's source ("ai_knowledge", ...) }
+--- @return string
+function ActionService.webRule(action, run)
+    if action.enable_web_search == true then return "always" end
+    if action.enable_web_search ~= false then return "follows" end
+    if run and ((run.research == true and action.doi_web_override == true)
+            or run.source == "ai_knowledge") then
+        return "follows"
+    end
+    return "never"
+end
+
+--- What a book says about Research Mode, for the marks (opts.research).
+--- @param ds table|nil the book's settings
+--- @param features table
+--- @param doi string|nil the book's DOI where it is known: a run on the book
+---   itself reads it, a passage's run does not
+--- @return table { passage = boolean, book = boolean, xray_type = string|nil }
+function ActionService.researchOf(ds, features, doi)
+    local BookSettings = require("koassistant.books.book_settings")
+    return {
+        passage = BookSettings.resolveResearch(ds, features),
+        book = BookSettings.resolveResearch(ds, features, { doi = doi or nil }),
+        xray_type = (BookSettings.resolveXrayType(ds, features)),
+    }
+end
+
+-- The run a tap starts, as far as the web rule reads it (webRule's `run`),
+-- from the place's state. nil = a list that only names the action
+local function runFor(action, opts, no_text)
+    if not opts then return nil end
+    local on_book = (action.original_context or action.context) == "book"
+    local book = opts.research or {}
+    local run = { research = ActionService.runsInResearch(action, {
+        research = (on_book and book.book) or (not on_book and book.passage) or false,
+        xray_type = action.id == "xray" and action.cache_as_xray and book.xray_type or nil,
+    }) }
+    -- The source popup opens with AI knowledge picked where the book's text
+    -- may not go and the action can do without it; a run with the popup
+    -- skipped names no source then
+    if no_text and opts.can_pick_source and action.source_selection == true
+            and (on_book or action.skip_source_popup ~= true) and not requiresBookText(action) then
+        run.source = "ai_knowledge"
+    end
+    return run
+end
+
+-- The marks of what a tap is refused for: a kind of data the action names in
+-- its `requires` that is on Never here, or whose switch the action itself has
+-- off (the rule of AskGPT:_checkRequirements, which then says so in words)
+local function refusedFor(action, may)
+    local marks = {}
+    for _idx, r in ipairs(action.requires or {}) do
+        if r == "book_text" then
+            if action.use_book_text == false or not may("book_text") then marks[#marks + 1] = "book_text" end
+        elseif r == "highlights" then
+            if not (action.use_highlights or action.use_annotations) or not may("highlights") then
+                marks[#marks + 1] = "highlights"
+            end
+        elseif r == "library" then
+            if action.use_library == false or not may("book_list") then marks[#marks + 1] = "library" end
+        end
+    end
+    return marks
+end
+
+--- The action's name with its marks: what the tap uses, then what was asked
+--- for and is not used, crossed out (none where KOReader cannot draw them).
+local function withMarks(text, used, crossed)
+    local parts = {}
+    for _idx, mark in ipairs(used) do parts[#parts + 1] = mark end
+    if #crossed > 0 then
+        local MarkFont = require("koassistant.ui.mark_font")
+        for _idx, name in ipairs(crossed) do parts[#parts + 1] = MarkFont.crossed(name) end
+    end
+    if #parts == 0 then return text end
+    return text .. " " .. table.concat(parts)
+end
+
 -- @param action: Action definition table (needs flag fields)
 -- @param features: Features settings table (needs enable_data_access_indicators, enable_web_search)
 -- @param opts: optional, the place's state (above)
@@ -2659,28 +2804,40 @@ function ActionService.getActionDisplayText(action, features, opts)
     local M = ActionService.MARKS
     local usable = opts and opts.usable or nil
     local function may(kind) return not (usable and usable[kind] == false) end
-    local takes_quick = action.accept_quick_answer == true
+    local takes_quick = ActionService.takesQuick(action)
+    -- (a button that sends no request of its own follows no chip: Generate
+    -- Image, the X-Ray lookup, the model button)
+    local is_request = not action.local_handler and not action.menu_button
+    local beside_chips = opts ~= nil and opts.chips == true and is_request
     local indicators = {}
+    local crossed = opts and refusedFor(action, may) or {}
+    if #crossed > 0 then return withMarks(text, indicators, crossed) end
 
     -- The book: a search of it where this tap searches, else its text. Never
     -- both: one run takes one of them. The search is what the scope and source
     -- popup opens with, and what a run with the popup skipped takes, by one
     -- rule at every door (Dialogs.defaultSource, B974).
-    local searches = false
-    if opts ~= nil and not (opts.quick_tools_strip and takes_quick) then
+    local searches, could_search = false, false
+    if opts ~= nil then
         if ActionService.offersBookSearch(action) then
-            searches = opts.book_search == true
+            could_search = opts.book_search == true
         elseif action.smart_retrieval == true and action.source_selection ~= true then
             -- flagged, with no popup to pick the search in: a direct tap
             -- gathers silently where the book's text is on Allow
-            searches = opts.book_gather == true
+            could_search = opts.book_gather == true
         end
+        searches = could_search and not (opts.quick_tools_strip and takes_quick)
     end
     if searches then
         table.insert(indicators, M.book_search)
     elseif (action.use_book_text or action.use_xray_cache
             or action.use_analyze_cache or action.use_summary_cache) and may("book_text") then
         table.insert(indicators, M.book_text)
+    end
+    if opts and opts.tools_on and not searches and is_request then
+        if could_search or (beside_chips and not opts.quick_tools_strip and #indicators == 0) then
+            table.insert(crossed, "book_search")
+        end
     end
     -- Highlights with their notes; highlights alone where the notes are held
     -- back (the request then carries the highlights without them)
@@ -2707,27 +2864,35 @@ function ActionService.getActionDisplayText(action, features, opts)
         effective_web = opts.effective_web_search == true
     end
     local own_target = action.provider ~= nil or action.model ~= nil or action.model_tier ~= nil
+    local web_rule = ActionService.webRule(action, runFor(action, opts, not may("book_text")))
     if action.local_handler then
         -- Runs a handler of its own (Generate Image, the X-Ray lookup): no search is sent
     elseif opts and opts.web_supported == false and not own_target then
         -- Nothing can search here (the Web chip reads "N/A"). An action with a
         -- provider, a model or a tier of its own goes elsewhere: not judged here
-    elseif action.enable_web_search == true then
+        if web_rule == "always" then table.insert(crossed, "web") end
+    elseif web_rule == "always" then
         table.insert(indicators, M.web)
-    elseif action.enable_web_search == nil and effective_web
-        and not (opts and opts.quick_web_strip and takes_quick) then
+    elseif web_rule == "follows" and effective_web then
         -- quick_web_strip: under the ⚡ preset an ACCEPTING action's send has
         -- web stripped at the bake; the others ignore Quick and keep the value
-        table.insert(indicators, M.web)
+        if opts and opts.quick_web_strip and takes_quick then
+            table.insert(crossed, "web")
+        else
+            table.insert(indicators, M.web)
+        end
+    elseif effective_web and beside_chips and not opts.quick_web_strip then
+        -- the action never searches, and the window's Web chip reads On
+        -- (under the preset it reads Off, whatever stands behind it)
+        table.insert(crossed, "web")
     end
     if opts and opts.quick_on and takes_quick then
         table.insert(indicators, M.quick)
+    elseif beside_chips and opts.quick_on then
+        table.insert(crossed, "quick")
     end
 
-    if #indicators > 0 then
-        text = text .. " " .. table.concat(indicators)
-    end
-    return text
+    return withMarks(text, indicators, crossed)
 end
 
 --- Which kinds of the reader's data Privacy & Data lets a request carry, for
@@ -2765,6 +2930,10 @@ end
 ---   book gather  whether a tap there gathers with no question (the same,
 ---                with the book's text on Allow): an action flagged for the
 ---                search that has no popup
+---   tools on     whether Tools is switched on for this book and can run
+---   research     what the book says about Research Mode (a DOI found by an
+---                earlier run included)
+---   source popup whether the scope and source popup can open there
 ---   usable       the kinds Privacy & Data does not hold back for this book
 ---                (usableKinds)
 --- Until B920's first step only the input window handed its state in: every
@@ -2807,14 +2976,18 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path)
     local open_file = ui and ui.document and ui.document.file
     local about_open = open_file ~= nil
         and (document_path == nil or SafeDocSettings.samePath(open_file, document_path))
+    local can_look = about_open
+        and require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(probe, ui, { offer = true }) == true
     return {
         effective_web_search = web == true,
         web_supported = can_search,
         quick_on = quick_on,
         quick_web_strip = Dialogs.quickPresetForces("web", quick_on, preset),
         quick_tools_strip = Dialogs.quickPresetForces("tools", quick_on, preset),
-        book_search = about_open
-            and require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(probe, ui, { offer = true }) == true,
+        book_search = can_look,
+        tools_on = can_look and BookSettings.resolveBookTools(ds, features) == true,
+        research = ActionService.researchOf(ds, features, ds and ds:readSetting("koassistant_doi")),
+        can_pick_source = about_open,
         book_gather = about_open
             and require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(probe, ui) == true,
         usable = ActionService.usableKinds(features, probe.provider, { ds = ds, path = document_path }),

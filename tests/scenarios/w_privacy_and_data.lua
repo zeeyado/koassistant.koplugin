@@ -38,4 +38,19 @@ S.note("quick actions:", table.concat(S.texts(), " | "))
 S.wiki("data-access-indicators.png")
 S.closeAll()
 
+-- The input window of a selection with its Web chip turned on: who searches,
+-- and who does not (the crossed-out marks). A provider that can search, with
+-- a key that never leaves the run.
+W.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic },
+    enable_web_search = false, quick_answer_default = false })
+W.select(12, 9)
+W.highlightMenu()
+S.tap({ "^Chat/Action" })
+S.tap({ "^🌐 OFF" })
+S.note("the window with Web on:", table.concat(S.texts(), " | "))
+S.check(S.find("Explain " .. require("koassistant.ui.mark_font").CROSSED.web) ~= nil,
+    "with the Web chip on, an action that never searches carries the crossed-out mark")
+S.wiki("crossed-out-marks.png")
+S.closeAll()
+
 S.finish()

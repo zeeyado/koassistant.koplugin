@@ -14,8 +14,21 @@ end
 setupPaths()
 require("mock_koreader")
 
+-- what this file loads first is unloaded below, before the source scan: the suite
+-- runs every file in one process, and a later file expects to load these under
+-- its own stand-ins
+local loaded_before = {}
+for name in pairs(package.loaded) do loaded_before[name] = true end
+
 local ActionService = require("koassistant.prompts.action_service")
 local DT = ActionService.getActionDisplayText
+-- The crossed-out marks (B920) are drawn by a font of our own: here KOReader
+-- can always draw them (put back at the file's end; the font's own rules are
+-- tests/unit/test_mark_font.lua's)
+local MarkFont = require("koassistant.ui.mark_font")
+local kept_ensure = MarkFont.ensure
+MarkFont.ensure = function() return true end
+local X = MarkFont.CROSSED
 
 local TestRunner = { passed = 0, failed = 0 }
 function TestRunner:test(name, fn)
@@ -59,9 +72,10 @@ TestRunner:test("web search: the action's own flag, whatever the reader's value;
     local s = DT({ text = "A", enable_web_search = true }, IND,
         { effective_web_search = false, quick_web_strip = true })
     TestRunner:eq(s, "A 🌐")
-    -- and where nothing can search (the Web chip reads "N/A"), no mark at all
+    -- and where nothing can search (the Web chip reads "N/A") it is crossed out:
+    -- the action wants a search and gets none
     TestRunner:eq(DT({ text = "A", enable_web_search = true }, IND,
-        { effective_web_search = false, web_supported = false }), "A")
+        { effective_web_search = false, web_supported = false }), "A " .. X.web)
     -- but an action that names a provider, a model or a tier of its own is not
     -- judged by the reader's: its request goes elsewhere, and its mark follows
     -- its flag as it always did (the resolver per action is B920's next step)
@@ -288,6 +302,221 @@ TestRunner:test("the input window's book mark is the source popup's own default"
         'require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(configuration, self.ui, { offer = true })')
 end)
 
+-- ── The crossed-out marks (B920) ────────────────────────────────────────────
+-- A mark crossed out says: asked for, and this tap will not do it. Four cases,
+-- after the marks of what the tap does use; never in a list that only names
+-- actions, and never an empty box where the glyphs cannot be drawn.
+
+TestRunner:test("crossed out: refused, because the data it needs is on Never", function()
+    local xray = { text = "X-Ray", context = "book", use_book_text = true, use_highlights = true,
+        requires = { "book_text" }, accept_quick_answer = true }
+    local never = { usable = { book_text = false }, effective_web_search = true, quick_on = true, tools_on = true }
+    TestRunner:eq(DT(xray, IND, never), "X-Ray " .. X.book_text, "that kind alone: nothing is sent, so nothing else is said")
+    TestRunner:eq(DT(xray, IND, { usable = { book_text = true } }), "X-Ray 📄🔖", "on Ask or Allow the run goes")
+    TestRunner:eq(DT(xray, IND), "X-Ray 📄🔖", "a list that only names actions says what it is built to use")
+    TestRunner:eq(DT({ text = "N", requires = { "highlights" }, use_annotations = true }, IND,
+        { usable = { highlights = false, annotations = false } }), "N " .. X.highlights)
+    TestRunner:eq(DT({ text = "L", requires = { "library" }, use_library = true }, IND,
+        { usable = { book_list = false } }), "L " .. X.library)
+    -- the action's own switch for the data it needs, taken off: refused too
+    TestRunner:eq(DT({ text = "X", requires = { "book_text" }, use_book_text = false }, IND, { usable = {} }),
+        "X " .. X.book_text)
+    -- a kind the action merely uses, on Never: the run goes without it, and no mark says so
+    TestRunner:eq(DT({ text = "R", use_book_text = true, use_highlights = true }, IND,
+        { usable = { book_text = false } }), "R 🔖")
+end)
+
+TestRunner:test("crossed out: what the Quick preset turns off for an action that takes it", function()
+    local follows = { text = "A", accept_quick_answer = true }
+    local quick = { quick_on = true, quick_web_strip = true, effective_web_search = true }
+    TestRunner:eq(DT(follows, IND, quick), "A ⚡" .. X.web, "what it uses first, then what it does not")
+    TestRunner:eq(DT(follows, IND, { quick_on = true, quick_web_strip = true, effective_web_search = false }), "A ⚡",
+        "web search is off anyway: nothing was asked for")
+    TestRunner:eq(DT(follows, IND, { quick_on = true, quick_web_strip = false, effective_web_search = true }), "A 🌐⚡",
+        "a preset that leaves web search alone")
+    -- the search of the book: the text goes in its place, and the search is crossed out
+    -- where Tools is switched on
+    local searches = { text = "E", context = "highlight", use_book_text = true, source_selection = true,
+        smart_retrieval = true, accept_quick_answer = true }
+    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = true, book_search = true, tools_on = true }),
+        "E 📄⚡" .. X.book_search)
+    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = true, book_search = true }), "E 📄⚡",
+        "a menu, where the search is the default and Tools is off: nobody asked for it")
+end)
+
+TestRunner:test("crossed out: a chip that is on in the window, and that the action does not take", function()
+    local never_web = { text = "Explain", context = "highlight", enable_web_search = false }
+    local window = { chips = true, effective_web_search = true }
+    TestRunner:eq(DT(never_web, IND, window), "Explain " .. X.web)
+    TestRunner:eq(DT(never_web, IND, { effective_web_search = true }), "Explain",
+        "a menu has no chips: a setting for all books says nothing there")
+    TestRunner:eq(DT(never_web, IND, { chips = true, effective_web_search = false }), "Explain", "the chip is off")
+    -- Tools: an action that has the book by its text is not crossed out for the search
+    TestRunner:eq(DT(never_web, IND, { chips = true, tools_on = true }), "Explain " .. X.book_search)
+    TestRunner:eq(DT({ text = "K", context = "book", use_book_text = true }, IND, { chips = true, tools_on = true }), "K 📄")
+    -- Quick
+    TestRunner:eq(DT(never_web, IND, { chips = true, quick_on = true }), "Explain " .. X.quick)
+    TestRunner:eq(DT({ text = "T", accept_quick_answer = true }, IND, { chips = true, quick_on = true }), "T ⚡")
+    TestRunner:eq(DT({ text = "S", accept_quick_answer = true, use_response_caching = true }, IND,
+        { chips = true, quick_on = true }), "S " .. X.quick, "one that saves a result does not take the preset")
+    -- all three on, with the preset leaving Web and Tools as they are
+    TestRunner:eq(DT(never_web, IND, { chips = true, quick_on = true, tools_on = true, effective_web_search = true }),
+        "Explain " .. X.book_search .. X.web .. X.quick, "the marks' own order")
+    -- under the preset the Web and Tools chips read off: nothing is on there to refuse
+    TestRunner:eq(DT(never_web, IND, { chips = true, quick_on = true, tools_on = true, effective_web_search = true,
+        quick_web_strip = true, quick_tools_strip = true }), "Explain " .. X.quick)
+    -- a button that sends no request of its own follows no chip
+    local all_on = { chips = true, quick_on = true, tools_on = true, effective_web_search = true }
+    TestRunner:eq(DT({ text = "Generate Image", local_handler = "image_gen" }, IND, all_on), "Generate Image")
+    TestRunner:eq(DT({ text = "Model", menu_button = true, enable_web_search = false }, IND, all_on), "Model")
+end)
+
+TestRunner:test("where KOReader cannot draw them, no crossed-out mark and no empty box", function()
+    MarkFont.ensure = function() return false end
+    TestRunner:eq(DT({ text = "Explain", enable_web_search = false }, IND,
+        { chips = true, effective_web_search = true, quick_on = true }), "Explain")
+    TestRunner:eq(DT({ text = "X-Ray", use_book_text = true, requires = { "book_text" } }, IND,
+        { usable = { book_text = false } }), "X-Ray")
+    TestRunner:eq(DT({ text = "T", accept_quick_answer = true }, IND,
+        { quick_on = true, quick_web_strip = true, effective_web_search = true }), "T ⚡", "the other marks stay")
+    MarkFont.ensure = function() return true end
+    -- and with the marks off the font is not asked for at all
+    local asked = 0
+    MarkFont.ensure = function() asked = asked + 1 return true end
+    TestRunner:eq(DT({ text = "Explain", enable_web_search = false }, {}, { chips = true, effective_web_search = true }), "Explain")
+    TestRunner:eq(DT({ text = "Explain" }, IND, { chips = true, effective_web_search = true }), "Explain 🌐")
+    TestRunner:eq(asked, 0, "the font is touched by a crossed-out mark alone")
+    MarkFont.ensure = function() return true end
+end)
+
+-- ── "Never searches", as a run really goes (one rule with the request) ──────
+-- A run lifts an action's own "never" in Research Mode (an action that says
+-- so) and when it answers from AI knowledge. The marks said nothing of it;
+-- crossed out, they would have said the opposite of what the tap does.
+
+TestRunner:test("webRule and runsInResearch: the two rules", function()
+    local W, R = ActionService.webRule, ActionService.runsInResearch
+    TestRunner:eq(W({ enable_web_search = true }), "always")
+    TestRunner:eq(W({}), "follows")
+    TestRunner:eq(W({ enable_web_search = false }), "never")
+    local paper = { enable_web_search = false, doi_web_override = true }
+    TestRunner:eq(W(paper), "never")
+    TestRunner:eq(W(paper, { research = false }), "never")
+    TestRunner:eq(W(paper, { research = true }), "follows")
+    TestRunner:eq(W({ enable_web_search = false }, { research = true }), "never", "one that does not say so")
+    TestRunner:eq(W({ enable_web_search = false }, { source = "ai_knowledge" }), "follows")
+    for _idx, source in ipairs({ "full_text", "summary", "smart_retrieval" }) do
+        TestRunner:eq(W({ enable_web_search = false }, { source = source }), "never", source)
+    end
+    TestRunner:eq(W({ enable_web_search = true }, { research = true, source = "ai_knowledge" }), "always")
+    -- Research Mode: the X-Ray type, then the action's own value, then the book's
+    TestRunner:eq(R({}, { research = true }), true)
+    TestRunner:eq(R({}, { research = false }), false)
+    TestRunner:eq(R({}, {}), false)
+    TestRunner:eq(R(nil, { research = true }), true)
+    TestRunner:eq(R({ research_mode = false }, { research = true }), false)
+    TestRunner:eq(R({ research_mode = true }, { research = false }), true)
+    TestRunner:eq(R({}, { research = false, xray_type = "academic" }), true)
+    TestRunner:eq(R({ research_mode = true }, { research = true, xray_type = "fiction" }), false)
+end)
+
+TestRunner:test("Research Mode: an action that searches in it is marked, never crossed out", function()
+    local paper = { text = "Key Arguments", context = "book", enable_web_search = false, doi_web_override = true,
+        use_book_text = true }
+    local on_book = { chips = true, effective_web_search = true, research = { book = true, passage = false } }
+    TestRunner:eq(DT(paper, IND, on_book), "Key Arguments 📄🌐")
+    TestRunner:eq(DT(paper, IND, { chips = true, effective_web_search = true, research = { book = false, passage = true } }),
+        "Key Arguments 📄" .. X.web, "a run on the book itself reads the book's answer")
+    TestRunner:eq(DT(paper, IND, { chips = true, effective_web_search = false, research = { book = true } }),
+        "Key Arguments 📄", "it follows the chip: off")
+    local passage = { text = "Theme", context = "highlight", enable_web_search = false, doi_web_override = true }
+    TestRunner:eq(DT(passage, IND, on_book), "Theme " .. X.web, "a DOI found in the book is a book run's alone")
+    TestRunner:eq(DT(passage, IND, { effective_web_search = true, research = { passage = true } }), "Theme 🌐", "a menu too")
+    -- the X-Ray's type decides for the X-Ray, and for it alone
+    local xray = { id = "xray", cache_as_xray = true, text = "X-Ray", context = "book", use_book_text = true,
+        enable_web_search = false, doi_web_override = true }
+    local typed = function(t, book) return { effective_web_search = true, research = { book = book, xray_type = t } } end
+    TestRunner:eq(DT(xray, IND, typed("academic", false)), "X-Ray 📄🌐")
+    TestRunner:eq(DT(xray, IND, typed("fiction", true)), "X-Ray 📄")
+    TestRunner:eq(DT(xray, IND, typed(nil, true)), "X-Ray 📄🌐")
+    TestRunner:eq(DT(paper, IND, typed("academic", false)), "Key Arguments 📄")
+end)
+
+TestRunner:test("the book's text on Never: the source popup opens with AI knowledge, and that run may search", function()
+    local ideas = { text = "Ideas", context = "book", enable_web_search = false, use_book_text = true, source_selection = true }
+    local function at(extra)
+        local o = { chips = true, effective_web_search = true, usable = { book_text = false }, can_pick_source = true }
+        for k, v in pairs(extra or {}) do o[k] = v end
+        return o
+    end
+    TestRunner:eq(DT(ideas, IND, at()), "Ideas 🌐")
+    TestRunner:eq(DT(ideas, IND, at({ effective_web_search = false })), "Ideas")
+    TestRunner:eq(DT(ideas, IND, at({ usable = { book_text = true } })), "Ideas 📄" .. X.web, "with the text it never searches")
+    local passage = { text = "P", context = "highlight", enable_web_search = false, use_book_text = true, source_selection = true }
+    TestRunner:eq(DT(passage, IND, at()), "P 🌐")
+    TestRunner:eq(DT(passage, IND, at({ can_pick_source = false })), "P " .. X.web, "words of another book: no popup, no source")
+    passage.skip_source_popup = true
+    TestRunner:eq(DT(passage, IND, at()), "P " .. X.web, "the popup skipped: a run names no source and never searches")
+    ideas.requires = { "book_text" }
+    TestRunner:eq(DT(ideas, IND, at()), "Ideas " .. X.book_text, "it needs the text: refused")
+end)
+
+-- The request's own lines, cut from dialogs.lua and run against what the
+-- marks say, for every shipped action: the same word in every case
+TestRunner:test("every shipped action: the web mark is what the request then does", function()
+    local info = debug.getinfo(1, "S")
+    local unit_dir = info.source:match("@?(.*)"):match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    local f = assert(io.open(plugin_dir .. "/koassistant/ui/dialogs.lua", "r"))
+    local src = f:read("*a"); f:close()
+    local function cut(from_text, to_text, pos)
+        local a = assert(src:find(from_text, pos, true), "not found: " .. from_text)
+        local b = assert(src:find(to_text, a, true), "not found: " .. to_text)
+        return src:sub(a, b + #to_text - 1)
+    end
+    local hpp = assert(src:find("\nhandlePredefinedPrompt = function(", 1, true))
+    local mode = cut('    local research_mode_active = require("koassistant.prompts.action_service").runsInResearch(prompt, {\n',
+        "\n    })\n", hpp)
+    local lift = cut("    if prompt.enable_web_search == false\n", "\n        prompt.enable_web_search = nil\n    end\n", hpp)
+    local request = assert((loadstring or load)(
+        "return function(prompt, context, per_book_ds, config, xray_type, source_mode)\n"
+        .. mode .. lift .. "    return prompt.enable_web_search\nend"))()
+    local Actions = require("koassistant.prompts.actions")
+    local checked, lifted = 0, 0
+    for _ctx, list in pairs({ Actions.highlight, Actions.book, Actions.library, Actions.general, Actions.special }) do
+        for _id, action in pairs(list or {}) do
+            if type(action) == "table" and not action.local_handler and not action.menu_button then
+                for _i, research in ipairs({ false, true }) do
+                    for _j, text in ipairs({ true, false }) do
+                        local needs_text = false
+                        for _k, r in ipairs(action.requires or {}) do needs_text = needs_text or r == "book_text" end
+                        if text or not needs_text then
+                            -- what the source popup opens with (AskGPT:_showUnifiedActionPopup)
+                            local source = action.source_selection and (text and "full_text" or "ai_knowledge") or nil
+                            local flag = request(action, action.context, nil, { features = { research_mode = research } },
+                                nil, source)
+                            local searches = flag == true or flag == nil
+                            local label = DT(action, IND, { chips = true, effective_web_search = true,
+                                usable = { book_text = text }, can_pick_source = true,
+                                research = { passage = research, book = research } })
+                            local name = tostring(action.id) .. " research=" .. tostring(research) .. " text=" .. tostring(text)
+                                .. ": " .. label
+                            -- (Research Mode is about a book: the request drops it elsewhere, and no such action asks for it)
+                            TestRunner:eq(label:find("🌐", 1, true) ~= nil, searches, name)
+                            TestRunner:eq(label:find(X.web, 1, true) ~= nil, not searches, name)
+                            checked = checked + 1
+                            if action.enable_web_search == false and searches then lifted = lifted + 1 end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    TestRunner:eq(checked > 150, true, "every action in every case (" .. checked .. ")")
+    TestRunner:eq(lifted > 20, true, "the lifted cases are among them (" .. lifted .. ")")
+end)
+
 -- ── The marks' state where an action is tapped outside the input window ─────
 -- (B920's first step: the highlight menu, KOReader's lookup windows, the
 -- dictionary popup, Quick Actions and the file browser showed the global web
@@ -295,10 +524,6 @@ end)
 -- values over the defaults)
 
 local OPTS = ActionService.tapIndicatorOpts
--- what this part loads first is unloaded at its end: the suite runs every file
--- in one process, and a later file expects to load these under its own stand-ins
-local loaded_before = {}
-for name in pairs(package.loaded) do loaded_before[name] = true end
 local SDS = require("koassistant.storage.doc_settings")
 local BookToolRunner = require("koassistant.tools.book_tool_runner")
 local OPEN = "/books/open.epub"
@@ -372,11 +597,12 @@ TestRunner:test("web search: only where the reader's provider can search, and Pe
         "and not when it is turned off")
     TestRunner:eq(OPTS(plugin(OPEN), on()).effective_web_search, false,
         "the provider is the settings' own: the shared configuration, a switch behind, decides nothing")
-    -- an action's own flag shows only where something can search (the mark
-    -- for "wanted and not possible" is B920's)
+    -- an action that always searches: crossed out where nothing can search
     local o = OPTS(plugin(OPEN), on({ provider = "mistral" }))
     TestRunner:eq(o.web_supported, false)
-    TestRunner:eq(DT({ text = "Fact Check", enable_web_search = true }, on(), o), "Fact Check")
+    TestRunner:eq(DT({ text = "Fact Check", enable_web_search = true }, on(), o), "Fact Check " .. X.web)
+    TestRunner:eq(DT({ text = "Connect" }, on({ enable_web_search = true }), o), "Connect",
+        "one that follows the setting asked for nothing here")
     o = OPTS(plugin(OPEN), on())
     TestRunner:eq(o.web_supported, true)
     TestRunner:eq(DT({ text = "Fact Check", enable_web_search = true }, on(), o), "Fact Check 🌐")
@@ -478,6 +704,43 @@ TestRunner:test("the menus' marks follow Privacy & Data: a kind set to Never is 
     TestRunner:eq(DT(recap, never, OPTS(plugin(OPEN), never)), "Recap")
 end)
 
+TestRunner:test("Research Mode, the X-Ray type, the source popup and Tools, as a tap in a menu finds them", function()
+    local paper = { text = "Key Arguments", context = "book", enable_web_search = false, doi_web_override = true }
+    local features = on({ enable_web_search = true })
+    BOOKS = { [OPEN] = {} }
+    local o = OPTS(plugin(OPEN), features)
+    TestRunner:eq(o.research.book, false)
+    TestRunner:eq(o.can_pick_source, true, "buttons about the open book")
+    TestRunner:eq(o.chips, nil, "no chips beside a menu's buttons")
+    TestRunner:eq(DT(paper, features, o), "Key Arguments", "nothing asked for, nothing crossed out in a menu")
+    BOOKS = { [OPEN] = { koassistant_book_research_mode = true } }
+    o = OPTS(plugin(OPEN), features)
+    TestRunner:eq(o.research.book, true)
+    TestRunner:eq(o.research.passage, true)
+    TestRunner:eq(DT(paper, features, o), "Key Arguments 🌐", "in Research Mode it searches, and says so")
+    -- a DOI an earlier run found: a run on the book itself is in Research Mode, a passage's is not
+    BOOKS = { [OPEN] = { koassistant_doi = "10.1000/182" } }
+    o = OPTS(plugin(OPEN), features)
+    TestRunner:eq(o.research.book, true)
+    TestRunner:eq(o.research.passage, false)
+    BOOKS = { [OPEN] = { koassistant_doi = false } }
+    TestRunner:eq(OPTS(plugin(OPEN), features).research.book, false, "looked for and not found")
+    BOOKS = { [OPEN] = { koassistant_doi = "10.1000/182", koassistant_book_research_mode = false } }
+    TestRunner:eq(OPTS(plugin(OPEN), features).research.book, false, "the book's own value beats its DOI")
+    BOOKS = {}
+    TestRunner:eq(OPTS(plugin(OPEN), on({ research_mode = true })).research.passage, true, "on for all books")
+    TestRunner:eq(OPTS(plugin(OPEN), on({ xray_default_type = "academic" })).research.xray_type, "academic")
+    TestRunner:eq(OPTS(plugin(OPEN), features, OTHER).can_pick_source, false, "another book: no source popup")
+    TestRunner:eq(OPTS(plugin(nil), features).can_pick_source, false, "no book open")
+    -- Tools: switched on for all books or for this one, and only where a search can run
+    tools_answer = true
+    TestRunner:eq(OPTS(plugin(OPEN), on()).tools_on, false, "off as shipped")
+    TestRunner:eq(OPTS(plugin(OPEN), on({ enable_book_tools = true })).tools_on, true)
+    tools_answer = false
+    TestRunner:eq(OPTS(plugin(OPEN), on({ enable_book_tools = true })).tools_on, false, "nothing to search with")
+    BOOKS = {}
+end)
+
 TestRunner:test("the file browser's buttons read the book they are about", function()
     BOOKS = { [OTHER] = { koassistant_book_web_search = true, koassistant_book_quick_answer = true },
         [OPEN] = { koassistant_book_web_search = false } }
@@ -563,6 +826,8 @@ TestRunner:test("the input window's follows-mark needs a provider that can searc
     TestRunner:has(src, "local can_search = ConfigHelper:supportsWebSearch(configuration) == true\n"
         .. "        local indicator_opts = {")
 end)
+
+MarkFont.ensure = kept_ensure
 
 print("")
 print(string.rep("-", 50))

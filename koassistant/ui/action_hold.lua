@@ -332,12 +332,12 @@ function ActionHold.chipFacts(action, features)
     if action.enable_web_search == true then state.web = "always"
     elseif action.enable_web_search == false then state.web = "never"
     else state.web = "follows" end
-    state.quick = (action.accept_quick_answer == true
-        and not require("koassistant.request.run_options").isModelOnly(action)) and "follows" or "never"
     local context = action.original_context or action.context
-    -- (the action's half of "does this run search": one function, the marks' too)
-    state.tools = require("koassistant.prompts.action_service").offersBookSearch(action)
-        and "follows" or "never"
+    -- (the action's half of "does this run search" and of "does it take
+    -- Quick": one function each, the marks' too)
+    local ActionService = require("koassistant.prompts.action_service")
+    state.quick = ActionService.takesQuick(action) and "follows" or "never"
+    state.tools = ActionService.offersBookSearch(action) and "follows" or "never"
     if context == "highlight" or context == "both" then
         local Actions = require("koassistant.prompts.actions")
         if Actions.effectiveSurroundingContextMode(action, features, nil) then

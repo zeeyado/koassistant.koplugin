@@ -26,7 +26,7 @@ Actions that use document text still work without it: they do not fail, the AI i
 
 **Quick fix:** in **Settings → Privacy & Data → Preset**, **Allow everything** sends every kind without a question, book text included; **Default (Ask)** brings the questions back. A preset leaves each book's own values alone, so a book set to Never stays that way.
 
-**See what an action needs:** **Settings → Display Settings → Emoji → Emoji Action Indicators** adds marks to each action's name showing what a tap on it will use (📄 🔍 🔖 📝 📓 📚 📊 🌐 ⚡; a kind set to Never carries no mark; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)). It needs an emoji font, below.
+**See what an action needs:** **Settings → Display Settings → Emoji → Emoji Action Indicators** adds marks to each action's name showing what a tap on it will use (📄 🔍 🔖 📝 📓 📚 📊 🌐 ⚡; a kind set to Never carries no mark, or the mark crossed out when the action cannot run without it; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)). It needs an emoji font, below.
 
 ## Text extraction not working
 

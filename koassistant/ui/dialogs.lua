@@ -4889,23 +4889,6 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         logger.dbg("KOAssistant: book info level", message_data._book_info_level)
     end
 
-    -- Resolve effective research mode
-    -- Priority: action override > per-book setting > DOI auto-detection > global setting
-    -- DOI scan always runs independently (for {doi_clause} placeholder) — this only controls behavior
-    local research_mode_active = false
-    local action_research = prompt and prompt.research_mode
-    if action_research == true then
-        research_mode_active = true
-    elseif action_research == false then
-        research_mode_active = false
-    elseif context == "general" or context == "library" then
-        research_mode_active = false  -- research is about a book (B420)
-    else
-        local has_doi = config.features and config.features.book_metadata
-            and config.features.book_metadata.doi
-        research_mode_active = require("koassistant.books.book_settings").resolveResearch(
-            per_book_ds, config.features, { doi = has_doi })
-    end
     -- B337(c): a type set for the book's X-Rays picks the create's track.
     -- Academic is the research template; Fiction and Nonfiction the general
     -- one with that schema alone (applied after the category assembly). An
@@ -4920,12 +4903,19 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     local xray_type
     if xray_dials then
         xray_type = require("koassistant.books.book_settings").resolveXrayType(per_book_ds, config.features)
-        if xray_type == "academic" then
-            research_mode_active = true
-        elseif xray_type then
-            research_mode_active = false
-        end
     end
+    -- Resolve effective research mode
+    -- Priority: a type set for the book's X-Rays (above) > action override > per-book
+    -- setting > DOI auto-detection > global setting (ActionService.runsInResearch,
+    -- which the marks on the buttons ask too)
+    -- DOI scan always runs independently (for {doi_clause} placeholder) — this only controls behavior
+    local research_mode_active = require("koassistant.prompts.action_service").runsInResearch(prompt, {
+        research = context ~= "general" and context ~= "library"  -- research is about a book (B420)
+            and require("koassistant.books.book_settings").resolveResearch(per_book_ds, config.features,
+                { doi = config.features and config.features.book_metadata
+                    and config.features.book_metadata.doi }),
+        xray_type = xray_type,
+    })
 
     -- Research mode active: swap to academic prompt track (if available)
     -- Must happen BEFORE full-document swap so doi_complete_prompt is available
@@ -5115,12 +5105,6 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             end
             prompt.use_summary_cache = false
         end
-        -- AI knowledge only: allow web search to follow global setting
-        -- (these actions have enable_web_search = false, but without document text
-        -- web search becomes useful for verification)
-        if source_mode == "ai_knowledge" and prompt.enable_web_search == false then
-            prompt.enable_web_search = nil
-        end
         -- Smart retrieval (D3 — tools_ux_plan.md §4): the pre-gathered bundle stands in
         -- for extracted text; {document_context_section} resolves it via the
         -- "smart_retrieval" branch in message_builder. Mirrors _forced_surrounding_context.
@@ -5133,14 +5117,17 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         end
     end
 
-    -- Research mode web search override: academic papers benefit from web enrichment
-    -- Actions with doi_web_override=true have their enable_web_search=false lifted to nil
-    -- (follow global setting) when research mode is active.
+    -- An action that never searches (enable_web_search = false) follows the
+    -- reader's web search value in two kinds of run: in Research Mode where it
+    -- says so (papers benefit from web enrichment), and answering from AI
+    -- knowledge (without document text the web is useful for verification).
+    -- ActionService.webRule decides; the marks on the buttons ask it too.
     -- Copy-on-write like every other prompt mutation here: without it this writes through
     -- to the LIVE ActionService cache entry, permanently stripping the action's web-off
     -- for every book until the cache is invalidated (injection_gating_audit).
-    if research_mode_active
-            and prompt.doi_web_override and prompt.enable_web_search == false then
+    if prompt.enable_web_search == false
+            and require("koassistant.prompts.action_service").webRule(prompt,
+                { research = research_mode_active, source = source_mode }) == "follows" then
         if not prompt._is_copy then
             local original_prompt = prompt
             prompt = {}
@@ -9560,6 +9547,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- it said "can", never what the tap would do.
             book_search = session_book_tools == true
                 and BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,
+            -- The buttons stand beside this window's chips: a chip that is on
+            -- and that an action does not take is crossed out on its button
+            chips = true,
             -- the kinds Privacy & Data holds back (Never) for this window's
             -- book and the provider its sends go to (a pending model pick
             -- included, as the Send's own consent check reads it); a library
@@ -9570,6 +9560,26 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 (not is_general_context and not is_library_context)
                     and { path = document_path, ui = ui_instance } or nil),
         }
+        -- (what the Tools chip reads: N/A in an X-Ray chat and beside a Scope
+        -- pick, whatever stands behind it)
+        indicator_opts.tools_on = indicator_opts.book_search and not is_xray_chat
+            and not configuration.features._session_scope
+        -- Research Mode for this window's book, as a run started here reads it
+        -- (a general or a library chat is about no book), and whether a tap
+        -- here can open the scope and source popup: both can make an action
+        -- that never searches follow the Web chip
+        if not is_general_context and not is_library_context then
+            local cf = configuration.features
+            indicator_opts.research = ActionServiceModule.researchOf(doc_settings, cf,
+                cf.book_metadata and cf.book_metadata.doi)
+            if cf.is_book_context then
+                local open_file = ui_instance and ui_instance.document and ui_instance.document.file
+                indicator_opts.can_pick_source = SafeDocSettings.samePath(open_file, document_path)
+            else
+                indicator_opts.can_pick_source = require("koassistant.ui.dialogs").opensSourcePicker(
+                    { source_selection = true }, cf, ui_instance)
+            end
+        end
         -- Session chips (book_scoped_controls_plan.md §4): [Domain][Web][Tools][Scope]
         -- [Spoiler], the ones the reader shows, in the reader's order (gear menu →
         -- "Toolbar Buttons…"), replacing the old checkbox pile + top-row Web/Domain

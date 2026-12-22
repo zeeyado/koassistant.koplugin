@@ -153,10 +153,22 @@ How it answers:
 - 🌐 it can search the web: the action always does, or it follows your web search setting and that is on (the book's own value, else the default for all books; in an input dialog, its Web chip). It shows only with a provider and model that can search
 - ⚡ it takes the Quick preset and a tap here runs with it: in an input dialog while its ⚡ chip is on, everywhere else while Quick Answer On by Default is on (for this book or for all books)
 
-A mark means this tap will use it, so nothing is marked that will not be used. A kind of data set to **Never** (for this book or for all books) carries no mark; on **Ask** the mark stays, and the run asks first. The action manager's lists run nothing: there the marks show what each action is built to use, with your web search setting for all books.
+A plain mark means this tap will use it. A kind of data set to **Never** (for this book or for all books) carries no mark when the action can do without it; on **Ask** the mark stays, and the run asks first. The action manager's lists run nothing: there the marks show what each action is built to use, with your web search setting for all books.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png" width="360" alt="Quick Actions with the marks after each action"></a><br>
 <sub>KOAssistant 0.26.0</sub>
+
+**A mark crossed out** means that you turned it on, or that the action needs it, and that this tap will not use it:
+
+- in an input dialog, a chip that is on and that the action does not take. Turn on **Web** and the actions that never search show a crossed-out 🌐 at once, so you see which ones will search and which will not; the same for **Tools** (🔍; an action that gets the book's text shows 📄 instead) and **Quick** (⚡)
+- something the Quick preset turns off for an action that takes the preset: web search, or the search of the book
+- web search, on an action that always searches (Fact Check, Reviews), when your provider or model cannot
+- a kind of data the action cannot run without, set to **Never**: X-Ray with the book's text on Never. It shows that mark alone, and a tap says what to change
+
+The first is for an input dialog, where the chips stand beside the buttons; the other three show wherever you tap an action.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/crossed-out-marks.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/crossed-out-marks.png" width="360" alt="An input dialog with the Web chip on: some actions carry the web mark, the others carry it crossed out"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 ## Per-Book Values
 
