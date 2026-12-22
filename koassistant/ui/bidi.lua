@@ -163,6 +163,30 @@ local RTL_ATTRS = ' dir="rtl"'
 -- one of the block it stands in
 local LTR_ATTRS = ' dir="ltr"'
 
+-- For a page drawn by a widget of KOReader's on KOReader's style sheet (the
+-- X-Ray card's footnote panel, a dictionary's entry), whose blocks the pass
+-- below never sees: the reader's Alignment setting there too (B1017).
+
+--- The page's rule, against KOReader's own, which justifies as shipped: the
+--- reader's pick, and "auto" (as shipped) the side each block's direction
+--- begins on ("left" is that under either direction).
+function Bidi.pageRule(text_align)
+    if text_align == nil or text_align == "auto" then text_align = "left" end
+    return "body { text-align: " .. text_align .. "; }"
+end
+
+--- What a right-to-left block's tag carries, as the pass writes it
+function Bidi.rtlAttributes(text_align)
+    return RTL_ATTRS .. alignStyle(text_align)
+end
+
+--- What the tag of a block of this text carries: nothing for a left-to-right
+--- one. opts.main: see blockDirection; opts.text_align: the reader's setting.
+function Bidi.blockAttributes(text, opts)
+    if Bidi.blockDirection(text, opts) ~= "rtl" then return "" end
+    return Bidi.rtlAttributes(opts and opts.text_align)
+end
+
 -- A cell's inline alignment the other way round
 local function swapAlign(attrs)
     return (attrs:gsub("text%-align:%s*left", "text-align:\1")

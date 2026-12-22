@@ -87,6 +87,47 @@ TestRunner:test("a word's place handed along from a window: this word's, a momen
     TestRunner:assertEqual(DictPopup.spotFor(nil, "lantern", 101), nil)
 end)
 
+-- KOReader's sheet for dictionaries justifies unless the switch for its own
+-- window is off: in the popup an entry came out stretched to both edges beside
+-- answers that were not, and an Arabic one ended its last line at the left
+-- (B1017, the maintainer, 2026-12-22: "should auto align left or right
+-- depending on script").
+TestRunner:test("an entry is aligned as an answer in the popup is: by its script, or as the reader picked", function()
+    local HEAD = "\u{0628}\u{0627}\u{0628}"
+    local AR = "\u{0643}\u{062A}\u{0628} \u{0643}\u{062A}\u{0628}"
+    local how = { to_plain = function(h) return (h:gsub("<[^>]+>", "")) end, fold = string.lower }
+    local function shown(result, align)
+        how.text_align = align
+        result.dict, result.word = "D", HEAD
+        return (DictPopup.entryHtml({ result }, 1, "x", "always", how))
+    end
+    local HW = '<div class="koa-headword"'
+    TestRunner:assertEqual(shown({ is_html = true, definition = "<p>" .. AR .. "</p>" }),
+        HW .. ' dir="rtl">' .. HEAD .. '</div><div dir="rtl"><p>' .. AR .. "</p></div>", "an Arabic HTML entry, and its headword with it")
+    TestRunner:assertEqual(shown({ definition = AR }), HW .. ' dir="rtl">' .. HEAD .. '</div><div class="koa-line" dir="rtl">' .. AR .. "</div>",
+        "a plain one")
+    TestRunner:assertEqual(shown({ definition = AR }, "left"),
+        HW .. ' dir="rtl" style="text-align: right;">' .. HEAD .. '</div><div class="koa-line" dir="rtl" style="text-align: right;">' .. AR .. "</div>",
+        "Alignment set to Left (the keyword is the other one in a right-to-left block)")
+    TestRunner:assertEqual(shown({ is_html = true, definition = "<ol><li>" .. AR .. "</li></ol>" }),
+        HW .. ">" .. HEAD .. "</div><ol><li>" .. AR .. "</li></ol>", "a list stays as it is: its numbers would be gone")
+    TestRunner:assertEqual(shown({ is_html = true, definition = "<p>" .. AR .. " writing, a book, a letter</p>" }),
+        HW .. ">" .. HEAD .. "</div><p>" .. AR .. " writing, a book, a letter</p>", "an Arabic word explained in English")
+
+    -- the page's rule: after KOReader's own, before the dictionary's
+    local MOD = "ui/widget/dictquicklookup"
+    local saved = package.loaded[MOD]
+    package.loaded[MOD] = { getHtmlDictionaryCss = function(self) return "body { text-align: justify; }" .. (self.css or "") end }
+    local css = DictPopup._entryCss({ css = ".own { color: black; }" })
+    local picked = DictPopup._entryCss({}, "justify")
+    package.loaded[MOD] = saved
+    local koreader, ours, own = css:find("text-align: justify", 1, true), css:find("body { text-align: left; }", 1, true),
+        css:find(".own {", 1, true)
+    TestRunner:assertTrue(koreader and ours and own and koreader < ours and ours < own, css)
+    TestRunner:assertTrue(css:sub(-#DictPopup.OWN_CSS) == DictPopup.OWN_CSS, "the popup's rules last")
+    TestRunner:assertTrue(picked:find("}body { text-align: justify; }", 1, true) ~= nil, "Alignment set to Justify: " .. picked)
+end)
+
 TestRunner:test("what a result shows: the entry as KOReader's window draws it, the headword on top", function()
     local how = { to_plain = function(h) return (h:gsub("<[^>]+>", "")) end, fold = string.lower }
     local HW, LINE = '<div class="koa-headword">', '<div class="koa-line">'

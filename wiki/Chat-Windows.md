@@ -90,7 +90,7 @@ Tap the gear icon in the title bar:
 - **Export**, **Show Reasoning** and **Show Sources**, in dictionary windows: see [Copy and export](#copy-and-export) and [Show Sources and Show Reasoning](#show-sources-and-show-reasoning). The chat window and the translate window have the three as buttons, under **More…** as shipped.
 - **Show Debug** / **Hide Debug**: shows what was sent to the AI in this window and its replies only; the **Settings → Advanced → Show Debug in Chat** setting stays as it is. See [Advanced Configuration and Development](Advanced-Configuration-and-Development).
 
-Font size and alignment **persist across opens**, artifact and X-Ray windows included, so you only set them once. The gear of an artifact window has no Export, Show Reasoning or Show Sources: **Export** is under its **More…**.
+Font size and alignment **persist across opens**, artifact and X-Ray windows included, so you only set them once. The alignment also counts in the [Minimal Popup](#minimal-popup), for KOReader's own dictionary entries shown there too, and in the X-Ray's card. The gear of an artifact window has no Export, Show Reasoning or Show Sources: **Export** is under its **More…**.
 
 ## Replying
 

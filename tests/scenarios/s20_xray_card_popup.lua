@@ -22,8 +22,12 @@ window built for it and never shown draws the text and takes what is held).
   8. A right-to-left entry is laid out from the right, in its script's face.
   9. An upcoming entry: the name alone under its warning, then one sentence,
      then its caller's question before the full entry.
+ 10. The card's other style, the panel at the foot of the screen (KOReader's
+     footnote popup): its lines begin on their own script's side and are not
+     stretched to both edges, with KOReader's own "Justify text in popups" on;
+     each choice of the Alignment setting is followed (B1017).
 
-Parts 7 to 9 hand the card an entry the fixture does not hold (the same call
+Parts 7 to 10 hand the card an entry the fixture does not hold (the same call
 a tapped name ends in); the book's own state decides nothing there: an
 earlier scenario of a whole run installs the checkpoint that was ahead.
 ]]
@@ -364,6 +368,91 @@ if S.check(p ~= nil, "an upcoming entry's card opens") then
         S.check(card() == nil and asked == 1, "the next tap goes to its caller, which asks before the full entry")
     end
 end
+away()
+
+-- ── 10. The panel at the foot of the screen ──
+-- Where each line of the panel's page starts and ends, top to bottom
+local function panelLines(hit, align)
+    local with = {}
+    for k, v in pairs(features) do with[k] = v end
+    with.text_align = align
+    XrayCard.show(hit, { style = "footnote", ui = ui, features = with, plugin = S.plugin,
+        document_path = file, card_length = "full" })
+    S.settle()
+    UIManager:forceRePaint()
+    local top = S.top()
+    local box = type(top) == "table" and top.htmlwidget and top.htmlwidget.htmlbox_widget
+    if not box then return {} end
+    local pg = box.document:openPage(box.page_number)
+    local text = pg:getPageText()
+    pg:close()
+    local lines = {}
+    for _i, line in ipairs(text) do
+        local at
+        for _j, w in ipairs(line) do
+            if type(w) == "table" and type(w.word) == "string" then
+                at = at or { x0 = w.x0, x1 = w.x1, words = {} }
+                at.x0, at.x1 = math.min(at.x0, w.x0), math.max(at.x1, w.x1)
+                at.words[#at.words + 1] = w.word
+            end
+        end
+        if at then lines[#lines + 1] = at end
+    end
+    return lines
+end
+-- how far apart the lines from `first` to `last` begin (x0) or end (x1)
+local function apart(lines, first, last, side)
+    local low, high
+    for i = first, last do
+        local x = lines[i][side]
+        low, high = math.min(low or x, x), math.max(high or x, x)
+    end
+    return high - low
+end
+S.check(G_reader_settings:nilOrTrue("footnote_popup_justify"), "KOReader's own switch for justified footnotes is on")
+local pump = {
+    source = "live", name = "Quill Pump", query = "Quill Pump",
+    category_key = "locations", category_label = "World",
+    item = { name = "Quill Pump", description = "The old pump behind the orchard wall draws sea water in dry years and "
+        .. "nobody who tends the trees will say who first let it run at night while the harbor slept through another "
+        .. "winter without lamps." },
+}
+local lines = panelLines(pump)
+if S.check(#lines >= 6, "the card as a panel shows the name, the entry and the line about the tap (" .. #lines .. " lines)") then
+    local last = #lines - 2     -- (the entry's last line and the hint are short)
+    S.check(apart(lines, 2, last, "x0") < 3 and apart(lines, 2, last, "x1") > 6,
+        string.format("its lines begin together and end where their words end (%.0f, %.0f apart)",
+            apart(lines, 2, last, "x0"), apart(lines, 2, last, "x1")))
+    S.shot("panel_left_to_right")
+end
+away()
+lines = panelLines(pump, "justify")
+S.check(#lines >= 6 and apart(lines, 2, #lines - 2, "x0") < 3 and apart(lines, 2, #lines - 2, "x1") < 3,
+    "Alignment set to Justify: they fill the line")
+away()
+lines = panelLines(pump, "right")
+S.check(#lines >= 6 and apart(lines, 1, #lines, "x1") < 3 and apart(lines, 1, #lines, "x0") > 6,
+    "Alignment set to Right: every line ends at the right edge")
+away()
+local salma = {
+    source = "live", name = "سلمى", query = "سلمى",
+    category_key = "characters", category_label = "Cast",
+    item = { name = "سلمى", role = "حارسة", description = "سلمى تحرس البستان عند البحر منذ سنين ولا تثق بالهدوء "
+        .. "وتكتب كل ليلة ما تراه من الضوء على الماء ثم تخفي الدفتر تحت حجر قديم قرب الباب الذي لا يفتحه أحد "
+        .. "منذ أن رحل أبوها في الشتاء الأخير ولم يرجع مع القوارب التي عادت قبل الفجر محملة بالملح والخشب." },
+}
+lines = panelLines(salma)
+if S.check(#lines >= 6, "a right-to-left entry in the panel (" .. #lines .. " lines)") then
+    local last = #lines - 2
+    S.check(apart(lines, 1, last, "x1") < 6 and apart(lines, 2, last, "x0") > 6,
+        string.format("its name and its lines begin at the right (%.0f apart) and end where their words end (%.0f)",
+            apart(lines, 1, last, "x1"), apart(lines, 2, last, "x0")))
+    S.check(lines[1].x0 > lines[#lines].x1, "the English line about the tap stays at the left")
+    S.shot("panel_right_to_left")
+end
+away()
+lines = panelLines(salma, "left")
+S.check(#lines >= 6 and apart(lines, 1, #lines, "x0") < 6, "Alignment set to Left: at the left, a right-to-left entry too")
 away()
 
 -- the book's own upcoming name, where this run's book still has a checkpoint ahead

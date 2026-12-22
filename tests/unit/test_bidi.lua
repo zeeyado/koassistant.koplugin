@@ -51,6 +51,15 @@ TestRunner:test("tokens: right-to-left letters of every script, other letters, n
     TestRunner:assertEqual(Bidi.tokenDirection("(2.5)"), nil, "punctuation")
 end)
 
+TestRunner:test("the attributes of a block its caller writes: none for a left-to-right one, else its direction and the swapped side", function()
+    TestRunner:assertEqual(Bidi.blockAttributes("Rows the ferry."), "", "English")
+    TestRunner:assertEqual(Bidi.blockAttributes("Rows the ferry.", { text_align = "right" }), "", "English, the page's rule holds")
+    TestRunner:assertEqual(Bidi.blockAttributes(AR), ' dir="rtl"', "Arabic")
+    TestRunner:assertEqual(Bidi.blockAttributes(AR, { text_align = "auto" }), ' dir="rtl"', "Arabic, by its script")
+    TestRunner:assertEqual(Bidi.blockAttributes(AR, { text_align = "left" }), ' dir="rtl" style="text-align: right;"', "Arabic at the left")
+    TestRunner:assertEqual(Bidi.blockAttributes("Synonyms: " .. AR, { main = "ltr" }), "", "a line that opens in the main direction")
+end)
+
 TestRunner:test("a block follows the majority of its words, the first strong word breaks a tie", function()
     TestRunner:assertEqual(Bidi.blockDirection(AR .. " Avicenna"), "rtl", "Arabic naming a Latin author")
     TestRunner:assertEqual(Bidi.blockDirection("the word " .. AR2 .. " means something here"), "ltr", "English quoting Arabic")

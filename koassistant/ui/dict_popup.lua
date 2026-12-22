@@ -193,7 +193,7 @@ end
 -- A plain dictionary's entry as KOReader's window lays it out: every line
 -- kept as it is (its spaces too), each in the direction its first letter
 -- gives (that window's text widget finds each paragraph's direction so)
-local function plainHtml(text)
+local function plainHtml(text, text_align)
     local Bidi = require("koassistant.ui.bidi")
     local out = {}
     text = text:gsub("\r\n", "\n"):gsub("^%s*\n", ""):gsub("%s+$", "")
@@ -203,8 +203,8 @@ local function plainHtml(text)
             first = Bidi.tokenDirection(token)
             if first then break end
         end
-        local open = first == "rtl" and '<div class="koa-line" dir="rtl">' or '<div class="koa-line">'
-        out[#out + 1] = open .. (line:find("%S") and escaped(line) or "&#160;") .. "</div>"
+        out[#out + 1] = '<div class="koa-line"' .. (first == "rtl" and Bidi.rtlAttributes(text_align) or "") .. ">"
+            .. (line:find("%S") and escaped(line) or "&#160;") .. "</div>"
     end
     return table.concat(out)
 end
@@ -216,7 +216,6 @@ DictPopup.OWN_CSS = [[
 .koa-headword {
     font-weight: bold;
     font-size: 1.1em;
-    text-align: left;
     margin: 0 0 0.3em 0;
 }
 
@@ -232,41 +231,52 @@ DictPopup.OWN_CSS = [[
 --- kept (plainHtml). Above it, in bold, the headword, which KOReader's window
 --- shows in its word bar, by the reader's choice (headwordMode), never where
 --- the entry starts with it. nil for a result with nothing to show.
+--- An entry mostly in a right-to-left script is laid out from the right, its
+--- headword with it (B1017). Not an HTML one with a list: MuPDF draws no
+--- numbers in a right-to-left list.
 -- @param results KOReader's results
 -- @param index which one
 -- @param word the looked-up word as it stands in the text
 -- @param mode "always" | "differs" | "never"
--- @param how { to_plain = KOReader's HTML to text; fold, clean = DictButtons.sameWord's }
+-- @param how { to_plain = KOReader's HTML to text; fold, clean = DictButtons.sameWord's;
+--              text_align = the reader's Alignment setting }
 -- @return string|nil the HTML, string|nil the entry as text (as a note keeps it), table|nil { dictionary, headword }
 function DictPopup.entryHtml(results, index, word, mode, how)
     how = how or {}
     local text, from = DictButtons.shownDefinition({ results = results, dict_index = index }, how.to_plain)
     if not text then return nil end
     local result = results[index]
+    local from_right = require("koassistant.ui.bidi").blockAttributes(text, how)
     local body
     if result.is_html then
         body = result.definition:gsub("<!%-%-.-%-%->", "")
+        if body:find("<li", 1, true) then from_right = "" end
+        if from_right ~= "" then body = "<div" .. from_right .. ">" .. body .. "</div>" end
     else
-        body = plainHtml(result.definition)
+        body = plainHtml(result.definition, how.text_align)
     end
     local line = DictButtons.headwordLine(from.headword, word, text, mode, how)
-    if line then body = '<div class="koa-headword">' .. escaped(line) .. "</div>" .. body end
+    if line then body = '<div class="koa-headword"' .. from_right .. ">" .. escaped(line) .. "</div>" .. body end
     return body, text, from
 end
 
--- KOReader's stylesheet for a dictionary's entries (its own function: the
--- reader's justification, its margins) with the dictionary's own after it,
--- then the popup's (OWN_CSS)
-local function entryCss(result)
+-- KOReader's stylesheet for a dictionary's entries (its own function: its
+-- margins) with the dictionary's own after it, then the popup's (OWN_CSS).
+-- Between the first two the reader's Alignment setting, as for an answer in
+-- this popup: KOReader's sheet justifies unless the switch for its own window
+-- is off (B1017), and a dictionary that aligns its entries itself still does.
+local function entryCss(result, text_align)
+    local after = require("koassistant.ui.bidi").pageRule(text_align) .. "\n"
+        .. (type(result.css) == "string" and result.css or "")
     local css
     local ok, DictQuickLookup = pcall(require, "ui/widget/dictquicklookup")
     if ok and type(DictQuickLookup) == "table" and type(DictQuickLookup.getHtmlDictionaryCss) == "function" then
-        local got_ok, got = pcall(DictQuickLookup.getHtmlDictionaryCss, { css = result.css })
+        local got_ok, got = pcall(DictQuickLookup.getHtmlDictionaryCss, { css = after })
         if got_ok and type(got) == "string" then css = got end
     end
-    if not css then css = type(result.css) == "string" and result.css or "" end
-    return css .. DictPopup.OWN_CSS
+    return (css or after) .. DictPopup.OWN_CSS
 end
+DictPopup._entryCss = entryCss  -- test seam
 
 --- The next result's number, pure: one step on or back, round the ends as
 --- KOReader's window turns.
@@ -578,11 +588,12 @@ function DictPopup.show(state)
         state.selection and state.selection.text or state.word, DictPopup.headwordMode(features), {
         to_plain = util.htmlToPlainTextIfHtml, fold = fold,
         clean = state.dict.cleanSelection and function(w) return state.dict:cleanSelection(w) end or nil,
+        text_align = features.text_align,
     })
     if not html then return false end
     state.from = from
     local result = state.results[state.index]
-    local css, folder = entryCss(result), result.dictionary_resource_directory
+    local css, folder = entryCss(result, features.text_align), result.dictionary_resource_directory
     -- The window behind the popup: a dictionary window on a copy of the
     -- settings (as MinimalPopup.showForNote builds one), never shown, which
     -- takes a word held in the entry and gives the mark's rows; told the word

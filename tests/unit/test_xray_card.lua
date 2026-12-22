@@ -364,6 +364,53 @@ TestRunner:test("with no face to give (the font set to None, a file gone) the pa
     assert(ok, tostring(html))
     assert(not has(html, "koa-arab") and not has(css, "@font-face") and dir == nil, "no span without a rule for it")
 end)
+-- KOReader justifies its footnote popup unless its own switch is off: every
+-- card came out stretched to both edges, an Arabic one laid out from the left
+-- (B1017, the maintainer, 2026-12-22: "should auto align left or right
+-- depending on script"). The drawn page is in the headless s20_xray_card_popup.
+TestRunner:suite("the card follows the reader's Alignment setting")
+local AR = "\216\179\217\132\217\133\217\137"            -- one Arabic word
+local AR3 = AR .. " " .. AR .. " " .. AR
+TestRunner:test("the panel as shipped: the left side for English, the right side for each Arabic line", function()
+    local html, css = XrayCard._footnotePage({ name = "Mira Fenn", kind = "Cast", line = "From The Salt Road",
+        body = "Rows the ferry.", hint = "Tap" }, {})
+    assert(has(css, "body { text-align: left; }"), css)
+    assert(not has(html, "dir="), "an English card names no direction: " .. html)
+    TestRunner:eq(select(2, XrayCard._footnotePage({ name = "N", kind = "", body = "B", hint = "H" }, nil)), css,
+        "no settings at hand: as shipped")
+    html, css = XrayCard._footnotePage({ name = AR, kind = "Cast", line = "From The Salt Road",
+        body = AR3 .. ".\n\nSignificance: " .. AR3, hint = "Tap" }, { rtl_font = false })
+    assert(has(css, "body { text-align: left; }"), css)
+    assert(has(html, '<div dir="rtl"><b>' .. AR .. "</b> · Cast</div>"), "the name: " .. html)
+    assert(has(html, '<div class="koa-line" dir="rtl">' .. AR3 .. ".</div>"), "the text: " .. html)
+    assert(has(html, '<div class="koa-meta">From The Salt Road</div>') and has(html, '<div class="koa-meta">Tap</div>'),
+        "the lines in the language of the menus stay at the left: " .. html)
+end)
+TestRunner:test("the reader's own pick: the page's rule, and the other keyword on a right-to-left line", function()
+    local c = { name = AR, kind = "", body = AR3, hint = "Tap" }
+    for pick, on_rtl in pairs({ left = "right", right = "left" }) do
+        local html, css = XrayCard._footnotePage(c, { text_align = pick, rtl_font = false })
+        assert(has(css, "body { text-align: " .. pick .. "; }"), css)
+        assert(has(html, '<div class="koa-line" dir="rtl" style="text-align: ' .. on_rtl .. ';">'), pick .. ": " .. html)
+    end
+    local html, css = XrayCard._footnotePage(c, { text_align = "justify", rtl_font = false })
+    assert(has(css, "body { text-align: justify; }") and has(html, '<div class="koa-line" dir="rtl">'), html)
+end)
+TestRunner:test("an Arabic name over an English entry stays on the entry's side, in both styles", function()
+    local c = { name = AR3, kind = "Cast (Orchard warden)", body = "Guards the orchard by the sea.", hint = "Tap" }
+    local line = AR3 .. "</%a+> · Cast %(Orchard warden%)"
+    assert(XrayCard._footnotePage(c, { rtl_font = false }):find('^<div dir="ltr"><b>' .. line), "the panel")
+    assert(XrayCard._popupPage(c, {}):find('^<p dir="ltr"><strong>' .. line), "the popup")
+    c.body = AR3
+    assert(XrayCard._popupPage(c, {}):find('^<p dir="rtl"><strong>' .. line), "over an Arabic entry: from the right")
+    c.body = ""
+    assert(XrayCard._popupPage(c, {}):find('^<p dir="rtl"><strong>' .. line), "a name alone: by the name")
+    c.name, c.body = "Mira Fenn", AR3
+    assert(XrayCard._popupPage(c, { text_align = "left" }):find('^<p dir="rtl" style="text%-align: right;">'),
+        "a Latin name over an Arabic entry too, with the reader's own pick")
+end)
+
+TestRunner:suite("the panel's font folder")
 TestRunner:test("the folder reaches the page widget the panel builds, and the widget's class is left as it was", function()
     local MOD = "ui/widget/scrollhtmlwidget"
     local saved_mod = package.loaded[MOD]

@@ -718,13 +718,26 @@ local function popupText(c)
 end
 XrayCard._popupText = popupText  -- test seam
 
+--- The name line's direction, for both styles: that of the entry's text under
+--- it. By its own words an Arabic name over an English entry stood on the far
+--- side, the bracket of its role torn off (B1017). Said outright where the
+--- line holds a right-to-left letter: the popup's direction pass judges a
+--- paragraph that says nothing by its words.
+local function nameLineAttrs(c, features)
+    local Bidi = require("koassistant.ui.bidi")
+    local attrs = Bidi.blockAttributes(c.body ~= "" and c.body or c.name,
+        { text_align = features and features.text_align })
+    if attrs == "" and Bidi.hasRTL(c.name .. c.kind) then return ' dir="ltr"' end
+    return attrs
+end
+
 --- The same lines as paragraphs, for the Markdown view of the window behind
 --- the popup (ChatGPTViewer:answerWidget's `html`). An entry's words are data:
 --- read as Markdown, an underscore inside a term set half a line in italics
 --- and a line that opens with a number became a list. Every line of the text
 --- is a paragraph of its own (HTML reads a line break as a space).
-local function popupPage(c)
-    local out = { "<p>" .. (c.warn and "\u{26A0} " or "") .. "<strong>" .. esc(c.name) .. "</strong>"
+local function popupPage(c, features)
+    local out = { "<p" .. nameLineAttrs(c, features) .. ">" .. (c.warn and "\u{26A0} " or "") .. "<strong>" .. esc(c.name) .. "</strong>"
         .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</p>" }
     if c.line then out[#out + 1] = "<p>" .. MUTED .. esc(c.line) .. "</span></p>" end
     out[#out + 1] = XrayPage.paragraphs(c.body)
@@ -768,7 +781,7 @@ local function showPopupCard(hit, opts)
     })
     local shown = MinimalPopup.showForResponse({
         text = text,
-        html = popupPage(c),
+        html = popupPage(c, features),
         viewer = viewer,
         selection_data = opts.sboxes and { sboxes = opts.sboxes } or nil,
         ui = opts.ui,
@@ -813,14 +826,24 @@ XrayCard._withFontFolder = withFontFolder  -- test seam
 --- script the panel's font lacks in its own face (the faces every KOAssistant
 --- window uses, script_fonts.lua), and the folder MuPDF reads those faces
 --- from. Pure but for the font files it looks up.
+--- Aligned as the reader's other windows are (the gear's Alignment row; as
+--- shipped every line begins on its own script's side): KOReader justifies
+--- its footnote popup unless its switch for the book's own footnotes is off
+--- (B1017). The panel appends our rules after its own, so the last one counts.
 --- @return string html, string css, string|nil font_dir
 local function footnotePage(c, features)
+    local Bidi = require("koassistant.ui.bidi")
+    local text_align = features and features.text_align
+    local lines = { main = Bidi.mainDirection(c.body), text_align = text_align }
+    local function block(class, words, inner)
+        return '<div class="' .. class .. '"' .. Bidi.blockAttributes(words, lines) .. ">" .. (inner or esc(words)) .. "</div>"
+    end
     -- Ahead hits: the NAME line leads with the triangle too (device round
     -- 2026-08-17); the warning line below stays
-    local html = "<div>" .. (c.warn and "\u{26A0} " or "") .. "<b>" .. esc(c.name) .. "</b>"
+    local html = "<div" .. nameLineAttrs(c, features) .. ">" .. (c.warn and "\u{26A0} " or "") .. "<b>" .. esc(c.name) .. "</b>"
         .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</div>"
     if c.line then
-        html = html .. '<div class="koa-meta">' .. esc(c.line) .. "</div>"
+        html = html .. block("koa-meta", c.line)
     end
     -- One block per paragraph of the body (a full entry has several: the
     -- description, the significance, the other names). As one block with line
@@ -828,13 +851,14 @@ local function footnotePage(c, features)
     -- together, and left the room under the first lines blank.
     for para in (c.body .. "\n\n"):gmatch("(.-)\n\n+") do
         if para:find("%S") then
-            html = html .. '<div class="koa-line">' .. (esc(para):gsub("\n", "<br/>")) .. "</div>"
+            html = html .. block("koa-line", para, (esc(para):gsub("\n", "<br/>")))
         end
     end
     -- Affordance: stock footnote panels do nothing on an inside tap, ours
     -- advances the card / opens the full entry — say so, muted
-    html = html .. '<div class="koa-meta">' .. esc(c.hint) .. "</div>"
-    local css = ".koa-line { margin-top: 0.4em; } .koa-meta { margin-top: 0.5em; font-size: 80%; color: #555555; }"
+    html = html .. block("koa-meta", c.hint)
+    local css = Bidi.pageRule(text_align)
+        .. " .koa-line { margin-top: 0.4em; } .koa-meta { margin-top: 0.5em; font-size: 80%; color: #555555; }"
     local font_dir
     local ok_sf, ScriptFonts = pcall(require, "koassistant.ui.script_fonts")
     if ok_sf and type(ScriptFonts) == "table" then
