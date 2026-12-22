@@ -14,7 +14,12 @@ What a reader must see:
   long answer's box ends under its first page's last line;
 - "When it fits" hands an answer taller than the cap back (the full window
   opens instead); "Always" shows it and it scrolls: a swipe, or a page key,
-  which closes the popup once there is nothing more that way;
+  which does nothing once there is nothing more that way (it never closes the
+  popup, B960);
+- several answers (KOReader's dictionaries): at an answer's end a page key
+  goes on to the next one, at its start to the one before from its end, a
+  held arrow to the first or the last, and the name at the foot opens the
+  caller's list of them (B1009);
 - a tap inside opens the full window, a tap outside closes the popup;
 - a word held in the text is looked up and a passage gets the selection
   menu, as in the chat window; the popup stays;
@@ -87,6 +92,8 @@ local function ask(answer, opts)
         ui = opts.boxes and {} or nil,
         only_if_fits = opts.only_if_fits,
         features = features,
+        turn = opts.turn,
+        caption = opts.caption,
         on_expand = function() r.expanded = r.expanded + 1 end,
         on_close = function() r.closed = r.closed + 1 end,
     })
@@ -206,7 +213,10 @@ if r.popup then
     gesture("swipe", f.x + math.floor(f.w / 2), f.y + math.floor(f.h / 2), "south")
     S.check(isUp(r) and page(r) == 1, "a swipe down scrolls back")
     key("RPgBack")
-    S.check(not isUp(r) and r.closed == 1 and r.expanded == 0, "with nothing more that way the page key closes the popup")
+    S.check(isUp(r) and page(r) == 1 and r.closed == 0 and r.expanded == 0,
+        "with nothing more that way the page key does nothing: the popup stays")
+    key("Back")
+    S.check(not isUp(r) and r.closed == 1, "Back closes it")
 end
 done(r)
 r = ask(long(), {})
@@ -215,7 +225,45 @@ if r.popup then
     for _k = 2, pages do key("RPgFwd") end
     S.check(isUp(r) and page(r) == pages, "the next-page key reaches the last page (" .. pages .. ")")
     key("RPgFwd")
-    S.check(not isUp(r) and r.closed == 1, "and the next press closes the popup")
+    S.check(isUp(r) and page(r) == pages and r.closed == 0, "and the next press leaves the popup as it is")
+end
+done(r)
+-- 3b. Several answers to turn through: the page keys, a held arrow, the name
+-- at the foot (what is shown next is the caller's; the dictionary's popup is
+-- tests of its own)
+local went, listed = {}, 0
+r = ask(long(), { caption = "A dictionary with a long name", turn = { index = 2, count = 4,
+    go = function(index, _popup, at_end) went[#went + 1] = { index = index, at_end = at_end } end,
+    list = function() listed = listed + 1 end } })
+if S.check(r.popup ~= nil and r.popup:hasOverflow(), "one of several answers, a long one") then
+    local p = r.popup
+    local pages = p.scroll_w.htmlbox_widget.page_count
+    S.shot("popup_several")
+    key("RPgBack")
+    S.check(#went == 1 and went[1].index == 1 and went[1].at_end == true, "the previous-page key at its start: the one before, from its end")
+    for _k = 2, pages do key("RPgFwd") end
+    S.check(#went == 1 and page(r) == pages, "the next-page key scrolls it first (" .. pages .. " pages)")
+    key("RPgFwd")
+    S.check(#went == 2 and went[2].index == 3 and not went[2].at_end, "at its end: the next one, from its start")
+    p.scroll_w:scrollToRatio(0)
+    p:toEnd()
+    S.check(page(r) == pages, "an answer shown from its end stands on its last page")
+    local f = p.frame.dimen
+    local function middle(z) return f.x + z.x + math.floor(z.w / 2), f.y + p.turn_place.row.y + math.floor(p.turn_place.row.h / 2) end
+    local x, y = middle(p.turn_place.on)
+    gesture("hold", x, y)
+    S.check(#went == 3 and went[3].index == 4, "a hold on the arrow on: the last one")
+    gesture("hold_release", x, y)
+    x, y = middle(p.turn_place.back)
+    gesture("hold", x, y)
+    gesture("hold_release", x, y)
+    S.check(#went == 4 and went[4].index == 1, "on the arrow back: the first one")
+    S.check(p.list_place ~= nil, "the name at the foot is there to tap")
+    x, y = middle(p.list_place)
+    gesture("tap", x, y)
+    S.check(listed == 1 and isUp(r) and r.expanded == 0, "a tap on it asks for the list of the answers")
+    gesture("tap", x, f.y + p.list_place.y - 4)
+    S.check(listed == 1 and r.expanded == 1, "a tap on the text right above it opens the full window")
 end
 done(r)
 r = ask(long(), {})

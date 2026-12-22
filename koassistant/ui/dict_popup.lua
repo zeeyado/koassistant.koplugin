@@ -16,22 +16,25 @@ headword above it in bold by the reader's choice (Headword in the Popup), by
 a dictionary window built for this and never shown, which takes a word held
 in the text and the mark's rows. Several dictionaries' answers: the popup's
 foot turns from one to the next (the arrows and a count; a swipe left or
-right, as in KOReader's window), each entry in the place of the one before
+right and the page keys, as in KOReader's window; a held arrow goes to the
+first or the last), each entry in the place of the one before
 (the same side of the word, the same width), with the dictionary's name in
 small grey beside the count by the reader's choice (Dictionary Name in the
-Popup, B921). No swipe and no drag moves this popup, as the text of
-KOReader's window moves nothing (a hold and a drag does).
+Popup, B921). A tap on that name opens the list of the entries (showList).
+No swipe and no drag moves this popup, as the text of KOReader's window
+moves nothing (a hold and a drag does).
 
 The word stays selected as KOReader's own window keeps it while it is open:
 the selection is KOReader's. A tap inside closes the popup and opens
 KOReader's window for the same lookup, so its Highlight and +Note work as if
 it had opened at once; a tap outside closes the popup and clears the
-selection as that window's close does, and the lookup's close callback runs.
+selection as that window's close does (the word stays marked for the moment
+that window leaves it so), and the lookup's close callback runs.
 The keep mark keeps the shown definition as the word's note, the record
 KOReader's window's +Note makes (AskGPT:keepDictionaryDefinition); the word
 is a highlight from then on, and a tap on the tick takes it out again. A hold
-on the mark: KOReader's dictionary, the Vocabulary builder, the Bypass Action
-on the word, the popup's font size.
+on the mark: KOReader's dictionary, another word to look up, the Vocabulary
+builder, the Bypass Action on the word, the popup's font size.
 
 A word held in the popup's text is looked up again (the dictionary window's
 own handling) and its definition stands beside it, over the first; what is
@@ -40,7 +43,9 @@ KOReader's window keeps on the passage that window was opened for (B800).
 A tapped link to another entry ("bword://word", or the word alone) is looked
 up by KOReader's own function for its window's links, in that dictionary,
 and shown the same way, beside the link (B921); a link of any other kind is
-a link as in any answer.
+a link as in any answer. Another word is typed in KOReader's own box, with
+this one in it to change (askAnotherWord), and shown the same way, beside the
+word this popup stands at.
 
 Which lookups it takes is `takes` (pure); the rest is the reader's own
 dictionary window, as before.
@@ -50,6 +55,7 @@ local DictButtons = require("koassistant.ui.dict_buttons")
 local UIManager = require("ui/uimanager")
 local logger = require("koassistant.core.logger")
 local _ = require("koassistant.core.gettext")
+local T = require("ffi/util").template
 
 local DictPopup = {
     --- The popups showing a lookup now, the first one first: a lookup made
@@ -330,8 +336,9 @@ local function forget(state)
 end
 
 -- KOReader's selection of the word comes off, as its window's close takes it
--- off (at once: the popup stands beside the word, and KOReader reads a tap
--- while it holds a hold's place as that hold's end)
+-- off (at once: KOReader reads a tap while it holds a hold's place as that
+-- hold's end; the mark KOReader's window leaves for a moment is the plugin's
+-- own, `finish`)
 local function clearSelection(state)
     local highlight = state.highlight
     state.highlight = nil
@@ -392,11 +399,14 @@ function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_
     local highlight = dict.highlight
     local selection = captured(highlight)
     local onward = false
-    if not selection then
-        local under = DictPopup.open[1]
-        if under and under.selection then
-            selection, onward = under.selection, true
-        end
+    local under = not selection and DictPopup.open[1] or nil
+    if under then
+        if under.selection then selection, onward = under.selection, true end
+        -- (and the word stands in a popup, a link of its entry or typed
+        -- there, never on the page: no sentence of the book goes with it,
+        -- and it is the book's the first lookup is for)
+        flags.non_reader = true
+        if flags.lookup_book == nil then flags.lookup_book = under.flags.lookup_book end
     end
     -- (KOReader's "Looking up" notice goes, and taps made while waiting for
     -- a slow lookup are held back, as for its own window: its showDict does
@@ -420,12 +430,16 @@ function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_
     return true, state.popup
 end
 
---- The lookup ends with the popup (a tap outside, a swipe, a key): the word's
---- selection comes off and the lookup's close callback runs.
+--- The lookup ends with the popup (a tap outside, a swipe, Back, a row that
+--- leads on): the word's selection comes off and the lookup's close callback
+--- runs. Closed by the reader with nothing after it, the word stays marked a
+--- moment longer, as KOReader leaves it after its own window.
 function DictPopup.finish(state)
+    local marked = state.highlight ~= nil and state.popup ~= nil and state.popup.dismissed == true
     release(state)
     forget(state)
     clearSelection(state)
+    if marked then require("koassistant.ui.selection_mark").linger(state.ui, state.selection) end
     if state.close_callback then
         local ok, err = pcall(state.close_callback)
         if not ok then logger.warn("KOAssistant: a dictionary lookup's close callback failed:", tostring(err)) end
@@ -452,6 +466,100 @@ function DictPopup.expand(state)
     end
 end
 
+-- How large the list's rows are written, and how much of a row its second
+-- column (the dictionary) takes: KOReader's own size for its window's list,
+-- and more than its half, since a dictionary's name is the longer of the two
+DictPopup.LIST = { font = 18, dictionary = 0.6 }
+
+-- The list of a lookup's entries, to go straight to one (a tap on the
+-- dictionary's name): a row each, the word and its dictionary, the one that
+-- is shown in bold, as the list of KOReader's window has them. As wide as the
+-- popup, it hangs from it.
+local function showList(state, popup)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local region = popup:region()
+    local width = region and region.w or nil
+    local dialog
+    local buttons = {}
+    for i, result in ipairs(state.results) do
+        local function cell(text, lang, w)
+            return {
+                text = text, lang = lang, width = w, align = "left",
+                font_size = DictPopup.LIST.font, font_bold = i == state.index,
+                callback = function()
+                    UIManager:close(dialog)
+                    popup:turnTo(i)
+                end,
+            }
+        end
+        -- (the two languages a dictionary names, for the letters' forms)
+        local langs = type(result.ifo_lang) == "table" and result.ifo_lang or {}
+        buttons[i] = {
+            cell(result.word, langs.lang_in),
+            cell(result.dict, langs.lang_out, width and math.floor(width * DictPopup.LIST.dictionary) or nil),
+        }
+    end
+    local place = popup:keepAnchor()
+    dialog = ButtonDialog:new{
+        width = width,
+        buttons = buttons,
+        anchor = function() return place(dialog) end,
+    }
+    UIManager:show(dialog)
+end
+
+-- A word's rectangles, as a table of the lookup's own (KOReader's windows
+-- write on what they are given)
+local function copied(boxes)
+    local out = {}
+    for _idx, box in ipairs(boxes) do
+        if type(box) == "table" then out[#out + 1] = { x = box.x, y = box.y, w = box.w, h = box.h } end
+    end
+    return out
+end
+
+-- The lookup KOReader is about to start for a word typed in its box: given
+-- this popup's place, so that its popup stands there too (its results come
+-- back through `take`), and no selection, which stays the first lookup's.
+-- KOReader's dictionary by name: neither the X-Ray's card nor the dictionary
+-- bypass takes it (the mark is main.lua's, for that one call). KOReader's
+-- function is stood in for that one call, or until the box's own code has run
+-- (Cancel); whatever stood on the module before is put back first.
+local function placeNext(state)
+    local dict = state.dict
+    local own = rawget(dict, "onLookupWord")
+    local stand_in
+    local function restore()
+        if rawget(dict, "onLookupWord") == stand_in then dict.onLookupWord = own end
+    end
+    stand_in = function(this, word, is_sane, boxes, _highlight, link, close_callback)
+        restore()
+        this._koassistant_explicit_dictionary = true
+        local result = this:onLookupWord(word, is_sane, boxes or copied(state.boxes), nil, link, close_callback)
+        this._koassistant_explicit_dictionary = nil
+        return result
+    end
+    dict.onLookupWord = stand_in
+    UIManager:nextTick(restore)
+end
+
+-- Another word to look up: KOReader's own box for one, with this lookup's
+-- word in it to change. It closes right before the lookup it asks for, in the
+-- same call (with one of the reader's presets too).
+local function askAnotherWord(state)
+    local dict = state.dict
+    dict:onShowDictionaryLookup(state.word)
+    local box = dict.dictionary_lookup_dialog
+    if type(box) ~= "table" then return end
+    -- (the box of an older release opens empty)
+    if box.getInputText and box:getInputText() == "" then box:setInputText(state.word) end
+    local close = box.onCloseWidget
+    box.onCloseWidget = function(this, ...)
+        placeNext(state)
+        if close then return close(this, ...) end
+    end
+end
+
 -- The rows that hang from the keep mark (a hold): one-offs above the double
 -- line, settings under it: the popup's font size, then the doors to the
 -- dictionary's settings and to the popup's own (the popup's rows and opener,
@@ -468,6 +576,19 @@ local function menuRows(state, popup)
             DictPopup.expand(state)
         end,
     }
+    if type(state.dict.onShowDictionaryLookup) == "function" then
+        rows[#rows + 1] = {
+            text = _("Look up another word…"),
+            callback = function() askAnotherWord(state) end,
+        }
+    end
+    -- (where the popup shows no dictionary's name to tap)
+    if #state.results > 1 and not popup.list_place then
+        rows[#rows + 1] = {
+            text = T(_("Show all %1 entries…"), #state.results),
+            callback = function() showList(state, popup) end,
+        }
+    end
     local vocab = state.viewer and state.viewer.vocabularyRow and state.viewer:vocabularyRow()
     if vocab then rows[#rows + 1] = vocab end
     local features = state.plugin.settings:readSetting("features") or {}
@@ -657,10 +778,11 @@ function DictPopup.show(state)
         turn = count > 1 and {
             index = state.index,
             count = count,
-            go = function(index, current)
-                state.index = index
+            go = function(index, current, at_end)
+                state.index, state.at_end = index, at_end or nil
                 current:reopen()
             end,
+            list = function(current) showList(state, current) end,
         } or nil,
         -- (shown again, at another font size or for another result: from the
         -- lookup's state, kept or not as it is by then; one of several
@@ -693,6 +815,10 @@ function DictPopup.show(state)
         end,
     })
     state.unshown = nil
+    -- (turned back to with a page key: read on from its end)
+    local at_end = state.at_end
+    state.at_end = nil
+    if shown and at_end and popup then popup:toEnd() end
     if old and old ~= viewer and old.free then pcall(old.free, old) end
     if not shown then
         release(state)

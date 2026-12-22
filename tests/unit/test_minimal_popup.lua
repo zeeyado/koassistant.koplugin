@@ -2427,7 +2427,7 @@ TestRunner:test("no swipe and no drag moves a popup: a swipe sideways turns, a h
         -- a hold on the box still moves it (the popup hands it to KOReader's container itself)
         local held = 0
         p.movable.onMovableHold = function() held = held + 1 return true end
-        p:onPopupHold(nil, { pos = at(102, 290) })
+        p:onPopupHold(nil, { pos = at(102, 150) })
         TestRunner:assertEqual(held, 1, "a hold on the frame's own margin is the box's")
         -- an answer's popup with nothing to turn through: the same
         MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}) })
@@ -2445,6 +2445,257 @@ TestRunner:test("no swipe and no drag moves a popup: a swipe sideways turns, a h
         TestRunner:assertTrue(src:find("onMovableSwipe", 1, true) == nil, "the popup never hands a swipe to KOReader's container")
         TestRunner:assertTrue(src:find("opts.still", 1, true) == nil and read("koassistant/ui/dict_popup.lua"):find("still = true", 1, true) == nil)
     end)
+end)
+
+-- ── Page keys, held arrows, the list of the answers (B1009, B960) ───────────
+-- Keys as an e-reader with buttons has them
+local function withKeys(fn)
+    local had_keys, had_input = rawget(Device, "hasKeys"), rawget(Device, "input")
+    Device.hasKeys = function() return true end
+    Device.input = { group = { Back = "Back", PgFwd = "PgFwd", PgBack = "PgBack" } }
+    local ok, err = pcall(fn)
+    Device.hasKeys, Device.input = had_keys, had_input
+    if not ok then error(err, 0) end
+end
+-- What a page key asks the popup for, by the name of its handler
+local function press(p, key)
+    for name, seq in pairs(p.key_events) do
+        if seq[1][1] == key then return p["on" .. name](p) end
+    end
+    error("no key event for " .. key)
+end
+-- Several answers and what turning was asked: { index, at_end } each
+local function turningAt(went, index, count, list)
+    return { index = index, count = count, list = list,
+        go = function(i, _popup, at_end) went[#went + 1] = { index = i, at_end = at_end } end }
+end
+
+TestRunner:test("no page key closes a popup: at the end of the only answer it does nothing, whatever the shape (B960)", function()
+    withKeys(function()
+        withWidgets(function()
+            for _i, style in ipairs({ "box", "panel" }) do
+                local closed, expanded = 0, 0
+                MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}), style = style,
+                    on_close = function() closed = closed + 1 end, on_expand = function() expanded = expanded + 1 end })
+                painted(shown)
+                TestRunner:assertEqual(press(shown, "PgFwd"), true, style .. ": the key is the popup's: the page under it does not turn")
+                TestRunner:assertEqual(press(shown, "PgBack"), true)
+                TestRunner:assertEqual(closed + expanded, 0, style .. ": it neither closes the popup nor opens the window")
+                TestRunner:assertEqual(press(shown, "Back"), true)
+                TestRunner:assertEqual(closed, 1, style .. ": Back closes it")
+            end
+        end)
+        -- a kept note's popup is this engine's too
+        withWidgets(function()
+            MinimalPopup.showForResponse({ text = "A kept answer.", viewer = keepingViewer({ can = false }),
+                more = { rows = { { text = "Edit note", callback = function() end } } } })
+            painted(shown)
+            local closes = 0
+            shown.onClose = function() closes = closes + 1 return true end
+            press(shown, "PgFwd")
+            press(shown, "PgBack")
+            TestRunner:assertEqual(closes, 0, "a kept note stays open too")
+        end)
+    end)
+end)
+
+TestRunner:test("several answers: a page key left over goes to the next one, or to the one before at its end, round the ends (B1009)", function()
+    withKeys(function()
+        withFoot(function()
+            local went = {}
+            MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
+                turn = turningAt(went, 2, 3) })
+            painted(shown)
+            press(shown, "PgFwd")
+            TestRunner:assertEqual(went[1].index, 3)
+            TestRunner:assertEqual(went[1].at_end, nil, "the next one from its start")
+            press(shown, "PgBack")
+            TestRunner:assertEqual(went[2].index, 1)
+            TestRunner:assertEqual(went[2].at_end, true, "the one before from its end: read on backwards")
+            MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
+                turn = turningAt(went, 3, 3) })
+            press(shown, "PgFwd")
+            TestRunner:assertEqual(went[3].index, 1, "after the last the first, as KOReader's window turns")
+            -- a swipe and a tap on an arrow show an answer from its start, back too
+            painted(shown)
+            shown:onSwipe(nil, { direction = "east", pos = at(300, 150) })
+            TestRunner:assertEqual(went[4].index, 2)
+            TestRunner:assertEqual(went[4].at_end, nil)
+        end)
+    end)
+    -- from its end: a long answer scrolls there, a short one has no other place
+    withWidgets(function()
+        for _i, case in ipairs({ { needs = CAP * 3, to = 1 }, { needs = 100 } }) do
+            local ratio
+            local viewer = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h)
+                local widget = htmlWidget(case.needs)(w, h)
+                function widget.scrollToRatio(_w, r) ratio = r end
+                return widget
+            end }
+            MinimalPopup.showForResponse({ history = history("a"), viewer = viewer })
+            shown:toEnd()
+            TestRunner:assertEqual(ratio, case.to)
+        end
+    end)
+end)
+
+TestRunner:test("a hold on an arrow goes to the first or the last answer at once; on a line of text it stays the text's (B1009)", function()
+    withFoot(function()
+        local went, selected = {}, 0
+        local viewer = keepingViewer({}, nil)
+        -- a line of text the arrow's touch reaches over: 150 to 290 across, 230 to 255 down on the
+        -- screen (the frame stands at 100, 100; its text area too, with no inset here)
+        viewer.answerWidget = function(_self, _text, w, h)
+            local widget = htmlWidget(100)(w, h)
+            widget.htmlbox_widget.dimen = { x = 101, y = 101, w = 598, h = 164 }
+            widget.htmlbox_widget.page_number = 1
+            widget.htmlbox_widget.document = { openPage = function()
+                return { getPageText = function() return { { x0 = 49, y0 = 129, x1 = 189, y1 = 154 } } end, close = function() end }
+            end }
+            return widget
+        end
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = viewer, turn = turningAt(went, 2, 4) })
+        local p = shown
+        painted(p)
+        p.onHoldStartText = function() selected = selected + 1 return true end
+        local moved = 0
+        p.movable.onMovableHold = function() moved = moved + 1 return true end
+        local place = p.turn_place
+        local function on(r) return { pos = at(100 + r.x + r.w / 2, 100 + r.y + r.h - 10) } end
+        TestRunner:assertEqual(p:onPopupHold(nil, on(place.on)), true)
+        TestRunner:assertEqual(went[1].index, 4, "the arrow on: the last one, while the finger still rests there")
+        TestRunner:assertEqual(p:onPopupHoldPan(nil, on(place.on)), true)
+        TestRunner:assertEqual(p:onPopupHoldRelease(nil, on(place.on)), true)
+        TestRunner:assertEqual(#went, 1, "its release does nothing more")
+        p:onPopupHold(nil, on(place.back))
+        TestRunner:assertEqual(went[2].index, 1, "the arrow back: the first one")
+        p:onPopupHoldRelease(nil, on(place.back))
+        TestRunner:assertEqual(moved + selected, 0, "neither the box nor the text takes it")
+        -- a word on the last line, under the arrow's touch: looked up as anywhere
+        local word = { pos = at(170, 240) }
+        TestRunner:assertEqual(p:onTurnArrow(word.pos), -1, "a tap there turns")
+        p:onPopupHold(nil, word)
+        TestRunner:assertEqual(selected, 1, "a hold there is the text's")
+        TestRunner:assertEqual(#went, 2)
+        -- the one that is shown already: nothing
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), turn = turningAt(went, 1, 4) })
+        painted(shown)
+        shown:onPopupHold(nil, on(shown.turn_place.back))
+        TestRunner:assertEqual(#went, 2, "held on the first: it is the first")
+    end)
+end)
+
+TestRunner:test("the name at the foot opens the list of the answers: a sign says so, a touch the rest of the line wide (B1009)", function()
+    -- pure: from the arrow on to the frame's far edge, as low as the line and the blank over it
+    local s = { border = 2, inset = 22, foot = 4, row_h = 30, zone = 106, count_w = 60, arrow_w = 14, gap = 10 }
+    local place = MinimalPopup.turnPlace(600, 200, s, false)
+    local r = MinimalPopup.listPlace(place, 600, 200, { over = 4, under = 10 }, false)
+    TestRunner:assertEqual(r.x, 212, "where the arrow's touch ends")
+    TestRunner:assertEqual(r.x + r.w, 600, "to the frame's far edge")
+    TestRunner:assertEqual(r.y, 160, "no higher than the blank over the line: the text keeps its tap")
+    TestRunner:assertEqual(r.y + r.h, 210, "and a little under the frame, as the corner sign's touch reaches")
+    local m = MinimalPopup.listPlace(MinimalPopup.turnPlace(600, 200, s, true), 600, 200, { over = 4, under = 10 }, true)
+    TestRunner:assertEqual(m.x, 0, "a mirrored layout: the other side")
+    TestRunner:assertEqual(m.w, 388)
+    withFoot(function()
+        local listed, went = {}, {}
+        local expanded = 0
+        local function show(turn, caption)
+            MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), turn = turn,
+                caption = caption, on_expand = function() expanded = expanded + 1 end })
+            painted(shown)
+            return shown
+        end
+        local function list(popup) listed[#listed + 1] = popup end
+        local p = show(turningAt(went, 1, 3, list), "A Dictionary With a Very Long Name")
+        local line = p.frame[1][3]
+        local name, sign = line[3], line[5]
+        TestRunner:assertEqual(sign.text, MinimalPopup.LIST_SIGN, "a small sign after the name")
+        TestRunner:assertEqual(sign.face, name.face)
+        TestRunner:assertTrue(sign.fgcolor ~= nil, "in the name's grey")
+        TestRunner:assertEqual(line[4].width, 5)
+        local plain = show(turningAt(went, 1, 3), "A Dictionary With a Very Long Name").frame[1][3][3]
+        TestRunner:assertEqual(name.max_width, plain.max_width - 5 - 12 * #MinimalPopup.LIST_SIGN,
+            "the sign's room comes off the name's, which is cut there: the sign never is")
+        TestRunner:assertEqual(shown.list_place, nil, "a caller with no list: a name as before")
+        TestRunner:assertEqual(#shown.frame[1][3], 3)
+        -- a tap on the name
+        local z = p.list_place
+        TestRunner:assertEqual(z.y, 200 - 1 - 4 - 30 - 4)
+        TestRunner:assertEqual(p:onTap(nil, { pos = at(100 + z.x + 60, 100 + z.y + 20) }), true)
+        TestRunner:assertEqual(listed[1], p, "the caller is asked for its list, with the popup it hangs from")
+        TestRunner:assertEqual(expanded, 0)
+        -- a little above the line: the text's, the full window
+        p:onTap(nil, { pos = at(100 + z.x + 60, 100 + z.y - 2) })
+        TestRunner:assertEqual(expanded, 1)
+        TestRunner:assertEqual(#listed, 1)
+        -- the corner sign's touch lies over the end of the line and comes first
+        local kept = 0
+        p.keep = { toggle = function() kept = kept + 1 end }
+        p:onTap(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+        TestRunner:assertEqual(kept, 1)
+        TestRunner:assertEqual(#listed, 1)
+        -- no name shown: nothing to tap
+        p = show(turningAt(went, 1, 3, list), nil)
+        TestRunner:assertEqual(p.list_place, nil)
+        TestRunner:assertEqual(p:onListPlace(at(400, 280)), false)
+        TestRunner:assertEqual(#went, 0, "no tap here turned")
+        -- the list hangs from the popup with or without a corner sign (a lookup that cannot be kept)
+        local dialog = { movable = { dimen = { w = 600, h = 150 } } }
+        local with, under = p:keepAnchor()(dialog)
+        TestRunner:assertEqual(with.y + with.h, 300, "under the popup")
+        TestRunner:assertEqual(with.x, 100)
+        TestRunner:assertEqual(under, true)
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({ can = false }),
+            turn = turningAt(went, 1, 3, list), caption = "A Dictionary" })
+        painted(shown)
+        TestRunner:assertEqual(shown.keep_place, nil, "no corner sign")
+        local without = shown:keepAnchor()(dialog)
+        TestRunner:assertEqual(without.y + without.h, 300)
+        TestRunner:assertEqual(without.x, 100)
+    end)
+end)
+
+TestRunner:test("closed by the reader with nothing after it, the passage stays marked a moment; any other way out takes the mark off (B1009)", function()
+    local SelectionMark = require("koassistant.ui.selection_mark")
+    local real = { clear = SelectionMark.clear, linger = SelectionMark.linger, show = SelectionMark.show, shown = SelectionMark.shown }
+    local did = {}
+    SelectionMark.clear = function() did[#did + 1] = "clear" return true end
+    SelectionMark.linger = function() did[#did + 1] = "linger" return true end
+    SelectionMark.show = function() did[#did + 1] = "show" return true end
+    SelectionMark.shown = function() return false end
+    -- (the close the UI manager tells a window about)
+    local real_close = UIManager.close
+    UIManager.close = function(_self, w) if w and w.onCloseWidget then w:onCloseWidget() end end
+    local ok, err = pcall(withWidgets, function()
+        local selection = { pos0 = "/body/p[1]/text().0", pos1 = "/body/p[1]/text().5", text = "words" }
+        local function show(style)
+            did = {}
+            MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}), style = style,
+                selection_data = selection, ui = { document = {} }, on_expand = function() did[#did + 1] = "window" end })
+            painted(shown)
+            TestRunner:assertEqual(table.concat(did, " "), "show", "marked while the popup shows")
+            did = {}
+            return shown
+        end
+        show():onTap(nil, { pos = at(300, 500) })
+        TestRunner:assertEqual(table.concat(did, " "), "linger", "a tap outside")
+        show():onDismiss()
+        TestRunner:assertEqual(table.concat(did, " "), "linger", "Back")
+        show("panel"):onSwipe(nil, { direction = "south", pos = at(300, 500) })
+        TestRunner:assertEqual(table.concat(did, " "), "linger", "the panel's swipe")
+        show():onTap(nil, { pos = at(300, 150) })
+        TestRunner:assertEqual(table.concat(did, " "), "clear window", "a tap inside: the window follows, the mark goes first")
+        show():onClose()
+        TestRunner:assertEqual(table.concat(did, " "), "clear", "a row that leads somewhere else, other code")
+        local p = show()
+        p.again = function() return true end
+        p:reopen()
+        TestRunner:assertEqual(#did, 0, "shown again at another size: the mark stays")
+    end)
+    for name, fn in pairs(real) do SelectionMark[name] = fn end
+    UIManager.close = real_close
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("a caller's own mark, its own way to show again and a word's place (B832)", function()

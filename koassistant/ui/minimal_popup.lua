@@ -4,10 +4,11 @@ Minimal response popup ("minimal popup" view mode).
 A small window with just the answer: no title bar, no buttons. Tap inside =
 hand off to the full viewer (on_expand); tap outside = dismiss. As tall as its
 answer up to a cap (CAP of the screen); a longer answer scrolls inside it (a
-swipe up or down, or the page keys, which close the popup once there is
-nothing more that way). A word or a passage held in the text is its caller's
-(on_select): for an answer, what the chat window does with one (a word is
-looked up, a passage gets the selection menu).
+swipe up or down, or the page keys). No page key closes the popup (B960):
+with nothing more that way it goes on to the next of several answers, else it
+does nothing, and the page under the popup never turns. A word or a passage
+held in the text is its caller's (on_select): for an answer, what the chat
+window does with one (a word is looked up, a passage gets the selection menu).
 
 The box moves as KOReader's own windows do, by a hold and a drag, and a hold
 is the box's wherever it lands on no text (holdOwner): on the frame's margin,
@@ -64,13 +65,18 @@ Several answers to one question (a lookup's dictionaries, `turn`, B832):
 one low line at the frame's foot turns from one to the next, the count
 between two arrows that stand close by it (the keep mark has the other foot
 corner). Where a touch is an arrow's is wider than the arrow: a finger each
-side of the count's middle (turnPlace). A swipe left or right turns too, as
+side of the count's middle (turnPlace). A swipe left or right turns too, and
+so does a page key at the end of an answer, which shows the one before at its
+end; a hold on an arrow goes to the first or the last (a hold on a line of
+text stays the text's where an arrow's touch reaches over it). All of it as
 in KOReader's dictionary window.
 The line is small text right under the answer, where the frame's own foot
 would be (B921: as a row of its own under a blank it took three lines'
 height). A caller's `caption` (a dictionary's name) stands in grey beside the
 count, or alone in that line for one answer, cut with an ellipsis to the room
-the line has: it never widens the box. Each answer is shown in a new popup IN
+the line has: it never widens the box. Where the caller lists its answers
+(`turn.list`) a small sign after the caption says that a tap there opens the
+list (listPlace). Each answer is shown in a new popup IN
 THE PLACE of the one before (`stay`, placed()): the same width (a popup that
 turns does not hug a short answer), the same side of the word, the edge by
 the word where it was, as tall as that answer needs.
@@ -139,7 +145,8 @@ local MinimalPopup = InputContainer:extend{
     selection_data = nil,   -- {sboxes, ...} captured at highlight time (read-only!)
     window_selection = nil, -- { boxes, clear }: the answer is about text selected in a WINDOW (ChatGPTViewer.windowSelection)
     word_boxes = nil,       -- a looked-up word's rectangles on the screen (KOReader hands a lookup's over, any document)
-    turn = nil,             -- { index, count, go = function(index, popup) }: several answers to turn through
+    turn = nil,             -- { index, count, go = function(index, popup, at_end), list = function(popup) | nil }: several answers
+                            --   to turn through (at_end: show it from its end), and what opens the list of them (a tap on the caption)
     caption = nil,          -- a short line for the frame's foot, small and grey (a dictionary's name); cut to its room
     stay = nil,             -- { x, top, bottom, side }: where the popup this one takes the place of stood (placed())
     ui = nil,               -- ReaderUI-like (paging check only)
@@ -175,6 +182,9 @@ MinimalPopup.LEAST_FINGERS = 3
 -- the digits' when both stand on one baseline
 MinimalPopup.FOOT_FONT = { arrow = 22, text = 15 }
 MinimalPopup.TURN_SIGNS = { left = "\u{2039}", right = "\u{203A}" }
+-- After the caption, where a tap on it opens a list (the sign of the
+-- plugin's buttons that open one)
+MinimalPopup.LIST_SIGN = "\u{25BE}"
 -- The least room worth a caption, in the foot line's own heights (a few
 -- letters and the ellipsis): with less the line goes without it
 MinimalPopup.CAPTION_LEAST = 3
@@ -507,6 +517,22 @@ function MinimalPopup.turnPlace(frame_w, frame_h, s, mirrored)
         back = zone(middle - s.zone, middle),
         on = zone(middle, middle + s.zone),
     }
+end
+
+--- Where a tap opens the list of the answers, pure: the rest of the foot
+--- line, from the arrow on to the frame's far edge (the corner sign's own
+--- zone lies over its end and comes first). As low as the line and the blank
+--- over it, so the text above keeps its tap, and reaching as far under the
+--- frame as the corner sign's zone does.
+-- @param place turnPlace's
+-- @param s { border = the frame's, over = the blank between the text and the line, under = how far
+--            beyond the frame's foot a touch still counts }
+-- @return table { x, y, w, h } in the frame
+function MinimalPopup.listPlace(place, frame_w, frame_h, s, mirrored)
+    local from = mirrored and 0 or (place.on.x + place.on.w)
+    local to = mirrored and place.on.x or frame_w
+    local top = place.row.y - s.over
+    return { x = from, y = top, w = math.max(0, to - from), h = frame_h + s.under - top }
 end
 
 -- The corner's sign: a plus until the answer is kept, a tick once it is (the
@@ -890,8 +916,18 @@ function MinimalPopup:init()
             -- the count)
             local between = 2 * math.floor(foot.row_h / 3)
             local beside_sign = self.hugs_text and self.hug_side or inset
+            -- (a caption that opens the list of the answers says so: a small
+            -- sign after it, which is never cut)
+            local lists = foot.turn and self.turn.list and TextWidget:new{
+                text = MinimalPopup.LIST_SIGN,
+                face = foot.face,
+                padding = 0,
+                fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+            } or nil
+            local off = lists and math.floor(foot.row_h / 6) or 0
+            local content_w = self.scroll_w.getSize and self.scroll_w:getSize().w or self.scroll_w.width
             local room = MinimalPopup.captionRoom({
-                content_w = self.scroll_w.getSize and self.scroll_w:getSize().w or self.scroll_w.width,
+                content_w = content_w - (lists and lists:getSize().w + off or 0),
                 turn_w = foot.turn_w, gap = between,
                 sign_w = sign and math.max(0, sign.side + Size.padding.small - beside_sign) or 0,
                 least = MinimalPopup.CAPTION_LEAST * foot.row_h,
@@ -907,6 +943,11 @@ function MinimalPopup:init()
                     fgcolor = Blitbuffer.COLOR_DARK_GRAY,
                     max_width = room,
                 }
+                if lists then
+                    line[#line + 1] = require("ui/widget/horizontalspan"):new{ width = off }
+                    line[#line + 1] = lists
+                    foot.lists = true
+                end
             end
         end
         if #line == 0 then line = nil end
@@ -939,6 +980,11 @@ function MinimalPopup:init()
             border = g.border, inset = inset, foot = foot.pad, row_h = foot.row_h,
             zone = foot.zone, count_w = foot.count_w, arrow_w = foot.arrow_w, gap = foot.space,
         }, foot.mirrored)
+        if foot.lists then
+            self.list_place = MinimalPopup.listPlace(self.turn_place, size.w, size.h, {
+                over = foot.gap, under = Screen:scaleBySize(MinimalPopup.KEEP_MARGIN) - g.border,
+            }, foot.mirrored)
+        end
     end
     local whole = Geom:new{ x = 0, y = 0, w = screen_w, h = screen_h }
     -- The mark is drawn over the frame's foot corner
@@ -1030,16 +1076,13 @@ function MinimalPopup:init()
         end
     end
     if Device:hasKeys() then
-        -- Page-turn buttons dismiss (device 2026-08-13: the reader pressing
-        -- next-page is moving on), once there is nothing more that way: the
-        -- content widget gets the key first and scrolls while it can. The
-        -- press is CONSUMED either way (the next one turns the page), matching
-        -- how modals eat their dismissing tap. Back dismisses too.
-        self.key_events.Close = {
-            { Device.input.group.PgFwd },
-            { Device.input.group.PgBack },
-            { Device.input.group.Back },
-        }
+        -- No page key closes the popup (B960). The content widget gets one
+        -- first and scrolls while it can; what is left of it is the popup's,
+        -- by the names KOReader's dictionary window has for them: the next of
+        -- several answers, or nothing. Back closes.
+        self.key_events.Dismiss = { { Device.input.group.Back } }
+        self.key_events.ReadNextResult = { { Device.input.group.PgFwd } }
+        self.key_events.ReadPrevResult = { { Device.input.group.PgBack } }
     end
 end
 
@@ -1125,14 +1168,16 @@ function MinimalPopup.menuAnchor(popup, sign, menu_w, menu_h, screen_h, mirrored
     }
 end
 
---- KOReader's anchor for a window that belongs to the mark (its choices): a
---- function, called with that window once its size is known (the chat
---- window's picker hands it over). A new rectangle at every call
---- (MovableContainer writes on the one it is given); `true` = under the
---- anchor where there is room.
+--- KOReader's anchor for a window that belongs to the mark (its choices) or
+--- to the foot line (the list of the answers): a function, called with that
+--- window once its size is known (the chat window's picker hands it over). A
+--- new rectangle at every call (MovableContainer writes on the one it is
+--- given); `true` = under the anchor where there is room. A popup with no
+--- mark stands its foot line in for it.
 function MinimalPopup:keepAnchor()
     return function(dialog)
-        local sign = self.keep_place and onScreen(self.frame, self.keep_place.sign)
+        local sign = onScreen(self.frame, self.keep_place and self.keep_place.sign
+            or self.turn_place and self.turn_place.row)
         if not sign then return nil end
         local popup = self:region()
         local size = dialog and dialog.movable and dialog.movable.dimen
@@ -1229,14 +1274,48 @@ function MinimalPopup:onTurnArrow(pos)
     return nil
 end
 
---- The next answer, or the one before, round the ends (as KOReader's
---- dictionary window turns): its caller shows it in a new popup here
-function MinimalPopup:turnBy(step)
+--- Another of several answers by its number: its caller shows it in a new
+--- popup here. Nothing for the one that is shown.
+-- @param at_end boolean show a long one from its end
+function MinimalPopup:turnTo(index, at_end)
     local t = self.turn
-    if not (t and t.go and (tonumber(t.count) or 0) > 1) then return false end
-    local index = (((tonumber(t.index) or 1) - 1 + step) % t.count) + 1
-    t.go(index, self)
+    if not (t and t.go and (tonumber(t.count) or 0) > 1) or index == t.index then return false end
+    t.go(index, self, at_end)
     return true
+end
+
+--- The next answer, or the one before, round the ends (as KOReader's
+--- dictionary window turns)
+function MinimalPopup:turnBy(step, at_end)
+    local t = self.turn
+    if not (t and (tonumber(t.count) or 0) > 1) then return false end
+    return self:turnTo((((tonumber(t.index) or 1) - 1 + step) % t.count) + 1, at_end)
+end
+
+--- A page key the text had no use for (it is at its end, or needs no
+--- scrolling): the next answer, or the one before from its end, as KOReader's
+--- dictionary window has it. With one answer nothing. The key is the popup's
+--- either way: it neither closes it nor turns the page under it.
+function MinimalPopup:onReadNextResult()
+    self:turnBy(1)
+    return true
+end
+
+function MinimalPopup:onReadPrevResult()
+    self:turnBy(-1, true)
+    return true
+end
+
+--- A long answer from its end
+function MinimalPopup:toEnd()
+    local w = self.scroll_w
+    if w and w.scrollToRatio and self:hasOverflow() then w:scrollToRatio(1) end
+end
+
+--- Whether a point is where a tap opens the list of the answers
+function MinimalPopup:onListPlace(pos)
+    local z = pos and self.list_place and onScreen(self.frame, self.list_place)
+    return z ~= nil and pos.x >= z.x and pos.x < z.x + z.w and pos.y >= z.y and pos.y < z.y + z.h
 end
 
 function MinimalPopup:onTap(_arg, ges)
@@ -1246,18 +1325,19 @@ function MinimalPopup:onTap(_arg, ges)
     end
     local step = self:onTurnArrow(ges.pos)
     if step then return self:turnBy(step) end
+    if self:onListPlace(ges.pos) then
+        self.turn.list(self)
+        return true
+    end
     if self.more and (self:onKeepMark(ges.pos)
             or (self.frame.dimen and ges.pos:intersectWith(self.frame.dimen))) then
         self:openMore()
         return true
     end
     if self.frame.dimen and ges.pos:intersectWith(self.frame.dimen) then
-        self:expand()
-    else
-        UIManager:close(self)
-        if self.on_close then self.on_close() end
+        return self:expand()
     end
-    return true
+    return self:onDismiss()
 end
 
 --- The way a tap inside leaves the popup: it closes and its caller's window opens
@@ -1279,7 +1359,7 @@ function MinimalPopup:onSwipe(_arg, ges)
         end
     end
     if self.style == "panel" and (direction == "south" or direction == "east") then
-        return self:onClose()
+        return self:onDismiss()
     end
     return false
 end
@@ -1370,8 +1450,8 @@ function MinimalPopup:onPopupHold(arg, ges)
         end
         return true
     end
-    self.box_held = nil
-    local frame = self.movable and self.frame.dimen
+    self.box_held, self.turn_held = nil, nil
+    local frame = self.frame.dimen
     if frame then
         local strip = Screen:scaleBySize(MinimalPopup.GRAB)
         local owner
@@ -1385,7 +1465,17 @@ function MinimalPopup:onPopupHold(arg, ges)
             -- a selection, the whole box is the box's
             owner = MinimalPopup.holdOwner(ges.pos, frame, { x = 0, y = 0, w = 0, h = 0 }, strip)
         end
-        if owner == "box" then
+        -- on an arrow: the first answer or the last, at once (what is left of
+        -- the hold lands in the popup that takes this one's place, or here
+        -- where that answer is shown already). An arrow's touch reaches up
+        -- over the start of the last lines: a hold on a line of text there is
+        -- the text's as anywhere
+        if owner ~= "text" then self.turn_held = self:onTurnArrow(ges.pos) end
+        if self.turn_held then
+            self:turnTo(self.turn_held < 0 and 1 or self.turn.count)
+            return true
+        end
+        if owner == "box" and self.movable then
             -- (a point is on a rectangle for KOReader past its left and top
             -- edges, not on them)
             self.box_held = {
@@ -1400,14 +1490,14 @@ function MinimalPopup:onPopupHold(arg, ges)
 end
 
 function MinimalPopup:onPopupHoldPan(arg, ges)
-    if self.keep_held then return true end
+    if self.keep_held or self.turn_held then return true end
     if self.box_held then return self.movable:onMovableHoldPan(arg, shifted(ges, self.box_held)) end
     return toText(self, "HoldPanText", arg, ges)
 end
 
 function MinimalPopup:onPopupHoldRelease(arg, ges)
-    if self.keep_held then
-        self.keep_held = false
+    if self.keep_held or self.turn_held then
+        self.keep_held, self.turn_held = false, nil
         return true
     end
     if self.box_held then
@@ -1448,10 +1538,20 @@ function MinimalPopup:clearHighlight()
     end
 end
 
+--- Closed without its caller's window: by one of its rows that leads
+--- somewhere else, or by the reader (onDismiss)
 function MinimalPopup:onClose()
     UIManager:close(self)
     if self.on_close then self.on_close() end
     return true
+end
+
+--- Closed by the reader with nothing after it (a tap outside, Back, the
+--- panel's swipe): what it was about stays marked on the page a moment longer
+--- (SelectionMark.linger)
+function MinimalPopup:onDismiss()
+    self.dismissed = true
+    return self:onClose()
 end
 
 function MinimalPopup:onShow()
@@ -1463,10 +1563,12 @@ end
 
 function MinimalPopup:onCloseWidget()
     -- the selection's mark goes with the popup (not when the same answer is
-    -- about to be shown again, at another font size): the page's, or the one
-    -- in the window the text was selected in
+    -- about to be shown again, at another font size): the page's, a moment
+    -- after it where the reader closed it, or the one in the window the text
+    -- was selected in
     if self.marks_selection and not self.reopening then
-        require("koassistant.ui.selection_mark").clear()
+        local SelectionMark = require("koassistant.ui.selection_mark")
+        if self.dismissed then SelectionMark.linger() else SelectionMark.clear() end
     end
     if self.window_selection and not self.reopening and self.window_selection.clear then
         self.window_selection.clear()
@@ -1646,7 +1748,9 @@ end
 --        A definition of KOReader's dictionary (B832, dict_popup.lua): keep =
 --        the caller's own mark (in place of the viewer's Save to Note; its
 --        menu is handed the popup too), turn = several answers to turn
---        through, caption = a short grey line beside their count (the
+--        through (go shows one by its number, from its end where at_end is
+--        true: toEnd; list opens the list of them, from the caption), caption
+--        = a short grey line beside their count (the
 --        dictionary's name), stay = where the popup this one takes the place
 --        of stood (its placed(): the next of several answers), word_boxes =
 --        the looked-up word's rectangles on the screen, marked = KOReader

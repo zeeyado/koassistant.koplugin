@@ -175,6 +175,67 @@ TestRunner:test("a page that is left takes the mark with it; the page it is on d
     TestRunner:assertEqual(#calls, 2)
 end)
 
+TestRunner:test("after a popup the reader closed: the mark stays a moment longer, then comes off (B1009)", function()
+    local had_schedule, had_defaults = UIManager.scheduleIn, G_defaults
+    local timers = {}
+    UIManager.scheduleIn = function(_self, seconds, fn) timers[#timers + 1] = { seconds = seconds, fn = fn } end
+    local ok, err = pcall(function()
+        -- the mark that is shown (an answer's popup)
+        local ui, calls = rollingReader()
+        SelectionMark.show(ui, SELECTION)
+        TestRunner:assertEqual(SelectionMark.linger(), true)
+        TestRunner:assertEqual(#calls, 1, "nothing taken off yet")
+        TestRunner:assertEqual(timers[1].seconds, 0.5, "half a second")
+        TestRunner:assertEqual(SelectionMark.shown(), false, "it is about to go: a popup that opens now shows its own")
+        timers[1].fn()
+        TestRunner:assertEqual(calls[2], "clear")
+        TestRunner:assertEqual(SelectionMark.current, nil)
+        -- a word KOReader's selection has just let go of (the dictionary's popup)
+        ui, calls = rollingReader()
+        TestRunner:assertEqual(SelectionMark.linger(ui, SELECTION), true)
+        TestRunner:assertEqual(#calls, 1, "marked for that moment")
+        timers[2].fn()
+        TestRunner:assertEqual(calls[2], "clear")
+        -- another run's mark in the meantime stays
+        ui, calls = rollingReader()
+        SelectionMark.show(ui, SELECTION)
+        SelectionMark.linger()
+        SelectionMark.show(ui, { pos0 = "a", pos1 = "b" })
+        timers[3].fn()
+        TestRunner:assertEqual(calls[#calls], "mark a b true", "the timer is the first mark's alone")
+        TestRunner:assertEqual(SelectionMark.shown(), true)
+        SelectionMark.clear()
+        -- the reader holds a word in that moment: theirs
+        ui, calls = rollingReader()
+        SelectionMark.show(ui, SELECTION)
+        SelectionMark.linger()
+        ui.highlight.hold_pos = { x = 1, y = 1 }
+        timers[4].fn()
+        TestRunner:assertEqual(#calls, 1, "KOReader's selection is not cleared")
+        TestRunner:assertEqual(SelectionMark.current, nil)
+        -- a page turned in that moment takes it off at once, and the timer does nothing more
+        ui, calls = rollingReader()
+        SelectionMark.show(ui, SELECTION)
+        SelectionMark.linger()
+        SelectionMark.onPage(13)
+        TestRunner:assertEqual(calls[2], "clear")
+        timers[5].fn()
+        TestRunner:assertEqual(#calls, 2)
+        -- nothing marked, nothing to mark: no timer
+        TestRunner:assertEqual(SelectionMark.linger(), false)
+        TestRunner:assertEqual(SelectionMark.linger(ui, { sboxes = SELECTION.sboxes }), false)
+        TestRunner:assertEqual(#timers, 5)
+        -- KOReader's own delay for a closed dictionary window, where it says one
+        G_defaults = { readSetting = function(_self, key) return key == "DELAY_CLEAR_HIGHLIGHT_S" and 0.9 or nil end }
+        ui = rollingReader()
+        SelectionMark.linger(ui, SELECTION)
+        TestRunner:assertEqual(timers[6].seconds, 0.9)
+        SelectionMark.clear()
+    end)
+    UIManager.scheduleIn, G_defaults = had_schedule, had_defaults
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("a reader that cannot mark is no error", function()
     TestRunner:assertEqual(SelectionMark.show(nil, SELECTION), false)
     TestRunner:assertEqual(SelectionMark.show({ document = { file = "x" }, view = {} }, SELECTION), false,

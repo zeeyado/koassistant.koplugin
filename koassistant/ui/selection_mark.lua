@@ -17,6 +17,10 @@ answer (the passage is a highlight from then on), and as a net a page that is
 left and the next run. A selection the reader has made since is theirs: the
 mark is forgotten and nothing of theirs is cleared.
 
+A popup the reader closes with nothing after it leaves the mark for a moment
+(linger), as KOReader leaves a word marked after its dictionary window: the
+eye finds the place it read at.
+
 @module koassistant.ui.selection_mark
 ]]
 
@@ -24,7 +28,7 @@ local UIManager = require("ui/uimanager")
 local logger = require("koassistant.core.logger")
 
 local SelectionMark = {
-    --- What is marked now: { ui, file, kind, page, boxes } or nil
+    --- What is marked now: { ui, file, kind, page, boxes, lingers } or nil
     current = nil,
 }
 
@@ -111,9 +115,32 @@ function SelectionMark.onPage(pageno)
     if math.abs(pageno - cur.pageno) > (scrolls and 1 or 0) then SelectionMark.clear() end
 end
 
---- Whether a mark is shown
+--- Whether a mark is shown, to stay (one that is about to go does not count:
+--- who asks shows its own)
 function SelectionMark.shown()
-    return SelectionMark.current ~= nil
+    return SelectionMark.current ~= nil and not SelectionMark.current.lingers
+end
+
+-- How long a passage stays marked after its popup, in seconds, where
+-- KOReader does not say (its own delay for a closed dictionary window)
+SelectionMark.LINGER_SECONDS = 0.5
+
+--- Leave the mark on the page a moment longer, then take it off: the popup is
+--- closed and nothing follows it. A mark shown in the meantime (another run's)
+--- stays, a page that is left takes this one with it, and a selection the
+--- reader makes in that moment is theirs.
+-- @param ui, selection a passage to mark for that moment (as `show` takes them); nil = the mark that is shown
+-- @return boolean a mark is left
+function SelectionMark.linger(ui, selection)
+    if selection and not SelectionMark.show(ui, selection) then return false end
+    local cur = SelectionMark.current
+    if not cur then return false end
+    cur.lingers = true
+    local delay = tonumber(G_defaults and G_defaults:readSetting("DELAY_CLEAR_HIGHLIGHT_S"))
+    UIManager:scheduleIn(delay or SelectionMark.LINGER_SECONDS, function()
+        if SelectionMark.current == cur then SelectionMark.clear() end
+    end)
+    return true
 end
 
 --- Take the mark off the page. Safe to call at any time, any number of times.
