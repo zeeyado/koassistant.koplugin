@@ -2208,8 +2208,7 @@ ModelConstraints.unlisted = {
     -- since Opus 4.7 all refuse temperature. So: thinking stays on and "off"
     -- becomes the lowest effort, no forced tool call, no sampling parameters, no
     -- budget mode. The two newest send their reasoning's summary only when it is
-    -- over, so a streamed answer shows titles while the model thinks, which every
-    -- Claude 4 model and later can send.
+    -- over, so a streamed answer asks for a running count of it as well.
     anthropic = {
         family = "claude",
         -- The family's ids from before adaptive thinking (Claude 4.5 and earlier;
@@ -2462,35 +2461,37 @@ function ModelConstraints.supportsCapability(provider, model, capability)
     return false
 end
 
--- The name Anthropic gave the beta that `display = "titles"` needs. Anthropic
+-- The name Anthropic gave the beta that counts a model's thinking on the stream
+-- (`estimated_tokens` on its thinking events, about one a second). Anthropic
 -- refuses a request that names a beta it does not know (any more), so whatever
 -- sends it needs a way back: the router sends such a request again without it
--- (isTitlesRefusal), and the model gets the summary until the app is closed.
-ModelConstraints.THINKING_TITLES_BETA = "thinking-display-titles-2026-12-01"
-local titles_refused = {}
+-- (isCountRefusal), and the model is asked for no count until the app is closed.
+ModelConstraints.THINKING_COUNT_BETA = "thinking-token-count-2026-05-13"
+local count_refused = {}
 
---- Whether an error to a request that asked for titles refuses them.
+--- Whether an error to a request that asked for the count refuses it.
 --- @param err any
 --- @return boolean
-function ModelConstraints.isTitlesRefusal(err)
+function ModelConstraints.isCountRefusal(err)
     if type(err) ~= "string" then return false end
     local l = err:lower()
-    return l:find("anthropic-beta", 1, true) ~= nil or l:find("thinking-display", 1, true) ~= nil
-        or (l:find("thinking", 1, true) ~= nil and l:find("display", 1, true) ~= nil)
+    return l:find("anthropic-beta", 1, true) ~= nil or l:find("thinking-token-count", 1, true) ~= nil
 end
 
---- @param model string  a model whose titles were refused, or nil to forget all (tests)
-function ModelConstraints.noTitlesFor(model)
-    if model then titles_refused[model] = true else titles_refused = {} end
+--- @param model string  a model whose count was refused, or nil to forget all (tests)
+function ModelConstraints.noCountFor(model)
+    if model then count_refused[model] = true else count_refused = {} end
 end
 
 --- What a request to a Claude model on Anthropic's API asks to see of the
 --- reasoning (`thinking.display`), and the beta its header names for that.
----   "summarized"  a summary; on most models it flows in while the model reasons
----   "titles"      short lines while the model reasons, for a streamed answer of a
----                 model whose summary comes only when the reasoning is over
----                 (late_thinking_summary): the wait had nothing to show. One or
----                 the other: a request cannot have both
+---   "summarized"  a summary; on most models it flows in while the model reasons.
+---                 A model whose summary comes only when the reasoning is over
+---                 (late_thinking_summary) has nothing to show until then: its
+---                 streamed answer asks for a running count too (the beta).
+---                 Anthropic's other way to fill that wait, display "titles"
+---                 (short lines), takes the summary's place, and a long thought
+---                 may give one line in minutes
 ---   "omitted"     nothing, for such a model where off was asked for: it reasons at
 ---                 its lowest level all the same, and the answer would wait for a
 ---                 summary of it (Sonnet 5.6 on a short task, seven runs each,
@@ -2505,8 +2506,8 @@ function ModelConstraints.thinkingDisplay(model, streamed, wants_off)
         return "summarized"
     end
     if wants_off then return "omitted" end
-    if streamed and not titles_refused[model] then
-        return "titles", ModelConstraints.THINKING_TITLES_BETA
+    if streamed and not count_refused[model] then
+        return "summarized", ModelConstraints.THINKING_COUNT_BETA
     end
     return "summarized"
 end
@@ -2801,6 +2802,28 @@ function ModelConstraints.resolveMaxTokens(provider, model, fallback)
     return fallback
 end
 
+--- The room a streamed answer gets at Claude's two highest reasoning levels: the
+--- model's own longest answer. The thinking counts in the answer's budget, and at
+--- these levels a hard question thinks through tens of thousands of tokens: Opus
+--- 5.6 at max used 31,862 of the usual 32,768 on one (2026-12-22), and the answer
+--- was cut after its first lines. Anthropic advises at least 64,000 there. A budget
+--- is no target: a model that needs less uses less.
+--- An answer that is not streamed keeps the usual budget (nothing holds its
+--- connection open for that long), and so does one with a budget of its own (an
+--- action's or the reader's pin: the callers ask only without one).
+--- @param provider string|nil
+--- @param model string|nil
+--- @param effort string|nil  the level the request goes out with
+--- @param streamed boolean
+--- @return number|nil
+function ModelConstraints.deepAnswerBudget(provider, model, effort, streamed)
+    if provider ~= "anthropic" or not streamed or (effort ~= "xhigh" and effort ~= "max") then return nil end
+    for _idx, option in ipairs(ModelConstraints.getReasoningProfile(provider, model).options or {}) do
+        if option == effort then return lookupMaxOutput(provider, model) end
+    end
+    return nil
+end
+
 -- Leading text of the Gemini-3 grounding tip. Shared so the generic rate-limit tip can
 -- detect it and stay quiet — one error should never carry two tips saying the same thing.
 local GROUNDING_TIP_HEAD = "Tip: This is a Google quota limit"
@@ -2926,8 +2949,8 @@ end
 --- (api_params, or a top-level additional_parameters pin), else the resolver over
 --- the provider's own fallback (provider_settings[provider].additional_parameters
 --- from defaults.lua / the custom-provider defaults, else the handlers' literal
---- 16384), clamped to the model ceiling. Pure; nil only for an unknown provider
---- with no fallback at all.
+--- 16384), clamped to the model ceiling, or the room Claude's highest levels get
+--- (deepAnswerBudget). Pure; nil only for an unknown provider with no fallback at all.
 --- @param provider string|nil
 --- @param model string|nil
 --- @param config table|nil merged request config
@@ -2936,6 +2959,10 @@ function ModelConstraints.effectiveMaxTokens(provider, model, config)
     local pin = config and ((config.api_params and tonumber(config.api_params.max_tokens))
         or (config.additional_parameters and tonumber(config.additional_parameters.max_tokens)))
     if pin then return ModelConstraints.clampMaxTokens(provider, model, pin) end
+    local output_config = config and config.api_params and config.api_params.output_config
+    local room = type(output_config) == "table" and ModelConstraints.deepAnswerBudget(provider, model,
+        output_config.effort, config.features and config.features.enable_streaming ~= false)
+    if room then return room end
     local ps = config and config.provider_settings and provider and config.provider_settings[provider]
     local fallback = (ps and ps.additional_parameters and tonumber(ps.additional_parameters.max_tokens)) or 16384
     local v = ModelConstraints.resolveMaxTokens(provider, model, fallback)

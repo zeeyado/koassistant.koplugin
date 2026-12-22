@@ -558,16 +558,21 @@ local function pageText(box, n)
 end
 
 --- The page a view that follows shows: the last one, unless that page holds
---- nothing but dots. A stream that goes quiet shows the waiting dots in a
---- paragraph after its text (B709); where the text ends at the foot of a
---- page they land alone on a new one, and following there took the page the
---- reader was reading away for as long as the pause lasted.
-local function followPage(box)
+--- nothing but the waiting line. A stream that goes quiet shows the waiting dots
+--- in a paragraph after its text (B709), with the count of a model that thinks
+--- again; where the text ends at the foot of a page they land alone on a new one,
+--- and following there took the page the reader was reading away for as long as
+--- the pause lasted.
+--- @param waiting string|nil: the waiting line the text ends with
+local function followPage(box, waiting)
     local last = box.page_count or 1
     if last > 1 and box.document then
         local ok, words = pcall(pageText, box, last)
-        if ok and type(words) == "string" and words:gsub("%s+", ""):find("^%.+$") then
-            return last - 1
+        if ok and type(words) == "string" then
+            local alone = words:gsub("%s+", "")
+            if alone:find("^%.+$") or (waiting and alone == waiting:gsub("%s+", "")) then
+                return last - 1
+            end
         end
     end
     return last
@@ -602,7 +607,7 @@ function StreamMarkdown:initTextBox()
     end
     local box = new.htmlbox_widget
     if box and box.page_count then
-        local page = self.follow and followPage(box) or math.min(keep_page, box.page_count)
+        local page = self.follow and followPage(box, self.waiting) or math.min(keep_page, box.page_count)
         if page ~= box.page_number and box.setPageNumber then
             box:setPageNumber(page)
         end
@@ -717,7 +722,7 @@ function StreamMarkdown:jumpToEnd()
     local w = self.scroll_w
     if not (w and w.scrollToRatio) then return end
     local box = w.htmlbox_widget
-    if box and box.page_count and followPage(box) < box.page_count then
+    if box and box.page_count and followPage(box, self.waiting) < box.page_count then
         -- the middle of the page before the dots' own: the widget floors a ratio to a page
         w:scrollToRatio((box.page_count - 1.5) / box.page_count)
     else

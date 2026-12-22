@@ -1585,8 +1585,12 @@ local function finishHtml(viewer, html_body, opts)
   html_body = addHtmlBidiAttributes(html_body,
     { use_starts_with_rtl = opts.ipa_fix, main = opts.main, text_align = viewer.text_align })
   local reply_break
-  html_body, reply_break = applyExchangePageBreaks(html_body, viewer.configuration,
-    opts.carry_anchor, opts.carry_occurrence, viewer.scroll_to_last_question)
+  -- (a streamed answer is no transcript: it is drawn again at every step of the
+  -- waiting dots, and each drawing wrote a debug line that there is no label)
+  if not viewer.no_transcript then
+    html_body, reply_break = applyExchangePageBreaks(html_body, viewer.configuration,
+      opts.carry_anchor, opts.carry_occurrence, viewer.scroll_to_last_question)
+  end
   return ScriptFonts.markRuns(html_body), reply_break
 end
 
@@ -7887,6 +7891,7 @@ local function standInViewer(opts)
     render_math = features.render_math ~= false,
     text_align = opts.text_align or features.text_align or "auto",
     configuration = { features = features },
+    no_transcript = true,
   }
 end
 function ChatGPTViewer.markdownHtml(text, opts)

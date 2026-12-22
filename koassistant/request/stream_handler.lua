@@ -1453,6 +1453,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                     -- floor between renders) and shows the last page while
                     -- following, the reader's page otherwise
                     iw.follow = auto_scroll_active
+                    iw.waiting = pause.frame
                     iw:setText(display)
                 else
                     iw:setText(display, true)
@@ -1802,7 +1803,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             hidden_frame = hidden_animation:getNextFrame()
             return hiddenDisplay()
         end
-        return animation:getNextFrame()
+        return self.waitingLine(pause.thought, animation:getNextFrame())
     end
     streamDialog._input_widget:setText(getWaitingText(), true)
     local function updateAnimation()
@@ -1855,6 +1856,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         local n = #result_buffer + #reasoning_buffer
         if n ~= pause.n or web_search_status ~= pause.status then
             pause.n, pause.status, pause.quiet = n, web_search_status, 0
+            pause.thought_before = pause.thought
             if pause.frame then
                 pause.frame = nil
                 scheduleUIUpdate()
@@ -1863,7 +1865,9 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         end
         pause.quiet = pause.quiet + 1
         if pause.quiet >= StreamHandler.PAUSE_TICKS then
-            pause.frame = pause.dots.getNextFrame()
+            -- (a model that thinks again after its first words: its count so far)
+            pause.frame = self.waitingLine(pause.thought ~= pause.thought_before and pause.thought or nil,
+                pause.dots.getNextFrame())
             scheduleUIUpdate()
         end
     end)
@@ -2121,6 +2125,11 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 if event_usage.cache_creation then usage_data.cache_creation = event_usage.cache_creation end
                             end
 
+                            -- How much a model has thought that shows nothing of it yet:
+                            -- the waiting line's (pause.thought)
+                            local thought = self.thinkingTokens(event)
+                            if thought then pause.thought = (pause.thought or 0) + thought end
+
                             local content, reasoning = self:extractContentFromSSE(event)
 
                             -- Process <think> tags from R1-style models
@@ -2239,9 +2248,6 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
                             -- Handle reasoning content (displayed with header, saved separately)
                             if type(reasoning) == "string" and #reasoning > 0 then
-                                if settings and settings.reasoning_titles then
-                                    reasoning = self.titleLine(reasoning, #reasoning_buffer == 0)
-                                end
                                 table.insert(reasoning_buffer, require("koassistant.request.scope_resolver").joinSurrogates(reasoning))
 
                                 -- Update UI with reasoning
@@ -2635,16 +2641,31 @@ function StreamHandler.isSearchEvidence(event)
     return type(candidate) == "table" and type(candidate.groundingMetadata) == "table"
 end
 
---- One title of a model's reasoning (Anthropic's display "titles": short lines,
---- each an event of its own that ends in a line break) as the window and the chat
---- keep it: a blank line apart, or the Markdown view runs them together.
---- @param piece string
---- @param first boolean: nothing of the reasoning came before it
+--- The tokens of thinking an event reports (Anthropic's running count, about one
+--- a second while a model thinks: each states the tokens since the one before).
+--- @param event table: Parsed JSON event
+--- @return number|nil
+function StreamHandler.thinkingTokens(event)
+    local delta = type(event) == "table" and event.type == "content_block_delta" and event.delta
+    -- (an event that carries text has null there, which the app's JSON decoder
+    -- hands over as a function)
+    if type(delta) == "table" and delta.type == "thinking_delta" and type(delta.estimated_tokens) == "number"
+            and delta.estimated_tokens > 0 then
+        return delta.estimated_tokens
+    end
+    return nil
+end
+
+--- The waiting line: the dots, and before them how much the model has thought so
+--- far where it says so. The count stands first, so only the dots move at each step.
+--- @param tokens number|nil
+--- @param frame string: the waiting dots as they stand
 --- @return string
-function StreamHandler.titleLine(piece, first)
-    local line = piece:gsub("%s+$", "")
-    if line == "" or first then return line end
-    return "\n\n" .. line
+function StreamHandler.waitingLine(tokens, frame)
+    if not tokens then return frame end
+    local digits = string.format("%d", tokens)
+    local grouped = digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+    return T(_("Thinking: about %1 tokens so far"), grouped) .. " " .. frame
 end
 
 --- Extract content from SSE event based on provider format

@@ -151,26 +151,43 @@ TestRunner:test("handles multiple chunks", function()
     TestRunner:assertEqual(result, "Hello World", "multiple chunks")
 end)
 
--- Anthropic's display "titles": the events of one answer as its live API sent them on
--- 2026-12-22 (empty ones count the tokens; each title is an event that ends in a line break)
-TestRunner:suite("Anthropic titles")
+-- Anthropic's running count of the thinking: the events of one answer as its live
+-- API sent them on 2026-12-22, from a model whose summary comes only at the end
+TestRunner:suite("Anthropic's running count of the thinking")
 
-TestRunner:test("each title is a paragraph of its own, in the window and in the saved chat", function()
-    local buffer = {}
-    for _, thinking in ipairs({ "", "Working through the log's timing.\n", "", "Checking the lamp or the clock.\n",
-            "", "", "Weighing which one is wrong.\n", "" }) do
-        local content, reasoning = extractContentFromSSE({ type = "content_block_delta", index = 0,
-            delta = { type = "thinking_delta", thinking = thinking, estimated_tokens = 50 } })
+TestRunner:test("each event states the tokens since the one before; the summary comes whole, uncounted", function()
+    local thought, reasoning_text = 0, {}
+    for _, delta in ipairs({
+            { type = "thinking_delta", thinking = "", estimated_tokens = 50 },
+            { type = "thinking_delta", thinking = "", estimated_tokens = 200 },
+            { type = "thinking_delta", thinking = "", estimated_tokens = 0 },
+            -- null: the app's JSON decoder hands it over as a function
+            { type = "thinking_delta", thinking = "Checking the lamp against the clock.", estimated_tokens = function() end },
+            { type = "thinking_delta", thinking = "", estimated_tokens = 50 },
+            { type = "signature_delta", signature = "CAQSniEK" } }) do
+        local event = { type = "content_block_delta", index = 0, delta = delta }
+        local content, reasoning = extractContentFromSSE(event)
         TestRunner:assertNil(content, "no answer text")
-        -- the poll loop's own two steps (stream_handler.lua: "Handle reasoning content")
-        if type(reasoning) == "string" and #reasoning > 0 then
-            buffer[#buffer + 1] = StreamHandler.titleLine(reasoning, #buffer == 0)
-        end
+        if type(reasoning) == "string" and #reasoning > 0 then reasoning_text[#reasoning_text + 1] = reasoning end
+        thought = thought + (StreamHandler.thinkingTokens(event) or 0)
     end
-    TestRunner:assertEqual(#buffer, 3, "three titles, the empty events dropped")
-    TestRunner:assertEqual(table.concat(buffer), "Working through the log's timing.\n\n"
-        .. "Checking the lamp or the clock.\n\nWeighing which one is wrong.", "a blank line between them, none at the end")
-    TestRunner:assertEqual(StreamHandler.titleLine("\n", false), "", "a bare line break adds nothing")
+    TestRunner:assertEqual(thought, 300, "the counts add up")
+    TestRunner:assertEqual(table.concat(reasoning_text, "|"), "Checking the lamp against the clock.", "the summary, as sent")
+    for name, event in pairs({
+            ["the answer's words"] = { type = "content_block_delta", delta = { type = "text_delta", text = "a" } },
+            ["a block's start"] = { type = "content_block_start", content_block = { type = "thinking" } },
+            ["another provider's chunk"] = { choices = { { delta = { content = "a" } } } },
+            ["no event"] = "ping" }) do
+        TestRunner:assertNil(StreamHandler.thinkingTokens(event), name)
+    end
+end)
+
+TestRunner:test("the waiting line: the count first, its thousands apart, and the dots at its end", function()
+    TestRunner:assertEqual(StreamHandler.waitingLine(nil, ".."), "..", "a model that counts nothing: the dots alone")
+    for tokens, digits in pairs({ [50] = "50", [950] = "950", [1250] = "1,250", [31862] = "31,862",
+            [128000] = "128,000", [1234567] = "1,234,567" }) do
+        TestRunner:assertEqual(StreamHandler.waitingLine(tokens, "..."), "Thinking: about " .. digits .. " tokens so far ...")
+    end
 end)
 
 -- A model that cannot stop reasoning reasons a little where off was asked for, and

@@ -143,6 +143,35 @@ for _idx, case in ipairs(CASES) do
     end
 end
 
+-- Claude's two highest levels: a streamed answer's room is the model's own longest
+-- (ModelConstraints.deepAnswerBudget), a pin and an answer in one piece as before; and
+-- what the body carries is the number the size checks read (effectiveMaxTokens).
+do
+    local MC = require("koassistant.request.model_constraints")
+    local handler = require("koassistant.api.anthropic")
+    local function built(model, level, streamed, pin)
+        local api_params = { max_tokens = pin }
+        local decision = MC.resolveReasoning("anthropic", model, { model_pref = { state = "on", effort = level } })
+        MC.applyReasoningParams("anthropic", api_params, decision)
+        local config = { provider = "anthropic", model = model, api_key = "test-key", api_params = api_params,
+            features = { enable_streaming = streamed } }
+        local body = handler:buildRequestBody(MESSAGES, config, streamed).body
+        return body.max_tokens, MC.effectiveMaxTokens("anthropic", model, config), body.output_config.effort
+    end
+    for _idx, model in ipairs({ "claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5-5" }) do
+        for level, room in pairs({ medium = TARGET, high = TARGET, xhigh = 128000, max = 128000 }) do
+            local sent, sized, sent_level = built(model, level, true)
+            TestRunner.assert(sent_level == level, model .. ": the premise, " .. level .. " goes out")
+            TestRunner.assert(sent == room, string.format("%s at %s: %d, got %s", model, level, room, tostring(sent)))
+            TestRunner.assert(sized == sent, string.format("%s at %s: sized as sent, got %s", model, level, tostring(sized)))
+            sent, sized = built(model, level, false)
+            TestRunner.assert(sent == TARGET and sized == TARGET, model .. " at " .. level .. ", in one piece: the usual")
+            sent, sized = built(model, level, true, 20000)
+            TestRunner.assert(sent == 20000 and sized == 20000, model .. " at " .. level .. ": a pin is a pin")
+        end
+    end
+end
+
 -- Same contract, proven independently of CURATED data: declare a ceiling in the
 -- user layer (custom_models.lua) for each provider and require the handler to
 -- honour it in both directions. Without this, a handler for a provider we have

@@ -237,6 +237,17 @@ function AnthropicRequest:build(config)
                             request_body.output_config.effort = "high"
                         end
                     end
+                    -- The two highest levels think for longer than the usual budget holds
+                    local room = not pinned and ModelConstraints.deepAnswerBudget("anthropic", model,
+                        request_body.output_config.effort, config.stream == true)
+                    if room and room > request_body.max_tokens then
+                        adjustments.max_tokens = {
+                            from = request_body.max_tokens,
+                            to = room,
+                            reason = "the thinking counts in the answer's budget, and this level thinks at length"
+                        }
+                        request_body.max_tokens = room
+                    end
                 end
                 -- Adaptive thinking on 4.6 requires temperature=1.0. Opus 4.7/4.8 and Sonnet 5
                 -- reject sampling params entirely (stripped below), so skip the temp=1.0 step for them.

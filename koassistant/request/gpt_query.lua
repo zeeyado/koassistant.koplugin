@@ -812,15 +812,15 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         return true
     end
 
-    -- Reasoning shown as titles is a beta of Anthropic's
+    -- The running count of a model's thinking is a beta of Anthropic's
     -- (ModelConstraints.thinkingDisplay). Refused, the same request goes out
-    -- once more, for the summary; the answer is the same, so nothing is said.
-    local titles = { asked = false, config = config }
-    local function tryWithoutTitles(err)
-        if not titles.asked or not ModelConstraints.isTitlesRefusal(err) then return false end
-        logger.warn("KOAssistant: reasoning titles refused for", dispatch_model or "?", "- sending again without them")
-        ModelConstraints.noTitlesFor(dispatch_model)
-        dispatchRequest(titles.config)
+    -- once more without it; the answer is the same, so nothing is said.
+    local count = { asked = false, config = config }
+    local function tryWithoutCount(err)
+        if not count.asked or not ModelConstraints.isCountRefusal(err) then return false end
+        logger.warn("KOAssistant: running count refused for", dispatch_model or "?", "- sending again without it")
+        ModelConstraints.noCountFor(dispatch_model)
+        dispatchRequest(count.config)
         return true
     end
 
@@ -828,7 +828,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     -- the original request flow, unchanged; the self-heal re-enters it with its
     -- corrected copy while the first pass uses the caller's config verbatim.
     dispatchRequest = function(config) --luacheck: ignore 431
-    titles.config = config
+    count.config = config
 
     -- Plan-fit budget: when this session already knows the plan's per-minute
     -- allowance (headers of an earlier response, the "Test provider" probe, or
@@ -935,7 +935,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
     local stream_reasoning_requested = nil
     local non_streaming_bg_fn = nil
     local response_parser = nil
-    titles.asked = type(result) == "table" and result._titles == true
+    count.asked = type(result) == "table" and result._thinking_count == true
 
     if type(result) == "function" then
         stream_fn = result
@@ -1004,8 +1004,6 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             -- streamed request learns in the "?" bucket the cap never reads.
             model = dispatch_model,
             prompt_chars = prompt_chars,
-            -- The reasoning arrives as titles, one line each
-            reasoning_titles = titles.asked,
             -- Round 27: the label/note round 26 added rode config.features but
             -- were never copied into stream_settings, so every hidden stream
             -- still announced itself as quiz generation on the device
@@ -1058,7 +1056,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
                 if not stream_success then
                     -- Self-heal before surfacing: finishStream has already
                     -- closed the stream dialog, so the retry opens a fresh one.
-                    if tryMaxTokensSelfHeal(err) or tryWithoutTitles(err) then return end
+                    if tryMaxTokensSelfHeal(err) or tryWithoutCount(err) then return end
                     -- Debug: keep the undecorated extracted error in the log for
                     -- quota forensics (the streaming raw body never reaches here).
                     if config.features and config.features.debug then

@@ -200,7 +200,7 @@ end)
 
 -- What a request asks to see of the reasoning (ModelConstraints.thinkingDisplay).
 -- The bake's own record goes along, as in a real request (config.api_params._reasoning).
-local TITLES_BETA = "thinking-display-titles-2026-12-01"
+local COUNT_BETA = "thinking-token-count-2026-05-13"
 local function asked(model, layers, streamed)
     local MC = require("koassistant.request.model_constraints")
     local decision = MC.resolveReasoning("anthropic", model, layers or {})
@@ -211,7 +211,7 @@ local function asked(model, layers, streamed)
     return built.body.thinking or {}, built.headers["anthropic-beta"], built.body
 end
 
-TestRunner:test("a model whose summary comes only at the end: titles while the answer streams", function()
+TestRunner:test("a model whose summary comes only at the end: a running count while the answer streams", function()
     for _i, model in ipairs({ "claude-sonnet-5-6", "claude-opus-5-6" }) do
         for name, layers in pairs({
             ["nothing picked"] = {},
@@ -223,10 +223,10 @@ TestRunner:test("a model whose summary comes only at the end: titles while the a
             local label = model .. ", " .. name
             local thinking, beta, body = asked(model, layers, true)
             TestRunner:assertEqual(thinking.type, "adaptive", label .. ": it reasons")
-            TestRunner:assertEqual(thinking.display, "titles", label .. ": short lines as it reasons")
-            TestRunner:assertEqual(beta, TITLES_BETA, label .. ": the header they need")
+            TestRunner:assertEqual(thinking.display, "summarized", label .. ": its summary, once it is over")
+            TestRunner:assertEqual(beta, COUNT_BETA, label .. ": a count of it until then")
             TestRunner:assertEqual(body.stream, true, label .. ": streamed")
-            -- not streamed: titles would come back empty, the summary comes with the answer
+            -- not streamed: nothing shows before the answer, so nothing is counted
             thinking, beta, body = asked(model, layers, false)
             TestRunner:assertEqual(thinking.display, "summarized", label .. ", in one piece: the summary")
             TestRunner:assertEqual(beta, nil, label .. ", in one piece: no beta header")
@@ -283,11 +283,11 @@ TestRunner:test("a reader's own file says whether a model's summary comes late",
         ["claude-sonnet-5-6"] = false, ["claude-opus-5-5"] = true } } } })
     local ok, err = pcall(function()
         local thinking, beta = asked("claude-sonnet-5-6", {}, true)
-        TestRunner:assertEqual(thinking.display, "summarized", "false: the whole summary, at the end")
-        TestRunner:assertEqual(beta, nil, "no header")
+        TestRunner:assertEqual(thinking.display, "summarized", "false: the summary")
+        TestRunner:assertEqual(beta, nil, "and no count")
         thinking, beta = asked("claude-opus-5-5", {}, true)
-        TestRunner:assertEqual(thinking.display, "titles", "true: titles")
-        TestRunner:assertEqual(beta, TITLES_BETA, "with the header")
+        TestRunner:assertEqual(thinking.display, "summarized", "true: the summary")
+        TestRunner:assertEqual(beta, COUNT_BETA, "and a count")
     end)
     ModelOverrides._setUserForTests(false)
     if not ok then error(err, 0) end
@@ -307,21 +307,21 @@ TestRunner:test("the handler sends what it built, and says so to the router", fu
         end
         local result = send("claude-opus-5-6", {})
         TestRunner:assertEqual(type(result) == "table" and type(result._stream_fn), "function", "a stream, with a word about it")
-        TestRunner:assertEqual(result._titles, true, "its reasoning comes as titles")
-        TestRunner:assertEqual(out.headers["anthropic-beta"], TITLES_BETA, "the header goes out")
-        TestRunner:assertTrue(out.body:find('"titles"', 1, true) ~= nil and out.body:find('"stream"', 1, true) ~= nil,
-            "with the word in the body")
+        TestRunner:assertEqual(result._thinking_count, true, "its thinking is counted")
+        TestRunner:assertEqual(out.headers["anthropic-beta"], COUNT_BETA, "the header goes out")
+        TestRunner:assertTrue(out.body:find('"summarized"', 1, true) ~= nil and out.body:find('"stream"', 1, true) ~= nil,
+            "the summary asked for in the body")
         TestRunner:assertEqual(out.headers["Content-Length"], tostring(#out.body), "the body's own length")
         TestRunner:assertEqual(out.headers["Accept"], "text/event-stream", "as a stream")
         TestRunner:assertEqual(out.headers["x-api-key"], "test", "with the key")
 
         result = send("claude-opus-5-5", {})
-        TestRunner:assertEqual(type(result), "function", "a model with no titles: the plain stream")
+        TestRunner:assertEqual(type(result), "function", "a model whose summary flows in: the plain stream")
         TestRunner:assertEqual(out.headers["anthropic-beta"], nil, "and no beta header")
 
         result = send("claude-opus-5-6", { enable_streaming = false })
         TestRunner:assertEqual(type(result) == "table" and result._non_streaming, true, "streaming off: one piece")
-        TestRunner:assertEqual(result._titles, nil, "no titles")
+        TestRunner:assertEqual(result._thinking_count, nil, "nothing is counted")
         TestRunner:assertEqual(out.headers["anthropic-beta"], nil, "no beta header")
         TestRunner:assertEqual(out.headers["Accept"], nil, "no stream asked for")
         TestRunner:assertTrue(out.body:find('"stream"', 1, true) == nil, "nor in the body")

@@ -705,29 +705,28 @@ TestRunner:test("the router records a per-minute refusal BEFORE it decides not t
 end)
 
 -- ---------------------------------------------------------------------------
--- Reasoning shown as titles (ModelConstraints.thinkingDisplay) is a beta whose
--- name Anthropic can retire; its live API's two refusals, 2026-12-22.
-TestRunner:suite("titles refused: the same request once more, without them")
+-- The running count of a model's thinking (ModelConstraints.thinkingDisplay) is a
+-- beta whose name Anthropic can retire; its live API's refusal, 2026-12-22.
+TestRunner:suite("the running count refused: the same request once more, without it")
 
-local TITLES_REFUSED = {
-    "HTTP 400: Unexpected value(s) `thinking-display-titles-2026-12-01` for the `anthropic-beta` header. "
+local COUNT_REFUSED = {
+    "HTTP 400: Unexpected value(s) `thinking-token-count-2026-05-13` for the `anthropic-beta` header. "
         .. "Please consult our documentation at platform.claude.com/docs or try again without the header.",
-    "HTTP 400: thinking.adaptive.display: Input should be 'summarized', 'omitted'",
+    "HTTP 403: The beta feature thinking-token-count-2026-05-13 is not available for this organization.",
 }
 -- The router with a stream that ends in `err`; the handler answers the first
--- request with a stream of titles (or not), the next one plainly
-local function streamThatFails(titles, err)
+-- request with a stream that counts (or not), the next one plainly
+local function streamThatFails(counts, err)
     local handler, stream = package.loaded["koassistant.api.ollama"], package.loaded["koassistant.request.stream_handler"]
-    local query, got = handler.query, { asked = {} }
+    local query, got = handler.query, {}
     package.loaded["koassistant.request.stream_handler"] = { new = function()
-        return { showStreamDialog = function(_self, _fn, _provider, _model, settings, on_complete)
-            got.asked[#got.asked + 1] = settings.reasoning_titles
+        return { showStreamDialog = function(_self, _fn, _provider, _model, _settings, on_complete)
             on_complete(false, nil, err)
         end }
     end }
     handler.query = function(self, history, cfg)
         query(self, history, cfg)
-        if #calls == 1 then return { _stream_fn = function() end, _titles = titles or nil } end
+        if #calls == 1 then return { _stream_fn = function() end, _thinking_count = counts or nil } end
         return "ok"
     end
     calls, shown = {}, {}
@@ -741,31 +740,32 @@ local function streamThatFails(titles, err)
 end
 
 TestRunner:test("either refusal is answered once, silently, for the rest of the session", function()
-    for _idx, err in ipairs(TITLES_REFUSED) do
+    local function beta(model) return (select(2, ModelConstraints.thinkingDisplay(model, true, false))) end
+    for _idx, err in ipairs(COUNT_REFUSED) do
         RL._reset()
-        ModelConstraints.noTitlesFor(nil)
-        TestRunner:assertEqual(ModelConstraints.thinkingDisplay("claude-sonnet-5-6", true, false), "titles", "the premise")
+        ModelConstraints.noCountFor(nil)
+        TestRunner:assertEqual(beta("claude-sonnet-5-6"), ModelConstraints.THINKING_COUNT_BETA, "the premise")
         local got = streamThatFails(true, err)
-        TestRunner:assertEqual(got.asked[1], true, "the stream is told that titles come")
         TestRunner:assertEqual(#calls, 2, "one more request")
         TestRunner:assertEqual(#shown, 0, "nothing for the reader to know")
         TestRunner:assertTrue(got.message == nil or not got.message:find("anthropic-beta", 1, true), "and no error to read")
+        TestRunner:assertEqual(beta("claude-sonnet-5-6"), nil, "the next request asks for no count")
         TestRunner:assertEqual(ModelConstraints.thinkingDisplay("claude-sonnet-5-6", true, false), "summarized",
-            "the next request asks for the summary")
-        TestRunner:assertEqual(ModelConstraints.thinkingDisplay("claude-opus-5-6", true, false), "titles", "this model alone")
+            "and for the summary as before")
+        TestRunner:assertEqual(beta("claude-opus-5-6"), ModelConstraints.THINKING_COUNT_BETA, "this model alone")
     end
-    ModelConstraints.noTitlesFor(nil)
+    ModelConstraints.noCountFor(nil)
 end)
 
-TestRunner:test("any other error, and a request that asked for no titles, is shown as before", function()
-    ModelConstraints.noTitlesFor(nil)
+TestRunner:test("any other error, and a request that asked for no count, is shown as before", function()
+    ModelConstraints.noCountFor(nil)
     local got = streamThatFails(true, "HTTP 529: Overloaded")
     TestRunner:assertEqual(#calls, 1, "an overloaded model is not asked again")
     TestRunner:assertEqual(got.success, false, "the error is handed on")
-    got = streamThatFails(false, TITLES_REFUSED[1])
-    TestRunner:assertEqual(got.asked[1], false, "no titles were asked for")
-    TestRunner:assertEqual(#calls, 1, "so none can be refused")
-    TestRunner:assertEqual(ModelConstraints.thinkingDisplay("claude-sonnet-5-6", true, false), "titles", "nothing is remembered")
+    streamThatFails(false, COUNT_REFUSED[1])
+    TestRunner:assertEqual(#calls, 1, "no count was asked for, so none can be refused")
+    TestRunner:assertEqual(select(2, ModelConstraints.thinkingDisplay("claude-sonnet-5-6", true, false)),
+        ModelConstraints.THINKING_COUNT_BETA, "nothing is remembered")
 end)
 
 -- ---------------------------------------------------------------------------

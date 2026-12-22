@@ -81,10 +81,10 @@ function AnthropicHandler:query(message_history, config)
         -- Return the background request function for streaming
         -- The caller (gpt_query.lua) will detect this and handle streaming
         local stream_fn = self:backgroundRequest(base_url, headers, requestBody)
-        -- Reasoning asked for as titles: the stream shows them one per line, and
-        -- the router reads a refusal of them as theirs
-        if type(request_body.thinking) == "table" and request_body.thinking.display == "titles" then
-            return { _stream_fn = stream_fn, _titles = true }
+        -- A running count of the thinking asked for: the router reads a refusal
+        -- of the beta's name as the count's
+        if headers["anthropic-beta"] == ModelConstraints.THINKING_COUNT_BETA then
+            return { _stream_fn = stream_fn, _thinking_count = true }
         end
         return stream_fn
     end
