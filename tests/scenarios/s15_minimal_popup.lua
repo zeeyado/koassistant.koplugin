@@ -375,7 +375,7 @@ if S.check(r.popup ~= nil, "a popup to hold a word in") then
         gesture("hold_release", x2, y2)
         local menu = S.top()
         local rows = table.concat(S.texts(menu), " | ")
-        -- the labels in the language the run is in (an earlier scenario may have changed it)
+        -- the labels in the language the run is in
         local tr = require("koassistant.core.gettext")
         S.check(menu ~= r.popup and rows:find(tr("Copy"), 1, true) ~= nil, "a passage gets the selection menu (" .. rows .. ")")
         S.check(rows:find(tr("Add to reply"), 1, true) == nil, "without Add to reply: no reply box is on screen")

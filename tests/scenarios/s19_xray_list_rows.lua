@@ -104,8 +104,7 @@ local function rowOf(menu, name)
     end
 end
 -- That row on whichever page of the list holds it, as a reader turns the
--- pages (a roomy page holds fewer rows, and how many entries are carried
--- depends on the scenarios run before this one in the same home)
+-- pages (a roomy page holds fewer rows)
 local function rowOnAnyPage(menu, name)
     for p = 1, menu.page_num or 1 do
         if menu.page ~= p then
@@ -212,8 +211,6 @@ for _idx, row in ipairs(menu.item_group) do
 end
 S.check(shown >= cast_perpage - 1 and all_drawn, "both lines of every described row are painted inside the row's own rectangle ("
     .. shown .. " rows)")
--- (how many are carried depends on the scenarios run before this one in the
--- same home, so the heading is found by its words)
 local header = rowOnAnyPage(menu, { "^From earlier books %(%d+%)$" })
 local is_heading, heading_said = isHeading(header)
 S.check(is_heading, "the heading between this book's entries and the carried ones: its words in regular weight, "

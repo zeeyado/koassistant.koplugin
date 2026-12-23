@@ -4,8 +4,7 @@ widgets: an entry, where things stand, a step of an entry's history, a name
 carried from an earlier book. The page's making and the window's seams on
 stand-ins: tests/unit/test_xray_page.lua.
 
-On the third book of the series, with an X-Ray written for this run (and put
-back at the end):
+On the third book of the series, with an X-Ray written for this run:
   1. Cast, then a tap on an entry: the page has the whole screen, no frame and
      no corner of the list under it; its title says where the reader stands in
      the list, its heading is the entry's name.
@@ -79,25 +78,9 @@ local STATE = '{"summary": "The orchard is failing.", "conflicts": ["Salt agains
 Device.hasKeys = function() return true end
 Device.hasKeyboard = Device.hasKeys
 
-S.shippedSettings()
 local ui = S.open("Mock Series 3")
 local file = ui.document.file
--- The run folder's books are shared with every scenario of a run: this book's
--- two files are put back at the end as they were (a write alone would not do:
--- the group's carried names are brought up to date after it)
-local function kept(path)
-    local f = io.open(path, "rb")
-    local bytes = f and f:read("*a")
-    if f then f:close() end
-    return function()
-        if not bytes then return os.remove(path) end
-        local out = assert(io.open(path, "wb"))
-        out:write(bytes)
-        out:close()
-    end
-end
 local before = ActionCache.getXrayCache(file)
-local put_back = { kept(ActionCache.getPath(file)), kept(ActionCache.getXrayLadderPath(file)) }
 local meta = {}
 for k, v in pairs(before) do meta[k] = v end
 meta.result = nil
@@ -621,7 +604,4 @@ do
 end
 
 S.closeAll()
-for _idx, back in ipairs(put_back) do back() end
-S.settle()
-S.check(ActionCache.getXrayCache(file).result == before.result, "the book's own X-Ray is back")
 S.finish()

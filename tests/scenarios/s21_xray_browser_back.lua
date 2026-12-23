@@ -2,8 +2,8 @@
 The X-Ray browser's ways back and its waits, on KOReader's real list and
 windows (B026, B907, B943).
 
-A. A book whose Cast is longer than a page (its X-Ray written for this run and
-   put back at the end), the last entry connected to ten others:
+A. A book whose Cast is longer than a page (its X-Ray written for this run),
+   the last entry connected to ten others:
   1. On the list's second page the entry is opened and its Connections
      button tapped: a list over the entry's page, of the entries it leads
      to, each with what ties the two. The page and the Cast stay under it.
@@ -13,7 +13,7 @@ A. A book whose Cast is longer than a page (its X-Ray written for this run and
      Cast's first page once).
 
 B. The third book of the series, an entry whose name stands once in the text
-   (the book's stored name index is taken away first: nothing was searched):
+   (no name index of the book: nothing was searched):
   4. With no child process (this run refuses them until it allows them, as a
      device short of memory does): Chapter Appearances shows its waiting box,
      which goes, and says that it could not start; nothing is left on the
@@ -30,7 +30,7 @@ local Screen, UIManager = S.Screen, S.UIManager
 local T = require("ffi/util").template
 local ActionCache = require("koassistant.artifacts.action_cache")
 local XrayBrowser = require("koassistant.xray.xray_browser")
--- the labels in the language the run is in (an earlier scenario may have changed it)
+-- the labels in the language the run is in
 local tr = require("koassistant.core.gettext")
 
 local function title(w)
@@ -87,8 +87,6 @@ end
 
 local ui = S.open("Mock Shelf B")
 local file = ui.document.file
--- The run folder's books are shared with every scenario of a run: this
--- book's X-Ray is put back at the end
 local before = ActionCache.getXrayCache(file)
 local meta = {}
 for k, v in pairs(before) do meta[k] = v end
@@ -148,16 +146,12 @@ if S.check(menu.page_num >= 2 and #menu.item_table == #NAMES,
     S.shot("cast_page_two")
 end
 S.closeAll()
-ActionCache.setXrayCache(file, before.result, before.progress_decimal, meta)
-S.settle()
-S.check(ActionCache.getXrayCache(file).result == before.result, "the book's own X-Ray is back")
 
 -- ── B. The waits, the count of one, the way back from the book ──────────────
 ui = S.open("Mock Series 3")
 file = ui.document.file
--- This part is about a book whose names were never searched: an earlier
--- scenario of a whole run may have stored its name index, and then Chapter
--- Appearances has nothing to wait for. (Step 5 stores it again.)
+-- This part is about a book whose names were never searched: with a name
+-- index Chapter Appearances has nothing to wait for. (Step 5 stores one.)
 do
     local XrayIndex = require("koassistant.xray.xray_index")
     XrayIndex.stop(true)

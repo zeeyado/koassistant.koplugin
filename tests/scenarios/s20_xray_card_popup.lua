@@ -26,10 +26,11 @@ window built for it and never shown draws the text and takes what is held).
      footnote popup): its lines begin on their own script's side and are not
      stretched to both edges, with KOReader's own "Justify text in popups" on;
      each choice of the Alignment setting is followed (B1017).
+ 11. The book's own upcoming name, from the checkpoint ahead of the reader,
+     tapped on the page.
 
 Parts 7 to 10 hand the card an entry the fixture does not hold (the same call
-a tapped name ends in); the book's own state decides nothing there: an
-earlier scenario of a whole run installs the checkpoint that was ahead.
+a tapped name ends in).
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 S.features({ xray_card_style = "popup", xray_marking_density = "all" })
@@ -39,7 +40,7 @@ local Screen, UIManager = S.Screen, S.UIManager
 local Viewer = require("koassistant.ui.chatgptviewer")
 local XrayBrowser = require("koassistant.xray.xray_browser")
 local XrayCard = require("koassistant.xray.xray_card")
--- the labels in the language the run is in (an earlier scenario may have changed it)
+-- the labels in the language the run is in
 local tr = require("koassistant.core.gettext")
 
 local ui = S.open("Mock Series 3")
@@ -455,13 +456,14 @@ lines = panelLines(salma, "left")
 S.check(#lines >= 6 and apart(lines, 1, #lines, "x0") < 6, "Alignment set to Left: at the left, a right-to-left entry too")
 away()
 
--- the book's own upcoming name, where this run's book still has a checkpoint ahead
+-- 11. The book's own upcoming name
 S.chapter("Old Ledgers")
 local hester = markOf("Hester Lune")
 -- (asked as a tapped name asks)
 local hit = XrayCard.resolve(file, "Hester Lune", { include_ahead = S.plugin:_xrayAheadEnabled(file),
     position = S.plugin:_xrayReaderPosition(file) })
-if hester and hit and hit.source == "ahead" then
+if S.check(hester ~= nil and hit ~= nil and hit.source == "ahead",
+        "a name the checkpoint ahead holds is marked on the page") then
     p = tapMark(hester)
     if S.check(p ~= nil, "the book's own upcoming name, tapped, opens its card") then
         S.check(shownText(p):find("Surveyor", 1, true) == nil, "staged: the name alone")
@@ -473,8 +475,6 @@ if hester and hit and hit.source == "ahead" then
             "and after the sentence the question before the full entry")
     end
     away()
-else
-    S.note("this run's book has no checkpoint ahead (an earlier scenario installed it): the book's own upcoming name is not tapped")
 end
 
 dict.onLookupWord = own_lookup

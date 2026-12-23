@@ -33,19 +33,13 @@ menu, the X-Ray button's short menu for a book that shows a guide, and Remove's 
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 
--- A run's scenarios share one home, and the settings walk before this one taps every row of
--- the Settings menu (the interface language and the privacy choices among them). This scenario
--- reads the X-Ray button's own popup in English: the plugin's settings are a new install's
--- again, and its words are resolved anew (the harness has loaded them by now).
+-- The import is turned on through the plugin's Settings menu below, and a reader who changes
+-- a setting has been through the Setup Wizard (unfinished, its welcome opens over the page)
 do
     local LuaSettings = require("luasettings")
     local store = LuaSettings:open(require("datastorage"):getSettingsDir() .. "/koassistant_settings.lua")
-    store:saveSetting("features", { auto_check_updates = false })
-    -- the import is turned on through the plugin's Settings menu below, and a reader who changes
-    -- a setting has been through the Setup Wizard (unfinished, its welcome opens over the page)
     store:saveSetting("setup_wizard_completed", true)
     store:flush()
-    require("koassistant.core.gettext").reload()
 end
 
 local StoryGuide = require("koassistant.xray.story_guide")

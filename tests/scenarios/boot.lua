@@ -1,8 +1,8 @@
 --[[
 Headless scenario boot (docs/test_automation_plan.md, layer 2): KOReader's own
-frontend on its dummy framebuffer, a fresh home inside a scratch run folder,
-this plugin linked from the working tree, the mock books and groups generated
-into the run folder. Nothing of the maintainer's is read or written: the home
+frontend on its dummy framebuffer, a fresh home inside a scratch run folder
+(every scenario its own), this plugin linked from the working tree, the mock
+books and groups generated into the run folder. Nothing of the maintainer's is read or written: the home
 is asserted to sit inside the run folder, the API keys are never loaded (an
 empty table stands in for apikeys.lua before the plugin loads), every network
 path is blocked and a blocked call fails the scenario.
@@ -211,9 +211,8 @@ function S.features(values)
 end
 
 --- The reader's settings as shipped, before the plugin loads, for a scenario
---- that tests what they decide: the scenarios of a run share one home, and an
---- earlier one may have left its own there (the settings walk taps every row).
---- The plugin's own marks (a leading underscore) stay.
+--- that tests what they decide and loads wiki_lib.lua, whose picture profile
+--- goes with it. The plugin's own marks (a leading underscore) stay.
 function S.shippedSettings()
     local s = require("luasettings"):open(DataStorage:getSettingsDir() .. "/koassistant_settings.lua")
     local kept = { auto_check_updates = false }

@@ -2,23 +2,14 @@
 -- file browser's, each book's) used to write and fsync the whole settings
 -- file at its start, changed or not, then parse it a second time. Now the
 -- first instance of a fresh home seeds the file once; a later instance that
--- changes nothing writes nothing and parses the file once. KOReader's own
+-- changes nothing writes nothing and parses the file once, and at the app's
+-- next start so does every instance, the first one too. KOReader's own
 -- frontend headless, the plugin loaded by PluginLoader (boot.lua).
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 
--- Every scenario of a run shares one home (run.sh), so an earlier scenario
--- may have seeded the settings file already: boot.lua alone leaves one key in
--- it (auto_check_updates), the plugin's first instance many. Read before the
--- counters go in. (Audit 2026-11-12: the seed was asserted without this, so
--- the default run, where s01 comes first, always reported this scenario failed.)
-local seeded_before = false
-do
-    local settings = require("luasettings"):open(
-        require("datastorage"):getSettingsDir() .. "/koassistant_settings.lua")
-    local n = 0
-    for _k in pairs(settings:readSetting("features") or {}) do n = n + 1 end
-    seeded_before = n > 1
-end
+-- The next start is this file again, in a process of its own on the home that
+-- the first start seeded (the last lines start it)
+local NEXT_START = os.getenv("KOA_NEXT_START") ~= nil
 
 -- LuaSettings writes through util.writeToFile and reads through dofile
 -- (frontend/luasettings.lua); both counted for the plugin's settings file
@@ -37,10 +28,9 @@ end
 
 S.fileManager()
 S.check(S.plugin ~= nil, "the file browser's plugin instance")
-S.note("the file browser instance: writes", writes, "reads", reads,
-    seeded_before and "(a home an earlier scenario seeded)" or "(a fresh home)")
-if seeded_before then
-    S.check(writes == 0, "a home seeded earlier: the first instance of this scenario writes nothing")
+S.note("the file browser instance: writes", writes, "reads", reads)
+if NEXT_START then
+    S.check(writes == 0, "a home seeded earlier: the first instance writes nothing")
 else
     S.check(writes >= 1, "a fresh home: the first instance seeds the settings file")
 end
@@ -59,4 +49,21 @@ S.open("Mock Series 2")
 S.check(writes == w2, string.format("a second reader instance writes nothing either (%d writes)", writes - w2))
 S.check(reads - r2 == 1, string.format("and parses the file once (%d reads)", reads - r2))
 
+if not NEXT_START then
+    S.close()
+    local ended = false
+    local out = io.popen("KOA_NEXT_START=1 " .. util.shell_escape({ "./luajit", arg[0] }) .. " 2>&1")
+    for line in out:lines() do
+        local verdict, what = line:match("^  (%u+) (.+)$")
+        if verdict == "PASS" or verdict == "FAIL" then
+            S.check(verdict == "PASS", "the app's next start: " .. what)
+        elseif line:find("passed, %d+ failed$") then
+            ended = true
+        else
+            print(line)
+        end
+    end
+    out:close()
+    S.check(ended, "the app's next start ran to its end")
+end
 S.finish()

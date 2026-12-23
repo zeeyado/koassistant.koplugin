@@ -54,8 +54,8 @@ end
 -- 1. The waiting message
 blank()
 local BASE = "Gemini: gemini-3.5-flash-lite\nExplain\n\nLoading..."
--- The waiting line in whatever language the run is in (an earlier scenario
--- may leave the interface translated): one of the module's own lines
+-- The waiting line in whatever language the run is in: one of the module's
+-- own lines
 local function isWaitingLine(text)
     if type(text) ~= "string" or text:sub(1, #BASE + 1) ~= BASE .. "\n" then return false end
     local rest = text:sub(#BASE + 2)

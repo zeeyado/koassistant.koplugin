@@ -316,8 +316,7 @@ S.check(saved ~= nil, "a picture that shows Gil Rook is in the gallery")
 ImageBrowser.show({ book_file = file, book_title = "Mock Series 3 - The Orchard" })
 S.settle()
 local gallery = top()
--- its own picture among the book's (a whole run's home also holds the one
--- another scenario saved for this book)
+-- its own picture among the book's
 local mine
 for _idx, item in ipairs(gallery and gallery.items or {}) do
     if item.path == saved then mine = item end

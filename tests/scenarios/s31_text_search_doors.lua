@@ -21,8 +21,7 @@ local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
 local UIManager = S.UIManager
 
 -- KOReader's on-screen keyboard on a device with a real one too (a computer
--- shows none unless its reader asked for it); taken back at the end, the
--- scenarios of a run share one home
+-- shows none unless its reader asked for it)
 _G.G_reader_settings:saveSetting("virtual_keyboard_enabled", true)
 S.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic },
     enable_emoji_icons = false, enable_emoji_panel_icons = false, enable_data_access_indicators = false,
@@ -218,5 +217,4 @@ for _i, b in ipairs(S.buttons()) do named[#named + 1] = tostring(b.text) end
 local all = table.concat(named, " | ")
 S.check(all:find("Send the text", 1, true) ~= nil and all:find("Search the text (only passages are sent)", 1, true) ~= nil,
     "Explain in Context: Send the text, Search the text: " .. all)
-_G.G_reader_settings:delSetting("virtual_keyboard_enabled")
 S.finish()
