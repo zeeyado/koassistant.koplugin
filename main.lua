@@ -9125,10 +9125,8 @@ function AskGPT:_showGroupMembersPopup(file, mode, opts)
       text = _("AI merge X-Rays…"),
       callback = function()
         UIManager:close(dialog)
-        -- before_open retires the browser this popup may sit over — the flow
-        -- calls it only when a merge actually starts (deferred, T11)
-        self_ref:_startCrossBookXrayFlow(file,
-          { close_browser = opts and opts.before_open })
+        -- (the X-Ray this popup may sit over stays open under the merge)
+        self_ref:_startCrossBookXrayFlow(file)
       end,
     }}
   end
@@ -14328,13 +14326,16 @@ end
 --- section popups, the group screen and the members popup reach the SAME
 --- flows the browser hamburger owns. The wrappers supply what those callers
 --- lack — the module configuration — and land the reader on the result
---- (reopen_live). The flows re-read settings and disk truth themselves.
---- opts: { book_title, book_author, close_browser } (all optional)
+--- (reopen_live; close_browser = the surface the X-Ray then opens over, closed
+--- only for that: XrayMerge.reopenLive; list_changed = the sections it lists
+--- are others now). The flows re-read settings and disk truth themselves.
+--- opts: { book_title, book_author, close_browser, list_changed } (all optional)
 function AskGPT:_startSectionXrayMergeFlow(file, opts)
   require("koassistant.xray.xray_merge").startFlow({
     file = file, ui = self.ui, plugin = self, configuration = configuration,
     title = opts and opts.book_title, author = opts and opts.book_author,
     close_browser = opts and opts.close_browser,
+    list_changed = opts and opts.list_changed,
     reopen_live = true,
   })
 end
@@ -14384,7 +14385,6 @@ function AskGPT:_startXrayDedupFlow(file, opts)
   require("koassistant.xray.xray_dedup").startFlow({
     file = file, ui = self.ui, plugin = self, configuration = configuration,
     title = opts and opts.book_title, author = opts and opts.book_author,
-    close_browser = opts and opts.close_browser,
   })
 end
 

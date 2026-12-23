@@ -58,6 +58,14 @@ function BookPage.close()
     end
 end
 
+--- What the page lists has changed while it was open: its rows are read again
+--- at the repaint asked for here (a closed page reads them when it opens)
+function BookPage.refresh()
+    if not BookPage._menu then return end
+    BookPage._stale = true
+    UIManager:setDirty(BookPage._menu, "ui")
+end
+
 -- Row emoji for artifact rows (2026-08-11 maintainer: the 📦 artifact box for
 -- ALL artifacts for now — the per-type map is parked until icons are
 -- reconsidered; pinned and images keep their system-wide identities).
@@ -90,6 +98,7 @@ local function openArtifactRow(cache, ctx)
         plugin = ctx.plugin, file = ctx.file, title = ctx.title, author = ctx.author,
         before_open = function(dest)
             if dest == "xray" then BookPage.close() end
+            if dest == "list" then BookPage.refresh() end
         end,
     })
 end

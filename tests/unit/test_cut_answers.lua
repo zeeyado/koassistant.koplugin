@@ -15,7 +15,8 @@ request's answer alone is given here; the files are real, in a scratch folder):
   headless run hands its caller
 - the AI merge of section X-Rays, into the main X-Ray and into a section
 - the AI merge of another book's X-Ray
-- the AI Wiki of the selection menu: a new one and one made again
+- the AI Wiki of the selection menu: a new one and one made again; made again
+  and nothing came, its window is back with the reason over it (B1032)
 - the summary made on the way to a run that reads it: cut off, the run does
   not go out without it (B193)
 
@@ -355,6 +356,46 @@ TestRunner:test("made again and cut off, the one that was there stays", function
     viewers[#viewers].on_regenerate()
     TestRunner:assertEqual(viewers[#viewers].title, "AI Wiki: the east bank")
     TestRunner:assertEqual(kept(), "The east bank, newly told.")
+end)
+
+TestRunner:test("made again and nothing came: its window is back, and the reason stays over it (B1032)", function()
+    -- (the window closed at the tap: one that is not saved was gone with it)
+    local function again(win)
+        local n = #viewers
+        rec.stack, rec.shown = {}, {}
+        win.on_regenerate()
+        TestRunner:assertEqual(#viewers - n, 1, "its window, once")
+        TestRunner:assertEqual(viewers[#viewers].title .. ": " .. viewers[#viewers].text, win.title .. ": " .. win.text)
+        TestRunner:assertEqual(#rec.shown, 2, "the window, one message")
+        TestRunner:assertTrue(rec.shown[1] == viewers[#viewers], "the message over it")
+        return rec:top()
+    end
+    local cfg = config()
+    local function look2(text, opts)
+        answer = { text = text }
+        Dialogs.executeDirectAction(ui, WIKI, "the east bank", cfg, nil, opts)
+        return viewers[#viewers]
+    end
+    for _idx, win in ipairs({ look2(), look2("The ea" .. RP.TRUNCATION_NOTICE, { run_variant = { web = false } }) }) do
+        answer = { err = "HTTP 503: The model is overloaded." }
+        local said_now = again(win)
+        TestRunner:assertEqual(said_now.text, "Error: HTTP 503: The model is overloaded.", win.title)
+        TestRunner:assertEqual(said_now.timeout, nil, "until it is tapped")
+        answer = { err = "Request cancelled by user." }
+        TestRunner:assertEqual(again(win).timeout, 3, "the reader's own cancel passes by itself")
+        -- the question before it, cancelled: nothing is sent
+        cfg.features.nearby_text_sharing = "ask"
+        cfg.features._selection_context_window = { before = "The ferry left. ", after = " lay behind them." }
+        answer = { text = "never asked for" }
+        rec.stack, rec.shown = {}, {}
+        win.on_regenerate()
+        rec:tap("Cancel")
+        TestRunner:assertEqual(rec:top() and rec:top().title, win.title, "Cancel: its window")
+        TestRunner:assertEqual(rec:top() and rec:top().text, win.text)
+        TestRunner:assertTrue(cfg.features._selection_context_window == nil, "what was put on the config for the run is gone")
+        cfg.features.nearby_text_sharing = nil
+    end
+    TestRunner:assertEqual(kept(), "The east bank, newly told.", "the saved one stays")
 end)
 
 -- ── a summary on the way to a run ───────────────────────────────────────────

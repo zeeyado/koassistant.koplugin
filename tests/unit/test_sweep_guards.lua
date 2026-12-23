@@ -113,7 +113,7 @@ TestRunner:test("a library chat tags under its own store", function()
 end)
 
 TestRunner:test("the AI Wiki from a selection asks for the text around it before any request; a Cancel drops the entry's keys", function()
-    local a = dialogs:find("local function askWikiAccess(run)", 1, true)
+    local a = dialogs:find("local function askWikiAccess(run, on_cancel)", 1, true)
     TestRunner:assertTrue(a ~= nil, "the asker")
     local b = dialogs:find("\n        end\n", a, true)
     local fn = dialogs:sub(a, b + 12)
@@ -160,6 +160,12 @@ TestRunner:test("the AI Wiki from a selection asks for the text around it before
     o.on_cancel()
     TestRunner:assertEqual(env.configuration.features._selection_context_window, nil, "a Cancel drops the window")
     TestRunner:assertEqual(env.configuration.features._run_variant, nil, "and the run option")
+    -- (a Regenerate closed its window: the way back is the caller's, B1032)
+    env.configuration.features._selection_context_window = { before = "a b.", after = "c d." }
+    local back = 0
+    ask(function() end, function() back = back + 1 end)
+    calls[#calls].opts.on_cancel()
+    TestRunner:assertEqual(back, 1, "and leads back")
 end)
 
 TestRunner:test("an artifact chat's run option survives the question's re-entry", function()

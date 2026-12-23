@@ -52,6 +52,13 @@ local function groupName(g)
     return require("koassistant.books.book_groups_ui").displayName(g)
 end
 
+-- Why a merge ended with nothing, or stopped on the way: said as every failed
+-- request is (Dialogs.showRequestError), until it is tapped; the reader's own
+-- cancel alone passes by itself
+local function sayWhy(text)
+    require("koassistant.ui.dialogs").showRequestError(text)
+end
+
 -- Mirrors the xray action's sampling shape (koassistant/prompts/actions.lua): structural
 -- JSON work, large possible output.
 XrayMerge.API_PARAMS = { temperature = 0.5, max_tokens = 65536 }
@@ -1981,8 +1988,9 @@ end
 --- the set; the allowance lands on a PRIVATE copy of the configuration,
 --- which run(run_cfg) receives and every request of the run is built from
 --- (a chain's later hops must find it; nothing else may).
+--- @param on_cancel function|nil the way back from a cancelled question
 --- @return boolean true when the run started or a question is up
-function XrayMerge.withDataAccess(opts, books, action_name, run)
+function XrayMerge.withDataAccess(opts, books, action_name, run, on_cancel)
     if XrayMerge.refusedBook(opts, books, action_name) then return false end
     local Gates = require("koassistant.request.privacy_gates")
     local src = opts.configuration or {}
@@ -2004,6 +2012,7 @@ function XrayMerge.withDataAccess(opts, books, action_name, run)
             annotations = _("the notes these X-Rays were built with"),
             notebook = _("the notebook these X-Rays were built with"),
         },
+        on_cancel = on_cancel,
     }, function() run(run_cfg) end)
     return true
 end
@@ -2522,7 +2531,9 @@ end
 
 --- Entry point: section multi-select → target → warnings → run.
 --- @param opts table { file (required), ui, plugin, configuration (required),
----   title, author, on_done(ok, err) — optional override for the default
+---   title, author, reopen_live, close_browser (reopenLive), list_changed (a
+---   combined section was made: the list the merge was started from has one
+---   more), on_done(ok, err) — optional override for the default
 ---   notification }
 function XrayMerge.startFlow(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -2685,21 +2696,19 @@ function XrayMerge.startFlow(opts)
                     author = opts.author,
                     on_done = opts.on_done or function(ok, err, target)
                         if not ok then
-                            UIManager:show(InfoMessage:new{
-                                text = T(_("X-Ray merge failed: %1"), tostring(err or "unknown error")),
-                                timeout = 4,
-                            })
+                            sayWhy(T(_("X-Ray merge failed: %1"), tostring(err or "unknown error")))
                             return
                         end
                         if target ~= "main" or #picked == 0 then
+                            -- One section more in the list it was started from,
+                            -- and on an open X-Ray's first page
+                            if opts.list_changed then opts.list_changed() end
+                            require("koassistant.xray.xray_browser"):redrawLive(opts.file)
                             UIManager:show(Notification:new{
                                 text = T(_("X-Ray merge complete (%1 sections)"), #picked),
                             })
                             return
                         end
-                        -- Same landing rule as the cross-book fold (round 27):
-                        -- this merge closed the X-Ray it ran from, so come back
-                        -- to it carrying the merged sections
                         XrayMerge.reopenLive(opts)
                         -- Into-main merges keep their inputs by design (merge is
                         -- additive) — but ask, so the section list doesn't read
@@ -2721,6 +2730,7 @@ function XrayMerge.startFlow(opts)
                                         for _idx, sec in ipairs(picked) do
                                             ActionCache2.clear(opts.file, sec.key)
                                         end
+                                        require("koassistant.xray.xray_browser"):redrawLive(opts.file)
                                         UIManager:show(Notification:new{
                                             text = T(_("Deleted %1 section X-Rays."), #picked),
                                         })
@@ -2747,9 +2757,6 @@ function XrayMerge.startFlow(opts)
         current_picker = dialog
         UIManager:show(dialog)
     end
-    -- Flow is really starting — retire the caller's browser only now, so the
-    -- no-sections/consent-blocked early returns above leave it intact (T11)
-    if opts.close_browser then opts.close_browser() end
     showPicker()
     logger.dbg("KOAssistant XrayMerge: flow started with", #sections, "sections for", opts.file)
 end
@@ -2898,9 +2905,6 @@ function XrayMerge.executeCrossBook(opts)
                             plugin_ref:_refreshXrayAutoState()
                         end
                     end
-                    -- An X-Ray browser open on this book holds a pre-merge
-                    -- snapshot (round 25) — reload it in place
-                    require("koassistant.xray.xray_browser"):reloadLiveMain(file)
                 end,
             })
             -- A well-formed delta that touched nothing is the same answer as an
@@ -2963,11 +2967,10 @@ end
 --- fold-all row and the post-create fold offer (carry layer 3(ii)).
 --- @param opts table { chain = ordered {file, title, author, entry} rows,
 ---   features, provider, ui, plugin, configuration,
----   close_browser (called once the preflight sweep passes), on_done(ok) }
+---   reopen_live, close_browser (reopenLive, at the chain's end), on_done(ok) }
 function XrayMerge.runSeriesChain(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local XrayParser = require("koassistant.xray.xray_parser")
-    local InfoMessage = require("ui/widget/infomessage")
     local Notification = require("ui/widget/notification")
     local chain = opts.chain or {}
     local n_merges = #chain - 1
@@ -2979,14 +2982,10 @@ function XrayMerge.runSeriesChain(opts)
     -- condition. The per-step checks stay (settings can change mid-run).
     for _cidx, member in ipairs(chain) do
         if not XrayMerge.consentOk({ member.entry }, opts.features, opts.provider, member.file, opts.ui) then
-            UIManager:show(InfoMessage:new{
-                text = T(_("Cannot start: text-extraction consent is missing for \"%1\"."), member.title),
-                timeout = 5,
-            })
+            sayWhy(T(_("Cannot start: text-extraction consent is missing for \"%1\"."), member.title))
             return
         end
     end
-    if opts.close_browser then opts.close_browser() end
     local function step(idx)
         if idx > n_merges then
             local done_text = skipped > 0
@@ -3002,11 +3001,11 @@ function XrayMerge.runSeriesChain(opts)
             -- chain is always attended); earlier hops go unchecked — one
             -- dialog per chain, and the reader can scan any volume manually
             local last = chain[#chain]
-            -- The chain closed the browser at step 1 (round 27): land on the
-            -- final receiving book's X-Ray, which is the one it was run from
+            -- Land on the final receiving book's X-Ray, the one it was run from
             XrayMerge.reopenLive({
                 file = last.file, title = last.title, author = last.author,
                 plugin = opts.plugin, reopen_live = opts.reopen_live,
+                close_browser = opts.close_browser,
             })
             XrayMerge.maybeOfferDedupScan({
                 file = last.file, title = last.title, author = last.author,
@@ -3022,19 +3021,13 @@ function XrayMerge.runSeriesChain(opts)
         local fresh_tgt = ActionCache.getXrayCache(tgt_c.file)
         if not (fresh_src and fresh_src.result and XrayParser.isJSON(fresh_src.result))
             or not (fresh_tgt and fresh_tgt.result and XrayParser.isJSON(fresh_tgt.result)) then
-            UIManager:show(InfoMessage:new{
-                text = T(_("Stopped at \"%1\": its X-Ray is no longer available."),
-                    (fresh_src and fresh_src.result) and tgt_c.title or src_c.title),
-                timeout = 4,
-            })
+            sayWhy(T(_("Stopped at \"%1\": its X-Ray is no longer available."),
+                (fresh_src and fresh_src.result) and tgt_c.title or src_c.title))
             return
         end
         if not XrayMerge.consentOk({ fresh_src }, opts.features, opts.provider, src_c.file, opts.ui)
             or not XrayMerge.consentOk({ fresh_tgt }, opts.features, opts.provider, tgt_c.file, opts.ui) then
-            UIManager:show(InfoMessage:new{
-                text = T(_("Stopped at \"%1\": text-extraction consent is missing for it."), src_c.title),
-                timeout = 5,
-            })
+            sayWhy(T(_("Stopped at \"%1\": text-extraction consent is missing for it."), src_c.title))
             return
         end
         -- Round 28: a hop whose fold is already recorded in the target's
@@ -3073,11 +3066,8 @@ function XrayMerge.runSeriesChain(opts)
                     end
                     step(idx + 1)
                 else
-                    UIManager:show(InfoMessage:new{
-                        text = T(_("Stopped at \"%1\" into \"%2\": %3"), src_c.title,
-                            tgt_c.title, tostring(err or "unknown error")),
-                        timeout = 5,
-                    })
+                    sayWhy(T(_("Stopped at \"%1\" into \"%2\": %3"), src_c.title,
+                        tgt_c.title, tostring(err or "unknown error")))
                 end
             end,
         })
@@ -3098,11 +3088,10 @@ end
 --- resolution, which is a separate, unbuilt idea; this is the explicit one-off.
 --- @param opts table { file, title, author, ui, plugin, configuration,
 ---   sources = ordered {file, title, author, entry} rows, main_entry,
----   skip_done, close_browser, reopen_live, on_done }
+---   skip_done, reopen_live, close_browser (reopenLive, at the end), on_done }
 function XrayMerge.runFanIn(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local XrayParser = require("koassistant.xray.xray_parser")
-    local InfoMessage = require("ui/widget/infomessage")
     local Notification = require("ui/widget/notification")
     local sources = opts.sources or {}
     local n_total = #sources
@@ -3117,14 +3106,9 @@ function XrayMerge.runFanIn(opts)
     -- between steps, so one denied book must not cost the reader the other N-1.
     if not XrayMerge.consentOk({ opts.main_entry }, opts.features, opts.provider,
             opts.file, opts.ui) then
-        UIManager:show(InfoMessage:new{
-            text = T(_("Cannot start: text-extraction consent is missing for \"%1\"."),
-                opts.title or "?"),
-            timeout = 5,
-        })
+        sayWhy(T(_("Cannot start: text-extraction consent is missing for \"%1\"."), opts.title or "?"))
         return
     end
-    if opts.close_browser then opts.close_browser() end
     local function finish()
         local parts = { T(_("AI merged %1 book(s)."), merged) }
         if no_overlap_n > 0 then
@@ -3142,10 +3126,9 @@ function XrayMerge.runFanIn(opts)
         if opts.on_done then opts.on_done(true) end
     end
     local function stop(text)
-        UIManager:show(InfoMessage:new{ text = text, timeout = 5 })
-        -- A partially merged book must still be reachable: land back on it
-        -- rather than leaving the reader on a closed browser
-        XrayMerge.reopenLive(opts)
+        -- What the books before it brought is in the X-Ray, open or not
+        if merged > 0 then require("koassistant.xray.xray_browser"):redrawLive(opts.file) end
+        sayWhy(text)
         if opts.on_done then opts.on_done(false, text) end
     end
     local function step(idx)
@@ -3320,7 +3303,6 @@ function XrayMerge.runPostCreateFold(opts)
     local BookGroups = require("koassistant.books.book_groups")
     local ActionCache = require("koassistant.artifacts.action_cache")
     local XrayParser = require("koassistant.xray.xray_parser")
-    local InfoMessage = require("ui/widget/infomessage")
     local Notification = require("ui/widget/notification")
     local preds = BookGroups.predecessorsOf(opts.file)
     if #preds == 0 then return end
@@ -3370,36 +3352,33 @@ function XrayMerge.runPostCreateFold(opts)
         source = { file = nearest, title = nearest_title, entry = nearest_entry },
         on_done = function(ok, err, outcome)
             if ok and outcome and outcome.no_overlap then
-                UIManager:show(InfoMessage:new{
-                    text = T(_("Nothing to merge: \"%1\" and this book share no people, places or concepts."), nearest_title),
-                    timeout = 4,
-                })
+                sayWhy(T(_("Nothing to merge: \"%1\" and this book share no people, places or concepts."), nearest_title))
             elseif ok then
                 UIManager:show(Notification:new{
                     text = T(_("AI merged \"%1\" into this book's X-Ray."), nearest_title),
                 })
                 XrayMerge.maybeOfferDedupScan(opts)
             else
-                UIManager:show(InfoMessage:new{
-                    text = T(_("AI merge failed: %1"), tostring(err or "unknown error")),
-                    timeout = 5,
-                })
+                sayWhy(T(_("AI merge failed: %1"), tostring(err or "unknown error")))
             end
         end,
     })
     end)
 end
 
---- Land back on the live X-Ray after a fold that closed the browser it ran
---- from (round 27 device report: "after folding in, the x ray closes -- it
---- should probably just refresh"). Opt-in via opts.reopen_live, set by the
---- X-Ray browser's own entries; the artifact-browser and popup routes, where
---- no X-Ray view was open, are unaffected. No-ops without a plugin handle.
---- @param opts table { file, plugin, reopen_live, title, author }
+--- A merge worked: the reader sees the X-Ray as it is now. Started from the
+--- X-Ray itself, it is still open and is drawn anew where they are in it
+--- (XrayBrowser:redrawLive); started from elsewhere, it opens (opts.reopen_live).
+--- The list of saved results a merge was started from closes only here, for
+--- the X-Ray that opens over it (opts.close_browser): a merge that is
+--- cancelled, or that fails, leaves the reader where they started it. No-ops
+--- without a plugin handle.
+--- @param opts table { file, plugin, reopen_live, close_browser, title, author }
 function XrayMerge.reopenLive(opts)
-    if not (opts and opts.reopen_live and opts.plugin and opts.plugin._showLiveXray) then
-        return
-    end
+    if not opts then return end
+    if opts.close_browser then opts.close_browser() end
+    if require("koassistant.xray.xray_browser"):redrawLive(opts.file) then return end
+    if not (opts.reopen_live and opts.plugin and opts.plugin._showLiveXray) then return end
     opts.plugin:_showLiveXray(opts.file, {
         book_title = opts.title, book_author = opts.author,
     })
@@ -3758,7 +3737,8 @@ end
 
 --- Entry point: candidate books → spoiler confirm → run.
 --- @param opts table { file (target, required), ui, plugin, configuration
----   (required), title, author, close_browser, on_done(ok, err) }
+---   (required), title, author, reopen_live, close_browser (reopenLive),
+---   on_done(ok, err) }
 function XrayMerge.startCrossBookFlow(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local ButtonDialog = require("ui/widget/buttondialog")
@@ -3943,7 +3923,6 @@ function XrayMerge.startCrossBookFlow(opts)
                             callback = function()
                                 UIManager:close(confirm)
                                 XrayMerge.withDataAccess(opts, pair_books, _("AI merge"), function(run_cfg)
-                                if opts.close_browser then opts.close_browser() end
                                 XrayMerge.executeCrossBook({
                                     file = opts.file,
                                     ui = opts.ui,
@@ -3956,30 +3935,19 @@ function XrayMerge.startCrossBookFlow(opts)
                                     on_done = opts.on_done or function(ok, err, outcome)
                                         if ok and outcome and outcome.no_overlap then
                                             -- Round 28: an honest answer about the
-                                            -- two books, not a plugin failure —
-                                            -- InfoMessage (dismissable, readable)
-                                            -- rather than a passing toast
-                                            UIManager:show(InfoMessage:new{
-                                                text = T(_("Nothing to merge: \"%1\" and this book share no people, places or concepts. Nothing was changed."), captured.title),
-                                                timeout = 5,
-                                            })
-                                            XrayMerge.reopenLive(opts)
+                                            -- two books, not a plugin failure, and
+                                            -- one to read: it stays until tapped
+                                            sayWhy(T(_("Nothing to merge: \"%1\" and this book share no people, places or concepts. Nothing was changed."), captured.title))
                                         elseif ok then
                                             UIManager:show(Notification:new{
                                                 text = T(_("AI merged the X-Ray of \"%1\" into this book."), captured.title),
                                             })
-                                            -- Round 27: the fold retired the
-                                            -- X-Ray it was launched from — land
-                                            -- back on it, now carrying the fold
                                             XrayMerge.reopenLive(opts)
                                             XrayMerge.maybeOfferDedupScan(opts)
                                         elseif outcome and outcome.no_answer then
                                             -- the request failed, or its answer was
                                             -- cut off: the reason says it all
-                                            UIManager:show(InfoMessage:new{
-                                                text = T(_("AI merge failed: %1"), tostring(err or "unknown error")),
-                                                timeout = 5,
-                                            })
+                                            sayWhy(T(_("AI merge failed: %1"), tostring(err or "unknown error")))
                                         else
                                             -- Round 28: name the likely cause. The
                                             -- raw reason stays for diagnosis, but a
@@ -3987,11 +3955,8 @@ function XrayMerge.startCrossBookFlow(opts)
                                             -- structure" reads as a plugin bug when
                                             -- it usually means the model answered
                                             -- in prose. Nothing was written.
-                                            UIManager:show(InfoMessage:new{
-                                                text = T(_("X-Ray merge failed: the model did not return a usable result. Nothing was changed; trying again often works.\n\n%1"),
-                                                    tostring(err or "unknown error")),
-                                                timeout = 6,
-                                            })
+                                            sayWhy(T(_("X-Ray merge failed: the model did not return a usable result. Nothing was changed; trying again often works.\n\n%1"),
+                                                tostring(err or "unknown error")))
                                         end
                                     end,
                                 })

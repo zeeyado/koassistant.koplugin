@@ -170,7 +170,9 @@ end
 ---       group row, when the reader picks an entry of its popup; the popup
 ---       itself stacks on the surface), so the surface can close what the
 ---       destination replaces. dest = "xray" (the full-screen X-Ray browser),
----       "viewer" (another artifact window), "gallery" or "versions"
+---       "viewer" (another artifact window), "gallery" or "versions"; "list":
+---       nothing opens, but what the surface lists has changed under it (a
+---       merge of sections into one of their own)
 ---   close_browser  versions only: runs when a version is viewed, installed or
 ---       switched to (browsing the list keeps the surface)
 ---   opts  the artifact browser's opts: in select mode (Attach) a saved result
@@ -189,7 +191,7 @@ function ArtifactBrowser.openRow(row, ctx)
         if ctx.before_open then ctx.before_open(dest) end
     end
     local function picked(dest)
-        return function() before(dest) end
+        return function(other) before(other or dest) end
     end
     logger.dbg("KOAssistant Artifacts: open row",
         row.is_image_group and "images"
@@ -1298,11 +1300,12 @@ function ArtifactBrowser:_showSectionXrayGroupPopup(sections, doc_path, doc_titl
                 if self_ref._section_group_dialog then
                     UIManager:close(self_ref._section_group_dialog)
                 end
-                -- The surface under the popup closes only once the merge
-                -- really starts (the flow's T11 rule, as the X-Ray browser's
-                -- own merge row): a refusal leaves it in place
+                -- The surface under the popup closes only for the X-Ray that
+                -- opens with the merge in it (XrayMerge.reopenLive): a Cancel,
+                -- a refusal or a failed request leaves the reader on it
                 AskGPT:_startSectionXrayMergeFlow(doc_path, { book_title = doc_title,
-                    book_author = doc_author, close_browser = on_select })
+                    book_author = doc_author, close_browser = on_select,
+                    list_changed = on_select and function() on_select("list") end })
             end,
         }})
     end

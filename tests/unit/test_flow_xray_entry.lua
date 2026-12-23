@@ -200,17 +200,22 @@ end
 -- hand-over (the browser's flows reach a stand-in of the dialogs, which sends
 -- nothing)
 local real_dialogs
-local function handedOver(answer, action)
+local function realDialogs()
     if not real_dialogs then
         local had = package.loaded["koassistant.ui.dialogs"]
         package.loaded["koassistant.ui.dialogs"] = nil
         real_dialogs = require("koassistant.ui.dialogs")
         package.loaded["koassistant.ui.dialogs"] = had
     end
+    return real_dialogs
+end
+local function handedOver(answer, action)
     local messages = { { role = "user", content = "q" }, { role = "assistant", content = answer } }
-    return real_dialogs._headlessResult({ getMessages = function() return messages end,
+    return realDialogs()._headlessResult({ getMessages = function() return messages end,
         getModel = function() return "mock-model" end }, { features = {} }, action)
 end
+--- How a failed request is said, by the real function
+local function saysWhy(...) return realDialogs().showRequestError(...) end
 
 -- ------------------------------------------------------------------ tests
 print("")
@@ -1356,6 +1361,7 @@ TestRunner:test("an AI merge lands on the kept entry; one the AI declines or tha
     XrayMerge.withDataAccess = function(_opts, _books, _name, run) run({ features = features }) end
     XrayMerge.buildHeadlessConfig = function() return {}, {} end
     package.loaded["koassistant.ui.dialogs"] = {
+        showRequestError = saysWhy,
         executeActionForResult = function(action, _text, _ui, _config, _plugin, _bm, done)
             done(handedOver(answer, action))
         end,
@@ -1377,6 +1383,7 @@ TestRunner:test("an AI merge lands on the kept entry; one the AI declines or tha
             ui:tap("Jory")
             ui:tap(AI_ROW)
             TestRunner:assertEqual(ui:top().text, "AI merge failed: the answer was cut off at its length limit")
+            TestRunner:assertEqual(ui:top().timeout, nil, "it stays until it is tapped (B1032)")
             TestRunner:assertTrue(h.writes == 0 and h.rebuilt == nil and UIManager:isWidgetShown(h.page),
                 "cut off: nothing written, the page stays")
             answer = "A grafter of the orchard, also called Jory."
@@ -2050,7 +2057,10 @@ TestRunner:test("an AI Wiki made before an update named the entry anew is shown,
     local answer
     package.loaded["koassistant.ui.dialogs"] = {
         runTarget = function(_action, config) return { provider = config.provider } end,
-        executeActionForResult = function(_action, _text, _ui, _config, _plugin, _bm, done) done(answer, {}) end,
+        executeActionForResult = function(_action, _text, _ui, _config, _plugin, _bm, done)
+            if answer then done(answer, {}) else done(nil, "No response received") end
+        end,
+        showRequestError = saysWhy,
     }
     -- (the book's file, in memory; whose an older one is: the parser's own rule)
     ActionCache.getWikiEntry = function(_file, cat, name, of, item)
@@ -2242,6 +2252,94 @@ TestRunner:test("an AI Wiki that was cut off is shown and never kept: the saved 
         win.on_regenerate()
         TestRunner:assertEqual(book["Gil Rook"].result, "Grafting, newly told.", "a whole one is kept, as ever")
         TestRunner:assertTrue(ui:top().title:find("not saved", 1, true) == nil and ui:top().on_delete ~= nil, ui:top().title)
+    end)
+    package.loaded["koassistant.ui.chatgptviewer"] = had_viewer
+    package.loaded["koassistant.ui.dialogs"] = had_dialogs
+    for _idx, name in ipairs({ "getWikiEntry", "clearWikiEntry", "setWikiEntry" }) do ActionCache[name] = saved[name] end
+    DataAccess.withAccess = saved.access
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an AI Wiki that brings nothing says why, and the reader is where they were (B1032)", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local gil = entry(data, "characters", "Gil Rook")
+    local RP = require("koassistant.api.response_parser")
+    local had_viewer = package.loaded["koassistant.ui.chatgptviewer"]
+    local had_dialogs = package.loaded["koassistant.ui.dialogs"]
+    local DataAccess = require("koassistant.ui.data_access")
+    local saved = { access = DataAccess.withAccess }
+    for _idx, name in ipairs({ "getWikiEntry", "clearWikiEntry", "setWikiEntry" }) do saved[name] = ActionCache[name] end
+    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) o._widget = "wiki"; return o end,
+        wikiExport = function() return {} end, wikiInfo = function() end }
+    local answer, why
+    package.loaded["koassistant.ui.dialogs"] = {
+        runTarget = function(_action, config) return { provider = config.provider } end,
+        executeActionForResult = function(action, _text, _ui, _config, _plugin, _bm, done)
+            if answer then done(handedOver(answer, action)) else done(nil, why) end
+        end,
+        showRequestError = saysWhy,
+    }
+    ActionCache.getWikiEntry = function() return nil end
+    ActionCache.setWikiEntry = function() return true end
+    local cancel
+    DataAccess.withAccess = function(_plugin, _action, opts, run)
+        if cancel then return opts.on_cancel and opts.on_cancel() end
+        run({})
+    end
+    local WHY = "HTTP 503: The model is overloaded. Please try again later."
+    local ok, err = pcall(function()
+        for _idx, from_list in ipairs({ true, false }) do
+            local b = browser(data, file)
+            b._viewsVersionAhead = function() return false end
+            local opened = 0
+            b.showItemDetail = function() opened = opened + 1 end
+            local opts = from_list and { from_list = true } or nil
+            local what = from_list and "from a list" or "from the entry's page"
+            -- the entry's page is on screen while the request runs
+            local page = { _widget = "page", closed = 0, capturePlace = function() end }
+            function page:onClose() self.closed = self.closed + 1 UIManager:close(self) end
+            local function run()
+                ui.stack = {}
+                if not from_list then
+                    b._detail_viewer = page
+                    UIManager:show(page)
+                end
+                b:runWikiForItem(gil, "characters", "Gil Rook", nil, nil, opts)
+            end
+            answer, why = nil, WHY
+            run()
+            TestRunner:assertEqual(ui:top().text, "Error: " .. WHY, what)
+            TestRunner:assertEqual(ui:top().timeout, nil, "until it is tapped, " .. what)
+            UIManager:close(ui:top())
+            TestRunner:assertTrue(ui:top() == (not from_list and page or nil), "under it what was there, " .. what)
+            TestRunner:assertEqual(opened + page.closed, 0, "never closed or opened again, " .. what)
+            why = "Request cancelled by user."
+            run()
+            TestRunner:assertEqual(ui:top().timeout, 3, "the reader's own cancel passes by itself, " .. what)
+            TestRunner:assertEqual(opened + page.closed, 0, what)
+            -- made again from its window: one that is not saved, since a cut-off
+            -- one is kept nowhere. Its window closed at the tap and comes back
+            answer = "Grafting is an o" .. RP.TRUNCATION_NOTICE
+            run()
+            local win
+            for i = #ui.stack, 1, -1 do
+                if ui.stack[i]._widget == "wiki" then win = win or ui.stack[i] end
+            end
+            TestRunner:assertEqual(win.title, "AI Wiki: Gil Rook · not saved")
+            for _k, way in ipairs({ "refused", "cancelled at the question" }) do
+                ui.stack = {}
+                answer, why, cancel = nil, WHY, way ~= "refused"
+                win.on_regenerate()
+                if not cancel then
+                    TestRunner:assertEqual(ui:top().text, "Error: " .. WHY, way .. ", " .. what)
+                    UIManager:close(ui:top())
+                end
+                TestRunner:assertEqual(#ui.stack, 1, "its window and no second notice, " .. way .. ", " .. what)
+                TestRunner:assertEqual(ui:top().title .. ": " .. ui:top().text, win.title .. ": " .. win.text)
+                TestRunner:assertTrue(ui:top().on_regenerate ~= nil, "it can be made again from there")
+            end
+            cancel = nil
+        end
     end)
     package.loaded["koassistant.ui.chatgptviewer"] = had_viewer
     package.loaded["koassistant.ui.dialogs"] = had_dialogs

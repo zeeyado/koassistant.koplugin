@@ -829,9 +829,6 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
                     plugin_ref:_refreshXrayAutoState()
                 end
             end
-            -- A browser left open by a merge-launched dedup (the post-fold
-            -- nudge keeps it up) would render pre-merge entries (round 25)
-            require("koassistant.xray.xray_browser"):reloadLiveMain(file)
         end,
     })
     if not ok then
@@ -875,13 +872,12 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
 end
 
 --- Headless AI merge request (combined description), then the same commit.
---- on_finished(ok, merged) — callers reopen the pair list only on success (a
---- reopened dialog would paint over the failure message); merged = the
---- entries were merged (a declined merge is ok without it).
+--- on_finished(ok, merged, why): merged = the entries were merged (a declined
+--- merge is ok without it); why = what the caller tells the reader when
+--- nothing came of it.
 local function runAiMerge(opts, state, pair, keep_side, on_finished)
     local Dialogs = require("koassistant.ui.dialogs")
     local XrayMerge = require("koassistant.xray.xray_merge")
-    local InfoMessage = require("ui/widget/infomessage")
     local Notification = require("ui/widget/notification")
 
     local keep_name = keep_side == "b" and pair.name_b or pair.name_a
@@ -916,11 +912,7 @@ local function runAiMerge(opts, state, pair, keep_side, on_finished)
     Dialogs.executeActionForResult(action, "", opts.ui, config, opts.plugin, bm,
         function(result, meta_or_err)
             if not result then
-                UIManager:show(InfoMessage:new{
-                    text = T(_("AI merge failed: %1"), tostring(meta_or_err or "no response")),
-                    timeout = 4,
-                })
-                on_finished(false)
+                on_finished(false, nil, T(_("AI merge failed: %1"), tostring(meta_or_err or "no response")))
                 return
             end
             -- Refusal escape (round 18): the model may object that the pair
@@ -952,11 +944,7 @@ local function runAiMerge(opts, state, pair, keep_side, on_finished)
             end
             local desc = XrayDedup.cleanDescription(result)
             if not desc then
-                UIManager:show(InfoMessage:new{
-                    text = _("AI merge failed: the model did not return a plain description."),
-                    timeout = 4,
-                })
-                on_finished(false)
+                on_finished(false, nil, _("AI merge failed: the model did not return a plain description."))
                 return
             end
             local ok, err = commitEntityMerge(opts, state, pair, keep_side, desc)
@@ -964,10 +952,8 @@ local function runAiMerge(opts, state, pair, keep_side, on_finished)
                 UIManager:show(Notification:new{
                     text = T(_("Merged \"%1\" into \"%2\""), drop_name, keep_name),
                 })
-            else
-                UIManager:show(InfoMessage:new{ text = err, timeout = 4 })
             end
-            on_finished(ok, ok)
+            on_finished(ok, ok, err)
         end)
 end
 
@@ -1001,11 +987,11 @@ end
 XrayDedup.snippet = snippet
 
 --- Entry point: scan → pair list → per-pair Merge / AI merge / Never.
---- Operates on DISK truth (the caller closes any browser view first — a merge
---- rewrites the data such a view renders — or, seeded from an entry, keeps
---- it and rebuilds in on_merged).
+--- Operates on DISK truth. The X-Ray it is started from stays open under it:
+--- its page is drawn anew after each merge (XrayBrowser:redrawLive; seeded
+--- from an entry, on_merged does it).
 --- @param opts table { file (required), ui, plugin, configuration (required),
----   title, author, close_browser, manual_seed = { cat_key, name, id = its
+---   title, author, manual_seed = { cat_key, name, id = its
 ---   number (XrayEntry.idOf; two entries may bear one name) },
 ---   on_merged(keep_name) = a seeded merge landed }
 function XrayDedup.startFlow(opts)
@@ -1049,22 +1035,29 @@ function XrayDedup.startFlow(opts)
         local XrayMerge = require("koassistant.xray.xray_merge")
         local dialog
         local rows = {}
-        -- Failure paths show the error WITHOUT reopening the list — a
-        -- reopened dialog would paint over the message (gate finding)
-        local function afterCommit(ok, err, success_text, keep_name)
-            if ok then
-                UIManager:show(Notification:new{ text = success_text })
-                -- A Manage-seeded one-off ends here — the reader was never in
-                -- the scan list, so don't open one (2026-08-09); the entry
-                -- page under the pick shows the kept entry instead
-                if not opts.manual_seed then
-                    showList(true)
-                elseif opts.on_merged then
-                    opts.on_merged(keep_name)
-                end
-            else
-                UIManager:show(InfoMessage:new{ text = err, timeout = 4 })
+        -- Merged: the review goes on in the list, an X-Ray open under it
+        -- shows what is left. A Manage-seeded one-off ends here (the reader
+        -- was never in the scan list, 2026-08-09): the entry page under the
+        -- pick shows the kept entry
+        local function landed(keep_name)
+            if opts.manual_seed then
+                if opts.on_merged then opts.on_merged(keep_name) end
+                return
             end
+            require("koassistant.xray.xray_browser"):redrawLive(opts.file)
+            showList(true)
+        end
+        -- Nothing was merged: the list again (the pair is still in it; a
+        -- seeded pick has its entry's page), and the reason over it until it
+        -- is tapped
+        local function failed(why)
+            if not opts.manual_seed then showList(false) end
+            require("koassistant.ui.dialogs").showRequestError(why)
+        end
+        local function afterCommit(ok, err, success_text, keep_name)
+            if not ok then return failed(err) end
+            UIManager:show(Notification:new{ text = success_text })
+            landed(keep_name)
         end
         -- Back = where the pair came from: the seeded pick, or the list
         local function back()
@@ -1184,14 +1177,12 @@ function XrayDedup.startFlow(opts)
                         { { file = opts.file, title = opts.title, entry = entry or {} } },
                         _("AI merge"), function(run_cfg)
                             opts.configuration = run_cfg
-                            runAiMerge(opts, state, pair, "a", function(ok, merged)
-                                if not opts.manual_seed then
-                                    if ok then showList(true) end
-                                elseif merged and opts.on_merged then
-                                    opts.on_merged(pair.name_a)
-                                end
+                            runAiMerge(opts, state, pair, "a", function(ok, merged, why)
+                                if not ok then return failed(why) end
+                                if merged then return landed(pair.name_a) end
+                                if not opts.manual_seed then showList(true) end
                             end)
-                        end)
+                        end, function() showPairOptions(pair) end)
                 end,
             }}
         end
@@ -1293,8 +1284,6 @@ function XrayDedup.startFlow(opts)
             UIManager:show(InfoMessage:new{ text = res.err, timeout = 4 })
             return
         end
-        -- Data may be rewritten from here — retire the caller's browser (T11 rule)
-        if opts.close_browser then opts.close_browser() end
         local cats = {}
         for _idx, cat in ipairs(XrayParser.getCategories(res.data or {})) do
             if not SCAN_EXCLUDED[cat.key] and type(cat.items) == "table" then
@@ -1425,10 +1414,6 @@ function XrayDedup.startFlow(opts)
             UIManager:show(empty)
             return
         end
-        -- The list is really opening — NOW retire the caller's browser (its
-        -- data is about to be rewritten); empty scans return above with the
-        -- browser intact (T11)
-        if opts.close_browser then opts.close_browser() end
         local dialog
         local rows = {}
         for _idx, pair in ipairs(found) do

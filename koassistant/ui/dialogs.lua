@@ -7740,7 +7740,6 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
                     UIManager:show(InfoMessage:new{
                         text = T(_("Text search failed: %1"),
                             tostring(info and info.error or _("Unknown error"))),
-                        timeout = 3,
                     })
                 end
                 return
@@ -15058,8 +15057,9 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         -- (executeActionForResult sets _data_no_question), so the question is
         -- asked here, once, as the X-Ray browser's AI Wiki asks; nothing to ask
         -- without a selection window. A Cancel drops what this entry set on the
-        -- config (the run option, the window), as a dispatch would have consumed it
-        local function askWikiAccess(run)
+        -- config (the run option, the window), as a dispatch would have consumed it,
+        -- and leads back to where the run was started (`on_cancel`)
+        local function askWikiAccess(run, on_cancel)
             local f = configuration and configuration.features
             if not (f and f._selection_context_window) then
                 run()
@@ -15070,15 +15070,18 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 provider = runTarget(action, configuration, { ui = ui }).provider,
                 kinds = { { kind = "nearby_text", required = false } },
                 action_name = _("AI Wiki"),
-                on_cancel = function() dropDispatchTransients(f) end,
+                on_cancel = function()
+                    dropDispatchTransients(f)
+                    if on_cancel then on_cancel() end
+                end,
                 on_refused = function() dropDispatchTransients(f) end,
             }, run)
         end
 
-        local keepAndShow
+        local keepAndShow, showWikiArtifact
         -- @param unsaved table|nil an entry the book does not keep (keepAndShow):
         --   its title says so, and there is nothing to delete
-        local function showWikiArtifact(wiki_text, unsaved)
+        showWikiArtifact = function(wiki_text, unsaved)
             local Notification = require("ui/widget/notification")
             local entry = unsaved or ActionCache.getWikiEntry(document_path, wiki_category, normalized)
             local wiki_title = T(_("AI Wiki: %1"), normalized)
@@ -15092,19 +15095,19 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                     book_metadata and book_metadata.author, entry),
                 _info_text = ChatGPTViewer.wikiInfo(plugin, entry),
                 on_regenerate = function()
+                    -- (this window closed at the tap: it comes back when nothing came)
+                    local function back() showWikiArtifact(wiki_text, unsaved) end
                     askWikiAccess(function()
                     executeActionForResult(action, highlighted_text, ui, configuration, plugin, book_metadata,
                         function(result, meta)
                             if result then
                                 keepAndShow(result, meta)
                             else
-                                UIManager:show(InfoMessage:new{
-                                    text = _("Failed to regenerate wiki entry"),
-                                    timeout = 3,
-                                })
+                                back()
+                                showRequestError(_("Error: ") .. (meta or "Unknown error"))
                             end
                         end)
-                    end)
+                    end, back)
                 end,
                 regenerate_label = _("Regenerate"),
                 on_delete = not unsaved and function()
@@ -15819,6 +15822,9 @@ return {
     -- the reopened chat's reply (chat_history_dialog.lua) and a runtime
     -- self-require in the input dialog's Send
     showReplyError = showReplyError,
+    -- A request that failed, said the one way: the merges, and an AI Wiki of an
+    -- X-Ray entry
+    showRequestError = showRequestError,
     isUserCancel = isUserCancel,
     -- A chat whose answer came while the reader read on is shown later, from
     -- the background list (koassistant/chat/background_chat.lua)

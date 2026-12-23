@@ -2637,21 +2637,18 @@ function XrayBrowser:liveChanged(file)
     end)
 end
 
---- Re-read the live main X-Ray from disk into the OPEN browser and repaint
---- (round 25, device report): a merge run from outside the browser — the
---- post-create fold especially, which fires while the reader is looking at the
---- X-Ray it just built — rewrites the artifact underneath a view that holds a
---- parsed snapshot from open time. Every merge entry point that OPENED the
---- browser retires it (the T11 rule); this is the equivalent for a view the
---- merge did not open: refresh in place rather than close it out from under
---- the reader. Root-level only (a deeper view's item tables reference the old
---- data), section/archived views never touch live truth. Safe no-op when no
+--- Re-read the live main X-Ray from disk into the OPEN browser: whatever
+--- rewrites a book's X-Ray (a merge, an update, an edit in another window)
+--- does it underneath a view that holds what it read when it was opened. The
+--- view is refreshed in place, never closed out from under the reader.
+--- Section and archived views never touch live truth. Safe no-op when no
 --- browser is open or another book's is.
 ---
 --- The page that is open stays as it is (a list, an entry's page): the first
 --- page is built anew where the reader goes back to it (navigateBack), and
 --- whatever is opened from then on is read from the new X-Ray (_currentEntry
---- finds an old row's entry in it by its name).
+--- finds an old row's entry in it by its name). What the reader started from
+--- the X-Ray itself draws that page anew as well (redrawLive).
 --- @param file string Book path whose live X-Ray changed
 --- @return boolean refreshed
 function XrayBrowser:reloadLiveMain(file)
@@ -2692,6 +2689,26 @@ function XrayBrowser:reloadLiveMain(file)
         self.menu:switchItemTable(title, self:buildCategoryItems(), -1)
     else
         self.nav_stack[1].title = self:buildMainTitle()
+    end
+    return true
+end
+
+--- The book's X-Ray was rewritten by what the reader started from it (an AI
+--- merge, two entries merged): read again, and the page on screen drawn anew
+--- with it, where they are: the first page, a list, an entry's page (the list,
+--- when the merge took that entry away). A write that comes by itself leaves
+--- that page alone (liveChanged).
+--- @param file string the book whose X-Ray changed
+--- @return boolean false when no browser shows this book's own X-Ray
+function XrayBrowser:redrawLive(file)
+    if not self:reloadLiveMain(file) then return false end
+    -- (closing the page gives the browser its list's place back)
+    local shown, at = self:_shownDetail(), self.location
+    if shown and at and at.item_name then
+        self:_dismissDetail(shown)
+        self:_rebuildToDetail(at.category_key, at.item_name, at.item_id)
+    else
+        self:_refreshDormantPage()
     end
     return true
 end
@@ -3611,6 +3628,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         category_label = nav_context and nav_context.category_label,
         item_name = XrayParser.getItemName(item, category_key),
         item_aliases = XrayParser.otherNames(item),
+        item_id = XrayEntry.idOf(item),
     }
     -- Two texts. The page shows a trimmed one (connections are a button);
     -- "Chat about this" sends the FULL one (_entryChatText, built below with
@@ -6091,7 +6109,10 @@ end
 --- @param nav_context table|nil Navigation context for back/forward
 --- @param opts table|nil { from_list = true }: started from a list's long
 ---   press, so no entry page is opened under the result
-function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_context, opts)
+--- @param on_failed function|nil shows the window that closed for this run
+---   again (an AI Wiki's own, at its Regenerate): nothing came, or the
+---   question before the request was cancelled
+function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_context, opts, on_failed)
     local from_list = opts and opts.from_list
     local Dialogs = require("koassistant.ui.dialogs")
     local Actions = require("koassistant.prompts.actions")
@@ -6145,42 +6166,44 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
         amounts = { book_text = _("this X-Ray entry, built from the book's text"),
             highlights = _("this X-Ray entry, built with your highlights"),
             annotations = _("this X-Ray entry, built with your notes") },
+        on_cancel = on_failed,
     }, function()
     Dialogs.executeActionForResult(wiki_action, item_name, self.ui, config, self.metadata.plugin, book_metadata,
         function(result, metadata)
+            if not result then
+                -- Nothing came: the page it was started from is as it was
+                if on_failed then on_failed() end
+                Dialogs.showRequestError(_("Error: ") .. (metadata or "Unknown error"))
+                return
+            end
             -- Close stale item detail viewer (buttons reflect pre-generation state)
             local place = self_ref:_closeShownDetail()
-            if result then
-                metadata = metadata or {}
-                metadata.used_book_text = xray_stamps.book_text
-                metadata.used_highlights = xray_stamps.highlights
-                metadata.used_annotations = xray_stamps.annotations
-                local cached
-                if ahead_view or metadata.cut then
-                    cached = { result = result, timestamp = os.time(), not_saved = true }
-                    for k, v in pairs(metadata) do cached[k] = v end
-                    if ahead_view and not metadata.cut then
-                        ahead_view.version_wikis = ahead_view.version_wikis or {}
-                        ahead_view.version_wikis[category_key .. ":" .. item_name] = cached
-                    end
-                else
-                    -- (it takes the place of one kept under an older name)
-                    local _old, kept_as = self_ref:_entryWiki(category_key, item_name, item)
-                    if ActionCache.setWikiEntry(file, category_key, item_name, result, metadata)
-                            and kept_as and kept_as ~= item_name then
-                        ActionCache.clearWikiEntry(file, category_key, kept_as)
-                    end
-                    cached = ActionCache.getWikiEntry(file, category_key, item_name)
+            metadata = metadata or {}
+            metadata.used_book_text = xray_stamps.book_text
+            metadata.used_highlights = xray_stamps.highlights
+            metadata.used_annotations = xray_stamps.annotations
+            local cached
+            if ahead_view or metadata.cut then
+                cached = { result = result, timestamp = os.time(), not_saved = true }
+                for k, v in pairs(metadata) do cached[k] = v end
+                if ahead_view and not metadata.cut then
+                    ahead_view.version_wikis = ahead_view.version_wikis or {}
+                    ahead_view.version_wikis[category_key .. ":" .. item_name] = cached
                 end
-                -- Re-open item detail (fresh "View AI Wiki" button) with wiki on top
-                if not from_list then
-                    self_ref:showItemDetail(item, category_key, title, source, nav_context, place)
+            else
+                -- (it takes the place of one kept under an older name)
+                local _old, kept_as = self_ref:_entryWiki(category_key, item_name, item)
+                if ActionCache.setWikiEntry(file, category_key, item_name, result, metadata)
+                        and kept_as and kept_as ~= item_name then
+                    ActionCache.clearWikiEntry(file, category_key, kept_as)
                 end
-                self_ref:showWikiViewer(item, category_key, cached, title, source, nav_context, opts)
-            elseif not from_list then
-                -- Error case: re-open item detail view
+                cached = ActionCache.getWikiEntry(file, category_key, item_name)
+            end
+            -- Re-open item detail (fresh "View AI Wiki" button) with wiki on top
+            if not from_list then
                 self_ref:showItemDetail(item, category_key, title, source, nav_context, place)
             end
+            self_ref:showWikiViewer(item, category_key, cached, title, source, nav_context, opts)
         end
     )
     end)
@@ -6199,7 +6222,9 @@ end
 ---   press, so Regenerate and Delete leave the list showing
 --- @param kept_as string|nil the name it is kept under, when that is not the
 ---   entry's own (_entryWiki)
-function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, nav_context, opts, kept_as)
+--- @param again boolean|nil shown again after a Regenerate that brought
+---   nothing: why it is not saved was said the first time
+function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, nav_context, opts, kept_as, again)
     local from_list = opts and opts.from_list
     local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -6230,7 +6255,10 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
         cache_metadata = ChatGPTViewer.wikiExport(item_name, self.metadata.title, self.metadata.book_author, cached),
         _info_text = ChatGPTViewer.wikiInfo(self.metadata.plugin, cached),
         on_regenerate = function()
-            self_ref:runWikiForItem(item, category_key, title, source, nav_context, opts)
+            -- (this window closed at the tap)
+            self_ref:runWikiForItem(item, category_key, title, source, nav_context, opts, function()
+                self_ref:showWikiViewer(item, category_key, cached, title, source, nav_context, opts, kept_as, true)
+            end)
         end,
         regenerate_label = _("Regenerate"),
         on_delete = not cached.not_saved and function()
@@ -6255,7 +6283,7 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
             and self.metadata.plugin:_buildLaunchChatCallback(file, self.metadata.title, self.metadata.book_author, cached.result, _("AI Wiki"), { stamps = cached }) or nil,
     }
     UIManager:show(wiki_viewer)
-    if cached.not_saved then
+    if cached.not_saved and not again then
         UIManager:show(Notification:new{
             text = cached.cut and T(_("Nothing was saved: %1."), cached.cut)
                 or _("Not saved: made from a version ahead of your place."),
@@ -9150,12 +9178,10 @@ end
 function XrayBrowser:_mergeGroupRows(pre, between_books)
     local self_ref = self
     local ActionCache = require("koassistant.artifacts.action_cache")
-    -- Every flow closes this browser only when it actually starts work
-    -- that replaces the data this view renders (device round 2 T11: an
-    -- empty flow or an early return must leave the browser up), and
-    -- reopens the X-Ray on the result (round 27)
+    -- The X-Ray stays open under every question, request and message of these
+    -- flows, whatever comes of them; one that changed it draws the page on
+    -- screen anew (redrawLive)
     local function flowOpts()
-        local browser_closed = false
         return {
             file = self_ref.metadata.book_file,
             ui = self_ref.ui,
@@ -9163,13 +9189,6 @@ function XrayBrowser:_mergeGroupRows(pre, between_books)
             configuration = self_ref.metadata.configuration,
             title = self_ref.metadata.title,
             author = self_ref.metadata.book_author,
-            reopen_live = true,
-            close_browser = function()
-                if not browser_closed and self_ref.menu then
-                    browser_closed = true
-                    UIManager:close(self_ref.menu)
-                end
-            end,
         }
     end
     local ctx = {
@@ -9194,9 +9213,7 @@ function XrayBrowser:_mergeGroupRows(pre, between_books)
             require("koassistant.xray.xray_merge").startFlow(flowOpts())
         end,
         on_dedup = function()
-            local dedup_opts = flowOpts()
-            dedup_opts.reopen_live = nil
-            require("koassistant.xray.xray_dedup").startFlow(dedup_opts)
+            require("koassistant.xray.xray_dedup").startFlow(flowOpts())
         end,
     }
     if between_books then

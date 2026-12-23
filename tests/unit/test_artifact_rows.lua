@@ -362,6 +362,9 @@ TestRunner:test("a group row opens its popup; before_open waits for the pick", f
         events = {}
         last_on_select()
         TestRunner:assertEqual(table.concat(events, " | "), case[3], case[1].key .. "'s pick")
+        events = {}
+        last_on_select("list")
+        TestRunner:assertEqual(table.concat(events, " | "), "before list", case[1].key .. "'s list changed, nothing opens")
     end
 end)
 
@@ -664,27 +667,60 @@ TestRunner:test("the X-Ray browser opens its other artifacts through the opener"
     TestRunner:assertEqual(#closed, 0, "a group's popup stacks on the Other Artifacts popup")
     last_on_select()
     TestRunner:assertEqual(table.concat(closed, ","), "DIALOG", "a pick closes the Other Artifacts popup")
+    -- sections merged into one of their own: the popup was made before it
+    h = host()
+    h:_openArtifact(rows._xray_sections)
+    last_on_select("list")
+    TestRunner:assertEqual(table.concat(closed, ","), "DIALOG", "the popup goes, the X-Ray stays (B1032)")
 end)
 
-TestRunner:test("the section X-Rays' AI merge row closes the surface only once the merge starts", function()
+TestRunner:test("the section X-Rays' AI merge row leaves the surface to the X-Ray that opens over it (B1032)", function()
     local merged
     local merger = setmetatable({ _startSectionXrayMergeFlow = function(_self, path, opts)
         merged = { path = path, opts = opts }
     end }, { __index = plugin })
-    local closed_surface = 0
+    local told = {}
     last_shown = nil
     real_section_xray_popup(ArtifactBrowser, sections[BOOK_A][ActionCache.SECTION_XRAY_PREFIX],
-        BOOK_A, "Book A", merger, nil, function() closed_surface = closed_surface + 1 end, nil, "Someone")
+        BOOK_A, "Book A", merger, nil, function(dest) told[#told + 1] = dest or "opens" end, nil, "Someone")
     local tapped = false
     for _idx, row in ipairs(last_shown.buttons) do
         if row[1].text == "AI merge section X-Rays…" then row[1].callback(); tapped = true end
     end
     TestRunner:assertTrue(tapped, "the merge row is there")
-    TestRunner:assertEqual(closed_surface, 0, "nothing under the popup closes before the flow starts")
+    TestRunner:assertEqual(#told, 0, "nothing under the popup closes at the tap")
     TestRunner:assertTrue(merged ~= nil and merged.path == BOOK_A and merged.opts.book_author == "Someone",
         "the flow gets the book")
     merged.opts.close_browser()
-    TestRunner:assertEqual(closed_surface, 1, "the flow closes the surface when it starts (T11)")
+    TestRunner:assertEqual(table.concat(told, ","), "opens", "it closes once the merged X-Ray opens (XrayMerge.reopenLive)")
+    merged.opts.list_changed()
+    TestRunner:assertEqual(table.concat(told, ","), "opens,list", "a combined section opens nothing: the list has one more")
+end)
+
+TestRunner:test("Book Hub reads its rows again when sections were merged into one of their own (B1032)", function()
+    -- a fresh copy, so it closes and repaints through this file's UIManager
+    stubModule("koassistant.books.book_page", nil)
+    local BookPage = require("koassistant.books.book_page")
+    local closed, dirty = {}, {}
+    stubField(package.loaded["ui/uimanager"], "close", function(_self, w) closed[#closed + 1] = w end)
+    stubField(package.loaded["ui/uimanager"], "setDirty", function(_self, w) dirty[#dirty + 1] = w end)
+    local rows = byKey(rowsOf(BOOK_A))
+    -- (openQuiz hands a closed book's row to the page's one opener, as every row's tap does)
+    local function sectionsPopup()
+        last_on_select = nil
+        BookPage.openQuiz(rows._xray_sections, nil, { plugin = plugin, file = BOOK_A, title = "Book A" })
+        return last_on_select
+    end
+    BookPage._menu, BookPage._stale = "PAGE", nil
+    sectionsPopup()("list")
+    TestRunner:assertTrue(BookPage._stale == true and dirty[1] == "PAGE", "the next repaint, asked for here, reads them")
+    TestRunner:assertTrue(#closed == 0 and BookPage._menu == "PAGE", "and the page stays")
+    sectionsPopup()()
+    TestRunner:assertTrue(closed[1] == "PAGE" and BookPage._menu == nil, "a section's X-Ray opens over none")
+    -- closed meanwhile: nothing to read again
+    dirty, BookPage._stale = {}, nil
+    BookPage.refresh()
+    TestRunner:assertTrue(#dirty == 0 and BookPage._stale == nil)
 end)
 
 TestRunner:test("the book's author reaches the group popups and their viewers", function()
