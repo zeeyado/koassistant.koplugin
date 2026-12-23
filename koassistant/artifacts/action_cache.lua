@@ -1952,6 +1952,47 @@ function ActionCache.removeNeverMergePair(document_path, name_a, name_b)
     return ActionCache.setUserAliases(document_path, all)
 end
 
+--- The stored pairs that keep two things of an X-Ray apart, whatever the two
+--- were called when the reader said Never (B580): read before the reader
+--- joins them by hand after all (a link, a merge of two entries), and taken
+--- off once that is on disk, or the next write would part them again.
+--- @param data table The parsed X-Ray, both still in it
+--- @param names_a table What the one goes by (a main name is enough)
+--- @param names_b table What the other goes by
+--- @return table stored Pairs for removeNeverMergePairs
+function ActionCache.neverPairsBetween(document_path, data, names_a, names_b)
+    local a, b, stored = {}, {}, {}
+    for _idx, n in ipairs(names_a) do a[n:lower()] = true end
+    for _idx, n in ipairs(names_b) do b[n:lower()] = true end
+    local never_pairs = ActionCache.getNeverMergePairs(document_path)
+    for _idx, pair in ipairs(require("koassistant.xray.xray_parser").neverPairsNow(data, never_pairs)) do
+        local one, two = pair[1]:lower(), pair[2]:lower()
+        if (a[one] and b[two]) or (a[two] and b[one]) then stored[#stored + 1] = pair.stored end
+    end
+    return stored
+end
+
+--- What the reader keeps apart from one entry of a book, by name: the `apart`
+--- of XrayParser.findByIdentity, for every search of that entry in another
+--- X-Ray (another book's, another version's) and of another book's entry in
+--- this one (B580).
+--- @param document_path string The book whose Never pairs hold
+--- @param names table The entry's names, its main name first
+--- @return table|nil set nil: nothing is kept apart from it
+function ActionCache.namesKeptApart(document_path, names)
+    local never_pairs = ActionCache.getNeverMergePairs(document_path)
+    if type(never_pairs) ~= "table" or #never_pairs == 0 then return nil end
+    local px = ActionCache.parsedXrayFor(document_path)
+    return require("koassistant.xray.xray_parser").namesKeptApart(px and px.data, never_pairs, names)
+end
+
+--- Take such pairs off the book's list.
+function ActionCache.removeNeverMergePairs(document_path, stored)
+    for _idx, pair in ipairs(stored) do
+        ActionCache.removeNeverMergePair(document_path, pair[1], pair[2])
+    end
+end
+
 -- =============================================================================
 -- X-Ray checkpoints (snapshot ring)
 -- Every X-Ray save that overwrites a different existing result (incremental
@@ -2620,15 +2661,18 @@ function ActionCache.promoteXrayLadderRung(document_path, rung, limit, opts)
             local dropped = XrayParser.dropStubs(parsed, skip)
             local u_added, u_refreshed = XrayMerge.unionLedger(prev_parsed, parsed, skip)
             local n = XrayMerge.carryActiveBackground(prev_parsed, parsed)
-            local woken = XrayParser.wakeDormant(parsed)
+            -- B533: a checkpoint built from scratch names a renamed entry as
+            -- the AI did; the reader's name comes back, before the wake-pass,
+            -- whose Never pairs hold that name (B580)
+            local reader_file = ActionCache.getUserAliases(document_path)
+            local renamed = XrayParser.keepRenames(parsed, reader_file)
+            local woken = XrayParser.wakeDormant(parsed, {
+                never_pairs = ActionCache.neverMergePairsFrom(reader_file) })
             -- B400: an entry the reader added by hand from the carried list
             -- stays an entry (the carry above parked it again, because the
             -- checkpoint was built from the text and does not hold it)
             local kept = XrayParser.keepPromoted(parsed,
                 ActionCache.getPromotedStubs(document_path))
-            -- B533: a checkpoint built from scratch names a renamed entry as
-            -- the AI did; the reader's name comes back
-            local renamed = XrayParser.keepRenames(parsed, ActionCache.getUserAliases(document_path))
             if u_added == 0 and u_refreshed == 0 and n == 0 and #woken == 0
                     and dropped == 0 and kept == 0 and renamed == 0 then
                 return nil
@@ -3279,7 +3323,8 @@ end
 --- holding an ACTIVE entry under any of the identity handles. The same walk
 --- the lookups run on a miss, run on a hit; under protection nothing about
 --- later books comes back, not even that one exists. Read-only, memoized
---- upstream (parsedXrayFor per book).
+--- upstream (parsedXrayFor per book). Who the reader keeps apart from the
+--- entity ("Never") is not it, though they share a name (B580).
 --- @param document_path string
 --- @param names table identity handles (name + aliases)
 --- @param category_key string|nil the entity's own category (searched first)
@@ -3288,8 +3333,9 @@ function ActionCache.alsoInGroup(document_path, names, category_key)
     local out = {}
     if type(names) ~= "table" or #names == 0 then return out end
     local XrayParser = require("koassistant.xray.xray_parser")
+    local apart = ActionCache.namesKeptApart(document_path, names)
     for _idx, px in ipairs(ActionCache.groupXrays(document_path)) do
-        local item, cat = XrayParser.findByIdentity(px.data, names, category_key)
+        local item, cat = XrayParser.findByIdentity(px.data, names, category_key, apart)
         if item then
             out[#out + 1] = { file = px.file, title = px.title, direction = px.direction,
                 item = item, category_key = cat }

@@ -1370,6 +1370,54 @@ TestRunner:test("promoteXrayLadderRung: a hand-added entry stays an entry, a han
     ActionCache.clear(DOC_PATH, "xray")
 end)
 
+TestRunner:test("promoteXrayLadderRung: a pair kept apart is not joined by a checkpoint built before the Never, a reader's rename included (B580)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    ActionCache.clearXrayLadder(DOC_PATH)
+    ActionCache.clearXrayCheckpoints(DOC_PATH)
+    ActionCache.clearXrayCache(DOC_PATH)
+    ActionCache.clear(DOC_PATH, "xray")
+    -- The reader renamed the boy, and keeps both men of his X-Ray apart from an
+    -- earlier book's
+    ActionCache.setUserAliases(DOC_PATH, { ["Jory Tallow"] = { add = {}, ignore = {}, ai_name = "Jory" } })
+    ActionCache.addNeverMergePair(DOC_PATH, "Jory Tallow", "Jory Pell")
+    ActionCache.addNeverMergePair(DOC_PATH, "Captain Voss", "Elias Marsh")
+    local rows = [["__dormant": [
+        {"name": "Captain Voss", "aliases": ["the Captain"], "category": "characters", "source": "Vol 1",
+         "file": "/1", "description": "Drowned with the ferry."},
+        {"name": "Jory Pell", "aliases": ["Jory"], "category": "characters", "source": "Vol 1", "file": "/1",
+         "description": "Keeps the inn."}]
+    }]]
+    local live_json = [[{ "type": "fiction", "characters": [
+        {"name": "Elias Marsh", "aliases": ["the Captain"], "description": "live"},
+        {"name": "Jory Tallow", "aliases": ["Jory"], "description": "live"}], ]] .. rows
+    ActionCache.setXrayCache(DOC_PATH, live_json, 0.4, { model = "m-live", used_book_text = true, progress_page = 40 })
+    ActionCache.set(DOC_PATH, "xray", live_json, 0.4, { model = "m-live" })
+    -- Built while the lieutenant was still taken for the captain; the boy as the AI names him
+    ActionCache.pushXrayLadderRung(DOC_PATH, {
+        result = [[{ "type": "fiction", "characters": [
+            {"name": "Elias Marsh", "aliases": ["the Captain", "Captain Voss"], "description": "checkpoint",
+             "background": [{"source": "Vol 1", "file": "/1", "text": "Drowned with the ferry."}]},
+            {"name": "Jory", "description": "checkpoint"}] }]],
+        progress_decimal = 0.7, progress_page = 70, timestamp = 1700000071, used_book_text = true, model = "m-70",
+    })
+    TestRunner:assertEqual(ActionCache.promoteXrayLadderRung(DOC_PATH, ActionCache.getXrayLadder(DOC_PATH)[1], 5), true)
+    local data = XrayParser.parse(ActionCache.getXrayCache(DOC_PATH).result)
+    local elias, jory = data.characters[1], data.characters[2]
+    TestRunner:assertEqual(elias.description, "checkpoint", "installed")
+    TestRunner:assertEqual(table.concat(elias.aliases, "|"), "the Captain", "the captain's name goes back")
+    TestRunner:assertEqual(elias.background, nil, "and his history")
+    TestRunner:assertEqual(jory.name, "Jory Tallow", "the reader's name")
+    TestRunner:assertEqual(table.concat(jory.aliases, "|"), "Jory")
+    TestRunner:assertEqual(jory.background, nil, "without the innkeeper's history")
+    TestRunner:assertEqual(#data[XrayParser.DORMANT_KEY], 2, "both earlier men stay on the carried list")
+
+    ActionCache.setUserAliases(DOC_PATH, {})
+    ActionCache.clearXrayLadder(DOC_PATH)
+    ActionCache.clearXrayCheckpoints(DOC_PATH)
+    ActionCache.clearXrayCache(DOC_PATH)
+    ActionCache.clear(DOC_PATH, "xray")
+end)
+
 TestRunner:test("promoteXrayLadderRung: copy semantics, conditional ring push, flag fallback", function()
     ActionCache.clearXrayLadder(DOC_PATH)
     ActionCache.clearXrayCheckpoints(DOC_PATH)

@@ -93,7 +93,7 @@ How a book resolves each setting (its own value, its group, or global) is on [Bo
 
 ## Carried entries
 
-Carried entries are what the other books of a group know that this book has not met yet: in a series, the people, places, ideas and terms of the earlier books; in a project, those of every other book. They wait on this book's carried list and join its X-Ray on their own the moment an update brings an entry under that name.
+Carried entries are what the other books of a group know that this book has not met yet: in a series, the people, places, ideas and terms of the earlier books; in a project, those of every other book. They wait on this book's carried list and join its X-Ray on their own the moment an update brings an entry under that name, unless you keep the two apart (**Never suggest this pair**, under [Possible matches](#possible-matches)).
 
 ### How the carried list fills
 
@@ -142,7 +142,7 @@ The carried list finds likely pairs for you. When a carried name looks like an e
 The review lists the pairs **With this book's entries** first, then **Between carried entries**, each with its reason: "same name", "shared alias" or "contained name". A pair opens with both descriptions and the book each comes from (**Full descriptions…** shows them whole):
 
 - **Link**: joins them. A carried entry linked to an entry of this book gives it its names and history; two carried entries become one.
-- **Never suggest this pair**: keeps them apart. The pair goes on this book's never-merge list, which you undo under **Never-merge pairs** in **Find duplicate entities…**. AI merges into this book are told to keep those pairs apart too.
+- **Never suggest this pair**: keeps them apart, at every later update, checkpoint and rebuild too, whatever name an update gives one of them. When an update had already joined the two, the entry gives back the names and the history it took (the question says so). The pair goes on this book's never-merge list, which you undo under **Never-merge pairs** in **Find duplicate entities…**. AI merges into this book are told to keep those pairs apart too.
 
 Below **Possible matches**, the **AI merge…** row offers the [AI merges between books](#ai-merge-paid) for the names no rule can match.
 
@@ -205,7 +205,7 @@ Looking a name up in a later book answers from the whole group, not only the ope
 
 - Cards and result rows name their source: **Carried from *Title***, **From *Title*'s X-Ray**. A card for an entry that other books of the group also know adds **Also in *Title*'s X-Ray**.
 - The browser's search lists the other books' hits in the same results, under a **From *Title*** header per book. A hit from another book opens read-only, with **Open in *Title*'s X-Ray** and **Add to this book's carried list**.
-- An entry's page ends with what the other books of the group have on it, one block for each book under **In other books of the group**: the line that came along from that book or, where there is none, the start of that book's own entry. It is for reading only: **Chat about this** still sends this book's entry.
+- An entry's page ends with what the other books of the group have on it, one block for each book under **In other books of the group**: the line that came along from that book or, where there is none, the start of that book's own entry. An entry you keep apart from this one (**Never suggest this pair**) is left out. It is for reading only: **Chat about this** still sends this book's entry.
 - A lookup that finds nothing says that the earlier books have nothing either.
 - Marks in the text also cover the names on this book's carried list and in the group's other X-Rays, drawn the same dotted way as this book's own (in a series, that content is already behind you). A character known under two names across the series is marked under both. A book needs no X-Ray of its own for this: the next volume of a series is marked from the earlier volumes' X-Rays.
 - **Marking & lookup…** (under **X-Ray Settings…** in the X-Ray popup and the X-Ray browser's menu) says what the marks and lookups read (this book's X-Ray, its section X-Rays, the other books in its group), also for a book whose only X-Rays are those of other books in its group.

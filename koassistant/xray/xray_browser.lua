@@ -2154,13 +2154,26 @@ end
 --- "Link" is the free link the carried entry's page offers (a carried row
 --- into an entry of this book), or two carried rows becoming one. "Never"
 --- goes on the book's never-merge list, the one the duplicate review keeps,
---- so it is undone there and every other matcher honors it.
+--- so it is undone there and every other matcher honors it; an entry that
+--- took the row over in an earlier update gives back what came with it, and
+--- the question says so (B580).
 --- @param pair table One XrayDedup.findCarriedMatches pair
 function XrayBrowser:showCarriedMatch(pair)
     local self_ref = self
     local XrayDedup = require("koassistant.xray.xray_dedup")
     local stub = pair.stub
     local other_name = pair.item_name or pair.other.name
+    -- Asked of copies of the two alone: the view is not changed
+    local took = false
+    if pair.kind == "entry" then
+        local function copy(t)
+            local out = {}
+            for k, v in pairs(t) do out[k] = v end
+            return out
+        end
+        took = XrayParser.giveBack({ type = self.xray_data.type, [pair.cat_key] = { copy(pair.item) },
+            [XrayParser.DORMANT_KEY] = { copy(stub) } }, { { stub.name, other_name } }) > 0
+    end
     local function who(s)
         return type(s.source) == "string" and s.source ~= ""
             and T(_("carried from %1"), s.source) or _("carried")
@@ -2210,19 +2223,28 @@ function XrayBrowser:showCarriedMatch(pair)
         text = _("Never suggest this pair"),
         callback = function()
             -- Over the pair, which stays up: Cancel lands back on it
+            local text = T(_("Never suggest \"%1\" and \"%2\" as a match?\n\nThis is remembered for this book. To undo it, open \"%3\" and tap \"Never-merge pairs\"."),
+                stub.name, other_name, require("koassistant.xray.xray_rows").dedupLabel())
+            if took then
+                text = text .. "\n\n" .. T(_("\"%1\" already has names or history from \"%2\". They are taken off again."),
+                    other_name, stub.name)
+            end
             UIManager:show(require("ui/widget/confirmbox"):new{
-                text = T(_("Never suggest \"%1\" and \"%2\" as a match?\n\nThis is remembered for this book. To undo it, open \"%3\" and tap \"Never-merge pairs\"."),
-                    stub.name, other_name, require("koassistant.xray.xray_rows").dedupLabel()),
+                text = text,
                 ok_text = _("Never suggest"),
                 ok_callback = function()
                     UIManager:close(dialog)
-                    require("koassistant.artifacts.action_cache").addNeverMergePair(
-                        self_ref.metadata.book_file, stub.name, other_name)
-                    -- The list did not change, what the review shows did
-                    self_ref._ledger_gen = (self_ref._ledger_gen or 0) + 1
-                    UIManager:show(Notification:new{
-                        text = T(_("\"%1\" and \"%2\" will stay separate"), stub.name, other_name),
-                    })
+                    local ActionCache = require("koassistant.artifacts.action_cache")
+                    local file = self_ref.metadata.book_file
+                    ActionCache.addNeverMergePair(file, stub.name, other_name)
+                    local done_text = T(_("\"%1\" and \"%2\" will stay separate"), stub.name, other_name)
+                    if not (took and self_ref:_commitDormantOp(function(data)
+                            return XrayParser.giveBack(data, ActionCache.getNeverMergePairs(file)) > 0
+                        end, done_text, true)) then
+                        -- The list did not change, what the review shows did
+                        self_ref._ledger_gen = (self_ref._ledger_gen or 0) + 1
+                        UIManager:show(Notification:new{ text = done_text })
+                    end
                     self_ref:_refreshDormantPage()
                 end,
             })
@@ -2491,6 +2513,8 @@ function XrayBrowser:showDormantLinkPicker(stub_idx, stub, filter)
         if type(name) == "string" and name ~= ""
             and (not needle or name:lower():find(needle, 1, true)) then
             local captured = name
+            local ActionCache = require("koassistant.artifacts.action_cache")
+            local file = self.metadata.book_file
             -- An entry's row as its category lists it, with its first other
             -- name at the row's end: what tells two entries apart
             local first_alias = (type(item.aliases) == "table" and item.aliases[1]) or nil
@@ -2500,12 +2524,15 @@ function XrayBrowser:showDormantLinkPicker(stub_idx, stub, filter)
                 names_label = first_alias,
             }, described)
             row.callback = function()
+                -- The reader's last word: an earlier Never for the two goes
+                local kept_apart = ActionCache.neverPairsBetween(file, self_ref.xray_data, { stub.name }, { captured })
                 if self_ref:_commitDormantOp(
                     function(data)
                         return XrayParser.wakeStubInto(data, stub_idx, stub.name, cat_key, captured)
                     end,
                     T(_("Linked \"%1\" to \"%2\". Its carried history now shows there."),
                         stub.name, captured)) then
+                    ActionCache.removeNeverMergePairs(file, kept_apart)
                     -- Pop the picker; the list underneath re-reads the ledger
                     self_ref:navigateBack()
                     self_ref:_refreshDormantPage()
@@ -2670,7 +2697,9 @@ end
 --- Returns true only when the write landed (callers repaint on that).
 --- fresh parse → apply → re-encode → commitXray (pre-op version ring-archived
 --- once per browser session) → refresh the open root menu.
-function XrayBrowser:_commitDormantOp(apply_fn, success_text)
+--- @param nothing_ok boolean|nil True: an edit that finds nothing to change is
+---   no failure, and nothing is said about it
+function XrayBrowser:_commitDormantOp(apply_fn, success_text, nothing_ok)
     -- S1 (ref #90): the parse/apply/serialize/commit middle now lives in
     -- WriteBack.editLiveXray (shared with the alias-on-stub write from the
     -- lookup surfaces); this wrapper keeps the browser's UI messages and
@@ -2687,6 +2716,7 @@ function XrayBrowser:_commitDormantOp(apply_fn, success_text)
         end,
     })
     if not ok then
+        if nothing_ok and err == "stale" then return false end
         local msgs = {
             no_xray = _("No main X-Ray found on disk."),
             parse = _("The stored X-Ray could not be parsed."),
@@ -4064,6 +4094,9 @@ function XrayBrowser:_historyRows(item, category_key)
     elseif type(item.aliases) == "string" and item.aliases ~= "" then
         names[#names + 1] = item.aliases
     end
+    -- (a version from before the entry was there can hold another who shares a
+    -- name with it: not one the reader keeps apart, B580)
+    local apart = ActionCache.namesKeptApart(file, names)
     local rows = {}
     local function add(src, installed)
         if type(src.result) ~= "string" then return end
@@ -4080,7 +4113,7 @@ function XrayBrowser:_historyRows(item, category_key)
                 end
             end
         else
-            found, found_key = XrayParser.findByIdentity(data, names, category_key)
+            found, found_key = XrayParser.findByIdentity(data, names, category_key, apart)
         end
         if not found then return end
         local cov = tonumber(src.progress_decimal) or 0
@@ -4864,7 +4897,8 @@ function XrayBrowser:_linkPickRemote(member_file, member_title, entry, family,
         return
     end
     local self_ref = self
-    local existing = XrayParser.findByIdentity(parsed, our_names, category_key)
+    local existing = XrayParser.findByIdentity(parsed, our_names, category_key,
+        require("koassistant.artifacts.action_cache").namesKeptApart(self.metadata.book_file, our_names))
     local dialog
     local rows = {}
     for _idx, cat in ipairs(XrayParser.getCategories(parsed)) do
@@ -4931,6 +4965,11 @@ function XrayBrowser:_commitLink(member_file, member_title, entry, parsed,
     for _idx, a in ipairs(type(r_item.aliases) == "table" and r_item.aliases or {}) do
         if type(a) == "string" and a ~= "" then their_names[#their_names + 1] = a end
     end
+    -- The reader's last word, in either book: an earlier Never for the two goes
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local book_file = self.metadata.book_file
+    local apart_there = ActionCache.neverPairsBetween(member_file, parsed, { r_name }, our_names)
+    local apart_here = ActionCache.neverPairsBetween(book_file, self.xray_data, { link_name }, their_names)
     if not XrayParser.addItemAliases(parsed, r_cat, r_name, our_names) then
         UIManager:show(InfoMessage:new{
             text = _("That entry changed on disk. Reopen and retry."), timeout = 3 })
@@ -4965,13 +5004,15 @@ function XrayBrowser:_commitLink(member_file, member_title, entry, parsed,
     -- B267 (B394 slice 6): the member's built checkpoints take the link too,
     -- or its next install would drop these names again
     WriteBack.replayIntoRungs(member_file, WriteBack.aliasEdit(r_cat, r_name, our_names))
+    ActionCache.removeNeverMergePairs(member_file, apart_there)
     self:_dismissDetail(viewer)
     if self:_commitDormantOp(
         function(data)
             return XrayParser.addItemAliases(data, category_key, link_name, their_names)
         end,
         T(_("Linked \"%1\" with \"%2\" (%3)."), link_name, r_name, member_title)) then
-        WriteBack.replayIntoRungs(self.metadata.book_file,
+        ActionCache.removeNeverMergePairs(book_file, apart_here)
+        WriteBack.replayIntoRungs(book_file,
             WriteBack.aliasEdit(category_key, link_name, their_names))
         self:_rebuildToDetail(category_key, link_name)
     else

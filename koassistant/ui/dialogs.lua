@@ -6273,8 +6273,9 @@ if prune_book_text then
                         parsed = XrayParser.merge(message_data._parsed_old_xray, parsed, merge_opts or nil)
                         logger.dbg("KOAssistant: Merged incremental X-Ray update into existing data")
                         -- Wake-pass (carry layer 2): entities arriving in this
-                        -- slice promote their carried history
-                        local woken = XrayParser.wakeDormant(parsed)
+                        -- slice promote their carried history, but for a pair
+                        -- the reader keeps apart (B580)
+                        local woken = XrayParser.wakeDormant(parsed, merge_opts or nil)
                         if #woken > 0 then
                             logger.dbg("KOAssistant: X-Ray update woke", #woken, "dormant entit(y/ies)")
                         end
@@ -6294,6 +6295,14 @@ if prune_book_text then
                         -- a rebuild must never cost knowledge the book already
                         -- held. populateDormant unions by name, so the seed
                         -- below refreshes these rather than duplicating them.
+                        -- B533: an entry the reader renamed keeps the reader's
+                        -- name. Before anything carried meets the entries: the
+                        -- pairs the reader keeps apart hold that name (B580)
+                        local reader_file = require("koassistant.artifacts.action_cache").getUserAliases(cache_file)
+                        local renamed = XrayParser.keepRenames(parsed, reader_file)
+                        if renamed > 0 then
+                            logger.dbg("KOAssistant: X-Ray create kept", renamed, "renamed entit(y/ies)")
+                        end
                         local prev_live = require("koassistant.artifacts.action_cache").getXrayCache(cache_file)
                         if prev_live and prev_live.result
                             and XrayParser.isJSON(prev_live.result) then
@@ -6326,7 +6335,8 @@ if prune_book_text then
                             logger.dbg("KOAssistant: X-Ray create seeded", seeded,
                                 "dormant entit(y/ies) from", seed_src)
                         end
-                        local woken = XrayParser.wakeDormant(parsed)
+                        local woken = XrayParser.wakeDormant(parsed, {
+                            never_pairs = require("koassistant.artifacts.action_cache").neverMergePairsFrom(reader_file) })
                         if #woken > 0 then
                             logger.dbg("KOAssistant: X-Ray create woke", #woken, "dormant entit(y/ies)")
                         end
@@ -6336,12 +6346,6 @@ if prune_book_text then
                             require("koassistant.artifacts.action_cache").getPromotedStubs(cache_file))
                         if kept > 0 then
                             logger.dbg("KOAssistant: X-Ray create kept", kept, "hand-added entit(y/ies)")
-                        end
-                        -- B533: an entry the reader renamed keeps the reader's name
-                        local renamed = XrayParser.keepRenames(parsed,
-                            require("koassistant.artifacts.action_cache").getUserAliases(cache_file))
-                        if renamed > 0 then
-                            logger.dbg("KOAssistant: X-Ray create kept", renamed, "renamed entit(y/ies)")
                         end
                     end
                     -- B765: the Conclusion takes the place of the status it
@@ -12763,7 +12767,9 @@ local function showPredecessorEntity(opts)
                 if type(a) == "string" and a ~= "" then names[#names + 1] = a end
             end
         end
-        if XrayParser.findByIdentity(live_data, names, hit.category_key) then
+        -- (an entry the reader keeps apart from this one is not it: B580)
+        if XrayParser.findByIdentity(live_data, names, hit.category_key,
+                ActionCache.namesKeptApart(opts.document_path, names)) then
             state = "live"
         elseif XrayParser.findDormantByIdentity(live_data, names, hit.category_key) then
             state = "carried"

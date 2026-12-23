@@ -1033,7 +1033,7 @@ TestRunner:test("foldLedger: name-in-alias folds either way, same family only, n
     TestRunner:eq(L[4].name, "リオ・マーク", "never-merge pair untouched (2)")
     TestRunner:eq(L[5].category, "lexicon", "the term with the same name stays")
     TestRunner:eq(XrayParser.foldLedger(d, { { "リオ", "リオ・マーク" } }), 0, "idempotent")
-    TestRunner:eq(XrayParser.foldLedger(d), 1, "without the never list the held pair folds too")
+    TestRunner:eq(XrayParser.foldLedger(d), 0, "a read that knows no pair leaves the two rows alone too")
 end)
 
 TestRunner:test("foldLedger: a chain folds to one across a family bridge; fewer than two stubs is a no-op", function()
@@ -1133,6 +1133,213 @@ TestRunner:test("merge: a dotted full-name alias bridges a rename (CJK rename fo
     XrayParser.merge(old, new)
     TestRunner:eq(#old.characters, 1, "folded, not duplicated")
     TestRunner:eq(old.characters[1].name, "ソーン導師", "new name is primary")
+end)
+
+print("")
+TestRunner:suite("two names the reader keeps apart (\"Never\") are never joined (B580)")
+
+-- What a row or an entry holds, on one line: names, then the lines from other books
+local function told(thing)
+    local lines = {}
+    for _i, b in ipairs(thing.background or {}) do lines[#lines + 1] = b.source .. ": " .. b.text end
+    return thing.name .. " [" .. table.concat(thing.aliases or {}, ", ") .. "]"
+        .. (#lines > 0 and " " .. table.concat(lines, " / ") or "")
+end
+local function rowsTold(d)
+    local out = {}
+    for i, s in ipairs(d.__dormant or {}) do out[i] = s.name end
+    return table.concat(out, "|")
+end
+
+TestRunner:test("two carried rows kept apart stay two, at later reads that know no pair too, and a third row never bridges them", function()
+    local never = { { "Brannock Sedge", "brannock" } }
+    local d = { type = "fiction", characters = { { name = "Mira" } }, __dormant = {
+        { name = "Brannock", category = "characters", source = "Vol 1", file = "/1", description = "The old lockkeeper." },
+        { name = "Brannock Sedge", aliases = { "Brannock" }, category = "characters", source = "Vol 2", file = "/2",
+          description = "His grandson." },
+    } }
+    TestRunner:eq(XrayParser.foldLedger(d, never), 0, "the write that has the pair joins nothing")
+    local read = XrayParser.parse(XrayParser.serialize(d))
+    TestRunner:eq(rowsTold(read), "Brannock|Brannock Sedge", "nor does a read of what was written")
+    table.insert(read.__dormant, { name = "The Smith", aliases = { "Brannock", "Brannock Sedge" },
+        category = "characters", source = "Vol 3", file = "/3" })
+    TestRunner:eq(XrayParser.foldLedger(read), 1, "a row that names both is joined to one of them")
+    TestRunner:eq(rowsTold(read), "Brannock|Brannock Sedge", "and the two stay two")
+    TestRunner:eq(XrayParser.foldLedger(read, never), 0, "settled")
+    TestRunner:eq(XrayParser.foldLedger(read, {}), 1, "allowed again, they join like any others")
+end)
+
+TestRunner:test("rows of one name are always one row, whatever the reader keeps them apart from", function()
+    local d = { type = "fiction", characters = { { name = "Keeper" } }, __dormant = {
+        { name = "Keeper", category = "characters", source = "Vol 1", file = "/1" },
+        { name = "Keeper", category = "characters", source = "Vol 2", file = "/2" },
+    } }
+    TestRunner:eq(XrayParser.foldLedger(d, { { "Keeper", "Keeper" } }), 1)
+end)
+
+TestRunner:test("an entry never takes a carried row the reader keeps it apart from: a shared name, its own name, the same name", function()
+    local d = { type = "fiction", characters = {
+        { name = "Elias Marsh", aliases = { "the Captain" } }, { name = "Jory" }, { name = "Keeper" }, { name = "Mira" },
+    }, __dormant = {
+        { name = "Captain Voss", aliases = { "the Captain", "Old Voss" }, category = "characters", source = "Vol 1",
+          file = "/1", description = "Sank the first ferry." },
+        { name = "Jory Pell", aliases = { "Jory" }, category = "characters", source = "Vol 1", file = "/1",
+          description = "Keeps the inn." },
+        { name = "Keeper", category = "characters", source = "Vol 1", file = "/1", description = "Kept the gate." },
+        { name = "Mira", category = "characters", source = "Vol 1", file = "/1", description = "A child then." },
+    } }
+    local woken = XrayParser.wakeDormant(d, { never_pairs = {
+        { "Captain Voss", "Elias Marsh" }, { "Jory", "Jory Pell" }, { "Keeper", "Keeper" } } })
+    TestRunner:eq(#woken, 1, "only the one nobody keeps apart")
+    TestRunner:eq(rowsTold(d), "Captain Voss|Jory Pell|Keeper", "the others stay on the carried list")
+    TestRunner:eq(told(d.characters[1]), "Elias Marsh [the Captain]")
+    TestRunner:eq(told(d.characters[2]), "Jory []")
+    TestRunner:eq(told(d.characters[3]), "Keeper []")
+    TestRunner:eq(told(d.characters[4]), "Mira [] Vol 1: A child then.")
+end)
+
+TestRunner:test("a row kept apart from one entry still finds its own under its next name", function()
+    local d = { type = "fiction", characters = {
+        { name = "Elias Marsh", aliases = { "the Captain" } }, { name = "The Drowned Man" } },
+        __dormant = { { name = "Captain Voss", aliases = { "the Captain", "The Drowned Man" }, category = "characters",
+            source = "Vol 1", file = "/1", description = "Sank the first ferry." } } }
+    TestRunner:eq(#XrayParser.wakeDormant(d, { never_pairs = { { "Captain Voss", "Elias Marsh" } } }), 1)
+    TestRunner:eq(told(d.characters[1]), "Elias Marsh [the Captain]")
+    TestRunner:eq(told(d.characters[2]), "The Drowned Man [Captain Voss] Vol 1: Sank the first ferry.")
+end)
+
+TestRunner:test("a pair goes with a thing to its new name; an old name two things list is nobody's", function()
+    local never = { { "Jory", "Jory Pell" } }
+    -- An update named the boy in full, his old name is among his names now
+    local d = { type = "fiction", characters = { { name = "Jory Tallow", aliases = { "Jory" } } },
+        __dormant = { { name = "Jory Pell", aliases = { "Jory" }, category = "characters", source = "Vol 1", file = "/1",
+            description = "Keeps the inn." } } }
+    local now = XrayParser.neverPairsNow(d, never)
+    TestRunner:eq(#now, 2)
+    TestRunner:eq(now[1][1] .. "|" .. now[1][2], "Jory|Jory Pell", "the pair as it is stored")
+    TestRunner:eq(now[2][1] .. "|" .. now[2][2], "Jory Tallow|Jory Pell", "and as the two are called now")
+    TestRunner:eq(now[2].stored, never[1], "with the stored pair it stands for")
+    TestRunner:eq(#XrayParser.wakeDormant(d, { never_pairs = never }), 0, "so the renamed entry does not take the row")
+    -- The row too can come back under another name, from a nearer book
+    d.__dormant = { { name = "Innkeeper Pell", aliases = { "Jory Pell", "Jory" }, category = "characters" } }
+    now = XrayParser.neverPairsNow(d, never)
+    TestRunner:eq(now[2][1] .. "|" .. now[2][2], "Jory Tallow|Innkeeper Pell")
+    -- Two people here list the old name: which of them it was is not known
+    d.characters[2] = { name = "Jory Fenn", aliases = { "Jory" } }
+    now = XrayParser.neverPairsNow(d, never)
+    TestRunner:eq(now[2][1] .. "|" .. now[2][2], "Jory|Innkeeper Pell")
+    TestRunner:eq(#XrayParser.neverPairsNow(d, nil), 0)
+    TestRunner:eq(#XrayParser.neverPairsNow(nil, never), 1, "without an X-Ray: the pairs as stored")
+end)
+
+TestRunner:test("an update's rename bridge does not join two people kept apart, under a new name either", function()
+    local never = { { "Elias Marsh", "Captain Voss" } }
+    local old = { type = "fiction", characters = { { name = "Commander Marsh", aliases = { "Elias Marsh" }, description = "Promoted." } } }
+    XrayParser.merge(old, { characters = { { name = "Captain Voss", aliases = { "Commander Marsh" }, description = "Drowned." } } },
+        { never_pairs = never })
+    TestRunner:eq(#old.characters, 2)
+    TestRunner:eq(told(old.characters[1]), "Commander Marsh [Elias Marsh]")
+end)
+
+TestRunner:test("what an entry took from the row before the reader said Never goes back: the lines, and the names that came with it", function()
+    local never = { { "Captain Voss", "Elias Marsh" } }
+    local function joined()
+        return { type = "fiction", characters = {
+            { name = "Elias Marsh", aliases = { "the Captain", "the Old Man", "Captain Voss", "Old Voss", "Lt Marsh" },
+              background = {
+                { source = "Vol 1", file = "/1", text = "Sank the first ferry." },
+                { source = "Vol 2", file = "/2", text = "A cadet." } } },
+            { name = "Mira", aliases = { "the child" }, background = { { source = "Vol 1", file = "/1", text = "A child then." } } },
+        }, __dormant = {
+            { name = "Captain Voss", aliases = { "the Captain", "the Old Man", "Old Voss" }, category = "characters",
+              source = "Vol 1", file = "/1", description = "Sank the first ferry." },
+        } }
+    end
+    local d = joined()
+    TestRunner:eq(#XrayParser.wakeDormant(d, { never_pairs = never }), 0)
+    TestRunner:eq(told(d.characters[1]), "Elias Marsh [the Captain, the Old Man, Lt Marsh] Vol 2: A cadet.",
+        "the names the two really share were the entry's own")
+    TestRunner:eq(told(d.characters[2]), "Mira [the child] Vol 1: A child then.", "nobody else loses anything")
+    TestRunner:eq(rowsTold(d), "Captain Voss")
+    d = joined()
+    TestRunner:eq(XrayParser.giveBack(d, never), 1, "one entry changed")
+    TestRunner:eq(XrayParser.giveBack(d, never), 0, "a second time there is nothing left")
+    -- Both people are in the same earlier book: his own line from it was there
+    -- first, so only the names came over
+    d = joined()
+    d.characters[1].background = { { source = "Vol 1", file = "/1", text = "A lieutenant then." } }
+    XrayParser.giveBack(d, never)
+    TestRunner:eq(told(d.characters[1]), "Elias Marsh [the Captain, the Old Man, Lt Marsh] Vol 1: A lieutenant then.")
+end)
+
+TestRunner:test("a name that is the entry's own is never taken for one that came with the row", function()
+    -- The short name is what joined the two; "the Boy" came with the row
+    local never = { { "Jory", "Jory Pell" } }
+    local function short(background)
+        return { type = "fiction", characters = { { name = "Jory Pell", aliases = { "Jory", "the Boy" }, background = background } },
+            __dormant = { { name = "Jory", aliases = { "the Boy" }, category = "characters", source = "Vol 1", file = "/1",
+                description = "Fetches water." } } }
+    end
+    local d = short({ { source = "Vol 1", file = "/1", text = "Fetches water." } })
+    TestRunner:eq(XrayParser.giveBack(d, never), 1)
+    TestRunner:eq(told(d.characters[1]), "Jory Pell [Jory]")
+    -- Nothing says the row was ever joined: nothing is touched
+    d = short(nil)
+    TestRunner:eq(XrayParser.giveBack(d, never), 0)
+    TestRunner:eq(told(d.characters[1]), "Jory Pell [Jory, the Boy]")
+    -- The two met on the entry's own main name: every name of the row's came with it
+    d = { type = "fiction", characters = { { name = "Jory", aliases = { "Jory Tallow", "Jory Pell", "the Innkeeper" } } },
+        __dormant = { { name = "Jory Pell", aliases = { "Jory", "the Innkeeper" }, category = "characters" } } }
+    TestRunner:eq(XrayParser.giveBack(d, never), 1)
+    TestRunner:eq(told(d.characters[1]), "Jory [Jory Tallow]")
+end)
+
+TestRunner:test("in another X-Ray too, who the reader keeps apart is not found under a name the two share", function()
+    local never = { { "Captain Voss", "Elias Marsh" } }
+    -- This book: an update has renamed him, and a nearer book's row the captain
+    local here = { type = "fiction", characters = { { name = "Commander Marsh", aliases = { "Elias Marsh", "the Captain" } } },
+        __dormant = { { name = "Tobias Voss", aliases = { "Captain Voss", "Old Voss", "the Captain" }, category = "characters" } } }
+    local his = { "Commander Marsh", "Elias Marsh", "the Captain" }
+    local apart = XrayParser.namesKeptApart(here, never, his)
+    local set = {}
+    for name in pairs(apart) do set[#set + 1] = name end
+    table.sort(set)
+    TestRunner:eq(table.concat(set, "|"), "captain voss|old voss|tobias voss", "every name of the captain's but the shared one")
+    TestRunner:eq(XrayParser.namesKeptApart(here, never, { "Mira" }), nil, "nothing is kept apart from her")
+    TestRunner:eq(XrayParser.namesKeptApart(here, {}, his), nil)
+    TestRunner:eq(XrayParser.namesKeptApart(nil, never, { "Elias Marsh" })["captain voss"], true, "without an X-Ray: by the pair as stored")
+    local function found(data, names, set_apart)
+        local item = XrayParser.findByIdentity(data, names, "characters", set_apart)
+        return item and item.name
+    end
+    -- Another book, which knows the captain by yet another main name
+    local there = { type = "fiction", characters = {
+        { name = "The Drowned Man", aliases = { "Old Voss", "the Captain" } },
+        { name = "Elias Marsh", aliases = { "the Captain" } } } }
+    TestRunner:eq(found(there, his), "The Drowned Man", "by the shared name alone, the first who has it")
+    TestRunner:eq(found(there, his, apart), "Elias Marsh", "kept apart: the next")
+    -- An entry of his own main name is him, whatever else it lists
+    local joined = { type = "fiction", characters = { { name = "Commander Marsh", aliases = { "Old Voss" } } } }
+    TestRunner:eq(found(joined, his, apart), "Commander Marsh")
+    -- The other way round: is the captain of that book in this one?
+    local captain = { "The Drowned Man", "Old Voss", "Captain Voss", "the Captain" }
+    TestRunner:eq(found(here, captain), "Commander Marsh")
+    TestRunner:eq(found(here, { "Tobias Voss", "the Captain" }, XrayParser.namesKeptApart(here, never,
+        { "Tobias Voss", "the Captain" })), nil, "no: he is on the carried list")
+end)
+
+TestRunner:test("the reader's link has the last word over two rows kept apart before", function()
+    local d = { type = "fiction", characters = {}, __dormant = {
+        { name = "Brannock", category = "characters", source = "Vol 1", file = "/1" },
+        { name = "Brannock Sedge", category = "characters", source = "Vol 2", file = "/2" },
+        { name = "Odalys", category = "characters", source = "Vol 2", file = "/2" },
+    } }
+    XrayParser.foldLedger(d, { { "Brannock", "Brannock Sedge" }, { "Brannock", "Odalys" } })
+    TestRunner:eq(XrayParser.linkStubs(d, 1, "Brannock", 2, "Brannock Sedge"), true)
+    TestRunner:eq(rowsTold(d), "Brannock|Odalys", "the two are one row")
+    d = XrayParser.parse(XrayParser.serialize(d))
+    d.__dormant[1].aliases = { "Brannock Sedge", "Odalys" }
+    TestRunner:eq(XrayParser.foldLedger(d), 0, "what else the row is kept apart from stays")
 end)
 
 TestRunner:suite("B596: typeset apostrophes and hyphens read as typed")

@@ -432,6 +432,23 @@ TestRunner:test("removeNeverMergePair: order/case-insensitive removal round-trip
     TestRunner:assertTrue(all["Jack Torrance"] ~= nil, "alias entries survive removal")
 end)
 
+TestRunner:test("neverPairsBetween: the stored pair of two things, whatever they are called now (B580)", function()
+    local before = #ActionCache.getNeverMergePairs(DOC_PATH)
+    ActionCache.addNeverMergePair(DOC_PATH, "Jory", "Jory Pell")
+    ActionCache.addNeverMergePair(DOC_PATH, "Jory", "Abel")
+    -- An update named the boy in full since
+    local data = { type = "fiction", characters = { { name = "Jory Tallow", aliases = { "Jory" } }, { name = "Abel" } },
+        __dormant = { { name = "Jory Pell", category = "characters" } } }
+    local stored = ActionCache.neverPairsBetween(DOC_PATH, data, { "Jory Pell" }, { "Jory Tallow" })
+    TestRunner:assertEqual(#stored, 1, "found under the new name")
+    TestRunner:assertEqual(stored[1][1] .. "|" .. stored[1][2], "Jory|Jory Pell", "as it is stored")
+    TestRunner:assertEqual(#ActionCache.neverPairsBetween(DOC_PATH, data, { "Jory Pell" }, { "Abel" }), 0)
+    ActionCache.removeNeverMergePairs(DOC_PATH, stored)
+    TestRunner:assertEqual(#ActionCache.getNeverMergePairs(DOC_PATH), before + 1, "that one is off the list")
+    ActionCache.removeNeverMergePairs(DOC_PATH, ActionCache.neverPairsBetween(DOC_PATH, data, { "Jory Tallow" }, { "Abel" }))
+    TestRunner:assertEqual(#ActionCache.getNeverMergePairs(DOC_PATH), before)
+end)
+
 TestRunner:test("empty inputs rejected; reserved key skipped by old-format normalization", function()
     TestRunner:assertEqual(ActionCache.addNeverMergePair(DOC_PATH, "", "X"), false, "empty name refused")
     -- getUserAliases must not wrap the reserved key as an add-table
@@ -621,6 +638,19 @@ TestRunner:test("never-merge pairs are skipped, in any case and order", function
         "entry:Mary-Ann~Mary Ann:exact",
         "entry:Tobias Renn~the boy:name",
     }, " | "))
+end)
+
+TestRunner:test("a pair stays out of both reviews when an update gives one of the two a new name (B580)", function()
+    local data = { type = "fiction", characters = {
+        { name = "Jory Tallow", aliases = { "Jory" }, description = "drives the cart" },
+        { name = "Nell Fenn", description = "sells ribbons" },
+    }, __dormant = { { name = "Jory Pell", aliases = { "Jory" }, category = "characters", source = "Vol 2" } } }
+    local never = { { "Jory", "Jory Pell" }, { "Nell Fenn", "Jory" } }
+    TestRunner:assertEqual(#XrayDedup.findCarriedMatches(data, never), 0)
+    TestRunner:assertEqual(#XrayDedup.findCarriedMatches(data, nil), 1, "the carried one is offered without the pair")
+    data.characters[2].aliases = { "Jory Tallow" }
+    TestRunner:assertEqual(#XrayDedup.findDuplicates(data, never), 0)
+    TestRunner:assertEqual(#XrayDedup.findDuplicates(data, nil), 1, "and the two entries too")
 end)
 
 TestRunner:test("two entries of this book are never a pair here, and no carried list means nothing", function()

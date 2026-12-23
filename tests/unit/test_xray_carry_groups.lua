@@ -301,6 +301,59 @@ TestRunner:test("an entry added by hand from the carried list keeps its lines", 
 end)
 
 print("")
+print("  [B580: two people the reader keeps apart]")
+
+TestRunner:test("an update joins them, the reader says Never, and they stay two through every update and refresh after it", function()
+    local XrayDedup = require("koassistant.xray.xray_dedup")
+    local g = reset()
+    caches[A].result = [[{"type":"fiction","characters":[
+        {"name":"Captain Voss","aliases":["the Captain","Old Voss"],"description":"Drowned with the ferry."}]}]]
+    caches[C].result = [[{"type":"fiction","characters":[{"name":"Elias Marsh","description":"A lieutenant."}]}]]
+    run(g.id, true)
+    local never, orig_pairs = {}, ActionCache.getNeverMergePairs
+    ActionCache.getNeverMergePairs = function(file) return file == C and never or {} end
+    -- An update's write, and the refresh of the carried list two seconds later
+    local function update(answer)
+        local data = XrayParser.merge(parsed(C), XrayParser.parse(answer),
+            { never_pairs = never, alias_needs_bridge = true })
+        XrayParser.wakeDormant(data, { never_pairs = never })
+        caches[C].result = json.encode(data)
+        run(nil, false, { C })
+    end
+    local function elias()
+        for _idx, item in ipairs(parsed(C).characters) do
+            if item.name == "Elias Marsh" then return item end
+        end
+    end
+    local function offered()
+        local out = {}
+        for i, p in ipairs(XrayDedup.findCarriedMatches(parsed(C), never)) do out[i] = p.stub.name .. "~" .. p.item_name end
+        return table.concat(out, " ")
+    end
+    local ok, err = pcall(function()
+        update([[{"type":"fiction","characters":[
+            {"name":"Elias Marsh","aliases":["the Captain"],"description":"A lieutenant the men call the Captain."}]}]])
+        TestRunner:assertEqual(table.concat(elias().aliases, "|"), "the Captain|Captain Voss|Old Voss",
+            "a shared name joins them by itself")
+        TestRunner:assertTrue(lines(C, "Elias Marsh")[A], "with the dead man's history")
+        TestRunner:assertEqual(offered(), "Captain Voss~Elias Marsh", "only then is there a pair to say Never to")
+        never[1] = { "Captain Voss", "Elias Marsh" }
+        TestRunner:assertTrue(WriteBack.editLiveXray(C, function(data) return XrayParser.giveBack(data, never) > 0 end))
+        for _round = 1, 2 do
+            TestRunner:assertEqual(table.concat(elias().aliases, "|"), "the Captain")
+            TestRunner:assertEqual(count(lines(C, "Elias Marsh")), 0)
+            TestRunner:assertTrue(rows(C)["Captain Voss@" .. A], "the captain is carried, a man of his own")
+            TestRunner:assertEqual(offered(), "")
+            update([[{"type":"fiction","characters":[
+                {"name":"Elias Marsh","aliases":["the Captain"],"description":"Promoted."}]}]])
+        end
+        TestRunner:assertEqual(run(nil, false, { C }), 0, "and a refresh with nothing new writes nothing")
+    end)
+    ActionCache.getNeverMergePairs = orig_pairs
+    if not ok then error(err, 0) end
+end)
+
+print("")
 print("  [the rule: XrayMerge.carryRule]")
 
 TestRunner:test("cannot judge: kept; a later book: dropped unless merged by this book", function()

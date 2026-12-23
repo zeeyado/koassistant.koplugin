@@ -848,6 +848,73 @@ TestRunner:test("seed enrichment: off by default (the AI merge path), family-sco
     TestRunner:assertEqual(b.lexicon[1].background, nil, "a person never enriches a term of the same name")
 end)
 
+TestRunner:test("the free carry goes by the reader's Never pairs: such an entry is carried beside this book's, never into it (B580)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local function base()
+        return XrayParser.parse([[{ "type": "fiction", "characters": [
+            {"name": "Elias Marsh", "aliases": ["the Captain"], "description": "A lieutenant."},
+            {"name": "Jory", "description": "A stable boy."}
+        ] }]])
+    end
+    local source = XrayParser.parse([[{ "type": "fiction", "characters": [
+        {"name": "Captain Voss", "aliases": ["the Captain"], "description": "Drowned with the ferry."},
+        {"name": "Jory Pell", "aliases": ["Jory"], "description": "Keeps the inn."}
+    ] }]])
+    local never = { { "Captain Voss", "Elias Marsh" }, { "Jory", "Jory Pell" } }
+    local b = base()
+    local added, refreshed = XrayMerge.populateDormant(b, nil, source, "Vol 1", "/b/v1.epub", nil, "/b/v2.epub", nil, true, never)
+    TestRunner:assertEqual(added, 2, "both are on the carried list")
+    TestRunner:assertEqual(refreshed, 0)
+    TestRunner:assertEqual(b.__dormant[1].name .. "|" .. b.__dormant[2].name, "Captain Voss|Jory Pell")
+    TestRunner:assertEqual(#(b.characters[2].aliases or {}), 0, "the boy did not get the innkeeper's name")
+    TestRunner:assertEqual(b.characters[2].background, nil, "nor his history")
+    added, refreshed = XrayMerge.populateDormant(b, nil, source, "Vol 1", "/b/v1.epub", nil, "/b/v2.epub", nil, true, never)
+    TestRunner:assertEqual(added + refreshed, 0, "a second run changes nothing, so nothing is written")
+    -- Without a pair the two of one first name are one person, as before
+    b = base()
+    XrayMerge.populateDormant(b, nil, source, "Vol 1", "/b/v1.epub", nil, "/b/v2.epub", nil, true)
+    TestRunner:assertEqual(b.characters[2].background[1].text, "Keeps the inn.")
+end)
+
+TestRunner:test("two carried rows kept apart stay two when their book gives one the other's name (B580)", function()
+    local base = { type = "fiction", characters = { { name = "Mira", description = "m" } }, __dormant = {
+        { name = "Brannock", category = "characters", source = "Vol 1", file = "/b/v1.epub", description = "The old lockkeeper." },
+        { name = "Brannock Sedge", category = "characters", source = "Vol 2", file = "/b/v2.epub", description = "His grandson." },
+    } }
+    local vol2 = { type = "fiction", characters = {
+        { name = "Brannock Sedge", aliases = { "Brannock" }, description = "His grandson, called Brannock too." } } }
+    local never = { { "Brannock", "Brannock Sedge" } }
+    local _added, refreshed = XrayMerge.populateDormant(base, nil, vol2, "Vol 2", "/b/v2.epub", nil, "/b/v3.epub", nil, true, never)
+    TestRunner:assertEqual(refreshed, 1, "the grandson's row follows his book")
+    TestRunner:assertEqual(#base.__dormant, 2)
+    TestRunner:assertEqual(base.__dormant[2].aliases[1], "Brannock")
+    local XrayParser = require("koassistant.xray.xray_parser")
+    TestRunner:assertEqual(#XrayParser.parse(XrayParser.serialize(base)).__dormant, 2, "at the next read too")
+end)
+
+TestRunner:test("seedDormant: a new X-Ray's free carry asks the book for its Never pairs (B580)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local orig_pairs = ActionCache.getNeverMergePairs
+    local asked
+    ActionCache.getNeverMergePairs = function(file)
+        asked = file
+        return { { "Mira Alvsund", "Mira" } }
+    end
+    local ok, err = pcall(withSeedStubs, { ["/b/vol2.epub"] = { "/b/vol1.epub" } },
+        { ["/b/vol1.epub"] = { result = [[{ "type": "fiction", "characters": [
+            {"name": "Mira", "aliases": ["Mira Alvsund"], "description": "Her grandmother."} ] }]], used_book_text = false } },
+        function()
+            local parsed = XrayParser.parse(SEED_FRESH_JSON)
+            XrayMerge.seedDormant("/b/vol2.epub", parsed, {}, nil, nil)
+            TestRunner:assertEqual(asked, "/b/vol2.epub")
+            TestRunner:assertEqual(parsed.characters[1].background, nil)
+            TestRunner:assertEqual(#parsed.__dormant, 1, "the grandmother is carried under her own name")
+        end)
+    ActionCache.getNeverMergePairs = orig_pairs
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("populateDormant: another book's row of the same name keeps its description as a line", function()
     -- A project seeds from every member: two members both hold an entry this book lacks
     local base = { type = "nonfiction", key_figures = { { name = "Own", description = "o" } } }

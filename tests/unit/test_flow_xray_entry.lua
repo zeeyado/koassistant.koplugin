@@ -296,6 +296,7 @@ TestRunner:test("a later volume says so and asks before its names are listed; an
     local data, file = KoaMock.xray("Mock Series 3")
     local Groups = package.loaded["koassistant.books.book_groups"]
     local saved_groups, saved_cache, saved_held = Groups.groupsFor, ActionCache.getXrayCache, ActionCache.heldBackLaterFiles
+    local saved_never = ActionCache.getNeverMergePairs
     local EARLIER, LATER = "/b/Mock Series 2.epub", "/b/Mock Series 4.epub"
     Groups.groupsFor = function() return { { id = "g", kind = "series", books = { EARLIER, file, LATER } } } end
     ActionCache.getXrayCache = function(path)
@@ -332,8 +333,21 @@ TestRunner:test("a later volume says so and asks before its names are listed; an
         TestRunner:assertTrue(ui:has(LATER, pick), table.concat(ui:texts(pick), " | "))
         ui:tap(LATER, pick)
         TestRunner:assertTrue(ui:has("Ysolde Wren"), "listed at once")
+        -- one who shares a name with the entry is it already, unless the reader keeps the two apart (B580)
+        ActionCache.getXrayCache = function()
+            return { result = '{"characters":[{"name":"Old Vael","aliases":["Tamsin Vael"]}]}' }
+        end
+        ui:tap(EARLIER, books())
+        TestRunner:assertTrue(ui:has("Old Vael (already linked)"), table.concat(ui:texts(ui:top()), " | "))
+        ActionCache.getNeverMergePairs = function(book)
+            return book == file and { { "Old Vael", "Tamsin Vael" } } or {}
+        end
+        ui:tap(EARLIER, books())
+        TestRunner:assertTrue(ui:has("Old Vael"), "kept apart: it can be linked after all: "
+            .. table.concat(ui:texts(ui:top()), " | "))
     end)
     Groups.groupsFor, ActionCache.getXrayCache, ActionCache.heldBackLaterFiles = saved_groups, saved_cache, saved_held
+    ActionCache.getNeverMergePairs = saved_never
     plugin._inBookGroup = nil
     if not ok then error(err, 0) end
 end)
@@ -944,6 +958,25 @@ TestRunner:test("a merge lands on the kept entry", function()
             TestRunner:assertTrue(not tostring(w.title or ""):find("Possible duplicate", 1, true),
                 "no duplicates list")
         end
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("merged by hand after a Never: that pair no longer holds, the others do (B580)", function()
+    local h = mergeHarness()
+    local kept = { [ActionCache.NEVER_MERGE_KEY] = { { "Jory", "Gil Rook" }, { "Gil Rook", "Mother Agna" } } }
+    ActionCache.getUserAliases = function() return kept end
+    ActionCache.setUserAliases = function(_file, all) kept = all return true end
+    local ok, err = pcall(function()
+        h.open()
+        ui:tap("Jory")
+        TestRunner:assertEqual(#kept[ActionCache.NEVER_MERGE_KEY], 2, "nothing goes before the merge is written")
+        ui:tap("Merge: keep \"Gil Rook\"")
+        TestRunner:assertEqual(h.writes, 1, "the merge written")
+        local left = kept[ActionCache.NEVER_MERGE_KEY]
+        TestRunner:assertEqual(#left, 1)
+        TestRunner:assertEqual(left[1][2], "Mother Agna")
     end)
     h.restore()
     if not ok then error(err, 0) end
@@ -2046,7 +2079,8 @@ end)
 -- version says of Tamsin Vael ({ at, says, role, now = the X-Ray the reader
 -- has, whole, intro, chapter, gone = it does not know her, plain = without
 -- her line from an earlier book, status = where things stand there, ending =
--- the conclusion it has in that place }); `place`: how far the reader has read.
+-- the conclusion it has in that place, also = one more person in it });
+-- `place`: how far the reader has read.
 local function historyHarness(versions, place)
     local saved_count, saved_rungs, saved_live = ActionCache.getXrayLadderCount, ActionCache.getXrayLadder,
         ActionCache.getXrayCache
@@ -2065,6 +2099,7 @@ local function historyHarness(versions, place)
                 end
             end
         end
+        people[#people + 1] = v.also
         if v.status then data.current_state = { summary = v.status } end
         if v.ending then
             data.current_state = nil
@@ -2204,6 +2239,29 @@ TestRunner:test("History without spoiler protection: nothing is marked and nothi
         ui:tap("Later (60%) ▶", ui:top())
         TestRunner:assertEqual(ui:top().text, "Up to 60%\n\n" .. HER .. "Tamsin Vael has left the orchard.")
     end)
+end)
+
+TestRunner:test("History: a version that has not met the entry shows nobody the reader keeps apart from it (B580)", function()
+    local versions = {
+        { at = 0.1, gone = true, also = { name = "Old Vael", aliases = { "Tamsin Vael" }, description = "Her grandmother." } },
+        { at = 0.4, says = "Tamsin Vael has come inland.", now = true },
+    }
+    local h = historyHarness(versions, 0.45)
+    run(h, function()
+        ui:tap("History", h.page)
+        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | ▶", "who goes by her name counts as her")
+    end)
+    local saved_never = ActionCache.getNeverMergePairs
+    ActionCache.getNeverMergePairs = function() return { { "Tamsin Vael", "Old Vael" } } end
+    h = historyHarness(versions, 0.45)
+    local ok, err = pcall(run, h, function()
+        ui:tap("History", h.page)
+        TestRunner:assertEqual(ui:top().text, "Up to 40%\nYour X-Ray shows this now.\n\n"
+            .. HER .. "Tamsin Vael has come inland.")
+        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ | ▶", "kept apart: her history begins with her")
+    end)
+    ActionCache.getNeverMergePairs = saved_never
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("History from a held row: the same window over the list, closed with Close", function()

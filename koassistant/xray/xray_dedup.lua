@@ -179,7 +179,7 @@ end
 function XrayDedup.findDuplicates(data, never_pairs)
     local XrayParser = require("koassistant.xray.xray_parser")
     local never = {}
-    for _idx, pair in ipairs(never_pairs or {}) do
+    for _idx, pair in ipairs(XrayParser.neverPairsNow(data, never_pairs)) do
         never[XrayDedup.pairKey(pair[1], pair[2])] = true
     end
     local results = {}
@@ -281,7 +281,7 @@ function XrayDedup.findCarriedMatches(data, never_pairs)
     local ledger = type(data) == "table" and data[XrayParser.DORMANT_KEY]
     if type(ledger) ~= "table" or #ledger == 0 then return results end
     local never = {}
-    for _idx, pair in ipairs(never_pairs or {}) do
+    for _idx, pair in ipairs(XrayParser.neverPairsNow(data, never_pairs)) do
         never[XrayDedup.pairKey(pair[1], pair[2])] = true
     end
     local function familyOf(cat_key)
@@ -741,6 +741,7 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
     if not data or data.error then
         return false, _("The stored X-Ray could not be parsed.")
     end
+    local kept_apart = ActionCache.neverPairsBetween(opts.file, data, { keep_name }, { drop_name })
     local changed, dropped_item = XrayDedup.applyMergeToData(
         data, pair.cat_key, keep_name, drop_name, merged_description, keep_idx, drop_idx)
     if not changed then
@@ -794,6 +795,8 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
         XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, dropped_item)
         ActionCache.setUserAliases(opts.file, user_aliases)
     end
+    -- Merged after all: an earlier Never for the two no longer holds
+    ActionCache.removeNeverMergePairs(opts.file, kept_apart)
 
     logger.info("KOAssistant XrayDedup: merged", drop_name, "into", keep_name, "for", file)
 

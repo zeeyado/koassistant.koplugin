@@ -135,9 +135,16 @@ ActionCache.getAvailableArtifactsWithPinned = function() return {} end
 -- The book's never-merge list, in memory: the carried list reads it each time
 -- it opens (the review of likely matches), and no test may read a real file
 local never_pairs = {}
-local saved_get_never, saved_add_never = ActionCache.getNeverMergePairs, ActionCache.addNeverMergePair
+local saved_get_never, saved_add_never, saved_remove_never = ActionCache.getNeverMergePairs,
+    ActionCache.addNeverMergePair, ActionCache.removeNeverMergePair
 ActionCache.getNeverMergePairs = function() return never_pairs end
 ActionCache.addNeverMergePair = function(_file, a, b) never_pairs[#never_pairs + 1] = { a, b } return true end
+ActionCache.removeNeverMergePair = function(_file, a, b)
+    for i = #never_pairs, 1, -1 do
+        if never_pairs[i][1] == a and never_pairs[i][2] == b then table.remove(never_pairs, i) end
+    end
+    return true
+end
 
 local had_browser = package.loaded["koassistant.xray.xray_browser"]
 package.loaded["koassistant.xray.xray_browser"] = nil
@@ -968,6 +975,50 @@ TestRunner:test("Never is asked once, remembered on the book's never-merge list,
     end)
 end)
 
+TestRunner:test("Never for an entry that took the row over in an update: the question says so, and it gives back what came with it (B580)", function()
+    never_pairs = {}
+    local confirm
+    stub("ui/widget/confirmbox", { new = function(_self, o) confirm = o return o end })
+    local data = driftXray()
+    -- What the wake-pass left on him, his own line and name among it
+    data.characters[1].aliases = { "the carter", "Jory Pell" }
+    data.characters[1].background = {
+        { source = "Volume Two", file = "/b/vol2.epub", text = "Keeps the toll chain." },
+        { source = "Volume One", file = "/b/vol1.epub", text = "Swept the stable." } }
+    data[XrayParser.DORMANT_KEY][1].aliases = { "Jory", "the toll man" }
+    withDialogs(function(shown)
+        local b = committing(browser(data))
+        b:showDormantList()
+        rowByText(b.menu.item_table, "Possible matches").callback()
+        rowByText(b.menu.item_table, "Jory Pell ↔ Jory").callback()
+        TestRunner:assertEqual(#data.characters[1].background, 2, "opening the pair changes nothing")
+        button(shown[#shown], "Never suggest this pair").callback()
+        TestRunner:assertTrue(confirm.text:find("\n\n\"Jory\" already has names or history from \"Jory Pell\". "
+            .. "They are taken off again.", 1, true) ~= nil, confirm.text)
+        confirm.ok_callback()
+        local jory = b.xray_data.characters[1]
+        TestRunner:assertEqual(table.concat(jory.aliases, "|"), "the carter")
+        TestRunner:assertEqual(#jory.background, 1)
+        TestRunner:assertEqual(jory.background[1].text, "Swept the stable.")
+        TestRunner:assertEqual(b.committed, "\"Jory Pell\" and \"Jory\" will stay separate")
+        TestRunner:assertEqual(#b.xray_data[XrayParser.DORMANT_KEY], 4, "the row stays carried")
+        TestRunner:assertEqual(b.menu.title, "Possible matches (1)", "and the pair leaves the review")
+    end)
+end)
+
+TestRunner:test("a carried entry linked by hand after a Never: the pair no longer holds (B580)", function()
+    never_pairs = { { "Jory", "Jory Pell" }, { "Abel", "Jory Pell" } }
+    local b = committing(browser(driftXray()))
+    local row = b.xray_data[XrayParser.DORMANT_KEY][1]
+    b:showDormantList({ flat = true })
+    b:showDormantLinkPicker(1, row)
+    TestRunner:assertEqual(#never_pairs, 2)
+    rowByText(b.menu.item_table, "Jory").callback()
+    TestRunner:assertEqual(b.xray_data.characters[1].background[1].text, "Keeps the toll chain.", "linked")
+    TestRunner:assertEqual(#never_pairs, 1)
+    TestRunner:assertEqual(never_pairs[1][1], "Abel", "what was said of another entry stays")
+end)
+
 TestRunner:test("Full descriptions shows both entries whole", function()
     never_pairs = {}
     local TextViewer = require("ui/widget/textviewer")
@@ -1370,6 +1421,7 @@ end)
 SDS.resolve = saved_resolve
 ActionCache.getAvailableArtifactsWithPinned = saved_artifacts
 ActionCache.getNeverMergePairs, ActionCache.addNeverMergePair = saved_get_never, saved_add_never
+ActionCache.removeNeverMergePair = saved_remove_never
 rawset(util, "splitToChars", saved_split)
 package.loaded["koassistant.xray.xray_browser"] = had_browser
 package.loaded["koassistant.ui.list_rows"] = had_list_rows

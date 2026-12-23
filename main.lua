@@ -9000,7 +9000,8 @@ function AskGPT:_showGroupMembersPopup(file, mode, opts)
             for _i, a in ipairs(opts.location.item_aliases or {}) do
               names[#names + 1] = a
             end
-            local item, cat_key = XrayParser.findByIdentity(px.data, names, opts.location.category_key)
+            local item, cat_key = XrayParser.findByIdentity(px.data, names, opts.location.category_key,
+              ActionCache.namesKeptApart(file, names)) -- (B580: never one kept apart from it)
             if not item then return nil end
             return {
               name = XrayParser.getItemName(item, cat_key),

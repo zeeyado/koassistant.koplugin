@@ -612,6 +612,39 @@ TestRunner:test("alsoInGroup: active entries in the allowed books only; stubs ne
     TestRunner:eq(#ActionCache.alsoInGroup(VOL1, {}, "characters"), 0, "no handles, no walk")
 end)
 
+TestRunner:test("alsoInGroup: nothing of an entry the reader keeps apart, though the two share a name (B580)", function()
+    local V1, V2 = TMP_ROOT .. "/kept1.epub", TMP_ROOT .. "/kept2.epub"
+    for _idx, doc in ipairs({ V1, V2 }) do os.execute(string.format("mkdir -p %q", doc .. ".sdr")) end
+    local meta = { model = "m", used_book_text = true }
+    local function plant(file, json)
+        assert(ActionCache.set(file, "xray", json, 0.5, meta))
+        assert(ActionCache.setXrayCache(file, json, 0.5, meta))
+    end
+    plant(V1, '{"characters":[{"name":"Captain Voss","aliases":["the Captain","Old Voss"],"description":"Drowned."},'
+        .. '{"name":"Elias Marsh","aliases":["the Captain"],"description":"A cabin boy."}]}')
+    plant(V2, '{"characters":[{"name":"Elias Marsh","aliases":["the Captain"],"description":"Commands the ferry."}]}')
+    local series = BookGroups.create("Kept apart")
+    BookGroups.addBook(series.id, V1); BookGroups.addBook(series.id, V2)
+    local names = { "Elias Marsh", "the Captain" }
+    local function said()
+        local out = {}
+        for _idx, b in ipairs(ActionCache.alsoInGroup(V2, names, "characters")) do out[#out + 1] = b.item.name end
+        return table.concat(out, ", ")
+    end
+    TestRunner:eq(said(), "Captain Voss", "the first who goes by one of his names")
+    ActionCache.addNeverMergePair(V2, "Captain Voss", "Elias Marsh")
+    TestRunner:eq(said(), "Elias Marsh", "kept apart: the next who does")
+    local hit = XrayCard.resolve(V2, "Elias Marsh", { position = 0.5 })
+    TestRunner:eq(hit and hit.also_in and hit.also_in[1].item.name, "Elias Marsh", "and on the card")
+    -- an update gives him a new main name: the pair goes along
+    plant(V2, '{"characters":[{"name":"Commander Marsh","aliases":["Elias Marsh","the Captain"]}]}')
+    names = { "Commander Marsh", "Elias Marsh", "the Captain" }
+    TestRunner:eq(said(), "Elias Marsh")
+    plant(V1, '{"characters":[{"name":"Captain Voss","aliases":["the Captain"],"description":"Drowned."}]}')
+    TestRunner:eq(said(), "", "nobody else there: nothing is said")
+    BookGroups.remove(series.id)
+end)
+
 TestRunner:test("card: a live hit carries also_in as far as the chain reaches", function()
     local open = {}
     ActionCache.setLookupChainResolver(function(file) return open[file] == true end)
