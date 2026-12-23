@@ -461,6 +461,7 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
                 err_msg = err_msg:gsub("^%s*", ""):gsub("%s*$", "")  -- trim
             end
             local status_code = err_msg and (err_msg:match("^HTTP%s+(%d+)") or err_msg:match("^Error%s+(%d+)"))
+            local whole_body = false
             if body and #body > 0 then
                 local decode_ok, j = pcall(json.decode, body)
                 if decode_ok and type(j) == "table" then
@@ -487,13 +488,19 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
                             err, provider, dispatch_model, config))
                         return
                     end
+                    -- No refusal, and the JSON is complete: the whole answer
+                    -- had come when its connection ended badly (B193)
+                    whole_body = status_code == nil and next(j) ~= nil
                 end
             end
-            -- Fallback to the status line from the marker
-            finish(false, nil, requestError(
-                err_msg ~= "" and err_msg or "Request failed",
-                provider, dispatch_model, config))
-            return
+            if not whole_body then
+                -- Fallback to the status line from the marker
+                finish(false, nil, requestError(
+                    err_msg ~= "" and err_msg or "Request failed",
+                    provider, dispatch_model, config))
+                return
+            end
+            full_response = body
         end
 
         -- Parse JSON response

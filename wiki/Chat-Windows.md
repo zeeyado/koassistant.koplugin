@@ -156,6 +156,8 @@ With streaming on (the default), responses appear in real time as the AI generat
 
 **Hidden output:** a quiz streams behind "Generating quiz" so its answers stay hidden, and an AI merge behind "AI merge in progress". Tap **Show** to watch the text arrive.
 
+**When an answer breaks off**, because the connection is lost or the provider stops with an error of its own, what had arrived stays: the window opens with it, and a line under it says that the response was interrupted, and by what. Ask for the rest in a reply (the AI sees what it had already written), or send your question again. A half answer is never saved as a book's result, such as a Recap or an X-Ray: an earlier one stays.
+
 **With streaming off**, a notice names the provider and model (and says "Reasoning enabled" when it is) until the answer arrives. Tap it to cancel.
 
 **Settings → Chat & Export Settings → Streaming**:

@@ -397,33 +397,51 @@ function BaseHandler.connectSSLInSubprocess(resolved_ip, hostname, port, timeout
     return ssl_sock
 end
 
+--- What is said of an answer whose connection broke in the middle (B193). The
+--- socket's own reason goes with it where it says more than that the
+--- connection is gone ("timeout": nothing came for SUBPROCESS_READ_TIMEOUT).
+--- @param reason any the socket's
+--- @return string one line
+function BaseHandler.lostConnection(reason)
+    local text = "Connection lost before the answer was complete"
+    reason = tostring(reason or "closed"):gsub("%s+", " ")
+    if reason == "closed" then return text end
+    return text .. " (" .. reason .. ")"
+end
+
 --- Read HTTP response body with chunked TE support, writing to pipe fd.
 --- @param ssl_sock table Connected SSL socket (after headers consumed)
 --- @param is_chunked boolean Whether Transfer-Encoding is chunked
 --- @param child_write_fd integer Pipe fd to write body data to
-local function streamBodyToPipe(ssl_sock, is_chunked, child_write_fd)
+--- @param length number|nil The body's stated length (Content-Length)
+--- @return string|nil reason The socket's, for a body that broke off before its end
+local function streamBodyToPipe(ssl_sock, is_chunked, child_write_fd, length)
     if is_chunked then
         while true do
-            local size_line = ssl_sock:receive("*l")
-            if not size_line then break end
-            local chunk_size = tonumber(size_line:match("^%s*(%x+)"), 16)
-            if not chunk_size or chunk_size == 0 then break end
-            local chunk_data = ssl_sock:receive(chunk_size)
-            if chunk_data then
-                ffiutil.writeToFD(child_write_fd, chunk_data)
-            end
+            local size_line, line_err = ssl_sock:receive("*l")
+            local digits = size_line and size_line:match("^%s*(%x+)")
+            -- Its end is a chunk of size 0: without one the answer is not whole
+            if not digits then return line_err or "unreadable chunk" end
+            local chunk_size = tonumber(digits, 16)
+            if chunk_size == 0 then return nil end
+            local chunk_data, chunk_err, partial = ssl_sock:receive(chunk_size)
+            local got = chunk_data or partial
+            if got and got ~= "" then ffiutil.writeToFD(child_write_fd, got) end
+            if not chunk_data then return chunk_err or "closed" end
             ssl_sock:receive("*l")  -- trailing CRLF
         end
-    else
-        while true do
-            local chunk, err, partial = ssl_sock:receive(8192)
-            if chunk then
-                ffiutil.writeToFD(child_write_fd, chunk)
-            elseif partial and #partial > 0 then
-                ffiutil.writeToFD(child_write_fd, partial)
-            end
-            if err then break end
+    end
+    local received = 0
+    while true do
+        local chunk, err, partial = ssl_sock:receive(8192)
+        local got = chunk or partial
+        if got and got ~= "" then
+            received = received + #got
+            ffiutil.writeToFD(child_write_fd, got)
         end
+        if length and received >= length then return nil end
+        -- A body that states no length ends with its connection
+        if err then return (length or err ~= "closed") and err or nil end
     end
 end
 
@@ -882,7 +900,13 @@ function BaseHandler:backgroundRequest(url, headers, body)
                         string.format("\r\n%s%s\n\n", self.PROTOCOL_NON_200,
                             BaseHandler.formatNon200(status_code, err_body)))
                 else
-                    streamBodyToPipe(ssl_sock, is_chunked, child_write_fd)
+                    local broke_off = streamBodyToPipe(ssl_sock, is_chunked, child_write_fd,
+                        tonumber(resp_headers["content-length"]))
+                    if broke_off then
+                        logger.warn("Background request broke off:", broke_off, "url:", url)
+                        ffiutil.writeToFD(child_write_fd, string.format("\r\n%s%s\n\n",
+                            self.PROTOCOL_NON_200, BaseHandler.lostConnection(broke_off)))
+                    end
                 end
 
                 ssl_sock:close()
@@ -908,13 +932,17 @@ function BaseHandler:backgroundRequest(url, headers, body)
                     req_headers = h
                 end
 
-                local pipe_w = wrap_fd(child_write_fd)
+                local to_pipe = ltn12.sink.file(wrap_fd(child_write_fd))
+                local arrived = false  -- some of the answer did
                 local request = {
                     url = request_url,
                     method = "POST",
                     headers = req_headers,
                     source = ltn12.source.string(body or ""),
-                    sink = ltn12.sink.file(pipe_w),
+                    sink = function(piece, sink_err)
+                        if piece and piece ~= "" then arrived = true end
+                        return to_pipe(piece, sink_err)
+                    end,
                 }
 
                 local ok, code, _headers, status
@@ -947,9 +975,13 @@ function BaseHandler:backgroundRequest(url, headers, body)
                         -- server was indistinguishable from a broken request).
                         -- The address goes with it: for a local provider, WHICH
                         -- server is unreachable is half the diagnosis.
+                        -- A server that had begun to answer was reached: its
+                        -- connection broke, and the reader of the pipe keeps
+                        -- what came before this line.
                         ffiutil.writeToFD(child_write_fd,
-                            string.format("\r\n%sCannot reach %s: %s\n\n",
-                                self.PROTOCOL_NON_200, tostring(url), tostring(code)))
+                            string.format("\r\n%s%s\n\n", self.PROTOCOL_NON_200,
+                                arrived and BaseHandler.lostConnection(code)
+                                    or string.format("Cannot reach %s: %s", tostring(url), tostring(code))))
                     else
                         local status_text = status and status:match("^HTTP/%S+%s+%d+%s+(.+)$")
                             or status or "Request failed"

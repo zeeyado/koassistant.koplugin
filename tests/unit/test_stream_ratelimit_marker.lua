@@ -1234,6 +1234,134 @@ TestRunner:test("a search that starts after real prose keeps it behind the marke
     TestRunner:assertEqual(r.content, prose .. "\n\n*[Searched the web]*\n\nConfirmed.", "prose, marker, answer")
 end)
 
+-- ------------------------------------------------------------------
+-- An answer that breaks off (B193). On the transport every device uses the
+-- fetch child writes the pieces as they come and, when the connection breaks,
+-- its status line after them. That line was read as a refused request: every
+-- word the reader had watched arrive was wiped, and "Cannot reach <address>:
+-- closed" shown. A provider's own error in the middle of an answer
+-- (overloaded, disconnected) threw the words away as well.
+-- ------------------------------------------------------------------
+TestRunner:suite("an answer that breaks off keeps what had come (B193)")
+
+local ResponseParser = require("koassistant.api.response_parser")
+local LOST_WORDS = "Connection lost before the answer was complete"
+local LOST = "\r\nX-NON-200-STATUS:" .. LOST_WORDS .. "\n\n"
+local HALF_LINE = 'data: {"choices":[{"index":0,"delta":{"content":" wint'
+
+local function assertInterrupted(content, words, why, msg)
+    TestRunner:assertEqual(content, words .. ResponseParser.interruptedNotice(why), msg)
+    TestRunner:assertTrue(ResponseParser.isIncomplete(content), msg .. ": nobody saves it as a whole answer")
+end
+
+TestRunner:test("the connection breaks in the middle: the text stays, under a notice", function()
+    local ok, content, err = runStream(chunk("The toll was set") .. chunk(" in the first") .. HALF_LINE .. LOST)
+    TestRunner:assertTrue(ok, "an answer, not an error: " .. tostring(err))
+    assertInterrupted(content, "The toll was set in the first", LOST_WORDS, "the pieces that came whole, and why it ends")
+    -- the status line some polls after the last piece, and cut off in the field's name
+    ok, content = runStream({ { text = chunk("The toll was set") .. "da", delay = 0 }, { text = LOST, delay = 9 } })
+    TestRunner:assertTrue(ok, "also when the line comes later")
+    assertInterrupted(content, "The toll was set", LOST_WORDS, "and nothing of a line cut in half")
+    -- the child itself failed after some text
+    ok, content = runStream(chunk("The toll was set") .. "\r\nX-NON-200-STATUS:Subprocess error: out of memory\n\n")
+    TestRunner:assertTrue(ok, "any end of that kind")
+    assertInterrupted(content, "The toll was set", "Subprocess error: out of memory", "keeps the text and says its reason")
+end)
+
+TestRunner:test("nothing had come yet: an error, as before", function()
+    local ok, content, err = runStream(LOST)
+    TestRunner:assertTrue(not ok and content == nil, "no answer")
+    TestRunner:assertEqual(err, LOST_WORDS, "the reason")
+    ok, content, err = runStream('data: {"choices":[{"index":0,"delta":{"reasoning_content":"Let me see."},"finish_reason":null}]}\n\n' .. LOST)
+    TestRunner:assertTrue(not ok and content == nil, "thinking alone is no answer")
+    TestRunner:assertEqual(err, LOST_WORDS, "the reason")
+    -- the words before a search are filler and dropped: nothing is left to show
+    ok, content, err = runStream(chunk("Let me check.") .. DS_START .. LOST)
+    TestRunner:assertTrue(not ok and content == nil, "nor are the words before a search")
+    TestRunner:assertEqual(err, LOST_WORDS, "the reason, not the raw lines")
+end)
+
+TestRunner:test("an answer its provider had already called finished is whole, however the connection ends", function()
+    local function anthropic(text)
+        return 'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"' .. text .. '"}}\n\n'
+    end
+    local endings = {
+        { "OpenAI's shape", chunk("A coin."), 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n' },
+        { "the end on the last words", "",
+            'data: {"choices":[{"index":0,"delta":{"content":"A coin."},"finish_reason":"stop"}]}\n\n' },
+        { "Anthropic", anthropic("A coin."), 'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n' },
+        { "Gemini", gemini("A coin."), 'data: {"candidates":[{"content":{"parts":[{"text":""}]},"finishReason":"STOP"}]}\n\n' },
+        { "OpenAI's Responses", 'data: {"type":"response.output_text.delta","delta":"A coin."}\n\n',
+            'data: {"type":"response.completed","response":{"status":"completed"}}\n\n' },
+        { "Cohere", 'data: {"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"A coin."}}}}\n\n',
+            'data: {"type":"message-end","delta":{"finish_reason":"COMPLETE"}}\n\n' },
+        { "Ollama", '{"message":{"role":"assistant","content":"A coin."},"done":false}\n', '{"message":{"content":""},"done":true,"done_reason":"stop"}\n' },
+    }
+    for _idx, e in ipairs(endings) do
+        local ok, content, err = runStream(e[2] .. e[3] .. "da" .. LOST)
+        TestRunner:assertTrue(ok, e[1] .. ": " .. tostring(err))
+        TestRunner:assertEqual(content, "A coin.", e[1] .. ": whole, with no notice")
+        -- the control: the same words without that end
+        if e[2] ~= "" then
+            ok, content = runStream(e[2] .. LOST)
+            TestRunner:assertTrue(ok, e[1] .. ", cut")
+            assertInterrupted(content, "A coin.", LOST_WORDS, e[1] .. ", cut")
+        end
+    end
+    -- words after a finish are words again
+    local ok, content = runStream(chunk("A coin") .. 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+        .. chunk(" from every") .. LOST)
+    TestRunner:assertTrue(ok, "more words came")
+    assertInterrupted(content, "A coin from every", LOST_WORDS, "so the answer had not ended")
+end)
+
+TestRunner:test("JSON lines (Ollama) keep what had come too", function()
+    local ok, content, err = runStream('{"message":{"role":"assistant","content":"The toll "},"done":false}\n'
+        .. '{"message":{"role":"assistant","content":"was set"},"done":false}\n{"message":{"role":"assi' .. LOST)
+    TestRunner:assertTrue(ok, "an answer: " .. tostring(err))
+    assertInterrupted(content, "The toll was set", LOST_WORDS, "without the cut line")
+end)
+
+TestRunner:test("a provider's error in the middle of an answer: the text stays, the notice names it", function()
+    local function answer(event) return chunk("The toll was set") .. event end
+    local errors = {
+        { "OpenRouter", 'data: {"id":"x","error":{"code":"server_error","message":"Provider disconnected unexpectedly"},'
+            .. '"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}\n\n', "Provider disconnected unexpectedly" },
+        { "Anthropic", 'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n', "Overloaded" },
+        { "OpenAI's flat event", 'data: {"type":"error","code":"server_error","message":"The server had an error"}\n\n', "The server had an error" },
+        { "OpenAI's Responses", 'data: {"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"It failed"}}}\n\n', "It failed" },
+        { "Ollama", '{"error":"model runner has unexpectedly stopped"}\n', "model runner has unexpectedly stopped" },
+    }
+    for _idx, e in ipairs(errors) do
+        local ok, content, err = runStream(answer(e[2]))
+        TestRunner:assertTrue(ok, e[1] .. ": an answer, not an error: " .. tostring(err))
+        assertInterrupted(content, "The toll was set", e[3], e[1])
+        -- before the first word it is an error alone, as before
+        ok, content, err = runStream(e[2])
+        TestRunner:assertTrue(not ok and content == nil, e[1] .. ": before the first word")
+        TestRunner:assertEqual(err, e[3], e[1] .. ": the provider's sentence")
+    end
+    -- an error after the provider had finished the answer takes nothing from it
+    local ok, content = runStream(answer('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n' .. errors[1][2]))
+    TestRunner:assertTrue(ok and content == "The toll was set", "the finished answer is whole: " .. tostring(content))
+end)
+
+TestRunner:test("a line that cannot be read is logged by its length, never its text", function()
+    local Logger = require("koassistant.core.logger")
+    local lines, real = {}, Logger.warn
+    Logger.warn = function(...)
+        local words = {}
+        for i = 1, select("#", ...) do words[i] = tostring((select(i, ...))) end
+        lines[#lines + 1] = table.concat(words, " ")
+    end
+    local done, err = pcall(runStream, chunk("The toll") .. HALF_LINE .. LOST)
+    Logger.warn = real
+    if not done then error(err, 0) end
+    local log = table.concat(lines, "\n")
+    TestRunner:assertTrue(log:find("unreadable", 1, true) ~= nil, "it is said: " .. log)
+    TestRunner:assertTrue(not log:find("wint", 1, true), "without the words of the answer: " .. log)
+end)
+
 TestRunner:suite("a stream sent to the background (B930)")
 
 -- A run that saves its answer carries an offer to its stream window: the

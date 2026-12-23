@@ -782,7 +782,8 @@ function StreamHandler:showStreamDialog(backgroundQueryFunc, provider_name, mode
     -- A stream that pauses after its first words shows the waiting dots after
     -- its text until words come again (B709, #126; display only, the answer
     -- is never touched): what the pause tick saw last (n chunks, the web
-    -- status), its quiet ticks, the frame shown, its stop
+    -- status), its quiet ticks, the frame shown, its stop. It also holds
+    -- `ended`: the provider has said the answer is finished (endsAnswer)
     local pause = { quiet = 0 }
 
     -- Stream processing state
@@ -794,7 +795,8 @@ function StreamHandler:showStreamDialog(backgroundQueryFunc, provider_name, mode
                                  -- streamed before the PROTOCOL_NON_200 marker on non-macOS);
                                  -- kept OUT of result_buffer so fragments never reach the viewer
     local non200 = false
-    local stream_error = nil  -- set by SSE/NDJSON error events; finishStream owns the single error report
+    local stream_error = nil  -- set by SSE/NDJSON error events, and by the status line of a connection that
+                              -- broke in the middle of the answer; finishStream owns the single report
     local completed = false
     local in_reasoning_phase = false  -- Track if we're currently showing reasoning
     local in_web_search_phase = false  -- Track if web search tool is executing
@@ -1091,8 +1093,14 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         if stream_error then
             -- An SSE/NDJSON error event set this; report it once, here, so error branches
             -- don't call on_complete a second time (double-handling / stacked popups).
-            if on_complete then on_complete(false, nil, stream_error) end
-            return
+            if not has_streamed_content or result == "" then
+                if on_complete then on_complete(false, nil, stream_error) end
+                return
+            end
+            -- The words the reader watched arrive stay theirs, under a notice
+            -- that says why they stop (B193). An answer its provider had
+            -- already called finished is whole.
+            if not pause.ended then interrupted_detail = stream_error end
         end
 
         if non200 then
@@ -2549,8 +2557,16 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                     scheduleUIUpdate()
                                 end
                             end
+
+                            if self.endsAnswer(event) then
+                                pause.ended = true
+                            elseif type(content) == "string" and #content > 0 then
+                                pause.ended = nil  -- (words after it: not finished yet)
+                            end
                         else
-                            logger.warn("Failed to parse JSON from SSE data:", json_str)
+                            -- Its length only: a connection that breaks leaves
+                            -- half a line of the answer here
+                            logger.warn("KOAssistant: unreadable SSE line,", #json_str, "bytes")
                         end
                     elseif line:sub(1, 6) == "event:" then
                         -- Ignore SSE event lines
@@ -2697,19 +2713,26 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                             end
                         end
                     elseif line:sub(1, #PROTOCOL_NON_200) == PROTOCOL_NON_200 then
-                        non200 = true
                         -- Prefer the clean message from the JSON error body that streamed in
                         -- before the marker (non-macOS path); mirrors the non-streaming consumer
                         -- in koassistant/request/gpt_query.lua. macOS sends only the marker (no body), so
                         -- error_body_lines is empty and we fall back to the marker text, which is
                         -- already clean ("HTTP <code>: <message>" from BaseHandler.formatNon200).
+                        -- After words of an answer the line is no refusal: the
+                        -- connection broke, and a line cut in half is all that
+                        -- error_body_lines can hold.
                         local clean = self.non200Message(line:sub(#PROTOCOL_NON_200 + 1),
-                            table.concat(error_body_lines))
-                        -- result_buffer must hold ONLY the clean message. Clear in place
-                        -- (closures hold this upvalue by reference).
-                        for _idx = #result_buffer, 1, -1 do result_buffer[_idx] = nil end
+                            not has_streamed_content and table.concat(error_body_lines) or nil)
+                        -- (cleared in place: closures hold these upvalues by reference)
                         for _idx = #error_body_lines, 1, -1 do error_body_lines[_idx] = nil end
-                        table.insert(result_buffer, clean)
+                        if has_streamed_content then
+                            stream_error = clean
+                        else
+                            non200 = true
+                            -- result_buffer must hold ONLY the clean message.
+                            for _idx = #result_buffer, 1, -1 do result_buffer[_idx] = nil end
+                            table.insert(result_buffer, clean)
+                        end
                         partial_data = data:sub(pos)
                         completed = true
                         endStream()
@@ -2798,6 +2821,25 @@ function StreamHandler:checkIfTruncated(event)
     end
 
     return false
+end
+
+--- Whether an event says the provider has finished the answer, for whatever
+--- reason: what the connection does after it takes nothing from the answer (B193).
+--- (JSON null decodes to a function: only a string is a reason.)
+--- @param event table Parsed JSON event
+--- @return boolean
+function StreamHandler.endsAnswer(event)
+    local kind = event.type
+    if kind == "message_stop" or kind == "message-end"
+            or kind == "response.completed" or kind == "response.incomplete" then
+        return true
+    end
+    local function given(holder, field)
+        return type(holder) == "table" and type(holder[field]) == "string" and holder[field] ~= ""
+    end
+    return given(type(event.choices) == "table" and event.choices[1], "finish_reason")
+        or given(event.delta, "stop_reason")
+        or given(type(event.candidates) == "table" and event.candidates[1], "finishReason")
 end
 
 --- The abnormal finish reason an event carries, if any (parity audit F059/F276):

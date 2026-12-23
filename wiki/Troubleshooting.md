@@ -103,6 +103,7 @@ The provider did not recognize the key it was sent. Under such an error, KOAssis
 3. Try **Settings → Advanced → Test Connection**.
 4. Be patient with very long requests: the plugin waits up to 15 minutes for the provider to send something, so a big X-Ray or a full-document run on a slow model is not cut off early.
 5. If the provider stopped the answer for a reason of its own (a content filter, a recitation block, a refusal), the reply says so by name instead of reporting a broken response; a partial answer is kept and marked as cut short, never saved as complete. For Gemini, see **Settings → Advanced → Provider Settings → Content Filter**.
+6. If the connection breaks in the middle of an answer that streams, what had arrived stays, with a line under it that says so. Ask for the rest in a reply, or send the question again ([Streaming](Chat-Windows#streaming)).
 
 ## A wait stops until you touch the screen
 

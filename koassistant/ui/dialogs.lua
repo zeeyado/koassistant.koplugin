@@ -3885,14 +3885,14 @@ end
 -- Why a run that reached its end saved nothing, in a sentence
 local function notSavedReason(temp_config, history)
     local why = temp_config._not_saved
-    if type(why) == "string" then
-        return T(_("Nothing was saved: %1."), why)
-    end
     local messages = history and history.getMessages and history:getMessages() or {}
     local last = messages[#messages]
     local text = last and type(last.content) == "string" and last.content or ""
-    if why and require("koassistant.api.response_parser").isIncomplete(text) then
-        return _("The answer was cut off before its end, so nothing was saved.")
+    if why and type(why) ~= "string" then
+        why = require("koassistant.api.response_parser").cutReason(text) or why
+    end
+    if type(why) == "string" then
+        return T(_("Nothing was saved: %1."), why)
     end
     if why and text:match("%S") then
         -- the model's own words (an X-Ray it declined to write)
@@ -7128,8 +7128,10 @@ if prune_book_text then
                 -- update keeps its X-Ray's depth and categories, so only a smaller
                 -- step helps it
                 local unusable_text
-                if not answer:find(ResponseParser.TRUNCATION_NOTICE, 1, true) then
+                if not is_truncated then
                     unusable_text = T(_("X-Ray not saved: %1.\n\nNothing was overwritten. Models sometimes return a broken response; trying again usually works."), xray_unusable)
+                elseif not answer:find(ResponseParser.TRUNCATION_NOTICE, 1, true) then
+                    unusable_text = T(_("X-Ray not saved: %1.\n\nNothing was overwritten. Trying again usually works."), xray_unusable)
                 elseif using_cache then
                     unusable_text = T(_("X-Ray not saved: %1.\n\nNothing was overwritten. Updating in checkpoints keeps each answer shorter; a model or plan that allows longer answers helps too."), xray_unusable)
                 else
@@ -15474,19 +15476,25 @@ local function generateSummaryCache(ui, configuration, plugin, book_metadata, on
     handlePredefinedPrompt(
         summary_action, nil, ui, configuration,
         nil, plugin, nil,
-        function(history, _config_result)
-            if history then
+        function(history, config_or_err)
+            if history and config_or_err._result_saved and not config_or_err._not_saved then
                 -- Cache is now populated, continue with original action
                 UIManager:scheduleIn(0.3, function()
                     if on_done then on_done(true) end
                 end)
-            else
-                UIManager:show(InfoMessage:new{
-                    text = section_scope and _("Section summary generation failed. Please try again.")
-                        or _("Summary generation failed. Please try again."),
-                })
-                if on_done then on_done(false) end
+                return
             end
+            -- One that was not saved (cut off, for whatever reason) is none: the
+            -- run that waits for it would go out with no summary (B193)
+            if not isUserCancel(config_or_err) then
+                local why = history and notSavedReason(config_or_err, history)
+                    or config_or_err or _("Unknown error")
+                UIManager:show(InfoMessage:new{
+                    text = T(section_scope and _("Section summary generation failed.\n\n%1")
+                        or _("Summary generation failed.\n\n%1"), why),
+                })
+            end
+            if on_done then on_done(false) end
         end,
         book_metadata
     )

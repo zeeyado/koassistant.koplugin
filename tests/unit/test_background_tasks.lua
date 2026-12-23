@@ -1726,15 +1726,23 @@ TestRunner:test("the hand-off runs: sent away, then failed, cut off, saved nothi
     TestRunner:assertEqual(last("message").text, HEAD .. "Rate limit reached.", "a failure: what and why")
     TestRunner:assertEqual(#r.calls, 0, "the caller is not called")
     TestRunner:assertFalse(BackgroundTasks.any(), "the row leaves")
-    -- the answer was cut off
-    r = away()
-    r.temp_config._not_saved = true
-    r.completion({ getMessages = function()
-        return { { role = "assistant", content = "It began" .. Parser.TRUNCATION_NOTICE } }
-    end }, r.temp_config)
-    TestRunner:assertEqual(last("message").text, HEAD .. "The answer was cut off before its end, so nothing was saved.",
-        "a cut-off answer")
-    TestRunner:assertEqual(count("confirm"), 0, "is not offered as ready")
+    -- the answer was cut off: the message says by what, for the half answer
+    -- itself is shown nowhere (B193)
+    for _idx, cut in ipairs({
+        { Parser.TRUNCATION_NOTICE, "Nothing was saved: the answer was cut off at its length limit." },
+        { Parser.interruptedNotice(require("koassistant.api.base").lostConnection("closed")),
+            "Nothing was saved: Connection lost before the answer was complete." },
+        { Parser.interruptedNotice("The model is overloaded."), "Nothing was saved: The model is overloaded." },
+        { Parser.interruptedNotice(), "Nothing was saved: the answer stopped before it finished." },
+    }) do
+        r = away()
+        r.temp_config._not_saved = true
+        r.completion({ getMessages = function()
+            return { { role = "assistant", content = "It began" .. cut[1] } }
+        end }, r.temp_config)
+        TestRunner:assertEqual(last("message").text, HEAD .. cut[2], "a cut-off answer")
+        TestRunner:assertEqual(count("confirm"), 0, "is not offered as ready")
+    end
     -- a whole answer that was not written
     r = away()
     r.completion(ANSWER, r.temp_config)

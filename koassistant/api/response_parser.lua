@@ -49,7 +49,10 @@ end
 
 --- Why an answer is not whole, in the reader's words; nil for a whole one.
 --- Whoever saves an answer asks first: the X-Ray parser's repair reads half a
---- JSON as a whole one (B362, B1029).
+--- JSON as a whole one (B362, B1029). Where the half answer itself is not
+--- shown this is all that says what happened, so what its notice names (the
+--- provider's own sentence, a lost connection) is handed on (B193). It stands
+--- inside a sentence of the caller's: no full stop at its end.
 --- @param text string|nil
 --- @return string|nil
 function ResponseParser.cutReason(text)
@@ -58,7 +61,20 @@ function ResponseParser.cutReason(text)
     if text:find(ResponseParser.TRUNCATION_NOTICE, 1, true) then
         return _("the answer was cut off at its length limit")
     end
-    return _("the answer stopped before it finished")
+    -- (a notice is one line, and its last asterisk closes it)
+    local function said(prefix)
+        local _from, to = text:find(prefix, 1, true)
+        local words = to and text:match("^([^\n]*)%*", to + 1) or ""
+        words = words:gsub("[%s%.!]+$", "")
+        return words ~= "" and words or nil
+    end
+    local stopped = said(ResponseParser.STOP_PREFIX)
+    if stopped then
+        return require("ffi/util").template(_("the provider stopped the answer early (%1)"), stopped)
+    end
+    local named = not text:find(ResponseParser.INTERRUPTED_NOTICE, 1, true)
+        and said(ResponseParser.INTERRUPTED_PREFIX .. ": ")
+    return named or _("the answer stopped before it finished")
 end
 
 --- `shown` (a rendered form of the answer `raw`) with raw's incomplete-answer

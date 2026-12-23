@@ -2215,7 +2215,7 @@ TestRunner:test("an AI Wiki that was cut off is shown and never kept: the saved 
     local ok, err = pcall(function()
         for _idx, cut in ipairs({
             { RP.TRUNCATION_NOTICE, "Nothing was saved: the answer was cut off at its length limit." },
-            { RP.interruptedNotice("overloaded"), "Nothing was saved: the answer stopped before it finished." },
+            { RP.interruptedNotice("The model is overloaded."), "Nothing was saved: The model is overloaded." },
         }) do
             for _k, ahead in ipairs({ false, true }) do
                 local what = cut[2] .. (ahead and " (in the view of a version ahead)" or "")

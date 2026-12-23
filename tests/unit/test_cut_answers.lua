@@ -16,6 +16,8 @@ request's answer alone is given here; the files are real, in a scratch folder):
 - the AI merge of section X-Rays, into the main X-Ray and into a section
 - the AI merge of another book's X-Ray
 - the AI Wiki of the selection menu: a new one and one made again
+- the summary made on the way to a run that reads it: cut off, the run does
+  not go out without it (B193)
 
 (The AI merge of two entries and the AI Wiki of an X-Ray entry are walked by
 their buttons in test_flow_xray_entry.lua.)
@@ -89,14 +91,17 @@ print("")
 print("Running: test_cut_answers")
 
 local DOC = "/mock/two_banks.epub"
-local AT_LENGTH, BEFORE_END = "the answer was cut off at its length limit", "the answer stopped before it finished"
+local AT_LENGTH = "the answer was cut off at its length limit"
+local LOST = require("koassistant.api.base").lostConnection("timeout")
 -- the ways an answer comes back not whole, as the readers of a provider's
--- answer mark it, and what a reader is told of each
+-- answer mark it, and what a reader is told of each: where the half answer is
+-- not shown, this is all that says what happened (B193)
 local CUTS = {
     { RP.TRUNCATION_NOTICE, AT_LENGTH },
-    { RP.interruptedNotice("The model is overloaded."), BEFORE_END },
-    { RP.interruptedNotice(), BEFORE_END },
-    { RP.stopNotice("SAFETY"), BEFORE_END },
+    { RP.interruptedNotice("The model is overloaded."), "The model is overloaded" },
+    { RP.interruptedNotice(LOST), "Connection lost before the answer was complete (timeout)" },
+    { RP.interruptedNotice(), "the answer stopped before it finished" },
+    { RP.stopNotice("SAFETY"), "the provider stopped the answer early (SAFETY)" },
 }
 
 -- the request's answer: what every send of the plugin gets back here
@@ -123,6 +128,20 @@ TestRunner:test("in words, for every way an answer is cut; nothing for a whole o
     TestRunner:assertEqual(RP.cutReason(""), nil)
     TestRunner:assertEqual(RP.cutReason(nil), nil)
     TestRunner:assertEqual(RP.cutReason(RP.withStopNotice("A whole answer.", "end_turn")), nil, "a normal stop")
+end)
+
+TestRunner:test("the reason is the notice's own words: nothing of the text around it, and nothing that would not read in a sentence", function()
+    for _idx, case in ipairs({
+        { "Try *again* later!", "Try *again* later", "marks inside it stay; the sentence around it has a full stop of its own" },
+        { "Quota exceeded.\n\nLimit: 50 a day...", "Quota exceeded. Limit: 50 a day", "one line, no full stops at its end" },
+        { "...", "the answer stopped before it finished", "a message of full stops says nothing" },
+    }) do
+        TestRunner:assertEqual(RP.cutReason("It said: *Response interrupted: no*." .. RP.interruptedNotice(case[1])), case[2], case[3])
+    end
+    -- the sources a provider lists stand under the notice
+    TestRunner:assertEqual(RP.cutReason("Half" .. RP.interruptedNotice("Overloaded") .. "\n\n---\n[1] *a source*"), "Overloaded")
+    TestRunner:assertEqual(RP.cutReason("Half" .. RP.stopNotice("SAFETY") .. "\n\n---\n[1] *a source*"),
+        "the provider stopped the answer early (SAFETY)")
 end)
 
 TestRunner:test("a headless run hands it to its caller, beside what came", function()
@@ -338,6 +357,65 @@ TestRunner:test("made again and cut off, the one that was there stays", function
     TestRunner:assertEqual(kept(), "The east bank, newly told.")
 end)
 
+-- ── a summary on the way to a run ───────────────────────────────────────────
+
+print("")
+print("  [the summary a run waits for]")
+
+local ContextExtractor = require("koassistant.request.context_extractor")
+local saved_extract = ContextExtractor.extractForAction
+ContextExtractor.extractForAction = function()
+    return { full_document = "The ferry crossed at dusk.", book_text = "The ferry crossed at dusk." }
+end
+local PART = { label = "Part 1", cache_key = "section:summary:Part 1", start_page = 1, end_page = 9, page_summary = "pp 1" }
+
+--- The summary of a book or a part of it: what the run that waits is told
+--- (true: it goes out), and what the reader reads
+local function summary(text, err, part)
+    ActionCache.clearSummaryCache(DOC)
+    ActionCache.clear(DOC, PART.cache_key)
+    ActionCache.clear(DOC, "summarize_full_document")
+    answer = { text = text, err = err }
+    rec.stack, rec.shown = {}, {}
+    local c = config()
+    c.features.enable_book_text_extraction = true
+    c.features._section_scope = part and PART or nil
+    local told
+    local UIManager = require("ui/uimanager")
+    local schedule, later = UIManager.scheduleIn, {}
+    UIManager.scheduleIn = function(_self, _seconds, fn) later[#later + 1] = fn end
+    Dialogs.generateSummaryCache(ui, c, nil, { title = "Two Banks", author = "", file = DOC },
+        function(ok) told = ok end, part and PART or nil)
+    for i = 1, #later do later[i]() end  -- (the run goes on a moment later)
+    UIManager.scheduleIn = schedule
+    local entry = part and ActionCache.get(DOC, PART.cache_key) or ActionCache.getSummaryCache(DOC)
+    return told, said(), entry and entry.result
+end
+
+TestRunner:test("cut off, there is none: the run does not go out, and the message says why", function()
+    for _idx, part in ipairs({ false, true }) do
+        local HEAD = part and "Section summary generation failed.\n\n" or "Summary generation failed.\n\n"
+        for _k, cut in ipairs(CUTS) do
+            local told, message, saved_now = summary("The ferry cro" .. cut[1], nil, part)
+            TestRunner:assertEqual(saved_now, nil, "nothing is saved: " .. cut[2])
+            TestRunner:assertEqual(told, false, "the run that waits: " .. cut[2])
+            TestRunner:assertEqual(message, HEAD .. "Nothing was saved: " .. cut[2] .. ".")
+        end
+        local told, message = summary(nil, "HTTP 529: Overloaded", part)
+        TestRunner:assertEqual(told, false)
+        TestRunner:assertEqual(message, HEAD .. "HTTP 529: Overloaded", "a request that failed says why too")
+        told, message = summary(nil, "Request cancelled by user.", part)
+        TestRunner:assertEqual(told, false)
+        TestRunner:assertTrue(message == nil or message:find("generation failed", 1, true) == nil,
+            "a reader who stopped it is told nothing: " .. tostring(message))
+        local saved_now
+        told, message, saved_now = summary("The ferry crossed, and nobody spoke.", nil, part)
+        TestRunner:assertEqual(saved_now, "The ferry crossed, and nobody spoke.", "a whole one is saved")
+        TestRunner:assertEqual(told, true, "and the run goes on: " .. tostring(message))
+    end
+end)
+
+ContextExtractor.extractForAction = saved_extract
 BTR.queryWith = saved_query
 ChatGPTViewer.new = real_viewer_new
 rec:restore()
