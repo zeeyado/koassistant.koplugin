@@ -564,10 +564,11 @@ end
 
 --- What a run wants, with each kind's state: the action's declarations for
 --- its book (Gates.needs), a set of picked books (needsForSet), or an
---- explicit list of kinds (a pick that is not an action). With opts.kinds,
---- opts.providers lists every provider the data reaches (the image action
---- with its prompt writer: the writer's and the image provider's); a kind's
---- state is the strictest of theirs (Never, then Ask, then Allow).
+--- explicit list of kinds (a pick that is not an action). opts.providers
+--- lists every provider the data reaches (the image action with its prompt
+--- writer: the writer's and the image provider's; a run whose summary another
+--- model makes first: that one's and the answer's); a kind's state is the
+--- strictest of theirs (Never, then Ask, then Allow).
 --- @return table needs, number|nil never_books (sets only)
 function DataAccess.needsFor(action, opts)
     action = action or {}
@@ -616,15 +617,24 @@ function DataAccess.needsFor(action, opts)
         end
         return needs
     end
-    return Gates.needs(action, ctx, { source = opts.source, stamps = opts.stamps, nearby = opts.nearby,
+    local needs = Gates.needs(action, ctx, { source = opts.source, stamps = opts.stamps, nearby = opts.nearby,
         exists = opts.exists })
+    for _p, provider in ipairs(opts.providers or {}) do
+        ctx.provider = provider
+        for _idx, n in ipairs(needs) do
+            local s, l = Gates.resolve(n.kind, ctx)
+            -- (declined for this run: Gates.needs has settled what that means)
+            if l ~= "once" and STATE_RANK[s] > STATE_RANK[n.state] then n.state, n.layer = s, l end
+        end
+    end
+    return needs
 end
 
 --- The funnel: resolve what the run wants, refuse a required kind on Never,
 --- ask for the kinds on Ask, then run.
 --- opts: features (the config the run uses), provider (the dispatch provider),
---- providers + provider_name (with kinds: every provider the data reaches, and
---- the words that name them in the question), decline_once (see ask),
+--- providers + provider_name (every provider the data reaches, and the words
+--- that name them in the question), decline_once (see ask),
 --- path (the book's file, nil = no book), ui, action_name, source, stamps,
 --- nearby, amounts (kind = line), note, standing_only, kinds (an explicit list
 --- of kinds, for a pick that is not an action), books (a set, see needsForSet),
@@ -1274,7 +1284,10 @@ end
 --- @param pictures table|nil  the pictures that go with the run (B085),
 ---   PictureMenu.ofRun's: { passage = the record of the one that is its passage,
 ---   records = all, path = the book they are of }
-function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn, pictures)
+--- @param to string|nil  the provider the run goes to, from a caller that asks
+---   before the run's picks are on its configuration (the search of the book:
+---   Dialogs.runTarget); nil = worked out here, by the same function
+function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn, pictures, to)
     local cf = features or {}
     -- The book this request is about (the dispatch's own per-book rule): a
     -- book-level request names its target, a highlight belongs to the open
@@ -1305,8 +1318,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn,
             path = cf.book_metadata and cf.book_metadata.file
         end
     end
-    local provider = require("koassistant.ui.dialogs").effectiveDispatchProvider(
-        cf, action, action.provider or (config and config.provider))
+    local provider = to or require("koassistant.ui.dialogs").runTarget(action, config, { ui = ui }).provider
     local sm = cf._source_mode
     -- A refusal or a Cancel: the chat this run would have opened never starts
     -- (an input dialog closes before its action dispatches), so the chat's

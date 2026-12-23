@@ -6073,7 +6073,8 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
     local Gates = require("koassistant.request.privacy_gates")
     local xray_stamps = Gates.stampedKinds(self.metadata)
     require("koassistant.ui.data_access").withAccess(self.metadata.plugin, nil, {
-        features = config.features, provider = config.provider, path = file, ui = self.ui,
+        features = config.features, provider = Dialogs.runTarget(wiki_action, config, { ui = self.ui }).provider,
+        path = file, ui = self.ui,
         kinds = Gates.stampedList(self.metadata), action_name = _("AI Wiki"),
         amounts = { book_text = _("this X-Ray entry, built from the book's text"),
             highlights = _("this X-Ray entry, built with your highlights"),

@@ -1588,6 +1588,7 @@ TestRunner:test("an AI Wiki opened from a list leaves the list showing: no entry
     package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) o._widget = "wiki"; return o end,
         wikiExport = function() return {} end, wikiInfo = function() end }
     package.loaded["koassistant.ui.dialogs"] = {
+        runTarget = function(_action, config) return { provider = config.provider } end,
         executeActionForResult = function(_action, _text, _ui, _config, _plugin, _bm, done) done("A grafter.", {}) end,
     }
     ActionCache.clearWikiEntry = function() end
@@ -1637,6 +1638,7 @@ TestRunner:test("an AI Wiki made in a version ahead of the reader stays with tha
         wikiExport = function() return {} end, wikiInfo = function() end }
     local n = 0
     package.loaded["koassistant.ui.dialogs"] = {
+        runTarget = function(_action, config) return { provider = config.provider } end,
         executeActionForResult = function(_action, _text, _ui, _config, _plugin, _bm, done)
             n = n + 1
             done("Answer " .. n, { model = "mock-model" })

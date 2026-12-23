@@ -543,15 +543,14 @@ TestRunner:test("the Quick default of a run is its own book's, never the open bo
     if not ok then error(err, 0) end
 
     -- every reader of the default in the dialogs asks that function: the
-    -- input window's chip (at open, and after its editor), the direct tap's
-    -- seed and its search decision
+    -- input window's chip (at open, and after its editor) and the direct tap's
+    -- seed, which decides what the tap searches too (B1012)
     local dialogs = read("koassistant/ui/dialogs.lua")
     local _a, asks = dialogs:gsub("%.quickDefaultSettings%(", "")
     local _b, resolves = dialogs:gsub("%.resolveQuickAnswerDefault%(", "")
-    TestRunner:assertEqual(asks, 4, "four readers ask the one function")
-    TestRunner:assertEqual(resolves, 4, "and no reader resolves the default with a book rule of its own")
-    local seed = dialogs:find('and require("koassistant.books.book_settings").resolveQuickAnswerDefault(\n'
-        .. '                    require("koassistant.books.book_settings").quickDefaultSettings(tf, ui), tf) then', 1, true)
+    TestRunner:assertEqual(asks, 3, "three readers ask the one function")
+    TestRunner:assertEqual(resolves, 3, "and no reader resolves the default with a book rule of its own")
+    local seed = dialogs:find("and BookSettings.resolveQuickAnswerDefault(BookSettings.quickDefaultSettings(f, ui), f) then", 1, true)
     TestRunner:assertTrue(seed ~= nil, "the direct tap's seed")
 end)
 

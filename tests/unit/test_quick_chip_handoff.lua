@@ -9,8 +9,8 @@
 -- and the default turned Quick on again.
 --
 -- These tests run the hand-off itself: the tap's own lines (what the window adds
--- to the run, and its one writer) and the direct-entry block, cut from
--- dialogs.lua, then the real bake.
+-- to the run, and its one writer), cut from dialogs.lua, the direct-entry rule
+-- the dispatch asks (Dialogs.settleDirectEntry), then the real bake.
 --
 -- Run: lua tests/unit/test_quick_chip_handoff.lua  (or lua tests/run_tests.lua --unit)
 
@@ -56,9 +56,9 @@ local windowPart = cut("local from_window = { typed = additional_input, state = 
 local function tapLines(configuration)
     Dialogs.putWindowState(configuration.features, windowPart(configuration.features, "", false))
 end
--- handlePredefinedPrompt's block that tells a direct entry from a window's tap
-local entryBlock = cut("do\n        local tf = temp_config.features\n        if tf and tf._quick_answer_active == nil",
-    "-- Minimal popup: consume its dispatch-scoped transients.", "temp_config, prompt, ui", "the direct-entry block")
+-- The dispatch tells a direct entry from a window's tap by the one rule, on the
+-- request's own copy
+assert(src:find("\n    settleDirectEntry(temp_config.features, prompt, ui)\n", 1, true), "the dispatch asks the direct-entry rule")
 
 -- A Quick preset whose model is on another provider: the bake's provider says
 -- whether the preset was applied
@@ -73,12 +73,12 @@ local function features(over)
     return f
 end
 
---- The run after the hand-off: handlePredefinedPrompt's copy, its direct-entry
---- block, the bake. Returns "quick" or "plain", and the chat's own features.
+--- The run after the hand-off: handlePredefinedPrompt's copy, the direct-entry
+--- rule, the bake. Returns "quick" or "plain", and the chat's own features.
 local function run(f, action)
     local temp = { features = {} }
     for k, v in pairs(f) do temp.features[k] = v end
-    entryBlock(temp, action, nil)
+    Dialogs.settleDirectEntry(temp.features, action, nil)
     local cfg = { provider = "anthropic", model = "claude-sonnet-5", provider_settings = {}, features = temp.features }
     Dialogs._buildUnifiedRequestConfig(cfg, nil, action, nil)
     return cfg.provider == "gemini" and "quick" or "plain", temp.features

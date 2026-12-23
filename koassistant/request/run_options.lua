@@ -485,6 +485,21 @@ end
 -- source config is dropped too: a new dispatch starts a new chat.
 -- ---------------------------------------------------------------------------
 
+--- The provider and model a configuration stands on, under what an earlier
+--- dispatch wrote on it (a window's configuration carries its run's): what the
+--- next run from it starts with, before its own picks.
+--- @param config table
+--- @param features table|nil  whose stash counts (nil = the configuration's own)
+--- @return string|nil provider, string|nil model
+function RunOptions.baseTarget(config, features)
+    config = config or {}
+    local st = (features or config.features or {})._model_stash
+    if type(st) == "table" and type(st.orig) == "table" then
+        return st.orig.provider or nil, st.orig.model or nil
+    end
+    return config.provider, config.model
+end
+
 --- Undo the previous dispatch's model writes and open this dispatch's stash.
 --- Call once per predefined dispatch, right after createTempConfig (which
 --- copied the source config and applied the action's provider pin; the caller
@@ -493,16 +508,13 @@ function RunOptions.beginDispatch(temp_config, source_config, action)
     local tf = temp_config and temp_config.features
     if type(tf) ~= "table" then return end
     local src = source_config or {}
-    temp_config.provider = src.provider
-    temp_config.model = src.model
+    temp_config.provider, temp_config.model = RunOptions.baseTarget(src, tf)
     if action and action.provider and type(temp_config.provider_settings) == "table" then
         temp_config.provider_settings[action.provider] =
             src.provider_settings and src.provider_settings[action.provider]
     end
     local st = tf._model_stash
     if type(st) == "table" and type(st.orig) == "table" then
-        temp_config.provider = st.orig.provider or nil
-        temp_config.model = st.orig.model or nil
         for prov, val in pairs(st.ps or {}) do
             temp_config.provider_settings = temp_config.provider_settings or {}
             -- Clone: the per-provider tables are shared with the source config

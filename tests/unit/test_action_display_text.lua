@@ -281,7 +281,7 @@ TestRunner:test("the input window's book mark is the source popup's own default"
     -- with the window's chips; a run with the popup skipped hands the same chip
     TestRunner:eq(select(2, src:gsub("\n        local function showSourcePopup%(is_hl%)\n", "")), 1)
     TestRunner:eq(select(2, src:gsub("showSourcePopup%(", "")), 4, "its definition and the window's three calls")
-    TestRunner:eq(select(2, src:gsub("tools = session_book_tools == true,\n", "")), 2,
+    TestRunner:eq(select(2, src:gsub("[ {]tools = session_book_tools == true", "")), 2,
         "the popup's default, and the run with the popup skipped")
     TestRunner:has(src, "search_default = default ~= nil and default.search == true,")
     -- the default itself: the action's half, the place's half, the chip, Quick
@@ -299,7 +299,7 @@ TestRunner:test("the input window's book mark is the source popup's own default"
     TestRunner:has(main_src, "local smart_row_shown = opts.for_highlight == true\n"
         .. '      and require("koassistant.prompts.action_service").offersBookSearch(action)')
     TestRunner:has(main_src,
-        'require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(configuration, self.ui, { offer = true })')
+        'require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(target.config, self.ui, { offer = true })')
 end)
 
 -- ── The crossed-out marks (B920) ────────────────────────────────────────────

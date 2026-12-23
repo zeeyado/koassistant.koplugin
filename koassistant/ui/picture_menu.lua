@@ -166,26 +166,17 @@ function PictureMenu.ofMessage(text, features)
     return collect(Pictures.passage(features, text), true)
 end
 
---- Where a run or a typed message goes: the provider, and the model by the name
---- the request carries. As the dispatch works it out (Gates.dispatchTarget),
---- the reader's Quick default of a run started without the input window
---- included: the dispatch seeds that only after its questions.
+--- Where a run or a typed message goes (Dialogs.runTarget): the provider, and
+--- the model by the name the request carries.
 --- @param action table|nil  nil = a typed message
 --- @param variant table|nil  the run option it goes out with
-function PictureMenu.target(action, config, variant, ui)
-    local BookSettings = require("koassistant.books.book_settings")
-    local own = { _run_variant = variant or false }
-    local features = setmetatable(own, { __index = config.features or {} })
-    if action and action.accept_quick_answer == true and features._quick_answer_active == nil
-            and features._reasoning_override_active == nil and features._model_override_active == nil then
-        own._quick_answer_active = BookSettings.resolveQuickAnswerDefault(
-            BookSettings.quickDefaultSettings(features, ui), features) == true
-    end
-    local provider, model = config.provider or config.default_provider, config.model
-    if action and action.provider then provider, model = action.provider, action.model end
-    provider, model = require("koassistant.request.privacy_gates").dispatchTarget(features, action, provider, model)
-    model = ModelConstraints.dispatchModel({ provider = provider, model = model, features = config.features })
-    return provider, require("koassistant.request.model_lists").retiredReplacement(provider, model) or model
+--- @param from_window table|nil  the window that starts it, where its picks are
+---   not on the configuration yet
+function PictureMenu.target(action, config, variant, ui, from_window)
+    local to = require("koassistant.ui.dialogs").runTarget(action, config,
+        { run_variant = variant or false, from_window = from_window, ui = ui })
+    local model = ModelConstraints.dispatchModel({ provider = to.provider, model = to.model, features = config.features })
+    return to.provider, require("koassistant.request.model_lists").retiredReplacement(to.provider, model) or model
 end
 
 --- The run option a run with pictures goes out with: the reader's own, and in
@@ -202,13 +193,14 @@ function PictureMenu.variant(features, pictures, variant)
 end
 
 --- The model question of a run, before anything is asked about what it sends.
---- @param opts table { variant = the run option it goes out with, ui, on_cancel }
+--- @param opts table { variant = the run option it goes out with, from_window =
+---   the window that starts it (PictureMenu.target), ui, on_cancel }
 --- @param go function  runs after an answer (the caller comes through here again)
 --- @return boolean true when the question is up
 function PictureMenu.askForRun(plugin, action, config, pictures, opts, go)
     local features = config.features
     if features._picture_model and features._picture_model.anyway then return false end
-    local provider, model = PictureMenu.target(action, config, opts.variant, opts.ui)
+    local provider, model = PictureMenu.target(action, config, opts.variant, opts.ui, opts.from_window)
     return PictureMenu.askModel(plugin, {
         provider = provider, model = model, on_cancel = opts.on_cancel,
         pick = function(new_provider, new_model)

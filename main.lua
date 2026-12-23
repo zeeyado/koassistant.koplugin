@@ -9501,7 +9501,7 @@ function AskGPT:_checkRequirements(action, target_file, run_provider)
   local Gates = require("koassistant.request.privacy_gates")
   local pf = target_file or (self.ui and self.ui.document and self.ui.document.file)
   local gate = Gates.context(features,
-    Gates.dispatchProvider(features, action, run_provider or action.provider or features.provider),
+    run_provider or Gates.dispatchProvider(features, action, action.provider or features.provider),
     { path = pf, ui = self.ui })
   local function refuse(kind, layer)
     require("koassistant.ui.data_access").refuse(self, { kind = kind, layer = layer,
@@ -10075,23 +10075,22 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   -- trust for the provider the action really goes to, then the switch. A text
   -- source is offered unless the value is Never (B395 slice 2): on Ask the
   -- Run button asks the question for the chosen source.
-  -- Judged on what THIS run was started with (B1003): a model picked at a long
-  -- press or in the chat window sends it to that model's provider, which the
-  -- question names. A door with no window has none of a chat's picks, whatever
-  -- an earlier chat left on the shared table.
-  local function runFeatures()
-    local f = {}
-    for k, v in pairs(configuration and configuration.features or {}) do f[k] = v end
-    require("koassistant.ui.dialogs").putWindowState(f, opts.from_window or { state = {} })
-    f._run_variant = opts.run_variant
-    return f
+  -- Judged on what THIS run was started with (B1003) and where it goes
+  -- (Dialogs.runTarget, B1012): a model picked at a long press or in the chat
+  -- window, the action's own, or the Quick preset's sends it to that model's
+  -- provider, which the question names. A door with no window has none of a
+  -- chat's picks, whatever an earlier chat left on the shared table.
+  local function runTarget()
+    return require("koassistant.ui.dialogs").runTarget(action, configuration, {
+      run_variant = opts.run_variant or false,
+      from_window = opts.from_window or { state = {} }, ui = self_ref.ui })
   end
-  local features = runFeatures()
+  local target = runTarget()
+  local features = target.features
   local text_extraction_enabled, text_never_layer
   do
     local Gates = require("koassistant.request.privacy_gates")
-    local state, layer = Gates.resolve("book_text", Gates.context(features,
-      Gates.dispatchProvider(features, action, action.provider or features.provider),
+    local state, layer = Gates.resolve("book_text", Gates.context(features, target.provider,
       { ds = self.ui and self.ui.doc_settings, path = self.ui and self.ui.document and self.ui.document.file }))
     text_extraction_enabled = state ~= "never"
     if state == "never" then text_never_layer = layer end
@@ -10209,7 +10208,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     -- The row is offered while book text is on Ask (the Run button asks); the
     -- gather itself still needs the answer (B395 slice 2)
     smart_eligible, smart_block_reason =
-        require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(configuration, self.ui, { offer = true })
+        require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(target.config, self.ui, { offer = true })
   end
 
   -- State (persists across rebuilds)
@@ -11016,7 +11015,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             -- A private copy: the question's Allow once must ride state.data_once
             -- into the run's own config and never stay on the shared one (it did,
             -- and later runs passed the gate without a question; 2026-10-19)
-            local da_feats = runFeatures()
+            local da_target = runTarget()
             local da_amount
             if state.scope == "full" and not is_to_position then
               da_amount = _("the whole text of this book")
@@ -11031,10 +11030,9 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               da_amount = _("text from this book, up to your reading position")
             end
             local da_opts = {
-              features = da_feats, ui = self_ref.ui,
+              features = da_target.features, ui = self_ref.ui,
               path = self_ref.ui and self_ref.ui.document and self_ref.ui.document.file,
-              provider = require("koassistant.request.privacy_gates").dispatchProvider(
-                da_feats, action, action.provider or da_feats.provider),
+              provider = da_target.provider,
               action_name = action.text or action_id,
               source = state.source == "section_summary" and "full_text" or state.source,
               amounts = { book_text = da_amount },
@@ -11042,6 +11040,17 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               -- (the popup is closed by then: the run will not happen)
               on_cancel = opts.on_cancel, on_refused = opts.on_cancel,
             }
+            if state.source == "section_summary" then
+              -- The section's summary is made first, by the usual model from
+              -- the section's text (_generateSummaryAndContinue): where that is
+              -- another provider than the answer's, the question names both
+              local maker = require("koassistant.ui.dialogs").summaryProvider(configuration, self_ref.ui)
+              if maker ~= da_target.provider then
+                da_opts.providers = { maker, da_target.provider }
+                da_opts.provider_name = T(_("%1, to make the summary, and to %2, for the answer"),
+                  self_ref:getProviderDisplayName(maker), self_ref:getProviderDisplayName(da_target.provider))
+              end
+            end
             local da_needs = DA.needsFor(action, da_opts)
             local da_plan = DA.plan(da_needs)
             if da_plan.refused or #da_plan.asked > 0 then
@@ -16146,7 +16155,7 @@ function AskGPT:_xrayBackgroundConsentState(action, features, run_provider, once
   if action.use_book_text == false then return "never" end
   local Gates = require("koassistant.request.privacy_gates")
   local ctx = Gates.context(features,
-    Gates.dispatchProvider(features, action, run_provider or action.provider or features.provider),
+    run_provider or Gates.dispatchProvider(features, action, action.provider or features.provider),
     { ds = self.ui and self.ui.doc_settings })
   if type(once) == "table" then
     ctx.once = {}
@@ -16409,8 +16418,8 @@ function AskGPT:_fireXrayAutoUpdate(opts)
       local update_amounts = { book_text = _("text from this book, up to your reading position") }
       require("koassistant.ui.data_access").withAccess(self, action, {
         features = da_feats, path = file, ui = self.ui,
-        provider = Gates.dispatchProvider(cf, action,
-          (opts.run_variant and opts.run_variant.provider) or action.provider or cf.provider),
+        provider = opts.run_variant and opts.run_variant.provider
+          or Gates.dispatchProvider(cf, action, action.provider or cf.provider),
         action_name = action.text or _("X-Ray"), kinds = self:_xrayBuildKinds(file, update_amounts),
         required = true,
         amounts = update_amounts,
@@ -17185,7 +17194,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
       or _("text from this book, read in checkpoints") }
     local da_opts = {
       features = da_feats, path = file, ui = self.ui,
-      provider = Gates.dispatchProvider(cf, action, run_provider or action.provider or cf.provider),
+      provider = run_provider or Gates.dispatchProvider(cf, action, action.provider or cf.provider),
       action_name = action.text or _("X-Ray"),
       kinds = self:_xrayBuildKinds(file, build_amounts, build_opts and build_opts.rebuild),
       required = true,
@@ -21674,7 +21683,7 @@ function AskGPT:_withPageAccess(translate_action, features, provider, run)
   require("koassistant.ui.data_access").withAccess(self, translate_action, {
     features = features,
     provider = machine and MachineTranslate.PROVIDER
-      or Dialogs.effectiveDispatchProvider(features, translate_action, provider),
+      or Dialogs.runTarget(translate_action, { provider = provider, features = features }, { ui = self.ui }).provider,
     provider_name = machine and MachineTranslate.LABEL or nil,
     path = file, ui = self.ui,
     kinds = { "nearby_text" },

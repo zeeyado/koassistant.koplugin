@@ -131,7 +131,7 @@ TestRunner:test("the AI Wiki from a selection asks for the text around it before
             end
             return require(name)
         end,
-        effectiveDispatchProvider = Dialogs.effectiveDispatchProvider,
+        runTarget = Dialogs.runTarget,
         dropDispatchTransients = Dialogs.dropDispatchTransients,
         _ = function(x) return x end,
         plugin = {}, ui = {}, document_path = "/books/a.epub",
@@ -154,6 +154,9 @@ TestRunner:test("the AI Wiki from a selection asks for the text around it before
     TestRunner:assertEqual(o.path, "/books/a.epub")
     TestRunner:assertEqual(o.provider, "anthropic")
     TestRunner:assertEqual(o.action_name, "AI Wiki")
+    env.action = { id = "wiki", text = "AI Wiki", provider = "gemini", model = "gemini-x" }
+    ask(function() end)
+    TestRunner:assertEqual(calls[2].opts.provider, "gemini", "the action's own model: the question names its company (B1012)")
     o.on_cancel()
     TestRunner:assertEqual(env.configuration.features._selection_context_window, nil, "a Cancel drops the window")
     TestRunner:assertEqual(env.configuration.features._run_variant, nil, "and the run option")

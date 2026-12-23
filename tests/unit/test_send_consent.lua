@@ -641,29 +641,34 @@ TestRunner:test("the source popup's Allow once rides into every scope's run and 
     TestRunner:assertTrue(read ~= nil and start ~= nil and read < start,
         "from the pick as it is read after the question")
     local asker = src:sub(a, b)
-    TestRunner:assertEqual(asker:find("local da_feats = configuration.features", 1, true), nil,
+    TestRunner:assertTrue(asker:find("local da_target = runTarget()", 1, true) ~= nil,
+        "where the run goes, asked again at the Run button")
+    TestRunner:assertTrue(asker:find("features = da_target.features, ui = self_ref.ui,", 1, true) ~= nil,
         "the question's features table is a copy, so its once-grant never lingers on the shared config")
-    TestRunner:assertEqual(asker:find("local da_feats = runFeatures()", 1, true) ~= nil, true, "the copy")
+    TestRunner:assertTrue(asker:find("provider = da_target.provider,", 1, true) ~= nil, "and it names that provider")
     -- the copy itself: the shared table with the window's part and the run option the popup was opened
     -- with, so the question names the company the run goes to (B1003), and the shared table untouched
     local popup = src:sub((src:find("\nfunction AskGPT:_showUnifiedActionPopup(", 1, true)))
-    local copy = assert(popup:match("\n  (local function runFeatures%(%)\n.-\n  end)\n"), "runFeatures")
-    local Dialogs = require("koassistant.ui.dialogs")
+    local copy = assert(popup:match("\n  (local function runTarget%(%)\n.-\n  end)\n"), "runTarget")
+    require("koassistant.ui.dialogs")
     local GEMINI = { provider = "gemini", model = "gemini-x" }
-    local shared = { features = { is_book_context = true, _session_book_info = true, _run_variant = { quick = true } } }
-    local function run(opts)
-        return assert(load("local configuration, opts, require = ...\n" .. copy .. "\nreturn runFeatures()", "runFeatures"))(
-            shared, opts, function(name)
-                return name == "koassistant.ui.dialogs" and { putWindowState = Dialogs.putWindowState } or require(name)
-            end)
+    local shared = { provider = "anthropic", model = "claude-x",
+        features = { is_book_context = true, _session_book_info = true, _run_variant = { quick = true } } }
+    local function run(opts, action)
+        return assert(load("local configuration, opts, action, self_ref = ...\n" .. copy .. "\nreturn runTarget()", "runTarget"))(
+            shared, opts, action or { id = "a" }, { ui = nil })
     end
-    local f = run({ run_variant = GEMINI, from_window = { state = { _session_book_info = false } } })
-    TestRunner:assertEqual(f._run_variant, GEMINI, "the run option")
-    TestRunner:assertEqual(f._session_book_info, false, "the window's switch")
-    TestRunner:assertEqual(f.is_book_context, true, "over the shared settings")
-    f = run({})
-    TestRunner:assertEqual(f._run_variant, nil, "no option: none, whatever another run left on the shared table")
-    TestRunner:assertEqual(f._session_book_info, nil, "no window: none either")
+    local to = run({ run_variant = GEMINI, from_window = { state = { _session_book_info = false } } })
+    TestRunner:assertEqual(to.provider, "gemini", "a model picked at a long press: its company")
+    TestRunner:assertEqual(to.features._run_variant, GEMINI, "the run option")
+    TestRunner:assertEqual(to.features._session_book_info, false, "the window's switch")
+    TestRunner:assertEqual(to.features.is_book_context, true, "over the shared settings")
+    to = run({})
+    TestRunner:assertEqual(to.provider, "anthropic", "nothing picked: the usual one")
+    TestRunner:assertEqual(to.features._run_variant, nil, "no option: none, whatever another run left on the shared table")
+    TestRunner:assertEqual(to.features._session_book_info, nil, "no window: none either")
+    TestRunner:assertEqual(run({}, { id = "a", provider = "openai", model = "gpt-x" }).provider, "openai",
+        "the action's own model: its company (B1012)")
     TestRunner:assertEqual(shared.features._session_book_info, true, "the shared table is not written")
     TestRunner:assertEqual(shared.features._run_variant.quick, true)
 end)

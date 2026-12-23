@@ -60,7 +60,8 @@ local Dialogs = {
     extractSurroundingContext = function() return "" end,
     contextAfterLimit = function() return nil end,
     fetchSelectionContextWindow = function(_ui, text) return { around = text } end,
-    effectiveDispatchProvider = function(_features, _action, provider) return provider end,
+    -- (the action's own provider, else the one handed in: the rest of it is test_run_target.lua's)
+    runTarget = function(action, config) return { provider = action.provider or config.provider } end,
     executeDirectAction = function(_ui, action, text, config, _plugin, opts)
         runs[#runs + 1] = { action = action, text = text, config = config, opts = opts }
     end,

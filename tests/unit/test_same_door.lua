@@ -112,8 +112,8 @@ local DataAccess = require("koassistant.ui.data_access")
 local kept_ask = DataAccess.askForDispatch
 local asks = {}
 local ask_mode = "nothing"   -- "nothing" = nothing to ask; "continue"; "cancel"
-DataAccess.askForDispatch = function(plugin, action, features, ui, config, run_fn)
-    asks[#asks + 1] = { action = action, features = features, config = config,
+DataAccess.askForDispatch = function(plugin, action, features, ui, config, run_fn, _pictures, to)
+    asks[#asks + 1] = { action = action, features = features, config = config, to = to,
         source = features._source_mode, scope = features._tool_reading_scope }
     if ask_mode == "nothing" then return false end
     if ask_mode == "continue" then run_fn() end
@@ -430,6 +430,7 @@ TestRunner:test("runWithSource: a run option's model runs the search too, or the
     TestRunner:assertTrue(gathers[1].config ~= cfg, "on a copy")
     TestRunner:assertEqual(gathers[1].config.features, cfg.features, "that shares the run's features")
     TestRunner:assertEqual(asks[1].config.provider, "openai", "and the question is judged for it")
+    TestRunner:assertEqual(asks[1].to, "openai", "and names it")
     TestRunner:assertEqual(ran[1].passages, "PASSAGES")
     -- that model cannot search: the book's text, the part the scope names
     reset(); can_search = false; cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui, { run_variant = rv })
@@ -465,10 +466,32 @@ TestRunner:test("runDefaultSource: a run nobody picked for takes what the popup 
     Dialogs.runDefaultSource(spec, { tools = false })
     TestRunner:assertEqual(#gathers, 0)
     TestRunner:assertEqual(#ran, 1)
-    reset(); cfg = config(); spec, ran = runSpec(with(EXPLAIN, { accept_quick_answer = true }), cfg, ui)
-    Dialogs.runDefaultSource(spec, { quick_on = true })
-    TestRunner:assertEqual(#gathers, 0)
+    -- (Quick on by default, the book's own value of it, a long press's pick, the window's chip)
+    local QUICK = with(EXPLAIN, { accept_quick_answer = true })
+    local function quickRun(features, extra)
+        reset()
+        cfg = config(features)
+        spec, ran = runSpec(QUICK, cfg, ui, extra)
+    end
+    quickRun({ quick_answer_default = true })
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 0, "Quick on by default")
     TestRunner:assertEqual(#ran, 1)
+    quickRun(); book_values = { koassistant_book_quick_answer = true }
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 0, "on for this book")
+    quickRun(nil, { run_variant = { quick = true } })
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 0, "picked at a long press")
+    quickRun(nil, { from_window = { state = { _quick_answer_active = true, _session_quick_answer = true } } })
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 0, "on in the window")
+    quickRun({ quick_answer_default = true }, { from_window = { state = { _quick_answer_active = false } } })
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 1, "turned off in the window: the search")
+    quickRun({ quick_answer_default = true }, { run_variant = { quick = false } })
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 1, "turned off at a long press: the search")
     reset(); cfg = config(); spec, ran = runSpec(THEMATIC, cfg, ui)
     Dialogs.runDefaultSource(spec, {})
     TestRunner:assertEqual(#gathers, 0)

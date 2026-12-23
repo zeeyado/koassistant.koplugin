@@ -1111,6 +1111,97 @@ local function readWindowState(features)
     return { state = state }
 end
 
+-- A DIRECT entry (the highlight menu, a gesture, a Quick Actions tile: no
+-- window) must not inherit chip state: a reply-⚡ write on a shared-identity
+-- chat config can leave _session_* on the shared table, and a run's copy of it
+-- would hand it to this unrelated chat, whose replies would then silently
+-- apply it. The just-in-time *_active consumables are the signature of a run
+-- started from a window: absent all three, this is a direct entry.
+-- THE one rule: the dispatch asks it on the request's own copy, runTarget for
+-- everything that comes before the dispatch.
+-- @param f table  a copy of the run's features, written in place
+local function settleDirectEntry(f, action, ui)
+    if type(f) ~= "table" or f._quick_answer_active ~= nil
+            or f._reasoning_override_active ~= nil or f._model_override_active ~= nil then
+        return
+    end
+    f._session_quick_answer = nil
+    f._session_reasoning = nil
+    f._session_model = nil
+    -- Quick-pin touch marks are a window's (A9 (b) verify round): inherited
+    -- stale marks would exempt a facet from the preset on a direct-entry quick
+    -- request (bypass wrappers copy features wholesale)
+    f._session_web_touched = nil
+    f._session_tools_touched = nil
+    -- Quick Answer DEFAULT reaches direct entries too (maintainer 2026-08-11:
+    -- "if quick mode global is on it should touch all receptive requests
+    -- regardless of entry point"). The dialog seeds its ⚡ chip from this
+    -- resolver at open; a direct launch has no chip, so seed the request here:
+    -- accept-gated, so only the Explain-family opt-ins are receptive. Both keys
+    -- go on the REQUEST config: the consumable applies the preset at bake, the
+    -- session key greys the stream ⚡ (quick_already_active) and keeps replies
+    -- quick, exactly like a dialog-launched quick chat. (The default of the
+    -- run's own book: BookSettings.quickDefaultSettings.)
+    if action and action.accept_quick_answer == true
+            and BookSettings.resolveQuickAnswerDefault(BookSettings.quickDefaultSettings(f, ui), f) then
+        f._quick_answer_active = true
+        f._session_quick_answer = true
+    end
+end
+
+--- Where a run goes: the provider and the model its request will be sent to,
+--- worked out before the request is built, as the dispatch works it out
+--- (Gates.dispatchTarget on what the run is started with). THE one answer
+--- for all that comes before the request (B1012): the search of the book,
+--- whose rounds carry the book's passages; the question that names who gets
+--- the reader's data; what the scope and source popup offers and opens with;
+--- whether the model reads a picture. Each of them asked in its own way until
+--- then, and an action with a model of its own at another company was
+--- searched for by the main one, though its question named the other.
+--- Reads only.
+--- @param action table|nil  nil = a typed message, whose session picks count as they stand
+--- @param config table  the run's configuration before its dispatch
+--- @param opts table|nil { run_variant = the long-press option it is started with
+---   (false = none; nil = what stands on the configuration), from_window = the
+---   window that starts it (its picks reach the configuration only at the
+---   dispatch), ui }
+--- @return table { provider, model = nil for that provider's own default,
+---   features = the run's features as the dispatch will find them (a copy, to read),
+---   quick = the run takes the Quick preset,
+---   config = the configuration a request made ahead of the answer goes out
+---   with: the one given, or a copy on that provider and model which SHARES
+---   its features (what a search leaves there for the dispatch is found) }
+local function runTarget(action, config, opts)
+    config, opts = config or {}, opts or {}
+    local f = {}
+    for k, v in pairs(config.features or {}) do f[k] = v end
+    if opts.from_window then putWindowState(f, opts.from_window) end
+    -- (a window's run has the option it was started with, or none)
+    if opts.from_window or opts.run_variant ~= nil then f._run_variant = opts.run_variant or nil end
+    if action then settleDirectEntry(f, action, opts.ui) end
+    local provider, model
+    if action and action.provider then
+        provider, model = action.provider, action.model
+    else
+        provider, model = require("koassistant.request.run_options").baseTarget(config)
+        provider = provider or config.default_provider
+    end
+    provider, model = require("koassistant.request.privacy_gates").dispatchTarget(
+        f, action, provider, model, resolveQuickPresetModel)
+    local quick = f._quick_answer_active
+    if type(f._run_variant) == "table" and f._run_variant.quick ~= nil then quick = f._run_variant.quick end
+    local run_config = config
+    if provider ~= config.provider or model ~= config.model then
+        run_config = {}
+        for k, v in pairs(config) do run_config[k] = v end
+        run_config.provider, run_config.model = provider, model
+    end
+    return {
+        provider = provider, model = model, features = f, config = run_config,
+        quick = quick == true and ActionServiceModule.takesQuick(action),
+    }
+end
+
 local function dropDispatchTransients(features)
     if type(features) ~= "table" then return end
     -- A run that will not happen (the question was cancelled or refused) was
@@ -4118,43 +4209,9 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         temp_config.features._session_language = require("koassistant.prompts.system_prompts").chatLanguage(
             prompt, temp_config.features._session_language)
     end
-    -- DIRECT entries (highlight menu / gestures / QA tiles — no dialog) must not
-    -- inherit chip state: a reply-⚡ write on a shared-identity chat config can
-    -- leave _session_* on the shared table, and the copy above would hand it to
-    -- this unrelated chat, whose replies would then silently apply it
-    -- (round-2 gate CONFIRMED-1). The just-in-time *_active consumables are the
-    -- dialog-launch signature — absent all three, this is a direct entry.
-    do
-        local tf = temp_config.features
-        if tf and tf._quick_answer_active == nil
-            and tf._reasoning_override_active == nil
-            and tf._model_override_active == nil then
-            tf._session_quick_answer = nil
-            tf._session_reasoning = nil
-            tf._session_model = nil
-            -- Quick-pin touch marks are dialog-scoped (A9 (b) verify round):
-            -- inherited stale marks would exempt a facet from the preset on a
-            -- direct-entry quick request (bypass wrappers copy features wholesale)
-            tf._session_web_touched = nil
-            tf._session_tools_touched = nil
-            -- Quick Answer DEFAULT reaches direct entries too (maintainer
-            -- 2026-08-11: "if quick mode global is on it should touch all
-            -- receptive requests regardless of entry point"). The dialog seeds
-            -- its ⚡ chip from this resolver at open; a direct launch has no
-            -- chip, so seed the request here — accept-gated, so only the
-            -- Explain-family opt-ins are receptive. Both keys go on the REQUEST
-            -- config: the consumable applies the preset at bake, the session
-            -- key greys the stream ⚡ (quick_already_active) and keeps replies
-            -- quick, exactly like a dialog-launched quick chat.
-            -- (the default of the run's own book: BookSettings.quickDefaultSettings)
-            if prompt and prompt.accept_quick_answer == true
-                and require("koassistant.books.book_settings").resolveQuickAnswerDefault(
-                    require("koassistant.books.book_settings").quickDefaultSettings(tf, ui), tf) then
-                tf._quick_answer_active = true
-                tf._session_quick_answer = true
-            end
-        end
-    end
+    -- A direct entry (no window) takes none of an earlier chat's picks, and the
+    -- Quick preset where it is on by default (settleDirectEntry)
+    settleDirectEntry(temp_config.features, prompt, ui)
     -- Minimal popup: consume its dispatch-scoped transients. The block further
     -- down re-derives them for THIS action, but only when the action is
     -- REGISTERED — so an inherited copy (viewer config → switchToAction /
@@ -7605,19 +7662,6 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
     })
 end
 
--- The configuration a run's search of the book runs on: a run option's model
--- (B345) runs the gather too, so its eligibility and its book-text answer are
--- judged for the provider the passages reach. The copy shares the features
--- table: the gather's transients land where handlePredefinedPrompt reads them.
-local function gatherConfig(config, run_variant)
-    if not (config and run_variant and run_variant.provider) then return config end
-    local copy = {}
-    for k, v in pairs(config) do copy[k] = v end
-    copy.provider = run_variant.provider
-    copy.model = run_variant.model
-    return copy
-end
-
 -- A picture as the passage (B085): a search of the book reads it too, so the
 -- question about a model that reads none comes before the search, as it does
 -- at the dispatch (which then finds it answered).
@@ -7630,6 +7674,7 @@ local function pictureModelFirst(spec, again)
     if not pictures then return false, spec.run_variant end
     local variant = PictureMenu.variant(features, pictures, spec.run_variant)
     return PictureMenu.askForRun(spec.plugin, spec.action, spec.config, pictures, { variant = variant, ui = spec.ui,
+        from_window = spec.from_window,
         on_cancel = function() dropDispatchTransients(features) end }, again), variant, pictures
 end
 
@@ -7646,11 +7691,14 @@ end
 --- named), so the dispatch finds nothing left to ask. Until B974 a direct
 --- tap tried to gather before anything was asked, so on Ask it never
 --- searched: it asked, then sent the text.
+--- The search runs on the provider and the model the answer comes from, and
+--- the question names them (runTarget, B1012).
 --- @param spec table { action, action_id, text = the passage, ui, plugin,
 ---   config = the run's configuration (its features take the transients),
 ---   book = the run's book (the popup's Allow once is recorded for it),
----   run_variant = a run option (B345), run = function() that starts the
----   request on spec.config }
+---   run_variant = a run option (B345), from_window = the window that starts
+---   it (nil at a direct door), run = function() that starts the request on
+---   spec.config }
 --- @param pick table { source, scope, section_entry, data_once,
 ---   in_background = the popup's Run in background: the answer's request
 ---   leaves for the background, once the search (if any) is through }
@@ -7697,9 +7745,11 @@ local function runWithSource(spec, pick)
     -- whatever the posture. The section-extraction transient is dropped: the
     -- tools own the bound here, and the gathered bundle replaces extraction.
     features._highlight_section_scope = nil
-    local gather_config = gatherConfig(config, variant)
-    if gather_config ~= config
-            and not BookToolRunner.smartRetrievalAllowed(gather_config, spec.ui, { offer = true }) then
+    local target = runTarget(spec.action, config,
+        { run_variant = variant, from_window = spec.from_window, ui = spec.ui })
+    local can_search, why_not = BookToolRunner.smartRetrievalAllowed(target.config, spec.ui, { offer = true })
+    if not can_search and why_not ~= "consent" then
+        -- (the text on Never for that provider: the question below refuses.)
         -- No gather: the book's text instead (judged for the run's provider),
         -- the part the popup's scope names. (Until B935 the source was
         -- cleared here, and the text was read and none of it sent.)
@@ -7717,12 +7767,29 @@ local function runWithSource(spec, pick)
         -- later chat session: set only now, past the question
         features._tool_reading_scope = pick.scope == "read_so_far" and "current" or "full"
         runSmartRetrieval(spec.action, spec.action_id, spec.text, spec.ui,
-            gather_config, spec.plugin, spec.run)
+            target.config, spec.plugin, spec.run)
     end
     -- (a Cancel or a refusal drops the run's transients there, as at the dispatch)
     local asked = require("koassistant.ui.data_access").askForDispatch(spec.plugin, spec.action,
-        features, spec.ui, gather_config, gather, pictures)
+        features, spec.ui, target.config, gather, pictures, target.provider)
     if not asked then gather() end
+end
+
+--- What a run takes when nobody picks a source: defaultSource, asked for the
+--- provider and the model the run goes out with. The scope and source popup
+--- opens with it picked, at every door, and a run with the popup skipped takes
+--- it (runDefaultSource).
+--- @param spec table  runWithSource's (its action, config, ui, run_variant, from_window)
+--- @param opts table|nil { session = the chat's Spoiler chip for this run,
+---   tools = the chat's Text chip (nil = a door without it) }
+--- @return table|nil  defaultSource's answer
+local function sourceForRun(spec, opts)
+    opts = opts or {}
+    local target = runTarget(spec.action, spec.config, spec)
+    return defaultSource(spec.action, target.features, spec.ui, {
+        provider = target.provider, config = target.config,
+        session = opts.session, tools = opts.tools, quick_on = target.quick,
+    })
 end
 
 --- A passage's run that nobody picked a source for (B974): the action's
@@ -7732,21 +7799,9 @@ end
 --- otherwise nothing is recorded here: the dispatch asks the same function
 --- for the text (up to the reader's place while the run keeps to it).
 --- @param spec table as runWithSource's
---- @param opts table|nil { tools = the chat's Tools chip (nil = a door
----   without it), quick_on = Quick is on for this run, session = the chat's
----   Spoiler chip }
+--- @param opts table|nil as sourceForRun's
 local function runDefaultSource(spec, opts)
-    opts = opts or {}
-    local features = (spec.config and spec.config.features) or {}
-    local gather_config = gatherConfig(spec.config, spec.run_variant)
-    local default = defaultSource(spec.action, features, spec.ui, {
-        provider = effectiveDispatchProvider(features, spec.action,
-            gather_config and gather_config.provider),
-        session = opts.session,
-        config = gather_config,
-        tools = opts.tools,
-        quick_on = opts.quick_on,
-    })
+    local default = sourceForRun(spec, opts)
     if default and default.search then
         runWithSource(spec, {
             source = "smart_retrieval",
@@ -8709,7 +8764,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             return {
                 action = action, action_id = action_id, text = highlighted_text,
                 ui = ui_instance, plugin = plugin, config = configuration,
-                book = document_path, run_variant = run_variant, run = runAction,
+                book = document_path, run_variant = run_variant, from_window = from_window,
+                run = runAction,
             }
         end
         local function runActionWithSource(popup_state, is_hl)
@@ -8732,16 +8788,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
         -- The scope and source popup as this window opens it (its three call
         -- sites below). What it opens with picked is THE default's answer
-        -- (defaultSource, B974), and this window's part of that default is
-        -- its chips: Tools, Quick and Spoiler.
+        -- (sourceForRun, B974), and this window's part of that default is
+        -- its chips (Text, Quick and Spoiler) and the model picked in it.
         local function showSourcePopup(is_hl)
-            local D = require("koassistant.ui.dialogs")
-            local default = is_hl and D.defaultSource(action, configuration.features, ui_instance, {
-                provider = D.effectiveDispatchProvider(configuration.features, action, configuration.provider),
-                session = session_spoiler_free, config = configuration,
-                tools = session_book_tools == true,
-                quick_on = configuration.features._session_quick_answer == true,
-            }) or nil
+            local default = is_hl and require("koassistant.ui.dialogs").sourceForRun({
+                action = action, config = configuration, ui = ui_instance,
+                run_variant = run_variant, from_window = from_window,
+            }, { session = session_spoiler_free, tools = session_book_tools == true }) or nil
             plugin:_showUnifiedActionPopup(action, action_id, {
                 for_highlight = is_hl or nil,
                 search_default = default ~= nil and default.search == true,
@@ -8971,7 +9024,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- pick: what the popup would have opened with
                 require("koassistant.ui.dialogs").runDefaultSource(sourceSpec(), {
                     tools = session_book_tools == true,
-                    quick_on = configuration.features._session_quick_answer == true,
                     session = configuration.features._spoiler_free_active,
                 })
                 return
@@ -14868,7 +14920,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             end
             require("koassistant.ui.data_access").withAccess(plugin, action, {
                 features = f, path = document_path, ui = ui,
-                provider = effectiveDispatchProvider(f, action, configuration.provider),
+                provider = runTarget(action, configuration, { ui = ui }).provider,
                 kinds = { { kind = "nearby_text", required = false } },
                 action_name = _("AI Wiki"),
                 on_cancel = function() dropDispatchTransients(f) end,
@@ -15029,22 +15081,10 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- with (runDefaultSource), never a rule of this door's own.
     -- A pick re-enters with opts.source_pick, so that Try again repeats it
     -- without the popup.
+    -- (Quick on a direct tap, R4: a run option's pick, else the Quick default
+    -- for this book; the preset's "Text Search off" then leaves the search out:
+    -- runTarget says so)
     local rv = opts and opts.run_variant
-    -- Quick on a direct tap (R4): a run variant's pick, else the Quick default
-    -- for this book; the preset's "book tools off" then leaves the search out
-    local quick_direct = false
-    if action.accept_quick_answer == true then
-        if rv and rv.quick ~= nil then
-            quick_direct = rv.quick == true
-        else
-            local gf = (configuration and configuration.features) or {}
-            -- (the run's own book where it names one, B829: a window's book
-            -- beside another open book, or no book; the seed in
-            -- handlePredefinedPrompt asks the same function)
-            local QuickBook = require("koassistant.books.book_settings")
-            quick_direct = QuickBook.resolveQuickAnswerDefault(QuickBook.quickDefaultSettings(gf, ui), gf) == true
-        end
-    end
     local source_pick = opts and opts.source_pick
     local run_features = configuration and configuration.features
     if run_features and action.source_selection == true and not run_features.is_book_context
@@ -15072,11 +15112,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         end
         if source_pick == nil and plugin and plugin._showUnifiedActionPopup
                 and opensSourcePicker(action, run_features, ui) then
-            local default = defaultSource(action, run_features, ui, {
-                provider = effectiveDispatchProvider(run_features, action, configuration.provider),
-                session = run_features._spoiler_free_active, config = configuration,
-                quick_on = quick_direct,
-            })
+            local default = sourceForRun(source_spec, { session = run_features._spoiler_free_active })
             local function withPick(pick)
                 local again = {}
                 for k, v in pairs(opts or {}) do again[k] = v end
@@ -15097,9 +15133,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             return
         end
         -- The popup is skipped for this action, or there is nothing to pick
-        runDefaultSource(source_spec, {
-            quick_on = quick_direct, session = run_features._spoiler_free_active,
-        })
+        runDefaultSource(source_spec, { session = run_features._spoiler_free_active })
         return
     end
 
@@ -15107,13 +15141,13 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- custom_actions.lua about the whole book or the library, or a passage's
     -- with no popup) has no row to pick the search in: it gathers first,
     -- silently, when the session allows it (a standing Allow; posture "off"
-    -- or an ineligible session falls through to the action's normal flags). A
-    -- run option's model (B345) runs the gather too. A source the reader
+    -- or an ineligible session falls through to the action's normal flags), on
+    -- the model the answer comes from (runTarget). A source the reader
     -- picked for this run stands (a book action's own popup: until B974 the
     -- gather replaced whatever was picked there, "AI knowledge only" included).
-    local gather_config = gatherConfig(configuration, rv)
-    local pictures
-    if action.smart_retrieval == true and run_features and not run_features._source_mode then
+    local gathers = action.smart_retrieval == true and run_features ~= nil and not run_features._source_mode
+    local target, pictures
+    if gathers then
         -- (on a picture the model picked for it, B085, searches too)
         local model_asked, variant
         model_asked, variant, pictures = pictureModelFirst({ action = action, text = highlighted_text, ui = ui,
@@ -15121,15 +15155,13 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 executeDirectAction(ui, action, highlighted_text, configuration, plugin, opts)
             end)
         if model_asked then return end
-        gather_config = gatherConfig(configuration, variant)
+        target = runTarget(action, configuration, { run_variant = variant, ui = ui })
     end
-    if action.smart_retrieval == true
-            and not (run_features and run_features._source_mode)
-            and BookToolRunner.smartRetrievalAllowed(gather_config, ui)
-            and not quickToolsOff(action, gather_config and gather_config.features, quick_direct) then
+    if gathers and BookToolRunner.smartRetrievalAllowed(target.config, ui)
+            and not quickToolsOff(action, target.features, target.quick) then
         local function gather()
             runSmartRetrieval(action, action.id or (action.text or "action"), highlighted_text,
-                ui, gather_config, plugin, function()
+                ui, target.config, plugin, function()
                     -- Run option (B345), set just-in-time: the gather can be cancelled,
                     -- and a value parked on a shared config would reach a later request
                     if rv and configuration and configuration.features then
@@ -15142,7 +15174,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         -- (the search is shown the picture: what is asked about it comes first,
         -- as in runWithSource, and the dispatch finds it answered)
         if not (pictures and require("koassistant.ui.data_access").askForDispatch(plugin, action,
-                run_features, ui, gather_config, gather, pictures)) then
+                run_features, ui, target.config, gather, pictures, target.provider)) then
             gather()
         end
         return
@@ -15290,6 +15322,14 @@ local function generateSummaryCache(ui, configuration, plugin, book_metadata, on
         end,
         book_metadata
     )
+end
+
+--- Who makes a summary on the way to a run (generateSummaryCache, whose
+--- request has nothing of that run's own model): the provider the text goes to
+--- for it, for the question that comes before both.
+local function summaryProvider(configuration, ui)
+    return runTarget(require("koassistant.prompts.actions").book.summarize_full_document, configuration,
+        { run_variant = false, from_window = { state = {} }, ui = ui }).provider
 end
 
 --- Launch a chat about an artifact. Follows the Send button flow:
@@ -15652,6 +15692,12 @@ return {
     opensSourcePicker = opensSourcePicker,
     runWithSource = runWithSource,
     runDefaultSource = runDefaultSource,
+    sourceForRun = sourceForRun,
+    -- Where a run goes, for all that comes before its request (B1012), and the
+    -- rule for a run started with no window, which the dispatch asks too
+    runTarget = runTarget,
+    settleDirectEntry = settleDirectEntry,
+    summaryProvider = summaryProvider,
     rangeToPlace = rangeToPlace,
     -- Test seam (tests/unit/test_front_matter_flow.lua): what a headless run hands back
     _headlessResult = headlessResult,
