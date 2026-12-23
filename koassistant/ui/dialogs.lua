@@ -6533,9 +6533,7 @@ if prune_book_text then
                 -- every write), but the parser's repair reads it as whole: name the
                 -- cut, keep its notice under the rendered part, save nothing
                 if incomplete then
-                    xray_unusable = answer:find(RP.TRUNCATION_NOTICE, 1, true)
-                        and _("the answer was cut off at its length limit")
-                        or _("the answer stopped before it finished")
+                    xray_unusable = RP.cutReason(answer)
                     display_answer = RP.withNoticeOf(display_answer, answer)
                     cache_answer = nil
                 end
@@ -15075,26 +15073,28 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             }, run)
         end
 
-        local function showWikiArtifact(wiki_text)
+        local keepAndShow
+        -- @param unsaved table|nil an entry the book does not keep (keepAndShow):
+        --   its title says so, and there is nothing to delete
+        local function showWikiArtifact(wiki_text, unsaved)
             local Notification = require("ui/widget/notification")
+            local entry = unsaved or ActionCache.getWikiEntry(document_path, wiki_category, normalized)
+            local wiki_title = T(_("AI Wiki: %1"), normalized)
             local wiki_viewer = ChatGPTViewer:new{
-                title = T(_("AI Wiki: %1"), normalized),
+                title = unsaved and (wiki_title .. " · " .. _("not saved")) or wiki_title,
                 text = wiki_text,
                 simple_view = true,
                 cache_type_name = _("AI Wiki"),
                 configuration = configuration,
                 cache_metadata = ChatGPTViewer.wikiExport(normalized, book_metadata and book_metadata.title,
-                    book_metadata and book_metadata.author,
-                    ActionCache.getWikiEntry(document_path, wiki_category, normalized)),
-                _info_text = ChatGPTViewer.wikiInfo(plugin,
-                    ActionCache.getWikiEntry(document_path, wiki_category, normalized)),
+                    book_metadata and book_metadata.author, entry),
+                _info_text = ChatGPTViewer.wikiInfo(plugin, entry),
                 on_regenerate = function()
                     askWikiAccess(function()
                     executeActionForResult(action, highlighted_text, ui, configuration, plugin, book_metadata,
                         function(result, meta)
                             if result then
-                                ActionCache.setWikiEntry(document_path, wiki_category, normalized, result, meta)
-                                showWikiArtifact(result)
+                                keepAndShow(result, meta)
                             else
                                 UIManager:show(InfoMessage:new{
                                     text = _("Failed to regenerate wiki entry"),
@@ -15105,22 +15105,37 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                     end)
                 end,
                 regenerate_label = _("Regenerate"),
-                on_delete = function()
+                on_delete = not unsaved and function()
                     ActionCache.clearWikiEntry(document_path, wiki_category, normalized)
                     UIManager:show(Notification:new{
                         text = _("AI Wiki deleted"),
                         timeout = 2,
                     })
-                end,
+                end or nil,
                 _plugin = plugin,
                 _artifact_file = document_path,
                 _artifact_key = wiki_key,
                 _artifact_book_title = book_metadata and book_metadata.title,
                 _artifact_book_author = book_metadata and book_metadata.author,
                 on_launch_chat = plugin and plugin._buildLaunchChatCallback
-                    and plugin:_buildLaunchChatCallback(document_path, book_metadata and book_metadata.title, book_metadata and book_metadata.author, wiki_text, _("AI Wiki"), { stamps = ActionCache.getWikiEntry(document_path, wiki_category, normalized) or {} }) or nil,
+                    and plugin:_buildLaunchChatCallback(document_path, book_metadata and book_metadata.title, book_metadata and book_metadata.author, wiki_text, _("AI Wiki"), { stamps = entry or {} }) or nil,
             }
             UIManager:show(wiki_viewer)
+        end
+
+        -- What a run brought: kept with the book and shown. One that was cut off
+        -- is shown alone, and the one kept from before stays (B1029)
+        keepAndShow = function(result, meta)
+            if not meta.cut then
+                ActionCache.setWikiEntry(document_path, wiki_category, normalized, result, meta)
+                showWikiArtifact(result)
+                return
+            end
+            local unsaved = { result = result, timestamp = os.time() }
+            for k, v in pairs(meta) do unsaved[k] = v end
+            showWikiArtifact(result, unsaved)
+            UIManager:show(require("ui/widget/notification"):new{
+                text = T(_("Nothing was saved: %1."), meta.cut), timeout = 4 })
         end
 
         -- A run option (B345) asks for a new entry on its model: past the cached
@@ -15141,8 +15156,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         executeActionForResult(action, highlighted_text, ui, configuration, plugin, book_metadata,
             function(result, metadata)
                 if result then
-                    ActionCache.setWikiEntry(document_path, wiki_category, normalized, result, metadata)
-                    showWikiArtifact(result)
+                    keepAndShow(result, metadata)
                 else
                     showRequestError(_("Error: ") .. (metadata or "Unknown error"))
                 end
@@ -15355,7 +15369,10 @@ end
 --- table, or nil and the error. meta.config is the config the request ran on,
 --- so every mark its response handler leaves for the caller arrives (B353's
 --- front-matter mark was lost while meta was a hand-picked copy).
-local function headlessResult(history, temp_config_or_error)
+--- meta.cut = why the answer is not whole, in words (nil: it is): a caller that
+--- saves what it is handed asks it first. An action with `whole_answer` has no
+--- use for half an answer: the reason comes back as its error (B1029).
+local function headlessResult(history, temp_config_or_error, action)
     if not history then
         return nil, temp_config_or_error or "Unknown error"
     end
@@ -15364,6 +15381,8 @@ local function headlessResult(history, temp_config_or_error)
     if not (last and last.content) then
         return nil, "No response received"
     end
+    local cut = require("koassistant.api.response_parser").cutReason(last.content)
+    if cut and action and action.whole_answer then return nil, cut end
     return last.content, {
         -- (the history keeps the model that answered; a message names none)
         model = history.getModel and history:getModel() or "",
@@ -15371,6 +15390,7 @@ local function headlessResult(history, temp_config_or_error)
         web_search_used = last.web_search_used or false,
         provider = type(temp_config_or_error) == "table" and temp_config_or_error.provider or nil,
         config = type(temp_config_or_error) == "table" and temp_config_or_error or nil,
+        cut = cut,
     }
 end
 
@@ -15383,7 +15403,8 @@ end
 --- @param plugin table Plugin instance
 --- @param book_metadata table Book title/author metadata
 --- @param on_result function Callback: on_result(result_text, metadata) or on_result(nil, error_string);
----   metadata.config = the config the request ran on (see headlessResult)
+---   metadata.config = the config the request ran on, metadata.cut = why the
+---   text is not a whole answer, which nobody saves (see headlessResult)
 executeActionForResult = function(action, highlighted_text, ui, configuration, plugin, book_metadata, on_result)
     -- Headless one-shot execution has no session chip: clear any spoiler session
     -- residue a prior chat's Send left on this (possibly shared) config, so the §3
@@ -15397,7 +15418,7 @@ executeActionForResult = function(action, highlighted_text, ui, configuration, p
         configuration.features._data_no_question = true
     end
     handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil, plugin, nil, function(history, temp_config_or_error)
-        on_result(headlessResult(history, temp_config_or_error))
+        on_result(headlessResult(history, temp_config_or_error, action))
     end, book_metadata)
 end
 

@@ -47,6 +47,20 @@ function ResponseParser.isIncomplete(text)
         or text:find(ResponseParser.STOP_PREFIX, 1, true) ~= nil
 end
 
+--- Why an answer is not whole, in the reader's words; nil for a whole one.
+--- Whoever saves an answer asks first: the X-Ray parser's repair reads half a
+--- JSON as a whole one (B362, B1029).
+--- @param text string|nil
+--- @return string|nil
+function ResponseParser.cutReason(text)
+    if not ResponseParser.isIncomplete(text) then return nil end
+    local _ = require("koassistant.core.gettext")
+    if text:find(ResponseParser.TRUNCATION_NOTICE, 1, true) then
+        return _("the answer was cut off at its length limit")
+    end
+    return _("the answer stopped before it finished")
+end
+
 --- `shown` (a rendered form of the answer `raw`) with raw's incomplete-answer
 --- notice carried under it, so a cut stays visible, and readable to
 --- isIncomplete, after rendering (B362). Unchanged when raw has no notice or

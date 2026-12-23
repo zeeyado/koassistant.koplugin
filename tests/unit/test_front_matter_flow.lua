@@ -146,7 +146,7 @@ TestRunner:test("failures pass through unchanged", function()
 end)
 
 TestRunner:test("executeActionForResult hands back exactly this", function()
-    TestRunner:assertTrue(dialogs_src:find("on_result(headlessResult(history, temp_config_or_error))", 1, true),
+    TestRunner:assertTrue(dialogs_src:find("on_result(headlessResult(history, temp_config_or_error, action))", 1, true),
         "the headless completion routes through headlessResult")
 end)
 
@@ -239,7 +239,7 @@ TestRunner:test("the parser's repair reads a cut-off answer as whole, so the X-R
     local parsed = XrayParser.parse(answer)
     TestRunner:assertTrue(parsed and XrayParser.hasEntityContent(parsed), "the repair keeps the finished entries")
     TestRunner:assertTrue(dialogs_src:find("local incomplete = RP.isIncomplete(answer)", 1, true), "the cut is read once")
-    local cut = dialogs_src:find("if incomplete then\n%s*xray_unusable = answer:find%(RP%.TRUNCATION_NOTICE")
+    local cut = dialogs_src:find("if incomplete then\n%s*xray_unusable = RP%.cutReason%(answer%)\n")
     local mark = dialogs_src:find("if cache_answer == nil then\n%s*temp_config%." .. NOT_SAVED)
     TestRunner:assertTrue(cut and mark and cut < mark, "checked before the nothing-saved mark")
     local block = dialogs_src:sub(cut or 1, mark or 1)

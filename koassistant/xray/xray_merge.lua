@@ -2122,6 +2122,7 @@ function XrayMerge.execute(opts)
         context = "book",
         prompt = prompt_text,
         storage_key = "__SKIP__",
+        whole_answer = true,  -- half of it reads as a whole X-Ray (B1029)
         enable_web_search = false,
         skip_spoiler = true,  -- mechanical JSON merge; a posture nudge could drop entries
         reasoning_config = "off",  -- xray-action parity (T2): structural JSON merge, no reasoning
@@ -2765,7 +2766,10 @@ end
 --- Run the cross-book merge headlessly and write the result into the target.
 --- @param opts table { file (target), ui, plugin, configuration, title, author
 ---   (TARGET identity for the headless config), main_entry (target JSON main),
----   source = { file, title, author, entry }, on_done(ok, err) }
+---   source = { file, title, author, entry }, on_done(ok, err, outcome) },
+---   outcome = { no_overlap = true }: the two books share nothing;
+---   { no_answer = true }: the request failed or its answer was cut off, and
+---   err says which
 function XrayMerge.executeCrossBook(opts)
     local Dialogs = require("koassistant.ui.dialogs")
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -2795,6 +2799,7 @@ function XrayMerge.executeCrossBook(opts)
         context = "book",
         prompt = prompt_text,
         storage_key = "__SKIP__",
+        whole_answer = true,  -- half of it reads as a whole one, or as "nothing in common" (B1029)
         enable_web_search = false,
         skip_spoiler = true,  -- mechanical JSON merge; a posture nudge could drop entries
         -- No reasoning pin (series-identity round, 2026-08-06): cross-book
@@ -2824,7 +2829,9 @@ function XrayMerge.executeCrossBook(opts)
                 -- was indistinguishable from "the fold ran and changed nothing"
                 logger.info("KOAssistant XrayMerge: fold into", file, "FAILED:",
                     tostring(meta_or_err or "no response"))
-                if opts.on_done then opts.on_done(false, tostring(meta_or_err or "no response")) end
+                if opts.on_done then
+                    opts.on_done(false, tostring(meta_or_err or "no response"), { no_answer = true })
+                end
                 return
             end
             local model_name = type(meta_or_err) == "table"
@@ -3966,6 +3973,13 @@ function XrayMerge.startCrossBookFlow(opts)
                                             -- back on it, now carrying the fold
                                             XrayMerge.reopenLive(opts)
                                             XrayMerge.maybeOfferDedupScan(opts)
+                                        elseif outcome and outcome.no_answer then
+                                            -- the request failed, or its answer was
+                                            -- cut off: the reason says it all
+                                            UIManager:show(InfoMessage:new{
+                                                text = T(_("AI merge failed: %1"), tostring(err or "unknown error")),
+                                                timeout = 5,
+                                            })
                                         else
                                             -- Round 28: name the likely cause. The
                                             -- raw reason stays for diagnosis, but a

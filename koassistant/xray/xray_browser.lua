@@ -6082,7 +6082,8 @@ end
 --- under the entry's name; one made in the view of a version ahead of the
 --- reader stays with that view (B592): saved, it would be what the entry of
 --- their own X-Ray shows, written from pages they have not read, and it would
---- take the place of the one they have.
+--- take the place of the one they have. One that was cut off is shown and
+--- kept nowhere (B1029).
 --- @param item table The X-Ray item
 --- @param category_key string The X-Ray category
 --- @param title string Display title for re-opening detail view
@@ -6155,11 +6156,13 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
                 metadata.used_highlights = xray_stamps.highlights
                 metadata.used_annotations = xray_stamps.annotations
                 local cached
-                if ahead_view then
+                if ahead_view or metadata.cut then
                     cached = { result = result, timestamp = os.time(), not_saved = true }
                     for k, v in pairs(metadata) do cached[k] = v end
-                    ahead_view.version_wikis = ahead_view.version_wikis or {}
-                    ahead_view.version_wikis[category_key .. ":" .. item_name] = cached
+                    if ahead_view and not metadata.cut then
+                        ahead_view.version_wikis = ahead_view.version_wikis or {}
+                        ahead_view.version_wikis[category_key .. ":" .. item_name] = cached
+                    end
                 else
                     -- (it takes the place of one kept under an older name)
                     local _old, kept_as = self_ref:_entryWiki(category_key, item_name, item)
@@ -6188,7 +6191,7 @@ end
 --- @param category_key string The X-Ray category
 --- @param cached table The wiki entry from ActionCache, or one that is not saved
 ---   (`not_saved`, runWikiForItem): its title says so where the age of a saved
----   one stands, and there is nothing to delete
+---   one stands, and there is nothing to delete; `cut` = why it is not whole
 --- @param title string Display title for re-opening detail view
 --- @param source string|nil Source context for navigation
 --- @param nav_context table|nil Navigation context for back/forward
@@ -6254,7 +6257,8 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
     UIManager:show(wiki_viewer)
     if cached.not_saved then
         UIManager:show(Notification:new{
-            text = _("Not saved: made from a version ahead of your place."),
+            text = cached.cut and T(_("Nothing was saved: %1."), cached.cut)
+                or _("Not saved: made from a version ahead of your place."),
             timeout = 4,
         })
     end

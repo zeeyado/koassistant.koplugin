@@ -902,6 +902,7 @@ local function runAiMerge(opts, state, pair, keep_side, on_finished)
         context = "book",
         prompt = prompt_text,
         storage_key = "__SKIP__",
+        whole_answer = true,  -- the answer becomes the entry's text (B1029)
         enable_web_search = false,
         skip_spoiler = true,  -- mechanical two-description rewrite; no posture nudge
         -- its prompt keeps the entries' own language: no line naming another (B891)
