@@ -632,6 +632,55 @@ TestRunner:test("an action that searches the book first searches with the model 
     if not ok then error(err, 0) end
 end)
 
+-- The search is no dispatch: nothing behind it asks again, so what is asked
+-- about the other book's picture is no go for it
+TestRunner:test("with a picture of another book attached, a run that searches this one still asks for its text first", function()
+    local saved_gather, gathered = BTR.gatherForAction, 0
+    BTR.gatherForAction = function(opts)
+        gathered = gathered + 1
+        opts.on_complete("THE PASSAGES", { tool_calls = 1, trace = {} })
+    end
+    local looks_up = { id = "custom_looks_up", text = "Look it up", context = "highlight", enabled = true,
+        prompt = "Look up {highlighted_text}.\n{document_context_section}", source_selection = true, use_book_text = true }
+    local function start(saved)
+        reset(saved)
+        sent, gathered = 0, 0
+        Attachments.add(Attachments.makePicture(picture(), "Picture: part of page 12", OTHER))
+        local features = { _attachments_active = true }
+        for k, v in pairs(saved) do features[k] = v end
+        local config = { provider = "anthropic", model = "claude-opus-5-6", provider_settings = {}, features = features }
+        Dialogs.runWithSource({ action = looks_up, action_id = looks_up.id, text = "a passage of words", ui = ui,
+            plugin = plugin, config = config, book = BOOK,
+            run = function() dispatch(looks_up, "a passage of words", ui, config, nil, plugin, nil, function() end) end,
+        }, { source = "smart_retrieval", scope = "full" })
+    end
+    -- the answer to what comes first, and then this book's own question
+    local function thenAsksForThisBook(first)
+        TestRunner:assertEqual(gathered, 0)
+        rec:tap(first)
+        TestRunner:assertEqual(gathered, 0, "nothing is looked up on the answer about the other book")
+        has(titleOf(rec:top()), "the passages it looks up in this book")
+    end
+    local ok, err = pcall(function()
+        -- the picture is on Ask: its own question comes first
+        start({ nearby_text_sharing = "ask" })
+        has(titleOf(rec:top()), "a picture of the part of page 12 you framed")
+        thenAsksForThisBook("Allow once")
+        rec:tap("Allow once")
+        TestRunner:assertEqual(gathered, 1, "looked up")
+        TestRunner:assertEqual(sent, 1, "and nothing is asked after the search")
+        -- on Allow, as shipped: the notice that is shown once
+        start({})
+        TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Run | Cancel")
+        thenAsksForThisBook("Run")
+        rec:tap("Cancel")
+        TestRunner:assertEqual(gathered + sent, 0, "a Cancel there: no search, nothing sent")
+        TestRunner:assertEqual(#(Attachments.getList() or {}), 1, "and the picture is still attached")
+    end)
+    BTR.gatherForAction = saved_gather
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("Translate on a picture is a model's work, whoever translates words", function()
     reset({ _picture_notice_seen = true })
     run(Actions.getById("translate"), (onPicture({ translate_engine = "google" })))
