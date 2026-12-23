@@ -5132,6 +5132,24 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         end
         prompt.prompt = PromptsActions.applyXrayType(prompt.prompt, xray_type)
     end
+    -- A new X-Ray up to a position is updated entry by entry from then on
+    -- (B1004, xray_update.lua): its first request asks every entry for an
+    -- opening sentence that stays true. A whole-book X-Ray, a section's and a
+    -- research paper's are never updated that way and keep their prompts.
+    if xray_dials and prompt.id == "xray" and not (research_mode_active and prompt.doi_prompt)
+            and not (config.features and config.features._full_document_xray) then
+        local with_openings = PromptsActions.xrayPromptWithOpenings(prompt.prompt, message_data._xray_depth_applied)
+        if with_openings then
+            if not prompt._is_copy then
+                local original_prompt = prompt
+                prompt = {}
+                for k, v in pairs(original_prompt) do prompt[k] = v end
+                prompt._is_copy = true
+            end
+            prompt.prompt = with_openings
+            message_data._xray_by_entry = true
+        end
+    end
     -- Introduction step of a checkpoint build: the premise-only instruction
     -- goes on the FINAL create prompt, after the research, full-document and
     -- category swaps above (B336)
@@ -5851,7 +5869,11 @@ if prune_book_text then
                 -- dormant carry ledger — item 49 — nor the mechanical
                 -- background lines — round 28 — ever ride an update prompt;
                 -- safe no-op on prose caches)
-                message_data.cached_result = XrayParser.stripForPromptJSON(cached_entry.result)
+                -- An X-Ray that is updated entry by entry has a block of its
+                -- own for this place, made below once the new slice is read
+                local by_entry = prompt.id == "xray"
+                    and require("koassistant.xray.xray_entry").inJSON(cached_entry.result)
+                message_data.cached_result = not by_entry and XrayParser.stripForPromptJSON(cached_entry.result) or nil
                 message_data.cached_progress = cached_progress_display
                 message_data.cached_progress_decimal = cached_progress
                 -- Stash previous cache's metadata for sticky-true inheritance
@@ -5967,12 +5989,46 @@ if prune_book_text then
                 -- books it lists only the ones this slice mentions. With no
                 -- slice text it lists them all, as before.
                 if message_data._parsed_old_xray then
-                    message_data.entity_index = XrayParser.buildEntityIndex(
-                        message_data._parsed_old_xray, { text = message_data.incremental_book_text,
-                            -- a Never book's carried names stay off the bridge (B395 slice 5)
-                            exclude_files = require("koassistant.xray.xray_merge").neverSourceFiles(
-                                message_data._parsed_old_xray, temp_config.features, effective_provider, ui) })
+                    local old_xray = message_data._parsed_old_xray
+                    -- a Never book's carried names stay off the bridge (B395 slice 5)
+                    local exclude_files = require("koassistant.xray.xray_merge").neverSourceFiles(
+                        old_xray, temp_config.features, effective_provider, ui)
+                    -- Entry by entry (B1004): the entries as a list, each with a
+                    -- number, in full the ones the new slice names; the answer
+                    -- brings only what is new, and XrayUpdate.merge puts it in
+                    -- its place. nil = asked for in the way below
+                    local XrayUpdate = require("koassistant.xray.xray_update")
+                    if by_entry and XrayUpdate.applies(old_xray) then
+                        local status = message_data._xray_status_applied == "off" and "off"
+                            or message_data._xray_at_end and "end" or nil
+                        local xray_kind = XrayParser.isFiction(old_xray) and "fiction" or "nonfiction"
+                        local step = XrayUpdate.request(old_xray, prompt.prompt, {
+                            at = math.floor(current_progress * 100 + 0.5),
+                            from = math.floor(cached_progress * 100 + 0.5),
+                            text = message_data.incremental_book_text,
+                            status = status, status_line = PromptsActions.xrayUpdateStatusLine(status, xray_kind),
+                            last_step = current_progress >= 0.995,
+                            depth = message_data._xray_depth_applied,
+                            categories = PromptsActions.xrayCategoryKeysFor(cached_entry.xray_categories, xray_kind),
+                            never_pairs = require("koassistant.artifacts.action_cache").getNeverMergePairs(cache_file),
+                            exclude_files = exclude_files,
+                        })
+                        if step then
+                            prompt.prompt = step.prompt
+                            message_data.cached_result = step.context
+                            -- one number for the place the X-Ray stands at
+                            message_data.cached_progress = step.opts.from .. "%"
+                            message_data._xray_step = step
+                        end
+                    end
+                    if not message_data._xray_step then
+                        message_data.entity_index = XrayParser.buildEntityIndex(old_xray,
+                            { text = message_data.incremental_book_text, exclude_files = exclude_files })
+                    end
                 end
+                -- (by_entry without a step: the stored X-Ray whole, as any other)
+                message_data.cached_result = message_data.cached_result
+                    or XrayParser.stripForPromptJSON(cached_entry.result)
 
                 -- The update prompt sends only {cached_result} + the incremental
                 -- delta; the generic to-position extraction (book_text) never
@@ -6180,6 +6236,11 @@ if prune_book_text then
         -- nested cache-write closures) and is stamped into every artifact cache entry
         -- (tokens_in/out/reasoning) so builds can be compared afterwards
         message_data._usage = type(usage) == "table" and usage or nil
+        -- (an X-Ray update that was asked for twice cost both requests)
+        if message_data._usage_before then
+            message_data._usage = require("koassistant.tools.book_tool_runner").mergeUsage(
+                message_data._usage_before, message_data._usage)
+        end
         -- Smart retrieval (D3): the gather ran standalone before this request — fold its
         -- lookups into this response's provenance (per-message indicator + Show Sources)
         if success and message_data._smart_retrieval_lookups then
@@ -6203,7 +6264,37 @@ if prune_book_text then
             local xray_unusable  -- round 28 (#90): reason text when the response must not become the artifact
             if action.cache_as_xray then
                 local XrayParser = require("koassistant.xray.xray_parser")
-                local parsed, parse_err = XrayParser.parse(answer)
+                local RP = require("koassistant.api.response_parser")
+                local incomplete = RP.isIncomplete(answer)
+                -- An update entry by entry (B1004) has an answer of its own shape
+                local step = using_cache and message_data._xray_step or nil
+                local parsed, parse_err
+                if step then
+                    parsed, parse_err = XrayParser.parseUpdate(answer)
+                    -- Nothing readable, or nothing for the entries though the new
+                    -- text names some: asked for once more, the same request. The
+                    -- second answer stands ("nothing new" is one).
+                    if not incomplete and not message_data._xray_asked_again
+                            and require("koassistant.xray.xray_update").askAgain(step, parsed) then
+                        message_data._xray_asked_again = true
+                        message_data._usage_before = require("koassistant.tools.book_tool_runner").mergeUsage(
+                            nil, message_data._usage)
+                        logger.info("KOAssistant: X-Ray update sent once more, the answer",
+                            parsed and "brought nothing for the entries" or "could not be read")
+                        if not (message_data._background_request or message_data._ladder_build
+                                or runIsAway(temp_config)) then
+                            UIManager:show(require("ui/widget/notification"):new{
+                                text = _("The answer was incomplete. Asking once more..."),
+                                timeout = 3,
+                            })
+                        end
+                        message_data._xray_resend()
+                        return
+                    end
+                else
+                    parsed, parse_err = XrayParser.parse(answer)
+                    if parsed and not using_cache then XrayParser.settleLists(parsed) end
+                end
                 -- B271: an X-Ray that keeps no status block can have nothing to
                 -- report from a slice. Its update then answers an empty object,
                 -- which is an empty delta ("nothing new up to here"), never junk:
@@ -6213,8 +6304,6 @@ if prune_book_text then
                     parsed = {}
                     logger.dbg("KOAssistant: X-Ray update answered an empty object: nothing new in this slice")
                 end
-                local RP = require("koassistant.api.response_parser")
-                local incomplete = RP.isIncomplete(answer)
                 -- B353/B378: a create the model built nothing from (it declined,
                 -- or answered no entries; at a book's start, front matter) marks
                 -- the config, and a checkpoint step skips the step on it. Never
@@ -6247,11 +6336,19 @@ if prune_book_text then
                     -- a background field would replace the stored one — drop them
                     -- from every fresh response before any merge
                     XrayParser.dropModelBackground(parsed)
+                    -- A new X-Ray's entries get what their updates need (B1004)
+                    -- before the check below: at Light depth an entry may hold
+                    -- its opening sentence alone
+                    if not using_cache and message_data._xray_by_entry and not XrayParser.isAcademic(parsed) then
+                        require("koassistant.xray.xray_update").begin(parsed,
+                            math.floor((tonumber(message_data.progress_decimal) or 0) * 100 + 0.5))
+                    end
                     -- 2026-08-15 (A0): drop foreign-schema/no-content entries
                     -- before they can become (or merge into) the artifact —
                     -- weak local models emitted entries with no description
                     -- that polluted the installed X-Ray verbatim
-                    XrayParser.sanitizeEntries(parsed)
+                    -- (an update entry by entry checks its new entries itself)
+                    if not step then XrayParser.sanitizeEntries(parsed) end
                     -- B271: an X-Ray that keeps no status block never gains one
                     -- from an answer that sent it anyway (nothing would update
                     -- it afterwards, and it would read as current)
@@ -6270,8 +6367,15 @@ if prune_book_text then
                         -- rule for a name that is only somebody's alias (B732)
                         local merge_opts = cache_file
                             and require("koassistant.artifacts.action_cache").updateMergeOptions(cache_file)
-                        parsed = XrayParser.merge(message_data._parsed_old_xray, parsed, merge_opts or nil)
-                        logger.dbg("KOAssistant: Merged incremental X-Ray update into existing data")
+                        if step then
+                            local XrayUpdate = require("koassistant.xray.xray_update")
+                            local notes
+                            parsed, notes = XrayUpdate.merge(step, parsed, merge_opts or nil)
+                            logger.dbg("KOAssistant: X-Ray update merged entry by entry:", XrayUpdate.countNotes(notes))
+                        else
+                            parsed = XrayParser.merge(message_data._parsed_old_xray, parsed, merge_opts or nil)
+                            logger.dbg("KOAssistant: Merged incremental X-Ray update into existing data")
+                        end
                         -- An entry the reader renamed keeps their name for it
                         -- when the update calls it by another (B579)
                         XrayParser.keepRenames(parsed, merge_opts and merge_opts.records)
@@ -6298,18 +6402,19 @@ if prune_book_text then
                         -- a rebuild must never cost knowledge the book already
                         -- held. populateDormant unions by name, so the seed
                         -- below refreshes these rather than duplicating them.
+                        local prev_live = require("koassistant.artifacts.action_cache").getXrayCache(cache_file)
+                        local prev_parsed = prev_live and prev_live.result
+                            and XrayParser.isJSON(prev_live.result)
+                            and XrayParser.parse(prev_live.result) or nil
                         -- B533: an entry the reader renamed keeps the reader's
                         -- name. Before anything carried meets the entries: the
                         -- pairs the reader keeps apart hold that name (B580)
                         local reader_file = require("koassistant.artifacts.action_cache").getUserAliases(cache_file)
-                        local renamed = XrayParser.keepRenames(parsed, reader_file)
+                        local renamed = XrayParser.keepRenames(parsed, reader_file, prev_parsed)
                         if renamed > 0 then
                             logger.dbg("KOAssistant: X-Ray create kept", renamed, "renamed entit(y/ies)")
                         end
-                        local prev_live = require("koassistant.artifacts.action_cache").getXrayCache(cache_file)
-                        if prev_live and prev_live.result
-                            and XrayParser.isJSON(prev_live.result) then
-                            local prev_parsed = XrayParser.parse(prev_live.result)
+                        if prev_parsed then
                             local prev_ledger = prev_parsed and not prev_parsed.error
                                 and prev_parsed[XrayParser.DORMANT_KEY]
                             if type(prev_ledger) == "table" and #prev_ledger > 0 then
@@ -7118,6 +7223,8 @@ if prune_book_text then
         -- Return history and config for backward compatibility with callers that don't use callback
         return history, temp_config
     end
+    -- (what an X-Ray update that is asked for once more goes out with)
+    message_data._xray_resend = sendQuery
 
     -- Pre-send check chain: truncation warning → large extraction warning → sendQuery
     -- Each check is blocking — user must Continue or Cancel before proceeding.
@@ -13977,7 +14084,9 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
         local titems = data[card_target.category_key]
         if type(titems) == "table" then
             for _t_idx, titem in ipairs(titems) do
-                if XrayParser.getItemName(titem, card_target.category_key) == card_target.name then
+                if XrayParser.getItemName(titem, card_target.category_key) == card_target.name
+                        and (not card_target.item_id
+                            or require("koassistant.xray.xray_entry").idOf(titem) == card_target.item_id) then
                     local XrayBrowser = openXrayBrowserFromCache(ui, data, cached, config, plugin,
                         book_metadata, best, #cleanup_widgets > 0 and cleanup_widgets or nil, document_path)
                     for _c_idx, cat in ipairs(XrayParser.getCategories(data) or {}) do

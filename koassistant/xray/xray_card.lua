@@ -39,47 +39,9 @@ local esc = XrayPage.escape
 
 local XrayCard = {}
 
--- Terminator tokens that are abbreviations, not sentence ends (case-folded);
--- one list with the automatic capitals' sentence starts (xray_parser.lua)
-local ABBREV = require("koassistant.xray.xray_parser").ABBREVIATIONS
-
---- Position of the first sentence terminator that really ends a sentence,
---- or nil. Skips abbreviations ("Mr.", "H.S.", "etc."): a period whose
---- preceding token is a single letter, an initial chain ("H.S", "U.S.A") or
---- a listed abbreviation, or (for a short letters-only token) whose next
---- word starts lowercase, is not a sentence end. "?"/"!" and the Arabic marks always end one.
-function XrayCard.sentenceEnd(s)
-    local pos = 1
-    while true do
-        local cut = s:find("[%.!%?]%s", pos)
-        local acut = s:find("؟%s", pos) or s:find("۔%s", pos)
-        if acut and (not cut or acut < cut) then return acut + 1 end
-        -- CJK full-width stops carry no following space (2026-08-25, ref #90:
-        -- a CJK description never found a sentence end and fell to the cap)
-        local ccut
-        for _idx, mark in ipairs({ "。", "！", "？" }) do  -- plain finds: a [] class would match bytes
-            local c = s:find(mark, pos, true)
-            if c and (not ccut or c < ccut) then ccut = c end
-        end
-        if ccut and (not cut or ccut < cut) then return ccut + 2 end
-        if not cut then return nil end
-        if s:sub(cut, cut) ~= "." then return cut end
-        local before = s:sub(1, cut - 1):match("([%w%.]*)$") or ""
-        local token = before:gsub("%.", ""):lower()
-        local nxt = s:sub(cut + 1):match("^%s*(.)")
-        local abbrev = before:find("%.") ~= nil       -- initial chain "H.S" / "U.S"
-            or #token == 1                            -- single initial "J."
-            or ABBREV[token] ~= nil
-            -- next word lowercase: only after a SHORT letters-only token
-            -- ("vs.", "cf."); "built in 1892. van Gogh" is a sentence end
-            -- (2026-09-07: the bare lowercase rule swallowed every period
-            -- followed by a lowercase name and rendered the whole entry)
-            or (nxt ~= nil and nxt:find("%l") ~= nil
-                and #token <= 4 and token:find("^%a+$") ~= nil)
-        if not abbrev then return cut end
-        pos = cut + 1
-    end
-end
+--- Where a text's first sentence ends (XrayParser.sentenceEnd: the rule the
+--- stored entries' opening sentences are found with too).
+XrayCard.sentenceEnd = require("koassistant.xray.xray_parser").sentenceEnd
 
 -- A text of more than `cap` bytes cut at its last whole word within them,
 -- the cut marked
@@ -135,7 +97,8 @@ end
 -- as it runs on, cut where a row of that many lines has long ended on any
 -- screen (the row cuts it at its own end). It does not stop at the first
 -- sentence: one of two words ("… is now dead.") left the row saying nothing
--- of who the entry is (B977). One line holds no line break.
+-- of who the entry is (B977). One line holds no line break, and more than
+-- one no empty line (an entry's later news are paragraphs of their own).
 local RUN_ON_BYTES = 300
 local function shownText(s, lines)
     if type(s) ~= "string" then return "" end
@@ -143,7 +106,7 @@ local function shownText(s, lines)
     if type(lines) ~= "number" or lines <= 1 then
         return capped((s:gsub("%s+", " ")), 220)
     end
-    return capped(s, 220 + RUN_ON_BYTES * (lines - 1))
+    return capped((s:gsub("%s*\n%s*", "\n")), 220 + RUN_ON_BYTES * (lines - 1))
 end
 
 -- A sentence that opens with the entry's own name and a space, from after

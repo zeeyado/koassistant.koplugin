@@ -238,6 +238,20 @@ TestRunner:test("the empty delta the merge prompt asks for still PARSES as valid
     TestRunner:ok(XrayParser.isEmptyDelta('{"background_updates": []}'), "and is flagged empty")
 end)
 
+TestRunner:suite("an answer with two faults, and one that is no X-Ray")
+TestRunner:test("a bracket or a key's quote gone, and quotes inside a text", function()
+    local text = '"characters": [{"name": "Mara", "description": "She says "no" and rows."}]'
+    for _i, s in ipairs({ '{"type": "fiction", ' .. text, '{"type": "fiction", ' .. text .. "}}",
+            '{\n"type": "fiction",\n' .. text:sub(2) .. "}" }) do
+        TestRunner:eq((XrayParser.parse(s) or { characters = { {} } }).characters[1].description, 'She says "no" and rows.')
+    end
+end)
+TestRunner:test("another object is none, whatever had to be mended to read it", function()
+    for _i, s in ipairs({ '{"foo": [{"bar": 1}]}', '{"foo": [{"bar": 1}]', '{"foo": [{"bar": 1}]}}', '{\nfoo": [{"bar": 1}]\n}' }) do
+        TestRunner:eq(XrayParser.parse(s), nil)
+    end
+end)
+
 TestRunner:suite("round 28 — stripForPromptJSON")
 TestRunner:test("background and dormant stripped; entities and state kept", function()
     local src = '{"characters":[{"name":"Jack","description":"kept","background":[{"source":"Vol 1","text":"hidden"}]}],"current_state":{"summary":"kept"},"__dormant":[{"name":"Ghost","category":"characters"}]}'
@@ -1230,6 +1244,40 @@ TestRunner:test("a pair goes with a thing to its new name; an old name two thing
     TestRunner:eq(now[2][1] .. "|" .. now[2][2], "Jory|Innkeeper Pell")
     TestRunner:eq(#XrayParser.neverPairsNow(d, nil), 0)
     TestRunner:eq(#XrayParser.neverPairsNow(nil, never), 1, "without an X-Ray: the pairs as stored")
+end)
+
+TestRunner:test("a Never said of two of one name holds when one of them, or both, get another", function()
+    local two, row = { { "Tobin", "tobin", entries = true } }, { { "Tobin", "tobin" } }
+    local function now(d, never)
+        local out = {}
+        for i, p in ipairs(XrayParser.neverPairsNow(d, never)) do
+            out[i] = p[1] .. "~" .. p[2] .. (p.entries_only and " entries" or "")
+        end
+        return table.concat(out, " | ")
+    end
+    local d = { type = "fiction", characters = { { name = "Tobin" }, { name = "Tobin" }, { name = "Toby", aliases = { "Tobin" } } } }
+    TestRunner:eq(now(d, two), "Tobin~tobin entries", "while two have it: those two, and nobody who only lists it")
+    d.characters = { { name = "Tobin" }, { name = "Miller Hale", aliases = { "Tobin" } } }
+    TestRunner:eq(now(d, two), "Tobin~tobin entries | Miller Hale~Tobin entries")
+    d.characters[1] = { name = "Tobin Reyl", aliases = { "TOBIN" } }
+    TestRunner:eq(now(d, two), "Tobin~tobin entries | Miller Hale~Tobin Reyl entries")
+    d.locations = { { name = "Tobin" }, { name = "Tobin Weir", aliases = { "Tobin" } } }
+    TestRunner:eq(now(d, two), "Tobin~tobin entries | Miller Hale~Tobin Reyl entries | Tobin~Tobin Weir entries", "each kind by itself")
+    d.locations = nil
+    -- a carried row of the name is neither of the two: it comes back to its entry
+    local carried = { name = "Tobin", aliases = { "the Boy" }, category = "characters", source = "Vol 1", file = "/1", description = "A boy then." }
+    d.characters, d.__dormant = { { name = "Tobin Reyl", aliases = { "Tobin" } } }, { carried }
+    TestRunner:eq(now(d, two), "Tobin~tobin entries")
+    TestRunner:eq(XrayParser.namesKeptApart(d, two, { "Tobin Reyl", "Tobin" }), nil)
+    TestRunner:eq(#XrayParser.wakeDormant(d, { never_pairs = two }), 1)
+    TestRunner:eq(told(d.characters[1]), "Tobin Reyl [Tobin, the Boy] Vol 1: A boy then.")
+    -- said of the row and the entry it holds between them, whatever the entry is called since
+    d = { type = "fiction", characters = { { name = "Tobin Reyl", aliases = { "Tobin" } } }, __dormant = { carried } }
+    TestRunner:eq(now(d, row), "Tobin~tobin | Tobin~Tobin Reyl")
+    TestRunner:eq(#XrayParser.wakeDormant(d, { never_pairs = row }), 0)
+    TestRunner:eq(told(d.characters[1]), "Tobin Reyl [Tobin]")
+    local apart = XrayParser.namesKeptApart(d, row, { "Tobin Reyl", "Tobin" })
+    TestRunner:eq(apart and apart["the boy"], true, "in another X-Ray too")
 end)
 
 TestRunner:test("an update's rename bridge does not join two people kept apart, under a new name either", function()

@@ -582,6 +582,13 @@ TestRunner:test("a row that shows two lines: the text runs on past its first sen
     TestRunner:eq(#line > 400, true, "well past one sentence's cap")
     TestRunner:eq(line:sub(-(#"orchard…")), "orchard…")
 end)
+TestRunner:test("later news are paragraphs of their own: no empty line in a row of two", function()
+    local item = { description = "The ferryman of the old crossing.\n\n45%: He sells the boat.\n\n60%: It sinks." }
+    TestRunner:eq(ll(item, "Marn", 2), "The ferryman of the old crossing.\n45%: He sells the boat.\n60%: It sinks.")
+    TestRunner:eq(ll(item, "Marn"), "The ferryman of the old crossing. 45%: He sells the boat. 60%: It sinks.")
+    TestRunner:eq(XrayCard.matchLine(item, "Marn", require("koassistant.xray.xray_parser").searchMatcher("sinks"), 2),
+        "60%: It sinks.", "a search's hit shows when it was")
+end)
 
 -- The line under a name in a list of search results (B906): the sentence
 -- that holds the match, found by the search's own rule.

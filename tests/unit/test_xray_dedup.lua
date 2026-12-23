@@ -314,6 +314,19 @@ TestRunner:test("buildAiMergePrompt: sentinel discipline, keep-entry leads", fun
         "hostile description rides the payload verbatim")
 end)
 
+TestRunner:test("buildAiMergePrompt: later news go as running text, without the percents they start with", function()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local X = XrayEntry.open(XrayEntry.begin({ type = "fiction", characters = {
+        { name = "Jack", identity = "The caretaker.", description = "He writes." },
+        { name = "Mr. Torrance", identity = "A guest of the hotel.", description = "" } } }, 10))
+    X.entries[1].lines[1] = { at = 45, text = "He stops writing." }
+    local items = XrayEntry.close(X).characters
+    local _p, payload = XrayDedup.buildAiMergePrompt({ name_a = "Jack", name_b = "Mr. Torrance",
+        item_a = items[1], item_b = items[2], cat_key = "characters" }, "a")
+    TestRunner:assertEqual(payload.inputs, 'Entry to KEEP — "Jack":\nThe caretaker. He writes. He stops writing.'
+        .. '\n\nEntry being merged into it — "Mr. Torrance":\nA guest of the hotel.')
+end)
+
 TestRunner:test("cleanDescription: trim, unquote, reject JSON/empty", function()
     TestRunner:assertEqual(XrayDedup.cleanDescription('  "A combined text."  '),
         "A combined text.", "trimmed and unquoted")
@@ -430,6 +443,45 @@ TestRunner:test("removeNeverMergePair: order/case-insensitive removal round-trip
     -- other entries untouched
     local all = ActionCache.getUserAliases(DOC_PATH)
     TestRunner:assertTrue(all["Jack Torrance"] ~= nil, "alias entries survive removal")
+end)
+
+TestRunner:test("a Never of two entries of one name: kept as such, and left as it is by a rename (B1004)", function()
+    local before = #ActionCache.getNeverMergePairs(DOC_PATH)
+    local function last()
+        local list = ActionCache.getNeverMergePairs(DOC_PATH)
+        return (#list - before) .. " " .. list[#list][1] .. "|" .. list[#list][2] .. (list[#list].entries and " entries" or "")
+    end
+    ActionCache.addNeverMergePair(DOC_PATH, "Tobin", "Tobin", true)
+    ActionCache.addNeverMergePair(DOC_PATH, "tobin", "Tobin", true)
+    TestRunner:assertEqual(last(), "1 Tobin|Tobin entries")
+    -- one of the two is renamed, then the other
+    ActionCache.renameEntityKeys(DOC_PATH, "characters", "Tobin", "Miller Hale", true)
+    ActionCache.renameEntityKeys(DOC_PATH, "characters", "Tobin", "Tobin Reyl")
+    TestRunner:assertEqual(last(), "1 Tobin|Tobin entries")
+    local data = { type = "fiction", characters = { { name = "Tobin Reyl", aliases = { "Tobin" } },
+        { name = "Miller Hale", aliases = { "Tobin" } } }, __dormant = { { name = "tobin", category = "characters" } } }
+    local never = ActionCache.getNeverMergePairs(DOC_PATH)
+    TestRunner:assertEqual(#XrayDedup.findDuplicates(data, nil) .. " " .. #XrayDedup.findDuplicates(data, never), "1 0")
+    TestRunner:assertEqual(#XrayDedup.findCarriedMatches(data, never), 2, "a carried row of the name is still offered")
+    -- the same said of the carried row: it holds for that one too
+    ActionCache.addNeverMergePair(DOC_PATH, "Tobin", "tobin")
+    TestRunner:assertEqual(last(), "1 Tobin|Tobin")
+    TestRunner:assertEqual(#XrayDedup.findCarriedMatches(data, ActionCache.getNeverMergePairs(DOC_PATH)), 0)
+    ActionCache.addNeverMergePair(DOC_PATH, "Tobin", "Tobin", true)
+    TestRunner:assertEqual(last(), "1 Tobin|Tobin", "and stays so")
+    -- merged by hand after all
+    ActionCache.removeNeverMergePairs(DOC_PATH, ActionCache.neverPairsBetween(DOC_PATH, data, { "Miller Hale" }, { "Tobin Reyl" }))
+    TestRunner:assertEqual(#ActionCache.getNeverMergePairs(DOC_PATH), before)
+    -- a pair of two names keeps its mark when a rename copies it
+    ActionCache.addNeverMergePair(DOC_PATH, "Tobin", "Toby", true)
+    ActionCache.renameEntityKeys(DOC_PATH, "characters", "Tobin", "Miller Hale", true)
+    TestRunner:assertEqual(last(), "2 Miller Hale|Toby entries")
+    -- ... and made one name by a rename it is a pair of two entries
+    ActionCache.renameEntityKeys(DOC_PATH, "characters", "Miller Hale", "Toby")
+    TestRunner:assertEqual(last(), "2 Toby|Toby entries")
+    ActionCache.removeNeverMergePair(DOC_PATH, "Toby", "Toby")
+    ActionCache.removeNeverMergePair(DOC_PATH, "Tobin", "Toby")
+    TestRunner:assertEqual(#ActionCache.getNeverMergePairs(DOC_PATH), before)
 end)
 
 TestRunner:test("neverPairsBetween: the stored pair of two things, whatever they are called now (B580)", function()
@@ -577,6 +629,191 @@ TestRunner:test("applyMergeToRungs: folds rungs holding both, leaves single-name
     TestRunner:assertTrue(aliases:find("Mara Ellison", 1, true) ~= nil, "dropped name absorbed as alias")
     TestRunner:assertEqual(rungs[2].result, before_r2, "single-name rung untouched")
     TestRunner:assertEqual(rungs[1].timestamp, 111, "timestamp identity preserved")
+end)
+
+print("")
+print("  [an X-Ray that is updated entry by entry (B1004)]")
+
+-- A hull-mender, his grandson of the same name, and a hand they call Toby
+local function namesakes()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    return XrayEntry.begin({
+        type = "fiction",
+        characters = {
+            { name = "Tobin", identity = "The hull-mender of the crossing.", description = "He is old.",
+                aliases = {}, connections = { "Mara (friend)" } },
+            { name = "Mara", identity = "The ferry keeper's daughter.", aliases = {}, connections = {} },
+            { name = "Tobin", identity = "The hull-mender's grandson.", description = "He sings.",
+                aliases = {}, connections = { "Mara (cousin)" } },
+            { name = "Toby", identity = "A hand on the ferry.", description = "He rows.",
+                aliases = {}, connections = { "Old Venn (master)", "Tobin (himself)" } },
+        },
+    }, 20)
+end
+
+TestRunner:test("two entries the text has shown to be two are not offered, whatever their names", function()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local data = namesakes()
+    TestRunner:assertEqual(#XrayDedup.findDuplicates(data), 1, "one name twice is offered")
+    local X = XrayEntry.open(data)
+    XrayEntry.setApart(X, X.by_id[1], X.by_id[3])
+    data = XrayEntry.close(X)
+    TestRunner:assertEqual(#XrayDedup.findDuplicates(data), 0, "known to be two")
+    data.characters[4].aliases = { "Tobin" }
+    local found = XrayDedup.findDuplicates(data)
+    TestRunner:assertEqual(#found, 2, "a third one is still offered with each of them")
+    TestRunner:assertEqual(found[1].name_b .. found[2].name_b, "TobyToby")
+end)
+
+TestRunner:test("a merge: the ties come along; a joined text is due to be written again, the entry's own is not", function()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local data = namesakes()
+    TestRunner:assertTrue((XrayDedup.applyMergeToData(data, "characters", "Tobin", "Toby", nil, 3, 4)), "merged")
+    local kept = data.characters[3]
+    TestRunner:assertEqual(kept.aliases[1], "Toby")
+    TestRunner:assertEqual(table.concat(kept.connections, "|"), "Mara (cousin)|Old Venn (master)",
+        "its ties, but none to itself")
+    TestRunner:assertEqual(XrayEntry.parts(kept, "characters").at, 20, "its own text stays as it is")
+    TestRunner:assertEqual(data.characters[1].connections[2], nil, "the other Tobin has nothing of it")
+
+    data = namesakes()
+    local both = XrayDedup.keepBothText(data.characters[3].description, data.characters[4].description, "Toby")
+    TestRunner:assertTrue((XrayDedup.applyMergeToData(data, "characters", "Tobin", "Toby", both, 3, 4)), "merged")
+    local p = XrayEntry.parts(data.characters[3], "characters")
+    TestRunner:assertEqual(p.at, -1, "the next update writes it again")
+    TestRunner:assertEqual(p.description, both, "both texts are there until then")
+    TestRunner:assertEqual(p.id, 3)
+end)
+
+TestRunner:test("in any other X-Ray the ties come along too", function()
+    local data = { characters = {
+        { name = "Anna", description = "a", connections = { "Corin (brother)" } },
+        { name = "Anne", description = "b", connections = { "corin (brother)", "Dov (husband)", "Anna (sister?)" } },
+    } }
+    XrayDedup.applyMergeToData(data, "characters", "Anna", "Anne", nil)
+    TestRunner:assertEqual(table.concat(data.characters[1].connections, "|"), "Corin (brother)|Dov (husband)")
+    TestRunner:assertEqual(data.characters[1]._e, nil)
+end)
+
+TestRunner:test("the checkpoints ahead: the same two entries are made one, by their numbers when a name is shared", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local function rung(data) return { result = XrayParser.serialize(data), timestamp = 5, progress_decimal = 0.6 } end
+    local line = XrayEntry.lineOf(namesakes())
+    local function who(id, shared) return { id = id, line = line, shared = shared } end
+    local rungs = { rung(namesakes()) }
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Tobin", "Tobin"), 0,
+        "one name for both and no number: nothing is guessed")
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Tobin", "Tobin",
+        who(1, true), who(3, true)), 1, "numbers given")
+    local d = XrayParser.parse(rungs[1].result)
+    TestRunner:assertEqual(#d.characters, 3)
+    TestRunner:assertEqual(XrayEntry.idOf(d.characters[1]), 1)
+    TestRunner:assertTrue(d.characters[1].description:find("He sings.", 1, true) ~= nil, "with both texts of its own")
+    TestRunner:assertEqual(#d.characters[1].connections, 2)
+    -- Toby into the younger Tobin
+    rungs = { rung(namesakes()) }
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Tobin", "Toby", who(3, true), who(4)), 1)
+    d = XrayParser.parse(rungs[1].result)
+    TestRunner:assertEqual(next(d.characters[1].aliases or {}), nil, "the elder is left alone")
+    TestRunner:assertEqual(d.characters[3].aliases[1], "Toby")
+    -- a checkpoint from before the grandson, and one built anew without him
+    local before = namesakes()
+    table.remove(before.characters, 3)
+    XrayEntry.begin(before, 20)
+    for _idx, his_line in ipairs({ XrayEntry.lineOf(before) .. " 1f.5", line }) do
+        rungs = { rung(before) }
+        TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Tobin", "Toby",
+            { id = 4, line = his_line, shared = true }, { id = 3, line = his_line }), 0, "its one Tobin is the elder " .. _idx)
+    end
+    -- (not shared: only an earlier version knows that he is not there yet)
+    rungs = { rung(before) }
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Tobin", "Toby",
+        { id = 4, line = XrayEntry.lineOf(before) .. " 1f.5" }, { id = 3, line = XrayEntry.lineOf(before) .. " 1f.5" }), 0)
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Tobin", "Toby", who(4), who(3)), 1)
+    -- merged while there was one Tobin: a checkpoint that holds two takes it for him
+    rungs = { rung(namesakes()) }
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Tobin", "Toby", who(1), who(4)), 1)
+    d = XrayParser.parse(rungs[1].result)
+    TestRunner:assertEqual(d.characters[1].aliases[1], "Toby")
+    TestRunner:assertEqual(next(d.characters[3].aliases or {}), nil)
+    -- an X-Ray of the older kind with two of the name: refused, as ever
+    rungs = { { result = '{"type":"fiction","characters":[{"name":"Tobin","description":"a"},{"name":"tobin","description":"b"},'
+        .. '{"name":"Toby","description":"c"}]}', timestamp = 5, progress_decimal = 0.6 } }
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Tobin", "Toby"), 0)
+end)
+
+TestRunner:test("a merge of the reader's: the numbers of the two are read before one is gone", function()
+    local f = assert(io.open(debug.getinfo(1, "S").source:match("@?(.*)/tests/unit/") and
+        (debug.getinfo(1, "S").source:match("@?(.*)/tests/unit/") .. "/koassistant/xray/xray_dedup.lua")
+        or "koassistant/xray/xray_dedup.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    local body = src:match("local function commitEntityMerge(.-)\nend\n")
+    local ids = body:find("local drop_who = XrayParser.whoIs(", 1, true)
+    local merge = body:find("XrayDedup.applyMergeToData(", 1, true)
+    TestRunner:assertTrue(ids ~= nil and merge ~= nil and ids < merge)
+    TestRunner:assertTrue(body:find("applyMergeToRungs(rungs, pair.cat_key, keep_name, drop_name, keep_who, drop_who)", 1, true) ~= nil)
+end)
+
+TestRunner:test("the entries the reader renamed, for an update that would rename them again", function()
+    local named = ActionCache.readerNamedFrom({
+        ["Grey Host"] = { ai_name = "The Pale Ones", typed = { "Grey Host" } },
+        ["Corin"] = { add = { "Cor" } }, ["Dov"] = { ai_name = "" },
+        [ActionCache.NEVER_MERGE_KEY] = { { "a", "b" } },
+    })
+    TestRunner:assertEqual(named["grey host"], true)
+    TestRunner:assertEqual(named["corin"], nil, "a name added is no rename")
+    TestRunner:assertEqual(named["dov"], nil)
+    local n = 0
+    for _k in pairs(named) do n = n + 1 end
+    TestRunner:assertEqual(n, 1)
+    TestRunner:assertEqual(next(ActionCache.readerNamedFrom(nil)), nil)
+end)
+
+TestRunner:test("a rename of one of two entries of one name: what is kept under it stays with the other", function()
+    local all = ActionCache.getUserAliases(DOC_PATH)
+    all["Tobin"] = { add = { "Tob" }, case = { ["tobin"] = "capitals" }, ai_name = "Tob Reyl", ai_shared = true }
+    all[ActionCache.NEVER_MERGE_KEY] = { { "Tobin", "Toby" }, { "Ines", "Sela" } }
+    all[ActionCache.PROMOTED_STUBS_KEY] = { "Tobin", "Dov" }
+    ActionCache.setUserAliases(DOC_PATH, all)
+    ActionCache.setWikiEntry(DOC_PATH, "characters", "Tobin", "Two men of one name.", {})
+    local function pageOf(name)
+        local wiki = ActionCache.getWikiEntry(DOC_PATH, "characters", name)
+        return wiki and wiki.result
+    end
+    ActionCache.renameEntityKeys(DOC_PATH, "characters", "Tobin", "Toby Venn", true)
+    TestRunner:assertEqual(pageOf("Tobin"), "Two men of one name.", "the other one keeps the AI Wiki text")
+    TestRunner:assertEqual(pageOf("Toby Venn"), "Two men of one name.")
+    local kept = ActionCache.getPromotedStubs(DOC_PATH)
+    TestRunner:assertTrue(kept["tobin"] and kept["toby venn"] and kept["dov"], "both are the reader's own additions")
+    local back = ActionCache.getUserAliases(DOC_PATH)
+    TestRunner:assertEqual(back["Tobin"].add[1], "Tob", "the other one keeps the record")
+    TestRunner:assertEqual(back["Toby Venn"].add[1], "Tob", "the renamed one has a copy")
+    TestRunner:assertEqual(back["Toby Venn"].case["tobin"], "capitals")
+    TestRunner:assertEqual(back["Toby Venn"].ai_name, "Tob Reyl")
+    TestRunner:assertEqual(back["Toby Venn"].ai_shared, true, "that another entry had this name too goes with it")
+    TestRunner:assertEqual(back["Tobin"].ai_shared, true)
+    local list = ActionCache.getNeverMergePairs(DOC_PATH)
+    TestRunner:assertEqual(#list, 3)
+    TestRunner:assertEqual(list[1][1] .. "|" .. list[2][1] .. "|" .. list[3][1], "Tobin|Ines|Toby Venn")
+    -- a pair is all that is kept of this one
+    ActionCache.renameEntityKeys(DOC_PATH, "characters", "Ines", "Ines Vardo", true)
+    list = ActionCache.getNeverMergePairs(DOC_PATH)
+    TestRunner:assertEqual(#list .. " " .. list[4][1] .. "|" .. list[4][2], "4 Ines Vardo|Sela")
+    -- without the word that the name is shared everything moves, as ever
+    ActionCache.renameEntityKeys(DOC_PATH, "characters", "Tobin", "Old Tobin")
+    back = ActionCache.getUserAliases(DOC_PATH)
+    TestRunner:assertEqual(back["Tobin"], nil)
+    TestRunner:assertEqual(back["Old Tobin"].add[1], "Tob")
+    TestRunner:assertEqual(ActionCache.getNeverMergePairs(DOC_PATH)[1][1], "Old Tobin")
+    TestRunner:assertEqual(pageOf("Tobin"), nil)
+    TestRunner:assertEqual(pageOf("Old Tobin"), "Two men of one name.")
+    kept = ActionCache.getPromotedStubs(DOC_PATH)
+    TestRunner:assertTrue(kept["old tobin"] and not kept["tobin"])
+    back["Toby Venn"], back["Old Tobin"], back[ActionCache.NEVER_MERGE_KEY] = nil, nil, nil
+    back[ActionCache.PROMOTED_STUBS_KEY] = nil
+    ActionCache.setUserAliases(DOC_PATH, back)
 end)
 
 print("")

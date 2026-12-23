@@ -870,6 +870,9 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
     -- they give the target's own entry a labeled line instead of nothing
     local present_stubs = {}
     local actives = {}
+    -- Two entries of one name in the source (an X-Ray updated entry by entry
+    -- may hold a mother and a daughter): one row, which says both
+    local of_name = {}
     for _idx, cat in ipairs(XrayParser.getCategories(source_parsed)) do
         if not PROTECTED_CATEGORIES[cat.key] and type(cat.items) == "table" then
             for _idx2, item in ipairs(cat.items) do
@@ -881,7 +884,7 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
                             aliases = {}
                             for _idx3, a in ipairs(item.aliases) do aliases[#aliases + 1] = a end
                         end
-                        actives[#actives + 1] = {
+                        local stub = {
                             name = name,
                             aliases = aliases,
                             category = cat.key,
@@ -889,13 +892,28 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
                             -- like a live one ("Cast (Innkeeper)")
                             role = type(item.role) == "string" and item.role ~= ""
                                 and item.role or nil,
-                            description = type(item.description) == "string"
-                                and item.description ~= "" and item.description or nil,
+                            -- (without the percents of that book its later
+                            -- news stand under)
+                            description = type(item.description) == "string" and item.description ~= ""
+                                and require("koassistant.xray.xray_entry").plainText(item, cat.key) or nil,
                             source = source_title,
                             file = source_file,
                             -- Only cleanly attributable carried lines ride along
                             background = stubLines(item.background),
                         }
+                        local key = (XrayParser.CATEGORY_FAMILY[cat.key] or cat.key) .. "\0" .. name:lower()
+                        local first = of_name[key]
+                        if first then
+                            if first.description ~= stub.description then
+                                first.description = table.concat({ first.description or stub.description,
+                                    first.description and stub.description }, "\n\n")
+                            end
+                            first.aliases = unionAliases(first.aliases, stub.aliases)
+                            first.background = XrayParser.mergeBackground(stub.background, first.background)
+                        else
+                            of_name[key] = stub
+                            actives[#actives + 1] = stub
+                        end
                     end
                 end
             end
@@ -961,11 +979,16 @@ end
 --- background verbatim, never the old description — the new read owns that);
 --- the wake-pass right after promotes them back onto whatever the fresh X-Ray
 --- named, and anything the new read dropped stays honestly carried.
+--- An entry with a number (xray_entry.lua) hands its lines to the one it is
+--- there. No other of its name gets them, so a row is never made that would
+--- wake onto one: where another entry bears a name of its, the row goes by the
+--- names nobody there has, or by its name with the book the lines are from.
 --- @param prev_parsed table The outgoing X-Ray
 --- @param parsed table The fresh X-Ray (mutated: ledger populated)
 --- @return number added
 function XrayMerge.carryActiveBackground(prev_parsed, parsed)
     local XrayParser = require("koassistant.xray.xray_parser")
+    local XrayEntry = require("koassistant.xray.xray_entry")
     if type(prev_parsed) ~= "table" or type(parsed) ~= "table" then return 0 end
     local DK = XrayParser.DORMANT_KEY
     local ledger = type(parsed[DK]) == "table" and parsed[DK] or {}
@@ -976,21 +999,42 @@ function XrayMerge.carryActiveBackground(prev_parsed, parsed)
         end
     end
     local added = 0
+    local twinOf, known = XrayParser.counterparts(prev_parsed, parsed), nil
     for _idx, cat in ipairs(XrayParser.getCategories(prev_parsed)) do
         if not PROTECTED_CATEGORIES[cat.key] and type(cat.items) == "table" then
+            local called = {} -- how many entries bear each main name
+            for _idx2, item in ipairs(cat.items) do
+                local name = type(item) == "table" and XrayParser.getItemName(item, cat.key)
+                if name then called[name] = (called[name] or 0) + 1 end
+            end
             for _idx2, item in ipairs(cat.items) do
                 if type(item) == "table" and type(item.background) == "table"
                     and #item.background > 0 then
                     local name = XrayParser.getItemName(item, cat.key)
-                    if type(name) == "string" and name ~= "" then
-                        local aliases
-                        if type(item.aliases) == "table" and #item.aliases > 0 then
-                            aliases = {}
-                            for _idx3, a in ipairs(item.aliases) do aliases[#aliases + 1] = a end
+                    local numbered = XrayEntry.idOf(item) ~= nil
+                    local twin, another
+                    if numbered then
+                        known = known or XrayParser.knownNames(parsed)
+                        twin, another = twinOf(cat.key, item)
+                    end
+                    if twin then
+                        if XrayParser.takeCarried(twin, item, known) then added = added + 1 end
+                    elseif type(name) == "string" and name ~= "" then
+                        local last = item.background[#item.background]
+                        local names = {}
+                        if not (another and known[name:lower()]) then names[1] = name end
+                        for _idx3, a in ipairs(type(item.aliases) == "table" and item.aliases or {}) do
+                            -- (nor does a row bring another entry's name along)
+                            local others = numbered and (called[a] or 0) > (a == name and 1 or 0)
+                            if type(a) == "string" and not others and not (another and known[a:lower()]) then
+                                names[#names + 1] = a
+                            end
                         end
+                        name = table.remove(names, 1) or string.format("%s (%s)", name,
+                            type(last) == "table" and type(last.source) == "string" and last.source or "?")
                         local stub = {
                             name = name,
-                            aliases = aliases,
+                            aliases = #names > 0 and names or nil,
                             category = cat.key,
                             -- The role is this book's own reading of who the
                             -- entry is: enough to recognize the row by
@@ -1014,7 +1058,6 @@ function XrayMerge.carryActiveBackground(prev_parsed, parsed)
                             -- row is never listed without where it came from.
                             -- No description: the lines hold the knowledge and
                             -- come back whole when the entry wakes.
-                            local last = item.background[#item.background]
                             if type(last) == "table" and type(last.source) == "string"
                                     and last.source ~= "" and last.source ~= "?" then
                                 stub.source = last.source

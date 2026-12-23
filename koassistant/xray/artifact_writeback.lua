@@ -543,11 +543,17 @@ function WriteBack.replayIntoRungs(document_path, apply_fn)
 end
 
 -- What a checkpoint calls the live X-Ray's entry of this name: an update built
--- into it may have named the entry anew (XrayParser.ownersOf, B579)
-local function nameThere(data, cat_key, name)
+-- into it may have named the entry anew. It is the entry of its number, where
+-- both count alike (`who`: XrayParser.whoIs'); else the one whose name it is
+-- there (XrayParser.ownersOf, B579), unless two of the live X-Ray bear it.
+local function nameThere(data, cat_key, name, who)
     local XrayParser = require("koassistant.xray.xray_parser")
+    local items = type(data[cat_key]) == "table" and data[cat_key] or {}
+    local at = XrayParser.placeById(data, cat_key, who)
+    if at then return XrayParser.getItemName(items[at], cat_key) end
+    if who and who.shared then return name end
     local owners = XrayParser.ownersOf(data, { [name] = true })
-    for _idx, item in ipairs(type(data[cat_key]) == "table" and data[cat_key] or {}) do
+    for _idx, item in ipairs(items) do
         if owners[item] then return XrayParser.getItemName(item, cat_key) end
     end
     return name
@@ -557,44 +563,78 @@ end
 --- a reader makes on an entry page. Pure.
 --- Rename: the checkpoint's entry takes the new name and keeps the old one as
 --- an alias, as the live one did. A checkpoint that already holds an entry
---- under the new name is left alone (never two entries of one name).
-function WriteBack.renameEdit(cat_key, old_name, new_name)
+--- under the new name is left alone (never two entries of one name), unless
+--- the entry's number tells the two apart. `who`, in each of these:
+--- XrayParser.whoIs' of the live entry; a checkpoint without that entry is
+--- left alone.
+function WriteBack.renameEdit(cat_key, old_name, new_name, who)
     return function(data)
         local XrayParser = require("koassistant.xray.xray_parser")
-        for _idx, item in ipairs(type(data[cat_key]) == "table" and data[cat_key] or {}) do
-            if type(item) == "table" and XrayParser.getItemName(item, cat_key) == new_name then
-                return false
+        if not XrayParser.placeById(data, cat_key, who) then
+            for _idx, item in ipairs(type(data[cat_key]) == "table" and data[cat_key] or {}) do
+                if type(item) == "table" and XrayParser.getItemName(item, cat_key) == new_name then
+                    return false
+                end
             end
         end
-        return XrayParser.renameItem(data, cat_key, nameThere(data, cat_key, old_name), new_name)
+        return XrayParser.renameItem(data, cat_key, nameThere(data, cat_key, old_name, who), new_name, who)
     end
 end
 
 --- Link (or any alias addition): the checkpoint's entry gains the names, and
 --- counts as changed only when at least one was new to it.
-function WriteBack.aliasEdit(cat_key, item_name, names)
+function WriteBack.aliasEdit(cat_key, item_name, names, who)
     return function(data)
         local XrayParser = require("koassistant.xray.xray_parser")
-        local name = nameThere(data, cat_key, item_name)
+        local name = nameThere(data, cat_key, item_name, who)
         local function aliasCount()
-            for _idx, item in ipairs(type(data[cat_key]) == "table" and data[cat_key] or {}) do
-                if type(item) == "table" and XrayParser.getItemName(item, cat_key) == name then
-                    return #(type(item.aliases) == "table" and item.aliases or {})
-                end
-            end
-            return nil
+            local at = XrayParser.placeOf(data, cat_key, name, who)
+            if not at then return nil end
+            local item = data[cat_key][at]
+            return #(type(item.aliases) == "table" and item.aliases or {})
         end
         local before = aliasCount()
         if not before then return false end
-        return XrayParser.addItemAliases(data, cat_key, name, names) and aliasCount() ~= before
+        return XrayParser.addItemAliases(data, cat_key, name, names, who) and aliasCount() ~= before
     end
+end
+
+--- A name the reader adds to one of two entries of one main name (a father and
+--- a son): kept under that name it would go to both. It is written into the
+--- entry itself, in the live X-Ray and its checkpoints, as a link's names are,
+--- and stays the reader's to delete (`typed`).
+--- @param data table The X-Ray the reader looks at, parsed
+--- @param item table The entry, as `data` holds it
+--- @param commit function(edit) returns whether the live X-Ray took it (editLiveXray)
+--- @return boolean done False: nobody else has its main name, or the live X-Ray
+---   does not hold it. The name is kept beside the X-Ray then (addUserAlias)
+function WriteBack.addNameToOne(document_path, data, cat_key, item, name, commit)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local who = XrayParser.whoIs(data, cat_key, item)
+    if not (who and who.shared) then return false end
+    local item_name = XrayParser.getItemName(item, cat_key)
+    local edit = WriteBack.aliasEdit(cat_key, item_name, { name }, who)
+    if not commit(edit) then return false end
+    WriteBack.replayIntoRungs(document_path, edit)
+    local low = name:lower()
+    require("koassistant.artifacts.action_cache").editNameRecords(document_path, item, item_name, function(rec)
+        rec.typed = type(rec.typed) == "table" and rec.typed or {}
+        for _idx, list in ipairs({ rec.typed, rec.ignore }) do
+            for i = #list, 1, -1 do
+                if type(list[i]) == "string" and list[i]:lower() == low then table.remove(list, i) end
+            end
+        end
+        table.insert(rec.typed, name)
+    end)
+    return true
 end
 
 --- Names taken out of an entry's aliases (B533: a typed name deleted, or the
 --- reader's names at Reset).
-function WriteBack.dropAliasesEdit(cat_key, item_name, names)
+function WriteBack.dropAliasesEdit(cat_key, item_name, names, who)
     return function(data)
-        return require("koassistant.xray.xray_parser").dropAliases(data, cat_key, nameThere(data, cat_key, item_name), names)
+        return require("koassistant.xray.xray_parser").dropAliases(data, cat_key,
+            nameThere(data, cat_key, item_name, who), names, who)
     end
 end
 

@@ -704,6 +704,38 @@ TestRunner:test("ledger dedup: a re-merge refreshes the stub and unions carried 
     TestRunner:assertEqual(#stub.background, 2, "carried lines unioned")
 end)
 
+TestRunner:test("a carried row says an entry's later news without that book's percents", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local X = XrayEntry.open(XrayEntry.begin(XrayParser.parse([[{ "type": "fiction", "characters": [
+        {"name": "Ines Vardo", "identity": "The island doctor.", "description": "She came late."}] }]]), 10))
+    X.entries[1].lines[1] = { at = 45, text = "She leaves the island." }
+    local base = XrayParser.parse(BASE_JSON)
+    XrayMerge.populateDormant(base, nil, XrayEntry.close(X), "Vol 1")
+    TestRunner:assertEqual(base[XrayParser.DORMANT_KEY][1].description,
+        "The island doctor. She came late. She leaves the island.")
+end)
+
+TestRunner:test("two entries of one name in the other book: one carried row that says both (B1004)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local source = XrayEntry.begin(XrayParser.parse([[{ "type": "fiction", "characters": [
+        {"name": "Tobin", "identity": "The boatwright.", "aliases": ["Tob"], "background": [{"source": "Vol 0", "text": "A boy."}]},
+        {"name": "Ines Vardo", "identity": "The island doctor."},
+        {"name": "Tobin", "identity": "The miller.", "aliases": ["Hale", "tob"], "background": [{"source": "Vol 00", "text": "A singer."}]}] }]]), 10)
+    local base = XrayParser.parse(BASE_JSON)
+    local added = XrayMerge.populateDormant(base, nil, source, "Vol 1")
+    local ledger = base[XrayParser.DORMANT_KEY]
+    TestRunner:assertEqual(added, 2)
+    TestRunner:assertEqual(#ledger, 2)
+    TestRunner:assertEqual(ledger[1].name .. ": " .. ledger[1].description, "Tobin: The boatwright.\n\nThe miller.")
+    TestRunner:assertEqual(table.concat(ledger[1].aliases, "|"), "Tob|Hale")
+    TestRunner:assertEqual(#ledger[1].background, 2, "what earlier books say of either")
+    -- again: nothing new
+    TestRunner:assertEqual((XrayMerge.populateDormant(base, nil, source, "Vol 1")), 0)
+    TestRunner:assertEqual(base[XrayParser.DORMANT_KEY][1].description, "The boatwright.\n\nThe miller.")
+end)
+
 print("")
 print("  [carry layer 3: create-time seed + provenance gap]")
 
@@ -1721,6 +1753,112 @@ TestRunner:test("carryActiveBackground: a rebuild keeps folded background", func
     local left = fresh[XrayParser.DORMANT_KEY] or {}
     TestRunner:assertEqual(#left, 1, "the theme the fresh read dropped stays carried")
     TestRunner:assertEqual(left[1].name, "Duty", "and it is that theme")
+end)
+
+-- Two people of one name in an X-Ray whose entries have numbers (B1004)
+local function twoOfAName(...)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local people = {}
+    for i, text in ipairs({ ... }) do people[i] = { name = "Tobin", identity = text } end
+    return require("koassistant.xray.xray_entry").begin(XrayParser.parse(XrayParser.serialize({ type = "fiction",
+        characters = people })), 10)
+end
+-- ... and as an update leaves it that met one more
+local function andOneMore(data, text)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local X = XrayEntry.open(XrayParser.parse(XrayParser.serialize(data)))
+    XrayEntry.add(X, "characters", { name = "Tobin", identity = text }, 20)
+    return XrayEntry.close(X)
+end
+local function line(text) return { { source = "Vol 1", file = "/b/v1.epub", text = text } } end
+
+TestRunner:test("carryActiveBackground: of two entries of one name each keeps its own lines (B1004)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local early = twoOfAName("The boatwright of the lower landing.")
+    local prev = andOneMore(early, "The miller of the upper weir, a widower.")
+    local install = XrayParser.parse(XrayParser.serialize(prev))
+    prev.characters[1].background = line("He was a boy.")
+    prev.characters[2].background = line("He burned his mill.")
+    -- a version of the same X-Ray: by their numbers, whatever their texts say by then
+    install.characters[1].description, install.characters[2].description = "A miller's friend.", "A boatwright's friend."
+    TestRunner:assertEqual(XrayMerge.carryActiveBackground(prev, install), 2)
+    TestRunner:assertEqual(install.characters[1].background[1].text, "He was a boy.")
+    TestRunner:assertEqual(install.characters[2].background[1].text, "He burned his mill.")
+    TestRunner:assertEqual(install[XrayParser.DORMANT_KEY], nil, "nothing is parked")
+    -- one from before the second of them: his lines wait, under a name nobody
+    -- there has, so that they never come to the other
+    TestRunner:assertEqual(XrayMerge.carryActiveBackground(prev, early), 2)
+    TestRunner:assertEqual(#early.characters[1].background, 1)
+    TestRunner:assertEqual(early.characters[1].background[1].text, "He was a boy.")
+    local row = early[XrayParser.DORMANT_KEY][1]
+    TestRunner:assertEqual(#early[XrayParser.DORMANT_KEY] .. " " .. row.name .. ": " .. row.background[1].text .. " " .. row.source,
+        "1 Tobin (Vol 1): He burned his mill. Vol 1")
+    TestRunner:assertEqual(#XrayParser.wakeDormant(early), 0, "it waits")
+    TestRunner:assertEqual(#early.characters[1].background, 1)
+    -- (an install again: the row is there and nothing is new)
+    TestRunner:assertEqual(XrayMerge.carryActiveBackground(prev, early), 0)
+    TestRunner:assertEqual(#early[XrayParser.DORMANT_KEY] .. " " .. #early[XrayParser.DORMANT_KEY][1].background, "1 1")
+    -- ... nor to one there who only lists the name
+    early = twoOfAName("The boatwright of the lower landing.")
+    prev = andOneMore(early, "The miller of the upper weir, a widower.")
+    prev.characters[2].background = line("He burned his mill.")
+    early.characters[1].name, early.characters[1].aliases = "Old Tobin", { "Tobin" }
+    XrayMerge.carryActiveBackground(prev, early)
+    TestRunner:assertEqual(#XrayParser.wakeDormant(early), 0)
+    TestRunner:assertEqual(early[XrayParser.DORMANT_KEY][1].name, "Tobin (Vol 1)")
+    prev.characters[1].background = line("He was a boy.")
+    -- built anew, in another order and with new numbers: the nearest text
+    local fresh = twoOfAName("A miller at the weir, long a widower.", "A boatwright who works at the landing.")
+    XrayMerge.carryActiveBackground(prev, fresh)
+    TestRunner:assertEqual(fresh.characters[1].background[1].text, "He burned his mill.")
+    TestRunner:assertEqual(fresh.characters[2].background[1].text, "He was a boy.")
+    -- built anew with one of them: he gets his own lines, and the other's wait
+    fresh = twoOfAName("A miller at the weir, long a widower.")
+    XrayMerge.carryActiveBackground(prev, fresh)
+    TestRunner:assertEqual(#fresh.characters[1].background, 1)
+    TestRunner:assertEqual(fresh.characters[1].background[1].text, "He burned his mill.")
+    TestRunner:assertEqual(#fresh[XrayParser.DORMANT_KEY] .. " " .. fresh[XrayParser.DORMANT_KEY][1].name, "1 Tobin (Vol 1)")
+end)
+
+TestRunner:test("carryActiveBackground: lines of one that was made one with another since go to that one (B1004)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local prev = andOneMore(twoOfAName("The boatwright of the lower landing."), "The miller of the upper weir, a widower.")
+    prev.characters[2].background = line("He burned his mill.")
+    -- an update found out that the two are one man
+    local install = XrayParser.parse(XrayParser.serialize(prev))
+    install.characters[2] = nil
+    TestRunner:assertEqual(XrayMerge.carryActiveBackground(prev, install), 1)
+    TestRunner:assertEqual(install.characters[1].background[1].text, "He burned his mill.")
+    TestRunner:assertEqual(install[XrayParser.DORMANT_KEY], nil)
+end)
+
+TestRunner:test("carryActiveBackground: a row parked for a renamed one does not bring another's name along (B1004)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local install = twoOfAName("The boatwright of the lower landing.")
+    local prev = andOneMore(install, "The miller of the upper weir, a widower.")
+    XrayParser.renameItem(prev, "characters", "Tobin", "Miller Hale",
+        XrayParser.whoIs(prev, "characters", prev.characters[2]))
+    prev.characters[2].aliases[2] = "Hale"
+    prev.characters[2].background = line("He burned his mill.")
+    TestRunner:assertEqual(XrayMerge.carryActiveBackground(prev, install), 1)
+    local row = install[XrayParser.DORMANT_KEY][1]
+    TestRunner:assertEqual(row.name .. ": " .. table.concat(row.aliases, "|"), "Miller Hale: Hale")
+    TestRunner:assertEqual(#XrayParser.wakeDormant(install), 0, "it waits")
+    TestRunner:assertEqual(install.characters[1].background, nil)
+    -- (one who bears the main name there: the row goes by another name of his)
+    install = twoOfAName("The boatwright of the lower landing.")
+    install.characters[1].aliases = { "Miller Hale" }
+    XrayMerge.carryActiveBackground(prev, install)
+    row = install[XrayParser.DORMANT_KEY][1]
+    TestRunner:assertEqual(row.name .. " " .. tostring(row.aliases), "Hale nil")
+    -- a rebuild that holds him under the AI's name: straight to him
+    local fresh = twoOfAName("The boatwright of the landing.", "A miller, a widower, who lives at the weir.")
+    TestRunner:assertEqual(XrayMerge.carryActiveBackground(prev, fresh), 1)
+    TestRunner:assertEqual(fresh.characters[2].background[1].text, "He burned his mill.")
+    TestRunner:assertEqual(fresh.characters[1].background, nil)
+    -- the same again: nothing is new, and an install then writes the checkpoint as it is
+    TestRunner:assertEqual(XrayMerge.carryActiveBackground(prev, fresh), 0)
 end)
 
 TestRunner:test("carryActiveBackground: a renamed entity stays carried, not lost", function()

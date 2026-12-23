@@ -275,6 +275,126 @@ TestRunner:test("commitXray skips the archive when the outgoing live IS a ladder
         "no ring dup: outgoing live was a ladder rung (shared archive rule)")
 end)
 
+-- Two people of one name (B1004): a boatwright (3), and a miller (4) who came
+-- later and holds what an earlier book says of him
+local function twoTobins(at, only_first)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local people = {
+        { name = "Mara", identity = "The ferry keeper's daughter.", description = "She rows." },
+        { name = "Old Venn", identity = "The keeper of the ferry.", description = "He is ill." },
+        { name = "Tobin", identity = "A boatwright's apprentice.", description = "He mends the hull." },
+    }
+    if not only_first then
+        people[4] = { name = "Tobin", identity = "The miller at the upper weir.", description = "He owns the mill." }
+    end
+    local data = XrayEntry.begin(XrayParser.parse(XrayParser.serialize({ type = "fiction", characters = people })), at)
+    if not only_first then
+        data.characters[4].aliases = { "Tobin Hale" }
+        data.characters[4].background = { { source = "Book One", file = "/b/one.epub", text = "He burned his own mill." } }
+    end
+    return data
+end
+local function linesOf(json_str)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local out = {}
+    for _idx, item in ipairs(XrayParser.parse(json_str).characters) do
+        if #(item.background or {}) > 0 then
+            out[#out + 1] = XrayEntry.idOf(item) .. " " .. item.name .. ": " .. item.background[1].text .. " x" .. #item.background
+        end
+    end
+    return table.concat(out, " | ")
+end
+
+TestRunner:test("a checkpoint installed: of two entries of one name each keeps its own history (B1004)", function()
+    wipe()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local live, ahead = twoTobins(20), twoTobins(20)
+    -- (the checkpoint was built before the miller's name was linked)
+    ahead.characters[4].background, ahead.characters[4].aliases = nil, nil
+    ActionCache.setXrayCache(DOC_PATH, XrayParser.serialize(live), 0.2, { timestamp = 1700000070 })
+    local ok = ActionCache.promoteXrayLadderRung(DOC_PATH,
+        { result = XrayParser.serialize(ahead), progress_decimal = 0.3, timestamp = 1700000080 }, 0, { manual = false })
+    TestRunner:assertTrue(ok, "installed")
+    local result = ActionCache.getXrayCache(DOC_PATH).result
+    TestRunner:assertEqual(linesOf(result), "4 Tobin: He burned his own mill. x1", "the miller's, once, and nobody else's")
+    TestRunner:assertEqual(XrayParser.parse(result).characters[4].aliases[1], "Tobin Hale", "with the name that came with it")
+    TestRunner:assertEqual(XrayParser.parse(result).__dormant, nil)
+    -- ... by his number, whatever the texts have come to say of the two
+    local function told(data)
+        local XrayEntry = require("koassistant.xray.xray_entry")
+        local X = XrayEntry.open(data)
+        X.by_id[3].description = "He is the miller at the upper weir and owns the mill."
+        X.by_id[4].opening, X.by_id[4].description = "A rich man.", "He has left."
+        return XrayParser.serialize(XrayEntry.close(X))
+    end
+    ahead = twoTobins(20)
+    ahead.characters[4].background, ahead.characters[4].aliases = nil, nil
+    ActionCache.setXrayCache(DOC_PATH, XrayParser.serialize(live), 0.2, { timestamp = 1700000070 })
+    ActionCache.promoteXrayLadderRung(DOC_PATH, { result = told(ahead), progress_decimal = 0.4, timestamp = 1700000081 }, 0)
+    TestRunner:assertEqual(linesOf(ActionCache.getXrayCache(DOC_PATH).result), "4 Tobin: He burned his own mill. x1")
+    -- and so is the one the reader renamed since
+    XrayParser.renameItem(live, "characters", "Tobin", "Miller Hale", XrayParser.whoIs(live, "characters", live.characters[4]))
+    ActionCache.setXrayCache(DOC_PATH, XrayParser.serialize(live), 0.2, { timestamp = 1700000070 })
+    ActionCache.setUserAliases(DOC_PATH, { ["Miller Hale"] = { ai_name = "Tobin", ai_shared = true } })
+    ahead = twoTobins(20)
+    ahead.characters[4].background, ahead.characters[4].aliases = nil, nil
+    ActionCache.promoteXrayLadderRung(DOC_PATH, { result = told(ahead), progress_decimal = 0.5, timestamp = 1700000082 }, 0)
+    TestRunner:assertEqual(linesOf(ActionCache.getXrayCache(DOC_PATH).result), "4 Miller Hale: He burned his own mill. x1")
+    ActionCache.setUserAliases(DOC_PATH, {})
+end)
+
+TestRunner:test("back to a checkpoint from before the second one: his history and his new name are not the first one's", function()
+    wipe()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local live = twoTobins(20)
+    XrayParser.renameItem(live, "characters", "Tobin", "Miller Hale", XrayParser.whoIs(live, "characters", live.characters[4]))
+    ActionCache.setXrayCache(DOC_PATH, XrayParser.serialize(live), 0.2, { timestamp = 1700000090 })
+    ActionCache.setUserAliases(DOC_PATH, { ["Miller Hale"] = { add = {}, ignore = {}, ai_name = "Tobin", ai_shared = true,
+        typed = { "Miller Hale" } } })
+    local function install(data, at, stamp)
+        ActionCache.promoteXrayLadderRung(DOC_PATH,
+            { result = XrayParser.serialize(data), progress_decimal = at, timestamp = stamp }, 0, { manual = true })
+        return XrayParser.parse(ActionCache.getXrayCache(DOC_PATH).result), ActionCache.getXrayCache(DOC_PATH).result
+    end
+    local early, raw = install(twoTobins(10, true), 0.1, 1700000050)
+    TestRunner:assertEqual(#early.characters, 3)
+    TestRunner:assertEqual(early.characters[3].name, "Tobin", "the boatwright keeps the name the AI gave him")
+    TestRunner:assertEqual(linesOf(raw), "", "and gets nothing of the miller's")
+    TestRunner:assertEqual(early.characters[3].aliases, nil)
+    TestRunner:assertEqual(#early.__dormant, 1, "the miller waits on the carried list")
+    TestRunner:assertEqual(early.__dormant[1].name .. ": " .. early.__dormant[1].background[1].text,
+        "Miller Hale: He burned his own mill.")
+    -- ... and on to one that holds both (the rename was brought to it when it was made)
+    local both = twoTobins(20)
+    both.characters[4].background, both.characters[4].aliases = nil, nil
+    XrayParser.renameItem(both, "characters", "Tobin", "Miller Hale", XrayParser.whoIs(both, "characters", both.characters[4]))
+    local later, later_raw = install(both, 0.2, 1700000095)
+    TestRunner:assertEqual(later.characters[3].name .. "|" .. later.characters[4].name, "Tobin|Miller Hale")
+    TestRunner:assertEqual(linesOf(later_raw), "4 Miller Hale: He burned his own mill. x1", "his history is his again")
+    TestRunner:assertEqual(later.__dormant, nil)
+    ActionCache.setUserAliases(DOC_PATH, {})
+end)
+
+TestRunner:test("a checkpoint that was being built while the reader renamed one of the two (B1004)", function()
+    wipe()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local live = twoTobins(20)
+    XrayParser.renameItem(live, "characters", "Tobin", "Miller Hale", XrayParser.whoIs(live, "characters", live.characters[4]))
+    ActionCache.setXrayCache(DOC_PATH, XrayParser.serialize(live), 0.2, { timestamp = 1700000090 })
+    ActionCache.setUserAliases(DOC_PATH, { ["Miller Hale"] = { add = {}, ignore = {}, ai_name = "Tobin", ai_shared = true,
+        typed = { "Miller Hale" } } })
+    ActionCache.promoteXrayLadderRung(DOC_PATH,
+        { result = XrayParser.serialize(twoTobins(20)), progress_decimal = 0.3, timestamp = 1700000099 }, 0, { manual = false })
+    local raw = ActionCache.getXrayCache(DOC_PATH).result
+    local installed = XrayParser.parse(raw)
+    TestRunner:assertEqual(installed.characters[3].name .. "|" .. installed.characters[4].name, "Tobin|Miller Hale",
+        "it has both under the AI's name; the reader's comes back on the miller")
+    TestRunner:assertEqual(linesOf(raw), "4 Miller Hale: He burned his own mill. x1")
+    ActionCache.setUserAliases(DOC_PATH, {})
+end)
+
 TestRunner:test("commitXray: identical result and limit 0 both skip the archive", function()
     wipe()
     ActionCache.setXrayCache(DOC_PATH, '{"same": 1}', 0.3, { timestamp = 1700000050 })

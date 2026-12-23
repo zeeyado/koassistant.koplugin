@@ -323,8 +323,9 @@ function PromptWriter.entryMaterial(item, category_key)
         parts[#parts + 1] = v
     end
     add(item.role)
-    add(item.description)
-    add(item.definition)
+    -- (an entry's later news without the "45%:" each one starts with)
+    add(require("koassistant.xray.xray_entry").plainText(item, category_key))
+    if type(item.description) == "string" then add(item.definition) end
     add(item.details)
     if category_key == "timeline" or category_key == "argument_development" then
         add(item.significance)

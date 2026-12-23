@@ -1380,7 +1380,8 @@ function ActionCache.setUserAliases(document_path, aliases_table)
             file:write(string.format("    [%q] = {", rkey))
             for _idx, pair in ipairs(pair_list) do
                 if type(pair) == "table" and type(pair[1]) == "string" and type(pair[2]) == "string" then
-                    file:write(string.format(" { %q, %q },", pair[1], pair[2]))
+                    file:write(string.format(" { %q, %q%s },", pair[1], pair[2],
+                        pair.entries == true and ", entries = true" or ""))
                 end
             end
             file:write(" },\n")
@@ -1408,6 +1409,8 @@ function ActionCache.setUserAliases(document_path, aliases_table)
             -- B533's rename record: the AI's name, the reader's typed names
             if type(entry.ai_name) == "string" and entry.ai_name ~= "" then
                 file:write(string.format(", ai_name = %q", entry.ai_name))
+                -- (another entry has that name too)
+                if entry.ai_shared then file:write(", ai_shared = true") end
             end
             if type(entry.typed) == "table" and #entry.typed > 0 then
                 file:write(", typed = ")
@@ -1676,7 +1679,7 @@ local function pairListFrom(aliases_table, key)
     if type(raw) == "table" then
         for _idx, pair in ipairs(raw) do
             if type(pair) == "table" and type(pair[1]) == "string" and type(pair[2]) == "string" then
-                list[#list + 1] = { pair[1], pair[2] }
+                list[#list + 1] = { pair[1], pair[2], entries = pair.entries == true or nil }
             end
         end
     end
@@ -1686,7 +1689,8 @@ end
 --- Validated never-merge pair list from an already-loaded aliases table
 --- (callers holding a getUserAliases result skip a second file read). Pure.
 --- @param aliases_table table getUserAliases output
---- @return table pairs Array of { name_a, name_b }
+--- @return table pairs Array of { name_a, name_b, entries = true: said of two
+---   entries of this book (addNeverMergePair) }
 function ActionCache.neverMergePairsFrom(aliases_table)
     return pairListFrom(aliases_table, ActionCache.NEVER_MERGE_KEY)
 end
@@ -1722,18 +1726,35 @@ function ActionCache.readerNamesFrom(aliases_table)
     return names
 end
 
+--- The entries the READER renamed, by the name they gave (lowercased): an
+--- update never renames one of them, and of two entries that turn out to be one
+--- it is the one that stays. Pure.
+--- @param aliases_table table getUserAliases output
+--- @return table names { [main_name_lower] = true }
+function ActionCache.readerNamedFrom(aliases_table)
+    local names = {}
+    for main, rec in pairs(type(aliases_table) == "table" and aliases_table or {}) do
+        if type(main) == "string" and main:sub(1, 2) ~= "__" and type(rec) == "table"
+                and type(rec.ai_name) == "string" and rec.ai_name ~= "" then
+            names[main:lower()] = true
+        end
+    end
+    return names
+end
+
 --- What the reading-along update's merge takes from the reader's own file:
 --- the pairs never to merge, and the rule that an alias-only match needs the
 --- update's own bridge or the reader's name (B732); and the file itself, for
 --- the titles that hold after it (XrayParser.keepRenames). One read of the file.
 --- @param document_path string
---- @return table opts for XrayParser.merge
+--- @return table opts for XrayParser.merge, and for XrayUpdate.merge (`reader`)
 function ActionCache.updateMergeOptions(document_path)
     local all = ActionCache.getUserAliases(document_path)
     return {
         never_pairs = ActionCache.neverMergePairsFrom(all),
         alias_needs_bridge = true,
         reader_names = ActionCache.readerNamesFrom(all),
+        reader_named = ActionCache.readerNamedFrom(all),
         records = all,
     }
 end
@@ -1856,7 +1877,9 @@ end
 --- @param category_key string The entry's X-Ray category
 --- @param old_name string Previous main name
 --- @param new_name string New main name
-function ActionCache.renameEntityKeys(document_path, category_key, old_name, new_name)
+--- @param shared boolean|nil Another entry still bears the old name: what is
+---   kept under it stays with that one, and the new name gets a copy
+function ActionCache.renameEntityKeys(document_path, category_key, old_name, new_name, shared)
     if type(old_name) ~= "string" or type(new_name) ~= "string"
         or old_name == "" or new_name == "" or old_name == new_name then
         return
@@ -1865,7 +1888,7 @@ function ActionCache.renameEntityKeys(document_path, category_key, old_name, new
     local wiki = ActionCache.getWikiEntry(document_path, category_key, old_name)
     if wiki and wiki.result then
         ActionCache.setWikiEntry(document_path, category_key, new_name, wiki.result, wiki)
-        ActionCache.clearWikiEntry(document_path, category_key, old_name)
+        if not shared then ActionCache.clearWikiEntry(document_path, category_key, old_name) end
     end
     local all = ActionCache.getUserAliases(document_path)
     local dirty = false
@@ -1874,36 +1897,49 @@ function ActionCache.renameEntityKeys(document_path, category_key, old_name, new
     if type(old_rec) == "table" then
         local new_rec = all[new_name]
         if type(new_rec) == "table" then
-            new_rec.ai_name = new_rec.ai_name or old_rec.ai_name
+            if not new_rec.ai_name then
+                new_rec.ai_name, new_rec.ai_shared = old_rec.ai_name, old_rec.ai_shared
+            end
             require("koassistant.xray.xray_parser").foldRecord(new_rec, old_rec)
         else
             all[new_name] = old_rec
         end
-        all[old_name] = nil
+        if not shared then all[old_name] = nil end
         dirty = true
     end
-    -- Never-merge pairs follow the rename
+    -- Never-merge pairs follow the rename, save one of this name twice: it is
+    -- the name the two had (XrayParser.neverPairsNow)
     local pairs_list = all[ActionCache.NEVER_MERGE_KEY]
     if type(pairs_list) == "table" then
         local lk = old_name:lower()
+        local copies = {}
         for _idx, pair in ipairs(pairs_list) do
-            if type(pair) == "table" then
+            if type(pair) == "table" and not (type(pair[1]) == "string" and pair[1]:lower() == lk
+                    and type(pair[2]) == "string" and pair[2]:lower() == lk) then
+                local to = shared and { pair[1], pair[2], entries = pair.entries } or pair
+                local hit = false
                 for side = 1, 2 do
-                    if type(pair[side]) == "string" and pair[side]:lower() == lk then
-                        pair[side] = new_name
-                        dirty = true
+                    if type(to[side]) == "string" and to[side]:lower() == lk then
+                        to[side] = new_name
+                        hit = true
                     end
+                end
+                if hit then
+                    dirty = true
+                    if shared then copies[#copies + 1] = to end
                 end
             end
         end
+        for _idx, pair in ipairs(copies) do pairs_list[#pairs_list + 1] = pair end
     end
     -- A hand-added entry keeps its mark under the new name (B400)
     local kept_names = all[ActionCache.PROMOTED_STUBS_KEY]
     if type(kept_names) == "table" then
         local lk = old_name:lower()
-        for i, n in ipairs(kept_names) do
+        for i = 1, #kept_names do
+            local n = kept_names[i]
             if type(n) == "string" and n:lower() == lk then
-                kept_names[i] = new_name
+                kept_names[shared and #kept_names + 1 or i] = new_name
                 dirty = true
             end
         end
@@ -1914,8 +1950,11 @@ function ActionCache.renameEntityKeys(document_path, category_key, old_name, new
 end
 
 --- Record a pair of entity names as never-merge (order/case-insensitive dedup).
+--- @param of_entries boolean|nil Said of two entries of this book (the duplicate
+---   review), not of a carried row: when the two have one name, a carried row
+---   of the name still comes back to its entry
 --- @return boolean success
-function ActionCache.addNeverMergePair(document_path, name_a, name_b)
+function ActionCache.addNeverMergePair(document_path, name_a, name_b, of_entries)
     if type(name_a) ~= "string" or type(name_b) ~= "string"
         or name_a == "" or name_b == "" then
         return false
@@ -1931,11 +1970,13 @@ function ActionCache.addNeverMergePair(document_path, name_a, name_b)
         if type(pair) == "table" and type(pair[1]) == "string" and type(pair[2]) == "string" then
             local pa, pb = pair[1]:lower(), pair[2]:lower()
             if (pa == ka and pb == kb) or (pa == kb and pb == ka) then
-                return true
+                if of_entries or not pair.entries then return true end
+                pair.entries = nil
+                return ActionCache.setUserAliases(document_path, all)
             end
         end
     end
-    list[#list + 1] = { name_a, name_b }
+    list[#list + 1] = { name_a, name_b, entries = of_entries or nil }
     return ActionCache.setUserAliases(document_path, all)
 end
 
@@ -2675,7 +2716,7 @@ function ActionCache.promoteXrayLadderRung(document_path, rung, limit, opts)
             -- AI did; the reader's name comes back, before the wake-pass,
             -- whose Never pairs hold that name (B580)
             local reader_file = ActionCache.getUserAliases(document_path)
-            local renamed = XrayParser.keepRenames(parsed, reader_file)
+            local renamed = XrayParser.keepRenames(parsed, reader_file, prev_parsed)
             local woken = XrayParser.wakeDormant(parsed, {
                 never_pairs = ActionCache.neverMergePairsFrom(reader_file) })
             -- B400: an entry the reader added by hand from the carried list

@@ -497,6 +497,92 @@ TestRunner:test("status off: the request assembly applies it, stamps it, and acc
 end)
 
 print("")
+print("  [an opening sentence for every entry of a first X-Ray (B1004)]")
+
+local OPENING = '"identity": "ONE sentence that says who or what this is'
+local function times(text, part)
+    local n, at = 0, 1
+    while true do
+        local s, e = text:find(part, at, true)
+        if not s then return n end
+        n, at = n + 1, e + 1
+    end
+end
+
+TestRunner:test("the opening sentence is asked before every description, once in words, and nothing else changes", function()
+    local json = require("json")
+    local x = Actions.book.xray
+    for _idx, case in ipairs({
+        { x.prompt, nil, "In BOTH schemas, every entry" },
+        { Actions.buildXrayCategoryPrompt("people,terms", "partial", "deep"), "deep", "In BOTH schemas, every entry" },
+        { Actions.applyXrayType(x.prompt, "fiction"), nil, "\n\nEvery entry" },
+        { Actions.applyXrayType(x.prompt, "nonfiction"), nil, "\n\nEvery entry" },
+        { Actions.buildXrayCategoryPrompt(nil, "partial", nil, "off"), nil, "In BOTH schemas, every entry" },
+    }) do
+        local base, depth, words = case[1], case[2], case[3]
+        local got = assert(Actions.xrayPromptWithOpenings(base, depth))
+        assert(times(got, OPENING) == times(base, '"description": "') and times(got, OPENING) > 0,
+            "one opening for each description")
+        assert(got:find(words .. ' that has a "description" carries the field "identity"', 1, true), "the rule: " .. words)
+        assert(got:find("The description then goes on from it without repeating it.\n\nCRITICAL: ", 1, true),
+            "right before the closing")
+        assert(not got:find("the whole text of most entries", 1, true), "the light words are for Light depth")
+        -- take both out again: the prompt it was
+        local back = got:gsub('\n[ \t]+"identity": "ONE sentence[^\n]*', "")
+        back = back:gsub('\n\n[^\n]*very entry that has a "description" carries the field "identity"[^\n]*', "")
+        assert(back == base, "nothing else changed")
+    end
+    for _idx, kind in ipairs({ "fiction", "nonfiction" }) do
+        local ok_decode, schema = pcall(json.decode, schemaOf(Actions.xrayPromptWithOpenings(x.prompt), kind))
+        assert(ok_decode and type(schema) == "table", kind .. ": still valid JSON")
+        assert(schema[kind == "fiction" and "characters" or "key_figures"][1].identity, kind)
+        assert(schema[kind == "fiction" and "lexicon" or "terminology"][1].identity == nil, "a term needs none")
+    end
+end)
+
+TestRunner:test("at Light depth the opening sentence is most entries' whole text", function()
+    local got = Actions.xrayPromptWithOpenings(Actions.buildXrayCategoryPrompt(nil, "partial", "light"), "light")
+    assert(got:find('At this depth the "identity" is the whole text of most entries', 1, true))
+    assert(Actions.xrayPromptWithOpenings(Actions.buildXrayCategoryPrompt(nil, "partial", "light"), "standard")
+        :find("the whole text of most entries", 1, true) == nil)
+end)
+
+TestRunner:test("a whole book's prompt, a section's, a paper's, an update's and any other shape are not asked for it", function()
+    local x = Actions.book.xray
+    for name, p in pairs({ whole = x.complete_prompt, section = Actions.buildSectionXrayPrompt("Part 1", "pp 1-9", false),
+            section_to_place = Actions.buildSectionXrayPrompt("Part 1", "pp 1-9", true),
+            paper = x.doi_prompt, whole_paper = x.doi_complete_prompt, update = x.update_prompt,
+            custom = "Describe the people of {title}." }) do
+        assert(type(p) == "string", name)
+        assert(Actions.xrayPromptWithOpenings(p) == nil, name)
+    end
+    assert(Actions.xrayPromptWithOpenings(nil) == nil)
+    -- terms and events alone have no description: the same words, no opening
+    local terms = Actions.buildXrayCategoryPrompt("terms", "partial")
+    assert(Actions.xrayPromptWithOpenings(terms) == terms)
+end)
+
+TestRunner:test("the opening sentence, the end of the work and the introduction clause go together", function()
+    local x = Actions.book.xray
+    local open_end = Actions.xrayPromptAtEnd(Actions.xrayPromptWithOpenings(x.prompt))
+    assert(open_end == Actions.xrayPromptWithOpenings(Actions.xrayPromptAtEnd(x.prompt)), "in either order")
+    assert(times(open_end, OPENING) == times(x.prompt, '"description": "') and open_end:find('"conclusion"', 1, true))
+    local intro = Actions.xrayPromptWithOpenings(x.prompt) .. Actions.XRAY_INTRO_CLAUSE
+    assert(intro:sub(-#Actions.XRAY_INTRO_CLAUSE) == Actions.XRAY_INTRO_CLAUSE, "the introduction's clause is last")
+    -- and the shipped prompts carry none of it by themselves
+    for _idx, p in ipairs({ x.prompt, x.complete_prompt, x.update_prompt, Actions.buildSectionXrayPrompt("P", "pp 1-2", false) }) do
+        assert(not p:find('"identity"', 1, true))
+    end
+end)
+
+TestRunner:test("the update's line for the status: one for each kind of X-Ray and for the end", function()
+    local off, at_end = Actions.xrayUpdateStatusLine("off", "fiction"), Actions.xrayUpdateStatusLine("end", "nonfiction")
+    assert(type(off) == "string" and off:find("^%- ") and type(at_end) == "string" and at_end:find("^%- "))
+    assert(at_end:find("key_findings", 1, true) and not at_end:find("themes_resolved", 1, true))
+    assert(Actions.xrayUpdateStatusLine("end", "fiction"):find("themes_resolved", 1, true))
+end)
+
+print("")
 print("  [the Conclusion of an X-Ray that reaches the end (B765)]")
 
 -- The whole-book build's status schema for one type, cut from its own prompt

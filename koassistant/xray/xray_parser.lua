@@ -7,6 +7,7 @@ local logger = require("koassistant.core.logger")
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 local JsonRepair = require("koassistant.core.json_repair")
+local XrayEntry = require("koassistant.xray.xray_entry")
 
 local XrayParser = {}
 
@@ -348,7 +349,7 @@ local function sanitizeBackground(val)
 end
 
 -- Fields normalized on every entity/event item
-local ITEM_STRING_FIELDS = { "name", "term", "event", "role", "description",
+local ITEM_STRING_FIELDS = { "name", "term", "event", "role", "identity", "description",
     "significance", "importance", "details", "definition", "evidence", "chapter" }
 local ITEM_ARRAY_FIELDS = { "aliases", "connections", "references", "characters" }
 -- Categories keyed by something other than `name`
@@ -490,6 +491,10 @@ local function normalizeShapes(data)
                 elseif type(val) == "table" then
                     -- Entity/event array category
                     local name_field = ENTITY_NAME_FIELD[key] or "name"
+                    -- (one entry where the list belongs)
+                    if #val == 0 and (type(val[name_field]) == "string" or type(val.name) == "string") then
+                        val = { val }
+                    end
                     local out = {}
                     for _n, item in ipairs(val) do
                         local norm = normalizeItem(item, name_field)
@@ -554,6 +559,13 @@ local function normalizeShapes(data)
     end
 end
 
+--- The error a model states, as a text ("error": null or "" is none).
+local function errorOf(data)
+    local said = coerceText(data.error)
+    data.error = said ~= "" and said or nil
+    return data.error
+end
+
 --- Check if a table looks like valid X-Ray data (has at least one recognized category key)
 --- Also infers and sets the type field if missing.
 --- @param data table Candidate parsed data
@@ -561,7 +573,7 @@ end
 local function isValidXrayData(data)
     if type(data) ~= "table" then return false end
     -- Check for error response
-    if data.error then return true end
+    if errorOf(data) then return true end
     -- Normalize common key variants before checking
     normalizeKeyAliases(data)
     -- Cross-book merge deltas (item 44) may carry ONLY mechanical background
@@ -589,11 +601,11 @@ end
 
 --- Attempt to extract valid JSON from a potentially wrapped response
 --- Tries: raw decode, code fence stripping, first-brace-to-last-brace extraction
---- Accepts any table with recognized X-Ray category keys (type field inferred if missing).
 --- @param text string The raw AI response
+--- @param isValid function Whether a decoded table is what the caller asked for
 --- @return table|nil data Parsed Lua table, or nil on failure
 --- @return string|nil err Error message if all attempts failed
-function XrayParser.parse(text)
+local function decodeAnswer(text, isValid)
     if type(text) ~= "string" or text == "" then
         return nil, "empty input"
     end
@@ -606,8 +618,7 @@ function XrayParser.parse(text)
     -- whose object carried no recognized X-Ray key (isValidXrayData).
     local decode_err
     local ok, data = pcall(json.decode, text)
-    if ok and isValidXrayData(data) then
-        normalizeShapes(data)
+    if ok and isValid(data) then
         return data, nil
     end
     decode_err = (not ok) and tostring(data)
@@ -633,8 +644,7 @@ function XrayParser.parse(text)
         if fence_close then
             local stripped = text:sub(content_start, fence_close - 1)
             ok, data = pcall(json.decode, stripped)
-            if ok and isValidXrayData(data) then
-                normalizeShapes(data)
+            if ok and isValid(data) then
                 return data, nil
             end
             decode_err = (not ok) and ("fenced: " .. tostring(data))
@@ -657,8 +667,7 @@ function XrayParser.parse(text)
     if first_brace and last_brace and last_brace > first_brace then
         extracted = text:sub(first_brace, last_brace)
         ok, data = pcall(json.decode, extracted)
-        if ok and isValidXrayData(data) then
-            normalizeShapes(data)
+        if ok and isValid(data) then
             return data, nil
         end
     end
@@ -668,9 +677,8 @@ function XrayParser.parse(text)
     -- failed, so it can't make a parseable response worse.
     local candidate = extracted or text
     ok, data = pcall(json.decode, JsonRepair.escapeInnerQuotes(candidate))
-    if ok and isValidXrayData(data) then
+    if ok and isValid(data) then
         logger.dbg("XrayParser: parsed via unescaped-quote repair")
-        normalizeShapes(data)
         return data, nil
     end
 
@@ -681,12 +689,11 @@ function XrayParser.parse(text)
     local keyed = JsonRepair.quoteBareKeys(candidate)
     if keyed ~= candidate then
         ok, data = pcall(json.decode, keyed)
-        if not (ok and isValidXrayData(data)) then
+        if not (ok and isValid(data)) then
             ok, data = pcall(json.decode, JsonRepair.escapeInnerQuotes(keyed))
         end
-        if ok and isValidXrayData(data) then
+        if ok and isValid(data) then
             logger.dbg("XrayParser: parsed via bare-key repair")
-            normalizeShapes(data)
             return data, nil
         end
         candidate = keyed
@@ -706,17 +713,186 @@ function XrayParser.parse(text)
     end
     if rebalanced ~= candidate then
         ok, data = pcall(json.decode, rebalanced)
-        if not (ok and isValidXrayData(data)) then
+        if not (ok and isValid(data)) then
             ok, data = pcall(json.decode, JsonRepair.escapeInnerQuotes(rebalanced))
         end
-        if ok and isValidXrayData(data) then
+        if ok and isValid(data) then
             logger.dbg("XrayParser: parsed via bracket-balance repair")
-            normalizeShapes(data)
             return data, nil
         end
     end
 
     return nil, decode_err or "failed to parse JSON from response"
+end
+
+--- Read a whole X-Ray (an answer or a stored one).
+--- Accepts any table with recognized X-Ray category keys (type field inferred if missing).
+--- @param text string
+--- @return table|nil data Parsed Lua table, or nil on failure
+--- @return string|nil err Error message if all attempts failed
+function XrayParser.parse(text)
+    local data, err = decodeAnswer(text, isValidXrayData)
+    if data then normalizeShapes(data) end
+    return data, err
+end
+
+-- The keys of an update's answer (xray_update.lua asks for them) beside the
+-- X-Ray's own
+local UPDATE_KEYS = {}
+for _idx, key in ipairs({ "new", "developments", "links", "add", "describe", "identity", "rename",
+    "same", "apart" }) do
+    UPDATE_KEYS[key] = true
+end
+
+--- Is a decoded table an update's answer? An empty object is one: nothing new.
+local function isUpdateAnswer(data)
+    if type(data) ~= "table" then return false end
+    -- A key with a space beside it is the key without it
+    local spaced = {}
+    for key in pairs(data) do
+        if type(key) == "string" and (key:find("^%s") or key:find("%s$")) then spaced[#spaced + 1] = key end
+    end
+    for _idx, key in ipairs(spaced) do
+        local bare = key:match("^%s*(.-)%s*$")
+        if data[bare] == nil then data[bare] = data[key] end
+        data[key] = nil
+    end
+    if errorOf(data) or next(data) == nil then return true end
+    normalizeKeyAliases(data)
+    for key in pairs(data) do
+        if UPDATE_KEYS[key] or key == "type" then return true end
+        for _idx, spec in ipairs(SCHEMA_KEYS) do
+            for _k, known in ipairs(spec.keys) do
+                if key == known then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- What an update's list says of an entry, where a model gives it as a map
+-- from the ids ("developments": {"3": "..."})
+local UPDATE_FIELD = { developments = "now", describe = "description", identity = "identity",
+    rename = "name", add = "aliases" }
+-- ... and the texts that may come as a list of sentences
+local UPDATE_TEXTS = { "now", "identity", "description" }
+
+--- A bracket left out after the status or after "new" leaves the keys that
+--- follow inside it (the repair closes it at the answer's end): they come out.
+local function liftNested(delta)
+    local function lift(from, belongs)
+        local inside = type(delta[from]) == "table" and #delta[from] == 0 and delta[from] or {}
+        local found = {}
+        for key, v in pairs(inside) do
+            if type(v) == "table" and delta[key] == nil and belongs(key, v) then found[#found + 1] = key end
+        end
+        for _idx, key in ipairs(found) do delta[key], inside[key] = inside[key], nil end
+    end
+    for status in pairs(SINGLETON_KEYS) do
+        lift(status, function(key, v)
+            return UPDATE_KEYS[key] or type(v[1]) == "table" and CANONICAL_KEY_MAP[normalizeKeyString(tostring(key))]
+        end)
+    end
+    lift("new", function(key) return UPDATE_KEYS[key] or SINGLETON_KEYS[key] end)
+end
+
+--- "developments": {"3": "..."} as the list it stands for (nil for an object
+--- that is no such map).
+local function listFromMap(map, field)
+    local ids = {}
+    for key in pairs(map) do
+        if type(key) ~= "string" or not key:find("^%s*%[?%d+%]?%s*$") then return nil end
+        ids[#ids + 1] = key
+    end
+    table.sort(ids, function(a, b) return tonumber(a:match("%d+")) < tonumber(b:match("%d+")) end)
+    local out = {}
+    for _idx, id in ipairs(ids) do
+        local v = map[id]
+        if type(v) ~= "table" or #v > 0 then v = field and { [field] = v } or {} end
+        if v.id == nil then v.id = id end
+        out[#out + 1] = v
+    end
+    return out
+end
+
+--- Is a table an entry, not a holder of entries?
+local function isEntry(v) return type(v.name) == "string" or type(v.term) == "string" end
+
+--- "new" as a list: of such objects, or of the entries themselves, each with
+--- its category in a field.
+local function newFromList(list)
+    local whole = {}
+    local function put(key, item)
+        whole[key] = whole[key] or {}
+        table.insert(whole[key], item)
+    end
+    for _idx, part in ipairs(list) do
+        part = type(part) == "table" and part or {}
+        if isEntry(part) then
+            local cat = part.category or part.list or part.type
+            local key = type(cat) == "string" and (CANONICAL_KEY_MAP[normalizeKeyString(cat)]
+                or CANONICAL_KEY_MAP[normalizeKeyString(cat) .. "s"])
+            part.category, part.list, part.type = nil, nil, nil
+            if key then put(key, part) end
+        else
+            for key, items in pairs(part) do
+                if type(items) == "table" and isEntry(items) then items = { items } end
+                for _k, item in ipairs(type(items) == "table" and items or {}) do put(key, item) end
+            end
+        end
+    end
+    return whole
+end
+
+--- Read an update's answer (xray_update.lua): what is new, what changed, by
+--- the entries' ids. The lists of new entries get every parse's repairs, so do
+--- the status and the events; what models make of the asked shapes (a single
+--- object or a map from the ids where a list belongs, a list of sentences for
+--- a text) is brought into them here.
+--- @param text string The raw answer
+--- @return table|nil delta, string|nil err
+function XrayParser.parseUpdate(text)
+    local delta, err = decodeAnswer(text, isUpdateAnswer)
+    -- Two brackets where one belongs (of an answer that begins with them the
+    -- decoder makes an empty object)
+    if type(text) == "string" and (not delta or next(delta) == nil) and text:find("{%s*{") then
+        delta = decodeAnswer((text:gsub("{%s*{", "{", 1)), isUpdateAnswer) or delta
+    end
+    if not delta then return nil, err end
+    XrayEntry.strip(delta)
+    if type(delta.new) == "table" then
+        if isEntry(delta.new) then delta.new = { delta.new } end
+        if #delta.new > 0 then delta.new = newFromList(delta.new) end
+    end
+    liftNested(delta)
+    for key in pairs(UPDATE_KEYS) do
+        local v = delta[key]
+        if type(v) ~= "table" then
+            delta[key] = nil
+        elseif key == "same" or key == "apart" then
+            if next(v) ~= nil and type(v[1]) ~= "table" then delta[key] = { v } end
+        elseif key ~= "new" and next(v) ~= nil then
+            local whole = {}
+            for _idx, item in ipairs(#v > 0 and v or { v }) do
+                for _j, one in ipairs(type(item) == "table" and (listFromMap(item, UPDATE_FIELD[key]) or { item }) or {}) do
+                    for _k, field in ipairs(UPDATE_TEXTS) do
+                        if type(one[field]) == "table" then
+                            local said = coerceStringArray(one[field])
+                            one[field] = said and table.concat(said, " ") or nil
+                        end
+                    end
+                    whole[#whole + 1] = one
+                end
+            end
+            delta[key] = whole
+        end
+    end
+    if type(delta.new) == "table" then
+        normalizeKeyAliases(delta.new)
+        normalizeShapes(delta.new)
+    end
+    normalizeShapes(delta)
+    return delta
 end
 
 --- True when a model response is well-formed JSON that carries NO X-Ray
@@ -898,8 +1074,11 @@ XrayParser.TEXT_MATCH_EXCLUDED = TEXT_MATCH_EXCLUDED
 --- link of every entry (linkIndex) costs one pass over the X-Ray and not one per
 --- string. resolveConnection is this resolver built for a single string; the
 --- rule itself lives here alone.
+--- In an X-Ray that is updated entry by entry (xray_entry.lua) a string has the
+--- id of the entry it means beside it: handed that id, the resolver finds the
+--- right one of two entries of one name (as long as the string names it).
 --- @param data table Parsed X-Ray data
---- @return function resolve(connection_string) -> { item, category_key, name_portion, relationship } | nil
+--- @return function resolve(connection_string, id) -> { item, category_key, name_portion, relationship } | nil
 function XrayParser.connectionResolver(data)
     local normalize = XrayParser.normalizeArabic
 
@@ -968,12 +1147,33 @@ function XrayParser.connectionResolver(data)
         return by_alias[key]
     end
 
+    local by_id
+    local function idOwner(id)
+        if not by_id then
+            by_id = {}
+            for _idx, entry in ipairs(searchable) do
+                local own = XrayEntry.idOf(entry.item)
+                if own and by_id[own] == nil then by_id[own] = entry end
+            end
+        end
+        return by_id[id]
+    end
+
     local function trim(v) return v and (v:match("^%s*(.-)%s*$")) or v end
 
-    return function(connection_string)
+    return function(connection_string, id)
         if type(connection_string) ~= "string" or connection_string == "" then return nil end
         if #searchable == 0 then return nil end
         asked = asked + 1
+
+        local meant = id and id > 0 and idOwner(id)
+        if meant then
+            local named, word = XrayEntry.tieNames(meant.item, connection_string)
+            if named then
+                return { item = meant.item, category_key = meant.category_key, relationship = word,
+                    name_portion = trim(word and connection_string:match("^(.-)%s*%b()%s*$") or connection_string) }
+            end
+        end
 
         -- A connection is written "Name (relationship)", but a NAME may itself
         -- carry a disambiguating parenthetical: one artifact holds both
@@ -1077,8 +1277,9 @@ end
 
 local function linkRows(resolve, item, category_key)
     local rows, seen = {}, {}
-    for _idx, raw in ipairs(XrayParser.linkNamesOf(item, category_key) or {}) do
-        local resolved = type(raw) == "string" and resolve(raw)
+    local ids = XrayEntry.tieIds(item)
+    for i, raw in ipairs(XrayParser.linkNamesOf(item, category_key) or {}) do
+        local resolved = type(raw) == "string" and resolve(raw, ids and ids[i])
         -- One row per TARGET, not per string (an update restates a relationship by
         -- extending its annotation, so several strings can name one entry), and
         -- never the entry itself.
@@ -1261,6 +1462,35 @@ function XrayParser.hasEntityContent(data)
         end
     end
     return false
+end
+
+-- The lists of the two schemas that hold the same kind of thing
+local SAME_KIND = {
+    { fiction = "characters", nonfiction = "key_figures" },
+    { fiction = "themes", nonfiction = "core_concepts" },
+    { fiction = "lexicon", nonfiction = "terminology" },
+    { fiction = "timeline", nonfiction = "argument_development" },
+    { fiction = "current_state", nonfiction = "current_position" },
+}
+
+--- A first X-Ray whose lists are not the ones of the type it states: a weak
+--- model writes "nonfiction" and then fills "themes", "lexicon" and "timeline",
+--- and every surface shows a type's own lists only. Each such list goes to its
+--- own key, when that one is empty. For a whole new X-Ray alone: an update's
+--- answer may state the wrong type beside the right lists.
+--- @param data table Parsed X-Ray (changed in place)
+--- @return number moved
+function XrayParser.settleLists(data)
+    if type(data) ~= "table" or (data.type ~= "fiction" and data.type ~= "nonfiction") then return 0 end
+    local other, moved = data.type == "fiction" and "nonfiction" or "fiction", 0
+    for _idx, kind in ipairs(SAME_KIND) do
+        local own, stray = data[kind[data.type]], data[kind[other]]
+        if type(stray) == "table" and next(stray) ~= nil and (type(own) ~= "table" or next(own) == nil) then
+            data[kind[data.type]], data[kind[other]] = stray, nil
+            moved = moved + 1
+        end
+    end
+    return moved
 end
 
 --- Round 28 (#90): background is code-owned end-to-end — attached by the
@@ -1684,6 +1914,18 @@ local function insertBackgroundLines(lines, item)
     end
 end
 
+-- What stands between an entry's text and its next field: after a text whose
+-- later news are paragraphs of their own ("45%: ...") the field is one too
+local function jointAfterText(text, joint)
+    return type(text) == "string" and text:find("\n\n", 1, true) and "\n\n" or joint
+end
+-- ... and so are the names under it: on the next line of the Markdown they
+-- would read on in the last news
+local function addNamesLine(lines, text, line)
+    if jointAfterText(text, "") ~= "" and lines[#lines] ~= "" then lines[#lines + 1] = "" end
+    lines[#lines + 1] = line
+end
+
 --- Render structured X-Ray data to readable markdown
 --- Produces output matching the established X-Ray style for display in chat and {xray_cache_section}
 --- @param data table Parsed X-Ray JSON
@@ -1800,11 +2042,11 @@ function XrayParser.renderToMarkdown(data, title, progress)
 
                     local c_aliases = ensure_array(char.aliases)
                     if c_aliases and #c_aliases > 0 then
-                        table.insert(lines, "*(Also known as: " .. table.concat(c_aliases, ", ") .. ")*")
+                        addNamesLine(lines, char.description, "*(Also known as: " .. table.concat(c_aliases, ", ") .. ")*")
                     end
                     local c_connections = ensure_array(char.connections)
                     if c_connections and #c_connections > 0 then
-                        table.insert(lines, "*Connections: " .. table.concat(c_connections, ", ") .. "*")
+                        addNamesLine(lines, char.description, "*Connections: " .. table.concat(c_connections, ", ") .. "*")
                     end
                     insertBackgroundLines(lines, char)
                     table.insert(lines, "")
@@ -1821,12 +2063,12 @@ function XrayParser.renderToMarkdown(data, title, progress)
                     if loc.details and loc.details ~= "" then table.insert(detail_parts, loc.details) end
                     if sig ~= "" then table.insert(detail_parts, sig) end
                     if #detail_parts > 0 then
-                        entry = entry .. ": " .. table.concat(detail_parts, ". ")
+                        entry = entry .. ": " .. table.concat(detail_parts, jointAfterText(desc, ". "))
                     end
                     table.insert(lines, entry)
                     local l_refs = ensure_array(loc.references)
                     if l_refs and #l_refs > 0 then
-                        table.insert(lines, "*References: " .. table.concat(l_refs, ", ") .. "*")
+                        addNamesLine(lines, desc, "*References: " .. table.concat(l_refs, ", ") .. "*")
                     end
                     insertBackgroundLines(lines, loc)
                     table.insert(lines, "")
@@ -1837,16 +2079,17 @@ function XrayParser.renderToMarkdown(data, title, progress)
                     if theme.description and theme.description ~= "" then
                         entry = entry .. ": " .. theme.description
                     end
+                    local joint = jointAfterText(theme.description, " ")
                     if theme.evidence and theme.evidence ~= "" then
-                        entry = entry .. " " .. theme.evidence
+                        entry = entry .. joint .. theme.evidence
                     end
                     if theme.significance and theme.significance ~= "" then
-                        entry = entry .. " " .. theme.significance
+                        entry = entry .. joint .. theme.significance
                     end
                     table.insert(lines, entry)
                     local t_refs = ensure_array(theme.references)
                     if t_refs and #t_refs > 0 then
-                        table.insert(lines, "*References: " .. table.concat(t_refs, ", ") .. "*")
+                        addNamesLine(lines, theme.description, "*References: " .. table.concat(t_refs, ", ") .. "*")
                     end
                     insertBackgroundLines(lines, theme)
                     table.insert(lines, "")
@@ -3147,6 +3390,49 @@ function XrayParser.startsSentence(before)
     return true
 end
 
+--- Position of the first sentence terminator that really ends a sentence,
+--- or nil. Skips abbreviations ("Mr.", "H.S.", "etc."): a period whose
+--- preceding token is a single letter, an initial chain ("H.S", "U.S.A") or
+--- a listed abbreviation, or (for a short letters-only token) whose next
+--- word starts lowercase, is not a sentence end. "?"/"!" and the marks of
+--- other scripts (Arabic, Hindi, Armenian, Ethiopic) always end one.
+function XrayParser.sentenceEnd(s)
+    local pos = 1
+    while true do
+        local cut = s:find("[%.!%?]%s", pos)
+        local acut, last
+        for _idx, mark in ipairs({ "؟", "۔", "।", "॥", "։", "።" }) do
+            local c = s:find(mark .. "%s", pos)
+            if c and (not acut or c < acut) then acut, last = c, c + #mark - 1 end
+        end
+        if acut and (not cut or acut < cut) then return last end
+        -- CJK full-width stops carry no following space (2026-08-25, ref #90:
+        -- a CJK description never found a sentence end and fell to the cap)
+        local ccut
+        for _idx, mark in ipairs({ "。", "！", "？" }) do  -- plain finds: a [] class would match bytes
+            local c = s:find(mark, pos, true)
+            if c and (not ccut or c < ccut) then ccut = c end
+        end
+        if ccut and (not cut or ccut < cut) then return ccut + 2 end
+        if not cut then return nil end
+        if s:sub(cut, cut) ~= "." then return cut end
+        local before = s:sub(1, cut - 1):match("([%w%.]*)$") or ""
+        local token = before:gsub("%.", ""):lower()
+        local nxt = s:sub(cut + 1):match("^%s*(.)")
+        local abbrev = before:find("%.") ~= nil       -- initial chain "H.S" / "U.S"
+            or #token == 1                            -- single initial "J."
+            or XrayParser.ABBREVIATIONS[token] ~= nil
+            -- next word lowercase: only after a SHORT letters-only token
+            -- ("vs.", "cf."); "built in 1892. van Gogh" is a sentence end
+            -- (2026-09-07: the bare lowercase rule swallowed every period
+            -- followed by a lowercase name and rendered the whole entry)
+            or (nxt ~= nil and nxt:find("%l") ~= nil
+                and #token <= 4 and token:find("^%a+$") ~= nil)
+        if not abbrev then return cut end
+        pos = cut + 1
+    end
+end
+
 --- Whether a span is written in capitals: no lowercase letter and at least
 --- two capitals ("THE DROWNED", not "A" or "Gil").
 function XrayParser.allCaps(span)
@@ -4003,6 +4289,18 @@ local function standsAlone(text, s, e)
     return XrayParser.startsSentence(before) and "first" or "inside"
 end
 
+--- Is this a text whose every noun has a capital ("im Alter"), so that one
+--- marks no name? German, told by its small words.
+--- @param text string|table the text, or its words as a set
+function XrayParser.nounsHaveCapitals(text)
+    local words = text
+    if type(text) == "string" then
+        words = {}
+        for _idx, piece in ipairs(XrayParser.finePieces(XrayParser.matchNormalize(text))) do words[piece.text] = true end
+    end
+    return (words["und"] or words["eine"] or words["ein"] or words["ist"]) == true
+end
+
 --- Finds the entries of an X-Ray that a page of text names, each where the
 --- page first names it: an entry's page shows those names as links. Names
 --- match as in the book (the one matcher, with the reader's own names and
@@ -4034,10 +4332,8 @@ function XrayParser.nameFinder(data, text, opts)
     local hay = XrayParser.matchNormalize(text)
     local words = {}
     for _idx, piece in ipairs(XrayParser.finePieces(hay)) do words[piece.text] = true end
-    -- German writes every noun with a capital ("im Alter"), so there one
-    -- marks no name: its texts, told by their small words, are left at the
-    -- names listed
-    local german = words["und"] or words["eine"] or words["ein"] or words["ist"]
+    -- German texts are left at the names listed
+    local german = XrayParser.nounsHaveCapitals(words)
     local categories = XrayParser.getCategories(data)
     local named, capitals, others = {}, false, false
     local bearers = {} -- (words of the page: who has it as first or last name)
@@ -4317,6 +4613,7 @@ local DORMANT_INDEX_CAP = 300
 --- missing one loses its bridge.
 --- @param text string
 --- @return function probe(name) -> boolean
+--- @return string hay The text as the matcher reads it
 local function textNameProbe(text)
     local hay = XrayParser.matchNormalize(text)
     local grams = {}
@@ -4342,7 +4639,76 @@ local function textNameProbe(text)
             if not grams[((c1 * 256 + c2) * 256 + c3) * 256 + c4] then return false end
         end
         return hay:find(norm, 1, true) ~= nil
+    end, hay
+end
+XrayParser._textNameProbe = textNameProbe
+
+--- Dormant-index alias bridge (item 49 layer 2.5): the ledger's IDENTITY
+--- HANDLES (names + up to 2 aliases — never descriptions or background) go
+--- into a request so the model can bridge naming drift wherever it already
+--- runs (updates, merges): it lists a dormant name among an entity's aliases,
+--- and the mechanical wake-pass connects them in the same write.
+--- B394 slice 4: the bridge used to list EVERY carried name in every update
+--- and merge request (about 50 KB per checkpoint step at 2,000 carried
+--- entries, growing with each volume). A name the request's text never
+--- mentions cannot be bridged there, so only the mentioned ones are listed,
+--- each with the aliases that occur shown first; the cap is the backstop (a
+--- merge's input can mention most of them).
+--- @param data table
+--- @param opts table|nil As buildEntityIndex's
+--- @return string|nil "Name (alias, alias); Name", nil when there is none
+function XrayParser.carriedIndex(data, opts)
+    local ledger = data[XrayParser.DORMANT_KEY]
+    if type(ledger) ~= "table" or #ledger == 0 then return nil end
+    local text = opts and opts.text
+    local probe = type(text) == "string" and text ~= "" and textNameProbe(text) or nil
+    local names, total, mentioned = {}, 0, 0
+    -- opts.exclude_files: books whose text is Never contribute nothing
+    -- (B395 slice 5): their carried names stay off the bridge
+    local excluded = opts and opts.exclude_files
+    for _idx, stub in ipairs(ledger) do
+        if type(stub) == "table" and type(stub.name) == "string" and stub.name ~= ""
+                and not (excluded and stub.file and excluded[stub.file]) then
+            total = total + 1
+            local stub_aliases = ensure_array(stub.aliases) or {}
+            local shown = {}
+            local listed = true
+            if probe then
+                local rest = {}
+                for _a, alias in ipairs(stub_aliases) do
+                    if probe(alias) then
+                        if #shown < 2 then shown[#shown + 1] = alias end
+                    else
+                        rest[#rest + 1] = alias
+                    end
+                end
+                listed = #shown > 0 or probe(stub.name)
+                for _a, alias in ipairs(rest) do
+                    if #shown >= 2 then break end
+                    shown[#shown + 1] = alias
+                end
+            else
+                for i = 1, math.min(2, #stub_aliases) do
+                    shown[i] = stub_aliases[i]
+                end
+            end
+            if listed then
+                mentioned = mentioned + 1
+                if #names < DORMANT_INDEX_CAP then
+                    local name = stub.name
+                    if #shown > 0 then
+                        name = name .. " (" .. table.concat(shown, ", ") .. ")"
+                    end
+                    names[#names + 1] = name
+                end
+            end
+        end
     end
+    if #names < total then
+        logger.dbg("KOAssistant XrayParser: entity index lists", #names, "of", total,
+            "carried names (", mentioned, probe and "mentioned in the text )" or "in all )")
+    end
+    return #names > 0 and table.concat(names, "; ") or nil
 end
 
 --- @param opts table|nil { text = string }: the text the request sends beside
@@ -4378,71 +4744,9 @@ function XrayParser.buildEntityIndex(data, opts)
             end
         end
     end
-    -- Dormant-index alias bridge (item 49 layer 2.5): the ledger's IDENTITY
-    -- HANDLES (names + up to 2 aliases — never descriptions or background)
-    -- join the index so the model can bridge naming drift wherever it already
-    -- runs (updates, merges): it lists a dormant name among an entity's
-    -- aliases, and the mechanical wake-pass connects them in the same write.
-    -- B394 slice 4: the bridge used to list EVERY carried name in every
-    -- update and merge request (about 50 KB per checkpoint step at 2,000
-    -- carried entries, growing with each volume). A name the request's text
-    -- never mentions cannot be bridged there, so only the mentioned ones are
-    -- listed, each with the aliases that occur shown first; the cap is the
-    -- backstop (a merge's input can mention most of them).
-    local ledger = data[XrayParser.DORMANT_KEY]
-    if type(ledger) == "table" and #ledger > 0 then
-        local text = opts and opts.text
-        local probe = type(text) == "string" and text ~= "" and textNameProbe(text) or nil
-        local names, total, mentioned = {}, 0, 0
-        -- opts.exclude_files: books whose text is Never contribute nothing
-        -- (B395 slice 5): their carried names stay off the bridge
-        local excluded = opts and opts.exclude_files
-        for _idx, stub in ipairs(ledger) do
-            if type(stub) == "table" and type(stub.name) == "string" and stub.name ~= ""
-                    and not (excluded and stub.file and excluded[stub.file]) then
-                total = total + 1
-                local stub_aliases = ensure_array(stub.aliases) or {}
-                local shown = {}
-                local listed = true
-                if probe then
-                    local rest = {}
-                    for _a, alias in ipairs(stub_aliases) do
-                        if probe(alias) then
-                            if #shown < 2 then shown[#shown + 1] = alias end
-                        else
-                            rest[#rest + 1] = alias
-                        end
-                    end
-                    listed = #shown > 0 or probe(stub.name)
-                    for _a, alias in ipairs(rest) do
-                        if #shown >= 2 then break end
-                        shown[#shown + 1] = alias
-                    end
-                else
-                    for i = 1, math.min(2, #stub_aliases) do
-                        shown[i] = stub_aliases[i]
-                    end
-                end
-                if listed then
-                    mentioned = mentioned + 1
-                    if #names < DORMANT_INDEX_CAP then
-                        local name = stub.name
-                        if #shown > 0 then
-                            name = name .. " (" .. table.concat(shown, ", ") .. ")"
-                        end
-                        names[#names + 1] = name
-                    end
-                end
-            end
-        end
-        if #names > 0 then
-            lines[#lines + 1] = "dormant (from related books, not yet in this one): "
-                .. table.concat(names, "; ")
-        end
-        if #names < total then
-            logger.dbg("KOAssistant XrayParser: entity index lists", #names, "of", total,
-                "carried names (", mentioned, probe and "mentioned in the text )" or "in all )")
-        end
+    local carried = XrayParser.carriedIndex(data, opts)
+    if carried then
+        lines[#lines + 1] = "dormant (from related books, not yet in this one): " .. carried
     end
     return table.concat(lines, "\n")
 end
@@ -4671,10 +4975,17 @@ local function mergeArrayCategory(old_items, new_items, never_set, reader_names)
     local theirs = {}
     for i, item in ipairs(reader_names and old_items or {}) do theirs[i] = reader_names[item] end
     local lookup = {}
+    -- Two entries of one name (xray_entry.lua): their places, the name's own
+    local namesakes = {}
     for i, item in ipairs(old_items) do
         local name = getItemSearchName(item)
         if name then
-            lookup[name:lower()] = i
+            local key = name:lower()
+            if lookup[key] and XrayEntry.idOf(item) then
+                namesakes[key] = namesakes[key] or { lookup[key] }
+                table.insert(namesakes[key], i)
+            end
+            lookup[key] = i
         end
     end
     -- Aliases match too, at LOWER priority than main names (2026-08-09
@@ -4699,6 +5010,8 @@ local function mergeArrayCategory(old_items, new_items, never_set, reader_names)
         local name = getItemSearchName(new_item)
         local key = name and name:lower()
         local idx = key and lookup[key]
+        -- (of two it is the one whose text the new one was written from)
+        if idx and namesakes[key] then idx = XrayEntry.nearest(old_items, namesakes[key], new_item) end
         local via_alias = false
         if not idx and key then
             idx = alias_of[key]
@@ -4723,6 +5036,9 @@ local function mergeArrayCategory(old_items, new_items, never_set, reader_names)
             -- are dropped at parse, this is the belt for any path that skipped
             -- dropModelBackground)
             new_item.background = keep.background
+            -- Nor may a rewrite shed the entry's number and the ids beside its
+            -- ties; its new text is read whole (xray_entry.lua)
+            new_item[XrayEntry.KEY] = keep[XrayEntry.KEY]
             if via_alias then
                 -- The delta used a secondary name: identity stays the entry's
                 -- (a rewrite must not resurrect a renamed/absorbed name as
@@ -4805,8 +5121,9 @@ XrayParser.CATEGORY_FAMILY = {
     key_concepts = "concepts",
 }
 
---- Prompt-safe copy of an artifact JSON string: the dormant ledger removed.
---- Returns the input unchanged when no ledger is present (cheap find guard) or
+--- Prompt-safe copy of an artifact JSON string: the dormant ledger removed,
+--- and the private parts of an X-Ray that is updated entry by entry (xray_entry.lua).
+--- Returns the input unchanged when it holds neither (cheap find guard) or
 --- when anything about the round-trip fails — a strip failure must never cost
 --- the caller the artifact itself. Safe on non-X-Ray strings (prose caches).
 --- @param json_str string|nil
@@ -4823,13 +5140,13 @@ end
 
 function XrayParser.stripDormantJSON(json_str)
     if type(json_str) ~= "string"
-        or not json_str:find('"__dormant"', 1, true) then
+        or (not json_str:find('"__dormant"', 1, true) and not XrayEntry.inJSON(json_str)) then
         return json_str
     end
     local data = XrayParser.parse(json_str)
-    if type(data) ~= "table" or data.error or data[XrayParser.DORMANT_KEY] == nil then
-        return json_str
-    end
+    if type(data) ~= "table" or data.error then return json_str end
+    local private = XrayEntry.strip(data)
+    if data[XrayParser.DORMANT_KEY] == nil and not private then return json_str end
     data[XrayParser.DORMANT_KEY] = nil
     local ok, out = pcall(json.encode, data, { pretty = true, indent = true })
     if ok and type(out) == "string" then return out end
@@ -4849,7 +5166,8 @@ end
 function XrayParser.stripForPromptJSON(json_str)
     if type(json_str) ~= "string"
         or (not json_str:find('"__dormant"', 1, true)
-            and not json_str:find('"background"', 1, true)) then
+            and not json_str:find('"background"', 1, true)
+            and not XrayEntry.inJSON(json_str)) then
         return json_str
     end
     local data = XrayParser.parse(json_str)
@@ -4857,6 +5175,7 @@ function XrayParser.stripForPromptJSON(json_str)
         return json_str
     end
     data[XrayParser.DORMANT_KEY] = nil
+    XrayEntry.strip(data)
     XrayParser.dropModelBackground(data)
     local ok, out = pcall(json.encode, data, { pretty = true, indent = true })
     if ok and type(out) == "string" then return out end
@@ -5021,7 +5340,7 @@ function XrayParser.joinRecords(records, names)
         local rec = records[name]
         if type(rec) == "table" then
             if found and not joined then
-                joined = { ai_name = found.ai_name }
+                joined = { ai_name = found.ai_name, ai_shared = found.ai_shared }
                 XrayParser.foldRecord(joined, found)
                 found = joined
             end
@@ -5053,12 +5372,16 @@ end
 --- one, and both keep the old name among their aliases: the pair goes along.
 --- A name is the thing's whose main name it is; when it is nobody's, the only
 --- thing's that lists it (two that do: not known, so nobody's). Things of one
---- main name count as one. Pure.
+--- main name count as one. A pair of one name (said of two that both had it)
+--- holds between each two that go by the name, once one of them has another
+--- main name. Pure.
 --- @param data table|nil Parsed X-Ray
 --- @param never_pairs table|nil ActionCache.getNeverMergePairs output
 --- @param arriving table|nil Rows on their way into the carried list
 --- @return table pairs Array of { name_a, name_b, stored = the pair as it is
----   kept }: first every pair as it is kept, then those under other names now
+---   kept, entries_only = true: it was said of two entries of one name, and
+---   says nothing of a carried row that has the name too }: first every pair as
+---   it is kept, then those under other names now
 function XrayParser.neverPairsNow(data, never_pairs, arriving)
     local out, wanted, seen = {}, {}, {}
     local function keyOf(la, lb)
@@ -5068,7 +5391,8 @@ function XrayParser.neverPairsNow(data, never_pairs, arriving)
         local key = keyOf(a:lower(), b:lower())
         if seen[key] then return end
         seen[key] = true
-        out[#out + 1] = { a, b, stored = stored }
+        out[#out + 1] = { a, b, stored = stored,
+            entries_only = stored.entries and stored[1]:lower() == stored[2]:lower() or nil }
     end
     for _idx, pair in ipairs(type(never_pairs) == "table" and never_pairs or {}) do
         if type(pair) == "table" and type(pair[1]) == "string" and type(pair[2]) == "string" then
@@ -5077,19 +5401,22 @@ function XrayParser.neverPairsNow(data, never_pairs, arriving)
         end
     end
     if #out == 0 or type(data) ~= "table" then return out end
-    -- Per family: which of the pairs' names are a main name, and the main
-    -- names of the things that list one as an alias
+    -- Per family: which of the pairs' names are a main name (of how many
+    -- entries and rows), and the main names of the things that list one as an
+    -- alias
     local families, by_family = {}, {}
-    local function learn(family, name, aliases)
+    local function learn(family, name, aliases, is_row)
         if type(name) ~= "string" or name == "" then return end
         local f = by_family[family]
         if not f then
-            f = { main = {}, listed = {} }
+            f = { main = {}, listed = {}, entries = {}, rows = {} }
             by_family[family] = f
             families[#families + 1] = f
         end
         local low = name:lower()
         if wanted[low] then f.main[low] = name end
+        local n = is_row and f.rows or f.entries
+        n[low] = (n[low] or 0) + 1
         for _idx, alias in ipairs(ensure_array(aliases) or {}) do
             local key = type(alias) == "string" and alias:lower()
             if key and wanted[key] then
@@ -5108,7 +5435,20 @@ function XrayParser.neverPairsNow(data, never_pairs, arriving)
     end
     for _idx, rows in ipairs({ data[XrayParser.DORMANT_KEY] or {}, arriving or {} }) do
         for _idx2, stub in ipairs(rows) do
-            if type(stub) == "table" then learn(rowFamily(stub), stub.name, stub.aliases) end
+            if type(stub) == "table" then learn(rowFamily(stub), stub.name, stub.aliases, true) end
+        end
+    end
+    -- A pair of one name, once fewer than two have it as their main name
+    local function amongAll(f, low, pair)
+        local rows = pair.entries_only and {} or f.rows
+        local n = (f.entries[low] or 0) + (rows[low] or 0)
+        local names = { n > 0 and f.main[low] or nil }
+        for main, name in pairs(n < 2 and f.listed[low] or {}) do
+            if main ~= low and (f.entries[main] or rows[main]) then names[#names + 1] = name end
+        end
+        table.sort(names)
+        for i = 1, #names - 1 do
+            for j = i + 1, #names do add(names[i], names[j], pair.stored) end
         end
     end
     -- `other`: the main name of the pair's other side, never this side's
@@ -5128,13 +5468,17 @@ function XrayParser.neverPairsNow(data, never_pairs, arriving)
         local pair = out[i]
         local a, b = pair[1]:lower(), pair[2]:lower()
         for _idx, f in ipairs(families) do
-            local now_a = holder(f, a)
-            local now_b = holder(f, b, now_a and now_a:lower())
-            -- Both list the name: whoever is the other side is not this one
-            if now_b and not now_a then now_a = holder(f, a, now_b:lower()) end
-            if now_a or now_b then
-                now_a, now_b = now_a or pair[1], now_b or pair[2]
-                if now_a:lower() ~= now_b:lower() then add(now_a, now_b, pair.stored) end
+            if a == b then
+                amongAll(f, a, pair)
+            else
+                local now_a = holder(f, a)
+                local now_b = holder(f, b, now_a and now_a:lower())
+                -- Both list the name: whoever is the other side is not this one
+                if now_b and not now_a then now_a = holder(f, a, now_b:lower()) end
+                if now_a or now_b then
+                    now_a, now_b = now_a or pair[1], now_b or pair[2]
+                    if now_a:lower() ~= now_b:lower() then add(now_a, now_b, pair.stored) end
+                end
             end
         end
     end
@@ -5155,13 +5499,17 @@ function XrayParser.namesKeptApart(data, never_pairs, names)
     local others = {}
     for _idx, pair in ipairs(XrayParser.neverPairsNow(data, never_pairs)) do
         local a, b = pair[1]:lower(), pair[2]:lower()
-        if a == main then others[b] = true elseif b == main then others[a] = true end
+        local other = a == main and b or b == main and a
+        if other then others[other] = others[other] or not pair.entries_only end
     end
     if next(others) == nil then return nil end
     local set = {}
     for name in pairs(others) do set[name] = true end
-    local function learn(name, aliases)
-        if type(name) ~= "string" or not others[name:lower()] then return end
+    -- (a row of the name is kept apart too, unless the pair is of two entries)
+    local function learn(name, aliases, is_row)
+        if type(name) ~= "string" then return end
+        local apart = others[name:lower()]
+        if apart == nil or (is_row and not apart) then return end
         for _idx, a in ipairs(ensure_array(aliases) or {}) do
             if type(a) == "string" then set[a:lower()] = true end
         end
@@ -5175,7 +5523,7 @@ function XrayParser.namesKeptApart(data, never_pairs, names)
             end
         end
         for _idx, stub in ipairs(data[XrayParser.DORMANT_KEY] or {}) do
-            if type(stub) == "table" then learn(stub.name, stub.aliases) end
+            if type(stub) == "table" then learn(stub.name, stub.aliases, true) end
         end
     end
     for _idx, name in ipairs(names) do
@@ -5205,7 +5553,7 @@ function XrayParser.markNever(data, never_pairs, arriving)
     if type(data) ~= "table" or type(never_pairs) ~= "table" then return end
     local with = {}
     for _idx, pair in ipairs(XrayParser.neverPairsNow(data, never_pairs, arriving)) do
-        for side = 1, 2 do
+        for side = 1, pair.entries_only and 0 or 2 do
             local low = pair[side]:lower()
             with[low] = with[low] or {}
             table.insert(with[low], pair[3 - side])
@@ -5986,19 +6334,15 @@ end
 --- @param stub_name string Expected stub name
 --- @param cat_key string Target item's category key
 --- @param item_name string Target item's name (getItemName form)
+--- @param who table|nil whoIs'
 --- @return boolean ok
-function XrayParser.wakeStubInto(data, stub_idx, stub_name, cat_key, item_name)
+function XrayParser.wakeStubInto(data, stub_idx, stub_name, cat_key, item_name, who)
     if type(data) ~= "table" then return false end
     local target
     for _idx, cat in ipairs(XrayParser.getCategories(data)) do
-        if cat.key == cat_key and type(cat.items) == "table" then
-            for _idx2, item in ipairs(cat.items) do
-                if type(item) == "table"
-                    and XrayParser.getItemName(item, cat_key) == item_name then
-                    if target then return false end -- ambiguous name — refuse
-                    target = item
-                end
-            end
+        if cat.key == cat_key then
+            local at = XrayParser.placeOf(data, cat_key, item_name, who)
+            target = at and cat.items[at]
         end
     end
     if not target then return false end
@@ -6027,6 +6371,46 @@ function XrayParser.wakeStubInto(data, stub_idx, stub_name, cat_key, item_name)
     end
     if #aliases > 0 then target.aliases = aliases end
     return true
+end
+
+--- Every name an entry of an X-Ray goes by, main or other. Pure.
+--- @return table { [lowercased name] = true }
+function XrayParser.knownNames(data)
+    local known = {}
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
+        for _j, item in ipairs(type(cat.items) == "table" and cat.items or {}) do
+            if type(item) == "table" then
+                local names = XrayParser.otherNames(item)
+                names[#names + 1] = XrayParser.getItemName(item, cat.key)
+                for _k, name in ipairs(names) do known[name:lower()] = true end
+            end
+        end
+    end
+    return known
+end
+
+--- What an entry holds from other books, given to the one it is in another
+--- version (counterparts; carryActiveBackground): the lines of the books that
+--- one has none from, and the names that came with them, save those another
+--- entry there bears. The wake-pass's rule. Pure.
+--- @param item table That version's entry (mutated)
+--- @param from table The entry
+--- @param known table That version's knownNames (the names given are added)
+--- @return boolean changed
+function XrayParser.takeCarried(item, from, known)
+    local additions = stubBackgroundAdditions({ background = from.background }, item.background)
+    local changed = #additions > 0
+    if changed then item.background = XrayParser.mergeBackground(item.background, additions) end
+    local aliases = ensure_array(item.aliases) or {}
+    for _idx, a in ipairs(type(from.aliases) == "table" and from.aliases or {}) do
+        if type(a) == "string" and a ~= "" and not known[a:lower()] then
+            known[a:lower()] = true
+            aliases[#aliases + 1] = a
+            changed = true
+        end
+    end
+    if #aliases > 0 then item.aliases = aliases end
+    return changed
 end
 
 --- Manual wake as a NEW visible entry: the stub becomes a full item in its
@@ -6133,6 +6517,147 @@ function XrayParser.keepPromoted(data, keep)
     return kept
 end
 
+--- Which entry an edit means. Two entries of one X-Ray may bear one name
+--- (xray_entry.lua), and a checkpoint may hold two where the live one holds
+--- one, or the other way about. The edits below take it.
+--- @param data table Parsed X-Ray that holds the entry
+--- @param name string|nil A name the entry is to get (default: the one it has)
+--- @return table|nil { id = its number, line = who got the numbers here
+---   (XrayEntry.lineOf), shared = true when another entry here bears the name };
+---   nil in an X-Ray that gives no numbers
+function XrayParser.whoIs(data, cat_key, item, name)
+    local arr = type(data) == "table" and data[cat_key]
+    local id = XrayEntry.idOf(item)
+    if type(arr) ~= "table" or not id then return nil end
+    name = name or XrayParser.getItemName(item, cat_key)
+    local who = { id = id, line = XrayEntry.lineOf(data) }
+    for _idx, other in ipairs(arr) do
+        if type(other) == "table" and XrayEntry.idOf(other) ~= id
+                and XrayParser.getItemName(other, cat_key) == name then
+            who.shared = true
+        end
+    end
+    return who
+end
+
+--- Where the entry of this number stands, whatever it is called here.
+--- @param who table|nil whoIs'
+--- @return number|nil at
+--- @return boolean|nil known True when the number says it: where the entry is, or
+---   (no place) that this X-Ray is from before it. Else its names have to say it
+function XrayParser.placeById(data, cat_key, who)
+    local says = who and XrayEntry.numberIn(who.id, who.line, XrayEntry.lineOf(data))
+    for i, item in ipairs(says == "same" and type(data[cat_key]) == "table" and data[cat_key] or {}) do
+        if type(item) == "table" and XrayEntry.idOf(item) == who.id then return i, true end
+    end
+    return nil, says == "later" or nil
+end
+
+--- Where the entry of a name stands in its list: the one of its number (`who`,
+--- whoIs), when that one has the name; where the number says nothing, the name's
+--- one entry. Nothing when several bear the name, or when the one here is the
+--- other of two: never a guess.
+--- @return number|nil
+function XrayParser.placeOf(data, cat_key, item_name, who)
+    local items = type(data) == "table" and type(data[cat_key]) == "table" and data[cat_key] or {}
+    local at, known = XrayParser.placeById(data, cat_key, who)
+    if at then return XrayParser.getItemName(items[at], cat_key) == item_name and at or nil end
+    if known or (who and who.shared) then return nil end
+    for i, item in ipairs(items) do
+        if type(item) == "table" and XrayParser.getItemName(item, cat_key) == item_name then
+            if at then return nil end
+            at = i
+        end
+    end
+    return at
+end
+
+--- Which entry of another version of this book's X-Ray each of its entries is:
+--- the one of its number (XrayEntry.numberIn), or, when that one was made one
+--- with another since, the one that goes by its name. Where the number says
+--- nothing the names do: of two that go by a name, the one whose text is
+--- nearest, unless that one's text is nearer to the other's here. Pure.
+--- @param before table Parsed X-Ray that holds the entries
+--- @param after table The other version, parsed
+--- @return function(cat_key, item): item = an entry of `before`. Returns the
+---   entry it is there, or nil and true when none is while another entry there
+---   has a name of its
+function XrayParser.counterparts(before, after)
+    local line, line_there = XrayEntry.lineOf(before), XrayEntry.lineOf(after)
+    -- A list of a version: where each number stands, where each main name, and
+    -- where each name of an entry
+    local function indexOf(data)
+        local by_cat = {}
+        return function(cat_key)
+            local ix = by_cat[cat_key]
+            if ix then return ix end
+            ix = { items = type(data[cat_key]) == "table" and data[cat_key] or {}, by_id = {}, called = {}, goes_by = {} }
+            by_cat[cat_key] = ix
+            for i, it in ipairs(ix.items) do
+                if type(it) == "table" then
+                    local id = XrayEntry.idOf(it)
+                    if id and not ix.by_id[id] then ix.by_id[id] = i end
+                    local name = XrayParser.getItemName(it, cat_key)
+                    ix.called[name] = ix.called[name] or {}
+                    table.insert(ix.called[name], i)
+                    local names, seen = XrayParser.otherNames(it), {}
+                    names[#names + 1] = name
+                    for _idx, one in ipairs(names) do
+                        if not seen[one] then
+                            seen[one] = true
+                            ix.goes_by[one] = ix.goes_by[one] or {}
+                            table.insert(ix.goes_by[one], i)
+                        end
+                    end
+                end
+            end
+            return ix
+        end
+    end
+    local here_of, there_of = indexOf(before), indexOf(after)
+    return function(cat_key, item)
+        local there, id = there_of(cat_key), XrayEntry.idOf(item)
+        local says = XrayEntry.numberIn(id, line, line_there)
+        local at = says == "same" and there.by_id[id]
+        if at then return there.items[at] end
+        local names = XrayParser.otherNames(item)
+        table.insert(names, 1, XrayParser.getItemName(item, cat_key))
+        if says then
+            -- Made one with another since: its names say with whom. In a version
+            -- from before the entry, whoever goes by one of them is another
+            for _idx, name in ipairs(names) do
+                local with = there.goes_by[name]
+                if with and says == "later" then return nil, true end
+                if with then return there.items[XrayEntry.nearest(there.items, with, item)] end
+            end
+            return nil
+        end
+        -- Who there is called by one of its names
+        local places, seen = {}, {}
+        for _idx, name in ipairs(names) do
+            for _j, i in ipairs(not seen[name] and there.called[name] or {}) do places[#places + 1] = i end
+            seen[name] = true
+        end
+        if #places == 0 then return nil end
+        table.sort(places)
+        local twin = there.items[XrayEntry.nearest(there.items, places, item)]
+        local here = here_of(cat_key)
+        local rivals = here.goes_by[XrayParser.getItemName(twin, cat_key)]
+        if not rivals or here.items[XrayEntry.nearest(here.items, rivals, twin)] ~= item then return nil, true end
+        return twin
+    end
+end
+
+--- Which entry of another version of this book's X-Ray one entry is
+--- (counterparts).
+--- @param item table The entry
+--- @return table|nil entry The one it is there
+--- @return boolean|nil another True when none is, and one that bears its name is
+---   another entry
+function XrayParser.counterpart(before, after, cat_key, item)
+    return XrayParser.counterparts(before, after)(cat_key, item)
+end
+
 --- The inverse of promoteStub: a visible entry goes back to the carried list.
 --- Round 27 (maintainer: "Add as its own entry could easily be done by accident
 --- and there is no way back"). Restricted by its CALLERS to entries that carry
@@ -6143,7 +6668,8 @@ end
 --- the round trip is inferred from the data itself.
 --- @param data table Parsed X-Ray (mutated)
 --- @param cat_key string Category holding the entry
---- @param item_name string Entry name (ambiguous names refused, as elsewhere)
+--- @param item_name string Entry name
+--- @param who table|nil whoIs' (a name two entries bear is refused without it)
 --- @return boolean ok
 --- Add identity handles to an entry's aliases (Manage ▸ Link, 2026-08-09):
 --- case-insensitive dedupe against the main name and existing aliases. Same
@@ -6154,22 +6680,16 @@ end
 --- @param cat_key string Category key
 --- @param item_name string Main name (exact)
 --- @param names table Identity handles to add
+--- @param who table|nil whoIs'
 --- @return boolean ok
-function XrayParser.addItemAliases(data, cat_key, item_name, names)
+function XrayParser.addItemAliases(data, cat_key, item_name, names, who)
     if type(data) ~= "table" or type(cat_key) ~= "string"
         or type(item_name) ~= "string" or item_name == ""
         or type(names) ~= "table" then
         return false
     end
     local arr = data[cat_key]
-    if type(arr) ~= "table" then return false end
-    local at
-    for i, item in ipairs(arr) do
-        if type(item) == "table" and XrayParser.getItemName(item, cat_key) == item_name then
-            if at then return false end -- ambiguous name — refuse
-            at = i
-        end
-    end
+    local at = XrayParser.placeOf(data, cat_key, item_name, who)
     if not at then return false end
     local item = arr[at]
     local aliases = ensure_array(item.aliases) or {}
@@ -6197,8 +6717,9 @@ end
 --- @param cat_key string Category key
 --- @param old_name string Current main name (exact)
 --- @param new_name string Replacement main name
+--- @param who table|nil whoIs'
 --- @return boolean ok
-function XrayParser.renameItem(data, cat_key, old_name, new_name)
+function XrayParser.renameItem(data, cat_key, old_name, new_name, who)
     if type(data) ~= "table" or type(cat_key) ~= "string"
         or type(old_name) ~= "string" or old_name == ""
         or type(new_name) ~= "string" or new_name == ""
@@ -6206,14 +6727,7 @@ function XrayParser.renameItem(data, cat_key, old_name, new_name)
         return false
     end
     local arr = data[cat_key]
-    if type(arr) ~= "table" then return false end
-    local at
-    for i, item in ipairs(arr) do
-        if type(item) == "table" and XrayParser.getItemName(item, cat_key) == old_name then
-            if at then return false end -- ambiguous name — refuse
-            at = i
-        end
-    end
+    local at = XrayParser.placeOf(data, cat_key, old_name, who)
     if not at then return false end
     local item = arr[at]
     if item.name ~= nil then item.name = new_name
@@ -6236,16 +6750,19 @@ end
 
 --- Take names out of an entry's aliases (B533: a name the reader typed, at
 --- Delete or at Reset), compared without case. Pure.
+--- @param who table|nil whoIs'
 --- @return boolean changed
-function XrayParser.dropAliases(data, cat_key, item_name, names)
+function XrayParser.dropAliases(data, cat_key, item_name, names, who)
     if type(data) ~= "table" or type(data[cat_key]) ~= "table" or type(names) ~= "table" then return false end
     local drop = {}
     for _idx, n in ipairs(names) do
         if type(n) == "string" and n ~= "" then drop[n:lower()] = true end
     end
     if not next(drop) then return false end
-    for _idx, item in ipairs(data[cat_key]) do
-        if type(item) == "table" and XrayParser.getItemName(item, cat_key) == item_name then
+    local at = who and XrayParser.placeOf(data, cat_key, item_name, who)
+    for i, item in ipairs(data[cat_key]) do
+        if type(item) == "table" and XrayParser.getItemName(item, cat_key) == item_name
+                and (not who or i == at) then
             if type(item.aliases) ~= "table" then return false end
             local kept = {}
             for _j, a in ipairs(item.aliases) do
@@ -6266,12 +6783,18 @@ end
 --- reader's name again, the model's stays as an alias, and the reader's other
 --- typed names join the aliases. At every create, update and install, before
 --- the entries meet the carried list (a Never pair holds the reader's name,
---- B580). Nothing happens when an entry of the reader's name is there, when no
---- one entry can be told, or when that entry has a later title of theirs. Pure
---- on parsed data.
+--- B580). Which entry it is, the outgoing version says where its number holds
+--- here. Else the AI's name does; and where the AI called two entries that
+--- (`ai_shared`: another one bore the name when the reader renamed this one;
+--- two titles for one name of the AI's; two here; another one in the outgoing
+--- version), what the outgoing version says of it (counterparts). Nothing
+--- happens when an entry of the reader's name is there, when no one entry can
+--- be told, or when that entry has a later title of theirs. Pure on parsed
+--- data.
 --- @param user_aliases table ActionCache.getUserAliases output
+--- @param before table|nil The outgoing X-Ray, parsed
 --- @return number renamed
-function XrayParser.keepRenames(data, user_aliases)
+function XrayParser.keepRenames(data, user_aliases, before)
     if type(data) ~= "table" or type(user_aliases) ~= "table" then return 0 end
     -- What the AI called the entry the reader titled `name`
     local function aiName(name)
@@ -6279,36 +6802,77 @@ function XrayParser.keepRenames(data, user_aliases)
         local ai = type(rec) == "table" and rec.ai_name
         return type(ai) == "string" and ai ~= "" and ai ~= name and ai or nil
     end
-    local renamed = 0
+    local titles, of_name = {}, {}
     for title in pairs(user_aliases) do
         local ai = type(title) == "string" and title:sub(1, 2) ~= "__" and aiName(title)
         if ai then
-            local owners = XrayParser.ownersOf(data, { [title] = true })
-            local low = repairSeparators(title):lower()
-            local taken, called_ai, hits, lists, both = false, nil, 0, nil, false
-            for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
+            titles[#titles + 1] = title
+            of_name[ai] = (of_name[ai] or 0) + 1
+        end
+    end
+    if #titles == 0 then return 0 end
+    table.sort(titles)
+    -- The outgoing version's entries, by their main names
+    local called_before
+    local function calledBefore(name)
+        if not called_before then
+            called_before = {}
+            for _idx, cat in ipairs(type(before) == "table" and XrayParser.getCategories(before) or {}) do
                 for _j, item in ipairs(cat.items or {}) do
-                    local name = XrayParser.getItemName(item, cat.key)
-                    if name == ai then
-                        called_ai = { cat.key, name }
-                        hits = hits + 1
-                    end
-                    if name:lower() == low then
-                        taken = true
-                    elseif owners[item] and not aiName(name) then
-                        lists = { cat.key, name }
-                        -- Known by both names: it is this one, whoever else
-                        -- is called what the AI called it then
-                        for _k, other in ipairs(XrayParser.otherNames(item)) do
-                            if other:lower() == ai:lower() then both = true end
-                        end
+                    local n = XrayParser.getItemName(item, cat.key)
+                    called_before[n] = called_before[n] or {}
+                    table.insert(called_before[n], { cat.key, item })
+                end
+            end
+        end
+        return called_before[name] or {}
+    end
+    local twin
+    local renamed = 0
+    for _t, title in ipairs(titles) do
+        local rec, ai = user_aliases[title], aiName(title)
+        local owners = XrayParser.ownersOf(data, { [title] = true })
+        local low = repairSeparators(title):lower()
+        local taken, called_ai, hits, lists, both = false, nil, 0, nil, false
+        for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
+            for _j, item in ipairs(cat.items or {}) do
+                local name = XrayParser.getItemName(item, cat.key)
+                if name == ai then
+                    called_ai = { cat.key, item }
+                    hits = hits + 1
+                end
+                if name:lower() == low then
+                    taken = true
+                elseif owners[item] and not aiName(name) then
+                    lists = { cat.key, item }
+                    -- Known by both names: it is this one, whoever else
+                    -- is called what the AI called it then
+                    for _k, other in ipairs(XrayParser.otherNames(item)) do
+                        if other:lower() == ai:lower() then both = true end
                     end
                 end
             end
-            local at = hits == 1 and not both and called_ai or lists
-            if not taken and at and XrayParser.renameItem(data, at[1], at[2], title) then
+        end
+        if not taken then
+            local was = calledBefore(title)[1]
+            local function itIs()
+                if not was then return nil end
+                twin = twin or XrayParser.counterparts(before, data)
+                local hit = twin(was[1], was[2])
+                return hit and { was[1], hit } or nil
+            end
+            local at
+            if was and XrayEntry.numberIn(XrayEntry.idOf(was[2]), XrayEntry.lineOf(before), XrayEntry.lineOf(data)) then
+                at = itIs() or lists
+            else
+                local shared = rec.ai_shared or of_name[ai] > 1 or hits > 1 or (was and calledBefore(ai)[1])
+                at = not shared and not both and called_ai or lists or (shared and itIs() or nil)
+            end
+            local name = at and XrayParser.getItemName(at[2], at[1])
+            if name and not aiName(name) and XrayParser.renameItem(data, at[1], name, title,
+                    XrayParser.whoIs(data, at[1], at[2])) then
                 local others = {}
-                for _k, t in ipairs(type(user_aliases[title].typed) == "table" and user_aliases[title].typed or {}) do
+                for _k, t in ipairs(type(rec.typed) == "table" and rec.typed or {}) do
                     if type(t) == "string" and t ~= title then others[#others + 1] = t end
                 end
                 if #others > 0 then XrayParser.addItemAliases(data, at[1], title, others) end
@@ -6319,19 +6883,12 @@ function XrayParser.keepRenames(data, user_aliases)
     return renamed
 end
 
-function XrayParser.demoteToStub(data, cat_key, item_name)
+function XrayParser.demoteToStub(data, cat_key, item_name, who)
     if type(data) ~= "table" or type(cat_key) ~= "string" or type(item_name) ~= "string" then
         return false
     end
     local arr = data[cat_key]
-    if type(arr) ~= "table" then return false end
-    local at
-    for i, item in ipairs(arr) do
-        if type(item) == "table" and XrayParser.getItemName(item, cat_key) == item_name then
-            if at then return false end -- ambiguous name — refuse, as removeStub does
-            at = i
-        end
-    end
+    local at = XrayParser.placeOf(data, cat_key, item_name, who)
     if not at then return false end
     local item = arr[at]
     -- Source: the earliest book that contributed background, so the row reads
@@ -6352,7 +6909,7 @@ function XrayParser.demoteToStub(data, cat_key, item_name)
         role = type(item.role) == "string" and item.role ~= "" and item.role or nil,
         source = source,
         description = type(item.description) == "string" and item.description ~= ""
-            and item.description or nil,
+            and XrayEntry.plainText(item, cat_key) or nil,
         background = item.background,
     }
     if type(item.aliases) == "table" and #item.aliases > 0 then

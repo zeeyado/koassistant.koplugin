@@ -28,6 +28,7 @@ local T = require("ffi/util").template
 
 local Constants = require("koassistant.core.constants")
 local XrayParser = require("koassistant.xray.xray_parser")
+local XrayEntry = require("koassistant.xray.xray_entry")
 local XrayPage = require("koassistant.xray.xray_page")
 
 local XrayBrowser = {}
@@ -218,6 +219,7 @@ local function showSearchReturnButton(return_state)
                             XrayBrowser._pending_navigate_to = {
                                 category_key = return_state.category_key,
                                 item_name = return_state.item_name,
+                                item_id = return_state.mentions_state and return_state.mentions_state.item_id,
                                 open_distribution = true,
                             }
                             -- Chain one level further: reopen the MENTION
@@ -1237,8 +1239,13 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
         end
         local target_items = navigate_to and self.xray_data[navigate_to.category_key]
         if target_items then
-            for _idx, target_item in ipairs(target_items) do
-                if XrayParser.getItemName(target_item, navigate_to.category_key) == navigate_to.item_name then
+            -- (two entries of one name: the one the reader left, by its id)
+            local at = navigate_to.item_id and XrayParser.placeOf(self.xray_data,
+                navigate_to.category_key, navigate_to.item_name,
+                { id = navigate_to.item_id, line = XrayEntry.lineOf(self.xray_data) })
+            for idx, target_item in ipairs(target_items) do
+                if (not at or idx == at)
+                        and XrayParser.getItemName(target_item, navigate_to.category_key) == navigate_to.item_name then
                     if navigate_to.open_distribution then
                         -- Push category items onto nav stack first (search return flow)
                         -- so back from distribution goes to category items, not main categories
@@ -2209,7 +2216,8 @@ function XrayBrowser:showCarriedMatch(pair)
     if pair.kind == "entry" then
         link(T(_("Link \"%1\" to \"%2\""), stub.name, other_name),
             function(data)
-                return XrayParser.wakeStubInto(data, pair.stub_idx, stub.name, pair.cat_key, other_name)
+                return XrayParser.wakeStubInto(data, pair.stub_idx, stub.name, pair.cat_key, other_name,
+                    XrayParser.whoIs(data, pair.cat_key, pair.item))
             end,
             T(_("Linked \"%1\" to \"%2\". Its carried history now shows there."), stub.name, other_name))
     else
@@ -2522,7 +2530,8 @@ function XrayBrowser:showDormantLinkPicker(stub_idx, stub, filter)
                 local kept_apart = ActionCache.neverPairsBetween(file, self_ref.xray_data, { stub.name }, { captured })
                 if self_ref:_commitDormantOp(
                     function(data)
-                        return XrayParser.wakeStubInto(data, stub_idx, stub.name, cat_key, captured)
+                        return XrayParser.wakeStubInto(data, stub_idx, stub.name, cat_key, captured,
+                            XrayParser.whoIs(data, cat_key, item))
                     end,
                     T(_("Linked \"%1\" to \"%2\". Its carried history now shows there."),
                         stub.name, captured)) then
@@ -3242,10 +3251,10 @@ end
 --- rows of the lists that are open, the arrows' lists and the ways back were
 --- built on the entries from before: handed one of those, the page showed
 --- the entry with the names it had (B940). An entry the data holds comes back
---- itself; one from before the change comes back as the entry of its name
---- (at `index` first: two events may share their words), or the one that name
---- is now (XrayParser.ownersOf); one the data no longer names comes back as it
---- is.
+--- itself; one from before the change comes back as the entry of its number,
+--- of its name (at `index` first: two events may share their words), or as the
+--- one that name is now (XrayParser.ownersOf); one the data no longer names
+--- comes back as it is.
 --- @param item table
 --- @param category_key string
 --- @param index number|nil where the entry stood in its category's list
@@ -3257,6 +3266,22 @@ function XrayBrowser:_currentEntry(item, category_key, index)
         if it == item then return item end
     end
     local name = XrayParser.getItemName(item, category_key)
+    -- (an X-Ray built anew behind an open list gives the number to somebody
+    -- else: the entry of the number has to go by one of the row's names)
+    local place = XrayParser.placeById(self.xray_data, category_key,
+        { id = XrayEntry.idOf(item), line = XrayEntry.lineOf(self.xray_data) })
+    if place then
+        local function goesBy(it)
+            local names = XrayParser.otherNames(it)
+            names[#names + 1] = XrayParser.getItemName(it, category_key)
+            return names
+        end
+        local its = {}
+        for _idx, n in ipairs(goesBy(item)) do its[n:lower()] = true end
+        for _idx, n in ipairs(goesBy(list[place])) do
+            if its[n:lower()] then return list[place] end
+        end
+    end
     local at = index and list[index]
     if type(at) == "table" and XrayParser.getItemName(at, category_key) == name then return at end
     for _idx, it in ipairs(list) do
@@ -4088,6 +4113,8 @@ function XrayBrowser:_historyRows(item, category_key)
     -- (a version from before the entry was there can hold another who shares a
     -- name with it: not one the reader keeps apart, B580)
     local apart = ActionCache.namesKeptApart(file, names)
+    item = self:_currentEntry(item, category_key)
+    local id = XrayEntry.idOf(item)
     local rows = {}
     local function add(src, installed)
         if type(src.result) ~= "string" then return end
@@ -4104,7 +4131,15 @@ function XrayBrowser:_historyRows(item, category_key)
                 end
             end
         else
-            found, found_key = XrayParser.findByIdentity(data, names, category_key, apart)
+            -- An entry with a number: the one it is there, which another of its
+            -- name is not. Where the number says nothing, by the names
+            local other
+            if id then found, other = XrayParser.counterpart(self.xray_data, data, category_key, item) end
+            if found then
+                found_key = category_key
+            elseif not other and not XrayEntry.numberIn(id, XrayEntry.lineOf(self.xray_data), XrayEntry.lineOf(data)) then
+                found, found_key = XrayParser.findByIdentity(data, names, category_key, apart)
+            end
         end
         if not found then return end
         local cov = tonumber(src.progress_decimal) or 0
@@ -4409,6 +4444,7 @@ function XrayBrowser:_entryMenuRows(ctx)
                     self_ref:_showReaderRequired({
                         category_key = category_key,
                         item_name = entry_name,
+                        item_id = XrayEntry.idOf(item),
                     })
                 end
             end,
@@ -4637,7 +4673,7 @@ function XrayBrowser:_entryMenuRows(ctx)
                     configuration = self_ref.metadata.configuration,
                     title = self_ref.metadata.title,
                     author = self_ref.metadata.book_author,
-                    manual_seed = { cat_key = category_key, name = entry_name },
+                    manual_seed = { cat_key = category_key, name = entry_name, id = XrayEntry.idOf(item) },
                     on_merged = function(keep_name)
                         -- Only while this browser still shows this book's
                         -- live X-Ray (an AI merge lands seconds later); the
@@ -4691,7 +4727,8 @@ function XrayBrowser:_entryMenuRows(ctx)
                             self_ref:_dismissDetail(viewer)
                             if self_ref:_commitDormantOp(
                                 function(data)
-                                    return XrayParser.demoteToStub(data, category_key, demote_name)
+                                    return XrayParser.demoteToStub(data, category_key, demote_name,
+                                        XrayParser.whoIs(data, category_key, item))
                                 end,
                                 T(_("\"%1\" moved back to the carried list."), demote_name)) then
                                 -- B400: the way back out of "Add as a new
@@ -4859,7 +4896,8 @@ function XrayBrowser:_linkEntityFlow(item, category_key, link_name, viewer)
         if ok and entry and entry.result then
             local function pick()
                 self_ref:_linkPickRemote(captured, mate_title, entry, family,
-                    category_key, link_name, our_names, viewer)
+                    category_key, link_name, our_names, viewer,
+                    XrayParser.whoIs(self_ref.xray_data, category_key, item))
             end
             rows[#rows + 1] = {{ text = held[captured] and GroupsUI.laterLabel(mate_title) or mate_title,
                 align = "left",
@@ -4885,7 +4923,7 @@ end
 --- (people never link to glossary terms, the wake-pass scoping), the entry
 --- already matching our identity marked "(already linked)".
 function XrayBrowser:_linkPickRemote(member_file, member_title, entry, family,
-        category_key, link_name, our_names, viewer)
+        category_key, link_name, our_names, viewer, link_who)
     local ButtonDialog = require("ui/widget/buttondialog")
     local parsed = XrayParser.parse(entry.result)
     if not parsed or parsed.error then
@@ -4914,7 +4952,7 @@ function XrayBrowser:_linkPickRemote(member_file, member_title, entry, family,
                                 UIManager:close(dialog)
                                 self_ref:_confirmLink(member_file, member_title,
                                     entry, parsed, c_it, c_key, c_nm,
-                                    category_key, link_name, our_names, viewer)
+                                    category_key, link_name, our_names, viewer, link_who)
                             end }}
                     end
                 end
@@ -4940,7 +4978,7 @@ end
 --- failure leaves this book untouched), then the local side via the
 --- dormant-op commit. Both sides ring-archive their pre-link version.
 function XrayBrowser:_confirmLink(member_file, member_title, entry, parsed,
-        r_item, r_cat, r_name, category_key, link_name, our_names, viewer)
+        r_item, r_cat, r_name, category_key, link_name, our_names, viewer, link_who)
     local ConfirmBox = require("ui/widget/confirmbox")
     local self_ref = self
     UIManager:show(ConfirmBox:new{
@@ -4949,13 +4987,13 @@ function XrayBrowser:_confirmLink(member_file, member_title, entry, parsed,
         ok_text = _("Link"),
         ok_callback = function()
             self_ref:_commitLink(member_file, member_title, entry, parsed,
-                r_item, r_cat, r_name, category_key, link_name, our_names, viewer)
+                r_item, r_cat, r_name, category_key, link_name, our_names, viewer, link_who)
         end,
     })
 end
 
 function XrayBrowser:_commitLink(member_file, member_title, entry, parsed,
-        r_item, r_cat, r_name, category_key, link_name, our_names, viewer)
+        r_item, r_cat, r_name, category_key, link_name, our_names, viewer, link_who)
     local WriteBack = require("koassistant.xray.artifact_writeback")
     local json = require("json")
     local their_names = { r_name }
@@ -4967,7 +5005,8 @@ function XrayBrowser:_commitLink(member_file, member_title, entry, parsed,
     local book_file = self.metadata.book_file
     local apart_there = ActionCache.neverPairsBetween(member_file, parsed, { r_name }, our_names)
     local apart_here = ActionCache.neverPairsBetween(book_file, self.xray_data, { link_name }, their_names)
-    if not XrayParser.addItemAliases(parsed, r_cat, r_name, our_names) then
+    local r_who = XrayParser.whoIs(parsed, r_cat, r_item)
+    if not XrayParser.addItemAliases(parsed, r_cat, r_name, our_names, r_who) then
         UIManager:show(InfoMessage:new{
             text = _("That entry changed on disk. Reopen and retry."), timeout = 3 })
         return
@@ -5000,18 +5039,18 @@ function XrayBrowser:_commitLink(member_file, member_title, entry, parsed,
     end
     -- B267 (B394 slice 6): the member's built checkpoints take the link too,
     -- or its next install would drop these names again
-    WriteBack.replayIntoRungs(member_file, WriteBack.aliasEdit(r_cat, r_name, our_names))
+    WriteBack.replayIntoRungs(member_file, WriteBack.aliasEdit(r_cat, r_name, our_names, r_who))
     ActionCache.removeNeverMergePairs(member_file, apart_there)
     self:_dismissDetail(viewer)
     if self:_commitDormantOp(
         function(data)
-            return XrayParser.addItemAliases(data, category_key, link_name, their_names)
+            return XrayParser.addItemAliases(data, category_key, link_name, their_names, link_who)
         end,
         T(_("Linked \"%1\" with \"%2\" (%3)."), link_name, r_name, member_title)) then
         ActionCache.removeNeverMergePairs(book_file, apart_here)
         WriteBack.replayIntoRungs(book_file,
-            WriteBack.aliasEdit(category_key, link_name, their_names))
-        self:_rebuildToDetail(category_key, link_name)
+            WriteBack.aliasEdit(category_key, link_name, their_names, link_who))
+        self:_rebuildToDetail(category_key, link_name, link_who and link_who.id)
     else
         -- The remote write landed; only this book's side is missing
         UIManager:show(InfoMessage:new{
@@ -5036,7 +5075,8 @@ end
 --- Rebuild root → category → detail for a named entry synchronously — the
 --- switchItemTable calls batch into one repaint (the search-return pattern).
 --- Shared by rename and link, which change an entry and stay on it.
-function XrayBrowser:_rebuildToDetail(category_key, name)
+--- @param id number|nil The entry's id: another entry may bear the name
+function XrayBrowser:_rebuildToDetail(category_key, name, id)
     if not self.menu then return end
     self:_unwindToRoot()
     for _idx, cat in ipairs(XrayParser.getCategories(self.xray_data) or {}) do
@@ -5046,7 +5086,7 @@ function XrayBrowser:_rebuildToDetail(category_key, name)
         end
     end
     for _idx, it in ipairs((self.xray_data and self.xray_data[category_key]) or {}) do
-        if XrayParser.getItemName(it, category_key) == name then
+        if XrayParser.getItemName(it, category_key) == name and (not id or XrayEntry.idOf(it) == id) then
             self:showItemDetail(it, category_key, name)
             break
         end
@@ -5072,7 +5112,8 @@ function XrayBrowser:_renameEntity(item, category_key, viewer)
                 new_name = new_name and new_name:match("^%s*(.-)%s*$") or ""
                 UIManager:close(input)
                 if new_name == "" or new_name == old_name then return end
-                self_ref:_commitRename(category_key, old_name, new_name, viewer)
+                self_ref:_commitRename(category_key, old_name, new_name, viewer,
+                    XrayParser.whoIs(self_ref.xray_data, category_key, item))
             end },
         }},
     }
@@ -5089,16 +5130,14 @@ end
 --- reader can stop matching it (the "Andy" case: a nickname that would match
 --- strangers in the running text). Whatever is still kept under a name the
 --- entry had before comes along. Then the names screen of the renamed entry.
-function XrayBrowser:_commitRename(category_key, old_name, new_name, viewer)
+--- @param who table|nil XrayParser.whoIs': when another entry bears the old name
+---   it keeps it, and the records kept under it
+function XrayBrowser:_commitRename(category_key, old_name, new_name, viewer, who)
     local book_file = self.metadata.book_file
     local ActionCache = require("koassistant.artifacts.action_cache")
-    local item
-    for _idx, it in ipairs((self.xray_data and self.xray_data[category_key]) or {}) do
-        if XrayParser.getItemName(it, category_key) == old_name then
-            item = it
-            break
-        end
-    end
+    local shared = who ~= nil and who.shared == true
+    local place = XrayParser.placeOf(self.xray_data, category_key, old_name, who)
+    local item = place and self.xray_data[category_key][place]
     -- Read before the record moves: the AI's name (the first rename's old
     -- name) and the names the reader typed so far
     local all = ActionCache.getUserAliases(book_file)
@@ -5107,42 +5146,53 @@ function XrayBrowser:_commitRename(category_key, old_name, new_name, viewer)
     for _idx, t in ipairs(type(before.typed) == "table" and before.typed or {}) do
         if type(t) == "string" then typed_before[t:lower()] = true end
     end
-    local ai_name = type(all[old_name]) == "table" and all[old_name].ai_name
+    -- (a record two entries share says nothing of who renamed this one)
+    local ai_name = not shared and type(all[old_name]) == "table" and all[old_name].ai_name
     ai_name = type(ai_name) == "string" and ai_name ~= "" and ai_name or old_name
     -- One of the AI's names: an alias in the artifact the reader did not type
-    local new_is_ai = false
+    local new_is_ai, entry_id = false, nil
+    local lists = {}
     if not self:_commitDormantOp(
         function(data)
-            for _idx, it in ipairs(type(data[category_key]) == "table" and data[category_key] or {}) do
-                if type(it) == "table" and XrayParser.getItemName(it, category_key) == old_name then
-                    for _j, a in ipairs(type(it.aliases) == "table" and it.aliases or {}) do
-                        if type(a) == "string" and a:lower() == new_name:lower() then
-                            new_is_ai = not typed_before[a:lower()]
-                        end
-                    end
+            local at = XrayParser.placeOf(data, category_key, old_name, who)
+            local it = at and data[category_key][at] or {}
+            entry_id = XrayEntry.idOf(it)
+            for _j, a in ipairs(type(it.aliases) == "table" and it.aliases or {}) do
+                if type(a) == "string" then
+                    lists[a:lower()] = true
+                    if a:lower() == new_name:lower() then new_is_ai = not typed_before[a:lower()] end
                 end
             end
-            return XrayParser.renameItem(data, category_key, old_name, new_name)
+            return XrayParser.renameItem(data, category_key, old_name, new_name, who)
         end,
         T(_("\"%1\" renamed to \"%2\"."), old_name, new_name)) then
         return
     end
     for _idx, kept_as in ipairs(item and item._records or {}) do
-        if kept_as ~= old_name then ActionCache.renameEntityKeys(book_file, category_key, kept_as, new_name) end
+        if kept_as ~= old_name then
+            ActionCache.renameEntityKeys(book_file, category_key, kept_as, new_name,
+                shared and kept_as:lower() == old_name:lower())
+        end
     end
-    ActionCache.renameEntityKeys(book_file, category_key, old_name, new_name)
+    ActionCache.renameEntityKeys(book_file, category_key, old_name, new_name, shared)
     -- B267 (B394 slice 6): checkpoints built before the rename take it too.
     -- Without this the next install brought the old name back (the duplicate
     -- review's merge has replayed since round 18; rename and link did not).
     local WriteBack = require("koassistant.xray.artifact_writeback")
-    WriteBack.replayIntoRungs(book_file, WriteBack.renameEdit(category_key, old_name, new_name))
+    WriteBack.replayIntoRungs(book_file, WriteBack.renameEdit(category_key, old_name, new_name, who))
     all = ActionCache.getUserAliases(book_file)
     local rec = type(all[new_name]) == "table" and all[new_name] or {}
     rec.ai_name = ai_name ~= new_name and ai_name or nil
+    -- The AI's name is another entry's too (keepRenames)
+    if shared then rec.ai_shared = true end
+    if not rec.ai_name then rec.ai_shared = nil end
     local typed, have = {}, false
     for _idx, t in ipairs(type(rec.typed) == "table" and rec.typed or {}) do
-        typed[#typed + 1] = t
-        if type(t) == "string" and t:lower() == new_name:lower() then have = true end
+        -- (the other one's typed names stay with it)
+        if type(t) == "string" and (not shared or lists[t:lower()]) then
+            typed[#typed + 1] = t
+            if t:lower() == new_name:lower() then have = true end
+        end
     end
     if not new_is_ai and new_name ~= ai_name and not have then typed[#typed + 1] = new_name end
     rec.typed = #typed > 0 and typed or nil
@@ -5157,9 +5207,10 @@ function XrayBrowser:_commitRename(category_key, old_name, new_name, viewer)
     -- rebuild the path to the renamed detail synchronously, so no page in the
     -- fresh stack holds pre-rename item tables
     self:_dismissDetail(viewer)
-    self:_rebuildToDetail(category_key, new_name)
+    self:_rebuildToDetail(category_key, new_name, entry_id)
     for _idx, it in ipairs((self.xray_data and self.xray_data[category_key]) or {}) do
-        if XrayParser.getItemName(it, category_key) == new_name then
+        if XrayParser.getItemName(it, category_key) == new_name
+                and (not entry_id or XrayEntry.idOf(it) == entry_id) then
             self:editSearchTerms(it, category_key, new_name)
             break
         end
@@ -5593,7 +5644,8 @@ function XrayBrowser:_showNameOptions(item, category_key, item_title, source, na
         end
     elseif live_main then
         add(_("Make it the main name"), function()
-            self_ref:_commitRename(category_key, item_name, row.name, self_ref:_shownDetail())
+            self_ref:_commitRename(category_key, item_name, row.name, self_ref:_shownDetail(),
+                XrayParser.whoIs(self_ref.xray_data, category_key, item))
         end)
     end
     if row.kind == "added" and matchable then
@@ -5648,7 +5700,8 @@ function XrayBrowser:_deleteTypedName(item, category_key, item_title, source, na
     local item_name = XrayParser.getItemName(item, category_key)
     local WriteBack = require("koassistant.xray.artifact_writeback")
     local ActionCache = require("koassistant.artifacts.action_cache")
-    local edit = WriteBack.dropAliasesEdit(category_key, item_name, { name })
+    local edit = WriteBack.dropAliasesEdit(category_key, item_name, { name },
+        XrayParser.whoIs(self.xray_data, category_key, item))
     if not self:_commitDormantOp(edit, T(_("\"%1\" deleted."), name)) then return end
     WriteBack.replayIntoRungs(book_file, edit)
     ActionCache.editNameRecords(book_file, item, item_name, function(rec)
@@ -5738,27 +5791,38 @@ function XrayBrowser:_resetNames(item, category_key, item_title, source, nav_con
     local rec = XrayParser.recordOf(all, item, name) or {}
     local ai_name = type(all[name]) == "table" and all[name].ai_name
     ai_name = type(ai_name) == "string" and ai_name ~= "" and ai_name or name
-    local typed = type(rec.typed) == "table" and rec.typed or {}
+    -- (a record two entries share may name one the other has)
+    local typed, has = {}, { [name:lower()] = true }
+    for _idx, n in ipairs(XrayParser.otherNames(item)) do has[n:lower()] = true end
+    for _idx, n in ipairs(type(rec.typed) == "table" and rec.typed or {}) do
+        if type(n) == "string" and has[n:lower()] then typed[#typed + 1] = n end
+    end
+    local who = XrayParser.whoIs(self.xray_data, category_key, item)
+    local ai_who = XrayParser.whoIs(self.xray_data, category_key, item, ai_name)
+    -- Another entry bears the AI's name: what is kept under it is that one's
+    local taken = ai_name ~= name and ai_who ~= nil and ai_who.shared == true
     if ai_name ~= name or #typed > 0 then
         local function edit(data)
             local changed = false
             if ai_name ~= name then
-                changed = WriteBack.renameEdit(category_key, name, ai_name)(data)
+                changed = WriteBack.renameEdit(category_key, name, ai_name, who)(data)
             end
-            return WriteBack.dropAliasesEdit(category_key, ai_name, typed)(data) or changed
+            return WriteBack.dropAliasesEdit(category_key, ai_name, typed, ai_who)(data) or changed
         end
         if not self:_commitDormantOp(edit, T(_("\"%1\" has the AI's names again."), ai_name)) then return end
-        if ai_name ~= name then ActionCache.renameEntityKeys(book_file, category_key, name, ai_name) end
+        if ai_name ~= name and not taken then
+            ActionCache.renameEntityKeys(book_file, category_key, name, ai_name)
+        end
         WriteBack.replayIntoRungs(book_file, edit)
     end
     all = ActionCache.getUserAliases(book_file)
-    all[ai_name] = nil
+    all[taken and name or ai_name] = nil
     for _idx, kept_as in ipairs(item._records or {}) do all[kept_as] = nil end
     ActionCache.setUserAliases(book_file, all)
     self:reloadLiveMain(book_file)
     if ai_name ~= name then
         self:_dismissDetail(self:_shownDetail())
-        self:_rebuildToDetail(category_key, ai_name)
+        self:_rebuildToDetail(category_key, ai_name, who and who.id)
         return
     end
     namesChanged(book_file, item, name)
@@ -5850,6 +5914,14 @@ function XrayBrowser:_addSearchTermInput(item, category_key, item_title, source,
                             end
                         end
 
+                        if self_ref:_editableMain() and require("koassistant.xray.artifact_writeback").addNameToOne(
+                                self_ref.metadata.book_file, self_ref.xray_data, category_key, item, new_alias,
+                                function(edit)
+                                    return self_ref:_commitDormantOp(edit, T(_("Added \"%1\""), new_alias), true)
+                                end) then
+                            self_ref:_refreshNames(item, category_key, item_title, source, nav_context)
+                            return
+                        end
                         ActionCache.addUserAlias(self_ref.metadata.book_file, item_name, new_alias, item)
                         namesChanged(self_ref.metadata.book_file, item, item_name)
 
@@ -8149,6 +8221,7 @@ function XrayBrowser:_showChapterMentions(item, category_key, item_title, chapte
             chapter_title = chapter and chapter.title or nil,
             chapter_depth = chapter and chapter.depth or nil,
             no_clip = no_clip or nil,
+            item_id = XrayEntry.idOf(item),
         }
         local list_items = {}
         for _i, m in ipairs(mentions) do

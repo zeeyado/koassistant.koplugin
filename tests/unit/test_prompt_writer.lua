@@ -312,6 +312,21 @@ TestRunner:test("entryMaterial: name, aliases, kind, the description with a role
     local long = PromptWriter.entryMaterial({ name = "X", description = string.rep("word ", 300) }, "characters")
     TestRunner:assert(#long.description <= 604, "about 600 characters: " .. #long.description)
 end)
+TestRunner:test("entryMaterial: an entry's later news without the percents they start with", function()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local X = XrayEntry.open(XrayEntry.begin({ type = "fiction",
+        characters = { { name = "Mara", identity = "The keeper's daughter.", role = "Lead", description = "She wears a red scarf." } },
+        lexicon = { { term = "sweep", definition = "A long oar that steers a ferry." } } }, 10))
+    for _i, E in ipairs(X.entries) do E.lines[1] = { at = 45, text = "Lost in the storm." } end
+    local data = XrayEntry.close(X)
+    TestRunner:assert(has(data.characters[1].description, "\n\n45%: Lost in the storm."), "as the reader sees it")
+    TestRunner:assertEquals(PromptWriter.entryMaterial(data.characters[1], "characters").description,
+        "Lead. The keeper's daughter. She wears a red scarf. Lost in the storm.")
+    TestRunner:assertEquals(PromptWriter.entryMaterial(data.lexicon[1], "lexicon").description,
+        "A long oar that steers a ferry. Lost in the storm.", "a term's text once")
+    TestRunner:assertEquals(PromptWriter.entryMaterial({ name = "X", description = "One.", definition = "Two." }, "lexicon").description,
+        "One. Two.", "an entry with both keeps both")
+end)
 TestRunner:test("entriesFor: the entries the passage names, in its order, aliases too", function()
     local list = PromptWriter.entriesFor(
         "Mara ran down to the Black Rocks, where the keeper stood waiting.", XRAY)

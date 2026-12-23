@@ -23063,12 +23063,14 @@ function AskGPT:openXrayCard(query, opts)
     if h.source ~= "ahead" then
       -- Live-main hits carry the resolved identity so "full entry" opens the
       -- entity the CARD showed — two entries sharing a handle used to dump
-      -- this tap on an unranked search list (round 19). Section hits keep
-      -- the plain lookup (their entity lives outside the main artifact).
+      -- this tap on an unranked search list (round 19); two entries of one
+      -- name are told apart by the number. Section hits keep the plain
+      -- lookup (their entity lives outside the main artifact).
       self_ref:_openXrayEntityDirect(h.query, {
         document_path = opts and opts.document_path or nil,
         target = h.source == "live"
-          and { category_key = h.category_key, name = h.name } or nil,
+          and { category_key = h.category_key, name = h.name,
+            item_id = require("koassistant.xray.xray_entry").idOf(h.item) } or nil,
       })
       return
     end

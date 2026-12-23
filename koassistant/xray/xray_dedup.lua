@@ -24,6 +24,7 @@ MessageBuilder.build (never action.prompt).
 -- unit-tested under mock_koreader, which does not stub the dialog widgets.
 local UIManager = require("ui/uimanager")
 local logger = require("koassistant.core.logger")
+local XrayEntry = require("koassistant.xray.xray_entry")
 local T = require("ffi/util").template
 local _ = require("koassistant.core.gettext")
 
@@ -182,6 +183,16 @@ function XrayDedup.findDuplicates(data, never_pairs)
     for _idx, pair in ipairs(XrayParser.neverPairsNow(data, never_pairs)) do
         never[XrayDedup.pairKey(pair[1], pair[2])] = true
     end
+    -- Two entries the text has shown to be two (they may bear one name): never
+    -- offered; the reader still merges them from an entry's own page
+    local apart = {}
+    for _idx, pair in ipairs(XrayEntry.apartPairs(data) or {}) do
+        for side = 1, 2 do
+            local one, other = pair[side], pair[3 - side]
+            apart[one] = apart[one] or {}
+            apart[one][other] = true
+        end
+    end
     local results = {}
     local truncated = false
     for _idx, cat in ipairs(XrayParser.getCategories(data or {})) do
@@ -217,7 +228,8 @@ function XrayDedup.findDuplicates(data, never_pairs)
                                     reason = "name"
                                 end
                             end
-                            if reason and not never[XrayDedup.pairKey(a.name, b.name)] then
+                            if reason and not never[XrayDedup.pairKey(a.name, b.name)]
+                                    and not (apart[a.item] and apart[a.item][b.item]) then
                                 if #results >= XrayDedup.MAX_PAIRS then
                                     truncated = true
                                 else
@@ -282,7 +294,7 @@ function XrayDedup.findCarriedMatches(data, never_pairs)
     if type(ledger) ~= "table" or #ledger == 0 then return results end
     local never = {}
     for _idx, pair in ipairs(XrayParser.neverPairsNow(data, never_pairs)) do
-        never[XrayDedup.pairKey(pair[1], pair[2])] = true
+        if not pair.entries_only then never[XrayDedup.pairKey(pair[1], pair[2])] = true end
     end
     local function familyOf(cat_key)
         return XrayParser.CATEGORY_FAMILY[cat_key] or cat_key
@@ -509,7 +521,10 @@ function XrayDedup.applyMergeToData(data, cat_key, keep_name, drop_name, merged_
             keep_item.aliases = existing
             if type(merged_description) == "string" and merged_description ~= "" then
                 keep_item.description = merged_description
+                XrayEntry.markStale(keep_item)
             end
+            -- What ties the dropped entry to others ties the kept one to them
+            XrayEntry.takeTies(keep_item, drop_item, cat_key)
             -- Cross-book background (item 44) survives the absorb: the
             -- dropped entry's background moves over, deduped by source book
             if type(drop_item.background) == "table" and #drop_item.background > 0 then
@@ -532,9 +547,13 @@ end
 --- @param kept_as table|nil Under which names the kept entry's records are kept
 ---   (XrayParser.ownersOf, B579; without a word of it, under its name), and
 --- @param dropped_as table|nil the dropped one's
+--- @param shared table|nil The names, of those, that a third entry bears: what
+---   is kept under one is that entry's too. So it stays when the dropped one
+---   goes, and the kept one's gains no name (its artifact entry lists them)
 --- @return table user_aliases
-function XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, drop_item, kept_as, dropped_as)
+function XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, drop_item, kept_as, dropped_as, shared)
     local XrayParser = require("koassistant.xray.xray_parser")
+    shared = shared or {}
     kept_as, dropped_as = kept_as or { keep_name }, dropped_as or { drop_name }
     local entry = user_aliases[kept_as[1]] or {}
     entry.add = entry.add or {}
@@ -551,7 +570,7 @@ function XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, drop_item, 
     end
     local function add(alias)
         local n = normalizeName(alias)
-        if n and not seen[n] then
+        if n and not seen[n] and not shared[kept_as[1]] then
             entry.add[#entry.add + 1] = alias
             seen[n] = true
         end
@@ -596,7 +615,9 @@ function XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, drop_item, 
                 if entry.case[term] == nil then entry.case[term] = how end
             end
         end
-        for _idx, name in ipairs(dropped_as) do user_aliases[name] = nil end
+        for _idx, name in ipairs(dropped_as) do
+            if not shared[name] then user_aliases[name] = nil end
+        end
     end
     user_aliases[kept_as[1]] = entry
     return user_aliases
@@ -619,8 +640,10 @@ function XrayDedup.buildAiMergePrompt(pair, keep_side)
     local function block(label, item, heading)
         local role = type(item.role) == "string" and item.role ~= ""
             and (" (" .. item.role .. ")") or ""
+        -- one text to combine: later news without the "45%:" they start with
+        local text = XrayEntry.plainText(item, pair.cat_key)
         return heading .. ' — "' .. label .. '"' .. role .. ":\n"
-            .. (type(item.description) == "string" and item.description or "")
+            .. (type(text) == "string" and text or "")
     end
     local inputs = block(keep_label, keep_item, "Entry to KEEP")
         .. "\n\n"
@@ -678,12 +701,30 @@ end
 --- Pure over the loaded rung array (caller persists via saveXrayLadder);
 --- timestamps/progress untouched — rung identity survives.
 --- @param rungs table getXrayLadder output (mutated in place)
+--- @param keep_who table|nil XrayParser.whoIs' of the kept entry (another one
+---   may bear its name: the two may be of one name themselves)
+--- @param drop_who table|nil the dropped entry's
 --- @return number changed How many rungs were rewritten
-function XrayDedup.applyMergeToRungs(rungs, cat_key, keep_name, drop_name)
+function XrayDedup.applyMergeToRungs(rungs, cat_key, keep_name, drop_name, keep_who, drop_who)
     local XrayParser = require("koassistant.xray.xray_parser")
     local json = require("json")
-    local keep_norm, drop_norm = normalizeName(keep_name), normalizeName(drop_name)
-    if not keep_norm or not drop_norm then return 0 end
+    if not normalizeName(keep_name) or not normalizeName(drop_name) then return 0 end
+    -- Where a checkpoint has one of the two: the entry of its number, where both
+    -- count alike; else the only one so called; else the one whose name it is
+    -- there (ownersOf). Nowhere when two of the live X-Ray bear the name
+    local function placeOf(data, items, name, who)
+        local at, known = XrayParser.placeById(data, cat_key, who)
+        if at or known or (who and who.shared) then return at end
+        local norm, n = normalizeName(name), 0
+        for i, item in ipairs(items) do
+            if normalizeName(rawName(item)) == norm then at, n = i, n + 1 end
+        end
+        if n > 0 then return n == 1 and at or nil end
+        local owners = XrayParser.ownersOf(data, { [name] = true })
+        for i, item in ipairs(items) do
+            if owners[item] then return i end
+        end
+    end
     local changed = 0
     for _idx, rung in ipairs(rungs or {}) do
         if type(rung) == "table" and type(rung.result) == "string"
@@ -692,23 +733,13 @@ function XrayDedup.applyMergeToRungs(rungs, cat_key, keep_name, drop_name)
             local items = data and not data.error
                 and type(data[cat_key]) == "table" and data[cat_key]
             if items then
-                local keep_item, drop_item
-                for _i, item in ipairs(items) do
-                    local nm = normalizeName(rawName(item))
-                    if nm == keep_norm then keep_item = keep_item or item
-                    elseif nm == drop_norm then drop_item = drop_item or item end
-                end
-                for item, names in pairs(XrayParser.ownersOf(data, { [keep_name] = true, [drop_name] = true })) do
-                    for _i, name in ipairs(names) do
-                        if name == keep_name then keep_item = keep_item or item
-                        else drop_item = drop_item or item end
-                    end
-                end
-                if keep_item and drop_item then
+                local keep_at = placeOf(data, items, keep_name, keep_who)
+                local drop_at = placeOf(data, items, drop_name, drop_who)
+                if keep_at and drop_at and keep_at ~= drop_at then
                     local combined = XrayDedup.keepBothText(
-                        keep_item.description, drop_item.description, drop_name)
+                        items[keep_at].description, items[drop_at].description, drop_name)
                     local ok_apply = XrayDedup.applyMergeToData(
-                        data, cat_key, rawName(keep_item), rawName(drop_item), combined)
+                        data, cat_key, rawName(items[keep_at]), rawName(items[drop_at]), combined, keep_at, drop_at)
                     if ok_apply then
                         local okj, encoded = pcall(json.encode, data, { pretty = true, indent = true })
                         if okj and type(encoded) == "string" then
@@ -757,6 +788,9 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
     if not data or data.error then
         return false, _("The stored X-Ray could not be parsed.")
     end
+    local items = type(data[pair.cat_key]) == "table" and data[pair.cat_key] or {}
+    local keep_who = XrayParser.whoIs(data, pair.cat_key, items[keep_idx])
+    local drop_who = XrayParser.whoIs(data, pair.cat_key, items[drop_idx])
     local kept_apart = ActionCache.neverPairsBetween(opts.file, data, { keep_name }, { drop_name })
     local owners = XrayParser.ownersOf(data, ActionCache.getUserAliases(opts.file))
     local changed, dropped_item, kept_item = XrayDedup.applyMergeToData(
@@ -809,8 +843,16 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
     -- the duplicate's AI aliases to the sidecar would just pollute it
     if normalizeName(keep_name) ~= normalizeName(drop_name) then
         local user_aliases = ActionCache.getUserAliases(opts.file)
-        XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, dropped_item,
-            owners[kept_item], owners[dropped_item])
+        local kept_as = owners[kept_item] or { keep_name }
+        local dropped_as = owners[dropped_item] or { drop_name }
+        local names, shared = {}, {}
+        for _idx, list in ipairs({ kept_as, dropped_as }) do
+            for _idx2, name in ipairs(list) do names[name] = true end
+        end
+        for item, its in pairs(XrayParser.ownersOf(data, names)) do
+            for _idx, name in ipairs(item ~= kept_item and its or {}) do shared[name] = true end
+        end
+        XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, dropped_item, kept_as, dropped_as, shared)
         ActionCache.setUserAliases(opts.file, user_aliases)
     end
     -- Merged after all: an earlier Never for the two no longer holds
@@ -824,7 +866,7 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
     pcall(function()
         local rungs = ActionCache.getXrayLadder(opts.file)
         if #rungs == 0 then return end
-        local swept = XrayDedup.applyMergeToRungs(rungs, pair.cat_key, keep_name, drop_name)
+        local swept = XrayDedup.applyMergeToRungs(rungs, pair.cat_key, keep_name, drop_name, keep_who, drop_who)
         if swept > 0 and ActionCache.saveXrayLadder(opts.file, rungs) then
             logger.info("KOAssistant XrayDedup: swept", swept, "ladder rung(s) for the merge")
         end
@@ -894,7 +936,7 @@ local function runAiMerge(opts, state, pair, keep_side, on_finished)
                         .. "\n\n" .. _("Mark the pair as never-merge?"),
                     ok_text = _("Never merge"),
                     ok_callback = function()
-                        ActionCache.addNeverMergePair(opts.file, pair.name_a, pair.name_b)
+                        ActionCache.addNeverMergePair(opts.file, pair.name_a, pair.name_b, true)
                         UIManager:show(Notification:new{
                             text = T(_("\"%1\" and \"%2\" will stay separate"), pair.name_a, pair.name_b),
                         })
@@ -962,7 +1004,8 @@ XrayDedup.snippet = snippet
 --- rewrites the data such a view renders — or, seeded from an entry, keeps
 --- it and rebuilds in on_merged).
 --- @param opts table { file (required), ui, plugin, configuration (required),
----   title, author, close_browser, manual_seed = { cat_key, name },
+---   title, author, close_browser, manual_seed = { cat_key, name, id = its
+---   number (XrayEntry.idOf; two entries may bear one name) },
 ---   on_merged(keep_name) = a seeded merge landed }
 function XrayDedup.startFlow(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -1164,7 +1207,7 @@ function XrayDedup.startFlow(opts)
                         pair.name_a, pair.name_b),
                     ok_text = _("Never merge"),
                     ok_callback = function()
-                        ActionCache.addNeverMergePair(opts.file, pair.name_a, pair.name_b)
+                        ActionCache.addNeverMergePair(opts.file, pair.name_a, pair.name_b, true)
                         UIManager:show(Notification:new{
                             text = T(_("\"%1\" and \"%2\" will stay separate"), pair.name_a, pair.name_b),
                         })
@@ -1301,7 +1344,7 @@ function XrayDedup.startFlow(opts)
             end
             local sidx, sitem, seen_n = nil, nil, 0
             for i, it in ipairs(scat.items) do
-                if rawName(it) == seed.name then
+                if rawName(it) == seed.name and (not seed.id or XrayEntry.idOf(it) == seed.id) then
                     seen_n = seen_n + 1
                     sidx, sitem = i, it
                 end

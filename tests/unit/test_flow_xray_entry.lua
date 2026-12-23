@@ -861,6 +861,162 @@ TestRunner:test("capitals: automatic, capitals only, any case; one choice marked
     if not ok then error(err, 0) end
 end)
 
+TestRunner:test("two entries of one name (B1004): the reader's rename and Reset mean the one they stand on", function()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local h = namesHarness()
+    local ok, err = pcall(function()
+        -- A second Gil Rook, his son, in an X-Ray that gives its entries numbers
+        for _idx, data in ipairs({ h.disk, h.b.xray_data }) do
+            table.insert(data.characters, { name = "Gil Rook", identity = "The grafter's son.",
+                description = "He keeps the bees.", aliases = { "young Rook" } })
+            XrayEntry.begin(data, 40)
+        end
+        h.b.xray_data = h.view()
+        local store = { ["Gil Rook"] = { add = { "Rooky" }, ignore = {} } }
+        ActionCache.setUserAliases(nil, store)
+        local function byId(data, id)
+            for _idx, it in ipairs(data.characters) do
+                if XrayEntry.idOf(it) == id then return it end
+            end
+        end
+        local n = #h.disk.characters
+        local father, son = byId(h.disk, 1), byId(h.disk, XrayEntry.idOf(h.disk.characters[n]))
+        for _idx, it in ipairs(h.disk.characters) do
+            if it.name == "Gil Rook" and it ~= son then father = it end
+        end
+        local son_id, father_id = XrayEntry.idOf(son), XrayEntry.idOf(father)
+        local shown = {}
+        h.b._rebuildToDetail = function(_self, _cat, name, id) shown[#shown + 1] = { name, id } end
+
+        ui.stack = {}
+        h.b:editSearchTerms(byId(h.b.xray_data, son_id), "characters", "Gil Rook")
+        ui:tap("Gil Rook · main name · any case (automatic)")
+        ui:tap("Rename…")
+        ui:type("Gil Rook the younger")
+        ui:tap("Rename")
+        TestRunner:assertEqual(byId(h.disk, son_id).name, "Gil Rook the younger", "the son has the new name")
+        TestRunner:assertEqual(byId(h.disk, father_id).name, "Gil Rook", "the father keeps his")
+        TestRunner:assertEqual(table.concat(byId(h.disk, father_id).aliases, ","), "the grafter")
+        TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rook the younger\"")
+        TestRunner:assertTrue(ui:has("young Rook · from the AI · any case (automatic)"), rowsOf())
+        TestRunner:assertEqual(shown[1][2], son_id, "the page of the one that was renamed")
+        TestRunner:assertEqual(h.store()["Gil Rook"].add[1], "Rooky", "the father keeps what the reader added")
+        TestRunner:assertEqual(h.store()["Gil Rook the younger"].ai_name, "Gil Rook")
+        TestRunner:assertEqual(h.store()["Gil Rook the younger"].ai_shared, true, "a name the AI gave another one too")
+        TestRunner:assertEqual(h.store()["Gil Rook"].ai_shared, nil)
+        -- the built checkpoints: the son there, never the father
+        local rung = XrayParser.parse(XrayParser.serialize(h.disk))
+        byId(rung, son_id).name = "Gil Rook"
+        TestRunner:assertEqual(h.replays[1](rung), true)
+        TestRunner:assertEqual(byId(rung, son_id).name, "Gil Rook the younger")
+        TestRunner:assertEqual(byId(rung, father_id).name, "Gil Rook")
+        local before = XrayParser.parse(XrayParser.serialize(h.disk))
+        table.remove(before.characters, n)
+        TestRunner:assertTrue(not h.replays[1](before), "a checkpoint from before the son is left alone")
+
+        ui:tap("Reset to the AI's names")
+        ui:tap("Reset")
+        TestRunner:assertEqual(byId(h.disk, son_id).name, "Gil Rook", "the AI's name again")
+        TestRunner:assertEqual(table.concat(byId(h.disk, son_id).aliases, ","), "young Rook",
+            "and the names it had: the typed one is gone")
+        TestRunner:assertEqual(byId(h.disk, father_id).name, "Gil Rook")
+        TestRunner:assertEqual(h.store()["Gil Rook"].add[1], "Rooky", "the father's record is his")
+        TestRunner:assertEqual(h.store()["Gil Rook the younger"], nil, "the son's is cleared")
+        TestRunner:assertEqual(shown[#shown][2], son_id)
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+-- The orchard's X-Ray with a second Gil Rook in it, his son: { father, son }
+-- are their numbers
+local function withSon(data)
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    entry(data, "characters", "Gil Rook").aliases = { "the grafter" }
+    XrayEntry.begin(data, 20)
+    local X = XrayEntry.open(data)
+    local E = XrayEntry.add(X, "characters", { name = "Gil Rook", identity = "The grafter's son.",
+        description = "He keeps the bees.", aliases = { "young Rook" } }, 40)
+    local ids = { father = XrayEntry.idOf(entry(data, "characters", "Gil Rook")), son = E.id }
+    XrayEntry.close(X)
+    return data, ids
+end
+local function numbered(data, id)
+    for _idx, it in ipairs(data.characters) do
+        if require("koassistant.xray.xray_entry").idOf(it) == id then return it end
+    end
+end
+
+TestRunner:test("two entries of one name (B1004): a name the reader adds is that one's alone", function()
+    local h = namesHarness()
+    local ok, err = pcall(function()
+        local _d, ids = withSon(h.disk)
+        h.b.xray_data = h.view()
+        local function namesOf(id)
+            ui.stack = {}
+            h.b:editSearchTerms(numbered(h.b.xray_data, id), "characters", "Gil Rook")
+            return rowsOf()
+        end
+        namesOf(ids.son)
+        ui:tap("Add a name…")
+        ui:type("the bee man")
+        ui:tap("Add")
+        TestRunner:assertEqual(rowsOf(), "Gil Rook · main name · any case (automatic) | young Rook · from the AI · any case (automatic)"
+            .. " | the bee man · your name · matched | Add a name… | Reset to the AI's names | Close")
+        TestRunner:assertEqual(table.concat(numbered(h.disk, ids.son).aliases, "|"), "young Rook|the bee man",
+            "written into his own entry")
+        TestRunner:assertEqual(table.concat(numbered(h.disk, ids.father).aliases, "|"), "the grafter")
+        TestRunner:assertTrue(not namesOf(ids.father):find("the bee man", 1, true), "his father is not called that: " .. rowsOf())
+        -- the checkpoints: the one that knows the son takes it, one from before him is left alone
+        TestRunner:assertEqual(#h.replays, 1)
+        local rung = withSon(KoaMock.xray("Mock Series 3"))
+        TestRunner:assertEqual(h.replays[1](rung), true)
+        TestRunner:assertEqual(table.concat(numbered(rung, ids.son).aliases, "|"), "young Rook|the bee man")
+        TestRunner:assertEqual(table.concat(numbered(rung, ids.father).aliases, "|"), "the grafter")
+        for i, it in ipairs(rung.characters) do
+            if it == numbered(rung, ids.son) then table.remove(rung.characters, i) break end
+        end
+        TestRunner:assertTrue(not h.replays[1](rung), "no such entry there")
+        -- Reset on the father's page: nothing of his was typed, and that is no error
+        namesOf(ids.father)
+        ui:tap("Reset to the AI's names")
+        ui:tap("Reset")
+        TestRunner:assertEqual(ui:top().title, "Names of \"Gil Rook\"", "the names screen again, no notice of a failure")
+        TestRunner:assertEqual(table.concat(numbered(h.disk, ids.son).aliases, "|"), "young Rook|the bee man", "the son keeps his")
+        -- a name added again is the reader's to delete
+        namesOf(ids.son)
+        ui:tap("Add a name…")
+        ui:type("the honey boy")
+        ui:tap("Add")
+        ui:tap("the honey boy · your name · matched")
+        ui:tap("Delete")
+        TestRunner:assertEqual(table.concat(numbered(h.disk, ids.son).aliases, "|"), "young Rook|the bee man")
+        TestRunner:assertTrue(not ui:has("the honey boy · your name · matched"), rowsOf())
+        -- the father renamed: the son's typed names are none of his
+        namesOf(ids.son)
+        ui:tap("Add a name…")
+        ui:type("Beekeeper Rook")
+        ui:tap("Add")
+        namesOf(ids.father)
+        ui:tap("Gil Rook · main name · any case (automatic)")
+        ui:tap("Rename…")
+        ui:type("Old Gil")
+        ui:tap("Rename")
+        TestRunner:assertEqual(table.concat(h.store()["Old Gil"].typed, "|"), "Old Gil")
+        TestRunner:assertEqual(numbered(h.disk, ids.father).name, "Old Gil")
+        TestRunner:assertTrue(table.concat(numbered(h.disk, ids.son).aliases, "|"):find("Beekeeper Rook", 1, true) ~= nil)
+        -- one bearer of the name again: a name is kept beside the X-Ray, as ever
+        namesOf(ids.son)
+        ui:tap("Add a name…")
+        ui:type("Hive Rook")
+        ui:tap("Add")
+        TestRunner:assertTrue(ui:has("Hive Rook · added by you · any case (automatic)"), rowsOf())
+        TestRunner:assertTrue(not table.concat(numbered(h.disk, ids.son).aliases, "|"):find("Hive Rook", 1, true))
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
 -- An update called "the grafter" Gil Rook: his old name is an alias now, and
 -- what the reader had set about him is kept under it (B579)
 local function renamedHarness(records)
@@ -1027,11 +1183,11 @@ local function mergeHarness()
     -- the entry page: closes like the window it is
     h.page = { onClose = function(w) UIManager:close(w) end }
     h.b = b
-    function h.open()
+    function h.open(item)
         ui.stack = {}
         UIManager:show(h.page)
         b._detail_viewer = h.page
-        b:_showEntityManagePopup(entry(b.xray_data, "characters", "Gil Rook"), "characters",
+        b:_showEntityManagePopup(item or entry(b.xray_data, "characters", "Gil Rook"), "characters",
             "Gil Rook", nil, nil, h.page, true, {})
         ui:tap("Merge with another entry…")
     end
@@ -1096,6 +1252,38 @@ TestRunner:test("a merge lands on the kept entry", function()
                 "no duplicates list")
         end
     end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("two entries of one name: the merge is the one's whose page it is, in the checkpoints too (B1004)", function()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local h = mergeHarness()
+    local X = XrayEntry.open(XrayEntry.begin(h.disk, 10))
+    local son = XrayEntry.add(X, "characters", { name = "Gil Rook", identity = "The innkeeper's son.", description = "He pours." }, 20)
+    XrayEntry.close(X)
+    h.b:reloadLiveMain()
+    local rungs, saved_save = { { result = XrayParser.serialize(h.disk) } }, ActionCache.saveXrayLadder
+    ActionCache.getXrayLadder = function() return rungs end
+    ActionCache.saveXrayLadder = function(_file, list) rungs = list return true end
+    local function whoIsJory(data)
+        local out = {}
+        for _idx, item in ipairs(data.characters) do
+            if table.concat(item.aliases or {}, ","):find("Jory", 1, true) then out[#out + 1] = XrayEntry.idOf(item) end
+        end
+        return table.concat(out, " ")
+    end
+    local ok, err = pcall(function()
+        for _idx, item in ipairs(h.b.xray_data.characters) do
+            if XrayEntry.idOf(item) == son.id then h.open(item) end
+        end
+        TestRunner:assertEqual(ui:top().title, PICK)
+        ui:tap("Jory")
+        ui:tap("Merge: keep \"Gil Rook\"")
+        TestRunner:assertEqual(whoIsJory(h.disk), tostring(son.id))
+        TestRunner:assertEqual(whoIsJory(XrayParser.parse(rungs[1].result)), tostring(son.id))
+    end)
+    ActionCache.saveXrayLadder = saved_save
     h.restore()
     if not ok then error(err, 0) end
 end)
@@ -2302,16 +2490,16 @@ end)
 -- version says of Tamsin Vael ({ at, says, role, now = the X-Ray the reader
 -- has, whole, intro, chapter, gone = it does not know her, plain = without
 -- her line from an earlier book, status = where things stand there, ending =
--- the conclusion it has in that place, also = one more person in it });
--- `place`: how far the reader has read.
+-- the conclusion it has in that place, also = one more person in it; data = a
+-- whole X-Ray in its place }); `place`: how far the reader has read.
 local function historyHarness(versions, place)
     local saved_count, saved_rungs, saved_live = ActionCache.getXrayLadderCount, ActionCache.getXrayLadder,
         ActionCache.getXrayCache
     local saved_ds = SDS.resolve
     local function stored(v)
-        local data = KoaMock.xray("Mock Series 3")
+        local data = v.data or KoaMock.xray("Mock Series 3")
         local people = data.characters
-        for i = #people, 1, -1 do
+        for i = v.data and 0 or #people, 1, -1 do
             if people[i].name == "Tamsin Vael" then
                 if v.gone then
                     table.remove(people, i)
@@ -3399,6 +3587,117 @@ TestRunner:test("another book's write, a section's view, an earlier version and 
     end)
     h.restore()
     if not ok then error(err, 0) end
+end)
+
+print("  [Two people of one name (B1004)]")
+
+-- The orchard at 20% with one Gil Rook, at 40% with his son too, at 60% with
+-- news of both, as three versions of one X-Ray; `at` 40 is the reader's
+local function sonVersions()
+    local before, now, later = (KoaMock.xray("Mock Series 3")), withSon((KoaMock.xray("Mock Series 3"))),
+        withSon((KoaMock.xray("Mock Series 3")))
+    entry(before, "characters", "Gil Rook").aliases = { "the grafter" }
+    require("koassistant.xray.xray_entry").begin(before, 20)
+    local _d, ids = withSon((KoaMock.xray("Mock Series 3")))
+    numbered(later, ids.son).description = "He keeps the bees and mends the hives."
+    return { { at = 0.2, data = before }, { at = 0.4, data = now, now = true }, { at = 0.6, data = later } }, ids
+end
+-- a page's own words, without its first lines (the step and what is said of it)
+local function told(win) return win.text:match("\n\n(.*)$") end
+
+TestRunner:test("History of one of two: that one's versions alone", function()
+    local versions, ids = sonVersions()
+    local h = historyHarness(versions, 0.45)
+    run(h, function()
+        h.b.xray_data = XrayParser.parse(ActionCache.getXrayCache(h.b.metadata.book_file).result)
+        h.b:showItemDetail(numbered(h.b.xray_data, ids.son), "characters", "Gil Rook")
+        ui:tap("History", ui:top())
+        local win = ui:top()
+        TestRunner:assertTrue(told(win):find("He keeps the bees.", 1, true) ~= nil, win.text)
+        TestRunner:assertEqual(pageRows(win)[1], "◀ | Later (asks first) ▶",
+            "nothing at 20%: the only Gil Rook there is his father")
+        ui:tap("Later (asks first) ▶", win)
+        sayYes(ui:top())
+        TestRunner:assertTrue(told(ui:top()):find("He keeps the bees and mends the hives.", 1, true) ~= nil, ui:top().text)
+        ui:tap("← Gil Rook", ui:top())
+        h.b:showItemDetail(numbered(h.b.xray_data, ids.father), "characters", "Gil Rook")
+        ui:tap("History", ui:top())
+        win = ui:top()
+        TestRunner:assertTrue(win.text:find("Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.", 1, true) == 1, win.text)
+        TestRunner:assertTrue(not win.text:find("bees", 1, true), "no word of his son's: " .. win.text)
+        ui:tap("Later (asks first) ▶", win)
+        sayYes(ui:top())
+        TestRunner:assertTrue(told(ui:top()):find("grafts the salt-apple rows", 1, true) ~= nil
+            and not ui:top().text:find("bees", 1, true), "nor at 60%: " .. ui:top().text)
+    end)
+end)
+
+TestRunner:test("History of one of two in an X-Ray that was built anew: the one whose text is nearest", function()
+    local versions, ids = sonVersions()
+    -- the 60% one is from another build: other numbers, the two in the other order
+    local anew = KoaMock.xray("Mock Series 3")
+    local gil = entry(anew, "characters", "Gil Rook")
+    for i, it in ipairs(anew.characters) do if it == gil then table.remove(anew.characters, i) break end end
+    table.insert(anew.characters, 1, { name = "Gil Rook", identity = "The grafter's son, who keeps the bees.",
+        description = "He sells the honey." })
+    table.insert(anew.characters, gil)
+    versions[3].data = require("koassistant.xray.xray_entry").begin(anew, 60)
+    local h = historyHarness(versions, 0.45)
+    run(h, function()
+        h.b.xray_data = XrayParser.parse(ActionCache.getXrayCache(h.b.metadata.book_file).result)
+        h.b:showItemDetail(numbered(h.b.xray_data, ids.son), "characters", "Gil Rook")
+        ui:tap("History", ui:top())
+        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ | Later (asks first) ▶")
+        ui:tap("Later (asks first) ▶", ui:top())
+        sayYes(ui:top())
+        TestRunner:assertTrue(told(ui:top()):find("He sells the honey.", 1, true) ~= nil, ui:top().text)
+    end)
+end)
+
+-- What the card hands over for its Full entry: main.lua's own words, cut from
+-- the source and read with the card's own hit
+local function cardTarget(hit)
+    local _facts, _install, src = mainCut()
+    local s1 = assert(src:find("        target = h.source == \"live\"", 1, true), "main.lua's target for a card of the live X-Ray")
+    local s2 = select(2, assert(src:find(" or nil,\n", s1, true)))
+    return assert(load("local h = ... return {\n" .. src:sub(s1, s2) .. "}", "=main.lua (cut: the card's target)"))(hit).target
+end
+
+TestRunner:test("the card's Full entry opens the one of two the card shows, and no other", function()
+    local versions, ids = sonVersions()
+    local h = historyHarness(versions, 0.45)
+    local had_dialogs = package.loaded["koassistant.ui.dialogs"]
+    local had = {}
+    for _idx, name in ipairs({ "show", "showCategoryItems", "showItemDetail" }) do had[name] = rawget(XrayBrowser, name) end
+    local saved_overlay_fn, saved_sections = ActionCache.matchOverlay, ActionCache.getSectionXrays
+    ActionCache.matchOverlay = function() return {} end
+    ActionCache.getSectionXrays = function() return {} end
+    run(h, function()
+        package.loaded["koassistant.ui.dialogs"] = nil
+        local Dialogs = require("koassistant.ui.dialogs")
+        local XrayCard = require("koassistant.xray.xray_card")
+        local XrayEntry = require("koassistant.xray.xray_entry")
+        local file, opened = h.b.metadata.book_file, {}
+        XrayBrowser.show = function() end
+        XrayBrowser.showCategoryItems = function() end
+        XrayBrowser.showItemDetail = function(_self, item) opened[#opened + 1] = XrayEntry.idOf(item) end
+        local function fullEntryOf(word)
+            local hit = assert(XrayCard.resolve(file, word, { include_ahead = false }), "no card for " .. word)
+            Dialogs.executeDirectAction({}, { id = "xray_lookup", text = "Look up", local_handler = "xray_lookup" },
+                hit.query, { features = { _xray_lookup_target = cardTarget(hit) } }, plugin, { document_path = file })
+            return XrayEntry.idOf(hit.item)
+        end
+        TestRunner:assertEqual(fullEntryOf("young Rook"), ids.son, "the card of a name only the son has")
+        TestRunner:assertEqual(opened[1], ids.son, "and its full entry")
+        TestRunner:assertEqual(fullEntryOf("the grafter"), ids.father)
+        TestRunner:assertEqual(opened[2], ids.father)
+        -- the name they share: whichever the card shows, that one opens
+        TestRunner:assertEqual(fullEntryOf("Gil Rook"), opened[3])
+        TestRunner:assertEqual(#opened, 3)
+    end)
+    for name, fn in pairs(had) do XrayBrowser[name] = fn end
+    ActionCache.matchOverlay, ActionCache.getSectionXrays = saved_overlay_fn, saved_sections
+    package.loaded["koassistant.ui.dialogs"] = had_dialogs
 end)
 
 -- ------------------------------------------------------------------ cleanup

@@ -215,9 +215,12 @@ TestRunner:test("the reading-along update passes the rule, the merge of two book
         return s
     end
     local dialogs = src("koassistant/ui/dialogs.lua")
-    local call = dialogs:match("local merge_opts = cache_file%s+and require%(\"koassistant%.artifacts%.action_cache\"%)%.updateMergeOptions%(cache_file%)%s+"
-        .. "parsed = XrayParser%.merge%(message_data%._parsed_old_xray, parsed, merge_opts or nil%)")
-    TestRunner:assertTrue(call ~= nil, "the update's merge is given ActionCache.updateMergeOptions of the book")
+    local call = dialogs:match("local merge_opts = cache_file%s+and require%(\"koassistant%.artifacts%.action_cache\"%)%.updateMergeOptions%(cache_file%)"
+        .. "(.-)XrayParser%.wakeDormant%(parsed, merge_opts or nil%)")
+    TestRunner:assertTrue(call ~= nil and call:find("parsed = XrayParser.merge(message_data._parsed_old_xray, parsed, merge_opts or nil)", 1, true) ~= nil,
+        "the update's merge is given ActionCache.updateMergeOptions of the book")
+    TestRunner:assertTrue(call:find("XrayUpdate.merge(step, parsed, merge_opts or nil)", 1, true) ~= nil,
+        "so is the merge of an update entry by entry")
     local n = 0
     for _ in dialogs:gmatch("XrayParser%.merge%(") do n = n + 1 end
     TestRunner:assertEqual(n, 1, "dialogs.lua merges an update in one place")
@@ -229,6 +232,7 @@ TestRunner:test("the reading-along update passes the rule, the merge of two book
     local body = cache:match("function ActionCache%.updateMergeOptions%(document_path%)(.-)\nend")
     TestRunner:assertTrue(body ~= nil and body:find("alias_needs_bridge = true", 1, true) ~= nil
         and body:find("reader_names = ActionCache.readerNamesFrom(all)", 1, true) ~= nil
+        and body:find("reader_named = ActionCache.readerNamedFrom(all)", 1, true) ~= nil
         and body:find("never_pairs = ActionCache.neverMergePairsFrom(all)", 1, true) ~= nil,
         "one read of the reader's file gives the pairs, the rule and the reader's names")
 end)

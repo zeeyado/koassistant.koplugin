@@ -878,6 +878,7 @@ local function appendVerboseToolOutput(answer, tool_outputs)
     return answer .. "\n" .. table.concat(lines, "\n")
 end
 
+-- What several requests of one answer used, together (`total` nil = the first)
 local function mergeUsage(total, usage)
     if type(usage) ~= "table" then return total end
     total = total or { _call_count = 0 }
@@ -906,6 +907,7 @@ local function mergeUsage(total, usage)
 
     return total
 end
+BookToolRunner.mergeUsage = mergeUsage
 
 local function formatTurnUsage(usage)
     if type(usage) ~= "table" then

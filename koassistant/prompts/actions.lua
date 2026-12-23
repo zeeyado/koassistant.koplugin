@@ -1510,6 +1510,18 @@ function Actions.xrayPromptAtEnd(text, xray_type)
     return text
 end
 
+--- The status line of an update that asks entry by entry (xray_update.lua), for
+--- the two cases that are not "write the status": the X-Ray keeps none, or the
+--- update reaches the END of the work.
+--- @param which string "off" | "end"
+--- @param xray_type string|nil As xrayPromptAtEnd
+--- @return string|nil nil = the status as usual
+function Actions.xrayUpdateStatusLine(which, xray_type)
+    if which == "off" then return XRAY_UPDATE_NO_STATUS_LINE end
+    if which == "end" then return Actions.xrayPromptAtEnd(XRAY_UPDATE_STATUS_LINES[1], xray_type) end
+    return nil
+end
+
 --- Depth rungs in picker order.
 Actions.XRAY_DEPTH_ORDER = XRAY_DEPTH_ORDER
 
@@ -1554,6 +1566,35 @@ function Actions.applyXrayType(text, xray_type)
         or "This work is NON-FICTION (the reader set its type). Output ONLY a valid JSON object (no markdown, no code fences, no explanation) using the schema below."
     return head:sub(1, s - 1) .. set .. head:sub(e + 1) .. SEP
         .. (xray_type == "fiction" and fiction or rest:sub(1, tail_at - 1)) .. rest:sub(tail_at)
+end
+
+-- What the first request of an X-Ray that is updated entry by entry asks of
+-- every entry beside the prompt's own words: one opening sentence that stays
+-- true (xray_update.lua asks the same of an update's new entries). The words
+-- were measured (docs/xray_new_updates_plan.md), but for the one on Light depth.
+local XRAY_OPENING_FIELD = '"identity": "ONE sentence that says who or what this is, in a way that stays true as the book goes on; never an event.",'
+local XRAY_OPENING_RULE = 'very entry that has a "description" carries the field "identity" before it, as the schemas show, in EVERY category: ONE sentence that says who or what this is, written so that it stays true as the book goes on: what they are to the story or the subject (a family tie, an office, a trade, a side), never what has just happened to them. No event, no "now", no "so far" (a death, a marriage or a move is never an identity). The description then goes on from it without repeating it.'
+local XRAY_OPENING_LIGHT = ' At this depth the "identity" is the whole text of most entries: every entry of those categories has one, and only the central few also have a "description", one sentence on where they stand now.'
+
+--- A first X-Ray's prompt with an opening sentence asked of every entry. nil
+--- when it is no prompt up to a position (a whole book's, a section's), which
+--- keeps its words.
+--- @param text string an assembled create prompt (narrowed, with a set type, or not)
+--- @param depth string|nil "light" | "deep"
+--- @return string|nil
+function Actions.xrayPromptWithOpenings(text, depth)
+    if type(text) ~= "string" then return nil end
+    local from, to = text:find("use this JSON schema:", 1, true), nil
+    for at in text:gmatch("()\n\nCRITICAL: ") do to = at end
+    if not (from and to and from < to) then return nil end
+    local asked, n = text:sub(from, to - 1):gsub('(\n[ \t]+)("description": ")', function(indent, field)
+        return indent .. XRAY_OPENING_FIELD .. indent .. field
+    end)
+    -- (terms and events have no description)
+    if n == 0 then return text end
+    local both = asked:find("\n\n---\n\n", 1, true) ~= nil
+    return text:sub(1, from - 1) .. asked .. "\n\n" .. (both and "In BOTH schemas, e" or "E") .. XRAY_OPENING_RULE
+        .. (normalizeXrayDepth(depth) == "light" and XRAY_OPENING_LIGHT or "") .. text:sub(to)
 end
 
 --- JSON keys a selection maps to for an artifact type (update-clause helper).

@@ -409,6 +409,188 @@ TestRunner:test("a checkpoint installed over the reader's rename: their title, t
     onDisk({})
 end)
 
+print("")
+print("  [entries with numbers (B1004): two of one name, and a name given anew]")
+
+-- An X-Ray whose entries have numbers, in their order (1, 2, ...), as one
+-- built since then holds them
+local XrayEntry = require("koassistant.xray.xray_entry")
+local function numbered(list)
+    return XrayEntry.begin(characters(copy(list)), 10)
+end
+-- The entry of a number
+local function byId(data, id)
+    for _idx, e in ipairs(data.characters or {}) do
+        if XrayEntry.idOf(e) == id then return e end
+    end
+end
+local function who(data, id)
+    return XrayParser.whoIs(data, "characters", byId(data, id))
+end
+local function rungOf(data)
+    return { { result = XrayParser.serialize(data), progress_decimal = 0.5, timestamp = 1 } }
+end
+local function read(rungs) return XrayParser.parse(rungs[1].result) end
+local TWO = {
+    { name = "Gil Rook", aliases = { "the elder" }, description = "The grafter of the high orchard." },
+    { name = "Gil Rook", aliases = { "the boy" }, description = "The grafter's son, who rows the ferry." },
+    { name = "Jory", description = "The ferry boy." },
+}
+
+TestRunner:test("a rename, a link and a deleted name reach the right one in a checkpoint that names him anew", function()
+    local live = numbered({ { name = "The Grey Grafter", description = "A man at the wall." }, { name = "Jory" }, { name = "Abel" } })
+    -- the checkpoint calls him by his name, and Abel goes by the old one there as well
+    local ahead = copy(live)
+    ahead.characters[1].name, ahead.characters[1].aliases = "Gil Rook", { "The Grey Grafter", "the tall man" }
+    ahead.characters[3].aliases = { "The Grey Grafter" }
+    local rungs = rungOf(ahead)
+    TestRunner:assertEqual(WriteBack.applyToRungs(rungs, WriteBack.renameEdit("characters", "The Grey Grafter", "Uncle Gil")), 0,
+        "by the names alone: two go by it, so nobody")
+    TestRunner:assertEqual(WriteBack.applyToRungs(rungs,
+        WriteBack.renameEdit("characters", "The Grey Grafter", "Uncle Gil", who(live, 1))), 1, "by his number")
+    TestRunner:assertEqual(byId(read(rungs), 1).name, "Uncle Gil")
+    TestRunner:assertEqual(byId(read(rungs), 3).name, "Abel", "and nobody else")
+    TestRunner:assertEqual(WriteBack.applyToRungs(rungs,
+        WriteBack.aliasEdit("characters", "The Grey Grafter", { "Rook of Vol 1" }, who(live, 1))), 1)
+    TestRunner:assertEqual(WriteBack.applyToRungs(rungs,
+        WriteBack.dropAliasesEdit("characters", "The Grey Grafter", { "the tall man" }, who(live, 1))), 1)
+    TestRunner:assertEqual(table.concat(byId(read(rungs), 1).aliases, "|"), "Gil Rook|The Grey Grafter|Rook of Vol 1")
+    TestRunner:assertEqual(table.concat(byId(read(rungs), 3).aliases, "|"), "The Grey Grafter")
+end)
+
+TestRunner:test("one of two of a name: his number finds him; a checkpoint without it is left alone", function()
+    local live = numbered(TWO)
+    local son = who(live, 2)
+    TestRunner:assertEqual(son.shared, true)
+    local rungs = rungOf(live)
+    TestRunner:assertEqual(WriteBack.applyToRungs(rungs, WriteBack.renameEdit("characters", "Gil Rook", "Gil the Younger", son)), 1)
+    TestRunner:assertEqual(byId(read(rungs), 1).name .. "|" .. byId(read(rungs), 2).name, "Gil Rook|Gil the Younger")
+    -- built anew: it counts from the start, so its second is somebody else, and
+    -- which of the live two its one Gil Rook is nothing says
+    local anew = numbered({ { name = "Abel" }, { name = "Jory" }, { name = "Gil Rook", description = "The grafter." } })
+    for _idx, edit in ipairs({
+        WriteBack.renameEdit("characters", "Gil Rook", "Gil the Younger", son),
+        WriteBack.aliasEdit("characters", "Gil Rook", { "Gilly" }, son),
+        WriteBack.dropAliasesEdit("characters", "Gil Rook", { "the boy" }, son),
+    }) do
+        rungs = rungOf(anew)
+        local was = rungs[1].result
+        TestRunner:assertEqual(WriteBack.applyToRungs(rungs, edit), 0, "edit " .. _idx)
+        TestRunner:assertEqual(rungs[1].result, was)
+    end
+    -- the only one of his name in the live X-Ray is the one of that name there,
+    -- whatever number it has
+    rungs = rungOf(anew)
+    TestRunner:assertEqual(WriteBack.applyToRungs(rungs, WriteBack.renameEdit("characters", "Jory", "Jory of the ferry", who(live, 3))), 1)
+    TestRunner:assertEqual(byId(read(rungs), 2).name, "Jory of the ferry")
+end)
+
+TestRunner:test("a merge by hand reaches a checkpoint by the numbers: one of the two named anew there, or of one name", function()
+    local live = numbered({ { name = "Gil Rook" }, { name = "Abel Winter" }, { name = "Jory" } })
+    local ahead = copy(live)
+    ahead.characters[1].name, ahead.characters[1].aliases = "Gilbert Rook", { "Gil Rook" }
+    ahead.characters[3].aliases = { "Gil Rook" }
+    local rungs = rungOf(ahead)
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Gil Rook", "Abel Winter"), 0, "by the names: two go by one")
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Gil Rook", "Abel Winter", who(live, 1), who(live, 2)), 1)
+    local data = read(rungs)
+    TestRunner:assertEqual(#data.characters, 2)
+    TestRunner:assertEqual(table.concat(byId(data, 1).aliases, "|"), "Gil Rook|Abel Winter")
+    -- the two of one name themselves
+    live = numbered(TWO)
+    rungs = rungOf(live)
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Gil Rook", "Gil Rook", who(live, 1), who(live, 2)), 1)
+    data = read(rungs)
+    TestRunner:assertTrue(#data.characters == 2 and byId(data, 2) == nil and byId(data, 1).description:find("rows the ferry", 1, true) ~= nil,
+        "the son's text is in the father's entry")
+    -- and where the numbers say nothing, neither
+    rungs = rungOf(numbered({ { name = "Jory" }, { name = "Abel" }, { name = "Mara" }, { name = "Gil Rook" } }))
+    TestRunner:assertEqual(XrayDedup.applyMergeToRungs(rungs, "characters", "Gil Rook", "Abel", who(live, 2), nil), 0)
+end)
+
+TestRunner:test("what is set for a name two entries bear stays when one of them is merged away", function()
+    local function merged(shared)
+        local records = {
+            ["Gil Rook"] = { add = { "the ferryman" }, ignore = { "the boy" } },
+            ["Jory"] = { add = { "Jo" } },
+        }
+        -- the son is merged into Jory; his father is called Gil Rook as well
+        XrayDedup.absorbAliases(records, "Jory", "Gil Rook", { name = "Gil Rook", aliases = { "the boy" } },
+            { "Jory" }, { "Gil Rook" }, shared)
+        return records
+    end
+    local alone = merged(nil)
+    TestRunner:assertEqual(alone["Gil Rook"], nil, "one of that name: his record goes along")
+    TestRunner:assertEqual(table.concat(alone["Jory"].add, "|"), "Jo|Gil Rook|the ferryman")
+    local two = merged({ ["Gil Rook"] = true })
+    TestRunner:assertTrue(two["Gil Rook"] ~= nil and two["Gil Rook"].add[1] == "the ferryman", "his father's record too: it stays")
+    TestRunner:assertEqual(table.concat(two["Jory"].add, "|"), "Jo|Gil Rook|the ferryman", "and Jory has the names all the same")
+    -- the other way about: Jory is merged into the son
+    local records = { ["Gil Rook"] = { add = { "the ferryman" } }, ["Jory"] = { add = { "Jo" } } }
+    XrayDedup.absorbAliases(records, "Gil Rook", "Jory", { name = "Jory", aliases = {} }, { "Gil Rook" }, { "Jory" },
+        { ["Gil Rook"] = true })
+    TestRunner:assertEqual(table.concat(records["Gil Rook"].add, "|"), "the ferryman", "the father is not called Jory for it")
+    TestRunner:assertEqual(records["Jory"], nil)
+end)
+
+TestRunner:test("the title given to one of two of a name holds: by the title, by the outgoing X-Ray, else not", function()
+    local records = { ["Gil the Younger"] = { ai_name = "Gil Rook", ai_shared = true, typed = { "Gil the Younger" } } }
+    local before = numbered(TWO)
+    TestRunner:assertTrue(XrayParser.renameItem(before, "characters", "Gil Rook", "Gil the Younger", who(before, 2)))
+    -- the X-Ray that comes in lists the title: that one, whatever it is called
+    local data = numbered(TWO)
+    data.characters[2].name, data.characters[2].aliases = "Gilbert", { "Gil the Younger" }
+    TestRunner:assertEqual(XrayParser.keepRenames(data, records), 1)
+    TestRunner:assertEqual(byId(data, 1).name .. "|" .. byId(data, 2).name, "Gil Rook|Gil the Younger")
+    -- nobody lists it: the one of his number in a version of the same X-Ray
+    data = numbered(TWO)
+    TestRunner:assertEqual(XrayParser.keepRenames(data, records, before), 1)
+    TestRunner:assertEqual(byId(data, 1).name .. "|" .. byId(data, 2).name, "Gil Rook|Gil the Younger")
+    -- built anew, the son first: the text that is nearest says it
+    data = numbered({ TWO[3], TWO[2], TWO[1] })
+    TestRunner:assertEqual(XrayParser.keepRenames(data, records, before), 1)
+    TestRunner:assertEqual(byId(data, 2).name .. "|" .. byId(data, 3).name, "Gil the Younger|Gil Rook")
+    -- one man of that name only, the father by his text; and no version before it
+    data = numbered({ TWO[1], TWO[3] })
+    TestRunner:assertEqual(XrayParser.keepRenames(data, records, before), 0, "his father is not renamed")
+    TestRunner:assertEqual(byId(data, 1).name, "Gil Rook")
+    TestRunner:assertEqual(XrayParser.keepRenames(numbered(TWO), records), 0, "nothing says which")
+end)
+
+TestRunner:test("two records of one entry read as one still say that the AI's name was shared", function()
+    local records = { ["Gil the Younger"] = { ai_name = "Gil Rook", ai_shared = true, typed = { "Gil the Younger" } },
+        ["Gilly"] = { add = { "the ferryman" } } }
+    local rec = XrayParser.joinRecords(records, { "Gil the Younger", "Gilly" })
+    TestRunner:assertTrue(rec.ai_name == "Gil Rook" and rec.ai_shared == true and rec.add[1] == "the ferryman")
+    TestRunner:assertEqual(records["Gil the Younger"].add, nil, "the records themselves are as they were")
+end)
+
+TestRunner:test("which entry of another version one is: by number under any name, and not by one of an X-Ray built anew", function()
+    local before = numbered(TWO)
+    local after = copy(before)
+    after.characters[2].name, after.characters[2].aliases = "Gilbert", { "Gil Rook", "the boy" }
+    after.characters[1].aliases = { "the elder", "the boy" }
+    TestRunner:assertTrue(XrayParser.counterpart(before, after, "characters", byId(before, 2)) == byId(after, 2),
+        "the update's new name for the son")
+    TestRunner:assertTrue(XrayParser.counterpart(before, after, "characters", byId(before, 1)) == byId(after, 1))
+    -- (the other way about: an older version is asked with the newer name)
+    TestRunner:assertTrue(XrayParser.counterpart(after, before, "characters", byId(after, 2)) == byId(before, 2))
+    -- his number is somebody else's in an X-Ray built anew
+    local anew = numbered({ { name = "Abel", description = "The miller." }, { name = "Mara", description = "The miller's daughter." } })
+    TestRunner:assertEqual(XrayParser.counterpart(before, anew, "characters", byId(before, 2)), nil)
+end)
+
+TestRunner:test("a connection by a name the reader set to not matched still says who it is of two", function()
+    local data = numbered({ TWO[1], TWO[2], { name = "Jory", connections = { "the boy (his friend)" } } })
+    -- both go by it; the reader does not want the word marked for the son
+    data.characters[1].aliases = { "the elder", "the boy" }
+    data.characters[2].name = "Gil the Younger"
+    XrayParser.mergeUserAliases(data, { ["Gil the Younger"] = { ignore = { "the boy" } } })
+    local names, word = XrayEntry.tieNames(byId(data, 2), "the boy (his friend)")
+    TestRunner:assertTrue(names == true and word == "his friend", "the name is his all the same")
+    TestRunner:assertEqual(XrayEntry.tieNames(byId(data, 2), "the elder (his friend)"), false)
+end)
+
 os.execute(string.format("rm -rf %q", TMP_ROOT))
 for _idx, name in ipairs(RELOAD) do package.loaded[name] = saved_modules[name] end
 _G.G_reader_settings = had_settings
