@@ -7835,9 +7835,10 @@ end
 -- whichever dialog opened the menu (the input dialog's refreshInputDialog, or the
 -- reply dialog's reopenWithDraft). Returns { open = typeMenuFn, manage = manageFn } so
 -- callers can wire tap vs hold. opts = { configuration, ui, document_path, enable_emoji,
--- chips_book_or_highlight, on_change, list, providers }. list = the list to change in
--- place of the chat's staged one: a picture's own (Generate Image), which goes to
--- everybody in providers.
+-- chips_book_or_highlight, on_change, about, list, providers }. about = function() that
+-- gives the passage the window is about and what is typed in it, for the X-Ray entries
+-- to suggest. list = the list to change in place of the chat's staged one: a picture's
+-- own (Generate Image), which goes to everybody in providers.
 local function showAttachMenu(opts)
     opts = opts or {}
     local configuration = opts.configuration or {}
@@ -7864,6 +7865,32 @@ local function showAttachMenu(opts)
     local function add(entry)
         require("koassistant.request.attachments").add(entry, own)
         on_change()
+    end
+
+    -- Entries of the book's X-Ray, picked one by one (B546): the pictures' own
+    -- picker, with the ones the passage and the typed words name on top. One
+    -- attachment holds them all, so picking again changes that one
+    local function pickXrayEntries(path)
+        local Attachments = require("koassistant.request.attachments")
+        local ImageGenerator = require("koassistant.images.image_generator")
+        require("koassistant.xray.story_guide_import").settle(plugin, path)
+        local data, xray = ImageGenerator.pictureXray(path, feats, { provider }, ui_instance)
+        if not xray then return end
+        unlessNever(path, require("koassistant.request.privacy_gates").stampedList(xray.entry), function()
+            local old = Attachments.xrayEntries(path)
+            local picks, max = old and old.names or {}, Attachments.XRAY_ENTRIES_MAX
+            local passage, typed
+            if opts.about then passage, typed = opts.about() end
+            -- (in a book's own window that is its title, which names nobody)
+            if feats.is_book_context then passage = nil end
+            ImageGenerator.pickEntries(
+                require("koassistant.images.prompt_writer").pickerTiers(data, passage, typed, picks),
+                picks, function(names)
+                    if table.concat(names, "\n") == table.concat(picks, "\n") then return end
+                    Attachments.replace(old, Attachments.makeXrayEntries(names, data, xray.entry, path))
+                    on_change()
+                end, { max = max, full = T(_("You can attach %1 entries at most."), max) })
+        end)
     end
 
     -- Manage list (hold, or the "manage…" row): stays open across removals,
@@ -7945,6 +7972,17 @@ local function showAttachMenu(opts)
                         UIManager:close(type_dialog)
                         add(entry)
                     end)
+                end,
+            }})
+        end
+        -- (not for a picture: its popup has a list of X-Ray entries of its own)
+        if chips_book_or_highlight and book_path and not own
+                and require("koassistant.artifacts.action_cache").parsedXrayFor(book_path) then
+            table.insert(rows, {{
+                text = _("X-Ray entries…"),
+                callback = function()
+                    UIManager:close(type_dialog)
+                    pickXrayEntries(book_path)
                 end,
             }})
         end
@@ -10616,6 +10654,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     chips_book_or_highlight = chips_book_or_highlight,
                     on_change = refreshInputDialog,
                     plugin = plugin,
+                    about = function()
+                        local box = plugin and plugin.current_input_dialog
+                        return highlighted_text, box and box:getInputText()
+                    end,
                 })
                 return {
                     text = D.attachChipLabel(enable_emoji),
@@ -14283,8 +14325,14 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
                 local xray_data = picture.xray(ImageOptions.writes(state, plugin.settings:readSetting("features")))
                 if xray_data then
                     state.picked = {}
+                    -- (X-Ray entries attached in the window come first: B546)
+                    ImageOptions.takeEntries(state, xray_data, picture.book.file)
+                    local there = {}
+                    for _idx, name in ipairs(state.picked) do there[name:lower()] = true end
                     for _idx, e in ipairs(PromptWriter.entriesFor(highlighted_text, xray_data)) do
-                        state.picked[#state.picked + 1] = e.name
+                        if #state.picked < PromptWriter.ENTRIES_MAX and not there[e.name:lower()] then
+                            state.picked[#state.picked + 1] = e.name
+                        end
                     end
                     -- the input dialog's note: its entries first, as a note's are
                     if typed then ImageOptions.addNoteEntries(state, xray_data, typed, highlighted_text) end
@@ -14308,6 +14356,7 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
         local function popup(words)
             local state = { attached = attached }
             local xray_data = picture.xray(ImageOptions.writes(state, plugin.settings:readSetting("features"), true))
+            ImageOptions.takeEntries(state, xray_data, picture.book and picture.book.file)
             ImageOptions.setWords(state, xray_data, words)
             picture.popup(state, { words = true, xray = xray_data, generate = function()
                 -- a refused picture does not take the words: the chat

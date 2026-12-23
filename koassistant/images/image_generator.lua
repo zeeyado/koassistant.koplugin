@@ -596,9 +596,10 @@ function ImageGenerator.askNote(prefill, on_ok, opts)
     dialog:onShowKeyboard()
 end
 
---- The X-Ray entries that go into a picture's prompt (B535, B537: the prompt
---- writer reads them; B965: with the reader's own words as typed they go
---- along themselves): the reader's list, five at most. The ones picked first
+--- THE picker of X-Ray entries. For a picture's prompt (B535, B537: the
+--- prompt writer reads them; B965: with the reader's own words as typed they
+--- go along themselves): the reader's list, five at most. For a chat (the
+--- Attach menu, B546): opts. The ones picked first
 --- (at first those the passage and the note, or the words, name), then the
 --- suggested ones, then every
 --- other entry under its category, with a name search; a tap marks or clears
@@ -607,12 +608,13 @@ end
 --- @param tiers table PromptWriter.pickerTiers(...)
 --- @param picks table names picked so far
 --- @param on_done function(names)
-function ImageGenerator.pickEntries(tiers, picks, on_done)
+--- @param opts table|nil { max, full = what a tap on one more says }
+function ImageGenerator.pickEntries(tiers, picks, on_done, opts)
     local UIManager = require("ui/uimanager")
     local Menu = require("ui/widget/menu")
     local FullPage = require("koassistant.ui.full_page")
     local InfoMessage = require("ui/widget/infomessage")
-    local max = require("koassistant.images.prompt_writer").ENTRIES_MAX
+    local max = opts and opts.max or require("koassistant.images.prompt_writer").ENTRIES_MAX
     local chosen, order = {}, {}
     for _idx, n in ipairs(picks or {}) do
         if type(n) == "string" and not chosen[n:lower()] then
@@ -634,7 +636,7 @@ function ImageGenerator.pickEntries(tiers, picks, on_done)
             end
         elseif #order >= max then
             UIManager:show(InfoMessage:new{
-                text = T(_("A picture takes %1 entries at most."), max),
+                text = opts and opts.full or T(_("A picture takes %1 entries at most."), max),
                 timeout = 3,
             })
             return
@@ -3375,9 +3377,9 @@ end
 
 --- The X-Ray a passage picture's entries come from (B537): the book's own
 --- installed X-Ray with its carried entries among its own entries
---- (PromptWriter.withCarried, each carried row naming its book), minus the
---- rows carried from a book whose text is Never for a provider the material
---- reaches (the entity index's rule: XrayMerge.neverSourceFiles). Returns
+--- (PromptWriter.withCarried, each carried row naming its book), minus what
+--- comes from a book whose text is Never for a provider the material reaches:
+--- its rows, its lines on other entries (XrayMerge.neverSourceFiles). Returns
 --- that data and ActionCache.parsedXrayFor's answer; nil without an X-Ray.
 --- @param path string|nil the book
 --- @param features table

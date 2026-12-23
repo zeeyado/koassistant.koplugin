@@ -11,13 +11,15 @@ any saveSetting("features")+flush while attachments are staged would write up
 to ~150KB of private notebook/chat text into settings on disk. A require()'d
 module table gives the same shared-state semantics with zero flush exposure.
 Entry shape:
-  { type = "notebook"|"artifact"|"chat"|"file"|"note"|"picture",
+  { type = "notebook"|"artifact"|"xray_entries"|"chat"|"file"|"note"|"picture",
     label = <UI label for the manage list>,
     text  = <already budget-truncated content; a picture has none>,
     note  = <truncation note string or nil>,
     record = <a picture's record (pictures.lua)>, path = <the book it is of>,
     once = <the provider it was allowed for this once, where the request's own
            allowance is another book's (allowPictures, allowedOnce)>,
+    names = <X-Ray entries: the names the reader picked>, entries = <how many
+           entries those are>, sources = <the other books they hold something of>,
     name/title/filename/book_title = per-type framing fields }
 
 A picture made from a chat window (Generate Image, B965) takes what is staged
@@ -41,6 +43,9 @@ Attachments.BUDGETS = {
     file = 30000,
     note = 8000,
 }
+
+-- X-Ray entries in one attachment, at most (a picture's prompt takes five)
+Attachments.XRAY_ENTRIES_MAX = 10
 
 -- UTF-8 safety: don't cut inside a multi-byte sequence (the shared boundary trims).
 local ScopeResolver = require("koassistant.request.scope_resolver")
@@ -134,6 +139,29 @@ end
 
 function Attachments.remove(idx, list)
     table.remove(list or staged, idx)
+end
+
+--- The X-Ray entries attached from this book (one attachment holds them all).
+--- @param path string  the book
+--- @return table|nil entry
+function Attachments.xrayEntries(path, list)
+    for _idx, e in ipairs(list or staged) do
+        if e.type == "xray_entries" and e.path == path then return e end
+    end
+end
+
+--- Another pick of the same thing: the new entry where the old one stood.
+--- @param old table|nil  nil = nothing attached yet
+--- @param entry table|nil  nil = nothing picked any more
+function Attachments.replace(old, entry, list)
+    for i, e in ipairs(list or staged) do
+        if e == old then
+            Attachments.remove(i, list)
+            if entry then table.insert(list or staged, i, entry) end
+            return
+        end
+    end
+    Attachments.add(entry, list)
 end
 
 function Attachments.clear(list)
@@ -252,7 +280,7 @@ function Attachments.entryAllowed(entry, features, provider, ui)
         local override = Attachments.notebookOverrideFor(entry.path, ui)
         if entry.once ~= nil and entry.once == provider then return override ~= false end
         return Attachments.notebookAllowed(features, provider, override, entry.path)
-    elseif entry.type == "artifact" then
+    elseif entry.type == "artifact" or entry.type == "xray_entries" then
         -- stored material follows its stamps at every send (B395 slice 5)
         return Attachments.artifactAllowed(features, provider, entry, ui)
     elseif entry.type == "picture" then
@@ -299,29 +327,29 @@ end
 --- @return table|nil the list to send (nil when empty)
 function Attachments.forProvider(list, features, provider, ui)
     if not list then return nil end
-    local out, dropped, dropped_artifacts, dropped_pictures = {}, 0, 0, 0
+    local out, dropped = {}, {}
     for _idx, e in ipairs(list) do
         if Attachments.entryAllowed(e, features, provider, ui) then
             out[#out + 1] = e
-        elseif e.type == "notebook" then
-            dropped = dropped + 1
-        elseif e.type == "picture" then
-            dropped_pictures = dropped_pictures + 1
         else
-            dropped_artifacts = dropped_artifacts + 1
+            dropped[e.type] = (dropped[e.type] or 0) + 1
         end
     end
-    if dropped > 0 or dropped_artifacts > 0 or dropped_pictures > 0 then
+    if next(dropped) then
         require("koassistant.core.logger").warn("KOAssistant: attachment left out: not allowed for", provider,
-            "notebook", dropped, "artifacts", dropped_artifacts, "pictures", dropped_pictures)
-        local UIManager = require("ui/uimanager")
-        local text = _("An attached artifact was left out: what it was built from is not allowed for this provider.")
-        if dropped > 0 then
+            "notebook", dropped.notebook or 0, "artifacts", dropped.artifact or 0,
+            "X-Ray entries", dropped.xray_entries or 0, "pictures", dropped.picture or 0)
+        local text
+        if dropped.notebook then
             text = _("Your notebook was left out: it is not allowed for this provider.")
-        elseif dropped_pictures > 0 then
+        elseif dropped.picture then
             text = _("The picture was left out: the text around what you tap is not allowed for this provider.")
+        elseif dropped.xray_entries then
+            text = _("The X-Ray entries were left out: what they were built from is not allowed for this provider.")
+        else
+            text = _("An attached artifact was left out: what it was built from is not allowed for this provider.")
         end
-        UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 3 })
+        require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = text, timeout = 3 })
     end
     if #out == 0 then return nil end
     return out
@@ -446,6 +474,62 @@ function Attachments.makePinned(pin)
     }
 end
 
+--- Entries of a book's X-Ray, picked one by one (B546): each as its own page
+--- gives it (what a chat about that entry sends), under the X-Ray's stamps.
+--- @param names table  the names the reader picked, in that order
+--- @param data table  the X-Ray they were picked from (ImageGenerator.pictureXray's)
+--- @param xray table  the X-Ray's cache entry: its stamps, how far it reaches
+--- @param path string  the book
+--- @return table|nil entry  nil when none of them is there
+function Attachments.makeXrayEntries(names, data, xray, path)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local found = PromptWriter.pickedIn(names, data)
+    if #found == 0 then return nil end
+    local blocks, sources = { require("koassistant.ui.window_chat").XRAY_IS }, {}
+    -- (as the entries are called: a name that is none any more is left out,
+    -- and two entries can share one, a person and a place)
+    local kept, seen = {}, {}
+    for i, f in ipairs(found) do
+        local material = PromptWriter.entryMaterial(f.item, f.key)
+        if not seen[material.name:lower()] then
+            seen[material.name:lower()] = true
+            kept[#kept + 1] = material.name
+        end
+        local what = material.type
+        if material.carried then
+            -- (its book is not named: Book info may be off)
+            what = what .. ", carried from another book's X-Ray"
+            if type(f.item.file) == "string" then sources[f.item.file] = true end
+        end
+        -- (what an earlier book added to an entry of this one)
+        for _b, line in ipairs(type(f.item.background) == "table" and f.item.background or {}) do
+            if type(line) == "table" and type(line.file) == "string" then sources[line.file] = true end
+        end
+        blocks[#blocks + 1] = string.format("Entry %d (%s):\n%s", i, what,
+            (XrayParser.formatItemDetail(f.item, f.key):gsub("%s+$", "")))
+    end
+    local text, note = Attachments.truncate(table.concat(blocks, "\n\n"), Attachments.BUDGETS.artifact, "head")
+    local shown = table.concat(kept, ", ")
+    if #shown > 40 then shown = utf8TrimTail(shown:sub(1, 40)) .. "…" end
+    return {
+        type = "xray_entries",
+        label = require("ffi/util").template(_("X-Ray entries: %1"), shown),
+        names = kept,
+        entries = #found,
+        reach = not xray.full_document and xray.progress_decimal or nil,
+        text = text,
+        note = note,
+        path = path,
+        -- the other books they hold something of: a Never there holds here
+        sources = sources,
+        used_book_text = xray.used_book_text,
+        used_highlights = xray.used_highlights,
+        used_annotations = xray.used_annotations,
+        used_notebook = xray.used_notebook,
+    }
+end
+
 -- What the reader allowed for this entry alone, as the gates read an allowance
 -- (a request's own record holds one book's: a second book's replaces it)
 local function ownOnce(ctx, entry, provider, kinds)
@@ -456,13 +540,17 @@ local function ownOnce(ctx, entry, provider, kinds)
     ctx.once = once
 end
 
---- Whether an attached artifact may go to this provider: every kind it was
---- built from, for its own book (the book's value, the run's allowance or the
---- one given for it at its pick, the column). The same rule as the artifact
---- chat's.
+--- Whether an attached artifact, or X-Ray entries, may go to this provider:
+--- every kind it was built from, for its own book (the book's value, the run's
+--- allowance or the one given for it alone, the column). The same rule as the
+--- artifact chat's. What entries hold of another book of the group (carried
+--- over from it, or a line it added) goes by that book's Never too.
 function Attachments.artifactAllowed(features, provider, entry, ui)
     local Gates = require("koassistant.request.privacy_gates")
-    local kinds = Gates.stampedList(entry or {})
+    for file in pairs(entry.sources or {}) do
+        if not Gates.usable("book_text", Gates.context(features, provider, { path = file, ui = ui })) then return false end
+    end
+    local kinds = Gates.stampedList(entry)
     if #kinds == 0 then return true end
     local ctx = Gates.context(features, provider, { path = entry.path, ui = ui })
     ownOnce(ctx, entry, provider, kinds)
@@ -520,7 +608,7 @@ function Attachments.kindsOf(list)
             kinds[#kinds + 1] = "notebook"
         elseif e.type == "picture" then
             kinds[#kinds + 1] = "nearby_text"
-        elseif e.type == "artifact" then
+        elseif e.type == "artifact" or e.type == "xray_entries" then
             for _k, kind in ipairs(Gates.stampedList(e)) do kinds[#kinds + 1] = kind end
         end
     end
@@ -688,6 +776,10 @@ function Attachments.whatItIs(entry)
         what = "the reader's own notebook for this book"
     elseif entry.type == "artifact" then
         what, about = string.format('a saved AI artifact — "%s"', entry.name or "Artifact"), entry.book_title
+    elseif entry.type == "xray_entries" then
+        what = entry.entries == 1 and "an entry of this book's X-Ray"
+            or string.format("%d entries of this book's X-Ray", entry.entries)
+        if entry.reach then what = what .. string.format(", built at %d%% reading progress", math.floor(entry.reach * 100 + 0.5)) end
     elseif entry.type == "chat" then
         what = string.format('an earlier conversation between the reader and the assistant — "%s"',
             entry.title or "Untitled")

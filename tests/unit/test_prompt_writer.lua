@@ -433,6 +433,33 @@ TestRunner:test("withCarried: carried rows among the book's own, a copy (B537)",
         "none from a book whose text is Never for a provider here")
     TestRunner:assert(PromptWriter.withCarried({ type = "fiction", characters = {} }).__dormant == nil)
 end)
+TestRunner:test("withCarried: a skipped book's lines on other entries stay out too, and the X-Ray keeps them (B546)", function()
+    local function line(source, file) return { source = source, file = file, text = "Said in " .. source .. "." } end
+    local function lines(item)
+        local out = {}
+        for _idx, b in ipairs(item.background or {}) do out[#out + 1] = b.source end
+        return table.concat(out, "|")
+    end
+    local own = { type = "fiction", characters = {
+        { name = "Gil Rook", background = { line("Vol 1", "/b/v1.epub"), line("Vol 2", "/b/v2.epub"), line("An old one") } },
+        { name = "Mara", background = { line("Vol 2", "/b/v2.epub") } },
+        { name = "Tobin" },
+    } }
+    local skip = { ["/b/v2.epub"] = true }
+    local data = PromptWriter.withCarried(own, { skip = skip })
+    TestRunner:assertEquals(lines(data.characters[1]), "Vol 1|An old one", "a line that names no file is kept")
+    TestRunner:assertEquals(data.characters[2].background, nil)
+    TestRunner:assertEquals(data.characters[3], own.characters[3], "an entry with none of theirs is the entry itself")
+    TestRunner:assertEquals(lines(own.characters[1]) .. "; " .. lines(own.characters[2]), "Vol 1|Vol 2|An old one; Vol 2")
+    TestRunner:assertEquals(PromptWriter.withCarried(own, {}), own, "nobody on Never: nothing to copy")
+    -- a carried row holds lines of books before its own
+    own.__dormant = { { name = "Zeph Umber", category = "characters", source = "Vol 1", file = "/b/v1.epub",
+        background = { line("Vol 2", "/b/v2.epub") } } }
+    data = PromptWriter.withCarried(own, { skip = skip })
+    TestRunner:assertEquals(data.characters[4].name, "Zeph Umber")
+    TestRunner:assertEquals(data.characters[4].background, nil)
+    TestRunner:assertEquals(lines(data.characters[1]), "Vol 1|An old one")
+end)
 TestRunner:test("carried entries: named, picked and sent like the book's own, the book's own first (B537)", function()
     local data = PromptWriter.withCarried(CARRIED, { from = function() return "Book 2" end })
     local function names(list)

@@ -3767,6 +3767,9 @@ function ChatGPTViewer:askAnotherQuestion()
       enable_emoji = enable_emoji,
       chips_book_or_highlight = not (cfg_features.is_general_context or cfg_features.is_library_context),
       on_change = reopenWithDraft,
+      about = function()
+        return current_instance.original_highlighted_text, input_dialog:getInputText()
+      end,
     })
     attach_btn = {
       text = D.attachChipLabel(enable_emoji),

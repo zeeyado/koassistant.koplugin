@@ -8,7 +8,8 @@ among them), both gone after the run; a picture in the reader's own words
 (B965) has those words there, "What to draw: …", in the note's place, and its
 entries go along whether or not a writer reads them. What was attached in the
 chat window (B965) has a button there too, and only then: "Attached: …" opens
-the window's own Attach menu on this picture's list. Then the settings (image round S9,
+the window's own Attach menu on this picture's list; X-Ray entries attached
+there (B546) are on the list of entries instead. Then the settings (image round S9,
 B496), each a button that names it and shows its value, a tap opens its list
 (the X-Ray creation form's dials: "Shape: Portrait ▾", two to a row): Prompt
 (Write the prompt with AI; for the reader's own words Write it out with AI,
@@ -601,11 +602,20 @@ function ImageOptions.attachedOf(state)
     return list
 end
 
+--- Whether this picture has something that only a written prompt takes in:
+--- what is attached to it, or, for a passage's, X-Ray entries that were (B546;
+--- the reader's own words take their entries along either way). Pure.
+local function needsWriter(state, words)
+    if type(state) ~= "table" then return false end
+    if type(state.attached) == "table" and #state.attached > 0 then return true end
+    return state.entries_attached == true and not words
+end
+
 --- Whether AI writes this picture's prompt: the setting of its kind (a
 --- passage's, or the reader's own words'); with something attached it does
 --- whatever the setting says, unless the words are to go as they are. Pure.
 function ImageOptions.writes(state, features, words)
-    if state and type(state.attached) == "table" and #state.attached > 0 then return not state.as_is end
+    if needsWriter(state, words) then return not state.as_is end
     return require("koassistant.images.prompt_writer").writerOn(features, words)
 end
 
@@ -850,6 +860,33 @@ function ImageOptions.addNoteEntries(state, data, note, passage)
     return left_out
 end
 
+--- X-Ray entries attached in the chat window (B546) are the picture's own from
+--- here: on its list, as picked by hand, and no longer among what is attached.
+--- They stay there when one of them is not in the X-Ray as this picture may
+--- read it (carried over from a book whose text is Never for who draws): the
+--- run says why it leaves them out. More than a picture takes: the popup says
+--- which stayed behind (state.left_out).
+--- @param state table { picked, attached }
+--- @param data table|nil the X-Ray its entries are picked from
+--- @param book string|nil the picture's book
+function ImageOptions.takeEntries(state, data, book)
+    local Attachments = require("koassistant.request.attachments")
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local entry = type(data) == "table" and book and state.attached
+        and Attachments.xrayEntries(book, state.attached)
+    if not entry then return end
+    for _idx, name in ipairs(entry.names) do
+        if #PromptWriter.pickedIn({ name }, data) == 0 then return end
+    end
+    Attachments.replace(entry, nil, state.attached)
+    if #state.attached == 0 then state.attached = nil end
+    state.picked, state.left_out, state.entries_attached = {}, {}, true
+    for _idx, name in ipairs(entry.names) do
+        local list = #state.picked < PromptWriter.ENTRIES_MAX and state.picked or state.left_out
+        list[#list + 1] = name
+    end
+end
+
 --- The words a picture is asked for in (B965), kept as this picture's, and
 --- the entries of the book's X-Ray (data, nil = none) they name put on its
 --- list, as a note's are. Pure. Returns the names that did not fit.
@@ -893,8 +930,9 @@ end
 --- is judged for those providers), state = { note, words,
 --- picked, from_note, style_over (the Style goes although the words say how
 --- the picture is made), attached (attachments.lua's entries, nil = the
---- window had none), as_is (the words go as they are, nothing attached with
---- them) } (the picture's own) }.
+--- window had none), entries_attached (X-Ray entries attached there are on
+--- its list: takeEntries), as_is (the words go as they are, nothing attached
+--- with them) } (the picture's own) }.
 function ImageOptions.rows(plugin, spec, rebuild)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
@@ -968,6 +1006,8 @@ function ImageOptions.rows(plugin, spec, rebuild)
                     PromptWriter.pickerTiers(spec.xray, spec.passage, state.note or state.words, state.picked),
                     state.picked, function(names)
                         state.picked = names
+                        -- (the attached ones taken off: the setting decides again)
+                        if #names == 0 then state.entries_attached = nil end
                         rebuild()
                     end)
             end,
@@ -1042,14 +1082,14 @@ function ImageOptions.rows(plugin, spec, rebuild)
         -- setting leaves it. With something attached the choice is this
         -- picture's alone: only a written prompt has anything of it, so the
         -- setting does not decide and is not changed
-        local has_attached = type(state.attached) == "table" and #state.attached > 0
+        local for_this = needsWriter(state, spec.words)
         local function written()
-            if has_attached then return not state.as_is end
+            if for_this then return not state.as_is end
             return writer_mi.checked_func() and true or false
         end
         local function choose(on)
             return function()
-                if has_attached then
+                if for_this then
                     state.as_is = not on or nil
                 elseif written() ~= on then
                     writer_mi.callback()
@@ -1445,6 +1485,8 @@ function ImageOptions.show(plugin, spec)
         UIManager:show(window)
     end
     build()
+    sayLeftOut(spec.state.left_out or {})
+    spec.state.left_out = nil
     return current
 end
 

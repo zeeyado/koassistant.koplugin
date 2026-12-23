@@ -999,6 +999,15 @@ TestRunner:test("neverSourceFiles: a Never book's carried names stay off the ent
     local canon = XrayMerge.namingCanonBlock(parsed, "vol3", { ["/b/vol2.epub"] = true })
     TestRunner:assertTrue(canon:find("Old Tove", 1, true) ~= nil and canon:find("Kell", 1, true) == nil,
         "the canon drops the excluded source's carried names")
+    -- a book that only added a line, to an entry of this book or to a carried row, counts too (B546)
+    parsed = XrayParser.parse([[{ "type": "fiction",
+      "characters": [{"name": "Mira", "description": "Here.",
+        "background": [{"source": "vol0", "text": "Was there.", "file": "/b/vol0.epub"}]}],
+      "__dormant": [{"name": "Kell", "category": "characters", "source": "vol2", "file": "/b/vol2.epub",
+        "background": [{"source": "vol1", "text": "Too.", "file": "/b/vol1.epub"}]}] }]])
+    all = XrayMerge.neverSourceFiles(parsed, { enable_book_text_extraction = "never" }, "openai", nil)
+    TestRunner:assertTrue(all["/b/vol0.epub"] and all["/b/vol1.epub"] and all["/b/vol2.epub"])
+    TestRunner:assertEqual(next(XrayMerge.neverSourceFiles(nil, {}, "openai", nil)), nil)
 end)
 
 TestRunner:test("unionStamps: one entry stamped with every kind its inputs were built from", function()

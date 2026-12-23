@@ -1662,6 +1662,22 @@ function XrayParser.formatItemDetail(item, category_key, opts)
     return (XrayParser.itemDetail(item, category_key, opts))
 end
 
+--- An entry without the background lines these books gave it: the entry itself
+--- where none is theirs, else a copy. Pure.
+--- @param files table set of the books' paths
+function XrayParser.withoutLinesFrom(item, files)
+    if type(item) ~= "table" or type(item.background) ~= "table" then return item end
+    local kept = {}
+    for _idx, b in ipairs(item.background) do
+        if not (type(b) == "table" and b.file and files[b.file]) then kept[#kept + 1] = b end
+    end
+    if #kept == #item.background then return item end
+    local copy = {}
+    for k, v in pairs(item) do copy[k] = v end
+    copy.background = #kept > 0 and kept or nil
+    return copy
+end
+
 --- Append machine-facing background lines (cross-book merge, item 44) for one
 --- item to a markdown line buffer. English labels like the rest of the render.
 local function insertBackgroundLines(lines, item)

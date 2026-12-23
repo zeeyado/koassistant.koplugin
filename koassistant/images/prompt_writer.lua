@@ -352,11 +352,11 @@ local TERM_KEYS = { lexicon = true, terminology = true, technical_terms = true }
 --- The X-Ray with its carried entries among its own (B537): each carried row
 --- of the ledger after the book's own entries of its category
 --- (XrayParser.ledgerByCategory), a copy marked `_carried`, with `_from` =
---- its book's label (opts.from(stub), else the source title). A row from a
+--- its book's label (opts.from(stub), else the source title). What comes from a
 --- book in opts.skip (a source whose text is Never for a provider the
---- material reaches) or named like one of this book's entries of its
---- category stays out. A new table; the X-Ray's own tables are not changed.
---- Pure.
+--- material reaches) stays out, its rows and the lines it added to other
+--- entries; so does a row named like one of this book's entries of its
+--- category. A new table; the X-Ray's own tables are not changed. Pure.
 --- @param data table parsed X-Ray (the overlay merged)
 --- @param opts table|nil { skip = { [file] = true }, from = function(stub) -> label }
 --- @return table
@@ -364,21 +364,30 @@ function PromptWriter.withCarried(data, opts)
     if type(data) ~= "table" then return data end
     local XrayParser = require("koassistant.xray.xray_parser")
     local by_key = XrayParser.ledgerByCategory(data)
-    if not next(by_key) then return data end
     opts = opts or {}
+    local skip = opts.skip or {}
+    if not next(by_key) and not next(skip) then return data end
     local out = {}
     for k, v in pairs(data) do out[k] = v end
     out[XrayParser.DORMANT_KEY] = nil
+    for _idx, cat in ipairs(next(skip) and XrayParser.getCategories(data) or {}) do
+        local items = data[cat.key]
+        if type(items) == "table" and #items > 0 then
+            local list = {}
+            for i, item in ipairs(items) do list[i] = XrayParser.withoutLinesFrom(item, skip) end
+            out[cat.key] = list
+        end
+    end
     for key, rows in pairs(by_key) do
         local list, own = {}, {}
-        for _idx, item in ipairs(type(data[key]) == "table" and data[key] or {}) do
+        for _idx, item in ipairs(type(out[key]) == "table" and out[key] or {}) do
             list[#list + 1] = item
             local n = type(item) == "table" and XrayParser.getItemName(item, key)
             if type(n) == "string" then own[n:lower()] = true end
         end
         for _idx, r in ipairs(rows) do
-            local stub = r.stub
-            local skipped = type(stub.file) == "string" and opts.skip and opts.skip[stub.file]
+            local stub = XrayParser.withoutLinesFrom(r.stub, skip)
+            local skipped = type(stub.file) == "string" and skip[stub.file]
             if not skipped and not own[stub.name:lower()] then
                 local row = {}
                 for k, v in pairs(stub) do row[k] = v end
