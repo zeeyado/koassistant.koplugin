@@ -388,6 +388,7 @@ function MachineTranslate.errorText(err)
     if type(err) ~= "string" or err == "" then return _("Google Translate did not answer.") end
     local why = err:match("MT unreachable:%s*(.-)%s*$")
     if why then
+        why = why:gsub("^Cannot reach %S+: ", "")  -- the sentence below says who
         return T(_("Google Translate could not be reached (%1). Check the connection and try again."), why)
     end
     local status = err:match("MT status (%d+)")

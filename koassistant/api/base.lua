@@ -340,7 +340,7 @@ end
 --- @param hostname string Hostname for SNI and Host header
 --- @param port number TCP port
 --- @param timeout number Socket timeout in seconds
---- @return table ssl_sock Connected SSL socket
+--- @return table ssl_sock Connected SSL socket (a connection that cannot be had raises its reason, in words alone)
 function BaseHandler.connectSSLInSubprocess(resolved_ip, hostname, port, timeout)
     timeout = timeout or 180
 
@@ -363,7 +363,7 @@ function BaseHandler.connectSSLInSubprocess(resolved_ip, hostname, port, timeout
 
         local ffi_fd = ffi.C.socket(ffi.C.AF_INET, 1, 0)  -- 1 = SOCK_STREAM
         if ffi_fd < 0 then
-            error("socket() failed: " .. ffi.string(ffi.C.strerror(ffi.errno())))
+            error(ffi.string(ffi.C.strerror(ffi.errno())), 0)
         end
 
         local addr = ffi.new("struct sockaddr_in")
@@ -372,15 +372,17 @@ function BaseHandler.connectSSLInSubprocess(resolved_ip, hostname, port, timeout
         ffi.C.inet_aton(resolved_ip, addr.sin_addr)
         local ret = ffi.C.connect(ffi_fd, ffi.cast("const struct sockaddr *", addr), ffi.sizeof(addr))
         if ret ~= 0 then
+            local reason = ffi.string(ffi.C.strerror(ffi.errno()))
             ffi.C.close(ffi_fd)
-            error("connect() failed: " .. ffi.string(ffi.C.strerror(ffi.errno())))
+            error(reason, 0)
         end
 
         -- LuaSocket creates sockets lazily (fd = -1 until connect), so use setfd
         raw_sock:setfd(ffi_fd)
     else
         -- Fallback: use LuaSocket connect (may hang on macOS after fork)
-        raw_sock:connect(hostname, port)
+        local connected, reason = raw_sock:connect(hostname, port)
+        if not connected then error(reason, 0) end
     end
 
     -- SSL wrap + handshake
@@ -392,9 +394,36 @@ function BaseHandler.connectSSLInSubprocess(resolved_ip, hostname, port, timeout
     })
     ssl_sock:sni(hostname)
     ssl_sock:settimeout(timeout)
-    ssl_sock:dohandshake()
+    local secured, reason = ssl_sock:dohandshake()
+    if not secured then
+        ssl_sock:close()
+        error(reason, 0)
+    end
 
     return ssl_sock
+end
+
+--- The socket library's word for what went wrong, on one line. The TLS library
+--- has two words of its own for a wait that ran out.
+local function socketReason(reason)
+    reason = tostring(reason or "closed"):gsub("%s+", " ")
+    if reason == "wantread" or reason == "wantwrite" then return "timeout" end
+    return reason
+end
+
+--- What is said of a server that gave no answer at all: its name and the
+--- socket's reason. Never the rest of the address, which can hold a key
+--- (Gemini's list of models), the reader's text (Google's translator) or a
+--- picture's signed link. In English on purpose: XrayAuto.classifyStopReason
+--- reads the words (a build then waits for the connection).
+--- @param url string the address asked
+--- @param reason any the socket's
+--- @return string one line
+function BaseHandler.cannotReach(url, reason)
+    local server = tostring(url):match("^%a+://[^/?#]+") or tostring(url)
+    reason = socketReason(reason)
+    if reason == "closed" then reason = "the connection was closed" end
+    return string.format("Cannot reach %s: %s", server:gsub("//.*@", "//"), reason)
 end
 
 --- What is said of an answer whose connection broke in the middle (B193). The
@@ -404,18 +433,18 @@ end
 --- @return string one line
 function BaseHandler.lostConnection(reason)
     local text = "Connection lost before the answer was complete"
-    reason = tostring(reason or "closed"):gsub("%s+", " ")
+    reason = socketReason(reason)
     if reason == "closed" then return text end
     return text .. " (" .. reason .. ")"
 end
 
---- Read HTTP response body with chunked TE support, writing to pipe fd.
+--- Read HTTP response body with chunked TE support, handing on each piece.
 --- @param ssl_sock table Connected SSL socket (after headers consumed)
 --- @param is_chunked boolean Whether Transfer-Encoding is chunked
---- @param child_write_fd integer Pipe fd to write body data to
 --- @param length number|nil The body's stated length (Content-Length)
+--- @param take function Gets each piece as it comes
 --- @return string|nil reason The socket's, for a body that broke off before its end
-local function streamBodyToPipe(ssl_sock, is_chunked, child_write_fd, length)
+local function readBody(ssl_sock, is_chunked, length, take)
     if is_chunked then
         while true do
             local size_line, line_err = ssl_sock:receive("*l")
@@ -426,7 +455,7 @@ local function streamBodyToPipe(ssl_sock, is_chunked, child_write_fd, length)
             if chunk_size == 0 then return nil end
             local chunk_data, chunk_err, partial = ssl_sock:receive(chunk_size)
             local got = chunk_data or partial
-            if got and got ~= "" then ffiutil.writeToFD(child_write_fd, got) end
+            if got and got ~= "" then take(got) end
             if not chunk_data then return chunk_err or "closed" end
             ssl_sock:receive("*l")  -- trailing CRLF
         end
@@ -437,7 +466,7 @@ local function streamBodyToPipe(ssl_sock, is_chunked, child_write_fd, length)
         local got = chunk or partial
         if got and got ~= "" then
             received = received + #got
-            ffiutil.writeToFD(child_write_fd, got)
+            take(got)
         end
         if length and received >= length then return nil end
         -- A body that states no length ends with its connection
@@ -448,28 +477,12 @@ end
 --- Read full HTTP response body with chunked TE support, returning as string.
 --- @param ssl_sock table Connected SSL socket (after headers consumed)
 --- @param is_chunked boolean Whether Transfer-Encoding is chunked
---- @return string body
-local function readFullBody(ssl_sock, is_chunked)
+--- @param length number|nil The body's stated length (Content-Length)
+--- @return string body, string|nil reason As readBody's: the body is not whole
+local function readFullBody(ssl_sock, is_chunked, length)
     local chunks = {}
-    if is_chunked then
-        while true do
-            local size_line = ssl_sock:receive("*l")
-            if not size_line then break end
-            local chunk_size = tonumber(size_line:match("^%s*(%x+)"), 16)
-            if not chunk_size or chunk_size == 0 then break end
-            local chunk_data = ssl_sock:receive(chunk_size)
-            if chunk_data then table.insert(chunks, chunk_data) end
-            ssl_sock:receive("*l")  -- trailing CRLF
-        end
-    else
-        while true do
-            local chunk, err, partial = ssl_sock:receive(8192)
-            if chunk then table.insert(chunks, chunk)
-            elseif partial and #partial > 0 then table.insert(chunks, partial) end
-            if err then break end
-        end
-    end
-    return table.concat(chunks)
+    local broke_off = readBody(ssl_sock, is_chunked, length, function(piece) table.insert(chunks, piece) end)
+    return table.concat(chunks), broke_off
 end
 
 --- Send HTTP request and read response headers on a connected SSL socket.
@@ -479,7 +492,7 @@ end
 --- @param hostname string Host header value
 --- @param headers table|nil Additional request headers
 --- @param body string|nil Request body
---- @return number|nil status_code, boolean is_chunked, table headers (lower-cased keys)
+--- @return number|nil status_code, boolean is_chunked, table headers (lower-cased keys), string|nil reason No status came
 local function sendRequestAndReadHeaders(ssl_sock, method, path, hostname, headers, body)
     local req_lines = {
         string.format("%s %s HTTP/1.1", method, path),
@@ -500,8 +513,9 @@ local function sendRequestAndReadHeaders(ssl_sock, method, path, hostname, heade
     end
 
     -- Read status line
-    local status_line = ssl_sock:receive("*l")
+    local status_line, no_head = ssl_sock:receive("*l")
     local status_code = status_line and tonumber(status_line:match("HTTP/%S+%s+(%d+)"))
+    if status_line and not status_code then no_head = "not an HTTP answer" end
 
     -- Read response headers (kept, lower-cased: the rate-limit family rides
     -- the pipe as a marker line — see RateLimits.encodeMarker)
@@ -517,7 +531,26 @@ local function sendRequestAndReadHeaders(ssl_sock, method, path, hostname, heade
         if hk then resp_headers[hk:lower()] = hv end
     end
 
-    return status_code, is_chunked, resp_headers
+    return status_code, is_chunked, resp_headers, no_head
+end
+
+--- Send a request over the Mac's own connection and read its answer's head.
+--- @return table|nil ssl_sock The socket, its body still to read; nil when the server gave no answer
+--- @return number|string status_code The status, or what to say of that server (cannotReach)
+--- @return boolean is_chunked, table headers (lower-cased keys)
+local function requestOnMac(url, resolved_ip, timeout, method, headers, body)
+    local host = url:match("https://([^/:]+)")
+    local port = tonumber(url:match("https://[^/:]+:(%d+)")) or 443
+    local path = url:match("https://[^/]+(.*)") or "/"
+    local connected, ssl_sock = pcall(BaseHandler.connectSSLInSubprocess, resolved_ip, host, port, timeout)
+    if not connected then return nil, BaseHandler.cannotReach(url, ssl_sock) end
+    local status_code, is_chunked, resp_headers, no_head = sendRequestAndReadHeaders(
+        ssl_sock, method, path, host, headers, body)
+    if not status_code then
+        ssl_sock:close()
+        return nil, BaseHandler.cannotReach(url, no_head)
+    end
+    return ssl_sock, status_code, is_chunked, resp_headers
 end
 
 --- Detect unfilled sample placeholders from apikeys.lua.sample
@@ -671,7 +704,9 @@ end
 ---                      that carries a key to a server the reader named: a
 ---                      redirect would hand the key's header to another
 ---                      host; the macOS path follows none either way) }
---- @return number|nil status_code (nil = transport error), string body_or_error
+--- @return number|nil status_code (nil = no whole answer came), string
+---         body_or_error: with no status, one sentence that says why
+---         (cannotReach, lostConnection), never the half that had come
 function BaseHandler.fetchInSubprocess(url, opts)
     opts = opts or {}
     -- (the data of the pictures a request carries goes in here:
@@ -681,14 +716,15 @@ function BaseHandler.fetchInSubprocess(url, opts)
     local timeout = opts.timeout or 120
     local is_https = url:sub(1, 8) == "https://"
     if is_https and ffi.os == "OSX" then
-        local host = url:match("https://([^/:]+)")
-        local port = tonumber(url:match("https://[^/:]+:(%d+)")) or 443
-        local path = url:match("https://[^/]+(.*)") or "/"
-        local ssl_sock = BaseHandler.connectSSLInSubprocess(opts.resolved_ip, host, port, timeout)
-        local status_code, is_chunked, resp_headers = sendRequestAndReadHeaders(
-            ssl_sock, method, path, host, opts.headers, opts.body)
-        local resp_body = readFullBody(ssl_sock, is_chunked)
+        local ssl_sock, status_code, is_chunked, resp_headers = requestOnMac(
+            url, opts.resolved_ip, timeout, method, opts.headers, opts.body)
+        if not ssl_sock then return nil, status_code end
+        local resp_body, broke_off = readFullBody(ssl_sock, is_chunked, tonumber(resp_headers["content-length"]))
         ssl_sock:close()
+        -- (a refusal is one although its text broke off)
+        if broke_off and status_code >= 200 and status_code < 300 then
+            return nil, BaseHandler.lostConnection(broke_off)
+        end
         return status_code, resp_body, resp_headers
     end
     local su_ok, socketutil = pcall(require, "socketutil")
@@ -727,7 +763,13 @@ function BaseHandler.fetchInSubprocess(url, opts)
     if not ok then
         return nil, tostring(code)
     end
-    return tonumber(code), table.concat(chunks), resp_headers
+    local resp_body = table.concat(chunks)
+    if not tonumber(code) then
+        -- luasocket's transport failure: nil + its reason, which socket.skip
+        -- shifts into `code`
+        return nil, resp_body ~= "" and BaseHandler.lostConnection(code) or BaseHandler.cannotReach(url, code)
+    end
+    return tonumber(code), resp_body, resp_headers
 end
 
 --- Non-blocking one-shot HTTP(S) fetch: fetchInSubprocess forked into a child,
@@ -879,29 +921,30 @@ function BaseHandler:backgroundRequest(url, headers, body)
             local is_https = string.sub(url, 1, 8) == "https://"
             if is_https and ffi.os == "OSX" then
                 -- macOS: use raw SSL to bypass http.request which hangs after fork
-                local parsed_host = url:match("https://([^/:]+)")
-                local parsed_port = tonumber(url:match("https://[^/:]+:(%d+)")) or 443
-                local parsed_path = url:match("https://[^/]+(.*)") or "/"
-
-                local ssl_sock = BaseHandler.connectSSLInSubprocess(resolved_ip, parsed_host,
-                    parsed_port, BaseHandler.SUBPROCESS_READ_TIMEOUT)
-                local status_code, is_chunked, resp_headers = sendRequestAndReadHeaders(
-                    ssl_sock, "POST", parsed_path, parsed_host, headers, body)
+                local ssl_sock, status_code, is_chunked, resp_headers = requestOnMac(
+                    url, resolved_ip, BaseHandler.SUBPROCESS_READ_TIMEOUT, "POST", headers, body)
+                if not ssl_sock then
+                    logger.warn("Background request:", status_code)
+                    ffiutil.writeToFD(child_write_fd,
+                        string.format("\r\n%s%s\n\n", self.PROTOCOL_NON_200, status_code))
+                    return
+                end
                 -- Rate-limit headers first (also on a non-200: a refusal's own headers
                 -- name the plan's allowance)
                 local rl_marker = RateLimits.encodeMarker(resp_headers)
                 if rl_marker then ffiutil.writeToFD(child_write_fd, rl_marker) end
 
-                if status_code and status_code ~= 200 then
-                    local err_body = readFullBody(ssl_sock, is_chunked)
+                local length = tonumber(resp_headers["content-length"])
+                if status_code ~= 200 then
+                    local err_body = readFullBody(ssl_sock, is_chunked, length)
                     -- Collapse to one line so the streaming reader captures the whole
                     -- message (a multi-line JSON body would be truncated to "{").
                     ffiutil.writeToFD(child_write_fd,
                         string.format("\r\n%s%s\n\n", self.PROTOCOL_NON_200,
                             BaseHandler.formatNon200(status_code, err_body)))
                 else
-                    local broke_off = streamBodyToPipe(ssl_sock, is_chunked, child_write_fd,
-                        tonumber(resp_headers["content-length"]))
+                    local broke_off = readBody(ssl_sock, is_chunked, length,
+                        function(piece) ffiutil.writeToFD(child_write_fd, piece) end)
                     if broke_off then
                         logger.warn("Background request broke off:", broke_off, "url:", url)
                         ffiutil.writeToFD(child_write_fd, string.format("\r\n%s%s\n\n",
@@ -973,15 +1016,15 @@ function BaseHandler:backgroundRequest(url, headers, body)
                         -- "Error 0: Request failed" on screen, hiding the only
                         -- fact that mattered (device 2026-08-20: a stopped local
                         -- server was indistinguishable from a broken request).
-                        -- The address goes with it: for a local provider, WHICH
-                        -- server is unreachable is half the diagnosis.
+                        -- The server's name goes with it: for a local provider,
+                        -- WHICH server is unreachable is half the diagnosis.
                         -- A server that had begun to answer was reached: its
                         -- connection broke, and the reader of the pipe keeps
                         -- what came before this line.
                         ffiutil.writeToFD(child_write_fd,
                             string.format("\r\n%s%s\n\n", self.PROTOCOL_NON_200,
                                 arrived and BaseHandler.lostConnection(code)
-                                    or string.format("Cannot reach %s: %s", tostring(url), tostring(code))))
+                                    or BaseHandler.cannotReach(url, code)))
                     else
                         local status_text = status and status:match("^HTTP/%S+%s+%d+%s+(.+)$")
                             or status or "Request failed"

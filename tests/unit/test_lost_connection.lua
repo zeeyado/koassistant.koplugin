@@ -4,7 +4,7 @@ child writes into the pipe (BaseHandler:backgroundRequest), on both transports.
 
 - on the transport every device uses: the pieces that came, then its status
   line, which says that the connection was lost; a server that never answered
-  is still "Cannot reach <address>"
+  is "Cannot reach <server>: <the socket's reason>"
 - on the Mac's https transport the same line, where a broken answer passed for
   a whole one: a closing chunk that never came, a chunk cut short, fewer bytes
   than the server announced, a silence that ran out
@@ -16,6 +16,12 @@ child writes into the pipe (BaseHandler:backgroundRequest), on both transports.
 
 What the reader of a stream does with that line (the text stays, under a
 notice): tests/unit/test_stream_ratelimit_marker.lua.
+
+And a request that gets no answer at all, or half of one, where the answer is
+wanted whole (BaseHandler.fetchInSubprocess: a list of models, the provider
+test, a picture, Google's translator, the OpenAI Subscription; B1031): it says
+which server and why, in words, and never hands on what had come of a half
+answer as if that were the reason.
 
 Run: lua tests/unit/test_lost_connection.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -52,13 +58,17 @@ local WHOLE = table.concat(PIECES)
 local STATUS = "\r\n" .. BaseHandler.PROTOCOL_NON_200
 local LOST = STATUS .. "Connection lost before the answer was complete\n\n"
 
---- What the child wrote into the pipe, with nothing of the network real
-local function childWrites(set_up)
+--- `run` with nothing of the network real: what it returns, and what it wrote
+--- into the pipe (last)
+local function offline(set_up, run)
     local saved = { os = ffi.os, write = ffiutil.writeToFD, request = http.request, skip = socket.skip,
-        sink = ltn12.sink.file, source = ltn12.source.string,
+        sink = ltn12.sink.file, list = ltn12.sink.table, source = ltn12.source.string,
         connect = BaseHandler.connectSSLInSubprocess, resolve = BaseHandler.resolveForSubprocess }
     local out = {}
     ffiutil.writeToFD = function(_fd, text) out[#out + 1] = text end
+    ltn12.sink.table = function(list)
+        return function(piece) if piece then list[#list + 1] = piece end return 1 end
+    end
     -- (LuaSocket's own contracts: a file sink writes and closes, skip drops the first values)
     ltn12.sink.file = function(file)
         return function(piece) if piece then return file:write(piece) end return file:close() end
@@ -67,17 +77,22 @@ local function childWrites(set_up)
     socket.skip = function(_n, _first, ...) return ... end
     BaseHandler.resolveForSubprocess = function() return "127.0.0.1" end
     set_up()
-    local ok, err = pcall(function() BaseHandler:backgroundRequest(URL, {}, "{}")(1, 1) end)
+    local ok, one, two, three = pcall(run)
     ffi.os, ffiutil.writeToFD, http.request, socket.skip = saved.os, saved.write, saved.request, saved.skip
-    ltn12.sink.file, ltn12.source.string = saved.sink, saved.source
+    ltn12.sink.file, ltn12.sink.table, ltn12.source.string = saved.sink, saved.list, saved.source
     BaseHandler.connectSSLInSubprocess, BaseHandler.resolveForSubprocess = saved.connect, saved.resolve
-    if not ok then error(err, 0) end
-    return table.concat(out)
+    if not ok then error(one, 0) end
+    return one, two, three, table.concat(out)
+end
+
+--- What the child of a streamed request wrote into the pipe
+local function childWrites(set_up)
+    return (select(4, offline(set_up, function() BaseHandler:backgroundRequest(URL, {}, "{}")(1, 1) end)))
 end
 
 --- The transport every device uses: `pieces` reach the sink, then http.request ends
-local function onDevice(pieces, reason)
-    return childWrites(function()
+local function device(pieces, reason)
+    return function()
         ffi.os = "Linux"
         http.request = function(request)
             for _idx, piece in ipairs(pieces) do request.sink(piece) end
@@ -85,14 +100,15 @@ local function onDevice(pieces, reason)
             request.sink(nil)
             return 1, 200, {}, "HTTP/1.1 200 OK"
         end
-    end)
+    end
 end
+local function onDevice(pieces, reason) return childWrites(device(pieces, reason)) end
 
 --- The Mac's https transport: `wire` = what the server sent, then the socket ends for `reason`
-local function onMac(headers, wire, reason)
-    return childWrites(function()
+local function mac(headers, wire, reason, status)
+    return function()
         ffi.os = "OSX"
-        local left = "HTTP/1.1 200 OK\r\n" .. headers .. "\r\n" .. wire
+        local left = headers and ("HTTP/1.1 " .. (status or "200 OK") .. "\r\n" .. headers .. "\r\n" .. wire) or ""
         BaseHandler.connectSSLInSubprocess = function()
             return {
                 send = function() return 1 end,
@@ -112,8 +128,9 @@ local function onMac(headers, wire, reason)
                 end,
             }
         end
-    end)
+    end
 end
+local function onMac(headers, wire, reason) return childWrites(mac(headers, wire, reason)) end
 
 local function chunked(pieces, last)
     local out = {}
@@ -131,9 +148,23 @@ end)
 
 TestRunner:test("on a device: a server that never answered was not reached", function()
     TestRunner:assertEqual(onDevice({}, "connection refused"),
-        STATUS .. "Cannot reach " .. URL .. ": connection refused\n\n", "the address and the reason, as before")
-    TestRunner:assertEqual(onDevice({ "" }, "closed"), STATUS .. "Cannot reach " .. URL .. ": closed\n\n",
-        "an empty piece is nothing")
+        STATUS .. "Cannot reach https://api.example.com: connection refused\n\n", "the server and the reason")
+    TestRunner:assertEqual(onDevice({ "" }, "closed"),
+        STATUS .. "Cannot reach https://api.example.com: the connection was closed\n\n", "an empty piece is nothing")
+    TestRunner:assertEqual(onDevice({}, "wantread"), STATUS .. "Cannot reach https://api.example.com: timeout\n\n",
+        "the TLS library's word for a wait that ran out")
+    TestRunner:assertEqual(onDevice(PIECES, "wantread"),
+        WHOLE .. STATUS .. "Connection lost before the answer was complete (timeout)\n\n", "in the middle too")
+end)
+
+TestRunner:test("on the Mac's https: a server that never answered was not reached", function()
+    TestRunner:assertEqual(childWrites(function()
+        ffi.os = "OSX"
+        BaseHandler.connectSSLInSubprocess = function() error("Connection refused", 0) end
+    end), STATUS .. "Cannot reach https://api.example.com: Connection refused\n\n", "no connection")
+    TestRunner:assertEqual(childWrites(mac(nil)),
+        STATUS .. "Cannot reach https://api.example.com: the connection was closed\n\n",
+        "a connection that ends before the first line")
 end)
 
 TestRunner:test("on the Mac's https: an answer in chunks that breaks off", function()
@@ -171,6 +202,98 @@ TestRunner:test("a checkpoint build waits for the connection and goes on", funct
     TestRunner:assertEqual(transient, true, "a wait heals it")
     TestRunner:assertEqual((XrayAuto.classifyStopReason("anthropic/x: " .. BaseHandler.lostConnection("timeout"))),
         "timeout", "a silence stays one")
+end)
+
+-- A list of models: its address holds the reader's key
+local LIST_URL = "https://user:secret@api.example.com/v1beta/models?key=not-a-real-key"
+local LIST = '{"data":[{"id":"model-one"},{"id":"model-two"}]}'
+local BROKE = "Connection lost before the answer was complete"
+local function fetched(transport)
+    return offline(transport, function() return BaseHandler.fetchInSubprocess(LIST_URL, { headers = {} }) end)
+end
+
+TestRunner:test("a whole answer that cannot be had says which server and why, on a device", function()
+    local status, why = fetched(device({}, "connection refused"))
+    TestRunner:assertEqual(status, nil)
+    TestRunner:assertEqual(why, "Cannot reach https://api.example.com: connection refused",
+        "the server alone: the rest of an address can hold a key")
+    why = select(2, fetched(device({}, "host or service not provided, or not known")))
+    TestRunner:assertEqual(why, "Cannot reach https://api.example.com: host or service not provided, or not known")
+    why = select(2, fetched(device({}, "wantread")))
+    TestRunner:assertEqual(why, "Cannot reach https://api.example.com: timeout")
+    status, why = fetched(device({ LIST:sub(1, 20) }, "closed"))
+    TestRunner:assertEqual(status, nil, "half a list is no answer")
+    TestRunner:assertEqual(why, BROKE, "and not the reason either")
+    status, why = fetched(device({ LIST:sub(1, 20), LIST:sub(21) }))
+    TestRunner:assertEqual(status, 200)
+    TestRunner:assertEqual(why, LIST, "a whole one is handed on as it came")
+end)
+
+TestRunner:test("the same on the Mac's https, where half an answer passed for a whole one", function()
+    local status, why = fetched(function()
+        ffi.os = "OSX"
+        BaseHandler.connectSSLInSubprocess = function() error("Connection refused", 0) end
+    end)
+    TestRunner:assertEqual(status, nil)
+    TestRunner:assertEqual(why, "Cannot reach https://api.example.com: Connection refused")
+    status, why = fetched(mac(nil))
+    TestRunner:assertEqual(status, nil)
+    TestRunner:assertEqual(why, "Cannot reach https://api.example.com: the connection was closed")
+
+    local length = "Content-Length: " .. #LIST .. "\r\n"
+    status, why = fetched(mac(length, LIST:sub(1, 20)))
+    TestRunner:assertEqual(status, nil, "fewer bytes than announced")
+    TestRunner:assertEqual(why, BROKE)
+    status, why = fetched(mac(CHUNKED, chunked({ LIST }, "")))
+    TestRunner:assertEqual(status, nil, "no closing chunk")
+    TestRunner:assertEqual(why, BROKE)
+    for name, transport in pairs({ length = mac(length, LIST, "timeout"), chunks = mac(CHUNKED, chunked({ LIST })),
+            close = mac("", LIST) }) do
+        status, why = fetched(transport)
+        TestRunner:assertEqual(status, 200, name)
+        TestRunner:assertEqual(why, LIST, name)
+    end
+    -- a refusal is one although its text broke off
+    status, why = fetched(mac("Content-Length: 900\r\n", '{"error":', nil, "401 Unauthorized"))
+    TestRunner:assertEqual(status, 401)
+    TestRunner:assertEqual(why, '{"error":')
+end)
+
+TestRunner:test("what the reader is told of it names the reason", function()
+    local REFUSED = "Cannot reach https://api.example.com: connection refused"
+    -- (luasocket's mime is not in the shared mock; the image generator calls it for a picture's bytes alone)
+    local mime, generator = package.loaded["mime"], package.loaded["koassistant.images.image_generator"]
+    if not mime then package.loaded["mime"] = { b64 = function(t) return t end, unb64 = function(t) return t end } end
+    local ImageGenerator = require("koassistant.images.image_generator")
+    package.loaded["mime"], package.loaded["koassistant.images.image_generator"] = mime, generator
+    TestRunner:assertEqual((ImageGenerator.errorMessage(nil, REFUSED)), REFUSED, "a picture")
+    TestRunner:assertEqual((ImageGenerator.errorMessage(500, "down")), "HTTP 500: down", "a refusal as before")
+    local MachineTranslate = require("koassistant.request.machine_translate")
+    TestRunner:assertEqual(MachineTranslate.errorText("MT unreachable: " .. REFUSED),
+        "Google Translate could not be reached (connection refused). Check the connection and try again.")
+    TestRunner:assertEqual(MachineTranslate.errorText("MT unreachable: " .. BROKE),
+        "Google Translate could not be reached (" .. BROKE .. "). Check the connection and try again.")
+end)
+
+TestRunner:test("the OpenAI Subscription's renewal says it, and a checkpoint build waits for the connection", function()
+    local OAuth = require("koassistant.api.openai_codex_oauth")
+    local REFUSED = "Cannot reach https://auth.openai.com: host or service not provided, or not known"
+    local auth = { access_token = "old", refresh_token = "again", chatgpt_account_id = "one", expires_at = 1 }
+    local settings = { readSetting = function() return { [OAuth.SETTINGS_KEY] = auth } end }
+    local function renewal(result)
+        local why
+        OAuth._setAsyncRunnerForTests(function(_request, on_done) on_done(result) return 1 end)
+        OAuth.resolveAccessTokenAsync(settings, function(_auth, err) why = err end)
+        OAuth._setAsyncRunnerForTests(nil)
+        return why
+    end
+    TestRunner:assertEqual(renewal({ body = REFUSED }), REFUSED, "no answer (its status is left out of the child's message)")
+    TestRunner:assertEqual(renewal({ status_code = 0, body = "out of memory" }), "out of memory", "the child's own error")
+    TestRunner:assertEqual(renewal({ status_code = 502, body = "<html>secret</html>" }), "HTTP 502",
+        "a server's text is still not shown")
+    local kind, transient = require("koassistant.xray.xray_auto").classifyStopReason(REFUSED)
+    TestRunner:assertEqual(kind, "network")
+    TestRunner:assertEqual(transient, true)
 end)
 
 --- An answer in one piece: `written` = what the child wrote into the pipe.

@@ -45,7 +45,7 @@ local function makeCollectedRequest(url, headers, body, response_transform)
             if status_code ~= 200 then
                 local message = status_code
                     and BaseHandler.formatNon200(status_code, response_body)
-                    or ("Connection error: " .. tostring(response_body))
+                    or tostring(response_body)
                 BaseHandler.writeAllToFD(child_write_fd,
                     string.format("\r\n%s%s\n\n", BaseHandler.PROTOCOL_NON_200, message))
                 return

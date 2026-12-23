@@ -172,6 +172,9 @@ local function decodeBody(body)
 end
 
 local function errorMessage(status_code, body)
+    -- No status (0 = the child itself failed): no server spoke, the text is
+    -- our own sentence that says why (BaseHandler.fetchInSubprocess)
+    if (not status_code or status_code == 0) and str(body) then return body end
     local decoded = decodeBody(body)
     if decoded then
         if type(decoded.error) == "table" and str(decoded.error.message) then return decoded.error.message end

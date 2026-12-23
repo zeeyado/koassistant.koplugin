@@ -100,10 +100,11 @@ The provider did not recognize the key it was sent. Under such an error, KOAssis
 
 1. Check the internet connection.
 2. Read the error: a provider's refusal names the provider and the model, keeps the provider's own sentence with its HTTP status (such as "HTTP 429"), and when the cause is a known one (a rate limit, an account out of credits, a request too large for the model) one tip says what to do. An error stays on screen until you tap it (cancelling a request is the one brief message); a rate limit, an overloaded model or an account out of credits comes with a **Try again** button where a retry makes sense. **Settings → Advanced → Console Debug** also writes the provider's own error text to `crash.log`.
-3. Try **Settings → Advanced → Test Connection**.
-4. Be patient with very long requests: the plugin waits up to 15 minutes for the provider to send something, so a big X-Ray or a full-document run on a slow model is not cut off early.
-5. If the provider stopped the answer for a reason of its own (a content filter, a recitation block, a refusal), the reply says so by name instead of reporting a broken response; a partial answer is kept and marked as cut short, never saved as complete. For Gemini, see **Settings → Advanced → Provider Settings → Content Filter**.
-6. If the connection breaks in the middle of an answer that streams, what had arrived stays, with a line under it that says so. Ask for the rest in a reply, or send the question again ([Streaming](Chat-Windows#streaming)).
+3. "Cannot reach https://…" means that the server gave no answer at all. The words after it say why: "host or service not provided, or not known" when the device has no internet (or the address of a server of your own is mistyped), "connection refused" when nothing answers at that address (a local server that is not running, or listens on another port), "timeout" when no answer came in time.
+4. Try **Settings → Advanced → Test Connection**.
+5. Be patient with very long requests: the plugin waits up to 15 minutes for the provider to send something, so a big X-Ray or a full-document run on a slow model is not cut off early.
+6. If the provider stopped the answer for a reason of its own (a content filter, a recitation block, a refusal), the reply says so by name instead of reporting a broken response; a partial answer is kept and marked as cut short, never saved as complete. For Gemini, see **Settings → Advanced → Provider Settings → Content Filter**.
+7. If the connection breaks in the middle of an answer that streams, what had arrived stays, with a line under it that says so. Ask for the rest in a reply, or send the question again ([Streaming](Chat-Windows#streaming)).
 
 ## A wait stops until you touch the screen
 

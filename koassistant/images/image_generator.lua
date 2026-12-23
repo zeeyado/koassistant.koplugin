@@ -921,6 +921,8 @@ function ImageGenerator.errorMessage(code, body)
         -- a FastAPI server's own shape ({"detail": "Not Found"})
         msg = parsed.detail
     end
+    -- No status: the fetch's own sentence says why no answer came (B1031)
+    if not tonumber(code) then return msg, refused end
     return "HTTP " .. tostring(code) .. ": " .. msg:sub(1, 300), refused
 end
 
