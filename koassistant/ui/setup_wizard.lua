@@ -672,8 +672,10 @@ function SetupWizard.installFont(plugin, opts)
             cancel_text = _("Restart later"),
             ok_callback = function()
                 local ff = feats(plugin)
+                -- (a chain that asks everything goes on asking everything; an
+                -- update check's own steps are in `steps`)
                 ff._wizard_resume = { update = ctx.update or false, mark_complete = ctx.mark_complete or false,
-                    steps = ctx.steps }
+                    force = not ctx.update and ctx.force or false, steps = ctx.steps }
                 saveFeats(plugin, ff)
                 UIM:broadcastEvent(require("ui/event"):new("Restart"))
             end,
@@ -1711,7 +1713,7 @@ function SetupWizard.resumePending(plugin)
         logger.dbg("KOAssistant wizard: resuming the chain at icons", resume.update and "(update)" or "(fresh)")
         UIManager:nextTick(function()
             SetupWizard.runChain(plugin, { update = resume.update == true,
-                mark_complete = resume.mark_complete == true, from = "icons",
+                mark_complete = resume.mark_complete == true, force = resume.force == true, from = "icons",
                 steps = type(resume.steps) == "table" and resume.steps or nil })
         end)
         return true

@@ -24336,16 +24336,18 @@ function AskGPT:quickResetFreshStart()
   end
 
   -- The welcome chain, offered right away (B519): Later leaves it to
-  -- Settings → Setup Wizard → Run everything
+  -- Settings → Setup Wizard → Run everything. Forced as that one is: the reset
+  -- wrote every setting's shipped value above, and a step that only looks
+  -- whether its setting is there takes that for the reader's answer.
   UIManager:nextTick(function()
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
-      text = _("Fresh start complete. Your API keys, languages and chats are kept.\n\nRun the Setup Wizard now? It walks through the connection, privacy, language, icons, button marks and gestures again."),
+      text = _("Fresh start complete. Your API keys, languages and chats are kept.\n\nRun the Setup Wizard now? It goes through every topic again, from the connection to the gestures."),
       ok_text = _("Run the wizard"),
       cancel_text = _("Later"),
       ok_callback = function()
         UIManager:nextTick(function()
-          require("koassistant.ui.setup_wizard").runChain(self, { mark_complete = true })
+          require("koassistant.ui.setup_wizard").runChain(self, { mark_complete = true, force = true })
         end)
       end,
     })
@@ -26562,7 +26564,9 @@ function AskGPT:showSetupStep2Language(next_step)
   end
 end
 
--- Helper: Show language picker for wizard
+-- Helper: Show language picker for wizard. With languages set (the wizard run
+-- again) it names them and offers to keep them first, as the connection step
+-- does: a pick takes the place of them all.
 function AskGPT:showWizardLanguagePicker(next_step)
   -- Build button rows (2 columns) from REGULAR languages
   local buttons = {}
@@ -26570,6 +26574,25 @@ function AskGPT:showWizardLanguagePicker(next_step)
   local picker_dialog
   -- Guard so picking a language and dismissing the dialog can't both advance.
   local picker_advancing = false
+  local set_now = self.settings:readSetting("features") or {}
+  local names = {}
+  for _i, lang in ipairs(set_now.interaction_languages or {}) do
+    names[#names + 1] = getLanguageDisplay(lang)
+  end
+  -- (an install from before the list keeps them as one text)
+  local set_names = #names > 0 and table.concat(names, ", ") or set_now.user_languages
+  local has_languages = type(set_names) == "string" and set_names ~= ""
+  if has_languages then
+    table.insert(buttons, {{
+      text = _("Keep as it is"),
+      callback = function()
+        if picker_advancing then return end
+        picker_advancing = true
+        UIManager:close(picker_dialog)
+        next_step()
+      end,
+    }})
+  end
   for _i, lang in ipairs(Languages.REGULAR) do
     local lang_id = lang.id
     local lang_display = lang.display
@@ -26599,7 +26622,10 @@ function AskGPT:showWizardLanguagePicker(next_step)
   end
 
   picker_dialog = ButtonDialog:new{
-    title = _("Choose your AI language"),
+    title = has_languages and _("LANGUAGE") .. "\n" ..
+      T(_("Your Languages: %1"), set_names) .. "\n" ..
+      _("Keep this, or pick one language to use instead. More can be added in Settings → AI Language Settings.") or
+      _("Choose your AI language"),
     buttons = buttons,
     -- Dismissing (tap outside / Back) must not strand the wizard: continue
     -- without forcing a language (auto-detect stays in effect).

@@ -570,6 +570,169 @@ TestRunner:test("the icons question in an update check: Keep off is a stored ans
     ui:restore()
 end)
 
+-- Quick: Fresh start and the wizard it offers (B519). The reset writes every
+-- setting's shipped value, so a step that only looks whether its setting is
+-- there took itself for answered: "Run the wizard" showed the welcome and then
+-- the last screen. The reset's own function runs here (cut from main.lua, with
+-- the language step), and the wizard's real steps with their real probes.
+local function freshStart(features)
+    local src = read("main.lua")
+    local function cut(name)
+        local s = assert(src:find("\nfunction AskGPT:" .. name .. "(", 1, true), name)
+        return src:sub(s, (assert(src:find("\nend\n", s, true))) + 4)
+    end
+    local Languages = require("koassistant.core.languages")
+    local plugin, stored = selectionPlugin(features)
+    plugin.settings.delSetting = function(_self, key) stored[key] = nil end
+    assert(load("local AskGPT, UIManager, ButtonDialog, SettingsSchema, StorageRegistry, Languages, getLanguageDisplay, T, _ = ...\n"
+        .. cut("quickResetFreshStart") .. cut("showWizardLanguagePicker"), "=main.lua"))(plugin, require("ui/uimanager"),
+        require("ui/widget/buttondialog"), require("koassistant.ui.settings_schema"), require("koassistant.storage.storage_registry"),
+        Languages, Languages.getDisplay, require("ffi/util").template, function(x) return x end)
+    for _i, name in ipairs({ "resetCustomActions", "resetActionEdits", "resetActionMenus" }) do plugin[name] = function() end end
+    plugin.getProviderDisplayName = function(_self, id) return id end
+    -- KOReader's own gestures stay through a Fresh start, and it has a dictionary
+    plugin.ui = {
+        dictionary = { getNumberOfDictionaries = function() return 1, 1, 0 end },
+        gestures = { settings = { data = { gesture_fm = {},
+            gesture_reader = { tap_right_bottom_corner = { koassistant_quick_actions = true } } } } },
+    }
+
+    local lfs = require("libs/libkoreader-lfs")
+    local UIManager, Device = require("ui/uimanager"), require("device")
+    local put_back = { attributes = lfs.attributes, nextTick = rawget(UIManager, "nextTick"), broadcast = rawget(UIManager, "broadcastEvent"),
+        reader = rawget(_G, "G_reader_settings"), event = package.loaded["ui/event"], backups = package.loaded["koassistant.storage.backup_manager"],
+        desktop = rawget(Device, "isDesktop"), restart = rawget(Device, "canRestart") }
+    -- (no key file is read, and the font is there already, so nothing is copied)
+    lfs.attributes = function(path, ...)
+        if tostring(path):match("apikeys%.lua$") then return nil end
+        if tostring(path):match("NotoEmoji%-Regular%.ttf$") then return "file" end
+        return put_back.attributes(path, ...)
+    end
+    UIManager.nextTick = function(_um, fn) fn() end
+    local restarts = 0
+    UIManager.broadcastEvent = function() restarts = restarts + 1 end
+    package.loaded["ui/event"] = { new = function(_cls, name) return name end }
+    package.loaded["koassistant.storage.backup_manager"] = { new = function() return { listBackups = function() return {} end } end }
+    Device.isDesktop, Device.canRestart = function() return true end, function() return true end
+    local koreader = {}
+    _G.G_reader_settings = { readSetting = function(_self, key, default) return koreader[key] == nil and default or koreader[key] end,
+        saveSetting = function(_self, key, value) koreader[key] = value end }
+
+    local ui = Recorder.install()
+    -- a window answered: KOReader's boxes and messages close before their answer runs
+    local function answer(names)
+        local w = ui:top()
+        if w._widget ~= "ui/widget/buttondialog" then UIManager:close(w) end
+        if w._widget == "ui/widget/infomessage" then return w.dismiss_callback() end
+        for _i, name in ipairs(names) do
+            if ui:has(name, w) then return ui:tap(name, w) end
+        end
+        error("no answer for: " .. tostring(w.title or w.text))
+    end
+    -- the windows that come, by their first line, until the last one
+    local function walk(names)
+        local seen = {}
+        while ui:top() and #seen < 20 do
+            local w = ui:top()
+            seen[#seen + 1] = tostring(w.title or w.text):match("^[^\n]*")
+            if seen[#seen] == "SETUP COMPLETE" then break end
+            answer(names)
+            if restarts > 0 then break end
+        end
+        return table.concat(seen, " > ")
+    end
+    return { plugin = plugin, stored = stored, ui = ui, answer = answer, walk = walk,
+        restarted = function() restarts, ui.stack = 0, {} end,
+        restore = function()
+            ui:restore()
+            lfs.attributes = put_back.attributes
+            UIManager.nextTick, UIManager.broadcastEvent = put_back.nextTick, put_back.broadcast
+            package.loaded["ui/event"], package.loaded["koassistant.storage.backup_manager"] = put_back.event, put_back.backups
+            Device.isDesktop, Device.canRestart = put_back.desktop, put_back.restart
+            _G.G_reader_settings = put_back.reader
+        end }
+end
+
+-- what a reader who keeps everything answers
+local KEEP = { "Keep as it is", "Decide later", "Skip", "Done" }
+
+TestRunner:test("after a Fresh start, Run the wizard goes through every topic, and what was kept stays (B519)", function()
+    local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English", "French" },
+        user_languages = "English, French", _selection_menu_decided = true, enhance_text_selection = true })
+    run.plugin:quickResetFreshStart()
+    local offer = run.ui:top()
+    TestRunner:assertTrue(offer.text:find("Fresh start complete", 1, true) == 1, offer.text)
+    TestRunner:assertTrue(offer.text:find("every topic again", 1, true) ~= nil, "the offer says what comes")
+    run.answer({ "Run the wizard" })
+    TestRunner:assertEqual(run.walk(KEEP), "Welcome to KOAssistant! > CONNECTION > PRIVACY & DATA > LANGUAGE > ICONS > BUTTON MARKS"
+        .. " > TEXT SELECTION > DICTIONARY > OPEN IT FAST > SETUP COMPLETE")
+    local f = run.stored.features
+    TestRunner:assertEqual(table.concat(f.interaction_languages, ","), "English,French", "both languages")
+    TestRunner:assertEqual(f.api_keys.openai, "stand-in", "the key")
+    TestRunner:assertEqual(run.stored.setup_wizard_completed, true, "and the wizard is done")
+    run.restore()
+
+    -- Later: nothing is asked
+    run = freshStart({ api_keys = { openai = "stand-in" } })
+    run.plugin:quickResetFreshStart()
+    local later = run.ui:top()
+    TestRunner:assertEqual(table.concat(run.ui:texts(later), " | "), "Run the wizard | Later")
+    TestRunner:assertEqual(later.cancel_callback, nil, "Later runs nothing")
+    run.restore()
+end)
+
+TestRunner:test("a wizard that asks everything goes on asking after the font's restart", function()
+    local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } })
+    run.plugin:quickResetFreshStart()
+    run.answer({ "Run the wizard" })
+    local install = { "Install", "Restart now" }
+    for _i, name in ipairs(KEEP) do install[#install + 1] = name end
+    TestRunner:assertEqual(run.walk(install), "Welcome to KOAssistant! > CONNECTION > PRIVACY & DATA > LANGUAGE > ICONS"
+        .. " > Emoji font installed and registered. After the restart, the wizard shows a quick glyph test to confirm it works."
+        .. " > Restart KOReader now to load the font? The remaining steps continue after the restart.")
+    -- the next start
+    run.restarted()
+    TestRunner:assertTrue(require("koassistant.ui.setup_wizard").resumePending(run.plugin), "the start is taken")
+    TestRunner:assertEqual(run.walk({ "Yes, enable", "Decide later", "Done" }),
+        "EMOJI DISPLAY TEST > BUTTON MARKS > TEXT SELECTION > DICTIONARY > OPEN IT FAST > SETUP COMPLETE", "the remaining steps")
+    TestRunner:assertEqual(run.stored.features.enable_emoji_icons, true)
+    TestRunner:assertEqual(run.stored.setup_wizard_completed, true)
+    run.restore()
+end)
+
+TestRunner:test("the language step with languages set names them and offers to keep them; a pick takes their place", function()
+    local run = freshStart({ interaction_languages = { "English", "French" }, user_languages = "English, French" })
+    local went_on = 0
+    local function step()
+        run.ui.stack = {}
+        run.plugin:showWizardLanguagePicker(function() went_on = went_on + 1 end)
+        return run.ui:top()
+    end
+    local box = step()
+    TestRunner:assertEqual(box.title:match("^LANGUAGE\n([^\n]*)\n"), "Your Languages: English, Fran\u{E7}ais", box.title)
+    TestRunner:assertTrue(box.title:find("\u{2014}", 1, true) == nil, "no em dash")
+    TestRunner:assertEqual(run.ui:texts()[1], "Keep as it is", "first of all")
+    run.ui:tap("Keep as it is")
+    TestRunner:assertEqual(went_on, 1)
+    TestRunner:assertEqual(table.concat(run.stored.features.interaction_languages, ","), "English,French", "nothing is changed")
+    TestRunner:assertEqual(run.ui:top(), nil, "and the step is closed")
+    step()
+    run.ui:tap("Deutsch")
+    TestRunner:assertEqual(went_on, 2)
+    TestRunner:assertEqual(table.concat(run.stored.features.interaction_languages, ","), "German")
+    TestRunner:assertEqual(run.stored.features.user_languages, "German")
+    -- an install from before the list keeps them as one text
+    run.stored.features = { user_languages = "English, Arabic" }
+    TestRunner:assertTrue(step().title:find("Your Languages: English, Arabic", 1, true) ~= nil and run.ui:has("Keep as it is"))
+    -- none set: the picker of a first run
+    for _i, none in ipairs({ {}, { interaction_languages = {}, user_languages = "" } }) do
+        run.stored.features = none
+        TestRunner:assertEqual(step().title, "Choose your AI language")
+        TestRunner:assertFalse(run.ui:has("Keep as it is"), "nothing to keep")
+    end
+    run.restore()
+end)
+
 TestRunner:test("the selection menu's switch is read at each selection: no restart, and KOReader's own when off", function()
     local src = read("main.lua")
     local s = assert(src:find("\nfunction AskGPT:patchTextSelectionHandlers()", 1, true))
