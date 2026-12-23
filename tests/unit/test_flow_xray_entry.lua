@@ -28,6 +28,8 @@
 --     settings under a double line, name buttons for a reader who asked
 --   * a name in the page's text: the card a tap on a marked name in the book
 --     opens, from it that entry's page, and back to where the reader was
+--   * B012: a card's name that two entries hold: the card's tap asks which,
+--     its rows tell two of one name apart, a tap beside it opens nothing
 --   * B943: an entry's history one step at a time (the steps and their
 --     words, the window that walks them, the question before the first step
 --     past the reader's place)
@@ -3849,50 +3851,130 @@ TestRunner:test("History of one of two in an X-Ray that was built anew: the one 
     end)
 end)
 
--- What the card hands over for its Full entry: main.lua's own words, cut from
--- the source and read with the card's own hit
-local function cardTarget(hit)
+-- main.lua's own way from a tapped name to its card and on to the full entry,
+-- cut whole from the source: `open(word)` runs it for the orchard's X-Ray and
+-- answers with the card's hit and what a tap on the card does
+local function cardOpener(Dialogs, file)
     local _facts, _install, src = mainCut()
-    local s1 = assert(src:find("        target = h.source == \"live\"", 1, true), "main.lua's target for a card of the live X-Ray")
-    local s2 = select(2, assert(src:find(" or nil,\n", s1, true)))
-    return assert(load("local h = ... return {\n" .. src:sub(s1, s2) .. "}", "=main.lua (cut: the card's target)"))(hit).target
+    local parts = { "local _, T, logger, UIManager, Dialogs, configuration = ...", "local AskGPT = {}" }
+    for _idx, name in ipairs({ "_openXrayEntityDirect", "openXrayCard" }) do
+        local s1 = assert(src:find("\nfunction AskGPT:" .. name .. "(", 1, true), "main.lua has no AskGPT:" .. name)
+        local s2 = assert(src:find("\nend\n", s1, true))
+        parts[#parts + 1] = src:sub(s1 + 1, s2 + 4)
+    end
+    parts[#parts + 1] = "return AskGPT"
+    local AskGPT = assert(load(table.concat(parts, "\n"), "=main.lua (cut: the card's opener)"))(
+        function(text) return text end, function(text) return text end,
+        { dbg = function() end }, UIManager, Dialogs, { features = {} })
+    local askgpt = setmetatable({
+        ui = {}, settings = plugin.settings, updateConfigFromSettings = function() end,
+        action_service = { getAction = function()
+            return { id = "xray_lookup", text = "Look up", local_handler = "xray_lookup" }
+        end },
+        _xrayAheadEnabled = function() return false end,
+        _xrayReaderPosition = function() return 0.45 end,
+    }, { __index = AskGPT })
+    return function(word)
+        local XrayCard = require("koassistant.xray.xray_card")
+        local show, shown = XrayCard.show, nil
+        XrayCard.show = function(hit, opts) shown = { hit = hit, tap = function() opts.on_full(hit) end } end
+        local ok, err = pcall(askgpt.openXrayCard, askgpt, word, { document_path = file })
+        XrayCard.show = show
+        if not ok then error(err, 0) end
+        return assert(shown, "no card for " .. word)
+    end
 end
 
-TestRunner:test("the card's Full entry opens the one of two the card shows, and no other", function()
+-- The two Gil Rooks' X-Ray, the browser's pages replaced by notes of what was
+-- opened: `fn(open, opened, ids, lookUp)`, lookUp = a word looked up with no
+-- card before it
+local function withTwoRooks(fn)
     local versions, ids = sonVersions()
     local h = historyHarness(versions, 0.45)
     local had_dialogs = package.loaded["koassistant.ui.dialogs"]
+    local had_guide = package.loaded["koassistant.xray.story_guide_import"]
     local had = {}
-    for _idx, name in ipairs({ "show", "showCategoryItems", "showItemDetail" }) do had[name] = rawget(XrayBrowser, name) end
+    for _idx, name in ipairs({ "show", "showCategoryItems", "showItemDetail", "showSearchResults" }) do
+        had[name] = rawget(XrayBrowser, name)
+    end
     local saved_overlay_fn, saved_sections = ActionCache.matchOverlay, ActionCache.getSectionXrays
     ActionCache.matchOverlay = function() return {} end
     ActionCache.getSectionXrays = function() return {} end
-    run(h, function()
+    local ok, err = pcall(run, h, function()
+        package.loaded["koassistant.xray.story_guide_import"] = { settle = function() end }
         package.loaded["koassistant.ui.dialogs"] = nil
         local Dialogs = require("koassistant.ui.dialogs")
-        local XrayCard = require("koassistant.xray.xray_card")
         local XrayEntry = require("koassistant.xray.xray_entry")
         local file, opened = h.b.metadata.book_file, {}
-        XrayBrowser.show = function() end
+        XrayBrowser.show = function() opened[#opened + 1] = "the X-Ray" end
         XrayBrowser.showCategoryItems = function() end
         XrayBrowser.showItemDetail = function(_self, item) opened[#opened + 1] = XrayEntry.idOf(item) end
-        local function fullEntryOf(word)
-            local hit = assert(XrayCard.resolve(file, word, { include_ahead = false }), "no card for " .. word)
+        XrayBrowser.showSearchResults = function(_self, query) opened[#opened + 1] = "the search for " .. query end
+        fn(cardOpener(Dialogs, file), opened, ids, function(word)
             Dialogs.executeDirectAction({}, { id = "xray_lookup", text = "Look up", local_handler = "xray_lookup" },
-                hit.query, { features = { _xray_lookup_target = cardTarget(hit) } }, plugin, { document_path = file })
-            return XrayEntry.idOf(hit.item)
-        end
-        TestRunner:assertEqual(fullEntryOf("young Rook"), ids.son, "the card of a name only the son has")
-        TestRunner:assertEqual(opened[1], ids.son, "and its full entry")
-        TestRunner:assertEqual(fullEntryOf("the grafter"), ids.father)
-        TestRunner:assertEqual(opened[2], ids.father)
-        -- the name they share: whichever the card shows, that one opens
-        TestRunner:assertEqual(fullEntryOf("Gil Rook"), opened[3])
-        TestRunner:assertEqual(#opened, 3)
+                word, { features = {} }, plugin, { document_path = file })
+        end)
     end)
-    for name, fn in pairs(had) do XrayBrowser[name] = fn end
+    for name, was in pairs(had) do XrayBrowser[name] = was end
     ActionCache.matchOverlay, ActionCache.getSectionXrays = saved_overlay_fn, saved_sections
     package.loaded["koassistant.ui.dialogs"] = had_dialogs
+    package.loaded["koassistant.xray.story_guide_import"] = had_guide
+    if not ok then error(err, 0) end
+end
+local function list(t) return table.concat(t, " | ") end
+
+TestRunner:test("the card of a name one of the two alone has: its tap opens that one, and no other", function()
+    withTwoRooks(function(open, opened, ids)
+        local before = ui:top()
+        local card = open("young Rook")
+        TestRunner:assertTrue(card.hit.others == nil, "nobody else is called that")
+        card.tap()
+        TestRunner:assertEqual(list(opened), list({ "the X-Ray", ids.son }), "the son's page")
+        open("the grafter").tap()
+        TestRunner:assertEqual(opened[4], ids.father)
+        TestRunner:assertEqual(#opened, 4)
+        TestRunner:assertTrue(ui:top() == before, "and nothing was asked")
+    end)
+end)
+
+TestRunner:test("the card of the name both have: its tap asks which, and the two rows can be told apart (B012)", function()
+    withTwoRooks(function(open, opened, ids)
+        local card = open("Gil Rook")
+        TestRunner:assertEqual(#(card.hit.others or {}), 1, "the card knows of the other")
+        card.tap()
+        TestRunner:assertEqual(list(opened), "", "nothing is opened before the reader has chosen")
+        local ask = ui:top()
+        local rows = ui:texts(ask)
+        TestRunner:assertEqual(#rows, 3, list(rows))
+        TestRunner:assertTrue(rows[1] ~= rows[2] and rows[1]:find("Gil Rook  ·  ", 1, true) == 1
+            and rows[2]:find("Gil Rook  ·  ", 1, true) == 1, list(rows))
+        TestRunner:assertTrue(rows[2]:find("son", 1, true) ~= nil or rows[2]:find("bees", 1, true) ~= nil,
+            "the son's says who he is: " .. rows[2])
+        TestRunner:assertEqual(rows[3], "Full search results…")
+        ui:tap(rows[2], ask)
+        TestRunner:assertEqual(list(opened), list({ "the X-Ray", ids.son }))
+        card.tap()
+        ui:tap(rows[1], ui:top())
+        TestRunner:assertEqual(opened[4], ids.father)
+    end)
+end)
+
+TestRunner:test("a tap beside that small window opens nothing, from a card and for a word looked up (B012)", function()
+    withTwoRooks(function(open, opened, _ids, lookUp)
+        open("Gil Rook").tap()
+        ui:tapOutside(ui:top())
+        TestRunner:assertEqual(list(opened), "", "back on the page: no X-Ray underneath")
+        lookUp("Gil Rook")
+        TestRunner:assertEqual(#ui:texts(ui:top()), 3, "the same question")
+        ui:tapOutside(ui:top())
+        TestRunner:assertEqual(list(opened), "")
+        lookUp("Gil Rook")
+        ui:tap("Full search results…", ui:top())
+        TestRunner:assertEqual(list(opened), list({ "the X-Ray", "the search for Gil Rook" }))
+        -- a word nobody bears as a name goes to the search at once, as before
+        lookUp("Rook")
+        TestRunner:assertEqual(opened[4], "the search for Rook")
+    end)
 end)
 
 -- ------------------------------------------------------------------ cleanup

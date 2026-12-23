@@ -194,6 +194,24 @@ TestRunner:test("Upcoming Entities off: pred tier stays, hint and peek stand dow
         nil, "peek stood down")
 end)
 
+TestRunner:test("a name that several entries of the earlier book hold: the card says who else it can be (B012)", function()
+    local two = '{"characters":[{"name":"Petra Lund","role":"Innkeeper","description":"Keeps the crossing inn and hears everything twice."},'
+        .. '{"name":"Old Lund","aliases":["Petra Lund"],"description":"Her mother, of the same name."}],'
+        .. '"lexicon":[{"term":"salt road","definition":"The low road that shows only at ebb."}],'
+        .. '"__dormant":[{"name":"Wick","aliases":["the lamplighter"],"category":"characters","description":"Lights the pier lamps.","source":"Volume One","file":"' .. VOL1 .. '"},'
+        .. '{"name":"Dell","aliases":["the lamplighter"],"category":"characters","description":"Trims them.","source":"Volume One","file":"' .. VOL1 .. '"}]}'
+    assert(ActionCache.setXrayCache(VOL2, two, 1.0, { model = "m", used_book_text = true, timestamp = 1700001000 }))
+    local hit = XrayCard.resolve(VOL3, "Petra Lund", { position = 0.5 })
+    TestRunner:eq(hit and hit.source, "predecessor")
+    TestRunner:eq(hit.name, "Petra Lund", "her own name before a nickname of another")
+    TestRunner:eq(XrayCard._cardContent(hit, {}).shared, '"Petra Lund" can also be: Old Lund')
+    hit = XrayCard.resolve(VOL3, "the lamplighter", { position = 0.5 })
+    TestRunner:eq(hit and hit.pred_stub, true)
+    TestRunner:eq(XrayCard._cardContent(hit, {}).shared, '"the lamplighter" can also be: Dell')
+    TestRunner:eq(XrayCard.resolve(VOL3, "salt road", { position = 0.5 }).others, nil, "a name of one alone")
+    assert(ActionCache.setXrayCache(VOL2, VOL2_JSON, 1.0, { model = "m", used_book_text = true }))
+end)
+
 TestRunner:suite("carryOne — the manual single-entity seed (Q2)")
 
 TestRunner:test("carries actives and term-keyed entries; refreshes by name", function()

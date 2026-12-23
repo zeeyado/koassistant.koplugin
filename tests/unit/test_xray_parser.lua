@@ -1494,6 +1494,35 @@ TestRunner:test("exactLookupHits: the lookup's exact filter reads not matched an
     TestRunner:ok(src:find("normalizeArabic(h:lower()) == query_exact", 1, true) == nil, "the raw comparison is gone")
 end)
 
+-- (table.sort alone shuffles rows that are equal: a search listed people and
+-- places mixed, in another order than the X-Ray's)
+TestRunner:test("rows that match equally well keep the X-Ray's own order (B012)", function()
+    local data = { type = "fiction", characters = {}, locations = {} }
+    for i = 1, 9 do
+        data.characters[i] = { name = "Keeper " .. i, aliases = { "the ferryman" }, description = "d" }
+        data.locations[i] = { name = "Landing " .. i, aliases = { "the ferryman" }, description = "d" }
+    end
+    data.characters[10] = { name = "The Ferryman", description = "d" }
+    local function names(rows)
+        local out = {}
+        for i, r in ipairs(rows) do out[i] = r.item.name end
+        return table.concat(out, ",")
+    end
+    local own = {}
+    for i = 1, 9 do own[i] = "Keeper " .. i end
+    for i = 1, 9 do own[9 + i] = "Landing " .. i end
+    own = table.concat(own, ",")
+    TestRunner:eq(names(XrayParser.searchAll(data, "the ferryman")), "The Ferryman," .. own,
+        "a main name first, then everybody of that nickname as the X-Ray lists them")
+    TestRunner:eq(names(XrayParser.searchAll(data, "the ferryman", { exact = true })), "The Ferryman," .. own)
+    -- Mentions: by count, and equal counts in the X-Ray's order
+    local text = {}
+    for i = 1, 9 do text[i] = "Keeper " .. i .. " spoke. Landing " .. i .. " lay still." end
+    text[10] = "Landing 5 again."
+    TestRunner:eq(names(XrayParser.findItemsInChapter(data, table.concat(text, " "))),
+        "Landing 5," .. (own:gsub(",Landing 5", "")))
+end)
+
 TestRunner:suite("the sweep of 2026-11-06: one case fold for every search; the chapter finders count cheap first")
 
 TestRunner:test("the exact route, searchAll and searchCharacters fold case through XrayParser.foldCase", function()

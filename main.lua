@@ -23030,6 +23030,17 @@ function AskGPT:openXrayCard(query, opts)
   logger.dbg("KOAssistant: X-Ray card resolved for a query of", #tostring(query), "characters")
   local self_ref = self
   local function openFull(h)
+    if h.others and h.source ~= "section" then
+      -- The name belongs to several entries, and the card said so (B012): the
+      -- lookup's own small window asks which one, among those of the X-Ray the
+      -- card is from (a section's name goes to the plain lookup, below)
+      if h.source == "predecessor" then
+        Dialogs.predLookupHandled(self_ref.ui, h.query, configuration, self_ref, nil, nil, file)
+      else
+        self_ref:_openXrayEntityDirect(h.query, { document_path = file, target = { choose = true } })
+      end
+      return
+    end
     if h.source == "carried" then
       -- Carried stub (S1, ref #90): its full page is the browser's
       -- carried-entity detail — threaded through the lookup the way live

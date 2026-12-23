@@ -12794,12 +12794,16 @@ local function carriedLookupHandled(ui, mdata, query, config, plugin,
     end
     if #ex > 1 then
         local chooser
-        local rows = {}
-        for _idx, s in ipairs(ex) do
+        local rows, texts = {}, {}
+        for i, s in ipairs(ex) do
+            texts[i] = { name = s.stub.name, item = s.stub,
+                what = T(_("Carried from %1"), s.source_title or _("earlier books")) }
+        end
+        texts = require("koassistant.xray.xray_card").choiceTexts(texts)
+        for i, s in ipairs(ex) do
             local captured = s
             rows[#rows + 1] = { {
-                text = captured.stub.name .. "  ·  " .. T(_("Carried from %1"),
-                    captured.source_title or _("earlier books")),
+                text = texts[i],
                 align = "left",
                 callback = function()
                     UIManager:close(chooser)
@@ -13267,14 +13271,17 @@ local function predLookupHandled(ui, query, config, plugin, book_metadata,
             return true
         end
         local chooser
-        local rows = {}
-        for _idx, h in ipairs(hits) do
+        local rows, texts = {}, {}
+        for i, h in ipairs(hits) do
+            texts[i] = { name = h.name, item = h.item, what = h.direction == "later"
+                and T(_("From %1 (later in the series)"), h.source_title or in_title)
+                or T(_("From %1"), h.source_title or in_title) }
+        end
+        texts = require("koassistant.xray.xray_card").choiceTexts(texts)
+        for i, h in ipairs(hits) do
             local captured = h
-            local from = captured.direction == "later"
-                and T(_("From %1 (later in the series)"), captured.source_title or in_title)
-                or T(_("From %1"), captured.source_title or in_title)
             rows[#rows + 1] = { {
-                text = captured.name .. "  \u{00B7}  " .. from,
+                text = texts[i],
                 align = "left",
                 callback = function()
                     UIManager:close(chooser)
@@ -13897,7 +13904,9 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
     -- (device: two entries sharing a handle landed the tap on an unranked
     -- search list instead of the entity the card had just shown). Consume-
     -- once transient; the card threads it for live-main hits only, so the
-    -- target branch below reads the main artifact directly.
+    -- target branch below reads the main artifact directly. A target of
+    -- { choose = true } names nobody: the card said that several entries hold
+    -- the name (B012), and the lookup asks which, among the main artifact's.
     local card_target = config and config.features and config.features._xray_lookup_target
     if config and config.features then config.features._xray_lookup_target = nil end
     if card_target then
@@ -14074,6 +14083,28 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
         end
     end
 
+    local function openBrowser()
+        return openXrayBrowserFromCache(ui, data, cached, config, plugin, book_metadata, best,
+            #cleanup_widgets > 0 and cleanup_widgets or nil, document_path)
+    end
+    -- One entry's page, stacked on its home category so the back arrow lands
+    -- in the entry's natural group (not the search carousel — maintainer
+    -- 2026-08-13)
+    local function openEntry(item, category_key)
+        local XrayBrowser = openBrowser()
+        for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
+            if cat.key == category_key then
+                XrayBrowser:showCategoryItems(cat)
+                break
+            end
+        end
+        -- Q6 (consolidation round): a directly-entered entity page exits
+        -- the whole browser in one X — the category stack underneath is
+        -- chrome the reader never opened; ← still reveals it for browsing
+        XrayBrowser._direct_entry_exit = true
+        XrayBrowser:showItemDetail(item, category_key, XrayParser.getItemName(item, category_key))
+    end
+
     -- Card target (round 19): open the card's own entity, stacked on its
     -- category — no search at all. A stale target (entity renamed/removed
     -- since the card resolved) falls through to the normal flow.
@@ -14084,17 +14115,7 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
                 if XrayParser.getItemName(titem, card_target.category_key) == card_target.name
                         and (not card_target.item_id
                             or require("koassistant.xray.xray_entry").idOf(titem) == card_target.item_id) then
-                    local XrayBrowser = openXrayBrowserFromCache(ui, data, cached, config, plugin,
-                        book_metadata, best, #cleanup_widgets > 0 and cleanup_widgets or nil, document_path)
-                    for _c_idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
-                        if cat.key == card_target.category_key then
-                            XrayBrowser:showCategoryItems(cat)
-                            break
-                        end
-                    end
-                    -- Q6: direct entry — one X from the entity page exits the browser
-                    XrayBrowser._direct_entry_exit = true
-                    XrayBrowser:showItemDetail(titem, card_target.category_key, card_target.name)
+                    openEntry(titem, card_target.category_key)
                     return
                 end
             end
@@ -14173,93 +14194,48 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
             return
         end
 
-        -- Open X-Ray browser directly
-        local XrayBrowser = openXrayBrowserFromCache(ui, data, cached, config, plugin, book_metadata, best,
-            #cleanup_widgets > 0 and cleanup_widgets or nil, document_path)
-
         -- Exact only (device 2026-08-17): a LONE fuzzy hit used to auto-open
         -- too ("or #results == 1"), which read as landing on an unrelated
         -- entry — substring hits inside names are results-list material
         if #exact == 1 and #stub_exact == 0 then
-            -- One clear target: the entity page, stacked on its home
-            -- category so the back arrow lands in the entry's natural group
-            -- (not the search carousel — maintainer 2026-08-13)
-            local result = exact[1] or results[1]
-            local name = XrayParser.getItemName(result.item, result.category_key)
-            for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
-                if cat.key == result.category_key then
-                    XrayBrowser:showCategoryItems(cat)
-                    break
-                end
-            end
-            -- Q6 (consolidation round): a directly-entered entity page exits
-            -- the whole browser in one X — the category stack underneath is
-            -- chrome the reader never opened; ← still reveals it for browsing
-            XrayBrowser._direct_entry_exit = true
-            XrayBrowser:showItemDetail(result.item, result.category_key, name)
+            -- One clear target: the entity page
+            openEntry(exact[1].item, exact[1].category_key)
         elseif #exact + #stub_exact > 1 then
             -- Several entities share the exact handle (round 19, device: a
             -- place and a lexicon term under one name): a compact
             -- DISAMBIGUATION of just the exact matches, with the full search
             -- one row away — the old path dumped straight into the browser's
             -- full search, where the exact entries were not even on top. The
-            -- browser root is already open underneath as the landing base.
+            -- browser opens at the pick: a tap outside leaves the reader where
+            -- they were, a card's tap comes here too (B012).
             local ButtonDialog = require("ui/widget/buttondialog")
             local chooser
-            local rows = {}
+            local texts, opens = {}, {}
             for _idx, r in ipairs(exact) do
-                local captured = r
-                local nm = XrayParser.getItemName(captured.item, captured.category_key)
-                rows[#rows + 1] = {{
-                    text = nm .. "  ·  " .. tostring(captured.category_label or captured.category_key),
-                    align = "left",
-                    callback = function()
-                        UIManager:close(chooser)
-                        for _c_idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
-                            if cat.key == captured.category_key then
-                                XrayBrowser:showCategoryItems(cat)
-                                break
-                            end
-                        end
-                        -- Q6: still the direct lookup flow — one X exits
-                        XrayBrowser._direct_entry_exit = true
-                        XrayBrowser:showItemDetail(captured.item, captured.category_key, nm)
-                    end,
-                }}
+                texts[#texts + 1] = { name = XrayParser.getItemName(r.item, r.category_key), item = r.item,
+                    what = tostring(r.category_label or r.category_key) }
+                opens[#opens + 1] = function() openEntry(r.item, r.category_key) end
             end
             for _idx, s in ipairs(stub_exact) do
-                local captured = s
-                rows[#rows + 1] = {{
-                    text = captured.stub.name .. "  ·  " .. T(_("Carried from %1"),
-                        captured.source_title or _("earlier books")),
-                    align = "left",
-                    callback = function()
-                        UIManager:close(chooser)
-                        if best.is_section then
-                            openCarriedStubDetail(ui, carried_mdata, config, plugin,
-                                book_metadata, carried_cw, document_path,
-                                captured.stub_idx, captured.stub)
-                        else
-                            XrayBrowser:showDormantList({ flat = true })
-                            local d_rows = XrayBrowser:_dormantRows()
-                            local display_i
-                            for ri, r in ipairs(d_rows) do
-                                if r.idx == captured.stub_idx then
-                                    display_i = ri
-                                    break
-                                end
-                            end
-                            XrayBrowser:showDormantDetail(captured.stub_idx, captured.stub,
-                                display_i and { rows = d_rows, index = display_i } or nil)
-                        end
-                    end,
-                }}
+                texts[#texts + 1] = { name = s.stub.name, item = s.stub,
+                    what = T(_("Carried from %1"), s.source_title or _("earlier books")) }
+                opens[#opens + 1] = function()
+                    openCarriedStubDetail(ui, carried_mdata, config, plugin, book_metadata,
+                        carried_cw, document_path, s.stub_idx, s.stub)
+                end
+            end
+            local rows = {}
+            for i, text in ipairs(require("koassistant.xray.xray_card").choiceTexts(texts)) do
+                rows[i] = {{ text = text, align = "left", callback = function()
+                    UIManager:close(chooser)
+                    opens[i]()
+                end }}
             end
             rows[#rows + 1] = {{
                 text = _("Full search results…"),
                 callback = function()
                     UIManager:close(chooser)
-                    XrayBrowser:showSearchResults(query, true)
+                    openBrowser():showSearchResults(query, true)
                 end,
             }}
             chooser = ButtonDialog:new{
@@ -14270,7 +14246,7 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
         else
             -- Fuzzy-only matches: show search results in browser
             -- Skip "Search other X-Rays" button — cross-section search already ran
-            XrayBrowser:showSearchResults(query, true)
+            openBrowser():showSearchResults(query, true)
         end
 
     end
@@ -15797,6 +15773,8 @@ return {
     -- (inline require there — a top-level require would be circular)
     showAliasTargetPicker = showAliasTargetPicker,
     showPredecessorEntity = showPredecessorEntity,
+    -- (main.lua: a card's name that several entries of an earlier book hold)
+    predLookupHandled = predLookupHandled,
     showEarlierBooksSweep = showEarlierBooksSweep,
     confirmLaterBooksSweep = confirmLaterBooksSweep,
     collectPredGroups = collectPredGroups,

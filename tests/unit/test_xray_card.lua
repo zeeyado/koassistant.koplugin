@@ -253,6 +253,125 @@ TestRunner:test("B329: a section hit names its section on the card", function()
     TestRunner:eq(XrayCard._cardContent(live, {}).line, nil, "a live hit has no provenance line")
 end)
 
+-- The card of a name that several entries hold showed the first of them, and
+-- nothing said that there was another (B012; the maintainer, 2026-08-18: a
+-- nickname of two people "always opens the FIRST exact hit"). It says who else
+-- the name can be, and that its tap asks which one.
+TestRunner:suite("a name several entries hold (B012)")
+local XrayParser = require("koassistant.xray.xray_parser")
+local function put(data)
+    local text = assert(XrayParser.serialize(data))
+    assert(ActionCache.set(DOC, "xray", text, 0.4, { model = "m", used_book_text = true }))
+    assert(ActionCache.setXrayCache(DOC, text, 0.4, { model = "m", used_book_text = true }))
+end
+local function cardOf(words, opts)
+    local hit = assert(XrayCard.resolve(DOC, words, opts or { include_ahead = false }), "no card for " .. words)
+    return hit, XrayCard._cardContent(hit, {})
+end
+local OLD = { name = "Old Marsh", aliases = { "the Keeper" }, role = "Lamp keeper", description = "Sat alone with the lamp. Says little." }
+local ELIAS = { name = "Elias Marsh", aliases = { "the Keeper" }, role = "Toll keeper", description = "Keeps the toll box." }
+local function carried(e)
+    return { name = e.name, aliases = e.aliases, category = "characters", role = e.role, description = e.description, source = "Vol 2" }
+end
+TestRunner:test("the card names the other, in both styles, and its tap asks", function()
+    put({ characters = { OLD, ELIAS } })
+    local hit, c = cardOf("the Keeper")
+    TestRunner:eq(hit.name, "Old Marsh", "the first is the one shown, as before")
+    TestRunner:eq(#hit.others, 1)
+    TestRunner:eq(c.shared, '"the Keeper" can also be: Elias Marsh')
+    TestRunner:eq(c.hint, "Tap to choose which one")
+    TestRunner:eq(XrayCard._cardContent(hit, { card_length = "full" }).hint, "Tap to choose which one", "a card that shows the whole entry too")
+    local small = '<p><span style="font-size:80%; color:#555555">'
+    TestRunner:eq(XrayCard._popupPage(c), "<p><strong>Old Marsh</strong> · Cast (Lamp keeper)</p>"
+        .. small .. '"the Keeper" can also be: Elias Marsh</span></p><p>Sat alone with the lamp.</p>'
+        .. small .. "Tap to choose which one</span></p>", "the popup")
+    TestRunner:eq(XrayCard._popupText(c), "**Old Marsh** · Cast (Lamp keeper)\n\n"
+        .. '"the Keeper" can also be: Elias Marsh\n\nSat alone with the lamp.\n\nTap to choose which one', "its Plain Text view")
+    local panel = XrayCard._footnotePage(c, {})
+    local a = panel:find('can also be: Elias Marsh', 1, true)
+    local b = panel:find("Sat alone with the lamp.", 1, true)
+    assert(a and b and a < b, "the panel says it above the text: " .. panel)
+    -- a name of one of them alone
+    hit, c = cardOf("Elias Marsh")
+    TestRunner:eq(hit.others, nil)
+    TestRunner:eq(c.shared, nil)
+    TestRunner:eq(c.hint, "Tap for the full entry")
+end)
+TestRunner:test("one of another category says which, one of the very same name how its text begins", function()
+    put({ characters = {
+        { name = "The Warden", description = "Walks the wall at night." },
+        { name = "The Warden", description = "The Warden who took the post after his brother, and never sleeps." },
+        { name = "Hale", aliases = { "the Warden" }, description = "Is called so in jest." },
+    }, locations = { { name = "Gatehouse", aliases = { "the Warden" }, description = "Stands in the north wall." } } })
+    local place = XrayParser.categoryLabel({ characters = {} }, "locations")
+    local _hit, c = cardOf("the Warden")
+    TestRunner:eq(c.shared, '"the Warden" can also be: The Warden (… who took the post after his…), Hale, Gatehouse (' .. place .. ")")
+end)
+TestRunner:test("more than three others are counted", function()
+    local people = {}
+    for i = 1, 6 do people[i] = { name = "King " .. i, aliases = { "the king" }, description = "Rules." } end
+    put({ characters = people })
+    local hit, c = cardOf("the king")
+    TestRunner:eq(#hit.others, 5)
+    TestRunner:eq(c.shared, '"the king" can also be: King 2, King 3, King 4 and 2 more')
+end)
+TestRunner:test("a person carried from an earlier book counts too, beside an entry and beside another carried one", function()
+    put({ characters = { OLD }, __dormant = { carried(ELIAS) } })
+    local hit, c = cardOf("the Keeper")
+    TestRunner:eq(hit.source, "live")
+    TestRunner:eq(c.shared, '"the Keeper" can also be: Elias Marsh')
+    put({ characters = { { name = "Tamsin Vael", description = "Minds the orchard." } }, __dormant = { carried(OLD), carried(ELIAS) } })
+    hit, c = cardOf("the Keeper")
+    TestRunner:eq(hit.source, "carried")
+    TestRunner:eq(hit.name, "Old Marsh")
+    TestRunner:eq(c.line, "Carried from Vol 2")
+    TestRunner:eq(c.shared, '"the Keeper" can also be: Elias Marsh')
+    TestRunner:eq(c.hint, "Tap to choose which one")
+end)
+TestRunner:test("two in a section's X-Ray", function()
+    assert(ActionCache.set(DOC, "_xray_section:Ch. 3", XrayParser.serialize({ characters = { OLD, ELIAS } }),
+        0.4, { model = "m", used_book_text = true, scope_label = "Ch. 3" }))
+    put({ characters = { { name = "Tamsin Vael", description = "Minds the orchard." } } })
+    local hit, c = cardOf("the Keeper")
+    TestRunner:eq(hit.source, "section")
+    TestRunner:eq(c.line, "From the section X-Ray: Ch. 3")
+    TestRunner:eq(c.shared, '"the Keeper" can also be: Elias Marsh')
+    ActionCache.clear(DOC, "_xray_section:Ch. 3")
+end)
+TestRunner:test("an upcoming entry says nothing of another: who else will be called that is ahead as well", function()
+    put({ characters = { { name = "Tamsin Vael", description = "Minds the orchard." } } })
+    assert(ActionCache.pushXrayLadderRung(DOC, { result = XrayParser.serialize({ characters = { OLD, ELIAS } }),
+        progress_decimal = 0.6, timestamp = 1700000650 }))
+    local hit = cardOf("the Keeper", { position = 0.5 })
+    TestRunner:eq(hit.source, "ahead")
+    for _idx, stage in ipairs({ "name", "sentence" }) do
+        local c = XrayCard._cardContent(hit, { stage = stage })
+        assert(c.shared == nil and not XrayCard._popupText(c):find("Elias", 1, true), stage)
+    end
+end)
+TestRunner:test("the rows of a choice: what each is, and where two would read alike how their texts begin", function()
+    local texts = XrayCard.choiceTexts({
+        { name = "Old Marsh", what = "Cast", item = OLD },
+        { name = "Gil Rook", what = "Cast", item = { name = "Gil Rook", description = "Grafts the salt-apple rows and says little of it to anybody." } },
+        { name = "Gil Rook", what = "Cast", item = { name = "Gil Rook", description = "The grafter's son." } },
+        { name = "Gil Rook", what = "Carried from Vol 2", item = { name = "Gil Rook", description = "Somebody else." } },
+    })
+    TestRunner:eq(table.concat(texts, " | "), "Old Marsh  \u{00B7}  Cast"
+        .. " | Gil Rook  \u{00B7}  Grafts the salt-apple rows and says…"
+        .. " | Gil Rook  \u{00B7}  The grafter's son"
+        .. " | Gil Rook  \u{00B7}  Carried from Vol 2")
+    -- (nothing written of them: the category stays)
+    texts = XrayCard.choiceTexts({ { name = "Gil Rook", what = "Cast", item = {} }, { name = "Gil Rook", what = "Cast", item = {} } })
+    TestRunner:eq(texts[1], "Gil Rook  \u{00B7}  Cast")
+    -- (an Arabic text has two bytes to a letter: as many letters, not half)
+    texts = XrayCard.choiceTexts({
+        { name = "عمر", what = "Cast", item = { description = "حارس المنارة القديمة الذي لا ينام أبدا ولا يكلم أحدا في المدينة" } },
+        { name = "عمر", what = "Cast", item = { description = "ابنه" } },
+    })
+    local _s, letters = texts[1]:gsub("[^\128-\191]", "")
+    assert(letters > 30, texts[1])
+end)
+
 -- "Card Shows: Full entry" showed the description alone: the Significance of
 -- a place, an idea or an argument, its details and its other names never
 -- reached the card (the maintainer, 2026-11-21: "it stops after the first

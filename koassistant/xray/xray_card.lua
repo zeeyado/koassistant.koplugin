@@ -139,6 +139,34 @@ function XrayCard.listLine(item, name, lines)
     return afterOwnName(shownText(itemText(item), lines), name)
 end
 
+-- How an entry's text begins, in a few words: what tells two entries of one
+-- name apart where a whole line has no room. About forty letters: a text in
+-- another script than Latin has two or three bytes to a letter.
+local function beginning(item, name)
+    local line = XrayCard.listLine(item, name)
+    local first = (line:gsub("^… ", "")):byte(1) or 0
+    return (capped(line, first < 0x80 and 40 or 72):gsub("%.$", ""))
+end
+
+--- The rows of a choice between entries that hold one name: "<name>  ·  <what>",
+--- `what` being what the choice says of each (its category, the book it comes
+--- from). Rows that would read the same (two people of one main name) say how
+--- the entry's text begins in its place. Pure.
+--- @param rows table { { name, what, item }, ... }
+--- @return table the texts, in the rows' order
+function XrayCard.choiceTexts(rows)
+    local out, times = {}, {}
+    for i, r in ipairs(rows) do
+        out[i] = r.name .. "  \u{00B7}  " .. r.what
+        times[out[i]] = (times[out[i]] or 0) + 1
+    end
+    for i, r in ipairs(rows) do
+        local words = times[out[i]] > 1 and beginning(r.item, r.name) or ""
+        if words ~= "" then out[i] = r.name .. "  \u{00B7}  " .. words end
+    end
+    return out
+end
+
 -- A match that ends within this many bytes of its sentence's start shows in
 -- a row that starts at the sentence's start (a row of a 6 inch screen holds
 -- about sixty letters of the line)
@@ -266,7 +294,9 @@ XrayCard._fullBody = fullBody
 -- whole entry already has (B868; the maintainer, 2026-12-08: "tap to reveal
 -- full shouldn't be there when it is literally the full one"): its tap opens
 -- the entry's page, where its buttons are.
-local function tapHint(opts)
+local function tapHint(opts, hit)
+    -- (the name belongs to several entries: the tap asks which, B012)
+    if hit.others then return _("Tap to choose which one") end
     if opts and opts.card_length == "full" then return _("Tap for the entry's page") end
     return _("Tap for the full entry")
 end
@@ -365,6 +395,36 @@ local function alsoLine(hit)
     return T(_("Also in the X-Rays of: %1"), table.concat(names, ", "))
 end
 
+-- How many of the others a card names
+local OTHERS_NAMED = 3
+
+--- Who else the tapped name can be (hit.others: a nickname two people share, a
+--- place and a term of one name), so that the entry shown is not read as the
+--- only one of it (B012). One of another category than the entry shown says
+--- which; one that would read like another here says how its text begins.
+local function sharedLine(hit)
+    local others = hit.others
+    if not others then return nil end
+    local times = { [hit.name] = 1 }
+    for _idx, o in ipairs(others) do times[o.name] = (times[o.name] or 0) + 1 end
+    local names = {}
+    for i = 1, math.min(#others, OTHERS_NAMED) do
+        local o = others[i]
+        local mark = ""
+        if o.category_label ~= hit.category_label then
+            mark = o.category_label
+        elseif times[o.name] > 1 then
+            mark = beginning(o.item, o.name)
+        end
+        names[i] = mark ~= "" and (o.name .. " (" .. mark .. ")") or o.name
+    end
+    local list = table.concat(names, ", ")
+    if #others > OTHERS_NAMED then
+        list = T(_("%1 and %2 more"), list, #others - OTHERS_NAMED)
+    end
+    return T(_("\"%1\" can also be: %2"), hit.query, list)
+end
+
 --- B269 STAGED card content, one place for both styles.
 --- Ahead (upcoming) hits show the TAPPED handle as the name line (the
 --- entry's primary name may itself be the reveal — an alias folded onto the
@@ -378,7 +438,7 @@ end
 --- it is, and the full entry stays behind its confirm (the rule that skipped
 --- the sentence stage for a tapped handle unlike the entry's name, 2026-08-25,
 --- was dropped 2026-10-26: one rule the reader can predict, #120).
---- @return table { name, kind, line, body, hint, next_stage }
+--- @return table { name, kind, line, shared, body, hint, next_stage }
 local function cardContent(hit, opts)
     opts = opts or {}
     if hit.source == "ahead" then
@@ -397,13 +457,13 @@ local function cardContent(hit, opts)
         -- S3 parity: the same "Name · Category (role)" head as every other
         -- card (stubs store the role since S3); the line says "Carried from"
         return { name = hit.name or "", kind = kindLabel(hit), line = carriedLine(hit),
-            body = bodyFor(hit, opts), hint = tapHint(opts) }
+            shared = sharedLine(hit), body = bodyFor(hit, opts), hint = tapHint(opts, hit) }
     end
     if hit.source == "predecessor" then
         -- Earlier book's entry (S2): identity + provenance; the tap-through
         -- opens the read-only predecessor view (buttons live there)
         return { name = hit.name or "", kind = kindLabel(hit), line = carriedLine(hit),
-            body = bodyFor(hit, opts), hint = tapHint(opts) }
+            shared = sharedLine(hit), body = bodyFor(hit, opts), hint = tapHint(opts, hit) }
     end
     local text = bodyFor(hit, opts)
     local line, also = sectionLine(hit), alsoLine(hit)
@@ -412,8 +472,8 @@ local function cardContent(hit, opts)
     else
         line = line or also
     end
-    return { name = hit.name or "", kind = kindLabel(hit), line = line, body = text,
-        hint = tapHint(opts) }
+    return { name = hit.name or "", kind = kindLabel(hit), line = line, shared = sharedLine(hit),
+        body = text, hint = tapHint(opts, hit) }
 end
 XrayCard._cardContent = cardContent  -- test seam
 
@@ -443,6 +503,24 @@ local function makeHit(r, query, source, ahead_progress)
         ahead_progress = ahead_progress,
         query = query,
     }
+end
+
+-- Everybody who holds the name a card was asked for but the one it shows (the
+-- first), in the order the lookup's own choice lists them: the entries, then
+-- the carried ones. Nil when nobody else does.
+local function othersOf(data, results, stubs)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local all = {}
+    for _idx, r in ipairs(results) do
+        all[#all + 1] = { name = XrayParser.getItemName(r.item, r.category_key), item = r.item,
+            category_label = r.category_label or "" }
+    end
+    for _idx, s in ipairs(stubs) do
+        all[#all + 1] = { name = s.stub.name, item = s.stub,
+            category_label = XrayParser.categoryLabel(data, s.category_key) }
+    end
+    table.remove(all, 1)
+    return #all > 0 and all or nil
 end
 
 -- G2 (group hub plan, 2026-09-06): what the other group books say about
@@ -501,7 +579,10 @@ end
 ---   section_label (B329); carried and
 ---   predecessor hits may add also_ahead (Q6 hint, 0..1); live and section
 ---   hits may add also_in (G2: the other group books holding the entry, as
----   far as the chain reaches — ActionCache.alsoInGroup's rows) }
+---   far as the chain reaches — ActionCache.alsoInGroup's rows); a hit whose
+---   name other entries of the same X-Ray hold too has them in `others`
+---   ({ name, item, category_label } each; B012). An upcoming hit never says
+---   so: who else will be called that is ahead of the reader as well }
 function XrayCard.resolve(file, query, opts)
     if not file or type(query) ~= "string" or query == "" then return nil end
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -515,7 +596,7 @@ function XrayCard.resolve(file, query, opts)
         if type(data) ~= "table" or data.error then return nil end
         XrayParser.mergeUserAliases(data, user_aliases)
         local results = XrayParser.searchAll(data, query, { exact = true })
-        if results and #results > 0 then return results[1] end
+        if results and #results > 0 then return results[1], othersOf(data, results, {}) end
     end
 
     local live = ActionCache.getXrayCache(file)
@@ -530,17 +611,21 @@ function XrayCard.resolve(file, query, opts)
                 live_data = data
                 local results = XrayParser.searchAll(data, query, { exact = true })
                 if results and #results > 0 then
-                    return XrayCard.hitOf(results[1], { query = query, entry = live, file = file })
+                    local hit = XrayCard.hitOf(results[1], { query = query, entry = live, file = file })
+                    hit.others = othersOf(data, results, XrayParser.searchLedger(data, query, { exact = true }))
+                    return hit
                 end
             end
         end
     end
     for _idx, sec in ipairs(ActionCache.getSectionXrays(file)) do
         if sec.data and sec.data.result then
-            local r = findIn(sec.data.result)
+            local r, others = findIn(sec.data.result)
             if r then
-                return XrayCard.hitOf(r, { query = query, entry = sec.data, file = file,
+                local hit = XrayCard.hitOf(r, { query = query, entry = sec.data, file = file,
                     section_label = sec.label })
+                hit.others = others
+                return hit
             end
         end
     end
@@ -573,6 +658,7 @@ function XrayCard.resolve(file, query, opts)
                 source_title = s.source_title,
                 stub_idx = s.stub_idx,
                 query = query,
+                others = othersOf(live_data, {}, stubs),
             }
             local _ar, ap = aheadProbe()
             hit.also_ahead = ap
@@ -591,15 +677,16 @@ function XrayCard.resolve(file, query, opts)
     local group_list = ActionCache.groupXrays(file)
     local function groupHit(g)
         local results = XrayParser.searchAll(g.data, query, { exact = true })
-        if results and #results > 0 then
+        local stubs = XrayParser.searchLedger(g.data, query, { exact = true })
+        if #results > 0 then
             local hit = makeHit(results[1], query, "predecessor")
             hit.source_title = g.title
             hit.pred_file = g.file
             hit.pred_title = g.title
             hit.direction = g.direction
+            hit.others = othersOf(g.data, results, stubs)
             return hit
         end
-        local stubs = XrayParser.searchLedger(g.data, query, { exact = true })
         if #stubs > 0 then
             local s = stubs[1]
             return {
@@ -614,6 +701,7 @@ function XrayCard.resolve(file, query, opts)
                 pred_stub = true,
                 direction = g.direction,
                 query = query,
+                others = othersOf(g.data, {}, stubs),
             }
         end
         return nil
@@ -677,8 +765,8 @@ local MUTED = '<span style="font-size:80%; color:#555555">'
 --- The popup card as text: what the Plain Text view shows, the name in bold.
 --- Ahead hits: the NAME line leads with the triangle too (device round
 --- 2026-08-17: the warning line alone sat below where the eye lands). The
---- staged name-only card says what the tap does (the popup's own way to more
---- is the tap itself).
+--- staged name-only card says what the tap does, and so does the card of a
+--- name several entries hold (the popup's own way to more is the tap itself).
 local function popupText(c)
     local head = "**" .. c.name .. "**"
     if c.warn then head = "\u{26A0} " .. head end
@@ -687,8 +775,9 @@ local function popupText(c)
     -- Extra line ABOVE the description (2f early placement for the ahead
     -- warning; the carried "From <title>" provenance rides the same slot)
     if c.line then parts[#parts + 1] = c.line end
+    if c.shared then parts[#parts + 1] = c.shared end
     if c.body ~= "" then parts[#parts + 1] = c.body end
-    if c.next_stage then parts[#parts + 1] = c.hint end
+    if c.next_stage or c.shared then parts[#parts + 1] = c.hint end
     return table.concat(parts, "\n\n")
 end
 XrayCard._popupText = popupText  -- test seam
@@ -715,8 +804,9 @@ local function popupPage(c, features)
     local out = { "<p" .. nameLineAttrs(c, features) .. ">" .. (c.warn and "\u{26A0} " or "") .. "<strong>" .. esc(c.name) .. "</strong>"
         .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</p>" }
     if c.line then out[#out + 1] = "<p>" .. MUTED .. esc(c.line) .. "</span></p>" end
+    if c.shared then out[#out + 1] = "<p>" .. MUTED .. esc(c.shared) .. "</span></p>" end
     out[#out + 1] = XrayPage.paragraphs(c.body)
-    if c.next_stage then out[#out + 1] = "<p>" .. MUTED .. esc(c.hint) .. "</span></p>" end
+    if c.next_stage or c.shared then out[#out + 1] = "<p>" .. MUTED .. esc(c.hint) .. "</span></p>" end
     return table.concat(out)
 end
 XrayCard._popupPage = popupPage  -- test seam
@@ -820,6 +910,9 @@ local function footnotePage(c, features)
         .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</div>"
     if c.line then
         html = html .. block("koa-meta", c.line)
+    end
+    if c.shared then
+        html = html .. block("koa-meta", c.shared)
     end
     -- One block per paragraph of the body (a full entry has several: the
     -- description, the significance, the other names). As one block with line

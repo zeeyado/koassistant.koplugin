@@ -2191,6 +2191,18 @@ function XrayParser.searchCharacters(data, query)
     return results
 end
 
+-- A list put in order, its equal rows left as they were found: in the X-Ray's
+-- own order (table.sort alone shuffles them)
+local function sortKeepingEquals(list, before)
+    local place = {}
+    for i, r in ipairs(list) do place[r] = i end
+    table.sort(list, function(a, b)
+        if before(a, b) then return true end
+        if before(b, a) then return false end
+        return place[a] < place[b]
+    end)
+end
+
 --- The substring search's rule as a function of a text: whether `text`
 --- holds the query, with capitals, typeset apostrophes and hyphens and the
 --- Arabic forms folded on both sides (and, for an Arabic query, without its
@@ -2305,7 +2317,7 @@ function XrayParser.searchAll(data, query, opts)
 
     -- Sort: name matches first, then alias, then description
     local priority = { name = 1, alias = 2, description = 3 }
-    table.sort(results, function(a, b)
+    sortKeepingEquals(results, function(a, b)
         return (priority[a.match_field] or 9) < (priority[b.match_field] or 9)
     end)
 
@@ -2749,9 +2761,7 @@ function XrayParser.findItemsInChapter(data, chapter_text)
     end
 
     -- Sort by mention count descending
-    table.sort(results, function(a, b)
-        return a.count > b.count
-    end)
+    sortKeepingEquals(results, function(a, b) return a.count > b.count end)
 
     return results
 end
