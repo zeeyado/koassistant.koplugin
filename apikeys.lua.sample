@@ -170,6 +170,10 @@ return {
     -- Get from: https://vercel.com/
     vercel = "YOUR_VERCEL_API_KEY",
 
+    -- MartLLM (OpenAI-compatible gateway, 200+ chat models behind one key)
+    -- Get from: https://martllm.com/signup?ref=agent:koassistant&next=/dashboard/keys
+    martllm = "YOUR_MARTLLM_API_KEY",
+
     ----------------------------------------------------------------------
     -- Image generation only (not a chat provider)
     ----------------------------------------------------------------------

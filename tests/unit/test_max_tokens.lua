@@ -99,8 +99,9 @@ end
 -- Their live catalogs justify it and disprove a flat raise: vercel's gateway
 -- floor is 4000, featherless has a 2048 context floor, hyperbolic published
 -- nothing at all (checked 2026-08-09; its new API's page states 64,000 and up
--- per model since, unconfirmed here: no key, B885).
-for _idx, prov in ipairs({ "hyperbolic", "featherless", "vercel", "chutes", "bedrock" }) do
+-- per model since, unconfirmed here: no key, B885); martllm's gateway floor is 2000
+-- (checked 2026-11-12).
+for _idx, prov in ipairs({ "hyperbolic", "featherless", "vercel", "chutes", "bedrock", "martllm" }) do
     TestRunner.assert(ModelConstraints.resolveMaxTokens(prov, "some-model", 4096) == 4096,
         prov .. " has no ceiling data -> keeps its conservative 4096 fallback")
 end
