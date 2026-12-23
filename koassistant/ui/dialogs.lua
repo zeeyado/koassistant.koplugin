@@ -7836,9 +7836,8 @@ end
 -- reply dialog's reopenWithDraft). Returns { open = typeMenuFn, manage = manageFn } so
 -- callers can wire tap vs hold. opts = { configuration, ui, document_path, enable_emoji,
 -- chips_book_or_highlight, on_change, list, providers }. list = the list to change in
--- place of the chat's staged one: a picture's own (Generate Image). What that picture
--- sends is asked for when it is drawn, by everybody who gets it (providers), so a
--- pick for it asks nothing and only a Never is told at once.
+-- place of the chat's staged one: a picture's own (Generate Image), which goes to
+-- everybody in providers.
 local function showAttachMenu(opts)
     opts = opts or {}
     local configuration = opts.configuration or {}
@@ -7851,16 +7850,19 @@ local function showAttachMenu(opts)
     local plugin = opts.plugin
     local own = opts.list
 
-    -- A pick that asks (the notebook, a saved result): what its answer allowed
-    -- once stays with the entry
-    local function askThen(spec, stage)
-        spec.features, spec.provider, spec.ui = feats, configuration.provider, ui_instance
-        spec.providers, spec.ask_later, spec.action_name = opts.providers, own ~= nil, _("Attach")
-        require("koassistant.ui.data_access").withAccess(plugin, nil, spec, stage)
+    -- (where the next Send goes: a model picked in this window counts)
+    local provider = effectiveDispatchProvider(feats, nil, configuration.provider)
+    -- A pick asks nothing: what is attached is asked about where it is sent
+    -- (B1025). What may never go (its setting is Never) is refused here, with
+    -- the way to that setting
+    local function unlessNever(path, kinds, stage)
+        require("koassistant.ui.data_access").withAccess(plugin, nil, {
+            path = path, kinds = kinds, features = feats, provider = provider, ui = ui_instance,
+            providers = opts.providers, ask_later = true, action_name = _("Attach"),
+        }, stage)
     end
-    local function add(entry, granted)
-        local Attachments = require("koassistant.request.attachments")
-        Attachments.add(Attachments.allowedOnce(entry, granted, configuration.provider), own)
+    local function add(entry)
+        require("koassistant.request.attachments").add(entry, own)
         on_change()
     end
 
@@ -7934,21 +7936,14 @@ local function showAttachMenu(opts)
             table.insert(rows, {{
                 text = _("Notebook (this book)"),
                 callback = function()
-                    -- The notebook kind (attach_plan.md §4; B395 slice 2): an
-                    -- explicit pick starts the question when nothing stands,
-                    -- passes when a value stands, is refused under Never. The
-                    -- allowance lives on this dialog's config for its sends.
-                    askThen({
-                        path = book_path, kinds = { "notebook" },
-                        amounts = { notebook = _("your notebook for this book") },
-                    }, function(granted)
+                    unlessNever(book_path, { "notebook" }, function()
                         local entry, err = Attachments.makeNotebook(book_path)
                         if not entry then
                             UIManager:show(InfoMessage:new{ text = err })
                             return
                         end
                         UIManager:close(type_dialog)
-                        add(entry, granted)
+                        add(entry)
                     end)
                 end,
             }})
@@ -7960,7 +7955,7 @@ local function showAttachMenu(opts)
                 callback = function()
                     UIManager:close(type_dialog)
                     require("koassistant.ui.picture_menu").attach(plugin, {
-                        features = feats, provider = configuration.provider, ui = ui_instance,
+                        features = feats, provider = provider, ui = ui_instance,
                         list = own, providers = opts.providers, done = on_change,
                     })
                 end,
@@ -7979,17 +7974,9 @@ local function showAttachMenu(opts)
                     enable_emoji = enable_emoji,
                     select_mode = {
                         on_select = function(entry)
-                            -- Stored material follows its stamps (B395 slice 5):
-                            -- the kinds this artifact was built from, for this
-                            -- chat's provider; Ask asks here, Never refuses
-                            askThen({
-                                path = entry.path,
-                                kinds = require("koassistant.request.privacy_gates").stampedList(entry),
-                                amounts = { book_text = _("this artifact, built from the book's text"),
-                                    highlights = _("this artifact, built with your highlights"),
-                                    annotations = _("this artifact, built with your notes"),
-                                    notebook = _("this artifact, built with your notebook") },
-                            }, function(granted) add(entry, granted) end)
+                            -- (stored material follows its stamps, B395 slice 5)
+                            unlessNever(entry.path, require("koassistant.request.privacy_gates").stampedList(entry),
+                                function() add(entry) end)
                         end,
                     },
                 }
@@ -8762,9 +8749,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- self-require: a file-local ref would add an upvalue to showChatGPTDialog.
         local function sourceSpec()
             -- (its question, and the search before the answer, come ahead of
-            -- runAction: they read the window's switch here; the dispatch, or
-            -- a Cancel, consumes it)
+            -- runAction: they read the window's switch, and whether something
+            -- is attached (B1025), here; the dispatch, or a Cancel, consumes both)
             configuration.features._session_book_info = from_window.state._session_book_info
+            configuration.features._attachments_active = from_window.state._attachments_active
             return {
                 action = action, action_id = action_id, text = highlighted_text,
                 ui = ui_instance, plugin = plugin, config = configuration,
@@ -10681,8 +10669,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 local scope_block
                 local scope_pick = configuration.features and configuration.features._session_scope
                 -- The data question for this Send (B395 slice 2): the Scope chip's
-                -- text or current page, the book tools' lookups, an attached
-                -- notebook and the library's book list, asked once before anything
+                -- text or current page, the book tools' lookups, what is attached
+                -- and the library's book list, asked once before anything
                 -- is read; the allowance lives on this dialog's config for the chat
                 -- and its replies. Inline requires only (60-upvalue cap).
                 if not configuration.features._data_send_asked then
@@ -10705,9 +10693,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 configuration.features._session_quick_answer, configuration.features) then
                         da_kinds[#da_kinds + 1] = "book_text"
                         da_amounts.book_text = _("the passages it looks up in this book")
-                    end
-                    if require("koassistant.request.attachments").hasType("notebook") then
-                        da_kinds[#da_kinds + 1] = "notebook"
                     end
                     -- A chat about an X-Ray entry sends the entry: what its X-Ray
                     -- was built from is asked for here, where it goes out, never
@@ -10768,9 +10753,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             end) then
                         return
                     end
-                    if (#da_kinds > 0 or pictures) and require("koassistant.ui.data_access").askForMessage(plugin, {
+                    local attached = require("koassistant.request.attachments").getList()
+                    if (#da_kinds > 0 or attached or pictures) and require("koassistant.ui.data_access").askForMessage(plugin, {
                             features = configuration.features, ui = ui_instance, path = document_path,
-                            kinds = da_kinds, amounts = da_amounts, action_name = _("Send"),
+                            kinds = da_kinds, amounts = da_amounts, action_name = _("Send"), attached = attached,
                             provider = send_rv and send_rv.provider
                                 or require("koassistant.ui.dialogs").effectiveDispatchProvider(
                                     configuration.features, nil, configuration.provider),

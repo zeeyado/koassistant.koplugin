@@ -16,8 +16,8 @@ Entry shape:
     text  = <already budget-truncated content; a picture has none>,
     note  = <truncation note string or nil>,
     record = <a picture's record (pictures.lua)>, path = <the book it is of>,
-    once = <the provider it was allowed for this once: a picture's Send
-           (allowPictures), or the question at the pick (allowedOnce)>,
+    once = <the provider it was allowed for this once, where the request's own
+           allowance is another book's (allowPictures, allowedOnce)>,
     name/title/filename/book_title = per-type framing fields }
 
 A picture made from a chat window (Generate Image, B965) takes what is staged
@@ -109,8 +109,7 @@ function Attachments.labels(list)
     return table.concat(names, ", ")
 end
 
---- Whether an entry of this type is staged (the Send's data question asks
---- for the notebook kind when one is).
+--- Whether an entry of this type is staged.
 function Attachments.hasType(kind)
     for _idx, e in ipairs(staged) do
         if e.type == kind then return true end
@@ -145,9 +144,9 @@ function Attachments.clear(list)
     end
 end
 
---- An Allow once answered at a pick was given for the provider it named: kept
---- on the entry, so that a run which reaches that provider alone does not ask
---- the same again (a picture whose prompt is written and drawn there).
+--- An Allow once given for an attachment of another book than the request's
+--- (DataAccess.attachedToAsk): kept on the entry, for the provider the
+--- question named, since a request's own record holds one book's.
 --- @param granted table|nil  DataAccess.withAccess's answer
 --- @param provider string|nil  the one it was asked for
 function Attachments.allowedOnce(entry, granted, provider)
@@ -164,6 +163,14 @@ function Attachments.skippedBy(action)
         or action.cache_as_analyze or action.cache_as_summary or action.dictionary_view
         or action.translate_view or action.compact_view
         or require("koassistant.request.run_options").savesPart(action)) and true or false
+end
+
+--- What a run started from a window takes along: what is staged there, for an
+--- action that takes attachments (features._attachments_active: the window's
+--- word that something is). nil = nothing.
+function Attachments.forRun(action, features)
+    if not (features and features._attachments_active) or Attachments.skippedBy(action) then return nil end
+    return Attachments.getList()
 end
 
 --- B525: an action that skips the staged attachments drops them, so they
@@ -254,10 +261,41 @@ function Attachments.entryAllowed(entry, features, provider, ui)
     return true
 end
 
---- The staged list minus the entries this provider may not receive. A
---- notebook is checked when it is staged, against the dialog's provider; a run
---- option or the Quick preset's model can send the request to another provider
---- (B345). Tells the reader when one is left out.
+--- What of a list has to be asked about before it goes to these providers: a
+--- pick under Attach asks nothing, the send does (B1025).
+--- @param list table|nil
+--- @param features table  the request's, with what was allowed on it
+--- @param providers table  everybody who gets it
+--- @param path string|nil  the book the request is about
+--- @return table own  the entries of that book, for the request's own question
+--- @return table others  { { path, entries }, ... }: the other books', each
+---   asked about by itself (its own settings decide, and an Allow once on a
+---   request holds one book's)
+function Attachments.toAsk(list, features, providers, path, ui)
+    local own, others, by_book = {}, {}, {}
+    for _idx, e in ipairs(list or {}) do
+        local allowed = true
+        for _p, provider in ipairs(providers) do
+            allowed = allowed and Attachments.entryAllowed(e, features, provider, ui)
+        end
+        if not allowed and e.path == path then
+            own[#own + 1] = e
+        elseif not allowed then
+            local key = e.path or ""
+            if not by_book[key] then
+                by_book[key] = { path = e.path, entries = {} }
+                others[#others + 1] = by_book[key]
+            end
+            table.insert(by_book[key].entries, e)
+        end
+    end
+    return own, others
+end
+
+--- The staged list minus the entries this provider may not receive: what the
+--- question before the send did not settle (a value set to Never meanwhile, a
+--- run option's or the Quick preset's model at another provider, B345). Tells
+--- the reader when one is left out.
 --- @return table|nil the list to send (nil when empty)
 function Attachments.forProvider(list, features, provider, ui)
     if not list then return nil end
@@ -291,9 +329,8 @@ end
 
 -- --------------------------------------------------------------- builders ---
 
---- Notebook (this book). Privacy: caller must have checked
---- enable_notebook_sharing == true OR trusted provider (same gate as
---- use_notebook) — this builder only loads and shapes.
+--- Notebook (this book). This builder only loads and shapes: the send asks
+--- for it (toAsk) and judges it (forProvider).
 function Attachments.makeNotebook(document_path)
     local ok, Notebook = pcall(require, "koassistant.chat.notebook")
     if not ok then return nil, _("Notebook module unavailable.") end
@@ -353,9 +390,9 @@ function Attachments.artifactText(key, data, book_title)
 end
 
 --- Saved artifact (per-action cache, doc cache, section entry, AI Wiki).
---- The entry carries its book and its stamps (B395 slice 5): the Attach pick
---- asks for the kinds it was built from, and the send re-judges them for the
---- provider the request goes to (forProvider).
+--- The entry carries its book and its stamps (B395 slice 5): the send asks for
+--- the kinds it was built from (toAsk) and judges them for the provider the
+--- request goes to (forProvider).
 function Attachments.makeArtifact(name, key, data, book_title, section_type, book_path)
     if Attachments.isQuizKey(key, section_type) then
         return nil, _("Quiz artifacts can't be attached (they are stored as quiz data, not text).")

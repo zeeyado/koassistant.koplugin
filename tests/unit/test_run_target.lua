@@ -400,7 +400,7 @@ end)
 -- ── a summary made on the way ───────────────────────────────────────────────
 
 -- The popup lives in main.lua: its Run button's question, cut from the source
--- (from the copy it judges on to the call that asks), run on the real modules.
+-- (from the copy it judges on to where it asks), run on the real modules.
 local main_src
 do
     local f = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
@@ -412,7 +412,7 @@ TestRunner:test("a section's summary made first by another model than the answer
     local popup = main_src:sub((main_src:find("\nfunction AskGPT:_showUnifiedActionPopup(", 1, true)))
     local target_fn = assert(popup:match("\n  (local function runTarget%(%)\n.-\n  end)\n"), "where the run goes")
     local a = assert(popup:find('            local DA = require("koassistant.ui.data_access")\n', 1, true))
-    local b = assert(popup:find("            local da_needs = DA.needsFor(action, da_opts)\n", a, true))
+    local b = assert(popup:find("            local function askAtRun()\n", a, true))
     local chunk = assert(load(table.concat({
         "local configuration, opts, action, action_id, self_ref, state, T, _ = ...",
         "local reading_progress, is_to_position, scope_spoiler_free, covers_unread = nil, false, false, false",
@@ -457,6 +457,23 @@ TestRunner:test("a section's summary made first by another model than the answer
     -- a model picked in the window or at a long press is the answer's, never the summary's
     o = ask(PLAIN, nil, "section_summary", { run_variant = O })
     TestRunner:assertEqual(o.provider_name, "[anthropic], to make the summary, and to [openai], for the answer")
+    -- what is attached in the window goes with the answer (B1025): judged for
+    -- the answer's company alone, however the summary's stands
+    local Attachments = require("koassistant.request.attachments")
+    Attachments.clear()
+    Attachments.add({ type = "notebook", label = "Notebook", text = "Mara limps.", path = BOOK })
+    local window = { from_window = { state = { _attachments_active = true } } }
+    o, needs = ask(with(PLAIN, G), { trusted_providers = { "gemini" }, trusted_notebook = "allow",
+        enable_notebook_sharing = "never" }, "section_summary", window)
+    TestRunner:assertEqual(#o.attached, 1, "the popup's run takes it along")
+    TestRunner:assertEqual(stateOf(needs, "notebook"), "allow")
+    o, needs = ask(with(PLAIN, G), nil, "section_summary", window)
+    state, required = stateOf(needs, "notebook")
+    TestRunner:assertEqual(state, "ask")
+    TestRunner:assertEqual(required, true, "the reader put it there")
+    o = ask(with(PLAIN, G), nil, "section_summary")
+    TestRunner:assertEqual(o.attached, nil, "a run from no window has nothing attached")
+    Attachments.clear()
 end)
 
 TestRunner:test("who makes a summary on the way is who its request goes to", function()

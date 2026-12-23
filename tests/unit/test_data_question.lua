@@ -291,7 +291,7 @@ TestRunner:test("the Send records its kinds; the popup keeps its unread confirm;
     local dialogs = source("koassistant/ui/dialogs.lua")
     TestRunner:assertTrue(dialogs:find("history.data_kinds = #kinds > 0 and kinds or nil", 1, true), "the Send's record")
     local main = source("main.lua")
-    TestRunner:assertTrue(main:find("if granted and granted.asked then\n                  afterConsent()", 1, true),
+    TestRunner:assertTrue(main:find("if granted and granted%.asked then%s+afterConsent%(%)") ~= nil,
         "the popup: the confirm when its question was not answered")
     TestRunner:assertTrue(main:find('NextGates.usable("book_list"', 1, true), "offered unless Never")
 end)

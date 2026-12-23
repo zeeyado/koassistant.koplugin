@@ -57,7 +57,7 @@ Its buttons stand in one row: **→ Chat**, **Copy**, then **Update**, **Redo** 
 
 **About this result…** (the button is called **Info** when you put it on the row) shows how an artifact was made: the data source (extracted text, the summary or AI knowledge), the model, the date, whether reasoning or web search was used, the tokens the run cost (in, out and reasoning) and what it was made without. Nothing of this stands above the artifact's own heading. What you should know while you read it is at its end, in italics: that it was made from the document's summary or from AI knowledge only, or without something it asked for ("Response generated without: highlights (none found)"). An artifact built without text extraction comes from the AI's knowledge, which works for well-known books and less for obscure ones; regenerate with extraction on for better quality.
 
-A chat about an artifact, like attaching one, follows what the artifact was built from: the first time it asks for those kinds when they are still on Ask, and a kind set to Never for the book refuses it ([Privacy and Data](Privacy-and-Data#where-it-is-asked)).
+A chat about an artifact, like a message with one attached, follows what the artifact was built from: when you send it, it asks for those kinds if they are still on Ask, and a kind set to Never for the book refuses it ([Privacy and Data](Privacy-and-Data#where-it-is-asked)).
 
 A chat or artifact started from a Book Hub, a group page or the artifact browser while another book is open belongs to that book: its artifacts are saved with it, never listed among the open book's; a summary or analysis of a book that is not the open one offers no Regenerate (open that book first).
 

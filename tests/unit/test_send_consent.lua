@@ -800,10 +800,10 @@ do
         TestRunner:assertTrue(text:find("MY NOTES", 1, true) ~= nil, "the notebook goes along")
         TestRunner:assertEqual(notice, nil, "and nothing says it was left out")
         TestRunner:assertEqual(source._data_once, nil, "the allowance is off the configuration the run was started with")
-        -- without the allowance it stays here, and the reader is told
+        -- without the allowance nothing goes: the run asks for it (B1025, test_attach_asks)
         text, notice = run({ _attachments_active = true }, "a passage")
-        TestRunner:assertEqual(text:find("MY NOTES", 1, true), nil, "never without it")
-        TestRunner:assertTrue(notice and notice:find("notebook was left out", 1, true) ~= nil, tostring(notice))
+        TestRunner:assertEqual(sent, 0, "never without it")
+        TestRunner:assertTrue(notice and notice:find("your notebook for this book", 1, true) ~= nil, tostring(notice))
         A.getList = saved.getList
     end)
 

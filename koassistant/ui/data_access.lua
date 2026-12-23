@@ -125,8 +125,10 @@ function DataAccess.questionText(spec)
         table.insert(listed, at, habits)
     end
     for _idx, n in ipairs(listed) do
-        local line = spec.amounts and spec.amounts[n.kind] or DataAccess.kindLabel(n.kind)
-        lines[#lines + 1] = "• " .. line
+        if not n.attached_only then
+            lines[#lines + 1] = "• " .. (spec.amounts and spec.amounts[n.kind] or DataAccess.kindLabel(n.kind))
+        end
+        if n.attached then lines[#lines + 1] = "• " .. n.attached end
     end
     if spec.note and spec.note ~= "" then
         lines[#lines + 1] = ""
@@ -562,18 +564,8 @@ function DataAccess.baseKinds(entry, name)
     return kinds, amounts
 end
 
---- What a run wants, with each kind's state: the action's declarations for
---- its book (Gates.needs), a set of picked books (needsForSet), or an
---- explicit list of kinds (a pick that is not an action). opts.providers
---- lists every provider the data reaches (the image action with its prompt
---- writer: the writer's and the image provider's; a run whose summary another
---- model makes first: that one's and the answer's); a kind's state is the
---- strictest of theirs (Never, then Ask, then Allow).
---- @return table needs, number|nil never_books (sets only)
-function DataAccess.needsFor(action, opts)
-    action = action or {}
-    opts = opts or {}
-    if opts.needs then return opts.needs, opts.never_books end
+-- needsFor's own part: what the run itself wants
+local function wantedBy(action, opts)
     local features = opts.features or {}
     if opts.books then
         return needsForSet(action, opts)
@@ -628,6 +620,44 @@ function DataAccess.needsFor(action, opts)
         end
     end
     return needs
+end
+
+--- What a run wants, with each kind's state: the action's declarations for
+--- its book (Gates.needs), a set of picked books (needsForSet), or an
+--- explicit list of kinds (a pick that is not an action). opts.providers
+--- lists every provider the data reaches (the image action with its prompt
+--- writer: the writer's and the image provider's; a run whose summary another
+--- model makes first: that one's and the answer's); a kind's state is the
+--- strictest of theirs (Never, then Ask, then Allow).
+---
+--- opts.attached = what is attached of the request's own book and still needs
+--- a yes (DataAccess.attachedToAsk): its kinds join, required, since the reader
+--- put it there, each with a line of its own in the question (need.attached;
+--- need.attached_only: the run itself sends nothing of that kind). It goes with
+--- the answer's request, so it is judged for opts.provider alone.
+--- @return table needs, number|nil never_books (sets only)
+function DataAccess.needsFor(action, opts)
+    opts = opts or {}
+    if opts.needs then return opts.needs, opts.never_books end
+    local needs, never_books = wantedBy(action or {}, opts)
+    if opts.attached and #opts.attached > 0 then
+        local kinds, lines = DataAccess.attachedKinds(opts.attached)
+        local at = {}
+        for _idx, n in ipairs(needs) do at[n.kind] = n end
+        for _idx, n in ipairs(wantedBy({}, { kinds = kinds, features = opts.features, provider = opts.provider,
+                path = opts.path, ui = opts.ui })) do
+            local have = at[n.kind]
+            if not have then
+                n.attached_only = true
+                needs[#needs + 1] = n
+                have = n
+            elseif (have.state == "never" and have.layer == "once") or STATE_RANK[n.state] > STATE_RANK[have.state] then
+                have.state, have.layer = n.state, n.layer
+            end
+            have.required, have.attached = true, lines[n.kind]
+        end
+    end
+    return needs, never_books
 end
 
 --- The funnel: resolve what the run wants, refuse a required kind on Never,
@@ -1023,6 +1053,67 @@ function DataAccess.chatAmounts(messages)
     }
 end
 
+--- What is attached to a message, a reply or a run is asked about where it is
+--- sent, never at its pick under Attach (B1025). The other books' come first,
+--- each by itself and by its own settings: an Allow once given there stays with
+--- the attachment, since a request's allowance is one book's. What is of the
+--- request's own book joins the request's one question (needsFor's
+--- opts.attached). A picture of a page has its own way (pictureKinds,
+--- askForOtherBook).
+--- @param spec table  attached (the list), features, judged (what it is judged
+---   by, when that is not features), provider, path, ui, action_name, on_cancel,
+---   on_refused
+--- @param again function  the caller's question from its start, once the other
+---   books' are answered (spec.attached is then what is left of this book)
+--- @return table|nil own  the entries of the request's own book to ask about;
+---   nil = another book's question is up
+function DataAccess.attachedToAsk(plugin, spec, again)
+    local Attachments = require("koassistant.request.attachments")
+    local features, list = spec.features or {}, {}
+    for _idx, e in ipairs(spec.attached or {}) do
+        if e.type ~= "picture" then list[#list + 1] = e end
+    end
+    local own, others = Attachments.toAsk(list, spec.judged or features, { spec.provider }, spec.path, spec.ui)
+    -- (the request's own allowance is another book's: off for these questions)
+    local prior = features._data_once
+    local function back(fn)
+        return function()
+            features._data_once = prior
+            if fn then fn() end
+        end
+    end
+    local questions = {}
+    features._data_once = nil
+    for _idx, other in ipairs(others) do
+        local kinds, amounts = DataAccess.attachedKinds(other.entries)
+        local question = { features = features, provider = spec.provider, path = other.path, ui = spec.ui,
+            action_name = spec.action_name, kinds = kinds, amounts = amounts,
+            on_cancel = back(spec.on_cancel), on_refused = back(spec.on_refused), entries = other.entries }
+        local plan = DataAccess.plan(DataAccess.needsFor(nil, question))
+        -- (one that may not go with nothing on Ask is no question: the send
+        -- leaves it out and says so)
+        if plan.refused or #plan.asked > 0 then questions[#questions + 1] = question end
+    end
+    features._data_once = prior
+    if #questions == 0 then return own end
+    local function ask(i)
+        local question = questions[i]
+        if not question then
+            spec.attached = own
+            again()
+            return
+        end
+        features._data_once = nil
+        DataAccess.withAccess(plugin, nil, question, function(granted)
+            features._data_once = prior
+            for _idx, e in ipairs(question.entries) do Attachments.allowedOnce(e, granted, spec.provider) end
+            ask(i + 1)
+        end)
+    end
+    ask(1)
+    return nil
+end
+
 --- Before an OPEN chat's reply goes to another provider than the one that
 --- answered it so far (B806: a model picked in the chat window, the Quick
 --- preset's model, a chat that follows the reader's model): the rule of a
@@ -1041,6 +1132,7 @@ end
 --- A reply that SEARCHES the book (spec.search: Text Search is on for it) is
 --- asked about the book's text too while that is on Ask, as the input window's
 --- Send asks (B964); with something of the above to ask, both in one question.
+--- So is one with something attached that is not allowed yet (B1025).
 --- spec: history (its data_kinds and provider), features (the chat's own),
 ---   provider (where the reply goes), path, ui, on_cancel, resumed, search.
 --- @return boolean true when a question or a refusal is up (go runs after an
@@ -1114,7 +1206,13 @@ function DataAccess.beforeReply(plugin, spec, go)
             amounts.book_text = _("the passages it looks up in this book")
         end
     end
-    if #asked == 0 then return false end
+    spec.attached = spec.attached or require("koassistant.request.attachments").getList() or {}
+    spec.judged, spec.action_name = other and standing or nil, _("Reply")
+    local own = DataAccess.attachedToAsk(plugin, spec, function()
+        if not DataAccess.beforeReply(plugin, spec, go) then go() end
+    end)
+    if not own then return true end
+    if #asked == 0 and #own == 0 then return false end
     -- The earlier provider's allowance comes off for the question (it would
     -- answer it) and is replaced by this one's; a Cancel puts it back. The same
     -- provider's stays, and this answer joins it
@@ -1126,7 +1224,7 @@ function DataAccess.beforeReply(plugin, spec, go)
     end
     DataAccess.withAccess(plugin, nil, {
         features = features, provider = spec.provider,
-        path = spec.path, ui = spec.ui, kinds = asked,
+        path = spec.path, ui = spec.ui, kinds = asked, attached = own,
         action_name = stored and _("Continue this chat") or _("Reply"),
         amounts = amounts, on_cancel = back, on_refused = back,
     }, function() go() end)
@@ -1542,13 +1640,24 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn,
         action_name = action.text or action.id, source = sm, stamps = stamps, nearby = nearby,
         amounts = amounts, hint = action.blocked_hint, exists = exists,
         folders = not (picked or library_run) and { defaults = folders } or nil }
+    -- Another book's things are asked about first, each by itself, and then
+    -- this whole question from its start: a run that searches the book hands
+    -- in the search as run_fn, which does not come through here again
+    local function again()
+        if not DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn, pictures, to) then run_fn() end
+    end
+    -- What is attached in the window it was started from (B1025)
+    opts.attached = DataAccess.attachedToAsk(plugin, {
+        attached = require("koassistant.request.attachments").forRun(action, cf), features = cf, provider = provider,
+        path = path, ui = ui, action_name = opts.action_name, on_cancel = drop, on_refused = drop }, again)
+    if not opts.attached then return true end
     -- An action run from a chat about an X-Ray entry sends the entry (B839):
     -- what its X-Ray was built from joins what the action itself wants, for
     -- the entry's own book
     local entry_kinds, entry_amounts = DataAccess.xrayChatKinds(cf, action, provider)
     if pictures and pictures.path ~= path then
         if askForOtherBook(plugin, pictures, { features = cf, provider = provider, ui = ui,
-            action_name = opts.action_name, on_cancel = drop, on_refused = drop }, run_fn) then return true end
+            action_name = opts.action_name, on_cancel = drop, on_refused = drop }, again) then return true end
         pictures = nil
     end
     local picture_kinds, picture_amounts = DataAccess.pictureKinds(pictures and pictures.records)
@@ -1575,12 +1684,13 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn,
         local entry_path = type(cf._xray_entry_book) == "string" and cf._xray_entry_book or path
         for _idx, n in ipairs(DataAccess.needsFor(nil, { features = cf, provider = provider,
                 path = entry_path, ui = ui, kinds = entry_kinds })) do
-            if at[n.kind] then
-                if n.required then list[at[n.kind]].required = true end
-            else
-                list[#list + 1] = n
+            local have = at[n.kind] and list[at[n.kind]]
+            if have and n.required then have.required = true end
+            if not have then list[#list + 1] = n end
+            if not have or have.attached_only then
                 -- (the action sends none of this kind itself: the line names the entry)
                 amounts[n.kind] = entry_amounts[n.kind] or amounts[n.kind]
+                if have then have.attached_only = nil end
             end
         end
         return withPictures(list)
@@ -1726,13 +1836,18 @@ end
 --- pictures that go with it (B085): their line among the others, what they
 --- show, and where nothing is asked the notice that is shown once.
 --- @param opts table  withAccess's, with `kinds` and `amounts` (the pictures
----   are added to both)
+---   are added to both), and `attached`, the list of what is
 --- @param pictures table|nil  PictureMenu.ofMessage's { records, path = the
 ---   book they are of }
 --- @return boolean true when something is up (go runs after an answer,
 ---   opts.on_cancel or opts.on_refused after anything else)
 function DataAccess.askForMessage(plugin, opts, pictures, go)
     opts.run_label = _("Send")
+    local own = DataAccess.attachedToAsk(plugin, opts, function()
+        if not DataAccess.askForMessage(plugin, opts, pictures, go) then go() end
+    end)
+    if not own then return true end
+    opts.attached = own
     if pictures and pictures.path ~= opts.path then
         if askForOtherBook(plugin, pictures, opts, function()
             if not DataAccess.askForMessage(plugin, opts, nil, go) then go() end

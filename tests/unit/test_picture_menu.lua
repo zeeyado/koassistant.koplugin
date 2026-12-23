@@ -931,15 +931,12 @@ TestRunner:test("the same menu on a picture's own list (B965): no note there, no
     rec:tap("Close")
     TestRunner:assertEqual(Attachments.labels(own), "Notebook (this book)")
     TestRunner:assertEqual(Attachments.count(), 1)
-    -- the chat's menu is as it was: the Note row, and a pick that asks
+    -- the chat's menu has the Note row too (what its picks do: test_attach_asks)
     reset({})
     Dialogs.showAttachMenu({ configuration = { provider = "anthropic", features = stored }, ui = ui, plugin = plugin,
         document_path = BOOK, chips_book_or_highlight = true }).open()
     has(table.concat(rec:texts(), " | "), "Text file… | Note… | Cancel")
     TestRunner:assertEqual(titleOf(rec:top()), "Attach to this chat")
-    rec:tap("Notebook (this book)")
-    has(titleOf(rec:top()), "Attach will send to")
-    Attachments.clear()
 end)
 
 TestRunner:test("a page picked for a picture goes on that picture's list", function()

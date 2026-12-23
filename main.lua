@@ -11052,23 +11052,32 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                   self_ref:getProviderDisplayName(maker), self_ref:getProviderDisplayName(da_target.provider))
               end
             end
-            local da_needs = DA.needsFor(action, da_opts)
-            local da_plan = DA.plan(da_needs)
-            if da_plan.refused or #da_plan.asked > 0 then
-              da_opts.needs = da_needs
-              DA.withAccess(self_ref, action, da_opts, function(granted)
-                state.data_once = granted and granted.once or nil
-                -- an answered question carried the unread note; one that found
-                -- nothing left to ask after More… did not: the confirm then
-                if granted and granted.asked then
-                  afterConsent()
-                else
-                  confirmUnreadScope(covers_unread, afterConsent)
-                end
-              end)
-            else
-              confirmUnreadScope(covers_unread, afterConsent)
+            -- What is attached in the window the popup was opened from is part
+            -- of the same question (B1025): another one after the run's search
+            -- of the text would come too late
+            da_opts.attached = require("koassistant.request.attachments").forRun(action, da_target.features)
+            local function askAtRun()
+              da_opts.attached = DA.attachedToAsk(self_ref, da_opts, askAtRun)
+              if not da_opts.attached then return end
+              local da_needs = DA.needsFor(action, da_opts)
+              local da_plan = DA.plan(da_needs)
+              if da_plan.refused or #da_plan.asked > 0 then
+                da_opts.needs = da_needs
+                DA.withAccess(self_ref, action, da_opts, function(granted)
+                  state.data_once = granted and granted.once or nil
+                  -- an answered question carried the unread note; one that found
+                  -- nothing left to ask after More… did not: the confirm then
+                  if granted and granted.asked then
+                    afterConsent()
+                  else
+                    confirmUnreadScope(covers_unread, afterConsent)
+                  end
+                end)
+              else
+                confirmUnreadScope(covers_unread, afterConsent)
+              end
             end
+            askAtRun()
           end,
         },
       }) },

@@ -3539,26 +3539,13 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     -- picture's own book's goes into the run's one question; another book's is
     -- asked for by itself, before it, since that book's settings decide (its
     -- answer on a copy of the run's features: an allowance is one book's)
-    local judged_by, other_books, own_asked = {}, {}, {}
-    for _idx, e in ipairs(attached) do
-        local at = run_features
-        if not ImageGenerator.attachedAllowed(e, run_features, recipients, opts.ui) then
-            if e.path == path then
-                own_asked[#own_asked + 1] = e
-            else
-                local key = e.path or ""
-                local group = other_books[key]
-                if not group then
-                    group = { path = e.path, features = {}, entries = {} }
-                    for k, v in pairs(run_features) do group.features[k] = v end
-                    other_books[key] = group
-                    other_books[#other_books + 1] = group
-                end
-                group.entries[#group.entries + 1] = e
-                at = group.features
-            end
-        end
-        judged_by[e] = at
+    local own_asked, other_books = Attachments.toAsk(attached, run_features, recipients, path, opts.ui)
+    local judged_by = {}
+    for _idx, e in ipairs(attached) do judged_by[e] = run_features end
+    for _idx, group in ipairs(other_books) do
+        group.features = {}
+        for k, v in pairs(run_features) do group.features[k] = v end
+        for _e, e in ipairs(group.entries) do judged_by[e] = group.features end
     end
     local DataAccess = require("koassistant.ui.data_access")
     local own_kinds, own_amounts, own_shows = DataAccess.attachedKinds(own_asked)
