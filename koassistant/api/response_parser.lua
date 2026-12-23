@@ -71,6 +71,7 @@ local NORMAL_STOPS = {
     pause_turn = true,
     STOP = true, MAX_TOKENS = true,                                            -- Gemini
     model_length = true,                                                       -- Mistral's "length"
+    COMPLETE = true, STOP_SEQUENCE = true, TOOL_CALL = true,                   -- Cohere (and MAX_TOKENS)
     -- "The model wrote its end-of-sequence token": a natural stop by its
     -- meaning, as text-generation-inference servers spell it. Unknown to this
     -- list, it marked every whole answer of such a server as stopped early,
@@ -1433,7 +1434,8 @@ local RESPONSE_TRANSFORMERS = {
     cohere = function(response)
         -- Cohere v2 API response format
         if response.error then
-            return false, response.message or response.error or "Unknown error"
+            return false, str(response.message)
+                or require("koassistant.api.base").errorSentence(response) or "Unknown error"
         end
         -- Cohere v2 returns message.content as array of content blocks.
         -- Reasoning models (command-a-reasoning) put a {type="thinking"} block
@@ -1460,15 +1462,17 @@ local RESPONSE_TRANSFORMERS = {
                     if text ~= "" and response.finish_reason == "MAX_TOKENS" then
                         text = text .. ResponseParser.TRUNCATION_NOTICE
                     end
-                    return true, text, reasoning
+                    return true, ResponseParser.withStopNotice(text, response.finish_reason), reasoning
                 end
             elseif type(content) == "string" then
                 if content ~= "" and response.finish_reason == "MAX_TOKENS" then
                     content = content .. ResponseParser.TRUNCATION_NOTICE
                 end
-                return true, content
+                return true, ResponseParser.withStopNotice(content, response.finish_reason)
             end
         end
+        local abnormal = ResponseParser.abnormalStop(response.finish_reason)
+        if abnormal then return false, ResponseParser.stopError(abnormal) end
         return false, "Unexpected response format"
     end,
 

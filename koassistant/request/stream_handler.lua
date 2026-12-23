@@ -2791,13 +2791,20 @@ function StreamHandler:checkIfTruncated(event)
         return true
     end
 
+    -- Cohere format: the closing event, delta.finish_reason = "MAX_TOKENS"
+    if event.type == "message-end" and type(event.delta) == "table"
+            and event.delta.finish_reason == "MAX_TOKENS" then
+        return true
+    end
+
     return false
 end
 
 --- The abnormal finish reason an event carries, if any (parity audit F059/F276):
 --- OpenAI choices[].finish_reason, Anthropic message_delta.delta.stop_reason,
---- Gemini candidates[].finishReason, or a Gemini promptFeedback.blockReason
---- (the prompt itself rejected: no candidates ever arrive).
+--- Gemini candidates[].finishReason, a Gemini promptFeedback.blockReason
+--- (the prompt itself rejected: no candidates ever arrive), or Cohere's
+--- message-end.delta.finish_reason, with the words it puts beside ERROR.
 --- @param event table Parsed JSON event
 --- @return string|nil
 function StreamHandler:abnormalStopReason(event)
@@ -2807,6 +2814,12 @@ function StreamHandler:abnormalStopReason(event)
     if not reason and type(event.delta) == "table"
             and (event.type == "message_delta" or event.type == "message_stop") then
         reason = event.delta.stop_reason
+    end
+    if not reason and type(event.delta) == "table" and event.type == "message-end" then
+        reason = event.delta.finish_reason
+        if reason == "ERROR" and type(event.delta.error) == "string" and event.delta.error ~= "" then
+            reason = "ERROR: " .. event.delta.error
+        end
     end
     local candidate = event.candidates and event.candidates[1]
     if not reason and type(candidate) == "table" then
@@ -3028,6 +3041,17 @@ function StreamHandler:extractContentFromSSE(event)
         if anthropic_delta.text then
             return anthropic_delta.text, nil
         end
+    end
+
+    -- Cohere format: delta.message.content, a table with a piece of the text or
+    -- of the thinking (content-start's is empty; a citation has no content)
+    local cohere_message = type(event.delta) == "table" and event.delta.message
+    local cohere_content = type(cohere_message) == "table" and cohere_message.content
+    if type(cohere_content) == "table" then
+        local text, thinking = cohere_content.text, cohere_content.thinking
+        if type(text) ~= "string" or text == "" then text = nil end
+        if type(thinking) ~= "string" or thinking == "" then thinking = nil end
+        if text or thinking then return text, thinking end
     end
 
     -- Anthropic message event: content[0].text or content[0].thinking

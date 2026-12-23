@@ -205,6 +205,101 @@ TestRunner:test("the reasoning's tokens are counted, shown or not", function()
         "a model that did not reason")
 end)
 
+-- Cohere's v2 events (B1028): no other provider's shape, so until 2026-12-23 a
+-- streamed answer of theirs came out empty. The lines are built as their server
+-- sends them (the recorded streams of langchain-cohere's own tests, 2024 and
+-- 2026, and the provider's API description).
+TestRunner:suite("Cohere format")
+
+local function cohereEvents(...)
+    local json = require("json")
+    local events = {}
+    for i, line in ipairs({ ... }) do events[i] = json.decode(line) end
+    return events
+end
+
+--- What the reader sees of a stream: its text and its reasoning put together
+local function readAll(events)
+    local text, reasoning = {}, {}
+    for _idx, event in ipairs(events) do
+        local content, thought = extractContentFromSSE(event)
+        if content then text[#text + 1] = content end
+        if thought then reasoning[#reasoning + 1] = thought end
+    end
+    return table.concat(text), table.concat(reasoning), #text, #reasoning
+end
+
+local START = '{"id":"3ec8","type":"message-start","delta":{"message":{"role":"assistant","content":[],"tool_plan":"","tool_calls":[],"citations":[]}}}'
+local function ending(delta) return '{"type":"message-end","delta":' .. delta .. '}' end
+
+TestRunner:test("an answer's text, piece by piece, and nothing from the events around it", function()
+    local text, reasoning, pieces = readAll(cohereEvents(START,
+        '{"type":"content-start","index":0,"delta":{"message":{"content":{"type":"text","text":""}}}}',
+        '{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"The"}}}}',
+        '{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":" lamp"}}}}',
+        '{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":" is lit."}}}}',
+        '{"type":"content-end","index":0}',
+        ending('{"finish_reason":"COMPLETE","usage":{"billed_units":{"input_tokens":4,"output_tokens":5},"tokens":{"input_tokens":70,"output_tokens":5}}}')))
+    TestRunner:assertEqual(text, "The lamp is lit.")
+    TestRunner:assertEqual(pieces, 3, "an empty piece is no piece")
+    TestRunner:assertEqual(reasoning, "")
+end)
+
+TestRunner:test("a reasoning model's thinking apart from its answer", function()
+    local text, reasoning, _pieces, thoughts = readAll(cohereEvents(START,
+        '{"type":"content-start","index":0,"delta":{"message":{"content":{"type":"thinking","thinking":""}}}}',
+        '{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":"Who lit"}}}}',
+        '{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":" it?"}}}}',
+        '{"type":"content-end","index":0}',
+        '{"type":"content-start","index":1,"delta":{"message":{"content":{"type":"text","text":""}}}}',
+        '{"type":"content-delta","index":1,"delta":{"message":{"content":{"text":"The keeper."}}}}',
+        '{"type":"content-end","index":1}'))
+    TestRunner:assertEqual(text, "The keeper.")
+    TestRunner:assertEqual(reasoning, "Who lit it?")
+    TestRunner:assertEqual(thoughts, 2)
+end)
+
+TestRunner:test("how it ended: whole, cut, or stopped with the provider's reason", function()
+    local function says(delta)
+        local event = cohereEvents(ending(delta))[1]
+        return StreamHandler:checkIfTruncated(event), StreamHandler:abnormalStopReason(event)
+    end
+    for _idx, whole in ipairs({ "COMPLETE", "STOP_SEQUENCE", "TOOL_CALL" }) do
+        local cut, abnormal = says('{"finish_reason":"' .. whole .. '"}')
+        TestRunner:assertEqual(cut, false, whole)
+        TestRunner:assertNil(abnormal, whole)
+    end
+    local cut, abnormal = says('{"finish_reason":"MAX_TOKENS"}')
+    TestRunner:assertEqual(cut, true, "MAX_TOKENS is a cut")
+    TestRunner:assertNil(abnormal, "and no other fault")
+    cut, abnormal = says('{"finish_reason":"TIMEOUT"}')
+    TestRunner:assertEqual(cut, false)
+    TestRunner:assertEqual(abnormal, "TIMEOUT")
+    cut, abnormal = says('{"finish_reason":"ERROR","error":"generation failed upstream"}')
+    TestRunner:assertEqual(cut, false)
+    TestRunner:assertEqual(abnormal, "ERROR: generation failed upstream")
+    -- a piece of the answer ends nothing
+    local piece = cohereEvents('{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"The"}}}}')[1]
+    TestRunner:assertEqual(StreamHandler:checkIfTruncated(piece), false)
+    TestRunner:assertNil(StreamHandler:abnormalStopReason(piece))
+end)
+
+TestRunner:test("its tokens are counted, streamed and whole", function()
+    local DebugUtils = require("koassistant.core.debug_utils")
+    local usage = '"usage":{"billed_units":{"input_tokens":263,"output_tokens":156},'
+        .. '"tokens":{"input_tokens":500,"output_tokens":156},"cached_tokens":480}'
+    for what, line in pairs({
+        streamed = ending('{"finish_reason":"COMPLETE",' .. usage .. '}'),
+        whole = '{"id":"3ec8","finish_reason":"COMPLETE","message":{"role":"assistant","content":[{"type":"text","text":"Lit."}]},' .. usage .. '}',
+    }) do
+        local got = DebugUtils.extractUsage(cohereEvents(line)[1])
+        TestRunner:assertEqual(got and got.input_tokens, 500, what)
+        TestRunner:assertEqual(got.output_tokens, 156, what)
+        TestRunner:assertEqual(got.total_tokens, 656, what)
+        TestRunner:assertEqual(got.cache_read, 480, what)
+    end
+end)
+
 -- Test DeepSeek format (reasoning_content)
 -- Note: extractContentFromSSE returns (content, reasoning_content) - two values
 TestRunner:suite("DeepSeek format")

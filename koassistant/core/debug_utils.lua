@@ -247,16 +247,19 @@ function DebugUtils.extractUsage(response)
         }
     end
 
-    -- Cohere: { meta: { tokens: { input_tokens, output_tokens } } }
-    local cohere = tbl(response.meta) and tbl(response.meta.tokens) or nil
-    if cohere then
-        local input = num(cohere.input_tokens)
-        local output = num(cohere.output_tokens)
+    -- Cohere: { usage: { tokens: { input_tokens, output_tokens }, cached_tokens } };
+    -- the closing SSE event has it under `delta`
+    local cohere = usage or (tbl(response.delta) and tbl(response.delta.usage)) or nil
+    local tokens = cohere and tbl(cohere.tokens) or nil
+    if tokens then
+        local input = num(tokens.input_tokens)
+        local output = num(tokens.output_tokens)
         if input or output then
             return {
                 input_tokens = input,
                 output_tokens = output,
                 total_tokens = (input or 0) + (output or 0),
+                cache_read = num(cohere.cached_tokens),
             }
         end
     end

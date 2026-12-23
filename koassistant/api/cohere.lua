@@ -155,12 +155,12 @@ function CohereHandler:query(message_history, config)
             DebugUtils.print("Cohere Parsed Response:", response, config)
         end
 
-        local parse_success, result = ResponseParser:parseResponse(response, "cohere")
+        local parse_success, result, reasoning = ResponseParser:parseResponse(response, "cohere")
         if not parse_success then
             return false, "Error: " .. result
         end
 
-        return true, result
+        return true, result, reasoning
     end
 
     return {

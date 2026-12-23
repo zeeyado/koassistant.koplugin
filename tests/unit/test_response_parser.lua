@@ -520,6 +520,46 @@ TestRunner:test("handles error response", function()
     TestRunner:assertEqual(result, "Rate limited", "error message")
 end)
 
+-- Its own words for how an answer ended (B1028; the stream's side of the same
+-- rule: test_streaming_parser, "Cohere format")
+TestRunner:test("a whole answer that stopped early says so, one that failed names the reason", function()
+    local function answer(content, reason)
+        return ResponseParser:parseResponse({ message = { content = content }, finish_reason = reason }, "cohere")
+    end
+    for _idx, reason in ipairs({ "COMPLETE", "STOP_SEQUENCE", "TOOL_CALL" }) do
+        local ok, text = answer({ { type = "text", text = "Lit." } }, reason)
+        TestRunner:assertTrue(ok and text == "Lit.", reason .. " is a whole answer")
+    end
+    for _idx, content in ipairs({ "Lit.", { { type = "text", text = "Lit." } } }) do
+        local ok, text = answer(content, "TIMEOUT")
+        TestRunner:assertEqual(ok and text, "Lit." .. ResponseParser.stopNotice("TIMEOUT"), type(content))
+        TestRunner:assertTrue(ResponseParser.isIncomplete(text), "and is never saved as whole")
+        ok, text = answer(content, "MAX_TOKENS")
+        TestRunner:assertEqual(ok and text, "Lit." .. ResponseParser.TRUNCATION_NOTICE, "one notice for a cut, never two")
+    end
+    local ok, err = answer({}, "ERROR")
+    TestRunner:assertFalse(ok, "nothing came before it failed")
+    TestRunner:assertEqual(err, ResponseParser.stopError("ERROR"))
+end)
+
+TestRunner:test("with streaming off a reasoning model's thinking reaches the window too", function()
+    local Cohere = require("koassistant.api.cohere")
+    local own = rawget(Cohere, "backgroundRequest")
+    Cohere.backgroundRequest = function() return function() end end
+    local ok, run = pcall(Cohere.query, Cohere, { { role = "user", content = "Who lit it?" } },
+        { api_key = "test", features = { enable_streaming = false } })
+    Cohere.backgroundRequest = own
+    TestRunner:assertTrue(ok and run._non_streaming, "asked for in one piece: " .. tostring(run))
+    local done, text, thinking = run._response_parser({ finish_reason = "COMPLETE", message = { content = {
+        { type = "thinking", thinking = "One lamp, one hand." }, { type = "text", text = "The keeper." } } } })
+    TestRunner:assertEqual(done and text, "The keeper.")
+    TestRunner:assertEqual(thinking, "One lamp, one hand.")
+    -- an error that is a table (a gateway in OpenAI's shape) is put in words, never joined to a string
+    local failed, err = run._response_parser({ error = { message = "no such model" } })
+    TestRunner:assertEqual(failed, false)
+    TestRunner:assertEqual(err, "Error: no such model")
+end)
+
 -- Test Z.AI format (custom transformer with reasoning_content + web search)
 TestRunner:suite("Z.AI")
 
