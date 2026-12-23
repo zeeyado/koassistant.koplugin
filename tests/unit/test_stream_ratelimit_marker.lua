@@ -1360,6 +1360,15 @@ TestRunner:test("a line that cannot be read is logged by its length, never its t
     local log = table.concat(lines, "\n")
     TestRunner:assertTrue(log:find("unreadable", 1, true) ~= nil, "it is said: " .. log)
     TestRunner:assertTrue(not log:find("wint", 1, true), "without the words of the answer: " .. log)
+    -- a server that answers with bare text, or whose events a line break cuts
+    -- in two: the rest is no event at all (B381)
+    for _idx, wire in ipairs({ "The toll was set by hand.\nIn the first winter.\n",
+            chunk("The toll") .. 'data: {"choices":[{"index":0,"delta":{"content":" was set\nin the first winter"}}]}\n\n' }) do
+        log = require("log_tap").of(function() runStream(wire) end)
+        TestRunner:assertTrue(log:find("bytes", 1, true) ~= nil, "it is said, by its length: " .. log)
+        TestRunner:assertTrue(not log:find("winter", 1, true) and not log:find("toll", 1, true),
+            "a line that is no event, without its words: " .. log)
+    end
 end)
 
 TestRunner:suite("a stream sent to the background (B930)")

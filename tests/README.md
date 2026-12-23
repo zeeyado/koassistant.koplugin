@@ -639,6 +639,7 @@ tests/
 │   ├── koamock.lua            # The mock_series fixture as parsed test data
 │   ├── paged_text_doc.lua     # A reflowable document made of one text and the places its pages start (blank pages too)
 │   ├── markdown_samples.lua   # Markdown of every shape an answer takes (the stream view's piece-by-piece conversion)
+│   ├── log_tap.lua            # What a step writes into the log: every line of the logger and every print
 │   ├── test_runner.lua        # Assertion/reporting harness every unit file uses
 │   ├── test_helpers.lua       # Integration-test helpers (sync HTTP instead of KOReader subprocesses)
 │   ├── vision_probe.lua       # model_audit.lua --vision: which models read a picture, its price, its judge

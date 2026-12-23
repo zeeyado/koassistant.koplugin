@@ -411,6 +411,21 @@ local function socketReason(reason)
     return reason
 end
 
+--- An address as the log may hold it, which stands in every reader's crash.log:
+--- the server and the path. Never a name, a password or what follows a "?" (a
+--- custom server's address can carry the reader's key there), and a piece of the
+--- path as long as a key is cut to its first letters.
+--- @param url string the address asked
+--- @return string
+function BaseHandler.addressForLog(url)
+    local server, path = tostring(url):match("^(%a+://[^/?#]+)([^?#]*)")
+    if not server then return "(an address without http:// or https://)" end
+    path = path:gsub("[^/]+", function(piece)
+        if #piece > 30 then return piece:sub(1, 4) .. "..." end
+    end)
+    return server:gsub("//.*@", "//") .. path
+end
+
 --- What is said of a server that gave no answer at all: its name and the
 --- socket's reason. Never the rest of the address, which can hold a key
 --- (Gemini's list of models), the reader's text (Google's translator) or a
@@ -946,7 +961,7 @@ function BaseHandler:backgroundRequest(url, headers, body)
                     local broke_off = readBody(ssl_sock, is_chunked, length,
                         function(piece) ffiutil.writeToFD(child_write_fd, piece) end)
                     if broke_off then
-                        logger.warn("Background request broke off:", broke_off, "url:", url)
+                        logger.warn("Background request broke off:", broke_off, "url:", BaseHandler.addressForLog(url))
                         ffiutil.writeToFD(child_write_fd, string.format("\r\n%s%s\n\n",
                             self.PROTOCOL_NON_200, BaseHandler.lostConnection(broke_off)))
                     end
@@ -1002,12 +1017,13 @@ function BaseHandler:backgroundRequest(url, headers, body)
 
                 if not ok then
                     local err_msg = tostring(code)
-                    logger.warn("Background request error:", err_msg, "url:", url)
+                    logger.warn("Background request error:", err_msg, "url:", BaseHandler.addressForLog(url))
                     ffiutil.writeToFD(child_write_fd,
                         string.format("\r\n%sConnection error: %s\n\n",
                             self.PROTOCOL_NON_200, err_msg))
                 elseif code ~= 200 then
-                    logger.warn("Background request non-200:", code, "status:", status, "url:", url)
+                    logger.warn("Background request non-200:", code, "status:", status,
+                        "url:", BaseHandler.addressForLog(url))
                     local numeric_code = tonumber(code)
                     if not numeric_code then
                         -- luasocket signals a transport failure as nil + an error

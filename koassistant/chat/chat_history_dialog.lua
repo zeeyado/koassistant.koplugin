@@ -573,7 +573,7 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
     logger.dbg("Chat history: Creating menu items for " .. #documents .. " documents")
 
     for doc_idx, doc in ipairs(documents) do
-        logger.dbg("Chat history: Document - title: " .. (doc.title or "nil") .. ", author: " .. (doc.author or "nil"))
+        logger.dbg("Chat history: Document:", doc.path)
 
         -- Fix S (2026-08-17): count and timestamp come from the documents
         -- array (index-backed) — no per-row sidecar/store parse. v1 documents
@@ -629,7 +629,7 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
             mandatory_dim = true,
             help_text = help_text,
             callback = function()
-                logger.dbg("Document selected: " .. captured_doc.title)
+                logger.dbg("Document selected:", captured_doc.path)
                 -- Save document list page for back navigation
                 if self_ref.current_menu then
                     nav_context.documents_page = self_ref.current_menu.page
@@ -732,7 +732,7 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
     local self_ref = self
 
     for i, chat in ipairs(chats) do
-        logger.dbg("Chat " .. i .. " ID: " .. (chat.id or "unknown") .. " - " .. (chat.title or "Untitled"))
+        logger.dbg("Chat " .. i .. " ID: " .. (chat.id or "unknown"))
 
         local date_str = os.date("%Y-%m-%d %H:%M", chat.timestamp or 0)
         local title = listTitle(chat, "Untitled", nav_context.filter_launched_from)
@@ -786,7 +786,7 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
                     nav_context.select_mode.on_select(entry)
                     return
                 end
-                logger.dbg("Chat selected: " .. (captured_chat.id or "unknown") .. " - " .. (captured_chat.title or "Untitled"))
+                logger.dbg("Chat selected: " .. (captured_chat.id or "unknown"))
                 self_ref:showChatOptions(ui, document.path, captured_chat, chat_history_manager, config, document, nav_context, function()
                     self_ref:showChatsForDocument(ui, document, chat_history_manager, config, nav_context)
                 end)

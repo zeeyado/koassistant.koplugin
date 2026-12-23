@@ -159,7 +159,7 @@ A long press on any reset row shows exactly what it resets and keeps. The option
 
 ## Debug mode
 
-**Settings → Advanced → Console Debug** is the switch that fills `crash.log` for a bug report: KOAssistant's own tracing is silent by default, and this turns it on without raising KOReader's global log level. **Show Debug in Chat** shows the messages sent and the provider, model and settings used, above the conversation in the chat window. What each shows, and the token usage line: [Advanced Configuration and Development](Advanced-Configuration-and-Development#debugging).
+**Settings → Advanced → Console Debug** is the switch that fills `crash.log` for a bug report: KOAssistant's own tracing is silent by default, and this turns it on without raising KOReader's global log level. With it on, the log holds your questions and the answers (never your API keys): look through it before you post it. **Show Debug in Chat** shows the messages sent and the provider, model and settings used, above the conversation in the chat window. What each shows, and the token usage line: [Advanced Configuration and Development](Advanced-Configuration-and-Development#debugging).
 
 ## Related
 

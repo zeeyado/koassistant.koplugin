@@ -122,6 +122,15 @@ local function decodeResponseBody(text)
     return parsed
 end
 
+--- What a body that cannot be read looks like, in a word for the log: a page a
+--- proxy put in the way, an answer cut in half. Its text is an answer's.
+local function kindOfBody(text)
+    if text:find("^%s*<") then return "a web page" end
+    if text:find("^%s*data:") or text:find("^%s*event:") then return "an event stream" end
+    if text:find("^%s*[%[{]") then return text:find("[%]}]%s*$") and "JSON" or "JSON, cut off" end
+    return "text"
+end
+
 -- read(2) errno values. Kept as literals for the same reason the O_NONBLOCK line
 -- in the poll setup below does it: older KOReader builds shipped a Linux-only
 -- posix cdef. EINTR is 4 everywhere; EAGAIN == EWOULDBLOCK on both platforms.
@@ -513,10 +522,12 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
             finish(false, nil, T(_("Empty response from %1. Please try again."), provider))
             return
         elseif decode_err then
-            -- 200 chars stopped inside the HTTP headers, so a 200-with-unparseable-body
-            -- (the 2026-08-18 X-Ray case) could not be diagnosed at all. This is a
-            -- rare failure path; 2000 buys the start of the body without spamming.
-            logger.warn("Failed to parse non-streaming response:", full_response:sub(1, 2000))
+            -- Its size and its kind in every log; the text, which holds the
+            -- answer's words, with Console Debug alone (2000 bytes: 200 stopped
+            -- inside the headers, and the 2026-08-18 X-Ray could not be diagnosed)
+            logger.warn("Failed to parse non-streaming response:", #full_response, "bytes,",
+                kindOfBody(full_response))
+            logger.dbg("Unparsed response:", full_response:sub(1, 2000))
             finish(false, nil, "Failed to parse response from " .. provider)
             return
         end

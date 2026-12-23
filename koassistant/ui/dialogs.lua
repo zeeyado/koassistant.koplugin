@@ -4636,9 +4636,6 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- Build data for consolidated message
     logger.dbg("KOAssistant: buildConsolidatedMessage - highlightedText:", highlightedText and #highlightedText or "nil/empty")
     logger.dbg("KOAssistant: config.features.book_metadata=", config.features and config.features.book_metadata and "present" or "nil")
-    if config.features and config.features.book_metadata then
-        logger.dbg("KOAssistant: book_metadata.title=", config.features.book_metadata.title or "nil")
-    end
     -- Consume X-Ray context prefix (transient flag set by action buttons from chatAboutItem)
     local xray_prefix = config.features and config.features._xray_context_prefix
     if config.features then config.features._xray_context_prefix = nil end
@@ -6316,7 +6313,8 @@ if prune_book_text then
                     -- AI returned error (e.g., "I don't recognize this work") — show as plain text, skip caching
                     display_answer = parsed.error
                     cache_answer = nil  -- Signal to skip caching below
-                    logger.warn("KOAssistant: X-Ray returned error response, skipping cache:", parsed.error)
+                    logger.warn("KOAssistant: X-Ray returned error response, skipping cache:",
+                        #tostring(parsed.error), "bytes")
                 elseif parsed and not using_cache and not XrayParser.hasEntityContent(parsed) then
                     -- Round 28 (#90 field report): a CREATE that parsed but holds no
                     -- entity categories (e.g. a lone current_state — seen from
@@ -7425,7 +7423,7 @@ if prune_book_text then
                 break
             end
         end
-        logger.dbg("KOAssistant: naming canon injected into X-Ray create, source:", src.title)
+        logger.dbg("KOAssistant: naming canon injected into X-Ray create, source:", src.file)
     end
 
     -- Background auto-update: no dialogs may fire. The only chain step reachable on an
@@ -8389,7 +8387,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 author = doc_author,
                 file = doc_file
             }
-            logger.dbg("KOAssistant: " .. ctx_label .. " chat launched from book - " .. doc_title)
+            logger.dbg("KOAssistant: " .. ctx_label .. " chat launched from book -", doc_file)
         else
             logger.dbg("KOAssistant: " .. ctx_label .. " chat with no launch context")
         end
@@ -8422,7 +8420,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- prompt says so instead of calling the file name the title
             title_from_filename = not (ui_doc_props and ui_doc_props.title and ui_doc_props.title ~= "") or nil,
         }
-        logger.dbg("KOAssistant: Document context - title: " .. (book_metadata.title or "nil") .. ", author: " .. (book_metadata.author or "nil"))
+        logger.dbg("KOAssistant: Document context -", document_path)
     elseif configuration and configuration.features and configuration.features.book_metadata then
         -- File browser context, use metadata from configuration
         book_metadata = {
@@ -8437,7 +8435,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- was: another book, or the file browser (as a general chat does)
             launch_context = require("koassistant.ui.window_chat").launchContext(document_path)
         end
-        logger.dbg("KOAssistant: File browser context - title: " .. (book_metadata.title or "nil") .. ", author: " .. (book_metadata.author or "nil"))
+        logger.dbg("KOAssistant: File browser context -", document_path)
     else
         logger.dbg("KOAssistant: No metadata available in either context")
         -- a chat about text selected in a window of no book (a general or a
@@ -13871,7 +13869,7 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
         local trimmed = require("koassistant.xray.xray_parser").trimEdgePunctuation(query)
         if trimmed ~= "" then query = trimmed end
     end
-    logger.dbg("KOAssistant: Local X-Ray lookup for: " .. tostring(query))
+    logger.dbg("KOAssistant: Local X-Ray lookup for", #tostring(query), "bytes")
 
     if not document_path then
         UIManager:show(InfoMessage:new{
@@ -14537,9 +14535,6 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     logger.dbg("KOAssistant: Executing quick action - " .. (action.text or action.id))
     logger.dbg("KOAssistant: executeDirectAction - configuration.features.book_metadata=",
                configuration and configuration.features and configuration.features.book_metadata and "present" or "nil")
-    if configuration and configuration.features and configuration.features.book_metadata then
-        logger.dbg("KOAssistant: executeDirectAction - book_metadata.title=", configuration.features.book_metadata.title or "nil")
-    end
 
     -- Get document info if available
     local document_path = nil

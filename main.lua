@@ -1293,7 +1293,7 @@ function AskGPT:compareSelectedBooks(selected_files)
         authors = authors:gsub("\n", ", ")
       end
 
-      logger.dbg("KOAssistant: Book info - Title: " .. tostring(title) .. ", Authors: " .. tostring(authors))
+      logger.dbg("KOAssistant: Book info - title of", #title, "bytes, authors of", #(authors or ""))
 
       table.insert(books_info, {
         title = title,
@@ -1324,17 +1324,12 @@ function AskGPT:compareSelectedBooks(selected_files)
     end
   end
   
-  logger.dbg("KOAssistant: Books list for comparison:")
-  for i, book_str in ipairs(books_list) do
-    logger.dbg("  " .. book_str)
-  end
-  
   -- Build the book context that will be used by the multi_file_browser prompts
   local prompt_text = string.format("Selected %d books for comparison:\n\n%s",
                                     #books_info,
                                     table.concat(books_list, "\n"))
 
-  logger.dbg("KOAssistant: Book context for comparison: " .. prompt_text)
+  logger.dbg("KOAssistant: Book context for comparison:", #books_list, "books,", #prompt_text, "bytes")
 
   -- Ensure features exists
   configuration.features = configuration.features or {}
@@ -22481,7 +22476,7 @@ function AskGPT:syncDictionaryBypass()
           local Event = require("ui/event")
           self_ref.ui:handleEvent(Event:new("WordLookedUp", clean_word, book_title, false))
           vocab_added = true
-          logger.dbg("KOAssistant: Auto-added word to vocabulary builder (bypass): " .. clean_word)
+          logger.dbg("KOAssistant: Auto-added a word to the vocabulary builder (bypass),", #clean_word, "bytes")
         end
       end
 
@@ -23149,7 +23144,7 @@ function AskGPT:syncXrayMarks()
         name, box = require("koassistant.xray.xray_marks").tapTarget(self_ref, ges)
       end
       if name then
-        logger.dbg("KOAssistant: X-Ray mark tap - opening card for tapped text: " .. name)
+        logger.dbg("KOAssistant: X-Ray mark tap - opening card for a name of", #name, "bytes")
         -- The word box anchors the floating-popup card style
         self_ref:openXrayCard(name, box and { sboxes = { box } } or nil)
         return true

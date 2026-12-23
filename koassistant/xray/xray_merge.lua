@@ -2825,8 +2825,7 @@ function XrayMerge.executeCrossBook(opts)
     local source = opts.source
     -- One line per fold at DISPATCH (round 26): a fold could previously only be
     -- traced by reconstructing it from picker and extraction lines
-    logger.dbg("KOAssistant XrayMerge: folding", (source and source.title) or "?",
-        "into", opts.title or file)
+    logger.dbg("KOAssistant XrayMerge: folding", (source and source.file) or "?", "into", file)
     Dialogs.executeActionForResult(action, config.features.book_context or "", opts.ui, config,
         opts.plugin, bm,
         function(result, meta_or_err)
@@ -2874,7 +2873,7 @@ function XrayMerge.executeCrossBook(opts)
             -- plugin rather than an answer about the books. Nothing is written.
             if XrayParser.isEmptyDelta(result) then
                 logger.info("KOAssistant XrayMerge: fold into", file,
-                    "found NO OVERLAP with", (source and source.title) or "?")
+                    "found NO OVERLAP with", (source and source.file) or "?")
                 if opts.on_done then opts.on_done(true, nil, { no_overlap = true }) end
                 return
             end
@@ -3042,7 +3041,7 @@ function XrayMerge.runSeriesChain(opts)
         if opts.skip_done and (hop_status == "current" or hop_status == "unknown") then
             skipped = skipped + 1
             logger.dbg("KOAssistant XrayMerge: chain hop", idx, "skipped -",
-                src_c.title, "already folded into", tgt_c.title)
+                src_c.file, "already folded into", tgt_c.file)
             return step(idx + 1)
         end
         UIManager:show(Notification:new{
@@ -3159,7 +3158,7 @@ function XrayMerge.runFanIn(opts)
             { title = src.title, file = src.file, timestamp = fresh_src.timestamp })
         if opts.skip_done and (src_status == "current" or src_status == "unknown") then
             done_n = done_n + 1
-            logger.dbg("KOAssistant XrayMerge: fan-in skipped", src.title, "- already folded")
+            logger.dbg("KOAssistant XrayMerge: fan-in skipped", src.file, "- already folded")
             return step(idx + 1)
         end
         UIManager:show(Notification:new{

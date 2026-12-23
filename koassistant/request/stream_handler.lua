@@ -2744,12 +2744,13 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                             -- PROTOCOL_NON_200 marker; inserting it into result_buffer dumps
                             -- garbled JSON fragments into the viewer.
                             table.insert(error_body_lines, line)
-                            -- warn once per stream (issue #104: warn always reaches crash.log)
+                            -- warn once per stream (issue #104: warn always reaches
+                            -- crash.log), and its length alone: a line that is no
+                            -- event can be a piece of the answer
                             if #error_body_lines == 1 then
-                                logger.warn("Unrecognized line format:", line)
-                            else
-                                logger.dbg("Unrecognized line format:", line)
+                                logger.warn("Unrecognized line format:", #line, "bytes")
                             end
+                            logger.dbg("Unrecognized line:", line)
                         end
                     end
                 end

@@ -23,6 +23,9 @@ test, a picture, Google's translator, the OpenAI Subscription; B1031): it says
 which server and why, in words, and never hands on what had come of a half
 answer as if that were the reason.
 
+What of all this reaches the log (B381): a request's address without what may
+be a key in it, and an answer that cannot be read by its size and its kind.
+
 Run: lua tests/unit/test_lost_connection.lua  (or lua tests/run_tests.lua --unit)
 ]]
 
@@ -46,6 +49,7 @@ local BaseHandler = require("koassistant.api.base")
 local ffi, ffiutil = require("ffi"), require("ffi/util")
 local http, socket, ltn12 = require("socket.http"), require("socket"), require("ltn12")
 local TestRunner = require("test_runner"):new()
+local LogTap = require("log_tap")
 
 print("")
 print(string.rep("=", 50))
@@ -365,6 +369,53 @@ TestRunner:test("an answer in one piece that had come whole is one, however its 
     got = wholeAnswer("{}" .. LOST)
     TestRunner:assertFalse(got.success)
     TestRunner:assertTrue(got.why:find("Connection lost", 1, true) ~= nil, "an empty one says nothing: " .. got.why)
+end)
+
+TestRunner:test("the log names a request's address without what may be a key in it (B381)", function()
+    local KEYED = "https://reader:hush@api.example.com/relay/0123456789abcdef0123456789abcdef/v1/chat/completions?key=not-a-real-key#end"
+    local function answered(status)
+        return function()
+            ffi.os = "Linux"
+            http.request = function(request) request.sink("{}") request.sink(nil) return 1, status, {}, "HTTP/1.1 404 Not Found" end
+        end
+    end
+    for name, transport in pairs({
+        ["a server that cannot be reached"] = device({}, "connection refused"),
+        ["an answer that breaks off"] = device(PIECES, "closed"),
+        ["a refusal"] = answered(404),
+        ["the Mac's https, broken off"] = mac(CHUNKED, chunked(PIECES, "")),
+    }) do
+        local log = LogTap.of(function()
+            offline(transport, function() BaseHandler:backgroundRequest(KEYED, {}, "{}")(1, 1) end)
+        end)
+        TestRunner:assertTrue(log:find("https://api.example.com/relay/", 1, true) ~= nil
+            and log:find("/v1/chat/completions", 1, true) ~= nil, name .. ": the server and the path: " .. log)
+        for _idx, secret in ipairs({ "reader", "hush", "0123456789abcdef", "not-a-real-key", "#end" }) do
+            TestRunner:assertTrue(log:find(secret, 1, true) == nil, name .. ": never " .. secret .. ": " .. log)
+        end
+    end
+end)
+
+TestRunner:test("an answer that cannot be read: the log has its size and its kind, never its words (B381)", function()
+    local function logged(written)
+        local got
+        local log = LogTap.of(function() got = wholeAnswer(written) end)
+        TestRunner:assertFalse(got.success, "no answer")
+        return log
+    end
+    local half = ANSWER:sub(1, 72)
+    TestRunner:assertTrue(half:find("The toll was set", 1, true) ~= nil, "the fixture: words of the answer are in it")
+    for _idx, case in ipairs({
+        { half, "JSON, cut off" },
+        { ANSWER:gsub('"type":"text"', '"type";"text"'), "JSON" },
+        { "\n<!DOCTYPE html><html><body>The toll was set by hand.</body></html>", "a web page" },
+        { "data: " .. ANSWER .. "\n\n", "an event stream" },
+        { "The toll was set by hand.", "text" },
+    }) do
+        local log = logged(case[1])
+        TestRunner:assertEqual(log:match("Failed to parse[^\n]*: (%d+ bytes, [^\n]*)"), #case[1] .. " bytes, " .. case[2], log)
+        TestRunner:assertTrue(log:find("toll", 1, true) == nil, "without its words: " .. log)
+    end
 end)
 
 return TestRunner:summary()

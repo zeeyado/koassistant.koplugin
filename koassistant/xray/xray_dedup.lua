@@ -855,7 +855,7 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
     -- Merged after all: an earlier Never for the two no longer holds
     ActionCache.removeNeverMergePairs(opts.file, kept_apart)
 
-    logger.info("KOAssistant XrayDedup: merged", drop_name, "into", keep_name, "for", file)
+    logger.info("KOAssistant XrayDedup: merged two entries of", pair.cat_key, "for", file)
 
     -- Ladder sweep (round 18): built-but-uninstalled rungs replay the
     -- identity merge so a later install does not resurrect the split. Never

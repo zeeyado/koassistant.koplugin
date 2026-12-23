@@ -5071,8 +5071,8 @@ local function mergeArrayCategory(old_items, new_items, never_set, reader_names)
                 -- Rename fold: the new name IS the point — it stays primary
                 -- (the old one rides in aliases, it is the bridge we matched on)
                 lookup[key] = idx
-                logger.info("KOAssistant: X-Ray merge folded rename '"
-                    .. tostring(getItemSearchName(keep)) .. "' -> '" .. tostring(name) .. "'")
+                logger.info("KOAssistant: X-Ray merge folded a rename, a name of "
+                    .. #tostring(getItemSearchName(keep)) .. " bytes into one of " .. #tostring(name))
             end
             old_items[idx] = new_item
         else

@@ -164,9 +164,10 @@ function MessageBuilder.build(params)
 
     if logger then
         logger.dbg("MessageBuilder.build: context=", context, "data.highlighted_text=", data.highlighted_text and #data.highlighted_text or "nil/empty")
-        logger.dbg("MessageBuilder.build: data.book_metadata=", data.book_metadata and "present" or "nil", "data.book_title=", data.book_title or "nil")
+        logger.dbg("MessageBuilder.build: data.book_metadata=", data.book_metadata and "present" or "nil", "data.book_title=", data.book_title and #data.book_title or "nil")
         if data.book_metadata then
-            logger.dbg("MessageBuilder.build: book_metadata.title=", data.book_metadata.title or "nil", "author=", data.book_metadata.author or "nil")
+            logger.dbg("MessageBuilder.build: book_metadata.title=", data.book_metadata.title and #data.book_metadata.title or "nil",
+                "author=", data.book_metadata.author and #data.book_metadata.author or "nil")
         end
     end
 

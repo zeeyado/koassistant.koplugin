@@ -702,7 +702,7 @@ function ChatHistoryManager:getMostRecentChat()
     end
 
     if most_recent_chat and most_recent_doc_path then
-        logger.dbg("Found most recent chat: " .. (most_recent_chat.title or "Untitled") ..
+        logger.dbg("Found most recent chat: " .. (most_recent_chat.id or "unknown") ..
                    " with timestamp: " .. most_recent_timestamp)
         return most_recent_chat, most_recent_doc_path
     end
@@ -1373,7 +1373,7 @@ function ChatHistoryManager:saveChatToDocSettings(ui, chat_data)
     -- Track as last opened chat
     self:setLastOpenedChat(chat_data.document_path, chat_data.id)
 
-    logger.dbg("Saved chat to metadata.lua: " .. chat_data.id .. " (" .. chat_data.document_path .. ")")
+    logger.dbg("Saved chat: " .. chat_data.id .. " (" .. chat_data.document_path .. ")")
     return chat_data.id
 end
 
@@ -1412,7 +1412,7 @@ function ChatHistoryManager:getChatsFromDocSettings(ui)
         return (a.timestamp or 0) > (b.timestamp or 0)
     end)
 
-    logger.dbg("Loaded " .. #chats .. " chats from metadata.lua")
+    logger.dbg("Loaded " .. #chats .. " chats of " .. document_path)
     return chats
 end
 
@@ -1507,7 +1507,7 @@ function ChatHistoryManager:deleteChatFromDocSettings(ui, chat_id, document_path
             { doc_props = doc_settings:readSetting("doc_props"), has_props = true })
     end
 
-    logger.dbg("Deleted chat from metadata.lua: " .. chat_id)
+    logger.dbg("Deleted chat: " .. chat_id)
     return true
 end
 
@@ -1570,7 +1570,7 @@ function ChatHistoryManager:updateChatInDocSettings(ui, chat_id, updates, docume
     self:updateChatIndex(actual_doc_path, "refresh", nil, chats,
         { doc_props = doc_settings:readSetting("doc_props"), has_props = true })
 
-    logger.dbg("Updated chat in metadata.lua: " .. chat_id)
+    logger.dbg("Updated chat: " .. chat_id)
     return true
 end
 

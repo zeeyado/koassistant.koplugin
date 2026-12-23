@@ -119,9 +119,17 @@ local XrayBrowser = require("koassistant.xray.xray_browser")
 local XRAY_BROWSER = "koassistant.xray.xray_browser"
 SDS.resolve = function() return { readSetting = function() end } end
 require("koassistant.chat.chat_history_manager").getChatsUnified = function() return {} end
--- (a merge that comes to nothing logs "FAILED", which a look through the
--- suite's output would take for a failed test; this logger is this file's own)
-require("koassistant.core.logger").info = function() end
+-- (kept here, not printed: a merge that comes to nothing logs "FAILED", which a
+-- look through the suite's output would take for a failed test; this logger is
+-- this file's own)
+local log = {}
+for _idx, level in ipairs({ "info", "warn", "err" }) do
+    require("koassistant.core.logger")[level] = function(...)
+        local line = {}
+        for i = 1, select("#", ...) do line[i] = tostring((select(i, ...))) end
+        log[#log + 1] = table.concat(line, " ")
+    end
+end
 
 print("")
 print(string.rep("=", 50))
@@ -583,6 +591,19 @@ test("merged: the X-Ray opens, the surface it was started from closed first; fai
         reopen_live = true })
     rec:tap("AI merge all: 2 request(s)")
     TestRunner:assertEqual(#opened, 0, "a project stopped at its first book")
+end)
+
+print("")
+print("  [what all of these wrote into the log]")
+
+test("books by their files, never a title or the name of an entry (B381)", function()
+    local lines = table.concat(log, "\n"):gsub("/mock/[^/\n]+%.epub", "<file>")
+    for _idx, own in ipairs({ "Marsh", "Tolland", "Quill", "Sallow", "Keeper", "The Two Banks", "The Old Toll", "The Lock" }) do
+        TestRunner:assertTrue(lines:find(own, 1, true) == nil, own .. " in: " .. (lines:match("[^\n]*" .. own .. "[^\n]*") or ""))
+    end
+    for _idx, said in ipairs({ "merged two entries of characters", "found NO OVERLAP with <file>", "committed X-Ray", "FAILED" }) do
+        TestRunner:assertTrue(lines:find(said, 1, true) ~= nil, "the runs above wrote of it: " .. said)
+    end
 end)
 
 BTR.queryWith = saved_query

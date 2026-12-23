@@ -3612,8 +3612,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     -- change of its names)
     item = self:_currentEntry(item, category_key, nav_context and nav_context.items and nav_context.index)
     require("koassistant.core.logger").dbg("KOAssistant XrayBrowser: entity",
-        (item and item.name) or "?", "in", tostring(category_key),
-        "source=", tostring(source or "browse"))
+        tostring(nav_context and nav_context.index or "?"), "in", tostring(category_key))
     -- Location for the group jump (round 25): the entity's own identity
     -- handles travel, so the next book resolves it even under another name.
     -- Round 26: the detail view is an OVERLAY, not a nav_stack level, so
