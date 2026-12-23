@@ -1150,9 +1150,28 @@ end
 --- @param document_path string The document file path
 --- @param category_key string The X-Ray category (e.g., "characters")
 --- @param item_name string The item name
---- @return table|nil cached entry
-function ActionCache.getWikiEntry(document_path, category_key, item_name)
-    return ActionCache.get(document_path, ActionCache.WIKI_PREFIX .. category_key .. ":" .. item_name)
+--- @param data table|nil The X-Ray the item is an entry of, and
+--- @param item table|nil the entry: with none under its name, the newest one made
+---   under a main name it had before (XrayParser.ownersOf, B579)
+--- @return table|nil cached entry, string|nil the name it is kept under
+function ActionCache.getWikiEntry(document_path, category_key, item_name, data, item)
+    local cache = loadCache(document_path)
+    local function under(name)
+        return ActionCache.get(document_path, ActionCache.WIKI_PREFIX .. category_key .. ":" .. name, cache)
+    end
+    local wiki = under(item_name)
+    if wiki then return wiki, item_name end
+    if not (data and item) then return nil end
+    local kept = {}
+    for _idx, w in ipairs(ActionCache.getWikiEntries(document_path, cache)) do
+        if w.category_key == category_key then kept[w.item_name] = true end
+    end
+    local kept_as
+    for _idx, name in ipairs(require("koassistant.xray.xray_parser").ownersOf(data, kept)[item] or {}) do
+        local w = under(name)
+        if not wiki or (w.timestamp or 0) > (wiki.timestamp or 0) then wiki, kept_as = w, name end
+    end
+    return wiki, kept_as
 end
 
 --- Save a wiki entry for a specific item
@@ -1672,12 +1691,12 @@ function ActionCache.neverMergePairsFrom(aliases_table)
     return pairListFrom(aliases_table, ActionCache.NEVER_MERGE_KEY)
 end
 
---- The names the READER gave each entry, by the entry's main name (both
---- lowercased): the names they added (the duplicate review's folded-in names
---- land there too), the names they typed, and the AI's name an entry was
---- renamed away from. The update's merge folds an incoming entry that carries
---- one of these into that entry; a name only the model listed as an alias
---- folds nothing (B732). Pure.
+--- The names the READER gave each entry, by the main name it had then (both
+--- lowercased; whose they are now: XrayParser.ownersOf): the names they added
+--- (the duplicate review's folded-in names land there too), the names they
+--- typed, and the AI's name an entry was renamed away from. The update's merge
+--- folds an incoming entry that carries one of these into that entry; a name
+--- only the model listed as an alias folds nothing (B732). Pure.
 --- @param aliases_table table getUserAliases output
 --- @return table names { [main_name_lower] = { [name_lower] = true } }
 function ActionCache.readerNamesFrom(aliases_table)
@@ -1705,7 +1724,8 @@ end
 
 --- What the reading-along update's merge takes from the reader's own file:
 --- the pairs never to merge, and the rule that an alias-only match needs the
---- update's own bridge or the reader's name (B732). One read of the file.
+--- update's own bridge or the reader's name (B732); and the file itself, for
+--- the titles that hold after it (XrayParser.keepRenames). One read of the file.
 --- @param document_path string
 --- @return table opts for XrayParser.merge
 function ActionCache.updateMergeOptions(document_path)
@@ -1714,6 +1734,7 @@ function ActionCache.updateMergeOptions(document_path)
         never_pairs = ActionCache.neverMergePairsFrom(all),
         alias_needs_bridge = true,
         reader_names = ActionCache.readerNamesFrom(all),
+        records = all,
     }
 end
 
@@ -1762,49 +1783,62 @@ function ActionCache.addDedupOfferedPairs(document_path, new_pairs)
     return ActionCache.setUserAliases(document_path, all)
 end
 
---- Add one reader-asserted alias to an entity's user-alias record (the
---- no-hits "Add as alias of…" flow, ref #63). Reuses an existing record
---- key case-insensitively, dedupes against add, and removes the alias from
---- ignore when present — an explicit add outranks an old ignore.
---- @param document_path string The document file path
---- @param item_name string The entity's display name (record key)
---- @param alias string The alias to add
+--- Change what the reader set about an entry's names, and save it. THE writer
+--- of these records. An entry may have more than one, under the main names it
+--- had (B579); each is changed alike, so nothing taken back in one holds on in
+--- another. A first one is made under its main name.
+--- @param document_path string
+--- @param item table|nil The entry as a view holds it (`_records`: under which
+---   names its records are kept, XrayParser.mergeUserAliases; a first one is
+---   noted there too)
+--- @param item_name string its main name
+--- @param edit function(rec) changes one record (its `add` and `ignore` are lists)
 --- @return boolean success
-function ActionCache.addUserAlias(document_path, item_name, alias)
+function ActionCache.editNameRecords(document_path, item, item_name, edit)
+    local all = ActionCache.getUserAliases(document_path)
+    local kept_as = item and item._records
+    if not kept_as then
+        kept_as = { item_name }
+        for name in pairs(all) do
+            if type(name) == "string" and name:sub(1, 2) ~= "__" and name:lower() == item_name:lower() then
+                kept_as[1] = name
+                break
+            end
+        end
+    end
+    for _idx, name in ipairs(kept_as) do
+        local rec = type(all[name]) == "table" and all[name] or {}
+        rec.add, rec.ignore = rec.add or {}, rec.ignore or {}
+        edit(rec)
+        all[name] = rec
+    end
+    if item then item._records = kept_as end
+    return ActionCache.setUserAliases(document_path, all)
+end
+
+--- Add one name of the reader's to an entry ("Add a name…", "Add as alias
+--- of…", ref #63). One that was set to not matched is matched again: an
+--- explicit add outranks an old ignore.
+--- @param document_path string The document file path
+--- @param item_name string The entry's main name
+--- @param alias string The alias to add
+--- @param item table|nil The entry as a view holds it (editNameRecords)
+--- @return boolean success
+function ActionCache.addUserAlias(document_path, item_name, alias, item)
     if type(item_name) ~= "string" or item_name == ""
         or type(alias) ~= "string" or alias == "" then
         return false
     end
-    local all = ActionCache.getUserAliases(document_path)
-    local key = item_name
-    for k in pairs(all) do
-        if type(k) == "string"
-            and k ~= ActionCache.NEVER_MERGE_KEY and k ~= ActionCache.DEDUP_OFFERED_KEY
-            and k ~= ActionCache.REMOVED_STUBS_KEY
-            and k ~= ActionCache.PROMOTED_STUBS_KEY
-            and k:lower() == item_name:lower() then
-            key = k
-            break
-        end
-    end
-    local entry = all[key] or { add = {}, ignore = {} }
-    entry.add = entry.add or {}
-    entry.ignore = entry.ignore or {}
     local alias_lower = alias:lower()
-    for i = #entry.ignore, 1, -1 do
-        if entry.ignore[i]:lower() == alias_lower then
-            table.remove(entry.ignore, i)
+    return ActionCache.editNameRecords(document_path, item, item_name, function(rec)
+        for i = #rec.ignore, 1, -1 do
+            if rec.ignore[i]:lower() == alias_lower then table.remove(rec.ignore, i) end
         end
-    end
-    for _idx, a in ipairs(entry.add) do
-        if a:lower() == alias_lower then
-            all[key] = entry
-            return ActionCache.setUserAliases(document_path, all)
+        for _idx, a in ipairs(rec.add) do
+            if a:lower() == alias_lower then return end
         end
-    end
-    table.insert(entry.add, alias)
-    all[key] = entry
-    return ActionCache.setUserAliases(document_path, all)
+        table.insert(rec.add, alias)
+    end)
 end
 
 --- Load the entity never-merge pair list (validated copy).
@@ -1840,32 +1874,8 @@ function ActionCache.renameEntityKeys(document_path, category_key, old_name, new
     if type(old_rec) == "table" then
         local new_rec = all[new_name]
         if type(new_rec) == "table" then
-            -- B533's rename record: the AI's name and the reader's typed names
             new_rec.ai_name = new_rec.ai_name or old_rec.ai_name
-            -- and the names set to capitals only (S2)
-            if type(old_rec.case) == "table" then
-                new_rec.case = type(new_rec.case) == "table" and new_rec.case or {}
-                for term, how in pairs(old_rec.case) do
-                    if new_rec.case[term] == nil then new_rec.case[term] = how end
-                end
-            end
-            for _idx, list_key in ipairs({ "add", "ignore", "typed" }) do
-                local src = old_rec[list_key]
-                if type(src) == "table" then
-                    new_rec[list_key] = new_rec[list_key] or {}
-                    for _i, term in ipairs(src) do
-                        local seen = false
-                        for _j, have in ipairs(new_rec[list_key]) do
-                            if type(have) == "string" and type(term) == "string"
-                                and have:lower() == term:lower() then
-                                seen = true
-                                break
-                            end
-                        end
-                        if not seen then table.insert(new_rec[list_key], term) end
-                    end
-                end
-            end
+            require("koassistant.xray.xray_parser").foldRecord(new_rec, old_rec)
         else
             all[new_name] = old_rec
         end
@@ -2661,8 +2671,8 @@ function ActionCache.promoteXrayLadderRung(document_path, rung, limit, opts)
             local dropped = XrayParser.dropStubs(parsed, skip)
             local u_added, u_refreshed = XrayMerge.unionLedger(prev_parsed, parsed, skip)
             local n = XrayMerge.carryActiveBackground(prev_parsed, parsed)
-            -- B533: a checkpoint built from scratch names a renamed entry as
-            -- the AI did; the reader's name comes back, before the wake-pass,
+            -- B533: a checkpoint may name an entry the reader renamed as the
+            -- AI did; the reader's name comes back, before the wake-pass,
             -- whose Never pairs hold that name (B580)
             local reader_file = ActionCache.getUserAliases(document_path)
             local renamed = XrayParser.keepRenames(parsed, reader_file)

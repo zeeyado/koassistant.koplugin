@@ -1055,9 +1055,7 @@ function ImageGenerator.entryNames(data, item, category_key)
     local main = XrayParser.getItemName(item, category_key)
     main = type(main) == "string" and main:lower() or nil
     if main then names[main] = true end
-    for _idx, a in ipairs(type(item) == "table" and type(item.aliases) == "table" and item.aliases or {}) do
-        if type(a) == "string" and a ~= "" then names[a:lower()] = true end
-    end
+    for _idx, a in ipairs(XrayParser.otherNames(item)) do names[a:lower()] = true end
     for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
         for _j, other in ipairs(cat.items or {}) do
             if other ~= item then
@@ -1191,8 +1189,8 @@ function ImageGenerator.entryNamed(data, name)
                     if isPerson(cat.key) then return item, cat.key end
                     if not found then found, found_key = item, cat.key end
                 else
-                    for _k, a in ipairs(type(item.aliases) == "table" and item.aliases or {}) do
-                        if type(a) == "string" and a:lower() == low then
+                    for _k, a in ipairs(XrayParser.otherNames(item)) do
+                        if a:lower() == low then
                             alias_hits = alias_hits + 1
                             by_alias, alias_key = item, cat.key
                             break

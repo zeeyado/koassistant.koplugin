@@ -473,6 +473,7 @@ end
 --- @param drop_idx_hint number|nil Scan-time index of the dropped entry
 --- @return boolean changed
 --- @return table|nil dropped_item The removed entry (for the sidecar absorb)
+--- @return table|nil kept_item The entry that stays
 function XrayDedup.applyMergeToData(data, cat_key, keep_name, drop_name, merged_description, keep_idx, drop_idx_hint)
     local XrayParser = require("koassistant.xray.xray_parser")
     local keep_norm = normalizeName(keep_name)
@@ -516,7 +517,7 @@ function XrayDedup.applyMergeToData(data, cat_key, keep_name, drop_name, merged_
                     keep_item.background, drop_item.background)
             end
             table.remove(cat.items, drop_idx)
-            return true, drop_item
+            return true, drop_item, keep_item
         end
     end
     return false, nil
@@ -526,23 +527,27 @@ end
 --- (mutates user_aliases in place; caller saves): dropped name + its AI
 --- aliases (so the absorb survives a from-scratch regeneration, where the
 --- baked artifact aliases are rebuilt without them) + its own user-added
---- terms. Terms the reader explicitly ignored on the kept entry stay ignored.
+--- terms. Terms the reader explicitly ignored on either entry stay ignored.
 --- @param user_aliases table ActionCache.getUserAliases output (normalized)
+--- @param kept_as table|nil Under which names the kept entry's records are kept
+---   (XrayParser.ownersOf, B579; without a word of it, under its name), and
+--- @param dropped_as table|nil the dropped one's
 --- @return table user_aliases
-function XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, drop_item)
-    local entry = user_aliases[keep_name] or {}
+function XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, drop_item, kept_as, dropped_as)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    kept_as, dropped_as = kept_as or { keep_name }, dropped_as or { drop_name }
+    local entry = user_aliases[kept_as[1]] or {}
     entry.add = entry.add or {}
     entry.ignore = entry.ignore or {}
     local keep_norm = normalizeName(keep_name)
     local seen = {}
     if keep_norm then seen[keep_norm] = true end
-    for _idx, alias in ipairs(entry.add) do
-        local n = normalizeName(alias)
-        if n then seen[n] = true end
-    end
-    for _idx, alias in ipairs(entry.ignore) do
-        local n = normalizeName(alias)
-        if n then seen[n] = true end
+    local set = XrayParser.joinRecords(user_aliases, kept_as) or entry
+    for _idx, list_key in ipairs({ "add", "ignore" }) do
+        for _idx2, alias in ipairs(set[list_key] or {}) do
+            local n = normalizeName(alias)
+            if n then seen[n] = true end
+        end
     end
     local function add(alias)
         local n = normalizeName(alias)
@@ -551,14 +556,18 @@ function XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, drop_item)
             seen[n] = true
         end
     end
+    local drop_entry = XrayParser.joinRecords(user_aliases, dropped_as)
+    local off = {}
+    for _idx, alias in ipairs(drop_entry and drop_entry.ignore or {}) do
+        off[normalizeName(alias) or ""] = true
+    end
     add(drop_name)
     for _idx, alias in ipairs(aliasArray(drop_item)) do
-        add(alias)
+        if not off[normalizeName(alias)] then add(alias) end
     end
     -- Fold the dropped entity's own user record across, then retire it — an
     -- orphaned record would re-pair the two names as "shared alias" forever
     -- once a regeneration recreates the dropped entity (gate finding)
-    local drop_entry = user_aliases[drop_name]
     if drop_entry ~= entry and type(drop_entry) == "table" then
         for _idx, alias in ipairs(type(drop_entry.add) == "table" and drop_entry.add or {}) do
             add(alias)
@@ -587,9 +596,9 @@ function XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, drop_item)
                 if entry.case[term] == nil then entry.case[term] = how end
             end
         end
-        user_aliases[drop_name] = nil
+        for _idx, name in ipairs(dropped_as) do user_aliases[name] = nil end
     end
-    user_aliases[keep_name] = entry
+    user_aliases[kept_as[1]] = entry
     return user_aliases
 end
 
@@ -663,8 +672,9 @@ end
 --- installed rungs so a later install does not resurrect the split. IDENTITY
 --- ONLY and lossless: each rung folds with ITS OWN two texts (keep-both
 --- form) — never the live/AI combined text, which may describe coverage the
---- rung has not reached. Rungs holding only one of the two names are left
---- alone (nothing to fold; the aliases sidecar bridges lookups either way).
+--- rung has not reached. Rungs holding only one of the two are left alone
+--- (nothing to fold; the aliases sidecar bridges lookups either way); an
+--- update built into a rung may have named either anew (B579).
 --- Pure over the loaded rung array (caller persists via saveXrayLadder);
 --- timestamps/progress untouched — rung identity survives.
 --- @param rungs table getXrayLadder output (mutated in place)
@@ -688,11 +698,17 @@ function XrayDedup.applyMergeToRungs(rungs, cat_key, keep_name, drop_name)
                     if nm == keep_norm then keep_item = keep_item or item
                     elseif nm == drop_norm then drop_item = drop_item or item end
                 end
+                for item, names in pairs(XrayParser.ownersOf(data, { [keep_name] = true, [drop_name] = true })) do
+                    for _i, name in ipairs(names) do
+                        if name == keep_name then keep_item = keep_item or item
+                        else drop_item = drop_item or item end
+                    end
+                end
                 if keep_item and drop_item then
                     local combined = XrayDedup.keepBothText(
                         keep_item.description, drop_item.description, drop_name)
                     local ok_apply = XrayDedup.applyMergeToData(
-                        data, cat_key, keep_name, drop_name, combined)
+                        data, cat_key, rawName(keep_item), rawName(drop_item), combined)
                     if ok_apply then
                         local okj, encoded = pcall(json.encode, data, { pretty = true, indent = true })
                         if okj and type(encoded) == "string" then
@@ -742,7 +758,8 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
         return false, _("The stored X-Ray could not be parsed.")
     end
     local kept_apart = ActionCache.neverPairsBetween(opts.file, data, { keep_name }, { drop_name })
-    local changed, dropped_item = XrayDedup.applyMergeToData(
+    local owners = XrayParser.ownersOf(data, ActionCache.getUserAliases(opts.file))
+    local changed, dropped_item, kept_item = XrayDedup.applyMergeToData(
         data, pair.cat_key, keep_name, drop_name, merged_description, keep_idx, drop_idx)
     if not changed then
         return false, _("These entries changed on disk. Reopen the duplicate scan.")
@@ -792,7 +809,8 @@ local function commitEntityMerge(opts, state, pair, keep_side, merged_descriptio
     -- the duplicate's AI aliases to the sidecar would just pollute it
     if normalizeName(keep_name) ~= normalizeName(drop_name) then
         local user_aliases = ActionCache.getUserAliases(opts.file)
-        XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, dropped_item)
+        XrayDedup.absorbAliases(user_aliases, keep_name, drop_name, dropped_item,
+            owners[kept_item], owners[dropped_item])
         ActionCache.setUserAliases(opts.file, user_aliases)
     end
     -- Merged after all: an earlier Never for the two no longer holds

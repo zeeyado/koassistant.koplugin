@@ -832,6 +832,24 @@ local function getItemSearchName(item)
     return item.name or item.term or item.event
 end
 
+--- The other names of an entry, for asking who it is. A view's `aliases` are
+--- the ones looked for in the text; a name the reader set to not matched
+--- stands beside them (`_aside`, overlayEntry) and is the entry's all the same:
+--- its connections, its history, its pictures and other books know it by it.
+--- @param item table
+--- @return table names
+function XrayParser.otherNames(item)
+    local out = {}
+    local function take(list)
+        for _idx, name in ipairs(list or {}) do
+            if type(name) == "string" and name ~= "" then out[#out + 1] = name end
+        end
+    end
+    take(ensure_array(item.aliases))
+    take(item._aside)
+    return out
+end
+
 --- Count occurrences of a single item (name + aliases) in normalized text.
 --- The one matcher (matchTermSet + occurrencesIn): spans of every form,
 --- overlapping ones merged (union semantics, same as regex OR), hits inside
@@ -934,10 +952,11 @@ function XrayParser.connectionResolver(data)
     local function aliasOwner(key)
         if not by_alias then
             by_alias = {}
-            for _idx, entry in ipairs(searchable) do
-                local aliases = ensure_array(entry.item.aliases)
-                if aliases then
-                    for _idx2, alias in ipairs(aliases) do
+            -- (a name set to not matched is still the entry's: after every
+            -- name that is matched)
+            for _idx, field in ipairs({ "aliases", "_aside" }) do
+                for _idx2, entry in ipairs(searchable) do
+                    for _idx3, alias in ipairs(ensure_array(entry.item[field]) or {}) do
                         if type(alias) == "string" then
                             local folded = normalize(alias:lower())
                             if by_alias[folded] == nil then by_alias[folded] = entry end
@@ -1355,12 +1374,70 @@ function XrayParser.getItemName(item, category_key)
     return item.name or _("Unknown")
 end
 
+-- The names of a list that match with their capitals only: the reader's pick
+-- (`pick`, casePick), else the book's own usage (`auto`, lowered names)
+local function capsFor(names, pick, auto)
+    local caps
+    for _idx, n in ipairs(names) do
+        if type(n) == "string" then
+            local how, low = pick and pick(n), n:lower()
+            if how == "capitals" or (not how and auto and auto[low]) then
+                caps = caps or {}
+                caps[low] = true
+            end
+        end
+    end
+    return caps
+end
+
+--- What the reader set about one entry's names, put on the entry as a view
+--- holds it: the names they added, the ones not matched (out of `aliases`, kept
+--- in `_aside`; `_name_off` for the main name, which stays the entry's title)
+--- and the ones matched with their capitals only (`_caps`, by the name as
+--- written, lowered; the book's automatic ones too). matchTermSet,
+--- collectSearchTerms and the exact lookups read these; marks of the view
+--- alone: merged data is never written back. A choice about a name holds for
+--- every name of the same word (nameWord). The names as the X-Ray lists them
+--- stay beside (`_listed`), so it can be put on again whenever the record has
+--- changed.
+--- @param item table
+--- @param name string its main name
+--- @param rec table|nil the reader's record of it (recordOf; {} = none any more)
+--- @param auto table|nil the names the book's own usage sets to capitals only,
+---   lowered (B533 S3, ActionCache.autoCaps)
+function XrayParser.overlayEntry(item, name, rec, auto)
+    if rec then
+        item._listed = item._listed or ensure_array(item.aliases) or {}
+        local off = {}
+        for _idx, ignored in ipairs(rec.ignore or {}) do off[XrayParser.nameWord(ignored)] = true end
+        local kept, aside, seen = {}, {}, { [name:lower()] = true }
+        local function take(list, whatever_is_off)
+            for _idx, alias in ipairs(list) do
+                if next(off) and not whatever_is_off and off[XrayParser.nameWord(alias)] then
+                    aside[#aside + 1] = alias
+                elseif not seen[alias:lower()] then
+                    seen[alias:lower()] = true
+                    kept[#kept + 1] = alias
+                end
+            end
+        end
+        take(item._listed)
+        take(rec.add or {}, true)
+        item.aliases, item._aside = kept, #aside > 0 and aside or nil
+        item._name_off = off[XrayParser.nameWord(name)]
+    end
+    local names = { name }
+    for _idx, a in ipairs(ensure_array(item.aliases) or {}) do names[#names + 1] = a end
+    item._caps = capsFor(names, XrayParser.casePick(rec and rec.case), auto)
+end
+
 --- Merge user-defined aliases into parsed X-Ray data (mutates in place)
 --- @param data table Parsed X-Ray data
---- @param user_aliases table Mapping of item name → array of alias strings,
----   and under AUTO_CAPS_KEY the names the book's own usage sets to capitals
----   only (B533 S3, ActionCache.matchOverlay)
---- @return table data The mutated data (for chaining)
+--- @param user_aliases table The reader's records, each under the name its entry
+---   had then (whose it is now: ownersOf), and under AUTO_CAPS_KEY the names the
+---   book's own usage sets to capitals only (B533 S3, ActionCache.matchOverlay)
+--- @return table data The mutated data (for chaining). An entry with a record
+---   says under which names it is kept (`_records`), for whoever edits it
 function XrayParser.mergeUserAliases(data, user_aliases)
     if not user_aliases or not next(user_aliases) then
         return data
@@ -1370,98 +1447,16 @@ function XrayParser.mergeUserAliases(data, user_aliases)
     end
     local AUTO = XrayParser.AUTO_CAPS_KEY
     local auto = type(user_aliases[AUTO]) == "table" and next(user_aliases[AUTO]) and user_aliases[AUTO] or nil
+    local owners = XrayParser.ownersOf(data, user_aliases)
+    if not next(owners) and not auto then return data end
 
-    -- Build case-insensitive lookup: name_lower → { add = {...}, ignore = {...} }
-    local lookup = {}
-    for name, entry in pairs(user_aliases) do
-        if name and name ~= AUTO and type(entry) == "table" then
-            local add = entry.add or {}
-            local ignore = entry.ignore or {}
-            if #add > 0 or #ignore > 0 or (type(entry.case) == "table" and next(entry.case)) then
-                -- Keys stored before the separator repair keep attaching (#90)
-                lookup[repairSeparators(name):lower()] = entry
-            end
-        end
-    end
-    if not next(lookup) and not auto then return data end
-
-    -- B533 S2/S3: the names set to capitals only, by the name as written,
-    -- lowered: the reader's choice ("capitals"; "any" keeps the automatic
-    -- rule off that name), else the automatic one. matchTermSet,
-    -- collectSearchTerms and the exact lookups read it; view-only, like
-    -- _name_off: merged data is never written back.
-    local function capsFor(names, case)
-        local caps
-        for term, how in pairs(case or {}) do
-            if how == "capitals" and type(term) == "string" then
-                caps = caps or {}
-                caps[term:lower()] = true
-            end
-        end
-        if auto then
-            for _idx, n in ipairs(names) do
-                local low = type(n) == "string" and n:lower()
-                if low and auto[low] and (case or {})[low] == nil then
-                    caps = caps or {}
-                    caps[low] = true
-                end
-            end
-        end
-        return caps
-    end
-
-    local categories = XrayParser.getCategories(data)
-    for _idx, cat in ipairs(categories) do
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
         for _idx2, item in ipairs(cat.items) do
-            local item_name = XrayParser.getItemName(item, cat.key)
-            if item_name then
-                local user_entry = lookup[item_name:lower()]
-                if user_entry then
-                    local existing = ensure_array(item.aliases) or {}
-
-                    -- Build ignore set (case-insensitive)
-                    local ignore_set = {}
-                    for _idx3, ignored in ipairs(user_entry.ignore or {}) do
-                        ignore_set[ignored:lower()] = true
-                    end
-
-                    -- Remove ignored aliases
-                    if next(ignore_set) then
-                        local filtered = {}
-                        for _idx3, alias in ipairs(existing) do
-                            if not ignore_set[alias:lower()] then
-                                table.insert(filtered, alias)
-                            end
-                        end
-                        existing = filtered
-                    end
-                    -- B533: the main name not matched. The entry keeps it
-                    -- (shown, its identity); the matchers and the exact
-                    -- lookups skip it (matchTermSet, collectSearchTerms,
-                    -- foldExactHandles, searchAll exact). A view-only mark:
-                    -- merged data is never written back.
-                    item._name_off = ignore_set[item_name:lower()] or nil
-
-                    -- Add user aliases (dedup, case-insensitive)
-                    local existing_lower = {}
-                    for _idx3, alias in ipairs(existing) do
-                        existing_lower[alias:lower()] = true
-                    end
-                    for _idx3, user_alias in ipairs(user_entry.add or {}) do
-                        if not existing_lower[user_alias:lower()] then
-                            table.insert(existing, user_alias)
-                            existing_lower[user_alias:lower()] = true
-                        end
-                    end
-
-                    item.aliases = existing
-                end
-                if user_entry or auto then
-                    local names = { item_name }
-                    for _idx3, a in ipairs(ensure_array(item.aliases) or {}) do names[#names + 1] = a end
-                    item._caps = capsFor(names, user_entry and type(user_entry.case) == "table"
-                        and user_entry.case or nil)
-                end
+            item._records = owners[item]
+            local rec = owners[item] and XrayParser.joinRecords(user_aliases, owners[item])
+                or item._listed and {} or nil -- (its record is gone since the last time)
+            if rec or auto then
+                XrayParser.overlayEntry(item, XrayParser.getItemName(item, cat.key), rec, auto)
             end
         end
     end
@@ -1472,7 +1467,7 @@ function XrayParser.mergeUserAliases(data, user_aliases)
             if type(stub) == "table" and type(stub.name) == "string" then
                 local names = { stub.name }
                 for _idx2, a in ipairs(ensure_array(stub.aliases) or {}) do names[#names + 1] = a end
-                stub._caps = capsFor(names, nil)
+                stub._caps = capsFor(names, nil, auto)
             end
         end
     end
@@ -3360,6 +3355,36 @@ local function handleNames(t)
     return names
 end
 
+--- What a name stands for in the text: without its bracketed part, folded as
+--- the matcher folds it. Two names of one word are looked for in the same
+--- places ("Lady", and "Lady (direwolf)" as a rebuild calls her), so what the
+--- reader chose for the one holds for the other too.
+--- @param name string
+--- @return string
+function XrayParser.nameWord(name)
+    local word = trimSpaces(XrayParser.matchNormalize(handleNames(name)[1]))
+    return word ~= "" and word or name:lower()
+end
+
+--- How the reader set the capitals of an entry's names (a record's `case`), to
+--- be asked name by name: the name's own pick, else the one of a name of the
+--- same word (two that differ: "any", as a form two names share is matched).
+--- @param case table|nil { [name lowered] = "capitals" | "any" }
+--- @return function|nil pick(name) -> "capitals" | "any" | nil; nil when nothing is set
+function XrayParser.casePick(case)
+    local by_word
+    for term, how in pairs(type(case) == "table" and case or {}) do
+        if type(term) == "string" and (how == "capitals" or how == "any") then
+            by_word = by_word or {}
+            local word = XrayParser.nameWord(term)
+            if by_word[word] ~= "any" then by_word[word] = how end
+        end
+    end
+    return by_word and function(name)
+        return case[name:lower()] or by_word[XrayParser.nameWord(name)]
+    end or nil
+end
+
 --- The exact-lookup keys of one name or alias: the text as written and each
 --- of its names (handleNames), through the one exactKey rule. Exact search,
 --- the route index and the carried list read the same keys, so a tap on
@@ -4608,7 +4633,7 @@ end
 --- names (the stored main name among the incoming aliases, the bridge the
 --- prompt asks for at a rename), or when the alias is the READER's on that
 --- entry (a name they renamed away from, a name the duplicate review folded
---- in, a name they added: `reader_names`, ActionCache.readerNamesFrom).
+--- in, a name they added: `reader_names`, sets of ActionCache.readerNamesFrom).
 --- Otherwise the incoming entry is its own entry; a true duplicate is then
 --- two visible entries that share a name, which the duplicate review finds.
 local function aliasIsSameEntry(keep, new_item, key, reader_names)
@@ -4620,8 +4645,10 @@ local function aliasIsSameEntry(keep, new_item, key, reader_names)
             if type(alias) == "string" and alias:lower() == keep_key then return true end
         end
     end
-    local theirs = type(reader_names) == "table" and reader_names[keep_key]
-    return type(theirs) == "table" and theirs[key] == true
+    for _idx, names in ipairs(reader_names or {}) do
+        if names[key] then return true end
+    end
+    return false
 end
 
 --- B733: a re-emitted text that is no description: missing, blank, or a
@@ -4636,9 +4663,13 @@ local function isStubOf(new_text, old_text)
     return #old_text >= STUB_MIN_STORED and #new_text * 100 < #old_text * STUB_PERCENT
 end
 
---- @param guard table|nil { alias_needs_bridge = bool, reader_names = table }:
----   the model update's own rules (XrayParser.merge opts)
-local function mergeArrayCategory(old_items, new_items, never_set, guard)
+--- @param reader_names table|nil The model update's own rule for an entry whose
+---   name is only an alias of a stored one (B732, aliasIsSameEntry): the names
+---   the reader gave each stored entry, { [entry] = { set, ... } }
+local function mergeArrayCategory(old_items, new_items, never_set, reader_names)
+    -- (by place: an entry folded in below stands where the stored one stood)
+    local theirs = {}
+    for i, item in ipairs(reader_names and old_items or {}) do theirs[i] = reader_names[item] end
     local lookup = {}
     for i, item in ipairs(old_items) do
         local name = getItemSearchName(item)
@@ -4672,8 +4703,8 @@ local function mergeArrayCategory(old_items, new_items, never_set, guard)
         if not idx and key then
             idx = alias_of[key]
             via_alias = idx ~= nil
-            if via_alias and guard and guard.alias_needs_bridge
-                    and not aliasIsSameEntry(old_items[idx], new_item, key, guard.reader_names) then
+            if via_alias and reader_names
+                    and not aliasIsSameEntry(old_items[idx], new_item, key, theirs[idx]) then
                 -- another holder of the name: its own entry (B732)
                 idx, via_alias = nil, false
                 logger.info("KOAssistant: X-Ray merge kept an entry apart from the one that lists its name as an alias")
@@ -4876,6 +4907,139 @@ local function stubBackgroundAdditions(stub, existing_background)
     return additions
 end
 
+--- Whose each kept name is now (B579). What the reader keeps about an entry is
+--- kept under the main name the entry had then: its record (names added, not
+--- matched, capitals), its AI Wiki, the hand-added mark. An update can give the
+--- entry another main name and leaves the old one among its aliases. So a name
+--- is the entry's whose main name it is (of two called that, both); when it is
+--- nobody's, the only entry's that the X-Ray lists it for, or whose main name
+--- is that name with a bracketed part behind it (two of those: not known, so
+--- nobody's). A carried row holds nothing here. Nothing is moved for it: the
+--- X-Ray's earlier versions, which know the entry under the old name, find it
+--- too. Pure.
+--- @param data table Parsed X-Ray, as stored or a view
+--- @param kept table|nil Anything keyed by name ("__" keys are passed over)
+--- @return table owners { [entry] = { name, ... } }: the names as they are
+---   kept, that of its own main name first
+function XrayParser.ownersOf(data, kept)
+    local owners, names, holders = {}, {}, {}
+    if type(data) ~= "table" or type(kept) ~= "table" then return owners end
+    for name in pairs(kept) do
+        if type(name) == "string" and name:sub(1, 2) ~= "__" then
+            -- Names stored before the separator repair keep attaching (#90)
+            local low = repairSeparators(name):lower()
+            names[#names + 1] = { name = name, low = low }
+            holders[low] = {}
+        end
+    end
+    if #names == 0 then return owners end
+    table.sort(names, function(a, b) return a.name < b.name end)
+
+    local entries = {}
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
+        for _idx2, item in ipairs(type(cat.items) == "table" and cat.items or {}) do
+            local name = type(item) == "table" and XrayParser.getItemName(item, cat.key)
+            if type(name) == "string" then
+                entries[#entries + 1] = { item = item, name = name }
+                local called = holders[name:lower()]
+                if called then called[#called + 1] = item end
+            end
+        end
+    end
+    -- The names that are nobody's main name: who lists them
+    local listed = {}
+    for low, called in pairs(holders) do
+        if #called == 0 then listed[low] = {} end
+    end
+    if next(listed) then
+        local function lists(item, name)
+            local by = listed[name:lower()]
+            if by then by[item] = true end
+        end
+        for _idx, e in ipairs(entries) do
+            for _idx2, alias in ipairs(e.item._listed or ensure_array(e.item.aliases) or {}) do
+                if type(alias) == "string" then lists(e.item, alias) end
+            end
+            if e.name:find("(", 1, true) then lists(e.item, handleNames(e.name)[1]) end
+        end
+        for low, by in pairs(listed) do
+            local item = next(by)
+            if item and next(by, item) == nil then holders[low][1] = item end
+        end
+    end
+    for _idx, by_alias in ipairs({ false, true }) do
+        for _idx2, n in ipairs(names) do
+            if (listed[n.low] ~= nil) == by_alias then
+                for _idx3, item in ipairs(holders[n.low]) do
+                    owners[item] = owners[item] or {}
+                    table.insert(owners[item], n.name)
+                end
+            end
+        end
+    end
+    return owners
+end
+
+--- One record of the reader's about an entry's names taken into another of the
+--- same entry: the names added, not matched and typed that are not there yet,
+--- and a capitals pick where there is none.
+--- @param into table mutated
+--- @param from table
+function XrayParser.foldRecord(into, from)
+    if type(from.case) == "table" then
+        into.case = type(into.case) == "table" and into.case or {}
+        for term, how in pairs(from.case) do
+            if into.case[term] == nil then into.case[term] = how end
+        end
+    end
+    for _idx, list_key in ipairs({ "add", "ignore", "typed" }) do
+        if type(from[list_key]) == "table" then
+            local list, seen = into[list_key] or {}, {}
+            into[list_key] = list
+            for _i, name in ipairs(list) do
+                if type(name) == "string" then seen[name:lower()] = true end
+            end
+            for _i, name in ipairs(from[list_key]) do
+                if type(name) == "string" and not seen[name:lower()] then
+                    seen[name:lower()] = true
+                    list[#list + 1] = name
+                end
+            end
+        end
+    end
+end
+
+--- The reader's record of one entry, read from the ones kept under `names`
+--- (ownersOf's, an entry's `_records`): the one, or several joined on a copy,
+--- the first one's choices first.
+--- @param records table ActionCache.getUserAliases output
+--- @param names table
+--- @return table|nil
+function XrayParser.joinRecords(records, names)
+    local found, joined
+    for _idx, name in ipairs(names) do
+        local rec = records[name]
+        if type(rec) == "table" then
+            if found and not joined then
+                joined = { ai_name = found.ai_name }
+                XrayParser.foldRecord(joined, found)
+                found = joined
+            end
+            if found then XrayParser.foldRecord(found, rec) else found = rec end
+        end
+    end
+    return found
+end
+
+--- The reader's record of an entry of a view, nil when there is none.
+--- @param records table ActionCache.getUserAliases output
+--- @param item table|nil The entry (mergeUserAliases said under which names its
+---   records are kept; without that word, under its main name)
+--- @param name string its main name
+function XrayParser.recordOf(records, item, name)
+    return XrayParser.joinRecords(records, item and item._records or { name })
+end
+
 -- The family of a carried row: one with no category recorded reads as a person
 local function rowFamily(stub)
     local cat = type(stub.category) == "string" and stub.category ~= ""
@@ -4938,7 +5102,7 @@ function XrayParser.neverPairsNow(data, never_pairs, arriving)
         for _idx2, item in ipairs(type(cat.items) == "table" and cat.items or {}) do
             if type(item) == "table" then
                 learn(XrayParser.CATEGORY_FAMILY[cat.key] or cat.key,
-                    XrayParser.getItemName(item, cat.key), item.aliases)
+                    XrayParser.getItemName(item, cat.key), XrayParser.otherNames(item))
             end
         end
     end
@@ -5005,7 +5169,9 @@ function XrayParser.namesKeptApart(data, never_pairs, names)
     if type(data) == "table" then
         for _idx, cat in ipairs(XrayParser.getCategories(data)) do
             for _idx2, item in ipairs(type(cat.items) == "table" and cat.items or {}) do
-                if type(item) == "table" then learn(XrayParser.getItemName(item, cat.key), item.aliases) end
+                if type(item) == "table" then
+                    learn(XrayParser.getItemName(item, cat.key), XrayParser.otherNames(item))
+                end
             end
         end
         for _idx, stub in ipairs(data[XrayParser.DORMANT_KEY] or {}) do
@@ -5607,7 +5773,7 @@ function XrayParser.findByIdentity(data, names, preferred_category, apart)
         if SINGLETON_CATEGORIES[cat.key] or type(cat.items) ~= "table" then return nil end
         for i, item in ipairs(cat.items) do
             if type(item) == "table" then
-                local name, aliases = XrayParser.getItemName(item, cat.key), ensure_array(item.aliases)
+                local name, aliases = XrayParser.getItemName(item, cat.key), XrayParser.otherNames(item)
                 if goesBy(wanted, name, aliases) and not (apart and goesBy(apart, name, aliases)
                         and not (type(name) == "string" and name:lower() == main)) then
                     return item, cat.key, i
@@ -6093,40 +6259,59 @@ function XrayParser.dropAliases(data, cat_key, item_name, names)
     return false
 end
 
---- The reader's renames held across a rebuild (B533). A create names an entry
---- as the model does, so a renamed entry comes back under the AI's name and
---- the reader's record (keyed by the reader's name) no longer attaches. At
---- every create and install, before the entries meet the carried list (a
---- Never pair holds the reader's name, B580), an entry whose name is a
---- record's `ai_name` takes the reader's name again, with the reader's other
---- typed names as aliases. Nothing happens when an entry of the reader's name
---- is already there (an update carried it) or the AI's name is on more than
---- one entry. Pure on parsed data.
+--- The reader's titles held (B533, B579): an entry they renamed keeps their
+--- name for it, whatever the model calls it next. A create or a checkpoint may
+--- name it as the AI did (a record's `ai_name`); an update may give it a new
+--- name and leave the reader's among the aliases (ownersOf). It takes the
+--- reader's name again, the model's stays as an alias, and the reader's other
+--- typed names join the aliases. At every create, update and install, before
+--- the entries meet the carried list (a Never pair holds the reader's name,
+--- B580). Nothing happens when an entry of the reader's name is there, when no
+--- one entry can be told, or when that entry has a later title of theirs. Pure
+--- on parsed data.
 --- @param user_aliases table ActionCache.getUserAliases output
 --- @return number renamed
 function XrayParser.keepRenames(data, user_aliases)
     if type(data) ~= "table" or type(user_aliases) ~= "table" then return 0 end
+    -- What the AI called the entry the reader titled `name`
+    local function aiName(name)
+        local rec = user_aliases[name]
+        local ai = type(rec) == "table" and rec.ai_name
+        return type(ai) == "string" and ai ~= "" and ai ~= name and ai or nil
+    end
     local renamed = 0
-    for reader_name, rec in pairs(user_aliases) do
-        if type(reader_name) == "string" and reader_name:sub(1, 2) ~= "__" and type(rec) == "table"
-            and type(rec.ai_name) == "string" and rec.ai_name ~= "" and rec.ai_name ~= reader_name then
-            local hit_cat, hits, taken = nil, 0, false
+    for title in pairs(user_aliases) do
+        local ai = type(title) == "string" and title:sub(1, 2) ~= "__" and aiName(title)
+        if ai then
+            local owners = XrayParser.ownersOf(data, { [title] = true })
+            local low = repairSeparators(title):lower()
+            local taken, called_ai, hits, lists, both = false, nil, 0, nil, false
             for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
                 for _j, item in ipairs(cat.items or {}) do
                     local name = XrayParser.getItemName(item, cat.key)
-                    if name == reader_name then taken = true end
-                    if name == rec.ai_name then
-                        hit_cat = cat.key
+                    if name == ai then
+                        called_ai = { cat.key, name }
                         hits = hits + 1
+                    end
+                    if name:lower() == low then
+                        taken = true
+                    elseif owners[item] and not aiName(name) then
+                        lists = { cat.key, name }
+                        -- Known by both names: it is this one, whoever else
+                        -- is called what the AI called it then
+                        for _k, other in ipairs(XrayParser.otherNames(item)) do
+                            if other:lower() == ai:lower() then both = true end
+                        end
                     end
                 end
             end
-            if not taken and hits == 1 and XrayParser.renameItem(data, hit_cat, rec.ai_name, reader_name) then
+            local at = hits == 1 and not both and called_ai or lists
+            if not taken and at and XrayParser.renameItem(data, at[1], at[2], title) then
                 local others = {}
-                for _k, t in ipairs(type(rec.typed) == "table" and rec.typed or {}) do
-                    if type(t) == "string" and t ~= reader_name then others[#others + 1] = t end
+                for _k, t in ipairs(type(user_aliases[title].typed) == "table" and user_aliases[title].typed or {}) do
+                    if type(t) == "string" and t ~= title then others[#others + 1] = t end
                 end
-                if #others > 0 then XrayParser.addItemAliases(data, hit_cat, reader_name, others) end
+                if #others > 0 then XrayParser.addItemAliases(data, at[1], title, others) end
                 renamed = renamed + 1
             end
         end
@@ -6189,7 +6374,8 @@ end
 --- @param old_data table Complete existing X-Ray data (mutated in place)
 --- @param new_data table Partial update from AI
 --- @param opts table|nil { never_pairs = ActionCache.getNeverMergePairs output,
----   alias_needs_bridge = bool, reader_names = ActionCache.readerNamesFrom output }:
+---   alias_needs_bridge = bool, reader_names = ActionCache.readerNamesFrom output
+---   (by the main name an entry had then; whose each is now: ownersOf) }:
 ---   the last two are the reading-along update's (ActionCache.updateMergeOptions,
 ---   B732); a merge of two books' X-Rays leaves them out, since the same person
 ---   under a shorter name in another book is what such a merge is for
@@ -6206,6 +6392,15 @@ function XrayParser.merge(old_data, new_data, opts)
             local a, b = pair[1]:lower(), pair[2]:lower()
             if a > b then a, b = b, a end
             never_set[a .. "\0" .. b] = true
+        end
+    end
+
+    local reader_names
+    if opts and opts.alias_needs_bridge then
+        reader_names = {}
+        for item, kept_as in pairs(XrayParser.ownersOf(old_data, opts.reader_names)) do
+            reader_names[item] = {}
+            for i, name in ipairs(kept_as) do reader_names[item][i] = opts.reader_names[name] end
         end
     end
 
@@ -6229,7 +6424,7 @@ function XrayParser.merge(old_data, new_data, opts)
                 end
             else
                 if type(new_data[key]) == "table" then
-                    old_data[key] = mergeArrayCategory(old_data[key] or {}, new_data[key], never_set, opts)
+                    old_data[key] = mergeArrayCategory(old_data[key] or {}, new_data[key], never_set, reader_names)
                 end
             end
         end

@@ -2330,12 +2330,6 @@ function XrayBrowser:showDormantDetail(stub_idx, stub, nav_context)
             local item, cat_key = XrayParser.findByIdentity(src.data, names, stub.category)
             if item then
                 local src_title = src.title or stub.source
-                local aliases = {}
-                if type(item.aliases) == "table" then
-                    for _idx, a in ipairs(item.aliases) do
-                        if type(a) == "string" then aliases[#aliases + 1] = a end
-                    end
-                end
                 open_row = { {
                     text = T(_("Open in %1's X-Ray"), src_title),
                     callback = afterClose(function()
@@ -2343,7 +2337,7 @@ function XrayBrowser:showDormantDetail(stub_idx, stub, nav_context)
                         XrayBrowser._pending_navigate_to = {
                             category_key = cat_key,
                             item_name = XrayParser.getItemName(item, cat_key),
-                            item_aliases = aliases,
+                            item_aliases = XrayParser.otherNames(item),
                             book_file = stub.file,
                             fallback = true,
                         }
@@ -3249,8 +3243,9 @@ end
 --- built on the entries from before: handed one of those, the page showed
 --- the entry with the names it had (B940). An entry the data holds comes back
 --- itself; one from before the change comes back as the entry of its name
---- (at `index` first: two events may share their words); one the data no
---- longer names comes back as it is.
+--- (at `index` first: two events may share their words), or the one that name
+--- is now (XrayParser.ownersOf); one the data no longer names comes back as it
+--- is.
 --- @param item table
 --- @param category_key string
 --- @param index number|nil where the entry stood in its category's list
@@ -3266,6 +3261,10 @@ function XrayBrowser:_currentEntry(item, category_key, index)
     if type(at) == "table" and XrayParser.getItemName(at, category_key) == name then return at end
     for _idx, it in ipairs(list) do
         if type(it) == "table" and XrayParser.getItemName(it, category_key) == name then return it end
+    end
+    local owners = XrayParser.ownersOf(self.xray_data, { [name] = true })
+    for _idx, it in ipairs(list) do
+        if owners[it] then return it end
     end
     return item
 end
@@ -3331,9 +3330,7 @@ function XrayBrowser:_alsoSays(item, category_key)
     local file = self.metadata and self.metadata.book_file
     if self.scope or not file or self.metadata.checkpoint then return nil end
     local handles = { XrayParser.getItemName(item, category_key) }
-    for _idx, a in ipairs(type(item.aliases) == "table" and item.aliases or {}) do
-        if type(a) == "string" and a ~= "" then handles[#handles + 1] = a end
-    end
+    for _idx, a in ipairs(XrayParser.otherNames(item)) do handles[#handles + 1] = a end
     local ok, also = pcall(require("koassistant.artifacts.action_cache").alsoInGroup, file, handles, category_key)
     if not ok or type(also) ~= "table" then return nil end
     local out = {}
@@ -3588,7 +3585,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         category_key = category_key,
         category_label = nav_context and nav_context.category_label,
         item_name = XrayParser.getItemName(item, category_key),
-        item_aliases = item.aliases,
+        item_aliases = XrayParser.otherNames(item),
     }
     -- Two texts. The page shows a trimmed one (connections are a button);
     -- "Chat about this" sends the FULL one (_entryChatText, built below with
@@ -4087,13 +4084,7 @@ function XrayBrowser:_historyRows(item, category_key)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local file = self.metadata.book_file
     local names = { XrayParser.getItemName(item, category_key) }
-    if type(item.aliases) == "table" then
-        for _idx, a in ipairs(item.aliases) do
-            if type(a) == "string" and a ~= "" then names[#names + 1] = a end
-        end
-    elseif type(item.aliases) == "string" and item.aliases ~= "" then
-        names[#names + 1] = item.aliases
-    end
+    for _idx, a in ipairs(XrayParser.otherNames(item)) do names[#names + 1] = a end
     -- (a version from before the entry was there can hold another who shares a
     -- name with it: not one the reader keeps apart, B580)
     local apart = ActionCache.namesKeptApart(file, names)
@@ -4278,13 +4269,16 @@ end
 --- entry", so only for an entry on the hand-added record (B400). Background
 --- lines prove nothing: every entry of this book that matches a carried name
 --- gains them. The move itself needs a history to file the entry under.
+--- @return table|nil the names it is on that record under (an update may have
+---   named it anew since: XrayParser.ownersOf); nil when it is not offered
 function XrayBrowser:_offersMoveBack(item, category_key)
-    if self.scope or self.metadata.checkpoint or not self.metadata.book_file then return false end
-    if type(item) ~= "table" or type(item.background) ~= "table" or #item.background == 0 then return false end
+    if self.scope or self.metadata.checkpoint or not self.metadata.book_file then return nil end
+    if type(item) ~= "table" or type(item.background) ~= "table" or #item.background == 0 then return nil end
     local name = XrayParser.getItemName(item, category_key)
-    if type(name) ~= "string" or name == "" then return false end
-    local ActionCache = require("koassistant.artifacts.action_cache")
-    return ActionCache.getPromotedStubs(self.metadata.book_file)[name:lower()] ~= nil
+    if type(name) ~= "string" or name == "" then return nil end
+    local by_hand = require("koassistant.artifacts.action_cache").getPromotedStubs(self.metadata.book_file)
+    if by_hand[name:lower()] then return { name } end
+    return XrayParser.ownersOf(self.xray_data, by_hand)[item]
 end
 
 --- Illustrate… (S8): the picture popup (B535, B537: a note for this picture,
@@ -4422,7 +4416,7 @@ function XrayBrowser:_entryMenuRows(ctx)
     end
     if searchable and wanted("wiki")
             and self.metadata.plugin and self.metadata.configuration and self.metadata.book_file then
-        local wiki_cached = self:_entryWiki(category_key, item.name or item.term or "")
+        local wiki_cached, kept_as = self:_entryWiki(category_key, item.name or item.term or "", item)
         table.insert(buttons, {{
             text = wiki_cached and _("View AI Wiki") or _("AI Wiki"),
             entry_button = "wiki",
@@ -4431,7 +4425,7 @@ function XrayBrowser:_entryMenuRows(ctx)
                 local from, back
                 if from_list then back = { from_list = true } else from = source end
                 if wiki_cached then
-                    self_ref:showWikiViewer(item, category_key, wiki_cached, title, from, nav_context, back)
+                    self_ref:showWikiViewer(item, category_key, wiki_cached, title, from, nav_context, back, kept_as)
                 else
                     self_ref:runWikiForItem(item, category_key, title, from, nav_context, back)
                 end
@@ -4681,7 +4675,8 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- those is the separate "edit/delete X-Ray entries" question. Undo is
     -- LOCAL: a fold that already copied this forward is not rewritten, exactly
     -- like any other later edit.
-    if self:_offersMoveBack(item, category_key) then
+    local by_hand = self:_offersMoveBack(item, category_key)
+    if by_hand then
         local demote_name = XrayParser.getItemName(item, category_key)
         if type(demote_name) == "string" and demote_name ~= "" then
             table.insert(buttons, {{
@@ -4701,8 +4696,10 @@ function XrayBrowser:_entryMenuRows(ctx)
                                 T(_("\"%1\" moved back to the carried list."), demote_name)) then
                                 -- B400: the way back out of "Add as a new
                                 -- entry" forgets that it was added by hand
-                                require("koassistant.artifacts.action_cache").clearPromotedStub(
-                                    self_ref.metadata.book_file, demote_name)
+                                for _idx, kept_as in ipairs(by_hand) do
+                                    require("koassistant.artifacts.action_cache").clearPromotedStub(
+                                        self_ref.metadata.book_file, kept_as)
+                                end
                                 -- Back to root: the entry this page rendered no
                                 -- longer exists, and the pages under it hold
                                 -- item tables that still list it
@@ -5090,17 +5087,28 @@ end
 --- typed, which stay theirs to delete. The old name stays an alias the model
 --- sees and keeps matching; the names screen shows it as a row, where the
 --- reader can stop matching it (the "Andy" case: a nickname that would match
---- strangers in the running text). Then the names screen of the renamed entry.
+--- strangers in the running text). Whatever is still kept under a name the
+--- entry had before comes along. Then the names screen of the renamed entry.
 function XrayBrowser:_commitRename(category_key, old_name, new_name, viewer)
     local book_file = self.metadata.book_file
     local ActionCache = require("koassistant.artifacts.action_cache")
+    local item
+    for _idx, it in ipairs((self.xray_data and self.xray_data[category_key]) or {}) do
+        if XrayParser.getItemName(it, category_key) == old_name then
+            item = it
+            break
+        end
+    end
     -- Read before the record moves: the AI's name (the first rename's old
     -- name) and the names the reader typed so far
-    local before = ActionCache.getUserAliases(book_file)[old_name] or {}
+    local all = ActionCache.getUserAliases(book_file)
+    local before = XrayParser.recordOf(all, item, old_name) or {}
     local typed_before = {}
     for _idx, t in ipairs(type(before.typed) == "table" and before.typed or {}) do
         if type(t) == "string" then typed_before[t:lower()] = true end
     end
+    local ai_name = type(all[old_name]) == "table" and all[old_name].ai_name
+    ai_name = type(ai_name) == "string" and ai_name ~= "" and ai_name or old_name
     -- One of the AI's names: an alias in the artifact the reader did not type
     local new_is_ai = false
     if not self:_commitDormantOp(
@@ -5119,15 +5127,17 @@ function XrayBrowser:_commitRename(category_key, old_name, new_name, viewer)
         T(_("\"%1\" renamed to \"%2\"."), old_name, new_name)) then
         return
     end
+    for _idx, kept_as in ipairs(item and item._records or {}) do
+        if kept_as ~= old_name then ActionCache.renameEntityKeys(book_file, category_key, kept_as, new_name) end
+    end
     ActionCache.renameEntityKeys(book_file, category_key, old_name, new_name)
     -- B267 (B394 slice 6): checkpoints built before the rename take it too.
     -- Without this the next install brought the old name back (the duplicate
     -- review's merge has replayed since round 18; rename and link did not).
     local WriteBack = require("koassistant.xray.artifact_writeback")
     WriteBack.replayIntoRungs(book_file, WriteBack.renameEdit(category_key, old_name, new_name))
-    local all = ActionCache.getUserAliases(book_file)
+    all = ActionCache.getUserAliases(book_file)
     local rec = type(all[new_name]) == "table" and all[new_name] or {}
-    local ai_name = (type(before.ai_name) == "string" and before.ai_name ~= "") and before.ai_name or old_name
     rec.ai_name = ai_name ~= new_name and ai_name or nil
     local typed, have = {}, false
     for _idx, t in ipairs(type(rec.typed) == "table" and rec.typed or {}) do
@@ -5137,13 +5147,8 @@ function XrayBrowser:_commitRename(category_key, old_name, new_name, viewer)
     if not new_is_ai and new_name ~= ai_name and not have then typed[#typed + 1] = new_name end
     rec.typed = #typed > 0 and typed or nil
     -- The main name is matched and is nobody's added name
-    for _idx, key in ipairs({ "add", "ignore" }) do
-        local list = type(rec[key]) == "table" and rec[key] or {}
-        for i = #list, 1, -1 do
-            if type(list[i]) == "string" and list[i]:lower() == new_name:lower() then table.remove(list, i) end
-        end
-        rec[key] = list
-    end
+    rec.add, rec.ignore = rec.add or {}, rec.ignore or {}
+    XrayBrowser.applyNameAction(rec, new_name, { "remove", "restore" })
     all[new_name] = rec
     ActionCache.setUserAliases(book_file, all)
     -- The commit's view merged the record under the old name; read it again
@@ -5245,88 +5250,67 @@ function XrayBrowser.automaticLine(book_file, data, item, category_key, name)
     return _("Automatic decides from how the book writes the name, once the book's names are indexed.")
 end
 
---- One name's record edit (B533), pure on the tables: `entry` = the entry's
---- record in the user-aliases sidecar (add, ignore, case), `item` = the
---- entry as the view holds it (its aliases, `_name_off`, `_caps` follow),
---- `action` = one of "remove" | "ignore" | "restore" | "capitals" |
---- "anycase" | "autocase" or a list of them, `auto_fn` = the book's
---- automatic capitals (ActionCache.autoCaps), read when a name goes back to
---- automatic. The caller saves the record.
-function XrayBrowser.applyNameAction(entry, item, item_name, alias, action, auto_fn)
-    entry.add = entry.add or {}
-    entry.ignore = entry.ignore or {}
-    local alias_lower = alias:lower()
-    for _step, act in ipairs(type(action) == "table" and action or { action }) do
-        if act == "remove" then
-            -- Remove user-added alias from storage
-            for i = #entry.add, 1, -1 do
-                if entry.add[i]:lower() == alias_lower then
-                    table.remove(entry.add, i)
-                end
-            end
-            -- Remove from in-memory
-            if type(item.aliases) == "table" then
-                for i = #item.aliases, 1, -1 do
-                    if item.aliases[i]:lower() == alias_lower then
-                        table.remove(item.aliases, i)
-                    end
-                end
-            end
-
-        elseif act == "ignore" then
-            -- Add to ignore list (if not already there)
-            local already = false
-            for _idx, ign in ipairs(entry.ignore) do
-                if ign:lower() == alias_lower then already = true; break end
-            end
-            if not already then
-                table.insert(entry.ignore, alias)
-            end
-            -- Remove from in-memory
-            if type(item.aliases) == "table" then
-                for i = #item.aliases, 1, -1 do
-                    if item.aliases[i]:lower() == alias_lower then
-                        table.remove(item.aliases, i)
-                    end
-                end
-            end
-            -- B533: the main name stays the entry's; it only stops matching
-            if alias_lower == item_name:lower() then item._name_off = true end
-
-        elseif act == "restore" then
-            -- Remove from ignore list
-            for i = #entry.ignore, 1, -1 do
-                if entry.ignore[i]:lower() == alias_lower then
-                    table.remove(entry.ignore, i)
-                end
-            end
-            if alias_lower == item_name:lower() then
-                item._name_off = nil
-            else
-                -- Add back to in-memory aliases
-                if type(item.aliases) ~= "table" then
-                    item.aliases = item.aliases and { item.aliases } or {}
-                end
-                table.insert(item.aliases, alias)
-            end
-
-        elseif act == "capitals" or act == "anycase" or act == "autocase" then
-            -- B533 S2/S3: the record by the name as written, lowered ("any" keeps
-            -- the automatic rule off the name; no record = automatic); the view's
-            -- `_caps` the same way (mergeUserAliases)
-            local pick = (act == "capitals" and "capitals") or (act == "anycase" and "any") or nil
-            local case = type(entry.case) == "table" and entry.case or {}
-            case[alias_lower] = pick
-            entry.case = next(case) and case or nil
-            local caps = type(item._caps) == "table" and item._caps or {}
-            if pick then
-                caps[alias_lower] = pick == "capitals" or nil
-            else
-                caps[alias_lower] = (auto_fn and auto_fn() or {})[alias_lower] or nil
-            end
-            item._caps = next(caps) and caps or nil
+--- One change of the reader's about a name of an entry (B533), on the
+--- entry's record (add, ignore, case), pure: `action` = one of "remove" (a
+--- name they added) | "ignore" | "restore" | "capitals" | "anycase" |
+--- "autocase", or a list of them. How a name is matched is set for the word it
+--- stands for (XrayParser.nameWord): "Lady" and "Lady (direwolf)" are looked
+--- for in the same places, so what is said of one holds for the other.
+--- `unlisted`: the X-Ray lists the name no more, so matched again it is one
+--- the reader adds. changeName saves it.
+function XrayBrowser.applyNameAction(rec, alias, action, unlisted)
+    local word, low = XrayParser.nameWord(alias), alias:lower()
+    local function sameWord(name) return XrayParser.nameWord(name) == word end
+    local function drop(list, is)
+        for i = #list, 1, -1 do
+            if is(list[i]) then table.remove(list, i) end
         end
     end
+    for _step, act in ipairs(type(action) == "table" and action or { action }) do
+        if act == "remove" then
+            drop(rec.add, function(name) return name:lower() == low end)
+        elseif act == "ignore" or act == "restore" then
+            -- (B533: the main name too; the entry keeps it, it only stops
+            -- matching)
+            drop(rec.ignore, sameWord)
+            if act == "ignore" then
+                table.insert(rec.ignore, alias)
+            elseif unlisted then
+                table.insert(rec.add, alias)
+            end
+        elseif act == "capitals" or act == "anycase" or act == "autocase" then
+            -- B533 S2/S3: by the name as written, lowered ("any" keeps the
+            -- automatic rule off the name; no pick = automatic)
+            local case = type(rec.case) == "table" and rec.case or {}
+            for name in pairs(case) do
+                if sameWord(name) then case[name] = nil end
+            end
+            case[low] = (act == "capitals" and "capitals") or (act == "anycase" and "any") or nil
+            rec.case = next(case) and case or nil
+        end
+    end
+end
+
+-- An entry in hand after a change of what the reader set about its names: as
+-- every view shows it from now on
+local function namesChanged(book_file, item, item_name)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local auto = ActionCache.autoCaps(book_file)
+    XrayParser.overlayEntry(item, item_name,
+        XrayParser.recordOf(ActionCache.getUserAliases(book_file), item, item_name) or {}, auto)
+end
+
+-- One change of the reader's about a name of an entry in hand (applyNameAction),
+-- in the book's file and on the entry
+local function changeName(book_file, item, item_name, alias, action)
+    local listed = alias:lower() == item_name:lower()
+    for _idx, name in ipairs(XrayParser.otherNames(item)) do
+        listed = listed or name:lower() == alias:lower()
+    end
+    require("koassistant.artifacts.action_cache").editNameRecords(book_file, item, item_name, function(rec)
+        XrayBrowser.applyNameAction(rec, alias, action, not listed)
+    end)
+    namesChanged(book_file, item, item_name)
 end
 
 --- The names of an UPCOMING entity and how each is matched (#120: "my lady"
@@ -5351,8 +5335,8 @@ function XrayBrowser.showUpcomingNames(hit, book_file, opts)
     local tapped = opts and opts.tapped and type(hit.query) == "string" and hit.query ~= "" and hit.query or nil
     local label_opts = tapped and { no_kind = true } or nil
     local function rows()
-        local all = XrayBrowser.nameRows(item, category_key, ActionCache.getUserAliases(book_file)[item_name],
-            ActionCache.autoCaps(book_file))
+        local all = XrayBrowser.nameRows(item, category_key,
+            XrayParser.recordOf(ActionCache.getUserAliases(book_file), item, item_name), ActionCache.autoCaps(book_file))
         if not tapped then return all end
         return { XrayBrowser.tappedNameRow(all, tapped) }
     end
@@ -5393,8 +5377,6 @@ function XrayBrowser.showUpcomingNames(hit, book_file, opts)
             buttons[#buttons + 1] = {{ text = (how == current and "● " or "○ ") .. c[2], callback = function()
                 UIManager:close(options)
                 if how ~= current then
-                    local all = ActionCache.getUserAliases(book_file)
-                    local rec = all[item_name] or { add = {}, ignore = {} }
                     local actions
                     if how == "off" then
                         actions = { "ignore" }
@@ -5402,10 +5384,7 @@ function XrayBrowser.showUpcomingNames(hit, book_file, opts)
                         actions = { (how == "capitals" and "capitals") or (how == "any" and "anycase") or "autocase" }
                         if not row.matched then table.insert(actions, 1, "restore") end
                     end
-                    XrayBrowser.applyNameAction(rec, item, item_name, row.name, actions,
-                        function() return ActionCache.autoCaps(book_file) end)
-                    all[item_name] = rec
-                    ActionCache.setUserAliases(book_file, all)
+                    changeName(book_file, item, item_name, row.name, actions)
                 end
                 showOptions(row)
             end }}
@@ -5436,7 +5415,7 @@ end
 --- `rule` = what the automatic rule sets, whatever the pick.
 --- @param item table The entry as the browser holds it (the overlay merged)
 --- @param category_key string
---- @param rec table|nil The entry's record in the user-aliases sidecar
+--- @param rec table|nil The entry's record (XrayParser.recordOf)
 --- @param auto table|nil the names the book's usage sets to capitals only
 ---   (ActionCache.autoCaps), lowered
 --- @return table rows { { name, kind = "main"|"ai"|"ai_name"|"typed"|"added", matched, case, caps, auto, rule } }
@@ -5458,14 +5437,14 @@ function XrayBrowser.nameRows(item, category_key, rec, auto)
         if k == ai_name then return "ai_name" end
         return "ai"
     end
-    local case = type(rec.case) == "table" and rec.case or {}
+    local pick = XrayParser.casePick(rec.case)
     auto = type(auto) == "table" and auto or {}
     local function row(n, kind, matched)
         local low = n:lower()
-        local pick = (case[low] == "capitals" or case[low] == "any") and case[low] or nil
-        local by_rule = not pick and auto[low] == true
-        return { name = n, kind = kind, matched = matched, case = pick,
-            caps = pick == "capitals" or by_rule or nil, auto = by_rule or nil, rule = auto[low] == true or nil }
+        local how = pick and pick(n) or nil
+        local by_rule = not how and auto[low] == true
+        return { name = n, kind = kind, matched = matched, case = how,
+            caps = how == "capitals" or by_rule or nil, auto = by_rule or nil, rule = auto[low] == true or nil }
     end
     local main = XrayParser.getItemName(item, category_key)
     local rows = { row(main, "main", not item._name_off) }
@@ -5479,6 +5458,7 @@ function XrayBrowser.nameRows(item, category_key, rec, auto)
         end
     end
     add(type(item.aliases) == "table" and item.aliases or { item.aliases }, true)
+    add(item._aside, false)
     add(rec.ignore, false)
     return rows
 end
@@ -5502,7 +5482,7 @@ function XrayBrowser:editSearchTerms(item, category_key, item_title, source, nav
     local ActionCache = require("koassistant.artifacts.action_cache")
     local item_name = XrayParser.getItemName(item, category_key)
     local self_ref = self
-    local rec = ActionCache.getUserAliases(self.metadata.book_file)[item_name]
+    local rec = XrayParser.recordOf(ActionCache.getUserAliases(self.metadata.book_file), item, item_name)
     local live_main = self:_editableMain()
     -- Search terms belong to the categories matched in the text
     local matchable = not DISTRIBUTION_EXCLUDED[category_key]
@@ -5584,7 +5564,7 @@ function XrayBrowser:_showNameOptions(item, category_key, item_title, source, na
     local book_file = self.metadata.book_file
     local low = row.name:lower()
     for _idx, r in ipairs(XrayBrowser.nameRows(item, category_key,
-            ActionCache.getUserAliases(book_file)[item_name], ActionCache.autoCaps(book_file))) do
+            XrayParser.recordOf(ActionCache.getUserAliases(book_file), item, item_name), ActionCache.autoCaps(book_file))) do
         if r.name:lower() == low then
             row = r
             break
@@ -5671,17 +5651,15 @@ function XrayBrowser:_deleteTypedName(item, category_key, item_title, source, na
     local edit = WriteBack.dropAliasesEdit(category_key, item_name, { name })
     if not self:_commitDormantOp(edit, T(_("\"%1\" deleted."), name)) then return end
     WriteBack.replayIntoRungs(book_file, edit)
-    local all = ActionCache.getUserAliases(book_file)
-    local rec = type(all[item_name]) == "table" and all[item_name] or {}
-    for _idx, key in ipairs({ "typed", "ignore" }) do
-        local list = type(rec[key]) == "table" and rec[key] or {}
-        for i = #list, 1, -1 do
-            if type(list[i]) == "string" and list[i]:lower() == name:lower() then table.remove(list, i) end
+    ActionCache.editNameRecords(book_file, item, item_name, function(rec)
+        for _idx, key in ipairs({ "typed", "ignore" }) do
+            local list = type(rec[key]) == "table" and rec[key] or {}
+            for i = #list, 1, -1 do
+                if type(list[i]) == "string" and list[i]:lower() == name:lower() then table.remove(list, i) end
+            end
+            rec[key] = list
         end
-        rec[key] = list
-    end
-    all[item_name] = rec
-    ActionCache.setUserAliases(book_file, all)
+    end)
     self:_refreshNames(item, category_key, item_title, source, nav_context)
 end
 
@@ -5749,15 +5727,17 @@ end
 
 --- Reset to the AI's names (B533 R4): the AI's main name back (the rename
 --- undone, in the built checkpoints too), the names the reader typed out of
---- the aliases, the record cleared (added names, names not matched).
+--- the aliases, the record cleared (added names, names not matched), those
+--- kept under names it had before too.
 function XrayBrowser:_resetNames(item, category_key, item_title, source, nav_context)
     local book_file = self.metadata.book_file
     local ActionCache = require("koassistant.artifacts.action_cache")
     local WriteBack = require("koassistant.xray.artifact_writeback")
     local name = XrayParser.getItemName(item, category_key)
     local all = ActionCache.getUserAliases(book_file)
-    local rec = type(all[name]) == "table" and all[name] or {}
-    local ai_name = (type(rec.ai_name) == "string" and rec.ai_name ~= "") and rec.ai_name or name
+    local rec = XrayParser.recordOf(all, item, name) or {}
+    local ai_name = type(all[name]) == "table" and all[name].ai_name
+    ai_name = type(ai_name) == "string" and ai_name ~= "" and ai_name or name
     local typed = type(rec.typed) == "table" and rec.typed or {}
     if ai_name ~= name or #typed > 0 then
         local function edit(data)
@@ -5765,7 +5745,7 @@ function XrayBrowser:_resetNames(item, category_key, item_title, source, nav_con
             if ai_name ~= name then
                 changed = WriteBack.renameEdit(category_key, name, ai_name)(data)
             end
-            return XrayParser.dropAliases(data, category_key, ai_name, typed) or changed
+            return WriteBack.dropAliasesEdit(category_key, ai_name, typed)(data) or changed
         end
         if not self:_commitDormantOp(edit, T(_("\"%1\" has the AI's names again."), ai_name)) then return end
         if ai_name ~= name then ActionCache.renameEntityKeys(book_file, category_key, name, ai_name) end
@@ -5773,6 +5753,7 @@ function XrayBrowser:_resetNames(item, category_key, item_title, source, nav_con
     end
     all = ActionCache.getUserAliases(book_file)
     all[ai_name] = nil
+    for _idx, kept_as in ipairs(item._records or {}) do all[kept_as] = nil end
     ActionCache.setUserAliases(book_file, all)
     self:reloadLiveMain(book_file)
     if ai_name ~= name then
@@ -5780,7 +5761,7 @@ function XrayBrowser:_resetNames(item, category_key, item_title, source, nav_con
         self:_rebuildToDetail(category_key, ai_name)
         return
     end
-    item._name_off, item._caps = nil, nil
+    namesChanged(book_file, item, name)
     self:_refreshNames(item, category_key, item_title, source, nav_context)
 end
 
@@ -5795,18 +5776,7 @@ end
 --- @param nav_context table|nil Category navigation context
 --- @param after function|nil what shows next (default: the names screen)
 function XrayBrowser:_editSearchTermAction(item, category_key, item_title, source, item_name, alias, action, nav_context, after)
-    local ActionCache = require("koassistant.artifacts.action_cache")
-    local all_data = ActionCache.getUserAliases(self.metadata.book_file)
-    local entry = all_data[item_name] or { add = {}, ignore = {} }
-    entry.add = entry.add or {}
-    entry.ignore = entry.ignore or {}
-    local self_ref = self
-    XrayBrowser.applyNameAction(entry, item, item_name, alias, action,
-        function() return ActionCache.autoCaps(self_ref.metadata.book_file) end)
-
-    -- Save
-    all_data[item_name] = entry
-    ActionCache.setUserAliases(self.metadata.book_file, all_data)
+    changeName(self.metadata.book_file, item, item_name, alias, action)
 
     -- Clear distribution cache (forces recount)
     if self._dist_cache then
@@ -5862,12 +5832,6 @@ function XrayBrowser:_addSearchTermInput(item, category_key, item_title, source,
                             return
                         end
                         new_alias = new_alias:match("^%s*(.-)%s*$")  -- trim
-
-                        -- Load and check duplicates across all terms
-                        local all_data = ActionCache.getUserAliases(self_ref.metadata.book_file)
-                        local entry = all_data[item_name] or { add = {}, ignore = {} }
-                        entry.add = entry.add or {}
-                        entry.ignore = entry.ignore or {}
                         local new_lower = new_alias:lower()
 
                         -- Check existing names (the main name, the AI's and the reader's aliases)
@@ -5886,23 +5850,8 @@ function XrayBrowser:_addSearchTermInput(item, category_key, item_title, source,
                             end
                         end
 
-                        -- Remove from ignore if it was previously ignored
-                        for i = #entry.ignore, 1, -1 do
-                            if entry.ignore[i]:lower() == new_lower then
-                                table.remove(entry.ignore, i)
-                            end
-                        end
-
-                        -- Save to storage
-                        table.insert(entry.add, new_alias)
-                        all_data[item_name] = entry
-                        ActionCache.setUserAliases(self_ref.metadata.book_file, all_data)
-
-                        -- Update in-memory
-                        if type(item.aliases) ~= "table" then
-                            item.aliases = item.aliases and { item.aliases } or {}
-                        end
-                        table.insert(item.aliases, new_alias)
+                        ActionCache.addUserAlias(self_ref.metadata.book_file, item_name, new_alias, item)
+                        namesChanged(self_ref.metadata.book_file, item, item_name)
 
                         -- Clear distribution cache
                         if self_ref._dist_cache then
@@ -6047,11 +5996,14 @@ function XrayBrowser:_viewsVersionAhead()
 end
 
 --- The AI Wiki an entry has: one made in this view of a version ahead, else
---- the one saved with the book.
-function XrayBrowser:_entryWiki(category_key, item_name)
+--- the one saved with the book, and the name that one is kept under (an older
+--- one of the entry's, when an update has named it anew since).
+function XrayBrowser:_entryWiki(category_key, item_name, item)
     local here = self.metadata.version_wikis
-    return here and here[category_key .. ":" .. item_name]
-        or require("koassistant.artifacts.action_cache").getWikiEntry(self.metadata.book_file, category_key, item_name)
+    here = here and here[category_key .. ":" .. item_name]
+    if here then return here end
+    return require("koassistant.artifacts.action_cache").getWikiEntry(self.metadata.book_file, category_key,
+        item_name, self.xray_data, item)
 end
 
 --- Generate an AI Wiki entry for an X-Ray item. It is saved with the book,
@@ -6137,7 +6089,12 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
                     ahead_view.version_wikis = ahead_view.version_wikis or {}
                     ahead_view.version_wikis[category_key .. ":" .. item_name] = cached
                 else
-                    ActionCache.setWikiEntry(file, category_key, item_name, result, metadata)
+                    -- (it takes the place of one kept under an older name)
+                    local _old, kept_as = self_ref:_entryWiki(category_key, item_name, item)
+                    if ActionCache.setWikiEntry(file, category_key, item_name, result, metadata)
+                            and kept_as and kept_as ~= item_name then
+                        ActionCache.clearWikiEntry(file, category_key, kept_as)
+                    end
                     cached = ActionCache.getWikiEntry(file, category_key, item_name)
                 end
                 -- Re-open item detail (fresh "View AI Wiki" button) with wiki on top
@@ -6165,7 +6122,9 @@ end
 --- @param nav_context table|nil Navigation context for back/forward
 --- @param opts table|nil { from_list = true }: opened from a list's long
 ---   press, so Regenerate and Delete leave the list showing
-function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, nav_context, opts)
+--- @param kept_as string|nil the name it is kept under, when that is not the
+---   entry's own (_entryWiki)
+function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, nav_context, opts, kept_as)
     local from_list = opts and opts.from_list
     local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -6173,7 +6132,8 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
     local file = self.metadata.book_file
     local self_ref = self
 
-    local wiki_key = ActionCache.WIKI_PREFIX .. category_key .. ":" .. item_name
+    kept_as = kept_as or item_name
+    local wiki_key = ActionCache.WIKI_PREFIX .. category_key .. ":" .. kept_as
     local wiki_title = T(_("AI Wiki: %1"), item_name)
     if cached.not_saved then
         wiki_title = wiki_title .. " · " .. _("not saved")
@@ -6199,7 +6159,7 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
         end,
         regenerate_label = _("Regenerate"),
         on_delete = not cached.not_saved and function()
-            ActionCache.clearWikiEntry(file, category_key, item_name)
+            ActionCache.clearWikiEntry(file, category_key, kept_as)
             if not from_list then
                 -- Close stale item detail viewer before re-opening with fresh button state
                 local place = self_ref:_closeShownDetail()

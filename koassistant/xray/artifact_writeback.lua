@@ -542,6 +542,17 @@ function WriteBack.replayIntoRungs(document_path, apply_fn)
     return rewritten
 end
 
+-- What a checkpoint calls the live X-Ray's entry of this name: an update built
+-- into it may have named the entry anew (XrayParser.ownersOf, B579)
+local function nameThere(data, cat_key, name)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local owners = XrayParser.ownersOf(data, { [name] = true })
+    for _idx, item in ipairs(type(data[cat_key]) == "table" and data[cat_key] or {}) do
+        if owners[item] then return XrayParser.getItemName(item, cat_key) end
+    end
+    return name
+end
+
 --- Edit functions for applyToRungs / replayIntoRungs: the two identity edits
 --- a reader makes on an entry page. Pure.
 --- Rename: the checkpoint's entry takes the new name and keeps the old one as
@@ -555,7 +566,7 @@ function WriteBack.renameEdit(cat_key, old_name, new_name)
                 return false
             end
         end
-        return XrayParser.renameItem(data, cat_key, old_name, new_name)
+        return XrayParser.renameItem(data, cat_key, nameThere(data, cat_key, old_name), new_name)
     end
 end
 
@@ -564,9 +575,10 @@ end
 function WriteBack.aliasEdit(cat_key, item_name, names)
     return function(data)
         local XrayParser = require("koassistant.xray.xray_parser")
+        local name = nameThere(data, cat_key, item_name)
         local function aliasCount()
             for _idx, item in ipairs(type(data[cat_key]) == "table" and data[cat_key] or {}) do
-                if type(item) == "table" and XrayParser.getItemName(item, cat_key) == item_name then
+                if type(item) == "table" and XrayParser.getItemName(item, cat_key) == name then
                     return #(type(item.aliases) == "table" and item.aliases or {})
                 end
             end
@@ -574,7 +586,7 @@ function WriteBack.aliasEdit(cat_key, item_name, names)
         end
         local before = aliasCount()
         if not before then return false end
-        return XrayParser.addItemAliases(data, cat_key, item_name, names) and aliasCount() ~= before
+        return XrayParser.addItemAliases(data, cat_key, name, names) and aliasCount() ~= before
     end
 end
 
@@ -582,7 +594,7 @@ end
 --- reader's names at Reset).
 function WriteBack.dropAliasesEdit(cat_key, item_name, names)
     return function(data)
-        return require("koassistant.xray.xray_parser").dropAliases(data, cat_key, item_name, names)
+        return require("koassistant.xray.xray_parser").dropAliases(data, cat_key, nameThere(data, cat_key, item_name), names)
     end
 end
 
@@ -601,13 +613,18 @@ function WriteBack.applyXray(opts)
     if not parsed then
         return false, err or "parse failed"
     end
+    -- A title the reader gave an entry holds through a merge too (B579)
+    local ok_names, renamed = pcall(function()
+        return require("koassistant.xray.xray_parser").keepRenames(parsed,
+            require("koassistant.artifacts.action_cache").getUserAliases(opts.document_path))
+    end)
     -- Round 28 (#90): reconcile mechanical background against the book's
     -- group — backfill file identities onto legacy labeled lines, drop
     -- self-lines, dedupe per source book, order by series position
     local ok_rec, rec_changed = pcall(function()
         return require("koassistant.xray.xray_merge").reconcileBackground(parsed, opts.document_path)
     end)
-    if ok_rec and rec_changed then
+    if (ok_rec and rec_changed) or (ok_names and renamed > 0) then
         local json = require("json")
         local ok_enc, re = pcall(json.encode, parsed, { pretty = true, indent = true })
         if ok_enc and type(re) == "string" then cache_json = re end

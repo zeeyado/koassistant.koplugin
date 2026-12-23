@@ -488,10 +488,9 @@ end
 -- that one exists.
 local function withAlsoIn(hit, file)
     local names = { hit.name }
-    if type(hit.item) == "table" and type(hit.item.aliases) == "table" then
-        for _idx, a in ipairs(hit.item.aliases) do
-            if type(a) == "string" and a ~= "" then names[#names + 1] = a end
-        end
+    for _idx, a in ipairs(type(hit.item) == "table"
+            and require("koassistant.xray.xray_parser").otherNames(hit.item) or {}) do
+        names[#names + 1] = a
     end
     local ok_also, also = pcall(require("koassistant.artifacts.action_cache").alsoInGroup,
         file, names, hit.category_key)

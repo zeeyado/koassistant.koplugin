@@ -18,6 +18,8 @@
 --     (the page's More… rows plus what the page has as buttons), in the
 --     middle of the screen, and what a row of it opens comes back to the list
 --     (the names screen stays over the list: no entry page is opened under it)
+--   * B579: an entry an update named anew keeps what the reader set about its
+--     names, its AI Wiki, its Move back and its page
 --   * B943: the entry page's buttons (the reader's row over the fixed row,
 --     back saying where it goes, a button with nothing for the entry greyed
 --     out), its connections as a popup over the page, More… with the page's
@@ -223,6 +225,21 @@ TestRunner:test("an entry added from the carried list: Move back, then its confi
         -- the same record on Tamsin, who has history but was never added by hand
         local tamsin = moreOf(browser(data, file), entry(data, "characters", "Tamsin Vael"), "characters")
         TestRunner:assertTrue(not ui:has("Move back to carried list", tamsin), "the record names Oswin only")
+        -- an update has called him by another name since (B579)
+        local oswin = entry(data, "characters", "Oswin Tarr")
+        oswin.name, oswin.aliases = "Oswin of the Marsh", { "Oswin Tarr" }
+        local b, cleared = browser(data, file), {}
+        b._commitDormantOp = function() return true end
+        b.buildCategoryItems = function() return {} end
+        local saved_clear = ActionCache.clearPromotedStub
+        ActionCache.clearPromotedStub = function(_file, name) cleared[#cleared + 1] = name end
+        local ok2, err2 = pcall(function()
+            ui:tap("Move back to carried list", moreOf(b, oswin, "characters"))
+            ui:tap("Move")
+        end)
+        ActionCache.clearPromotedStub = saved_clear
+        if not ok2 then error(err2, 0) end
+        TestRunner:assertEqual(table.concat(cleared, "|"), "oswin tarr", "off the record under the name he had")
     end)
     promoted = {}
     if not ok then error(err, 0) end
@@ -844,6 +861,126 @@ TestRunner:test("capitals: automatic, capitals only, any case; one choice marked
     if not ok then error(err, 0) end
 end)
 
+-- An update called "the grafter" Gil Rook: his old name is an alias now, and
+-- what the reader had set about him is kept under it (B579)
+local function renamedHarness(records)
+    local h = namesHarness()
+    ActionCache.setUserAliases(nil, records)
+    h.b:reloadLiveMain()
+    function h.names()
+        ui.stack = {}
+        h.b:editSearchTerms(entry(h.b.xray_data, "characters", "Gil Rook"), "characters", "Gil Rook")
+    end
+    return h
+end
+
+TestRunner:test("an entry an update named anew: its names as the reader set them, and every change goes there (B579)", function()
+    local h = renamedHarness({ ["the grafter"] = { add = { "Rook's man" }, ignore = { "the grafter" },
+        case = { ["gil rook"] = "capitals" } } })
+    local ok, err = pcall(function()
+        h.names()
+        TestRunner:assertEqual(rowsOf(), "Gil Rook · main name · capitals only | Rook's man · added by you · matched"
+            .. " | the grafter · from the AI · not matched | Add a name… | Reset to the AI's names | Close")
+        ui:tap("Rook's man · added by you · matched")
+        ui:tap("Delete")
+        ui:tap("Add a name…")
+        ui:type("Old Rook")
+        ui:tap("Add")
+        ui:tap("Gil Rook · main name · capitals only")
+        ui:tap("○ " .. NOT_MATCHED)
+        ui:tap("Back")
+        TestRunner:assertEqual(rowsOf(), "Gil Rook · main name · not matched | Old Rook · added by you · any case (automatic)"
+            .. " | the grafter · from the AI · not matched | Add a name… | Reset to the AI's names | Close")
+        local rec = h.store()["the grafter"]
+        TestRunner:assertEqual(h.store()["Gil Rook"], nil, "one record, where it was")
+        TestRunner:assertEqual(table.concat(rec.add, "|") .. "/" .. table.concat(rec.ignore, "|"),
+            "Old Rook/the grafter|Gil Rook")
+        -- the reader's own name for him: everything comes along, and the AI's name is the one it uses now
+        ui:tap("Gil Rook · main name · not matched")
+        ui:tap("Rename…")
+        ui:type("Uncle Gil")
+        ui:tap("Rename")
+        TestRunner:assertEqual(ui:top().title, "Names of \"Uncle Gil\"")
+        TestRunner:assertTrue(ui:has("Gil Rook · the AI's name · not matched") and ui:has("Old Rook · added by you · any case (automatic)"),
+            rowsOf())
+        rec = h.store()["Uncle Gil"]
+        TestRunner:assertTrue(h.store()["the grafter"] == nil and rec ~= nil, "under the name he has now")
+        TestRunner:assertEqual(rec.ai_name, "Gil Rook")
+        TestRunner:assertEqual(table.concat(rec.typed, "|"), "Uncle Gil")
+        ui:tap("Reset to the AI's names")
+        ui:tap("Reset")
+        TestRunner:assertEqual(next(h.store()), nil, "nothing left of it")
+        TestRunner:assertEqual(table.concat(entry(h.b.xray_data, "characters", "Gil Rook").aliases, "|"), "the grafter")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an entry with a record under each name it had: a change holds in both, Reset clears both (B579)", function()
+    local h = renamedHarness({
+        ["the grafter"] = { add = { "Rook's man" }, ignore = { "the grafter" } },
+        ["Gil Rook"] = { add = { "Gilly", "Rook's man" }, ignore = {}, case = { ["gil rook"] = "capitals" } },
+    })
+    local ok, err = pcall(function()
+        h.names()
+        TestRunner:assertTrue(ui:has("Rook's man · added by you · matched") and ui:has("the grafter · from the AI · not matched")
+            and ui:has("Gil Rook · main name · capitals only"), rowsOf())
+        ui:tap("Rook's man · added by you · matched")
+        ui:tap("Delete")
+        ui:tap("the grafter · from the AI · not matched")
+        ui:tap("○ Matched")
+        ui:tap("Back")
+        TestRunner:assertTrue(not ui:has("Rook's man · added by you · matched") and ui:has("the grafter · from the AI · matched"),
+            "neither comes back from the other record: " .. rowsOf())
+        h.b:reloadLiveMain()
+        h.names()
+        TestRunner:assertTrue(not ui:has("Rook's man · added by you · matched") and ui:has("the grafter · from the AI · matched"),
+            "nor at the next opening: " .. rowsOf())
+        ui:tap("Reset to the AI's names")
+        ui:tap("Reset")
+        TestRunner:assertEqual(next(h.store()), nil)
+        TestRunner:assertEqual(rowsOf(), "Gil Rook · main name · any case (automatic) | the grafter · from the AI · matched"
+            .. " | Add a name… | Close")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an upcoming entry the next checkpoint names anew: its choices are the ones set before (B579)", function()
+    local h = renamedHarness({ ["the grafter"] = { add = {}, ignore = { "the grafter" } } })
+    local ok, err = pcall(function()
+        -- (the entry as the look ahead hands it over: of a view, like every hit)
+        local hit = { source = "ahead", ahead_progress = 0.5, query = "gil rook", name = "Gil Rook",
+            category_key = "characters", item = entry(h.view(), "characters", "Gil Rook") }
+        ui.stack = {}
+        XrayBrowser.showUpcomingNames(hit, "/mock/book.epub")
+        TestRunner:assertEqual(rowsOf(), "Gil Rook · main name · any case (automatic) | the grafter · from the AI · not matched | Close")
+        ui:tap("Gil Rook · main name · any case (automatic)")
+        ui:tap("○ " .. NOT_MATCHED)
+        ui:tap("Back")
+        TestRunner:assertTrue(ui:has("Gil Rook · main name · not matched"), rowsOf())
+        TestRunner:assertEqual(h.store()["Gil Rook"], nil)
+        TestRunner:assertEqual(table.concat(h.store()["the grafter"].ignore, "|"), "the grafter|Gil Rook")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a name not matched that the X-Ray lists no more: matched again, it is the reader's own (B579)", function()
+    local h = renamedHarness({ ["Gil Rook"] = { add = {}, ignore = { "the ladder man" } } })
+    local ok, err = pcall(function()
+        h.names()
+        ui:tap("the ladder man · from the AI · not matched")
+        ui:tap("○ Matched")
+        TestRunner:assertEqual(rowsOf(), "Make it the main name | Delete | Back", "its choices stay open")
+        h.b:reloadLiveMain()
+        h.names()
+        TestRunner:assertTrue(ui:has("the ladder man · added by you · matched"), "matched at the next opening too: " .. rowsOf())
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("a rebuild that names the entry as the AI did gets the reader's name back", function()
     local rebuilt = KoaMock.xray("Mock Series 3")
     local records = { ["Gil Rookwood"] = { ai_name = "Gil Rook", typed = { "Gil Rookwood", "Rook the Younger" } } }
@@ -977,6 +1114,29 @@ TestRunner:test("merged by hand after a Never: that pair no longer holds, the ot
         local left = kept[ActionCache.NEVER_MERGE_KEY]
         TestRunner:assertEqual(#left, 1)
         TestRunner:assertEqual(left[1][2], "Mother Agna")
+    end)
+    h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a merge of an entry an update named anew keeps what the reader set about it (B579)", function()
+    local h = mergeHarness()
+    entry(h.disk, "characters", "Gil Rook").aliases = { "the grafter" }
+    local jory = entry(h.disk, "characters", "Jory")
+    jory.aliases = { "the ferry boy", "the boy" }
+    local kept = { ["the grafter"] = { add = { "Rook's man" }, ignore = { "the grafter" } },
+        ["the ferry boy"] = { add = { "Joss" }, ignore = { "the boy" } } }
+    ActionCache.getUserAliases = function() return deepcopy(kept) end
+    ActionCache.setUserAliases = function(_file, all) kept = deepcopy(all) return true end
+    local ok, err = pcall(function()
+        h.open()
+        ui:tap("Jory")
+        ui:tap("Merge: keep \"Gil Rook\"")
+        TestRunner:assertEqual(h.writes, 1, "the merge written")
+        TestRunner:assertTrue(kept["Gil Rook"] == nil and kept["the ferry boy"] == nil, "one record, where he had his")
+        local view = XrayParser.mergeUserAliases(XrayParser.parse(XrayParser.serialize(h.disk)), kept)
+        TestRunner:assertEqual(table.concat(entry(view, "characters", "Gil Rook").aliases, "|"),
+            "Jory|the ferry boy|Rook's man|Joss", "both entries' names, but for the two that are not matched")
     end)
     h.restore()
     if not ok then error(err, 0) end
@@ -1597,8 +1757,8 @@ TestRunner:test("Chapter Appearances, AI Wiki and Chat about this from a held ro
         local menu = b:_showEntryMenu(held)
         TestRunner:assertTrue(ui:has("View AI Wiki", menu) and not ui:has("AI Wiki", menu), "a saved one is viewed")
         ui:tap("View AI Wiki", menu)
-        TestRunner:assertTrue(seen.view[3] == cached and seen.view.n == 7 and seen.view[7].from_list == true,
-            "and so is the viewer")
+        TestRunner:assertTrue(seen.view[3] == cached and seen.view[7].from_list == true and seen.view[8] == nil,
+            "and so is the viewer; it is kept under his own name")
         -- Chat about this: what the page's own button hands over
         ui.stack = {}
         ui:tap("Chat about this", b:_showEntryMenu(held))
@@ -1655,6 +1815,69 @@ TestRunner:test("an AI Wiki opened from a list leaves the list showing: no entry
     package.loaded["koassistant.ui.dialogs"] = had_dialogs
     ActionCache.clearWikiEntry, ActionCache.setWikiEntry, ActionCache.getWikiEntry = saved_clear, saved_set, saved_get
     DataAccess.withAccess = saved_access
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an AI Wiki made before an update named the entry anew is shown, and replaced once a new one is saved (B579)", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local gil = entry(data, "characters", "Gil Rook")
+    gil.aliases = { "the grafter" }
+    local key = ActionCache.WIKI_PREFIX .. "characters:"
+    local kept = { [key .. "the grafter"] = { result = "Grafting is an old craft.", timestamp = 1 } }
+    local had_viewer = package.loaded["koassistant.ui.chatgptviewer"]
+    local had_dialogs = package.loaded["koassistant.ui.dialogs"]
+    local DataAccess = require("koassistant.ui.data_access")
+    local saved = { access = DataAccess.withAccess }
+    for _idx, name in ipairs({ "getWikiEntry", "clearWikiEntry", "setWikiEntry" }) do saved[name] = ActionCache[name] end
+    package.loaded["koassistant.ui.chatgptviewer"] = { new = function(_cls, o) o._widget = "wiki"; return o end,
+        wikiExport = function() return {} end, wikiInfo = function() end }
+    local answer
+    package.loaded["koassistant.ui.dialogs"] = {
+        runTarget = function(_action, config) return { provider = config.provider } end,
+        executeActionForResult = function(_action, _text, _ui, _config, _plugin, _bm, done) done(answer, {}) end,
+    }
+    -- (the book's file, in memory; whose an older one is: the parser's own rule)
+    ActionCache.getWikiEntry = function(_file, cat, name, of, item)
+        local own = kept[key .. name]
+        if own then return own, name end
+        if not of then return nil end
+        local names = {}
+        for k in pairs(kept) do names[k:sub(#key + 1)] = true end
+        local older = (XrayParser.ownersOf(of, names)[item] or {})[1]
+        return older and kept[ActionCache.WIKI_PREFIX .. cat .. ":" .. older], older
+    end
+    ActionCache.clearWikiEntry = function(_file, cat, name) kept[ActionCache.WIKI_PREFIX .. cat .. ":" .. name] = nil end
+    ActionCache.setWikiEntry = function(_file, cat, name, result)
+        kept[ActionCache.WIKI_PREFIX .. cat .. ":" .. name] = { result = result, timestamp = 2 }
+        return true
+    end
+    DataAccess.withAccess = function(_plugin, _action, _opts, run) run({}) end
+    local ok, err = pcall(function()
+        local b = browser(data, file)
+        b.showItemDetail = function() end
+        ui.stack = {}
+        ui:tap("View AI Wiki", b:_showEntryMenu(listWith(b, "Gil Rook")))
+        TestRunner:assertEqual(ui:top().text, "Grafting is an old craft.")
+        TestRunner:assertTrue(ui:top().title:find("^AI Wiki: Gil Rook ") ~= nil, "under the name he has now: " .. ui:top().title)
+        -- a new one that fails leaves it; one that is saved takes its place
+        ui:top().on_regenerate()
+        TestRunner:assertTrue(kept[key .. "the grafter"] ~= nil and kept[key .. "Gil Rook"] == nil, "no answer: kept")
+        answer = "Grafting, newly told."
+        ui.stack = {}
+        b:runWikiForItem(gil, "characters", "Gil Rook")
+        TestRunner:assertTrue(kept[key .. "the grafter"] == nil, "the older one gone")
+        TestRunner:assertEqual(kept[key .. "Gil Rook"].result, "Grafting, newly told.")
+        -- Delete takes the one that is shown
+        kept = { [key .. "the grafter"] = { result = "Grafting is an old craft.", timestamp = 1 } }
+        ui.stack = {}
+        ui:tap("View AI Wiki", b:_showEntryMenu(listWith(b, "Gil Rook")))
+        ui:top().on_delete()
+        TestRunner:assertEqual(next(kept), nil)
+    end)
+    package.loaded["koassistant.ui.chatgptviewer"] = had_viewer
+    package.loaded["koassistant.ui.dialogs"] = had_dialogs
+    for _idx, name in ipairs({ "getWikiEntry", "clearWikiEntry", "setWikiEntry" }) do ActionCache[name] = saved[name] end
+    DataAccess.withAccess = saved.access
     if not ok then error(err, 0) end
 end)
 
@@ -2433,6 +2656,9 @@ TestRunner:test("an entry from before a change is found as the X-Ray holds it no
     TestRunner:assertTrue(b:_currentEntry(old, "timeline", 2) == second, "the place it stood in its list first")
     TestRunner:assertTrue(b:_currentEntry(old, "timeline") == first, "with no place: the first of that name")
     TestRunner:assertTrue(b:_currentEntry(old, "timeline", 9) == first, "a place the list no longer has")
+    -- an entry an update named anew: the one that lists the name it had (B579)
+    now.name, now.aliases = "Gilbert Rook", { "Gil Rook" }
+    TestRunner:assertTrue(b:_currentEntry(gil, "characters") == now, "the entry he is now")
     -- an entry the X-Ray no longer names, a category it does not have, nothing
     local gone = { name = "Nobody At All" }
     TestRunner:assertTrue(b:_currentEntry(gone, "characters") == gone, "as it is")

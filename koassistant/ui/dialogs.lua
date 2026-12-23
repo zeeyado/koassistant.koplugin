@@ -6272,6 +6272,9 @@ if prune_book_text then
                             and require("koassistant.artifacts.action_cache").updateMergeOptions(cache_file)
                         parsed = XrayParser.merge(message_data._parsed_old_xray, parsed, merge_opts or nil)
                         logger.dbg("KOAssistant: Merged incremental X-Ray update into existing data")
+                        -- An entry the reader renamed keeps their name for it
+                        -- when the update calls it by another (B579)
+                        XrayParser.keepRenames(parsed, merge_opts and merge_opts.records)
                         -- Wake-pass (carry layer 2): entities arriving in this
                         -- slice promote their carried history, but for a pair
                         -- the reader keeps apart (B580)
@@ -12752,17 +12755,13 @@ local function showPredecessorEntity(opts)
             callback = function()
                 UIManager:close(viewer)
                 if not hit.pred_stub then
-                    local aliases = {}
-                    if type(hit.item) == "table" and type(hit.item.aliases) == "table" then
-                        for _idx, a in ipairs(hit.item.aliases) do aliases[#aliases + 1] = a end
-                    end
                     -- The members-popup jump recipe: land on the entity, one
                     -- fallback level at a time (a stub target skips this and
                     -- opens at the root — stubs live in the carried list)
                     require("koassistant.xray.xray_browser")._pending_navigate_to = {
                         category_key = hit.category_key,
                         item_name = hit.name,
-                        item_aliases = aliases,
+                        item_aliases = type(hit.item) == "table" and XrayParser.otherNames(hit.item) or {},
                         book_file = hit.pred_file,
                         fallback = true,
                     }
@@ -12790,10 +12789,8 @@ local function showPredecessorEntity(opts)
     local state
     if live_data then
         local names = { hit.name }
-        if type(hit.item) == "table" and type(hit.item.aliases) == "table" then
-            for _idx, a in ipairs(hit.item.aliases) do
-                if type(a) == "string" and a ~= "" then names[#names + 1] = a end
-            end
+        for _idx, a in ipairs(type(hit.item) == "table" and XrayParser.otherNames(hit.item) or {}) do
+            names[#names + 1] = a
         end
         -- (an entry the reader keeps apart from this one is not it: B580)
         if XrayParser.findByIdentity(live_data, names, hit.category_key,
@@ -13455,7 +13452,7 @@ local function showAliasTargetPicker(ctx)
     local function commitAlias(target_item, target_cat_key)
         local target_name = XrayParser.getItemName(target_item, target_cat_key)
         if not target_name then return end
-        if not ActionCache.addUserAlias(document_path, target_name, query) then
+        if not ActionCache.addUserAlias(document_path, target_name, query, target_item) then
             UIManager:show(InfoMessage:new{ text = _("Could not save the alias."), timeout = 3 })
             return
         end
