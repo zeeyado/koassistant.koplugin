@@ -739,7 +739,34 @@ TestRunner:test("a reply without a new picture asks nothing; what is left behind
     -- a picture of an earlier session
     h = chat({ id = "1x1-1", mime = "image/png", w = 1, h = 1, kind = "area" })
     TestRunner:assertFalse((reply(h, stored)))
-    has(titleOf(rec:top()), "is not sent again")
+    has(titleOf(rec:top()), "is no longer there, so it is not sent again")
+end)
+
+TestRunner:test("a picture of an earlier session is brought back for a model that reads it, and then goes", function()
+    reset({ _picture_notice_seen = true })
+    local ChatPictures = require("koassistant.chat.chat_pictures")
+    local saved_bring, brought = ChatPictures.bring, {}
+    ChatPictures.bring = function(records, path, reader)
+        brought[#brought + 1] = #records .. " of " .. path .. (reader == ui and ", the reader" or "")
+        for _idx, record in ipairs(records) do
+            if record.kept then Pictures.restore(record, "\137PNG kept", "image/png") end
+        end
+    end
+    local h = chat({ id = "1x1-7", mime = "image/png", w = 1, h = 1, kind = "area", kept = true })
+    reply(h, stored, "glm-5.2")
+    local for_none, said_none = #brought, titleOf(rec:top())
+    reset({ _picture_notice_seen = true })
+    TestRunner:assertFalse((reply(h, stored)))
+    local after, shown = table.concat(brought, "; "), #rec.shown
+    local goes = Pictures.has(h:getMessages()[1].pictures[1])
+    h = chat({ id = "1x1-8", mime = "image/png", w = 1, h = 1, kind = "page", kept = false })
+    reply(h, stored)
+    ChatPictures.bring = saved_bring
+    TestRunner:assertEqual(for_none, 0, "not for one that reads none")
+    has(said_none, "glm-5.2 does not read pictures")
+    TestRunner:assertEqual(after, "1 of " .. BOOK .. ", the reader")
+    TestRunner:assertTrue(goes and shown == 0, "nothing to say: it goes again")
+    has(titleOf(rec:top()), "The picture from earlier in this chat is no longer there, so it is not sent again.")
 end)
 
 TestRunner:test("a new picture with a reply: the model first, then the reader's setting", function()
@@ -812,6 +839,124 @@ TestRunner:test("what goes with a reply joins the chat's record of what it was g
 end)
 
 --------------------------------------------------------------------------------
+print("\n  [a chat's pictures in its window]")
+
+local EMPTY = { features = {} }
+
+TestRunner:test("the window names what was attached: under the question, or above the answer to an action", function()
+    local h = MessageHistory:new("sys", "Explain")
+    h:addUserMessage("the request", true, { picture() })
+    h:addAssistantMessage("an answer", "m")
+    local text = h:createResultText("Picture: part of page 12", EMPTY)
+    local _t, times = text:gsub("Picture:", "")
+    TestRunner:assertEqual(times, 1, "the passage's own line, and no second one")
+    h:addUserMessage("an attachment", true, { picture("page", "14"), picture("item", "15") })
+    h:addUserMessage("And these?")
+    h:addAssistantMessage("a second answer", "m")
+    has(h:createResultText("Picture: part of page 12", EMPTY),
+        "▶ User:\n\nPicture: page 14\n\nPicture on page 15\n\nAnd these?\n\n")
+    h = MessageHistory:new("sys", "Explain")
+    h:addUserMessage("the request", true)
+    h:addUserMessage("an attachment", true, { picture() })
+    h:addAssistantMessage("an answer", "m")
+    has(h:createResultText("a passage", EMPTY), "\n\nPicture: part of page 12\n\n◉ KOAssistant:\n\nan answer")
+    -- without a system prompt the opening message is the first
+    h = chat(picture())
+    h:addAssistantMessage("a second answer", "m")
+    hasNot(h:createResultText("words", EMPTY), "Picture:", "named by the caller, above")
+end)
+
+-- A chat's window as far as its pictures ask
+local function windowOf(history, more)
+    local w = { _message_history = history, _ui = ui, ownerPath = function() return BOOK end }
+    for k, v in pairs(more or {}) do w[k] = v end
+    return setmetatable(w, { __index = ChatGPTViewer })
+end
+
+TestRunner:test("each picture's line is a link to it; the same words in a sentence are not", function()
+    local first, second = picture(), picture()
+    local h = MessageHistory:new("sys", "Explain")
+    h:addUserMessage("the request", true, { first })
+    h:addAssistantMessage("The line \"Picture: part of page 12\" is no picture.", "m")
+    h:addUserMessage("an attachment", true, { second })
+    h:addUserMessage("And this?")
+    h:addAssistantMessage("a second answer", "m")
+    local w = windowOf(h)
+    local text = w:_linkPictures(h:createResultText("Picture: part of page 12", EMPTY))
+    TestRunner:assertEqual(text:find("[Picture: part of page 12](koapicture://1)\n\n", 1, true), 1)
+    has(text, "\"Picture: part of page 12\" is no picture")
+    has(text, "▶ User:\n\n[Picture: part of page 12](koapicture://2)\n\nAnd this?", "the second picture's own")
+    local opened = {}
+    w.showPictures = function(_self, record) opened[#opened + 1] = record end
+    TestRunner:assertTrue(w:_tapPicture({ uri = "koapicture://2" }))
+    TestRunner:assertTrue(w:_tapPicture({ uri = "koapicture://1" }))
+    TestRunner:assertTrue(opened[1] == second and opened[2] == first)
+    for _idx, uri in ipairs({ "https://example.org/1", "koapicture://3", "koapicture://", "koabook://1" }) do
+        TestRunner:assertFalse(w:_tapPicture({ uri = uri }), uri)
+    end
+    TestRunner:assertFalse(w:_tapPicture(nil))
+    TestRunner:assertEqual(#opened, 2)
+    -- the translate window begins with its mark
+    h = MessageHistory:new("sys", "Translate")
+    h:addUserMessage("the request", true, { first })
+    h:addAssistantMessage("Il était une fois", "m")
+    has(windowOf(h):_linkPictures(h:createTranslateViewText("Picture: part of page 12", false)),
+        "▶ [Picture: part of page 12](koapicture://1)\n\n---")
+end)
+
+TestRunner:test("a picture that can't be had is named and is no link", function()
+    local h = MessageHistory:new("sys", "Explain")
+    h:addUserMessage("the request", true, { { id = "1x1-9", mime = "image/png", kind = "page", page = "12", kept = false } })
+    h:addAssistantMessage("an answer", "m")
+    local w = windowOf(h)
+    local text = h:createResultText("Picture: page 12", EMPTY)
+    TestRunner:assertEqual(w:_linkPictures(text), text)
+    TestRunner:assertEqual(#w:_chatPictures(), 0)
+    TestRunner:assertEqual(windowOf(nil):_linkPictures(text), text, "a window without a chat")
+    TestRunner:assertEqual(w:_linkPictures(nil), nil)
+end)
+
+TestRunner:test("Show Picture: grey on the row and no row of More… without one, and it opens them all", function()
+    local function button(w)
+        for _idx, entry in ipairs(w:_chatExtraButtons()) do if entry.id == "show_picture" then return entry end end
+    end
+    local h = MessageHistory:new("sys", "Explain")
+    h:addUserMessage("the request", true)
+    h:addAssistantMessage("an answer", "m")
+    local none = button(windowOf(h))
+    TestRunner:assertTrue(none.enabled_func() == false and none.menu_when() == false)
+    h:addUserMessage("an attachment", true, { picture(), picture("page") })
+    local w = windowOf(h)
+    local some = button(w)
+    TestRunner:assertTrue(some.enabled_func() and some.menu_when())
+    local opened
+    local saved_view = PictureMenu.view
+    PictureMenu.view = function(records, path, reader) opened = #records .. " of " .. path .. (reader == ui and ", the reader" or "") end
+    some.callback()
+    PictureMenu.view = saved_view
+    TestRunner:assertEqual(opened, "2 of " .. BOOK .. ", the reader")
+end)
+
+TestRunner:test("they fill the screen in KOReader's viewer, one or all; a gone one is said", function()
+    standIn("ui/renderimage", { renderImageData = function(_self, data, size) return { data = data, size = size } end })
+    local views = {}
+    standIn("ui/widget/imageviewer", { new = function(_class, o) views[#views + 1] = o return o end })
+    reset()
+    local one, two = picture(), picture("page", "14")
+    PictureMenu.view({ one }, BOOK, ui)
+    TestRunner:assertEqual(views[1].image.data, Pictures.get(one))
+    TestRunner:assertEqual(views[1].title_text, "Part of page 12")
+    PictureMenu.view({ one, two }, BOOK, ui)
+    TestRunner:assertEqual(#views[2].image, 2, "a list, drawn when it is turned to")
+    TestRunner:assertEqual(views[2].image[2]().data, Pictures.get(two))
+    TestRunner:assertTrue(views[2].image.image_disposable == true)
+    TestRunner:assertEqual(views[2].title_text, "Pictures in this chat")
+    PictureMenu.view({ { id = "1x1-10", kind = "area" } }, BOOK, ui)
+    TestRunner:assertEqual(#views, 2)
+    has(titleOf(rec:top()), "This picture can't be shown any more")
+end)
+
+--------------------------------------------------------------------------------
 print("\n  [the menu and the ways in]")
 
 TestRunner:test("Read as Text is on this menu alone, and an action that cannot take a picture is not", function()
@@ -860,7 +1005,8 @@ TestRunner:test("an action on the menu and Chat/Action run on the picture, with 
     local ok, err = pcall(function()
         for _i, name in ipairs({ "Explain", "Chat/Action" }) do
             local record, closed = picture("area", "xii"), 0
-            PictureMenu.show(plugin, { record = record, page = 14 }, { close = function() closed = closed + 1 end })
+            local place = { page = 14, rect = { x = 1, y = 2, w = 3, h = 4 } }
+            PictureMenu.show(plugin, { record = record, page = 14, place = place }, { close = function() closed = closed + 1 end })
             local button
             for _r, row in ipairs(rec:top().buttons) do
                 for _b, b in ipairs(row) do if (b.text or ""):find(name, 1, true) then button = b end end
@@ -872,6 +1018,7 @@ TestRunner:test("an action on the menu and Chat/Action run on the picture, with 
             TestRunner:assertEqual(got[2], "Picture: part of page xii")
             TestRunner:assertTrue(got[3].record == record and got[3].label == got[2] and got[3].path == BOOK)
             TestRunner:assertEqual(got[3].page, 14, "the document's own number beside the one the reader sees")
+            TestRunner:assertEqual(got[3].place, place, "and where on it the part stands: an answer can be shown beside it")
         end
     end)
     Dialogs.executeDirectAction, Dialogs.showChatGPTDialog, plugin._checkRequirements = saved[1], saved[2], saved[3]

@@ -196,6 +196,21 @@ function MessageHistory:isAboutPicture()
     return false
 end
 
+-- The lines that name the pictures attached to a message (B085): they ride in
+-- messages of their own before it, which the window does not show. The picture a
+-- chat began with is named above the conversation, in the passage's place.
+local function attachedPictures(messages, at)
+    local lines = {}
+    for i = at - 1, 1, -1 do
+        local message, before = messages[i], messages[i - 1]
+        if not message.is_context or not before or before.role == MessageHistory.ROLES.SYSTEM then break end
+        for j = type(message.pictures) == "table" and #message.pictures or 0, 1, -1 do
+            table.insert(lines, 1, require("koassistant.ui.picture_menu").label(message.pictures[j]) .. "\n\n")
+        end
+    end
+    return table.concat(lines)
+end
+
 function MessageHistory:getLastMessage()
     if #self.messages > 0 then
         return self.messages[#self.messages]
@@ -887,7 +902,11 @@ function MessageHistory:createResultText(highlightedText, config)
                 end
             end
 
-            table.insert(result, prefix .. msg.content .. "\n\n")
+            -- (a question names what was attached to it; where nothing was
+            -- typed the names stand above the answer)
+            local attached = attachedPictures(self.messages, i)
+            if msg.role ~= self.ROLES.USER then prefix, attached = attached .. prefix, "" end
+            table.insert(result, prefix .. attached .. msg.content .. "\n\n")
         end
     end
 

@@ -38,7 +38,7 @@ WindowButtons.LISTS = {
         ids = {
             "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook",
             "pin_star", "tag_chat", "save_chat", "export_chat",
-            "", "show_reasoning", "show_sources",
+            "", "show_picture", "show_reasoning", "show_sources",
             "", "toggle_markdown", "toggle_highlight", "top", "bottom",
             "", "close", "more",
         },
@@ -73,7 +73,7 @@ WindowButtons.LISTS = {
         key = "translate_window_buttons",
         ids = {
             "expand_view", "copy_chat", "save_to_note", "toggle_quote", "change_language", "export_chat",
-            "", "show_reasoning", "show_sources",
+            "", "show_picture", "show_reasoning", "show_sources",
             "", "toggle_markdown", "top", "bottom",
             "", "close", "more",
         },
@@ -211,6 +211,7 @@ function WindowButtons.words(id)
     if id == "tag_chat" then return "# " .. _("Tags"), "" end
     if id == "save_chat" then return _("Save") .. " / " .. _("Autosaved"), "" end
     if id == "export_chat" or id == "export_cache" then return _("Export"), "" end
+    if id == "show_picture" then return _("Show Picture"), _("what you picked on the page") end
     if id == "show_reasoning" then return _("Show Reasoning"), _("the model's thinking") end
     if id == "show_sources" then return _("Show Sources"), _("web sources, lookups in the text") end
     if id == "toggle_markdown" then return "MD ON / TXT ON", _("Markdown or plain text") end
@@ -242,6 +243,7 @@ local MENU_WORDS = {
     end,
     top = function() return "\u{21F1} " .. _("First page") end,
     bottom = function() return "\u{21F2} " .. _("Last page") end,
+    show_picture = function() return _("Show Picture") end,
     show_reasoning = function() return _("Show Reasoning") end,
     show_sources = function() return _("Show Sources") end,
     info_cache = function() return _("About this result…") end,

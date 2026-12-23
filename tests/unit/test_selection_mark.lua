@@ -32,6 +32,14 @@ require("mock_koreader")
 
 local TestRunner = require("test_runner"):new()
 local UIManager = require("ui/uimanager")
+-- The module takes its screen when it is loaded: a screen of this file's own, and the
+-- module read anew on it (another file's stand-in may have no size)
+local saved_device, saved_mark = package.loaded["device"], package.loaded["koassistant.ui.selection_mark"]
+package.loaded["device"] = { screen = {
+    getWidth = function() return 800 end,
+    getHeight = function() return 600 end,
+} }
+package.loaded["koassistant.ui.selection_mark"] = nil
 local SelectionMark = require("koassistant.ui.selection_mark")
 
 local function read(rel)
@@ -246,13 +254,154 @@ TestRunner:test("a reader that cannot mark is no error", function()
     TestRunner:assertEqual(SelectionMark.shown(), false)
 end)
 
+-- A reader on page 7 of a PDF, shown at twice its size with a margin of 10 cut
+-- off at the top and 40 pixels of the screen above the page
+local function pagedReader(more)
+    local view = { highlight = { temp = {} }, state = { page = 7, zoom = 2 }, view_modules = {}, asked = {} }
+    function view.pageToScreenTransform(_view, page, rect)
+        view.asked[#view.asked + 1] = page
+        if rect.y > 700 then return nil end  -- outside the part in view
+        return { x = rect.x * 2, y = (rect.y - 10) * 2 + 40, w = rect.w * 2, h = rect.h * 2 }
+    end
+    function view.registerViewModule(_view, name, widget) view.view_modules[name] = widget end
+    local ui = { paging = {}, document = { file = "/b/doc.pdf" }, view = view, highlight = {},
+        getCurrentPage = function() return view.state.page end }
+    for k, v in pairs(more or {}) do view[k] = v end
+    return ui
+end
+local function said(boxes)
+    if not boxes then return "nothing" end
+    local out = {}
+    for i, b in ipairs(boxes) do out[i] = string.format("%d,%d %dx%d", b.x, b.y, b.w, b.h) end
+    return table.concat(out, " | ")
+end
+
+TestRunner:test("where a selection stands on the screen: an EPUB's rectangles are the screen's, a PDF's are its page's (B1035)", function()
+    local epub = rollingReader()
+    TestRunner:assertEqual(SelectionMark.boxes(epub, SELECTION), SELECTION.sboxes, "handed on as they are")
+    TestRunner:assertEqual(SelectionMark.boxes(epub, { sboxes = {} }), nil)
+    TestRunner:assertEqual(SelectionMark.boxes(epub, {}), nil)
+    TestRunner:assertEqual(SelectionMark.boxes(epub, nil), nil)
+    TestRunner:assertEqual(SelectionMark.boxes(nil, SELECTION), nil)
+    -- a PDF: placed as KOReader places its own menu there
+    local pdf = pagedReader()
+    local selected = { pos0 = { page = 7 }, sboxes = { { x = 100, y = 110, w = 200, h = 12 }, { x = 50, y = 125, w = 80, h = 12 } } }
+    TestRunner:assertEqual(said(SelectionMark.boxes(pdf, selected)), "200,240 400x24 | 100,270 160x24")
+    TestRunner:assertEqual(selected.sboxes[1].x, 100, "the selection's own table is as it was")
+    -- a rectangle KOReader does not show is left out; none shown = not known
+    TestRunner:assertEqual(said(SelectionMark.boxes(pdf, { pos0 = { page = 7 },
+        sboxes = { { x = 100, y = 110, w = 200, h = 12 }, { x = 50, y = 750, w = 80, h = 12 } } })), "200,240 400x24")
+    TestRunner:assertEqual(SelectionMark.boxes(pdf, { pos0 = { page = 7 }, sboxes = { { x = 50, y = 750, w = 80, h = 12 } } }), nil)
+    -- only what is on the screen counts (the page can reach past it)
+    TestRunner:assertEqual(said(SelectionMark.boxes(pdf, { pos0 = { page = 7 }, sboxes = { { x = -20, y = 110, w = 60, h = 12 } } })),
+        "0,240 80x24")
+    -- the page was turned: KOReader, showing one page at a time, would not say so
+    pdf.view.state.page = 8
+    TestRunner:assertEqual(SelectionMark.boxes(pdf, selected), nil, "another page is shown")
+    -- a caller without positions names the page; one that names none has nothing to go by
+    pdf.view.state.page = 7
+    TestRunner:assertEqual(said(SelectionMark.boxes(pdf, { page = 7, sboxes = selected.sboxes })), "200,240 400x24 | 100,270 160x24")
+    TestRunner:assertEqual(SelectionMark.boxes(pdf, { sboxes = selected.sboxes }), nil, "no page")
+    -- where KOReader scrolls through the pages, it is KOReader that knows which are in view
+    local scrolled = pagedReader({ page_scroll = true, state = {} })
+    TestRunner:assertEqual(said(SelectionMark.boxes(scrolled, selected)), "200,240 400x24 | 100,270 160x24")
+    TestRunner:assertEqual(scrolled.view.asked[1], 7)
+end)
+
+TestRunner:test("where a picked part of a page stands: on its page of a PDF, on the screen of an EPUB (B1035)", function()
+    local place = { page = 7, rect = { x = 100, y = 110, w = 200, h = 90 } }
+    local pdf = pagedReader()
+    TestRunner:assertEqual(said(SelectionMark.boxes(pdf, { place = place })), "200,240 400x180")
+    pdf.view.state.page = 8
+    TestRunner:assertEqual(SelectionMark.boxes(pdf, { place = place }), nil, "another page is shown")
+    -- KOReader shows the page's text laid out anew: its own arithmetic says where the part went
+    pdf = pagedReader()
+    pdf.document.configurable = { text_wrap = 1 }
+    pdf.document.nativeToPageRectTransform = function(_doc, page, rect)
+        return { x = rect.x / 2, y = rect.y + page, w = rect.w / 2, h = rect.h }
+    end
+    TestRunner:assertEqual(said(SelectionMark.boxes(pdf, { place = place })), "100,254 200x180")
+    pdf.document.nativeToPageRectTransform = function() return nil end
+    TestRunner:assertEqual(SelectionMark.boxes(pdf, { place = place }), nil, "a picture there is no such place for")
+    pdf.document.nativeToPageRectTransform = function() error("no such page") end
+    TestRunner:assertEqual(SelectionMark.boxes(pdf, { place = place }), nil, "nor is a failure one")
+    -- an EPUB: the same piece of the book on the same screen
+    local Screen = require("device").screen
+    local w, h = Screen:getWidth(), Screen:getHeight()
+    local epub = rollingReader()
+    local pos = 5000
+    epub.document.getCurrentPos = function() return pos end
+    local on_screen = { page = 12, rect = { x = 30, y = 200, w = 300, h = 100 }, pos = 5000, screen_w = w, screen_h = h }
+    TestRunner:assertEqual(said(SelectionMark.boxes(epub, { place = on_screen })), "30,200 300x100")
+    pos = 5400
+    TestRunner:assertEqual(SelectionMark.boxes(epub, { place = on_screen }), nil, "the text has moved")
+    pos = 5000
+    on_screen.screen_w, on_screen.screen_h = h, w
+    if w ~= h then TestRunner:assertEqual(SelectionMark.boxes(epub, { place = on_screen }), nil, "the screen was turned") end
+end)
+
+TestRunner:test("a picked part of a page: a line around it, drawn with the page, gone with the mark (B1035)", function()
+    local had = {}
+    for _i, name in ipairs({ "ffi/blitbuffer", "ui/size" }) do had[name] = package.loaded[name] end
+    package.loaded["ffi/blitbuffer"] = { COLOR_WHITE = "white", COLOR_BLACK = "black" }
+    package.loaded["ui/size"] = { border = { thin = 1, thick = 2 } }
+    local ok, err = pcall(function()
+        local place = { page = 7, rect = { x = 100, y = 110, w = 200, h = 90 } }
+        local ui = pagedReader()
+        dirtied = 0
+        TestRunner:assertEqual(SelectionMark.show(ui, { place = place }), true)
+        TestRunner:assertTrue(dirtied >= 1 and SelectionMark.shown())
+        local name, module = next(ui.view.view_modules)
+        TestRunner:assertTrue(name ~= nil and module.paintTo ~= nil, "KOReader draws it with the page")
+        local drawn = {}
+        local bb = { paintBorder = function(_bb, x, y, w, h, width, color)
+            drawn[#drawn + 1] = string.format("%d,%d %dx%d %d %s", x, y, w, h, width, color)
+        end }
+        module:paintTo(bb, 5, 0)
+        TestRunner:assertEqual(table.concat(drawn, " | "), "202,237 406x186 4 white | 203,238 404x184 2 black",
+            "black between two white lines, outside the part and none of it covered")
+        -- another page: nothing to draw, and it comes off as a page that is left takes every mark with it
+        ui.view.state.page = 8
+        module:paintTo(bb, 0, 0)
+        TestRunner:assertEqual(#drawn, 2)
+        SelectionMark.onPage(8)
+        TestRunner:assertEqual(SelectionMark.shown(), false)
+        TestRunner:assertEqual(next(ui.view.view_modules), nil, "KOReader draws nothing of ours any more")
+        -- it is no selection: a word the reader holds since does not leave the line standing
+        ui = pagedReader()
+        SelectionMark.show(ui, { place = place })
+        ui.highlight.hold_pos = { x = 1, y = 1 }
+        TestRunner:assertEqual(SelectionMark.clear(), true)
+        TestRunner:assertEqual(next(ui.view.view_modules), nil)
+        -- a part that is not in view: no line, and nothing left behind
+        ui = pagedReader()
+        ui.view.state.page = 9
+        TestRunner:assertEqual(SelectionMark.show(ui, { place = place }), false)
+        TestRunner:assertEqual(next(ui.view.view_modules), nil)
+        TestRunner:assertEqual(SelectionMark.shown(), false)
+        -- a whole page has no place: nothing is drawn around it
+        TestRunner:assertEqual(SelectionMark.show(pagedReader(), {}), false)
+        -- the mark of a selection takes it off as any other
+        ui = pagedReader()
+        SelectionMark.show(ui, { place = place })
+        SelectionMark.show(ui, { pos0 = { page = 7 }, pos1 = { page = 7 }, sboxes = { { x = 1, y = 2, w = 3, h = 4 } } })
+        TestRunner:assertEqual(next(ui.view.view_modules), nil, "one mark at a time")
+        TestRunner:assertTrue(ui.view.highlight.temp[7] ~= nil)
+        SelectionMark.clear()
+    end)
+    for _i, name in ipairs({ "ffi/blitbuffer", "ui/size" }) do package.loaded[name] = had[name] end
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("who shows the mark and who takes it off", function()
     local dialogs = read("koassistant/ui/dialogs.lua")
     -- shown where a run becomes the popup's
     local eligible = dialogs:find("temp_config.features._minimal_popup_eligible = true", 1, true)
     local show = dialogs:find('require("koassistant.ui.selection_mark").show(ui,', 1, true)
-    TestRunner:assertTrue(eligible ~= nil and show ~= nil and show > eligible and show - eligible < 600,
+    TestRunner:assertTrue(eligible ~= nil and show ~= nil and show > eligible and show - eligible < 800,
         "the dispatch marks the selection where it makes the run a popup run")
+    TestRunner:assertTrue(dialogs:find("show(ui, picture and { place = picture.place }", show - 60, true) ~= nil,
+        "and the part of a page that was picked")
     -- taken off: the full window opens instead, the answer is kept at once, the run ends with no answer
     local _s, clears = dialogs:gsub('require%("koassistant%.ui%.selection_mark"%)%.clear%(%)', "")
     TestRunner:assertEqual(clears, 3, "the three ends of a popup run that are not the popup")
@@ -264,6 +413,8 @@ TestRunner:test("who shows the mark and who takes it off", function()
     TestRunner:assertTrue(kept ~= nil and kept:find("SelectionMark.clear()", 1, true) ~= nil
         and kept:find("SelectionMark.show(self.ui, self.selection_data)", 1, true) ~= nil,
         "a kept answer's passage is a highlight: the mark comes off, and goes back on when the answer is taken out")
+    TestRunner:assertTrue(popup:find('selection_mark").boxes(self.ui, self.selection_data)', 1, true) ~= nil,
+        "the popup asks the module where what it is about stands")
     local main = read("main.lua")
     local page = main:match("function AskGPT:onPageUpdate%(pageno%)(.-)\nend\n")
     TestRunner:assertTrue(page ~= nil and page:find('selection_mark").onPage(pageno)', 1, true) ~= nil,
@@ -277,5 +428,7 @@ end)
 UIManager.setDirty = saved_dirty
 package.loaded["ui/geometry"] = saved_geom
 SelectionMark.current = nil
+package.loaded["device"] = saved_device
+package.loaded["koassistant.ui.selection_mark"] = saved_mark
 
 return TestRunner:summary()

@@ -877,6 +877,55 @@ local function runModelButtonTests()
     end)
 end
 
+-- Select from Page (B085) in the highlight menu is the page_select entry of that
+-- menu's list (B1037), as the model button is: added, moved and removed there
+local function runPageSelectButtonTests()
+    print("\n--- Select from Page in the highlight menu (page_select) ---")
+
+    local function has(list, id)
+        for _i, entry in ipairs(list) do
+            if (type(entry) == "table" and entry.action.id or entry) == id then return true end
+        end
+        return false
+    end
+
+    TestRunner:test("not in the menu by itself: neither a new list nor a reader's own gets it", function()
+        TestRunner:assertEqual(has(createService({}):getHighlightMenuActions(), "page_select"), false, "as shipped")
+        TestRunner:assertEqual(has(createService({ highlight_menu_actions = { "explain", "translate" } })
+            :getHighlightMenuActions(), "page_select"), false, "an existing list")
+    end)
+
+    TestRunner:test("added it goes last, moves like an action, and goes again", function()
+        local service = createService({ highlight_menu_actions = { "explain", "translate" },
+            -- (whether Generate Image shows asks the image providers: not here)
+            _dismissed_highlight_menu_actions = { "image_gen" } })
+        service:addToHighlightMenu("page_select")
+        local list = service:getHighlightMenuActions()
+        TestRunner:assertEqual(list[#list], "page_select", "last (the model button alone goes first)")
+        service:moveHighlightMenuAction("page_select", "up")
+        list = service:getHighlightMenuActions()
+        TestRunner:assertEqual(list[#list - 1], "page_select", "one place up")
+        local drawn = {}
+        for _i, action in ipairs(service:getHighlightMenuActionObjects(true, nil)) do drawn[#drawn + 1] = action.id end
+        TestRunner:assertEqual(has(drawn, "page_select"), true, "the menu draws it")
+        TestRunner:assertEqual(service:toggleHighlightMenuAction("page_select"), false)
+        TestRunner:assertEqual(has(service:getHighlightMenuActions(), "page_select"), false, "taken out")
+    end)
+
+    TestRunner:test("the highlight menu's list alone offers it", function()
+        local service = createService({})
+        TestRunner:assertEqual(has(service:getAllHighlightActionsWithMenuState(), "page_select"), true, "the highlight menu's manager")
+        TestRunner:assertEqual(has(service:getAllHighlightActionsWithPopupState(), "page_select"), false, "the dictionary popup's")
+        TestRunner:assertEqual(has(service:getAllHighlightActionsWithPopupState(), "model_switch"), true, "(which keeps the model button)")
+        TestRunner:assertEqual(has(service:getAllHighlightActionsWithSelectionMenuState(), "page_select"), false, "text selected in a window")
+        for _i, ctx in ipairs({ "highlight", "xray_chat" }) do
+            TestRunner:assertEqual(has(service:getAllActionsWithInputState(ctx), "page_select"), false, "an input window: " .. ctx)
+        end
+        local button = Actions.getById("page_select")
+        TestRunner:assertEqual(ActionService.takesPicture(button), false, "nor the picture's own menu")
+    end)
+end
+
 -- =============================================================================
 -- custom_actions.lua that fails to load (B607)
 -- =============================================================================
@@ -1374,6 +1423,7 @@ local function runAll()
     runInputInjectionTests()
     runOrderingAndContextTests()
     runModelButtonTests()
+    runPageSelectButtonTests()
     runCustomActionsFileTests()
     runDeleteGesturesTests()
     runStableIdTests()

@@ -1146,7 +1146,9 @@ TestRunner:test("the lookup window's Chat button: a member of the Dictionary Pop
     -- the highlight menu's manager does not list it; an add by hand goes last, the model button first
     local service = read("koassistant/prompts/action_service.lua")
     TestRunner:assertTrue(service:find("if not action.popup_only then\n            table.insert(result, {\n                action = action,\n                in_menu = ", 1, true) ~= nil)
-    TestRunner:assertTrue(service:find("if action and action.menu_button and not action.popup_only then", 1, true) ~= nil)
+    TestRunner:assertTrue(service:find("if action and action.goes_first then", 1, true) ~= nil)
+    TestRunner:assertEqual(chat.goes_first, nil)
+    TestRunner:assertTrue(Actions.getById("model_switch").goes_first == true)
     -- where it shows: KOReader's dictionary AND Wikipedia window, when something is shown
     local DictButtons = require("koassistant.ui.dict_buttons")
     local shown = { word = "lantern", dict_index = 1, results = { { dict = "D", word = "lantern", definition = "a lamp" } } }

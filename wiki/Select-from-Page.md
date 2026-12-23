@@ -12,7 +12,7 @@ It works in every kind of book KOReader opens: PDF, DjVu, comics, picture files,
 - **Quick Actions:** the **Select from Page** button of the [Quick Actions panel](Setup-Gestures-and-Panels#quick-actions).
 - **A gesture:** **KOAssistant: Select from Page**, in the reader ([Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures)).
 - **A chat:** the **Attach** chip's **Select from Page…** row ([below](#a-picture-in-a-chat)).
-- **The highlight menu,** if you want it there: **Settings → Menus & Buttons → Show Select from Page button** (off). The page then opens with a frame around what you selected.
+- **The highlight menu,** if you want it there: tap **Select from Page** in **Settings → Menus & Buttons → Highlight Menu Actions** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
 - **When there is no text:** the message that a selection or a page holds no text (a scanned page) has a **Select from Page** button.
 
 ## Marking what you want
@@ -21,11 +21,12 @@ The whole page is shown, whatever part of it you were reading and at whatever zo
 
 - **Drag across it** to draw a frame.
 - **Tap it** and KOAssistant frames it for you: a chart with its numbers and the names of its axes, a table that has a border or lines across it, a drawing, or the paragraph under your finger. When that is too much or too little, change the frame. A formula or one line of a page is often quicker to frame by a drag.
-- **Change the frame:** drag one of its corners or sides, or tap beside a corner to move the corner there. To frame something else, drag across that.
+- **Change the frame:** drag one of its corners or sides, drag its middle to move all of it, or tap beside a corner to move the corner there. To frame something else, drag across that.
+- **Small things:** **Zoom in** brings what you framed nearer, so that a single word, a cell of a table or one line of a formula is easy to frame exactly. A page of a PDF, a scan or a comic is drawn sharp from its file; an EPUB's is enlarged as it stands on the screen. The view goes along when you drag a corner to its edge. **Zoom out** shows the whole page again, with your frame on it. Two fingers do the same (apart to come nearer, together to go back), and so do the page-turn keys.
 - **In an EPUB** a tap on a picture takes the picture itself, as the book's file has it, larger than you see it on the page.
 - **Use this area** goes on with what is in the frame, **Whole page** with everything on the page, and **Cancel** closes it.
 
-When a PDF scrolls and two pages are on the screen, a button with the other page's number shows that one instead. On a reader with keys and no touch screen, move the upper left corner with the arrow keys, press the middle key, move the lower right corner and press it again.
+When a PDF scrolls and two pages are on the screen, a button with the other page's number shows that one instead. On a reader with keys and no touch screen, move the upper left corner with the arrow keys, press the middle key, move the lower right corner and press it again. The page-turn keys zoom there too, and the corner then moves in smaller steps.
 
 ## What you can do with it
 
@@ -36,13 +37,24 @@ A menu opens on what you picked, with the picture above it (on KOReader 2025.10 
 - **Chat/Action** opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on the picture: type your own question, or run any other highlight action. There is no text around a picture to send along, so the dialog has the **Scope** chip in place of **Ctx**.
 - **Your own highlight actions** are in the menu too, when you keep them in the highlight menu. Where their prompt says `{highlighted_text}`, the AI is given the picture.
 
-Closing the menu brings you back to the frame. The answer opens where that action's answers open, and above it the chat says what it is about ("Picture: part of page 12"). You can reply and go on asking: the picture goes along with your replies. **Save to Note** is grayed out, because there is no highlight to keep the note on.
+Closing the menu brings you back to the frame. The answer opens where that action's answers open: one that comes in the [Minimal Popup](Chat-Windows#minimal-popup) stands beside the part of the page you picked, with a line around that part while you wait and read. In a chat window, a line above the answer says what it is about ("Picture: part of page 12"): tap it, or **More… → Show Picture**, to see the picture again. You can reply and go on asking: the picture goes along with your replies. **Save to Note** is grayed out, because there is no highlight to keep the note on.
 
 ## A picture in a chat
 
 In any chat while a book is on the screen, tap the **Attach** chip and then **Select from Page…**. Mark what you want as above, and it is attached to your next message, beside whatever else you attach. It works in the input dialog and in a reply, so you can ask about a passage and add the figure it refers to, or attach a second figure to go with the first. What you have typed stays in the box.
 
 A picture goes with your typed messages and with the actions that take attachments ([Session controls](Contexts-and-Chat#session-controls-chips)). It can also go with a picture you have drawn: attach a page with a map or a portrait, type what you want and tap **Generate Image** ([Image Generation](Image-Generation#with-something-attached)).
+
+## The picture in a saved chat
+
+A chat about a book that you open again later still has its picture: the line that names it opens it, and a reply sends it along again. How that works depends on the book:
+
+- **PDF, DjVu, comics and picture files:** nothing is stored. The chat remembers the page and your frame, and the picture is drawn again from the book's file, a whole page as well as a part of one.
+- **EPUB and its relatives:** where the lines of a page stand depends on your screen and your font, so the page cannot be drawn again as it was. A part of a page you framed and a picture you tapped are kept as a small copy in the book's own folder (5 to 60 KB as a rule, a photograph more) and are deleted with the chat. A whole page is not kept, and neither is a part you translated or read as text: its words are in the answer.
+
+One book keeps up to 6 MB of these copies; past that the oldest go. A backup does not hold them ([Backups and Updates](Backups-and-Updates#where-koassistant-keeps-your-data)).
+
+In a general or library chat, and for a picture of another book than the chat's, pictures last until you close KOReader. When a picture is gone the chat still names it and the AI still has its own answers about it. KOAssistant tells you that the picture itself does not go along, and you can attach it again.
 
 ## Models that read pictures
 
@@ -64,8 +76,6 @@ A whole page counts for about as much as a few pages of text, a part of a page f
 - **What goes with every request about a passage** goes here too: the book's title and author, your domain and behavior ([What Gets Sent](Privacy-and-Data#what-gets-sent)).
 
 A picture you pick counts as **Text around what you tap** in **Settings → Privacy & Data**: on Allow (the default) it goes without a question, on Ask you are asked, with the provider named, and under Never the tool says so and does not open. A book can have its own value. See [Privacy and Data](Privacy-and-Data).
-
-**Pictures are not kept.** They are in memory while KOReader runs. A saved chat keeps the questions and the answers, not the picture: if you continue the chat after a restart, the AI still has what was said about it, KOAssistant tells you that the picture itself does not go along, and you can attach it again.
 
 ## A whole scanned book
 

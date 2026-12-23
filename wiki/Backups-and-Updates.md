@@ -83,6 +83,7 @@ Everything is on your device, in three places. KOReader's data folder is `.adds/
 | General and library chats | settings folder: `koassistant_general_chats.lua`, `koassistant_library_chats.lua` | with Chat History |
 | General and library pinned items, book groups | settings folder: `koassistant_pinned_general.lua`, `koassistant_pinned_library.lua`, `koassistant_book_groups.lua` | yes |
 | A book's chats | the book's `.sdr` folder: `koassistant_chats.lua` | with Chat History |
+| Pictures in the chats of an EPUB: parts of a page and pictures you picked ([Select from Page](Select-from-Page#the-picture-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | no |
 | A book's settings (its Book Settings picks, its privacy values) | `.sdr`: `koassistant_book_settings.lua` | yes |
 | A book's saved results (X-Rays, summaries and the rest), its X-Ray checkpoints and versions, the names you gave X-Ray entries | `.sdr`: `koassistant_cache.lua`, `koassistant_xray_checkpoints.lua`, `koassistant_xray_ladder.lua`, `koassistant_user_aliases.lua` | no |
 | A book's pinned items | `.sdr`: `koassistant_pinned.lua` | no |
@@ -111,7 +112,7 @@ Backups are selective:
 | **Domains & Behaviors** | your custom domains and behaviors (`.md` and `.txt` files; hidden files such as a macOS `._name.md` companion are left out) | included |
 | **Chat History** | all saved conversations (book, general and library chats) | excluded, can be large |
 
-API keys are stored in plain text in a backup: include them only when you control who can read the backup files. A backup does not hold notebooks, artifacts (X-Rays and the rest), per-book pinned items, generated images or exports.
+API keys are stored in plain text in a backup: include them only when you control who can read the backup files. A backup does not hold notebooks, artifacts (X-Rays and the rest), per-book pinned items, the pictures in a book's chats, generated images or exports.
 
 ### Creating a backup
 

@@ -389,15 +389,30 @@ TestRunner:test("the note's format is settled before KOReader shows the note", f
     TestRunner:assertEqual(shown.note_format, "md", "so KOReader's window, one row further, draws it too")
 end)
 
-TestRunner:test("a PDF: no rectangles are handed over (the popup stands in the middle, as a new answer's does)", function()
+TestRunner:test("a PDF: its rectangles are its page's, so they are handed over with the page (B1035)", function()
     reset()
     local r = newReader()
     r.plugin.ui.paging = {}
+    r.plugin.ui.view = { state = { page = 8 } }
+    r.plugin:syncKeptNotePopup()
+    local item = kept(r, { TRANSLATION })
+    item.pos0 = { page = 7, x = 1, y = 2 }
+    r.hl:showHighlightNoteOrDialog(1)
+    TestRunner:assertEqual(#popup.calls, 1)
+    TestRunner:assertEqual(popup.calls[1].boxes[1].x .. "," .. popup.calls[1].boxes[1].w, "40,600")
+    TestRunner:assertEqual(popup.calls[1].boxes[1].live, nil, "copies: KOReader's own stay KOReader's")
+    TestRunner:assertEqual(popup.calls[1].page, 8, "the page that is shown: a highlight can run over two")
+    -- where KOReader scrolls through the pages, the one the highlight begins on
+    r.plugin.ui.view = { page_scroll = true, state = {} }
+    r.hl:showHighlightNoteOrDialog(1)
+    TestRunner:assertEqual(popup.calls[2].page, 7)
+    -- a reflowable book's are the screen's: no page
+    reset()
+    r = newReader()
     r.plugin:syncKeptNotePopup()
     kept(r, { TRANSLATION })
     r.hl:showHighlightNoteOrDialog(1)
-    TestRunner:assertEqual(#popup.calls, 1)
-    TestRunner:assertEqual(popup.calls[1].boxes, nil)
+    TestRunner:assertEqual(popup.calls[1].page, nil)
 end)
 
 TestRunner:test("installed once per reader, and not at all where there is no reader", function()

@@ -316,13 +316,14 @@ function ChatHistoryManager:saveConversation(history, spec)
     record.tags = saved and saved.tags or record.tags or {}
     record.starred = saved and saved.starred
     record.timestamp = os.time()
-    record.messages = history:getMessages()
     record.model = history:getModel()
     record.prompt_action = history.prompt_action
     -- where the chat was started (an X-Ray entry, a saved result: the X-Ray
     -- chats row lists by it, B822) and the action that started it
     record.action_id = record.action_id or history.action_id
     record.launched_from = record.launched_from or history.launched_from
+    record.messages = require("koassistant.chat.chat_pictures").forSaving(
+        spec.path, id, history:getMessages(), record.action_id)
     -- the chat's own controls, as they are now: resuming it brings them back
     record.control_state = ChatHistoryManager.captureControlState(config)
 

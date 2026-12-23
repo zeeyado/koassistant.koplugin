@@ -2305,10 +2305,12 @@ ModelConstraints.picture_models = {
     -- A name that says it itself, wherever it comes in the id ("qwen3-vl-8b",
     -- "llama3.2-vision", "nemotron-3-nano-omni-30b", "qwen2.5vl")
     says_so = { "vision", "-vl", "vl-", "vl$", "omni", "llava", "minicpm-v", "moondream", "multimodal" },
-    -- Where a provider serves a model without its eyes: provider -> bare names
-    -- (Fireworks' own list says so of MiniMax M3)
-    not_at = {
-        fireworks = { ["minimax-m3"] = true },
+    -- Where a provider serves a model otherwise than its name says: provider ->
+    -- bare name -> whether it reads pictures there. Only what a picture has shown,
+    -- never a provider's list alone (OpenCode Zen's says DeepSeek V4 Pro takes text
+    -- alone; it read two invented words letter for letter, 2026-12-23).
+    at = {
+        opencode = { ["deepseek-v4-pro"] = true },
     },
 }
 
@@ -2633,8 +2635,8 @@ end
 --- First answer wins: the reader's custom_models.lua (`pictures` under its
 --- capabilities), what a refusal or the reader taught about this exact id, what
 --- the provider's own list states for a model the plugin does not list, a
---- provider that serves the model without its eyes, what an Ollama server says
---- of its own model, the table of names.
+--- provider that serves the model otherwise than its name says, what an Ollama
+--- server says of its own model, the table of names.
 --- @param provider string|nil
 --- @param model string|nil
 --- @return boolean|nil
@@ -2649,8 +2651,8 @@ function ModelConstraints.readsPictures(provider, model)
         if stated and type(stated.pictures) == "boolean" then return stated.pictures end
     end
     local name = barePictureName(provider, model)
-    local not_at = ModelConstraints.picture_models.not_at[provider]
-    if not_at and not_at[name] then return false end
+    local there = ModelConstraints.picture_models.at[provider]
+    if there and there[name] ~= nil then return there[name] end
     -- Ollama's /api/show names every capability of the model it was asked about,
     -- "completion" among them for a chat model: a record with that one is whole,
     -- and no "vision" in it is a no
@@ -3265,6 +3267,7 @@ local PICTURE_REFUSAL_WORDS = {
 local TEXT_WANTED_WORDS = {
     "must be a string", "should be a string", "should be a valid string", "expected string", "expected a string",
     "expected `text`", "expected 'text'", "invalid type: sequence, expected a string",
+    "allowed values: ['text']",
 }
 -- A server on the reader's own machine (llama.cpp, Ollama) answers a picture its
 -- model cannot read with the status of a fault of its own: of a 500 only these
@@ -3273,6 +3276,9 @@ local PICTURE_REFUSED_BY_SERVER = {
     "image input is not supported", "not support image", "n't support image", "not support vision",
     "not support multimodal", "missing data required for image", "mmproj",
 }
+-- What Fireworks answers for a model that takes text alone (GLM 5.3, to a picture
+-- its other models read, 2026-12-23): worded like a fault of the picture.
+local PICTURE_REFUSED_AS_INVALID = "invalid image or video input"
 -- A fault of this picture, not of the model: its size, its format, its data.
 local PICTURE_FAULT_WORDS = {
     "too large", "too small", "too big", "exceed", "pixels", "dimension", "resolution", "megabyte",
@@ -3295,6 +3301,7 @@ function ModelConstraints.refusesPicture(err_text, provider, model)
         return false
     end
     local l = refusalSentence(err_text, provider, model)
+    if not by_server and l:find(PICTURE_REFUSED_AS_INVALID, 1, true) then return true end
     if findAny(l, PICTURE_FAULT_WORDS) then return false end
     if by_server then return findAny(l, PICTURE_REFUSED_BY_SERVER) end
     if findAny(l, PICTURE_WORDS) and findAny(l, PICTURE_REFUSAL_WORDS) then return true end

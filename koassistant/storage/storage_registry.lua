@@ -401,6 +401,14 @@ Registry.entries = {
         opt_in_reset = true,
         notes = "Single key `chats` = { [chat_id] = chat }. Was the `koassistant_chats` DocSettings key (metadata.lua) until Track 37.",
     },
+    {
+        id = "sidecar_chat_pictures", label = "Per-book pictures in chats",
+        location = "sidecar_file", ref = "koassistant_chat_pictures.lua",
+        category = "conversations", backup = false,
+        index_key = "koassistant_chat_index",
+        opt_in_reset = true,
+        notes = "The parts of a page and the pictures of an EPUB that a chat about the book was given (B085; koassistant/chat/chat_pictures.lua): { [picture id] = { mime, when, chats, data in base64 } }, 6 MB at most. Whole pages are never here, and nothing of a PDF, DjVu or comic, whose file draws it again. A picture leaves with the last chat that holds it (BookStore.writeChats). Not in a backup, which holds the chats as text.",
+    },
 
     --========================= Plugin-folder files (USER_FILES) ===============
     {

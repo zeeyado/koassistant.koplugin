@@ -504,10 +504,12 @@ TestRunner:test("by name, wherever the model is served and however it is written
         { "bedrock", "meta.llama4-maverick-17b-instruct-v1:0", true },
         { "deepseek", "deepseek-flash", true },
         { "deepseek", "deepseek-v4-pro", false },
+        { "opencode", "deepseek-v4-pro", true },  -- with eyes there, and there alone
+        { "opencode_go", "deepseek-v4-pro", false },
         { "fireworks", "accounts/fireworks/models/deepseek-v4p1-flash", true },
         { "fireworks", "accounts/fireworks/models/glm-5p3", false },
         { "fireworks", "accounts/fireworks/models/glm-5p3-flash", true },
-        { "fireworks", "accounts/fireworks/models/minimax-m3", false },  -- without its eyes there
+        { "fireworks", "accounts/fireworks/models/minimax-m3", true },
         { "minimax", "MiniMax-M3", true },
         { "together", "deepseek-ai/DeepSeek-V4.1-Flash-1017", true },
         { "openrouter", "deepseek/deepseek-v4-flash-vision-exp", true },
@@ -627,12 +629,18 @@ local REFUSED = {
     "HTTP 501: This server does not support multimodal",
     "HTTP 400: At most 0 image(s) may be provided in one request.",
     "HTTP 400: lab/x-1 is not a multimodal model",
+    -- (the pilot of 2026-12-23: Z.AI's and Fireworks' own words)
+    "HTTP 400: messages.content.type is invalid, allowed values: ['text']",
+    "HTTP 400: Invalid image or video input",
 }
 local OTHER = {
     "HTTP 400: Image dimensions 3x3 are too small. Both width and height must be at least 8 pixels.",
     "HTTP 400: image exceeds 5 MB maximum: 6291456 bytes > 5242880 bytes",
     "HTTP 400: Could not process image",
     "HTTP 400: The image format is not supported: image/tiff",
+    "HTTP 400: Invalid image: the data is not a picture",
+    "HTTP 500: Invalid image or video input",
+    "HTTP 400: tool_choice is invalid, allowed values: ['text']",
     "HTTP 401: Invalid API key. This key cannot access image models.",
     "HTTP 429: You exceeded your current quota for image input",
     "HTTP 500: The image service is not available at the moment. Try again later.",

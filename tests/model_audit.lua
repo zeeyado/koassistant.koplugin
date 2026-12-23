@@ -55,7 +55,8 @@
 --                                                      # would send and cost
 --   lua tests/model_audit.lua --vision [providers] --send   # LIVE: one small picture with an
 --                                                      # invented word in it to every listed
---                                                      # model, through the plugin's own request
+--                                                      # model (--models p/m,p/m: to these
+--                                                      # alone), through the plugin's own request
 --                                                      # builder: read, refused, or not seen
 --   lua tests/model_audit.lua --vision --pages <folder> --models p/m,p/m [--send]
 --                                                      # the folder's pictures (its cases.lua says
@@ -4947,7 +4948,7 @@ end
 -- --send runs one of the two paid measurements, one worker per provider (or per
 -- model with --pages), never above the budget:
 --   the words   one small picture, an invented word and a number, new for every
---               request, to every listed model
+--               request, to every listed model (or to the ones --models names)
 --   the pages   a folder's pictures to the models named, each answer judged
 -- Both go through the plugin's own request builders and answer reader.
 
@@ -4994,6 +4995,14 @@ local PICTURE_FIELDS = {
 }
 PICTURE_FIELDS.opencode_go = PICTURE_FIELDS.opencode
 
+-- Where a picture disproved the provider's list: provider -> the id's last part
+-- -> what the model does. (Both lists say the model takes text alone; both read
+-- two invented words letter for letter, 2026-12-23.)
+local PICTURE_DISPROVED = {
+    fireworks = { ["minimax-m3"] = true },
+    opencode = { ["deepseek-v4-pro"] = true },
+}
+
 --- What a provider's list says about one of its models and pictures: true, false,
 --- or nil when it says nothing. Pure.
 function ModelAudit.statedPictures(provider, meta)
@@ -5020,7 +5029,8 @@ function ModelAudit.pictureDrift(provider, models, listed)
         if stated ~= nil then
             out.stated = out.stated + 1
             local ours = ModelConstraints.readsPictures(provider, id)
-            if ours == stated then
+            local seen = (PICTURE_DISPROVED[provider] or {})[id:match("[^/]+$")]
+            if ours == stated or (seen ~= nil and ours == seen) then
                 out.right = out.right + 1
             elseif ours ~= nil then
                 out.wrong[#out.wrong + 1] = { id = id, stated = stated }
@@ -5133,7 +5143,12 @@ local function askPicture(provider, model, key, ask, record, max_tokens)
         -- (the parser by the handler's own word: a gateway answers in OpenAI's shape)
         local ok, text = require("koassistant.api.response_parser"):parseResponse(dec, built.parser
             or (Handler.getResponseParserKey and Handler:getResponseParserKey()) or Handler.provider_name or provider)
-        if ok and type(text) == "string" then out.answer = text else out.err = tostring(text) end
+        if ok and type(text) == "string" and text:match("%S") then
+            out.answer = text
+        else
+            -- (no words to read: what came says why)
+            out.err = (not ok and tostring(text) or "no text in the answer") .. ": " .. tostring(raw):sub(1, 600)
+        end
     else
         out.err = ModelAudit.errText(dec, raw)
     end
@@ -5286,14 +5301,27 @@ local function printPrice(price, label)
         C.off)
 end
 
---- The requests of the words run: every listed model of the providers with a key. Pure.
+--- The requests of the words run: every listed model of the providers with a key,
+--- or the models named. Pure.
 --- @param keyed function(provider) -> boolean
-function ModelAudit.visionJobs(providers, keyed)
+--- @param only table|nil  { { provider, model } }: these alone
+function ModelAudit.visionJobs(providers, keyed, only)
+    local named
+    if only and #only > 0 then
+        named, providers = {}, {}
+        for _i, m in ipairs(only) do
+            if not named[m.provider] then
+                named[m.provider] = {}
+                providers[#providers + 1] = m.provider
+            end
+            table.insert(named[m.provider], m.model)
+        end
+    end
     local jobs = {}
     for _i, p in ipairs(providers) do
         -- Ollama is the reader's own server, the Subscription signs in without a key
         if p ~= "ollama" and p ~= "openai_codex" and keyed(p) then
-            for _j, model in ipairs(type(ModelLists[p]) == "table" and ModelLists[p] or {}) do
+            for _j, model in ipairs(named and named[p] or type(ModelLists[p]) == "table" and ModelLists[p] or {}) do
                 jobs[#jobs + 1] = { provider = p, model = model, tin = VISION.tin, tin_most = VISION.tin_most,
                     tout = VISION.tout, tout_most = VISION.tout_most }
             end
@@ -5343,7 +5371,12 @@ local function runVision(providers, apikeys, opts)
             local m = opts.models[1]
             rows = visionPages(m.provider, m.model, keyFor(apikeys, m.provider), opts.pages, cases)
         else
-            rows = visionWords(providers[1], ModelLists[providers[1]], keyFor(apikeys, providers[1]))
+            local models = ModelLists[providers[1]]
+            if #opts.models > 0 then
+                models = {}
+                for _i, m in ipairs(opts.models) do models[#models + 1] = m.model end
+            end
+            rows = visionWords(providers[1], models, keyFor(apikeys, providers[1]))
         end
         print(WORKER_LINE .. json.encode({ rows = rows, tally = TALLY }))
         TALLY = {}
@@ -5373,10 +5406,11 @@ local function runVision(providers, apikeys, opts)
         end
     else
         failures = runPictureLists(providers, apikeys, opts.verbose)
-        jobs = ModelAudit.visionJobs(providers, keyed)
+        jobs = ModelAudit.visionJobs(providers, keyed, opts.models)
     end
     local price = ModelAudit.visionPrice(jobs, ModelAudit.orCatalog())
-    printPrice(price, cases and "the pages" or "one picture to every listed model")
+    printPrice(price, cases and "the pages" or #opts.models > 0 and "one picture to each model named"
+        or "one picture to every listed model")
     if not opts.send then
         printf("  %snothing was sent to a model. --send runs it.%s", C.dim, C.off)
         return failures > 0 and 1 or 0
@@ -5387,7 +5421,8 @@ local function runVision(providers, apikeys, opts)
         return 1
     end
 
-    banner(cases and "THE PAGES" or "ONE PICTURE TO EVERY LISTED MODEL")
+    banner(cases and "THE PAGES" or #opts.models > 0 and "ONE PICTURE TO EACH MODEL NAMED"
+        or "ONE PICTURE TO EVERY LISTED MODEL")
     local command = (arg[-1] or "lua") .. " " .. shellQuote(arg[0]) .. " --vision --send --worker"
     local commands = {}
     if cases then
@@ -5400,7 +5435,12 @@ local function runVision(providers, apikeys, opts)
         for _i, job in ipairs(jobs) do
             if not done[job.provider] then
                 done[job.provider] = true
+                local named = {}
+                for _j, m in ipairs(opts.models) do
+                    if m.provider == job.provider then named[#named + 1] = m.provider .. "/" .. m.model end
+                end
                 commands[#commands + 1] = command .. " " .. shellQuote(job.provider)
+                    .. (#named > 0 and " --models " .. shellQuote(table.concat(named, ",")) or "")
             end
         end
     end
@@ -5466,7 +5506,7 @@ local function main()
                   "[--probe-new] [--recheck [--ceilings]] [--pins] [--keys] [--images] " ..
                   "[--image-probe <provider> <model> [--shape fit|portrait|landscape|square|auto] " ..
                   "[--detail draft|standard|best]] [--image-writer [providers] [--fast-model] [--cases <id or start of ids>,...]] " ..
-                  "[--vision [providers] [--pages <folder> --models p/m,...] [--send [--budget <dollars>]] " ..
+                  "[--vision [providers] [--models p/m,...] [--pages <folder>] [--send [--budget <dollars>]] " ..
                   "[--out <folder>]] [--verbose]")
             os.exit(0)
         elseif a == "--verbose" or a == "-v" then

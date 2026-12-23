@@ -187,6 +187,7 @@ Under **More…** as shipped:
 |---|---|
 | **Language** | Runs the translation again into another of your languages, picked from a list; your setting stays as it is |
 | **Export** | Writes the translation to a file ([Copy and export](Chat-Windows#copy-and-export)) |
+| **Show Picture** | What you picked on the page, when the translation is of a picture ([Select from Page](Select-from-Page)) |
 | **Show Reasoning**, **Show Sources** | The model's thinking, and the web sources it used, once there are any ([Chat Windows](Chat-Windows#show-sources-and-show-reasoning)) |
 | **View: Markdown** / **View: Plain Text** | Switches between the two |
 | **First page**, **Last page** | Jump to the start or the end of a long translation |

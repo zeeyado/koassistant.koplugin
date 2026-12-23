@@ -146,7 +146,7 @@ TestRunner:test("the chat window's list: every button once, the shipped rows are
         TestRunner:assertTrue(type(name) == "string" and name ~= "" and name ~= id, "no name for " .. id)
         TestRunner:assertEqual(type(what), "string", id)
     end
-    TestRunner:assertEqual(#ids, 16)
+    TestRunner:assertEqual(#ids, 17)
     for _idx, which in ipairs({ "shipped", "shipped_two" }) do
         local had = {}
         for _j, id in ipairs(CHAT[which]) do
@@ -632,12 +632,12 @@ TestRunner:test("the list: the row's buttons ticked and numbered, then the other
     pm:showWindowButtonsManager("chat", function() closed = closed + 1 end)
     local menu = pm.window_buttons_menu
     TestRunner:assertEqual(menu.title, "Chat Window Buttons (6 ticked)", "no window built yet: what is ticked")
-    TestRunner:assertEqual(#menu.item_table, 16 + 3, "a line of help, the buttons, the dial, a closing line")
+    TestRunner:assertEqual(#menu.item_table, 17 + 3, "a line of help, the buttons, the dial, a closing line")
     TestRunner:assertEqual(menu.item_table[1].text, "✓ = on the row | Tap = toggle | Hold = move")
     TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].button_id == nil)
     TestRunner:assertEqual(menu.item_table[#menu.item_table].text, "What is not ticked, or does not fit, is under More…")
     TestRunner:assertEqual(listRows(pm), "✓ [1] Reply / ✓ [2] Copy / ✓ [3] Save to Note / ✓ [4] Notebook / ✓ [5] More… / ✓ [6] Close"
-        .. " /   Pin / ★ /   # Tags /   Save / Autosaved /   Export /   Show Reasoning /   Show Sources"
+        .. " /   Pin / ★ /   # Tags /   Save / Autosaved /   Export /   Show Picture /   Show Reasoning /   Show Sources"
         .. " /   MD ON / TXT ON /   Hide Quote /   ⇱ /   ⇲")
     TestRunner:assertEqual(listRow(pm, "top").mandatory, "first page")
     TestRunner:assertEqual(dial(pm).text, "Button Rows: One")
@@ -929,7 +929,7 @@ TestRunner:test("its list: every button once with its words, what is shipped, on
         TestRunner:assertTrue(type(name) == "string" and name ~= "" and name ~= id, "no name for " .. id)
         TestRunner:assertEqual(type(what), "string", id)
     end
-    TestRunner:assertEqual(#ids, 13)
+    TestRunner:assertEqual(#ids, 14)
     for _idx, which in ipairs({ "shipped", "shipped_two" }) do
         local had = {}
         for _j, id in ipairs(LIST[which]) do

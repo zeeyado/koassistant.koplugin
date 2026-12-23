@@ -338,6 +338,7 @@ In the highlight menu, KOAssistant's buttons sit among KOReader's own. A button 
 - Settings → Menus & Buttons → Highlight Menu Actions lists every highlight action; ✓ and a number mark the ones in the menu, in order (up to 30 shown).
 - Tap an action to add it to the menu or remove it; hold one that is in the menu to move it up or down.
 - Default actions can be removed (they won't come back on their own).
+- Two entries are buttons rather than actions: **Switch model** ([below](#the-model-button)), which is in the menu as shipped, and **Select from Page**, which is not until you add it. It shows the page with a frame around your selection, to send a picture of it ([Select from Page](Select-from-Page)).
 - Freeform chat is always available through the **Send** button of the input dialog.
 
 Changes take effect the next time the highlight menu opens.
@@ -355,7 +356,7 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 - **Dictionary Popup Actions** has the same entry for the dictionary popup (off there by default; to try another model on one lookup, long-press the action instead).
 - Turning off **Show quick actions** hides the button with the rest of KOAssistant's action buttons.
 
-> **Prefer a cleaner menu?** You can turn off KOAssistant's highlight menu integration entirely in Settings → Menus & Buttons. **Show Chat/Action button** (the main button) and **Show quick actions** (the action shortcuts such as Translate and Explain) have separate toggles. There are also **Show Add to Notebook button** (to save selected text straight to the book's notebook) and **Show Select from Page button** (to send a picture of that part of the page), both off by default. Generate Image is an ordinary action, so add or remove it in Highlight Menu Actions.
+> **Prefer a cleaner menu?** You can turn off KOAssistant's highlight menu integration entirely in Settings → Menus & Buttons. **Show Chat/Action button** (the main button) and **Show quick actions** (the action shortcuts such as Translate and Explain) have separate toggles. There is also **Show Add to Notebook button** (to save selected text straight to the book's notebook), off by default. Generate Image and Select from Page have no switch here: add or remove them in Highlight Menu Actions.
 
 ## Menus & Buttons
 
@@ -366,9 +367,8 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 - **Show Chat/Action button** (on): the main **Chat/Action** button, which opens the input dialog. Takes effect the next time the menu opens.
 - **Show quick actions** (on): the action buttons (Explain, Translate and the rest of Highlight Menu Actions, the model button included).
 - **Show Add to Notebook button** (off): an **Add to notebook** button that saves the selected text straight to this book's notebook.
-- **Show Select from Page button** (off): a **Select from Page** button that shows the page with a frame around your selection, to send a picture of it: a scanned page, a table, a formula or a figure ([Select from Page](Select-from-Page)).
 - **(KOA) Mark** (Only names KOReader has too): which of KOAssistant's buttons end with "(KOA)", to tell them apart from KOReader's own. **Only names KOReader has too** marks only a button whose name one of KOReader's own buttons has as well, such as Translate and Dictionary; Explain and the rest read without the mark. **Every KOAssistant button** marks all of them. **Never** marks none.
-- **Highlight Menu Actions**: which actions appear, and their order (up to 30 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image; the last two appear only when the book has an X-Ray, and when an image provider is configured. See [Highlight menu actions](#highlight-menu-actions).
+- **Highlight Menu Actions**: which actions appear, and their order (up to 30 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image; the last two appear only when the book has an X-Ray, and when an image provider is configured. **Select from Page** is there to add: a button that shows the page with a frame around your selection, to send a picture of a scanned page, a table, a formula or a figure ([Select from Page](Select-from-Page)). See [Highlight menu actions](#highlight-menu-actions).
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png" width="360" alt="Highlight Menu Actions: the actions in the highlight menu, ticked and numbered in order"></a><br>
 <sub>KOAssistant 0.26.0</sub>

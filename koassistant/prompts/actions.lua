@@ -85,6 +85,8 @@ local Constants = require("koassistant.core.constants")
 --                      (image_gen, image_words); translated string (optional)
 --   popup_only       - With menu_button: a button of the dictionary popup alone
 --                      (lookup_chat); the highlight menu's manager does not list it.
+--   menu_only        - With menu_button: a button of the highlight menu alone
+--                      (page_select); the dictionary popup's manager does not list it.
 --   keeps_koa_mark   - The button keeps its (KOA) mark where the reader marks only the
 --                      names KOReader has too (Constants.koaLabel): it stands among
 --                      KOReader's own buttons under a name that says nothing of this
@@ -92,9 +94,15 @@ local Constants = require("koassistant.core.constants")
 --   picture_only     - An action of the menu on a picture of the page alone (read_as_text,
 --                      B085): in no list, no other menu and no input window
 --                      (ActionService:getAllActions leaves it out)
+--   picture_not_kept - The answer to a picture is that picture's own words (read_as_text,
+--                      translate): a chat that begins with it keeps no copy of a part of
+--                      an EPUB's page (koassistant/chat/chat_pictures.lua) (optional)
 --   menu_button      - A button of the highlight menu and the dictionary popup, not an
---                      action on the selection (model_switch): it goes first when added,
---                      and the input dialogs and the bypass pickers leave it out
+--                      action on the selection (model_switch, page_select, lookup_chat):
+--                      placed, moved and removed as the actions of that list are; the
+--                      input dialogs, the menu of text selected in a window and the
+--                      bypass pickers leave it out
+--   goes_first       - It goes first when added to a list (model_switch), not last
 --   section_subject  - The prompt's first "{title}"{author_clause} is what the action works
 --                      on: a run on one section names the section there instead of the
 --                      whole work (Actions.scopedPrompt; the built-ins that can run on a
@@ -771,6 +779,26 @@ Use plain language first, adding the technical term in parentheses when it helps
         in_highlight_menu = 1,
         local_note = _("A button, not an action: it sends nothing. A pick changes your model for everything after, as Settings → Model does. The highlight menu and the dictionary popup can show it."),
         menu_button = true,
+        goes_first = true,
+        exclude_from_compact = true,
+        no_duplicate = true,
+        builtin = true,
+    },
+    -- The button of Select from Page (B085, B1037; the maintainer, 2026-12-23:
+    -- "I wonder if it should be available to pick/sort in the highlight menu
+    -- items? as a sort of action?"): the page with a frame around the selection
+    -- (main.lua draws it, koassistant/ui/page_picker.lua). A member of the
+    -- Highlight Menu list alone (`menu_only`), whose manager is its setting; not
+    -- in it as shipped. The tool's other doors need no selection.
+    page_select = {
+        id = "page_select",
+        text = _("Select from Page"),
+        description = _("Shows this page with a frame around your selection, to send a picture of what is inside. For a scanned page, a table, a formula or a figure."),
+        context = "highlight",
+        local_handler = "page_select",
+        local_note = _("A button, not an action: nothing is sent until you pick an action for the picture or send a message about it. The highlight menu can show it; the tool is also in Quick Actions, and can have a gesture of its own."),
+        menu_button = true,
+        menu_only = true,
         exclude_from_compact = true,
         no_duplicate = true,
         builtin = true,
@@ -2783,6 +2811,7 @@ Actions.special = {
         skip_domain = true,  -- Domain context not relevant for translations
         model_tier = "fast",  -- 18e speed hint ("fast" not "fastest": ultrafast-class quality drop is visible on translation)
         translate_view = true,  -- Use special translate view
+        picture_not_kept = true,
         api_params = {
             temperature = 0.3,  -- Very deterministic for translations
         },
@@ -2798,6 +2827,7 @@ Actions.special = {
         description = _("Writes out the words in the picture you picked on the page, as they are printed. For a scanned page, or for text that cannot be selected."),
         context = "highlight",
         picture_only = true,
+        picture_not_kept = true,
         no_duplicate = true,
         behavior_variant = "none",  -- The prompt says all there is to do
         prompt = [[Write out the text of {highlighted_text} exactly as it is printed.

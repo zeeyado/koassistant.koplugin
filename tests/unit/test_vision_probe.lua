@@ -208,6 +208,12 @@ TestRunner:test("a list against the table: right, wrong, and no answer here", fu
     TestRunner:assertEqual(#d.wrong == 1 and d.wrong[1].id, "z-ai/glm-5.3", "wrong")
     TestRunner:assertEqual(#d.unknown == 1 and d.unknown[1].id, "newlab/one", "no answer, not listed")
     TestRunner:assertEqual(#d.listed_unknown == 1 and d.listed_unknown[1].id, "newlab/two", "no answer, listed")
+    -- a list a picture has disproved is no fault of the table; the same word of another provider is
+    local text_alone = { supports_chat = true, supports_image_input = false }
+    d = ModelAudit.pictureDrift("fireworks", { ["accounts/fireworks/models/minimax-m3"] = text_alone,
+        ["accounts/fireworks/models/kimi-k3"] = text_alone }, {})
+    TestRunner:assertEqual(d.right, 1, "disproved")
+    TestRunner:assertEqual(#d.wrong == 1 and d.wrong[1].id, "accounts/fireworks/models/kimi-k3", "said again")
 end)
 
 TestRunner:test("a reply is graded, and says what it means for the table", function()
@@ -246,6 +252,13 @@ TestRunner:test("the price of a run, before it", function()
     -- every listed model of the providers with a key; never Ollama or the Subscription
     local all = ModelAudit.visionJobs({ "anthropic", "ollama", "openai_codex", "groq" }, function(p) return p ~= "groq" end)
     TestRunner:assertEqual(#all, #ModelLists.anthropic, "Anthropic's list alone")
+    -- the models named, whatever providers stand beside them, and none without a key
+    local named = ModelAudit.visionJobs({ "anthropic" }, function(p) return p ~= "groq" end,
+        { { provider = "openrouter", model = "lab/one" }, { provider = "groq", model = "x" },
+            { provider = "openrouter", model = "lab/two" } })
+    TestRunner:assertEqual(#named, 2, "these alone")
+    TestRunner:assertEqual(named[1].provider .. " " .. named[1].model, "openrouter lab/one", "in their order")
+    TestRunner:assertEqual(named[2].model, "lab/two", "both of one provider")
 end)
 
 -- ── One worker's run ────────────────────────────────────────────────────────
@@ -303,6 +316,17 @@ TestRunner:test("the words: each model through its provider's own builder, whate
         end
         TestRunner:assertTrue(drawn[1] ~= drawn[2] and drawn[2] ~= drawn[3], "a new word each time")
     end)
+    -- an answer without words says what came instead
+    if ok then
+        ok, err = pcall(withProvider, function()
+            return 200, { choices = { { message = { content = { { type = "odd", value = "x" } } } } } }
+        end, function()
+            local rows = ModelAudit._visionWords("groq", { "lab/new" }, "key")
+            TestRunner:assertEqual(rows[1].verdict, "empty", "no words")
+            TestRunner:assertTrue(rows[1].err:find('no text in the answer: ', 1, true) == 1
+                and rows[1].err:find('"odd"', 1, true) ~= nil, "and what came: " .. tostring(rows[1].err))
+        end)
+    end
     VisionProbe.draw = draw
     if not ok then error(err, 0) end
     TestRunner:assertEqual(ModelConstraints.readsPictures("groq", "openai/gpt-oss-120b"), false, "the table is as it was")

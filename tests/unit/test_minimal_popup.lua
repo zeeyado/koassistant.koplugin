@@ -1622,9 +1622,27 @@ TestRunner:test("Always: a long answer is as tall as the room beside its selecti
         TestRunner:assertEqual(MinimalPopup.showForResponse({ history = history("middling"), viewer = middling,
             selection_data = selection, ui = {}, only_if_fits = true }), true, "it fits the cap: shown")
         TestRunner:assertTrue(shown.stands_beside ~= true and shown.cap == CAP, "as tall as the answer, up to the cap, as before")
-        -- no selection known (a paged document): the cap as it is
-        MinimalPopup.showForResponse({ history = history("long"), viewer = long, selection_data = selection, ui = { paging = {} } })
-        TestRunner:assertTrue(shown.stands_beside ~= true and shown.cap == CAP, "a PDF's popup is not placed by its selection")
+        -- a PDF's selection says where it is on its PAGE: KOReader's own arithmetic places it (B1035)
+        local pdf = { paging = {}, document = { file = "/b/doc.pdf" }, highlight = {},
+            view = { state = { page = 7 }, highlight = { temp = {} },
+                pageToScreenTransform = function(_view, _page, r) return { x = r.x, y = r.y + 10, w = r.w, h = r.h } end } }
+        local on_page = { pos0 = { page = 7 }, sboxes = selection.sboxes }
+        MinimalPopup.showForResponse({ history = history("long"), viewer = long, selection_data = on_page, ui = pdf })
+        TestRunner:assertEqual(shown.stands_beside, true, "a PDF's popup stands beside its selection too")
+        TestRunner:assertEqual(shown:selectionRoom().above, room.above + 10, "by where the selection is on the screen")
+        TestRunner:assertEqual(shown:selectionRoom().below, room.below - 10)
+        -- not known where (the page was turned while the answer came): the cap as it is
+        pdf.view.state.page = 8
+        MinimalPopup.showForResponse({ history = history("long"), viewer = long, selection_data = on_page, ui = pdf })
+        TestRunner:assertTrue(shown.stands_beside ~= true and shown.cap == CAP, "another page: in the middle of the screen")
+        pdf.view.state.page = 7
+        -- a part of a page picked as a picture: the popup stands beside that part
+        local place = { page = 7, rect = { x = 40, y = top - 10, w = 300, h = bottom - top } }
+        MinimalPopup.showForResponse({ history = history("long"), viewer = long, place = place, ui = pdf })
+        TestRunner:assertEqual(shown.stands_beside, true, "a picked part of a page")
+        TestRunner:assertEqual(shown:selectionRoom().above, room.above)
+        TestRunner:assertEqual(shown:selectionRoom().below, room.below)
+        TestRunner:assertEqual(shown.selection_data.place, place)
         -- a kept note shown again stands beside its passage too
         MinimalPopup.showForResponse({ text = "a long note", viewer = long, selection_data = selection, ui = {},
             cap_share = MinimalPopup.NOTE_CAP })
@@ -2827,6 +2845,7 @@ TestRunner:test("the X-Ray card as a popup: a window behind it draws the card an
         TestRunner:assertTrue(shown ~= nil, "shown")
         TestRunner:assertEqual(shown.style, "box", "the card's own shape, whatever the Minimal Popup's is")
         TestRunner:assertEqual(shown.selection_data.sboxes, boxes, "by the tapped name")
+        TestRunner:assertEqual(shown.selection_data.page, nil)
         TestRunner:assertEqual(shown.beside, true, "and beside it, never over it while there is room")
         TestRunner:assertEqual(shown.ui, ui)
         TestRunner:assertTrue(shown.keep == nil and shown.more == nil, "no keep mark, no menu: a tap inside is the entry")
@@ -2840,6 +2859,17 @@ TestRunner:test("the X-Ray card as a popup: a window behind it draws the card an
     withNoteWindow(100, function(made)
         XrayCard.show(cardHit(), { style = "popup", ui = { document = { file = "/books/open.epub" } }, features = {} })
         TestRunner:assertEqual(made[1].configuration.document_path, "/books/open.epub")
+    end)
+    -- a name in a PDF: its rectangles are its page's (B1035); a looked-up word's are the screen's
+    withNoteWindow(100, function()
+        local boxes = { { x = 40, y = 120, w = 90, h = 30 } }
+        XrayCard.show(cardHit(), { style = "popup", ui = { document = { file = "/books/open.pdf" } }, features = {},
+            sboxes = boxes, page = 7 })
+        TestRunner:assertEqual(shown.selection_data.page, 7)
+        XrayCard.show(cardHit(), { style = "popup", ui = { document = { file = "/books/open.pdf" } }, features = {},
+            word_boxes = boxes })
+        TestRunner:assertEqual(shown.word_boxes, boxes)
+        TestRunner:assertEqual(shown.selection_data, nil)
     end)
 end)
 

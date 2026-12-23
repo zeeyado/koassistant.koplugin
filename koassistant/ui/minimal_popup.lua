@@ -26,9 +26,9 @@ pads only what the fit did not already leave blank there (footPadding).
 
 Two shapes (`style`, features.minimal_popup_style):
 - "box" (default): a rounded box next to the highlight via MovableContainer's
-  `anchor` when selection geometry is available (EPUB: sboxes are already
-  screen coordinates; paging/PDF and geometry-less launches fall back to
-  centered). As wide as KOReader's own dictionary window at its normal size
+  `anchor` where the place of what the answer is about is known
+  (SelectionMark.boxes: a selection in any document, a picked part of a page;
+  centered otherwise). As wide as KOReader's own dictionary window at its normal size
   (SIDE), with the chat window's text inset: a box exactly as wide as the
   chat window a tap opens read as a piece of that window. A short answer's
   box is as narrow as its widest line (hugText, B838: where that saves a
@@ -142,7 +142,7 @@ local MinimalPopup = InputContainer:extend{
     text = nil,             -- plain text, shown when there is no `content` (markdown already stripped)
     font_size = nil,        -- the content's font size (the fit leaves the last line its leading)
     style = "box",          -- "box" by the selection | "panel" at the foot of the screen
-    selection_data = nil,   -- {sboxes, ...} captured at highlight time (read-only!)
+    selection_data = nil,   -- {sboxes, ...} captured at highlight time (read-only!), or { place } of a picked part of a page
     window_selection = nil, -- { boxes, clear }: the answer is about text selected in a WINDOW (ChatGPTViewer.windowSelection)
     word_boxes = nil,       -- a looked-up word's rectangles on the screen (KOReader hands a lookup's over, any document)
     turn = nil,             -- { index, count, go = function(index, popup, at_end), list = function(popup) | nil }: several answers
@@ -568,21 +568,19 @@ end
 -- The rectangles of what the answer is about, on the screen: text selected in
 -- a window (B819: that window's own rectangles, whatever book is under it,
 -- and none at all), a looked-up word's (B832: KOReader's own, on the screen
--- of any document), else the book's selection
+-- of any document), else the book's selection or the part of a page that was
+-- picked (B1035: in a PDF too)
 local function anchorBoxes(self)
     local in_window = self.window_selection and self.window_selection.boxes
     if type(in_window) == "table" and #in_window > 0 then return in_window end
     if type(self.word_boxes) == "table" and #self.word_boxes > 0 then return self.word_boxes end
-    local boxes = self.selection_data and self.selection_data.sboxes
-    if not boxes or #boxes == 0 then return nil end
-    if not self.ui or self.ui.paging then return nil end -- EPUB only for now
-    return boxes
+    return require("koassistant.ui.selection_mark").boxes(self.ui, self.selection_data)
 end
 
 -- The selection's first and last rectangle on screen, top one first; nil
--- where the popup has no selection it can stand by (none handed over, a
--- paged document, rectangles off the screen: the page turned or the screen
--- rotated while the request ran)
+-- where the popup has no selection it can stand by (none handed over,
+-- rectangles off the screen: the page turned or the screen rotated while the
+-- request ran)
 local function selectionEnds(self)
     local boxes = anchorBoxes(self)
     if not boxes then return nil end
@@ -1711,7 +1709,9 @@ end
 
 --- Convenience for the response flow: pull the latest assistant message out of
 -- a MessageHistory and show it.
--- @param opts { history, viewer, style, selection_data, ui, only_if_fits,
+-- @param opts { history, viewer, style, selection_data, place (in its stead:
+--               where the part of a page stands that was picked as a picture,
+--               PageCapture.take's), ui, only_if_fits,
 --               on_expand, on_close, on_gone, kept, auto, window_selection (the
 --               answer is about text selected in a window: the popup stands
 --               beside it there and takes its mark off when it goes, B819);
@@ -1777,9 +1777,10 @@ function MinimalPopup.showForResponse(opts)
         end
     end
     if not text or not text:find("%S") then return false end
+    local about = opts.selection_data or opts.place and { place = opts.place } or nil
     local spec = {
         style = MinimalPopup.STYLES[opts.style] and opts.style or "box",
-        selection_data = opts.selection_data,
+        selection_data = about,
         window_selection = opts.window_selection,
         word_boxes = opts.word_boxes,
         turn = opts.turn,
@@ -1944,21 +1945,22 @@ function MinimalPopup.showForResponse(opts)
     -- The selection the answer is about stays marked on the page while the
     -- popup shows it (B810), unless the answer arrives kept (its passage is
     -- a highlight then). A kept note's popup hands no selection, only its
-    -- highlight's rectangles: nothing to mark
+    -- highlight's rectangles: nothing to mark. A part of a page that was
+    -- picked has a line around it instead
     -- An answer about text selected in a window has that window's own mark
     -- (popup.window_selection, taken off at the close): the page is not its
     local SelectionMark = require("koassistant.ui.selection_mark")
-    if opts.marked and SelectionMark.plan(opts.ui and opts.ui.paging ~= nil, opts.selection_data) then
+    if opts.marked and SelectionMark.plan(opts.ui and opts.ui.paging ~= nil, about) then
         -- KOReader marks it now (its own selection, which its dictionary
         -- window keeps too): the popup's own mark only once it does not
         popup.marks_selection = true
     elseif not opts.window_selection
-            and SelectionMark.plan(opts.ui and opts.ui.paging ~= nil, opts.selection_data) then
+            and SelectionMark.plan(opts.ui and opts.ui.paging ~= nil, about) then
         popup.marks_selection = true
         if popup.keep and popup.keep.kept then
             SelectionMark.clear()
         elseif not SelectionMark.shown() then
-            SelectionMark.show(opts.ui, opts.selection_data)
+            SelectionMark.show(opts.ui, about)
         end
     end
     -- (built for a caller that shows it itself: KOReader's showDict shows the
@@ -2026,7 +2028,8 @@ end
 -- @param opts { parts = the note's saved answers on record (HighlightNote.piecesOf: each with its kind,
 --               and with from and text where it still stands as saved); note = the note's text as it is now
 --               (without it the pieces' texts are shown one under the other); features = the reader's settings;
---               plugin, ui = the reader; boxes = the highlight's rectangles on screen;
+--               plugin, ui = the reader; boxes = the highlight's rectangles as KOReader has them (on the
+--               screen, or in a PDF on its page: `page`);
 --               rows = the menu's rows { { text, callback } | { separator = true } }, info = its title
 --               (where the answers came from); on_expand }
 -- @return boolean shown (false = there is nothing to show: KOReader's window is the caller's to open)
@@ -2084,7 +2087,7 @@ function MinimalPopup.showForNote(opts)
         text = text,
         viewer = viewer,
         style = features.minimal_popup_style,
-        selection_data = opts.boxes and { sboxes = opts.boxes } or nil,
+        selection_data = opts.boxes and { sboxes = opts.boxes, page = opts.page } or nil,
         ui = opts.ui,
         cap_share = MinimalPopup.NOTE_CAP,
         more = type(opts.rows) == "table" and #opts.rows > 0 and { rows = opts.rows, title = opts.info } or nil,

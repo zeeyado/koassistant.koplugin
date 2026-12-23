@@ -739,6 +739,10 @@ local function handleLinkTap(link)
     end
 end
 
+-- The address of a chat's own picture in its window's text (B085:
+-- ChatGPTViewer:_linkPictures), its place in the window's list after it
+local PICTURE_LINK = "koapicture://"
+
 -- What Copy, Save to Note or Export takes: the list of a long press on the
 -- button, or of a tap where its setting is Ask every time
 -- @param title string Dialog title
@@ -1591,7 +1595,7 @@ function ChatGPTViewer:_markdownHtml(text)
   if self.full_page then
     return ChatGPTViewer._flushTop((finishHtml(self, self.full_page.html, {})))
   end
-  local html_body, reply_break = markdownHtml(self, typedLineParagraphs(text), {
+  local html_body, reply_break = markdownHtml(self, typedLineParagraphs(self:_linkPictures(text)), {
     ipa_fix = self:_needsRtlFix(),
     main = self:_answerDirection(text),
     carry_anchor = self._stream_carry_anchor,
@@ -1667,7 +1671,9 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, 
     height = height,
     dialog = dialog or self,
     highlight_text_selection = true,
-    html_link_tapped_callback = handleLinkTap,
+    html_link_tapped_callback = function(link)
+      if not self:_tapPicture(link) then handleLinkTap(link) end
+    end,
   }
   local widget
   local page = not dialog and self.full_page or nil
@@ -3416,10 +3422,10 @@ function ChatGPTViewer:_saveButtonState()
 end
 
 --- The chat window's buttons that were rows of its gear before the row became
---- the reader's (B744): Export, and the two that show what an answer was made
---- with. `menu_when`: as a row of More… only when the chat has something to
---- show; on the row the button is grey then. Built outside init, whose
---- closures are near LuaJIT's limit.
+--- the reader's (B744): Export, and the ones that show what the chat was given
+--- and what an answer was made with. `menu_when`: as a row of More… only when
+--- the chat has something to show; on the row the button is grey then. Built
+--- outside init, whose closures are near LuaJIT's limit.
 -- @return table ButtonTable entries
 function ChatGPTViewer:_chatExtraButtons()
   return {
@@ -3431,6 +3437,19 @@ function ChatGPTViewer:_chatExtraButtons()
       end,
       hold_callback = function()
         self:showExportDialog(true)
+      end,
+    },
+    {
+      text = _("Picture"),
+      id = "show_picture",
+      enabled_func = function()
+        return #self:_chatPictures() > 0
+      end,
+      menu_when = function()
+        return #self:_chatPictures() > 0
+      end,
+      callback = function()
+        self:showPictures()
       end,
     },
     {
@@ -7044,6 +7063,63 @@ function ChatGPTViewer:toggleHighlightVisibility()
   UIManager:setDirty(self, function()
     return "ui", self.frame.dimen
   end)
+end
+
+--- The pictures of this chat that can be shown (B085), in the order they were
+--- sent, and the book they are of.
+--- @return table records, string|nil path
+function ChatGPTViewer:_chatPictures()
+  local history = self._message_history or self.original_history
+  local list = {}
+  local book = self:ownerPath() or (self._ui and self._ui.document and self._ui.document.file)
+  if history and history.getMessages then
+    local ChatPictures = require("koassistant.chat.chat_pictures")
+    for _idx, record in ipairs(ChatPictures.ofChat(history:getMessages())) do
+      if ChatPictures.canBring(record, book) then list[#list + 1] = record end
+    end
+  end
+  return list, book
+end
+
+--- They fill the screen in KOReader's picture viewer; `only` = one of them.
+function ChatGPTViewer:showPictures(only)
+  local records, book = self:_chatPictures()
+  require("koassistant.ui.picture_menu").view(only and { only } or records, book, self._ui)
+end
+
+-- The window's text with the lines that name this chat's pictures ("Picture:
+-- part of page 12") as links that open them. Each picture's line comes before
+-- the answers that speak of it, so the first one not yet a link is its own.
+function ChatGPTViewer:_linkPictures(text)
+  self._linked_pictures = nil
+  local records = type(text) == "string" and self:_chatPictures() or {}
+  if #records == 0 then return text end
+  local label = require("koassistant.ui.picture_menu").label
+  for i, record in ipairs(records) do
+    local words, from = label(record), 1
+    while true do
+      local s, e = text:find(words, from, true)
+      if not s then break end
+      local before = text:sub(math.max(1, s - 4), s - 1)
+      -- (a line of its own; the translate window's first line has its mark)
+      if (s == 1 or before:sub(-1) == "\n" or before == "▶ ") and (e == #text or text:sub(e + 1, e + 1) == "\n") then
+        text = text:sub(1, s - 1) .. "[" .. words .. "](" .. PICTURE_LINK .. i .. ")" .. text:sub(e + 1)
+        break
+      end
+      from = e + 1
+    end
+  end
+  self._linked_pictures = records
+  return text
+end
+
+-- A tapped link of _linkPictures: true when it was one
+function ChatGPTViewer:_tapPicture(link)
+  local n = link and tostring(link.uri):match("^" .. PICTURE_LINK .. "(%d+)$")
+  local record = n and self._linked_pictures and self._linked_pictures[tonumber(n)]
+  if not record then return false end
+  self:showPictures(record)
+  return true
 end
 
 -- Check if there's any reasoning content available to view

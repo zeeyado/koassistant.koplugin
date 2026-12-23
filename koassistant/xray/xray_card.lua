@@ -812,7 +812,7 @@ end
 XrayCard._popupPage = popupPage  -- test seam
 
 --- Floating-popup style: the plugin's MinimalPopup, anchored at the tapped
---- word when opts.sboxes carries geometry (EPUB; centered fallback). Tap
+--- word when opts carries its rectangles (centered fallback). Tap
 --- inside = full entry (the popup's native expand idiom); outside = dismiss.
 --- The card is shown the way the popup shows an answer or a kept note: a chat
 --- window built for it and never shown draws the text as the reader's windows
@@ -848,7 +848,7 @@ local function showPopupCard(hit, opts)
         text = text,
         html = popupPage(c, features),
         viewer = viewer,
-        selection_data = opts.sboxes and { sboxes = opts.sboxes } or nil,
+        selection_data = opts.sboxes and { sboxes = opts.sboxes, page = opts.page } or nil,
         word_boxes = opts.word_boxes,
         ui = opts.ui,
         on_expand = function()
@@ -1014,9 +1014,10 @@ local function showFootnoteCard(hit, opts)
     UIManager:show(popup)
 end
 
---- Show the card. opts = { style ("footnote"|"popup"), ui, sboxes, word_boxes
---- (the name's place in a window of ours, on the screen: the popup style
---- stands beside it), features
+--- Show the card. opts = { style ("footnote"|"popup"), ui, sboxes (KOReader's
+--- rectangles of the selected name; in a PDF they are of its `page`),
+--- word_boxes (the name's place on the screen, in the book or in a window of
+--- ours: the popup style stands beside it), features
 --- (the reader's settings: the Arabic font of the footnote panel, the view of
 --- the popup's text), plugin and document_path (the popup style: the plugin
 --- and the card's own book, for a word or a passage held in the card),

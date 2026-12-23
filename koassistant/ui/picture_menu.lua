@@ -1,7 +1,8 @@
 --[[--
 What follows a pick on the page (B085; Select from Page, page_picker.lua): the
-words a picture goes by, the menu under it, the run it starts, and the question
-before a picture goes to a model that reads none.
+words a picture goes by, the menu under it, the run it starts, the question
+before a picture goes to a model that reads none, and a chat's pictures shown
+again.
 
 A run about a picture is an ordinary run of a highlight action. The action gets
 a short text in place of the passage ("Picture: part of page 12": what the
@@ -242,22 +243,23 @@ end
 
 -- The pictures a chat holds: those of a message that has no answer yet (a
 -- reply that failed keeps its attachments), and whether one before it stays
--- behind in the next request: "gone" (it was sent in an earlier session: its
--- picture is not kept), "unread" (the model reads none), nil.
+-- behind in the next request: "unread" (the model reads none), "gone" (it was
+-- sent in an earlier session and nothing brings it back: chat_pictures.lua),
+-- nil.
 local function chatPictures(messages, provider, model)
-    local last_answer = 0
+    local last_answer, read_here = 0, reads(provider, model)
     for i, msg in ipairs(messages) do
         if msg.role == "assistant" then last_answer = i end
     end
     local waiting, behind = false, nil
     for i, msg in ipairs(messages) do
         for _idx, record in ipairs(type(msg.pictures) == "table" and msg.pictures or {}) do
-            if not Pictures.has(record) then
-                behind = "gone"
-            elseif i > last_answer then
+            if i > last_answer and Pictures.has(record) then
                 waiting = true
-            elseif not reads(provider, model) then
-                behind = behind or "unread"
+            elseif not read_here then
+                behind = "unread"
+            elseif not Pictures.has(record) then
+                behind = "gone"
             end
         end
     end
@@ -266,7 +268,8 @@ end
 
 --- Before a reply goes out: whether its model reads the pictures that go with
 --- it, and whether they may go. (What the chat was given before is
---- DataAccess.beforeReply's question, asked first.) A picture of the chat that
+--- DataAccess.beforeReply's question, asked first.) The chat's pictures of an
+--- earlier session are brought back here, for a model that reads them; one that
 --- does not go out again is said once per chat and model.
 --- @param spec table  history (the chat's MessageHistory), features (the
 ---   chat's own), provider, model (where the reply goes), path (the chat's
@@ -278,6 +281,10 @@ end
 function PictureMenu.beforeReply(plugin, spec, go)
     local history = spec.history
     local staged = PictureMenu.ofMessage(nil, spec.features)
+    if reads(spec.provider, spec.model) then
+        local ChatPictures = require("koassistant.chat.chat_pictures")
+        ChatPictures.bring(ChatPictures.ofChat(history:getMessages()), spec.path, spec.ui)
+    end
     local waiting, behind = chatPictures(history:getMessages(), spec.provider, spec.model)
     if (staged or waiting) and PictureMenu.askModel(plugin, {
             provider = spec.provider, model = spec.model, on_cancel = spec.on_cancel, anyway = spec.again,
@@ -291,7 +298,7 @@ function PictureMenu.beforeReply(plugin, spec, go)
         history._picture_said = tostring(spec.model)
         UIManager:show(require("ui/widget/infomessage"):new{
             text = behind == "gone"
-                and _("The picture from earlier in this chat is not sent again: pictures are not kept with a chat. The AI still has its own answers about it.")
+                and _("The picture from earlier in this chat is no longer there, so it is not sent again. The AI still has its own answers about it.")
                 or T(_("%1 does not read pictures: the one from earlier in this chat is not sent to it."), spec.model),
             timeout = 5,
         })
@@ -302,6 +309,34 @@ function PictureMenu.beforeReply(plugin, spec, go)
         kinds = {}, amounts = {}, action_name = _("Reply"),
         on_cancel = spec.on_cancel, on_refused = spec.on_cancel,
     }, staged, go)
+end
+
+--- The pictures of a chat on the whole screen, in KOReader's picture viewer.
+--- @param records table  the ones to show, in order (ChatPictures.ofChat's)
+--- @param path string|nil  the chat's book
+--- @param ui table|nil  the reader, when a book is open
+function PictureMenu.view(records, path, ui)
+    require("koassistant.chat.chat_pictures").bring(records, path, ui)
+    local RenderImage = require("ui/renderimage")
+    local images, shown = { image_disposable = true }, nil
+    for _idx, record in ipairs(records) do
+        local data = Pictures.get(record)
+        if data then
+            shown = shown or record
+            images[#images + 1] = function() return RenderImage:renderImageData(data, #data) end
+        end
+    end
+    if not shown then
+        UIManager:show(require("ui/widget/infomessage"):new{
+            text = _("This picture can't be shown any more: the book's file is no longer the same."),
+        })
+        return
+    end
+    UIManager:show(require("ui/widget/imageviewer"):new{
+        image = #images > 1 and images or images[1](),
+        with_title_bar = true,
+        title_text = #images > 1 and _("Pictures in this chat") or PictureMenu.name(shown),
+    })
 end
 
 --------------------------------------------------------------------------------
@@ -319,7 +354,7 @@ local function runConfig(plugin, pick)
     local config = require("koassistant.ui.chatgptviewer").selectionRunConfig(plugin)
     local features = config.features
     features._picture = { label = PictureMenu.label(pick.record), record = pick.record, page = pick.page,
-        path = openBook(plugin.ui) }
+        place = pick.place, path = openBook(plugin.ui) }
     -- (no chat's chips: this run starts a chat of its own)
     features._session_model, features._session_reasoning, features._session_quick_answer = nil, nil, nil
     features.compact_view, features.dictionary_view, features.minimal_buttons = nil, nil, nil

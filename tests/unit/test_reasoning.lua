@@ -529,6 +529,39 @@ TestRunner:test("extracts thinking from structured content blocks", function()
     TestRunner:assertEqual(reasoning, "Let me think...", "reasoning")
 end)
 
+-- A gateway hands the answer on as it came (B1034: OpenCode Zen's Mistral Large 4,
+-- 2026-12-23). The shared parser serves OpenCode, the community set and the reader's
+-- own servers.
+TestRunner:test("the shared parser reads an answer in parts too", function()
+    local function answer(content, more)
+        local message = more or {}
+        message.content = content
+        return { choices = { { finish_reason = "stop", message = message } } }
+    end
+    local parts = {
+        { type = "thinking", thinking = { { type = "text", text = "One." }, { type = "text", text = "Two." } } },
+        { type = "text", text = "The answer" }, { type = "text", text = "is 42." },
+    }
+    for _i, parser in ipairs({ "openai", "mistral" }) do
+        local ok, content, reasoning = ResponseParser:parseResponse(answer(parts), parser)
+        TestRunner:assertTrue(ok, parser .. " succeeds")
+        TestRunner:assertEqual(content, "The answer\nis 42.", parser .. ": every part of the text")
+        TestRunner:assertEqual(reasoning, "One.\nTwo.", parser .. ": what it thought")
+        ok, content = ResponseParser:parseResponse(answer({ { type = "text", text = "Plain." }, "odd", { type = "text" } }), parser)
+        TestRunner:assertTrue(ok, parser .. " succeeds")
+        TestRunner:assertEqual(content, "Plain.", parser .. ": what is no text is passed over")
+    end
+    local ok, content, reasoning = ResponseParser:parseResponse(answer(parts, { reasoning_content = "Said apart." }), "openai")
+    TestRunner:assertTrue(ok, "succeeds")
+    TestRunner:assertEqual(content, "The answer\nis 42.", "the text")
+    TestRunner:assertEqual(reasoning, "Said apart.", "a field of its own comes first")
+    -- cut short: the notice stands under a list's text as under any other
+    local cut = answer(parts)
+    cut.choices[1].finish_reason = "length"
+    ok, content = ResponseParser:parseResponse(cut, "openai")
+    TestRunner:assertTrue(ok and ResponseParser.isIncomplete(content), "a cut answer says so")
+end)
+
 TestRunner:test("handles string content (non-Magistral)", function()
     local response = {
         choices = { {

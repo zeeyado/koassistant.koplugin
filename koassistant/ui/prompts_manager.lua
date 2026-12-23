@@ -1225,8 +1225,9 @@ function PromptsManager:showPromptDetails(prompt)
     local is_highlight_context = self:contextIncludesHighlight(prompt.context)
     local requires_input = prompt.id == "ask" or (prompt_text and prompt_text:find("{user_input}"))
 
-    -- Highlight menu toggle
-    if is_highlight_context and not requires_input and self.plugin.action_service then
+    -- Highlight menu toggle (a button of one of the two lists alone has no
+    -- place in the other)
+    if is_highlight_context and not requires_input and not prompt.popup_only and self.plugin.action_service then
         local in_menu = self.plugin.action_service:isInHighlightMenu(prompt.id)
         table.insert(toggle_buttons, {
             text = in_menu and _("✓ Highlight Menu") or _("+ Highlight Menu"),
@@ -1244,7 +1245,7 @@ function PromptsManager:showPromptDetails(prompt)
     end
 
     -- Dictionary popup toggle
-    if is_highlight_context and not requires_input and self.plugin.action_service then
+    if is_highlight_context and not requires_input and not prompt.menu_only and self.plugin.action_service then
         local in_popup = self.plugin.action_service:isInDictionaryPopup(prompt.id)
         table.insert(toggle_buttons, {
             text = in_popup and _("✓ Dict. Popup") or _("+ Dict. Popup"),

@@ -367,7 +367,8 @@ function BookStore.readChats(document_path)
 end
 
 --- Write the whole chats table (validate + write + read-back verify). An
---- empty table removes the file.
+--- empty table removes the file. THE one writer of a book's chats: the
+--- pictures kept for chats that are gone go from here.
 --- @return boolean ok, string|nil err
 function BookStore.writeChats(document_path, chats)
     local file = BookStore.pathFor(document_path, BookStore.CHATS_FILE)
@@ -378,9 +379,12 @@ function BookStore.writeChats(document_path, chats)
     end
     if next(chats) == nil then
         removeFile(file)
-        return true
+    else
+        local ok, err = writeKeyFile(file, "chats", chats)
+        if not ok then return false, err end
     end
-    return writeKeyFile(file, "chats", chats)
+    require("koassistant.chat.chat_pictures").follow(document_path, chats)
+    return true
 end
 
 function BookStore.hasChatsFile(document_path)

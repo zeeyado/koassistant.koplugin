@@ -68,7 +68,6 @@ Gen.OWNERS = {
     notebooks = "Conversations-Notebooks-and-Export",
     privacy_data = "Privacy-and-Data",
     menus_and_buttons = "Actions-and-Menus",
-    show_page_select_in_highlight = "Select-from-Page",
     gestures_header = "Setup-Gestures-and-Panels",
     panels_header = "Setup-Gestures-and-Panels",
     backup_and_reset = "Backups-and-Updates",

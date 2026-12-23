@@ -379,29 +379,6 @@ function AskGPT:init()
         end,
       }
     end)
-    -- "Select from Page" (B085): the page with a frame around the selection, for
-    -- a picture of it. Off as shipped (its switch is beside the one above); the
-    -- id sorts between the two buttons above.
-    self.ui.highlight:addToHighlightDialog("koassistant_add_page_part", function(reader_highlight_instance)
-      local feats = self.settings:readSetting("features") or {}
-      if feats.show_page_select_in_highlight ~= true then
-        return { text = "", show_in_highlight_dialog_func = function() return false end }
-      end
-      return {
-        text = Constants.koaLabel(_("Select from Page"), "highlight", feats),
-        hold_callback = function()
-          UIManager:show(InfoMessage:new{
-            text = _("Open this page with a frame around your selection, and send a picture of what is inside. For a scanned page, a table, a formula or a figure."),
-          })
-        end,
-        callback = function()
-          -- (its place is read once the selection is off the page)
-          local selected = reader_highlight_instance.selected_text
-          reader_highlight_instance:onClose()
-          self:onKOAssistantSelectFromPage(selected)
-        end,
-      }
-    end)
     -- The old hardcoded "Generate Image" button is RETIRED (2026-08-13): image
     -- generation is the `image_gen` ACTION now — membership/order via the
     -- Highlight Menu manager, provider-capability gate in the action getters
@@ -6745,11 +6722,17 @@ function AskGPT:_showKeptNote(hl, index)
   local features = self.settings:readSetting("features") or {}
   local show = HighlightNote.popupParts(HighlightNote.piecesOf(ds, annotation), features)
   if not show then return false end
-  -- The highlight's rectangles on this page, as plain copies. A reflowable
-  -- book's are screen coordinates; a PDF's popup stands in the middle of the
-  -- screen, as a new answer's does
-  local boxes
-  if not self.ui.paging and hl.getHighlightVisibleBoxes then
+  -- The highlight's rectangles in view, as plain copies. A reflowable book's
+  -- are the screen's, a PDF's its page's: the one shown (a highlight can run
+  -- over two), or where KOReader scrolls through them the one it begins on
+  local boxes, page
+  if self.ui.paging then
+    local view = self.ui.view
+    -- view-page: a PDF shown page by page, whose page the view keeps
+    page = not view.page_scroll and view.state and view.state.page
+      or type(annotation.pos0) == "table" and annotation.pos0.page or nil
+  end
+  if hl.getHighlightVisibleBoxes then
     local rects = hl:getHighlightVisibleBoxes(index)
     if rects then
       boxes = {}
@@ -6794,6 +6777,7 @@ function AskGPT:_showKeptNote(hl, index)
     plugin = self,
     ui = ui,
     boxes = boxes,
+    page = page,
     info = HighlightNote.sourceText(show),
     rows = rows,
   })
@@ -22127,6 +22111,21 @@ function AskGPT:registerHighlightMenuActions()
           end,
         }
       end
+      if action.local_handler == "page_select" then
+        -- Select from Page (B085): the page with a frame around the selection
+        return {
+          text = Constants.koaLabel(action.text, "highlight", cur_features, action),
+          hold_callback = function()
+            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight" })
+          end,
+          callback = function()
+            -- (its place is read once the selection is off the page)
+            local selected = reader_highlight_instance.selected_text
+            reader_highlight_instance:onClose()
+            self:onKOAssistantSelectFromPage(selected)
+          end,
+        }
+      end
       -- Tap runs the action as set up; the hold menu's "Run once with:" buttons
       -- run it once another way (B345) through the same capture, while the
       -- menu (and so the selection) is still open under the hold dialog
@@ -22301,7 +22300,7 @@ function AskGPT:syncDictionaryBypass()
           end
           local card_opts
           if lookup_book or card_boxes then
-            card_opts = { document_path = lookup_book, sboxes = card_boxes }
+            card_opts = { document_path = lookup_book, word_boxes = card_boxes }
           end
           self_ref:openXrayCard(hit_word, card_opts)
           -- handled, as KOReader's own function says of a lookup (see the
@@ -22784,7 +22783,9 @@ function AskGPT:syncHighlightBypass()
           logger.dbg("KOAssistant: X-Ray intercept - selection matches entity, opening X-Ray")
           -- Selection geometry anchors the floating-popup card style —
           -- captured as fresh copies BEFORE clear() releases the selection
+          -- (in a PDF they are rectangles of its page)
           local sel_boxes
+          local sel_page = type(hl_self.selected_text.pos0) == "table" and hl_self.selected_text.pos0.page or nil
           local sb = hl_self.selected_text.sboxes
           if type(sb) == "table" then
             sel_boxes = {}
@@ -22797,7 +22798,7 @@ function AskGPT:syncHighlightBypass()
             if #sel_boxes == 0 then sel_boxes = nil end
           end
           hl_self:clear()
-          self_ref:openXrayCard(sel, sel_boxes and { sboxes = sel_boxes } or nil)
+          self_ref:openXrayCard(sel, sel_boxes and { sboxes = sel_boxes, page = sel_page } or nil)
           return true
         end
       end
@@ -23124,6 +23125,8 @@ function AskGPT:openXrayCard(query, opts)
     style = card_mode,
     ui = self.ui,
     sboxes = opts and opts.sboxes or nil,
+    page = opts and opts.page or nil,
+    word_boxes = opts and opts.word_boxes or nil,
     on_full = openFull,
     card_length = marking.card_length,
     ahead_card = marking.ahead_card,

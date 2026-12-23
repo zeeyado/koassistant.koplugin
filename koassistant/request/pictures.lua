@@ -6,7 +6,8 @@ A message keeps its text in `content`, as every message does, and gets a list
 `pictures` beside it. An entry of that list is a RECORD: a few plain values (an
 id, the format, the size in pixels and bytes, what was picked, the page). The
 record is what the conversation, the saved chat and every copy of a message
-carry. The bytes stay here, in this session's memory.
+carry. The bytes stay here, in this session's memory. What a saved chat can have
+back of them in another session is chat_pictures.lua's.
 
 On its way out a picture is a MARKER until the very end. The body builder of
 each provider asks `Pictures.content` for the message's content in its own
@@ -17,9 +18,9 @@ in (`Pictures.outgoing`). So a page of the reader's book is never in a log, a
 debug view or a saved chat, and the app's own process never holds the encoded
 request.
 
-A picture that is no longer here (the app was started again since) and a
-picture for a model that reads none become one line of text for the model, so
-that the rest of the conversation still works.
+A picture that is no longer here, and a picture for a model that reads none,
+become one line of text for the model, so that the rest of the conversation
+still works.
 
 Pure but for LuaSocket's base64 encoder: no KOReader requires.
 
@@ -52,6 +53,8 @@ local FORMATS = { ["image/png"] = "png", ["image/jpeg"] = "jpeg" }
 local session = os.time() .. "x" .. math.random(100000, 999999)
 local counter = 0
 local data_of, order, held = {}, {}, 0
+-- The book each picture of this session is of
+local book_of = {}
 
 local MARK, MARK_END = "koa-picture-", "-here"
 
@@ -63,9 +66,19 @@ local function dropOldest(keep)
     end
 end
 
+-- Hold a picture's data under an id
+local function hold(id, data)
+    data_of[id] = data
+    order[#order + 1] = id
+    held = held + #data
+    dropOldest(id)
+end
+
 --- Keep a picture for this session.
 --- @param p table { data = the file's bytes, mime = "image/png"|"image/jpeg",
----        w, h = pixels, kind = "page"|"area"|"item" (what was picked), page = number|nil }
+---        w, h = pixels, kind = "page"|"area"|"item" (what was picked), page = number|nil,
+---        book = the path of the book it is of, at = the place its file can draw it
+---        from again (page_capture.lua's), nil where it cannot }
 --- @return table|nil record  what a message carries for it
 --- @return string|nil err  "empty", "format" or "too_large"
 function Pictures.add(p)
@@ -74,15 +87,31 @@ function Pictures.add(p)
     if #p.data > Pictures.MAX_BYTES then return nil, "too_large" end
     counter = counter + 1
     local id = session .. "-" .. counter
-    data_of[id] = p.data
-    order[#order + 1] = id
-    held = held + #p.data
-    dropOldest(id)
+    hold(id, p.data)
+    book_of[id] = p.book
     return {
         id = id, mime = p.mime, size = #p.data,
         w = tonumber(p.w), h = tonumber(p.h),
-        kind = p.kind, page = p.page,
+        kind = p.kind, page = p.page, at = p.at,
     }
+end
+
+--- The path of the book a picture is of: known for the ones this session took.
+function Pictures.bookOf(record)
+    return book_of[record.id]
+end
+
+--- A picture of an earlier session back under the id it had (a chat opened
+--- again: chat_pictures.lua), or one that made room for others.
+--- @param record table  the message's; it takes the format and the size
+--- @param data string|nil, mime string|nil, w number|nil, h number|nil
+--- @return boolean
+function Pictures.restore(record, data, mime, w, h)
+    if type(data) ~= "string" or data == "" or #data > Pictures.MAX_BYTES then return false end
+    if not data_of[record.id] then hold(record.id, data) end
+    record.mime, record.size = mime or record.mime, #data
+    record.w, record.h = w or record.w, h or record.h
+    return true
 end
 
 --- The picture's data, or nil when this session does not hold it (any more).
@@ -142,13 +171,14 @@ end
 --- The page picker's menu hands a run a short text in place of the passage
 --- ("Picture: part of page 12": what the window, the chat's title and an export
 --- show) and `features._picture` = { label = that text, record = the picture,
---- page = the document's own number of the page it is on, target = { provider,
+--- page = the document's own number of the page it is on, place = where on it
+--- the picture stands (for an answer shown beside it), target = { provider,
 --- model }|nil (the model the reader picked for it) } on the run's own config.
 --- The picture counts for that text alone: a config copied for a run on other
 --- words (a selection in the answer) carries none.
 --- @param features table|nil
 --- @param text string|nil  what the run was handed as its passage
---- @return table|nil the entry (`record`, `page`, `target`)
+--- @return table|nil the entry (`record`, `page`, `place`, `target`)
 function Pictures.passage(features, text)
     local p = type(features) == "table" and features._picture
     if type(p) ~= "table" or type(p.record) ~= "table" then return nil end
@@ -322,7 +352,7 @@ end
 
 --- Test seam: forget everything held.
 function Pictures._reset()
-    data_of, order, held = {}, {}, 0
+    data_of, order, held, book_of = {}, {}, 0, {}
 end
 
 return Pictures

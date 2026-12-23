@@ -14,7 +14,13 @@ the frame; `picker:close()` ends it.
 The page is drawn here and not shown by KOReader's own view, so the screen can
 open on top of any window (the input window, a chat) without closing it and
 without moving the book. The frame is kept in shares of the page
-(page_frame.lua), so it stays where it is when the screen turns.
+(page_frame.lua), so it stays where it is when the screen turns or the view
+comes nearer.
+
+A small thing is framed exactly in a zoomed view: the page shown larger, as much
+of it as fits (`window`). The button brings what is framed nearer, two fingers
+apart the place between them, and the page keys do what the button does. The view
+goes along with what is moved in it.
 
 A reader with keys and no touch screen moves two crosses with the arrows, the
 upper left corner first, as on KOReader's own screen for cropping a page.
@@ -63,6 +69,8 @@ local PagePicker = InputContainer:extend{
     ui = nil,
     page = nil,           -- a page to start on (a fixed document); nil = the one in view
     frame = nil,          -- a frame to start with
+    window = nil,         -- a zoomed view: the part of the page it shows (a frame); nil = the whole page
+    times = nil,          -- and how much larger than on the whole page
     on_pick = nil,
     over = nil,           -- a function that closes what stands on top (the menu on a pick)
     covers_fullscreen = true,
@@ -70,8 +78,8 @@ local PagePicker = InputContainer:extend{
 
 PagePicker.NAME = NAME
 
--- How near a finger must be to one of the frame's points to move it: about the
--- width of a fingertip
+-- How near a finger must be to one of the frame's sides or points to move it:
+-- about the width of a fingertip
 local function reach() return Screen:scaleBySize(36) end
 -- A drag shorter than this is a tap
 local function tapSize() return Screen:scaleBySize(10) end
@@ -79,19 +87,22 @@ local function tapSize() return Screen:scaleBySize(10) end
 local function smallest() return Screen:scaleBySize(20) end
 -- The square on each of the frame's points
 local function knob() return Screen:scaleBySize(7) end
+-- A zoomed view: how much nearer one step brings the page, the most it comes,
+-- and how much of the view a frame fills that is brought nearer
+local STEP, MOST, FILL = 2.5, 6, 2 / 3
 
 --- The line of help for what the screen shows: `state` is "empty", "guessed",
 --- "drawn", "nothing", "key_tl" or "key_br", `finds` what a tap may find
 --- (PageCapture.open).
 function PagePicker.helpText(state, finds)
     if state == "guessed" then
-        return _("Framed what you tapped. Drag a corner to change it, or drag across something else.")
+        return _("Framed what you tapped. Drag a corner or a side to change it, or drag across something else.")
     elseif state == "drawn" then
-        return _("Drag a corner to change the frame, or drag across something else.")
+        return _("Drag a corner or a side to change the frame, its middle to move it, or drag beside it for a new one.")
     elseif state == "nothing" then
         return _("Nothing to frame there. Drag across what you want.")
     elseif state == "key_tl" then
-        return _("Move the upper left corner with the arrow keys, then press the middle key.")
+        return _("Move the upper left corner with the arrow keys, then press the middle key. The page keys zoom.")
     elseif state == "key_br" then
         return _("Now the lower right corner. The middle key uses what is inside.")
     elseif finds == "part" then
@@ -113,7 +124,11 @@ function PagePicker:init()
         self.state = "key_tl"
     end
     if Device:hasKeys() then
-        self.key_events = { Close = { { Device.input.group.Back } } }
+        self.key_events = {
+            Close = { { Device.input.group.Back } },
+            PageNearer = { { Device.input.group.PgFwd } },
+            PageFarther = { { Device.input.group.PgBack } },
+        }
         if self.cross then
             self.key_events.CrossUp = { { "Up" }, event = "MoveCross", args = { 0, -1 } }
             self.key_events.CrossDown = { { "Down" }, event = "MoveCross", args = { 0, 1 } }
@@ -134,9 +149,47 @@ function PagePicker:init()
             HoldStart = { GestureRange:new{ ges = "hold", range = anywhere } },
             HoldMove = { GestureRange:new{ ges = "hold_pan", range = anywhere } },
             HoldEnd = { GestureRange:new{ ges = "hold_release", range = anywhere } },
+            TwoFingers = {
+                GestureRange:new{ ges = "outward_pan", range = anywhere },
+                GestureRange:new{ ges = "inward_pan", range = anywhere },
+                GestureRange:new{ ges = "two_finger_pan", range = anywhere },
+                -- (fingers that rested before they moved: side by side; apart
+                -- and together come as a hold_pan with a span, HoldMove)
+                GestureRange:new{ ges = "two_finger_hold_pan", range = anywhere },
+            },
+            TwoFingersUp = {
+                GestureRange:new{ ges = "two_finger_pan_release", range = anywhere },
+                GestureRange:new{ ges = "two_finger_hold_pan_release", range = anywhere },
+                GestureRange:new{ ges = "two_finger_hold_release", range = anywhere },
+                -- (one of the two stayed where it was)
+                GestureRange:new{ ges = "rotate", range = anywhere },
+            },
+            TwoFingersFast = {
+                GestureRange:new{ ges = "spread", range = anywhere },
+                GestureRange:new{ ges = "pinch", range = anywhere },
+                GestureRange:new{ ges = "two_finger_swipe", range = anywhere },
+            },
         }
     end
     self:layOut()
+end
+
+-- A row of buttons shares its width out evenly, and KOReader draws a label
+-- smaller that is too long for its share. Where one is, each button is as wide
+-- as its label asks, and what is left over is shared.
+local function fitLabels(row, width)
+    local Button = require("ui/widget/button")
+    local room = width - Size.line.medium * (#row - 1)
+    local wide, sum, longest = {}, 0, 0
+    for i, def in ipairs(row) do
+        local button = Button:new{ text = def.text, bordersize = 0, margin = 0, padding_h = Size.padding.button }
+        wide[i] = button:getSize().w
+        button:free()
+        sum, longest = sum + wide[i], math.max(longest, wide[i])
+    end
+    if longest * #row <= room or sum > room then return end
+    local more = math.floor((room - sum) / #row)
+    for i, def in ipairs(row) do def.width = wide[i] + more end
 end
 
 --- Every widget for the screen as it is now, and the page drawn to fit it.
@@ -152,10 +205,17 @@ function PagePicker:layOut()
         end
     end
     row[#row + 1] = { text = _("Whole page"), id = "whole", callback = function() self:take(Frame.whole()) end }
+    row[#row + 1] = { text = self.window and _("Zoom out") or _("Zoom in"), id = "zoom",
+        enabled_func = function() return self.window ~= nil or self.frame ~= nil end,
+        callback = function()
+            if self.window then self:zoomOut() else self:zoomIn() end
+        end }
     row[#row + 1] = { text = _("Cancel"), id = "close", callback = function() self:onClose() end }
     row[#row + 1] = { text = _("Use this area"), id = "use", enabled_func = function() return self.frame ~= nil end,
         callback = function() self:take(self.frame) end }
-    self.bar = ButtonTable:new{ width = sw - 2 * Size.padding.default, buttons = { row }, zero_sep = true, show_parent = self }
+    local bar_width = sw - 2 * Size.padding.default
+    fitLabels(row, bar_width)
+    self.bar = ButtonTable:new{ width = bar_width, buttons = { row }, zero_sep = true, show_parent = self }
     -- The arrow keys move the frame's corners here: KOReader's row of buttons
     -- is handed every key first, moves its focus with them and presses the
     -- button that has it
@@ -178,16 +238,7 @@ function PagePicker:layOut()
 
     local top, bar_h = self.help:getSize().h, self.bar:getSize().h
     self.area = Geom:new{ x = 0, y = top, w = sw, h = sh - top - bar_h }
-    if self.page_bb then self.page_bb:free() end
-    -- room for the frame's points where it reaches the page's edge
-    local room = knob() + Size.border.thick
-    self.page_bb = self.view and self.view:draw(sw - 2 * room, self.area.h - 2 * room)
-    if self.page_bb then
-        local w, h = self.page_bb:getWidth(), self.page_bb:getHeight()
-        self.page_rect = Geom:new{ x = math.floor((sw - w) / 2), y = top + math.floor((self.area.h - h) / 2), w = w, h = h }
-    else
-        self.page_rect = nil
-    end
+    self:drawPage()
     self[1] = FrameContainer:new{
         background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, margin = 0,
         width = sw, height = sh,
@@ -198,6 +249,22 @@ function PagePicker:layOut()
             self.bar,
         },
     }
+end
+
+-- The page, or the part of it in a zoomed view, drawn to fit its place
+function PagePicker:drawPage()
+    if self.page_bb then self.page_bb:free() end
+    -- room for the frame's points where it reaches the page's edge
+    local room = knob() + Size.border.thick
+    self.room_w, self.room_h = self.area.w - 2 * room, self.area.h - 2 * room
+    self.page_bb = self.view and self.view:draw(self.room_w, self.room_h, self.window)
+    if self.page_bb then
+        local w, h = self.page_bb:getWidth(), self.page_bb:getHeight()
+        self.page_rect = Geom:new{ x = math.floor((self.area.w - w) / 2), y = self.area.y + math.floor((self.area.h - h) / 2),
+            w = w, h = h }
+    else
+        self.page_rect = nil
+    end
 end
 
 function PagePicker:helpWidget(state)
@@ -213,12 +280,33 @@ end
 -- Drawing
 --------------------------------------------------------------------------------
 
--- The frame as a rectangle of the screen
+-- How large the whole page is, drawn as it is now
+function PagePicker:pageSize()
+    local r, win = self.page_rect, self.window
+    if not win then return r.w, r.h end
+    return r.w / (win.x1 - win.x0), r.h / (win.y1 - win.y0)
+end
+
+-- A place on the page as a place on the screen (outside the view too)
+function PagePicker:toScreen(x, y)
+    local r, win = self.page_rect, self.window
+    local w, h = self:pageSize()
+    return r.x + math.floor((x - (win and win.x0 or 0)) * w + 0.5), r.y + math.floor((y - (win and win.y0 or 0)) * h + 0.5)
+end
+
+-- The frame as a rectangle of the screen (in a zoomed view it can reach past it)
 function PagePicker:onScreen(frame)
-    local r = self.page_rect
-    local x0, y0 = math.floor(frame.x0 * r.w + 0.5), math.floor(frame.y0 * r.h + 0.5)
-    local x1, y1 = math.floor(frame.x1 * r.w + 0.5), math.floor(frame.y1 * r.h + 0.5)
-    return Geom:new{ x = r.x + x0, y = r.y + y0, w = math.max(1, x1 - x0), h = math.max(1, y1 - y0) }
+    local x0, y0 = self:toScreen(frame.x0, frame.y0)
+    local x1, y1 = self:toScreen(frame.x1, frame.y1)
+    return Geom:new{ x = x0, y = y0, w = math.max(1, x1 - x0), h = math.max(1, y1 - y0) }
+end
+
+-- One of the buffer's own ways to draw a rectangle, for as much of it as lies
+-- in `within`
+local function drawIn(within, bb, name, x, y, w, h, ...)
+    local x0, y0 = math.max(within.x, x), math.max(within.y, y)
+    local x1, y1 = math.min(within.x + within.w, x + w), math.min(within.y + within.h, y + h)
+    if x1 > x0 and y1 > y0 then bb[name](bb, x0, y0, x1 - x0, y1 - y0, ...) end
 end
 
 function PagePicker:paintPage(bb)
@@ -233,16 +321,22 @@ function PagePicker:paintPage(bb)
         -- what stays out is faded (not while the finger moves: one more thing
         -- for a slow screen to draw)
         local by = 0.62
-        bb:lightenRect(r.x, r.y, r.w, f.y - r.y, by)
-        bb:lightenRect(r.x, f.y + f.h, r.w, r.y + r.h - f.y - f.h, by)
-        bb:lightenRect(r.x, f.y, f.x - r.x, f.h, by)
-        bb:lightenRect(f.x + f.w, f.y, r.x + r.w - f.x - f.w, f.h, by)
+        drawIn(r, bb, "lightenRect", r.x, r.y, r.w, f.y - r.y, by)
+        drawIn(r, bb, "lightenRect", r.x, f.y + f.h, r.w, r.y + r.h - f.y - f.h, by)
+        drawIn(r, bb, "lightenRect", r.x, f.y, f.x - r.x, f.h, by)
+        drawIn(r, bb, "lightenRect", f.x + f.w, f.y, r.x + r.w - f.x - f.w, f.h, by)
     end
     -- a black line with a white one on each side: seen on paper and on a photograph
     local thick = Size.border.thick
-    bb:paintBorder(f.x - thick - line, f.y - thick - line, f.w + 2 * (thick + line), f.h + 2 * (thick + line),
-        thick + 2 * line, Blitbuffer.COLOR_WHITE)
-    bb:paintBorder(f.x - thick, f.y - thick, f.w + 2 * thick, f.h + 2 * thick, thick, Blitbuffer.COLOR_BLACK)
+    local function outline(out, width, color)
+        local x, y, w, h = f.x - out, f.y - out, f.w + 2 * out, f.h + 2 * out
+        drawIn(self.area, bb, "paintRect", x, y, w, width, color)
+        drawIn(self.area, bb, "paintRect", x, y + h - width, w, width, color)
+        drawIn(self.area, bb, "paintRect", x, y, width, h, color)
+        drawIn(self.area, bb, "paintRect", x + w - width, y, width, h, color)
+    end
+    outline(thick + line, thick + 2 * line, Blitbuffer.COLOR_WHITE)
+    outline(thick, thick, Blitbuffer.COLOR_BLACK)
     if self.cross then
         self:paintCross(bb, f)
     elseif not self.drag then
@@ -252,10 +346,9 @@ function PagePicker:paintPage(bb)
             -- the middles of short sides would touch the corners
             local wide = name == "t" or name == "b"
             if corner or (wide and f.w or f.h) > 8 * k then
-                local px, py = Frame.point(self.frame, name)
-                local x, y = r.x + math.floor(px * r.w + 0.5), r.y + math.floor(py * r.h + 0.5)
-                bb:paintRect(x - k - line, y - k - line, 2 * (k + line), 2 * (k + line), Blitbuffer.COLOR_WHITE)
-                bb:paintRect(x - k, y - k, 2 * k, 2 * k, Blitbuffer.COLOR_BLACK)
+                local x, y = self:toScreen(Frame.point(self.frame, name))
+                drawIn(self.area, bb, "paintRect", x - k - line, y - k - line, 2 * (k + line), 2 * (k + line), Blitbuffer.COLOR_WHITE)
+                drawIn(self.area, bb, "paintRect", x - k, y - k, 2 * k, 2 * k, Blitbuffer.COLOR_BLACK)
             end
         end
     end
@@ -266,8 +359,8 @@ function PagePicker:paintCross(bb, f)
     local x = self.cross == "tl" and f.x or f.x + f.w
     local y = self.cross == "tl" and f.y or f.y + f.h
     local half, thick = math.floor(Size.item.height_default / 2), Size.border.thick
-    bb:invertRect(x - half, y - math.floor(thick / 2), 2 * half, thick)
-    bb:invertRect(x - math.floor(thick / 2), y - half, thick, 2 * half)
+    drawIn(self.area, bb, "invertRect", x - half, y - math.floor(thick / 2), 2 * half, thick)
+    drawIn(self.area, bb, "invertRect", x - math.floor(thick / 2), y - half, thick, 2 * half)
 end
 
 -- Draw again after a change. `state` = the help line's new state (nil = as it
@@ -285,20 +378,120 @@ function PagePicker:changed(state)
 end
 
 --------------------------------------------------------------------------------
+-- Nearer and farther
+--------------------------------------------------------------------------------
+
+-- The page's size when all of it is shown
+function PagePicker:wholeSize()
+    local zoom = math.min(self.room_w / self.view.w, self.room_h / self.view.h)
+    return self.view.w * zoom, self.view.h * zoom
+end
+
+--- The page so many times larger than when all of it is shown, around a place;
+--- hardly larger, or no number = all of it again.
+function PagePicker:zoomTo(times, x, y)
+    if not self.page_rect then return end
+    if times and times >= 1.3 then
+        local w, h = self:wholeSize()
+        self.times = math.min(MOST, times)
+        self.window = Frame.window(x, y, w * self.times, h * self.times, self.room_w, self.room_h)
+    elseif self.window then
+        self.times, self.window = nil, nil
+    else
+        return
+    end
+    self:layOut()
+    -- (another picture: a clean refresh)
+    UIManager:setDirty(self, "flashui", self.dimen)
+end
+
+-- How many times larger the page gets until a frame fills its share of the view
+function PagePicker:timesFor(frame)
+    local w, h = self:wholeSize()
+    return FILL * math.min(self.room_w / ((frame.x1 - frame.x0) * w), self.room_h / ((frame.y1 - frame.y0) * h))
+end
+
+--- What is framed, as large as it goes with room around it for a finger. A
+--- frame that is large already would hardly grow: there the page comes nearer
+--- at the one of its points that is nearest to the last touch.
+function PagePicker:zoomIn()
+    local f = self.frame
+    if not (self.page_rect and f) then return end
+    local times = self:timesFor(f)
+    if times >= 1.5 then return self:zoomTo(times, (f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2) end
+    local name = self.cross
+    if not name then
+        local at = self.touched or { x = f.x1, y = f.y1 }
+        name = Frame.nearest(f, at.x, at.y, self:wholeSize())
+    end
+    self:zoomTo(STEP, Frame.point(f, name))
+end
+
+function PagePicker:zoomOut()
+    self:zoomTo(nil)
+end
+
+-- So many times nearer than now (less than 1: farther), around a place or
+-- around the middle of what is shown
+function PagePicker:zoomBy(by, x, y)
+    local win = self.window or Frame.whole()
+    self:zoomTo((self.times or 1) * by, x or (win.x0 + win.x1) / 2, y or (win.y0 + win.y1) / 2)
+end
+
+-- In a zoomed view what was just moved, at x, y, keeps room around it for a
+-- finger: the view goes along
+function PagePicker:keepInView(x, y)
+    if not self.window then return end
+    local w, h = self:pageSize()
+    self:moveWindow(Frame.follow(self.window, self.frame, x, y, reach() / w, reach() / h))
+end
+
+function PagePicker:moveWindow(window)
+    if window == self.window then return end
+    self.window = window
+    self:drawPage()
+    UIManager:setDirty(self, "flashui", self.area)
+end
+
+function PagePicker:onPageNearer()
+    if not self.window then
+        self:zoomIn()
+    elseif self.cross then
+        self:zoomBy(STEP, Frame.point(self.frame, self.cross))
+    else
+        self:zoomBy(STEP)
+    end
+    return true
+end
+
+function PagePicker:onPageFarther()
+    self:zoomBy(1 / STEP)
+    return true
+end
+
+--------------------------------------------------------------------------------
 -- Fingers
 --------------------------------------------------------------------------------
 
 -- A place on the screen as a place on the page, 0 to 1 (outside the page: less
 -- or more)
 function PagePicker:onPage(pos)
-    local r = self.page_rect
-    return (pos.x - r.x) / r.w, (pos.y - r.y) / r.h
+    local r, win = self.page_rect, self.window
+    local w, h = self:pageSize()
+    return (win and win.x0 or 0) + (pos.x - r.x) / w, (win and win.y0 or 0) + (pos.y - r.y) / h
 end
 
 function PagePicker:setFrame(frame, state)
-    self.frame = Frame.atLeast(frame, smallest() / self.page_rect.w, smallest() / self.page_rect.h)
+    local w, h = self:pageSize()
+    self.frame = Frame.atLeast(frame, smallest() / w, smallest() / h)
     self.drawn = state == "drawn"
     self:changed(state)
+end
+
+-- One of the frame's points, moved to where the reader tapped
+function PagePicker:movePoint(name, x, y)
+    self:setFrame(Frame.move(self.frame, name, x, y), "drawn")
+    self:keepInView(x, y)
 end
 
 --- A tap: beside one of the frame's points it moves that point there; anywhere
@@ -306,24 +499,33 @@ end
 --- it moves the nearest point of a frame the reader drew, and leaves a guessed
 --- one as it is.
 function PagePicker:touch(pos)
-    if not self.page_rect then return end
     local r = self.page_rect
+    if not r or pos.x < r.x or pos.y < r.y or pos.x > r.x + r.w or pos.y > r.y + r.h then return end
     local x, y = self:onPage(pos)
-    if x < 0 or x > 1 or y < 0 or y > 1 then return end
+    self.touched = { x = x, y = y }
     local name, distance
     if self.frame then
-        name, distance = Frame.nearest(self.frame, x, y, r.w, r.h)
-        if distance <= reach() then
-            return self:setFrame(Frame.move(self.frame, name, x, y), "drawn")
+        local w, h = self:pageSize()
+        if Frame.grab(self.frame, x, y, w, h, reach()) ~= "in" then
+            -- (a tap in the middle of a frame is about what is in it, however
+            -- near the points of a small one are)
+            name, distance = Frame.nearest(self.frame, x, y, w, h)
+            if distance <= reach() then return self:movePoint(name, x, y) end
         end
     end
     local found = self.view:find(x, y)
     if found and found.item then
         return self:taken(PageCapture.take(self.view, found))
     elseif found and found.frame then
-        return self:setFrame(found.frame, "guessed")
+        self:setFrame(found.frame, "guessed")
+        local win, f = self.window, self.frame
+        if win and (f.x0 < win.x0 or f.y0 < win.y0 or f.x1 > win.x1 or f.y1 > win.y1) then
+            -- it reaches past the zoomed view: all of it is shown
+            self:zoomTo(math.min(self.times, self:timesFor(f)), (f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2)
+        end
+        return
     elseif name and self.drawn then
-        return self:setFrame(Frame.move(self.frame, name, x, y), "drawn")
+        return self:movePoint(name, x, y)
     end
     self:changed("nothing")
 end
@@ -333,31 +535,38 @@ function PagePicker:onPageTap(_arg, ges)
     return true
 end
 
--- A drag starts: from one of the frame's points it moves that point, from
--- anywhere else it draws a new frame
+-- A drag starts: from a corner or a side of the frame it moves that one, from its
+-- middle the frame as a whole, from beside it, or without one, it draws a new
+-- frame. What a tap framed is a guess, though, and can be a whole block of text:
+-- a drag in its middle draws a smaller one.
 function PagePicker:startDrag(pos)
     if not self.page_rect or not self.area:contains(pos) then return end
     local x, y = self:onPage(pos)
-    local drag = { x = x, y = y, pos = Geom:new{ x = pos.x, y = pos.y, w = 0, h = 0 } }
+    local drag = { x = x, y = y, pos = Geom:new{ x = pos.x, y = pos.y, w = 0, h = 0 }, frame = self.frame }
     if self.frame then
-        local name, distance = Frame.nearest(self.frame, x, y, self.page_rect.w, self.page_rect.h)
-        if distance <= reach() then
-            drag.name, drag.frame = name, self.frame
-            drag.px, drag.py = Frame.point(self.frame, name)
-        end
+        local w, h = self:pageSize()
+        local name = Frame.grab(self.frame, x, y, w, h, reach())
+        if name ~= "in" or self.drawn then drag.name = name end
+        if name and name ~= "in" then drag.px, drag.py = Frame.point(self.frame, name) end
     end
     self.drag_from = drag
 end
 
+-- The frame for a finger that has come to `pos`. What it moves goes as far as
+-- the finger did, so it does not jump to it.
+--- @return number x, number y  the place on the page that was moved
 function PagePicker:dragTo(pos)
     local drag = self.drag_from
     local x, y = self:onPage(pos)
-    if drag.name then
-        -- the point goes as far as the finger did, so it does not jump to it
-        self.frame = Frame.move(drag.frame, drag.name, drag.px + x - drag.x, drag.py + y - drag.y)
+    if drag.name == "in" then
+        self.frame = Frame.shift(drag.frame, x - drag.x, y - drag.y)
+    elseif drag.name then
+        x, y = drag.px + x - drag.x, drag.py + y - drag.y
+        self.frame = Frame.move(drag.frame, drag.name, x, y)
     else
         self.frame = Frame.between(drag.x, drag.y, x, y)
     end
+    return x, y
 end
 
 function PagePicker:isTap(pos)
@@ -386,12 +595,22 @@ function PagePicker:dragging(start, pos)
         region = region:combine(self:onScreen(before))
         local edge = Size.border.thick + 2 * Size.border.thin
         region = Geom:new{ x = region.x - edge, y = region.y - edge, w = region.w + 2 * edge, h = region.h + 2 * edge }
+        region = region:intersect(self.area)
     end
     UIManager:setDirty(self, "ui", region)
 end
 
 function PagePicker:dropDrag()
     self.drag, self.drag_from = nil, nil
+end
+
+-- A second finger came down: what the first one had begun to draw is taken back
+function PagePicker:undoDrag()
+    local moved, drag = self.drag, self.drag_from
+    self:dropDrag()
+    if not moved then return end
+    self.frame = drag.frame
+    self:changed()
 end
 
 -- The finger is up: the frame stands, or it was a tap after all
@@ -402,15 +621,17 @@ function PagePicker:endDrag(start, pos)
         self:dropDrag()
         return self:touch(pos)
     end
-    self:dragTo(pos)
+    local x, y = self:dragTo(pos)
     self:dropDrag()
+    self.touched = { x = x, y = y }
     self:setFrame(self.frame, "drawn")
+    self:keepInView(x, y)
 end
 
 function PagePicker:onDragMove(_arg, ges)
     local start = ges.start_pos
     if not start and ges.relative then
-        start = { x = ges.pos.x - ges.relative.x, y = ges.pos.y - ges.relative.y }
+        start = Geom:new{ x = ges.pos.x - ges.relative.x, y = ges.pos.y - ges.relative.y, w = 0, h = 0 }
     end
     self:dragging(start or ges.pos, ges.pos)
     return true
@@ -436,6 +657,7 @@ function PagePicker:onHoldStart(_arg, ges)
 end
 
 function PagePicker:onHoldMove(_arg, ges)
+    if ges.span then return self:onTwoFingers(nil, ges) end
     self:dragging(ges.start_pos or ges.pos, ges.pos)
     return true
 end
@@ -445,17 +667,59 @@ function PagePicker:onHoldEnd(_arg, ges)
     return true
 end
 
+-- Two fingers: apart, the page comes nearer between them, together it goes back;
+-- side by side they move a zoomed view.
+function PagePicker:byTwoFingers(ges)
+    if not self.page_rect then return end
+    local kind = ges.ges
+    local by = ges.span and ges.start_span and ges.start_span > 0 and ges.span / ges.start_span or nil
+    if kind == "spread" or kind == "outward_pan" or kind == "hold_pan" and by and by > 1 then
+        self:zoomBy(math.max(1.5, math.min(4, by or STEP)), self:onPage(ges.pos))
+    elseif kind == "pinch" or kind == "inward_pan" or kind == "hold_pan" and by then
+        self:zoomBy(math.min(1 / 1.5, by or 1 / STEP))
+    elseif self.window and not ges.span then
+        local from, to = ges.start_pos or ges.pos, ges.end_pos or ges.pos
+        local w, h = self:pageSize()
+        self:moveWindow(Frame.shift(self.window, (from.x - to.x) / w, (from.y - to.y) / h))
+    end
+end
+
+-- KOReader names a quick one at its end. A slow one ends as a release that says
+-- nothing (or as a turn, when one finger stayed): what it was is the last thing
+-- said on the way
+function PagePicker:onTwoFingers(_arg, ges)
+    self:undoDrag()
+    self.two_fingers = ges
+    return true
+end
+
+function PagePicker:onTwoFingersUp()
+    self:undoDrag()
+    local ges = self.two_fingers
+    self.two_fingers = nil
+    if ges then self:byTwoFingers(ges) end
+    return true
+end
+
+function PagePicker:onTwoFingersFast(_arg, ges)
+    self:undoDrag()
+    self.two_fingers = nil
+    self:byTwoFingers(ges)
+    return true
+end
+
 --------------------------------------------------------------------------------
 -- Keys
 --------------------------------------------------------------------------------
 
 function PagePicker:onMoveCross(args)
     if not self.page_rect then return true end
-    local r = self.page_rect
+    local w, h = self:pageSize()
     local step = Size.item.height_default / 4
-    self.frame = Frame.step(self.frame, self.cross, args[1] * step / r.w, args[2] * step / r.h,
-        smallest() / r.w, smallest() / r.h)
+    self.frame = Frame.step(self.frame, self.cross, args[1] * step / w, args[2] * step / h,
+        smallest() / w, smallest() / h)
     self:changed()
+    self:keepInView(Frame.point(self.frame, self.cross))
     return true
 end
 
@@ -466,6 +730,7 @@ function PagePicker:onCrossNext()
     else
         self.cross = "br"
         self:changed("key_br")
+        self:keepInView(self.frame.x1, self.frame.y1)
     end
     return true
 end
@@ -494,6 +759,7 @@ end
 function PagePicker:turnTo(page)
     if self.view then self.view:free() end
     self.view = PageCapture.open(self.ui, page)
+    self.window, self.times = nil, nil
     self.frame = self.cross and Frame.whole() or nil
     self.state = self.cross and "key_tl" or "empty"
     if self.cross then self.cross = "tl" end
@@ -553,6 +819,7 @@ function PagePicker:onScreenResize()
         local fixed = self.view and self.view.fixed
         if self.view then self.view:free() end
         self.view = PageCapture.open(self.ui, fixed and self.view.page or nil)
+        self.window, self.times = nil, nil
         if not fixed then
             -- another screen holds another piece of a flowing book
             self.frame = self.cross and Frame.whole() or nil

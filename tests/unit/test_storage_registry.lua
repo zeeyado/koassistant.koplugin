@@ -155,7 +155,7 @@ TestRunner:test("updateDirs() == old USER_DIRS", function()
     assertListEqual(Registry.updateDirs(), { "behaviors", "domains" }, "updateDirs")
 end)
 
-TestRunner:test("sidecarFiles() == the six original files + an imported story guide + the X-Ray name index + the two Track 37 per-book store files", function()
+TestRunner:test("sidecarFiles() == the six original files + an imported story guide + the X-Ray name index + the two Track 37 per-book store files + the pictures of chats", function()
     assertListEqual(Registry.sidecarFiles(), {
         "koassistant_notebook.md", "koassistant_cache.lua",
         "koassistant_user_aliases.lua", "koassistant_pinned.lua",
@@ -163,6 +163,7 @@ TestRunner:test("sidecarFiles() == the six original files + an imported story gu
         "koassistant_story_guide.storyguide",
         "koassistant_xray_index.lua",
         "koassistant_book_settings.lua", "koassistant_chats.lua",
+        "koassistant_chat_pictures.lua",
     }, "sidecarFiles")
 end)
 

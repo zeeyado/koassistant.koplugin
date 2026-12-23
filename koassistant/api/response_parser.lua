@@ -160,6 +160,32 @@ local function str(v)
     return nil
 end
 
+-- The text of a message, and what the model thought where the two come together
+-- as a list of parts: Mistral's reasoning models answer that way, at Mistral and
+-- behind a gateway that hands their answer on as it came (B1034: OpenCode Zen's
+-- Mistral Large 4 left the reader a blank answer). Anything else, JSON's null
+-- among it, is no text.
+local function messageText(content)
+    if type(content) == "string" then return content end
+    if type(content) ~= "table" then return nil end
+    local texts, thoughts = {}, {}
+    for _idx, part in ipairs(content) do
+        if type(part) == "table" then
+            if part.type == "thinking" and type(part.thinking) == "table" then
+                for _j, thought in ipairs(part.thinking) do
+                    if type(thought) == "table" and str(thought.text) then
+                        table.insert(thoughts, thought.text)
+                    end
+                end
+            elseif part.type == "text" and str(part.text) then
+                table.insert(texts, part.text)
+            end
+        end
+    end
+    return #texts > 0 and table.concat(texts, "\n") or nil,
+        #thoughts > 0 and table.concat(thoughts, "\n") or nil
+end
+
 -- The tail every chat-completions transformer shares: a cut-off answer
 -- carries the truncation notice (finish_reason "length"; Mistral says
 -- "model_length") and an abnormal stop its notice, so the cache and the
@@ -637,11 +663,10 @@ local RESPONSE_TRANSFORMERS = {
 
         if response.choices and response.choices[1] and response.choices[1].message then
             local message = response.choices[1].message
-            local content = message.content
             -- Tool-call messages carry content:null, which KOReader's luajson decodes to a
             -- truthy FUNCTION sentinel — normalize so the truncation concat below can't crash
             -- and the sentinel can't escape as the answer.
-            if type(content) ~= "string" then content = nil end
+            local content, thought = messageText(message.content)
             -- Reasoning (2026-09-05, OpenCode Go battery): the OpenAI-shaped
             -- backends this parser serves (community set, OpenCode, custom
             -- providers) return it as reasoning_content (DeepSeek/GLM/Kimi),
@@ -651,10 +676,8 @@ local RESPONSE_TRANSFORMERS = {
             -- runs a think-tag machine). Passive: read, never requested.
             local reasoning = message.reasoning_content
             if type(reasoning) ~= "string" then reasoning = message.reasoning end
-            if type(reasoning) ~= "string" or reasoning == "" then
-                reasoning = nil
-                if content then content, reasoning = extractThinkTags(content) end
-            end
+            if type(reasoning) ~= "string" or reasoning == "" then reasoning = thought end
+            if not reasoning and content then content, reasoning = extractThinkTags(content) end
             -- Check for truncation (finish_reason: "length" means max tokens hit)
             local finish_reason = response.choices[1].finish_reason
             if content and content ~= "" and ResponseParser.isCutReason(finish_reason) then
@@ -1116,7 +1139,6 @@ local RESPONSE_TRANSFORMERS = {
         end
         if response.choices and response.choices[1] and response.choices[1].message then
             local message = response.choices[1].message
-            local content = message.content
 
             -- Book-tool function calls → neutral shape for the tool runner.
             -- (The echo replays with content dropped unless it's a string —
@@ -1130,27 +1152,9 @@ local RESPONSE_TRANSFORMERS = {
                 }
             end
 
-            -- Magistral models return structured content blocks
-            if type(content) == "table" then
-                local text_parts, think_parts = {}, {}
-                for _idx, block in ipairs(content) do
-                    if type(block) == "table" then
-                        if block.type == "thinking" and block.thinking then
-                            for _j, t in ipairs(block.thinking) do
-                                if t.text then table.insert(think_parts, t.text) end
-                            end
-                        elseif block.type == "text" and block.text then
-                            table.insert(text_parts, block.text)
-                        end
-                    end
-                end
-                local text = table.concat(text_parts, "\n")
-                local thinking = #think_parts > 0 and table.concat(think_parts, "\n") or nil
-                return true, finishChat(text, response.choices[1]), thinking
-            end
-            -- Non-Magistral models return a string (null sentinel normalized)
-            if type(content) ~= "string" then content = nil end
-            return true, finishChat(content, response.choices[1])
+            -- A reasoning model's answer is a list of parts, any other's a text
+            local content, thinking = messageText(message.content)
+            return true, finishChat(content, response.choices[1]), thinking
         end
         return false, "Unexpected response format"
     end,

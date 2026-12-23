@@ -230,10 +230,18 @@ end
 local Fixed = {}
 Fixed.__index = Fixed
 
-function Fixed:draw(max_w, max_h)
-    local zoom = math.min(max_w / self.w, max_h / self.h)
-    local rect = { x = 0, y = 0, w = math.max(1, math.floor(self.w * zoom)), h = math.max(1, math.floor(self.h * zoom)) }
-    local ok, bb = pcall(render, self.doc, self.page, rect, zoom)
+function Fixed:draw(max_w, max_h, window)
+    local doc = self.doc
+    local win = window or Frame.whole()
+    local w, h = (win.x1 - win.x0) * self.w, (win.y1 - win.y0) * self.h
+    local zoom = math.min(max_w / w, max_h / h)
+    local ok, bb = pcall(function()
+        if window and doc.is_pic then
+            return resized(cutFromPicture(doc, self.page, Frame.onPage(window, self.w, self.h)), zoom)
+        end
+        return render(doc, self.page, { x = math.floor(win.x0 * self.w * zoom), y = math.floor(win.y0 * self.h * zoom),
+            w = math.max(1, math.floor(w * zoom)), h = math.max(1, math.floor(h * zoom)) }, zoom)
+    end)
     if not ok then logger.warn("KOAssistant: the page was not drawn:", bb) end
     return ok and bb or nil
 end
@@ -336,6 +344,21 @@ function Fixed:find(x, y)
     return frame and { frame = roomy(self, frame) } or nil
 end
 
+--- Where what was picked stands in the book, for an answer shown beside it
+--- (SelectionMark.boxes): its rectangle on the page of the file.
+--- @param what table  what `take` was handed
+--- @return table|nil { page, rect }
+function Fixed:place(what)
+    return { page = self.page, rect = Frame.onPage(what.frame, self.w, self.h) }
+end
+
+--- What a chat remembers of the pick, for `again`: the page and the frame on it,
+--- and how many pages the file has (another number: it is another file by now).
+function Fixed:remembered(frame)
+    return { page = self.page, of = self.doc:getPageCount(),
+        x0 = frame.x0, y0 = frame.y0, x1 = frame.x1, y1 = frame.y1 }
+end
+
 --- What was worked out for the touches goes; the view itself stays usable.
 function Fixed:free()
     if self.ink then self.ink.buffer:free() end
@@ -363,17 +386,7 @@ end
 local Flowing = {}
 Flowing.__index = Flowing
 
--- crengine's own line at the top of the page (the book's title, the page) is
--- not the book's: it is cut off.
-local function cutHeader(self, bb)
-    if self.header == 0 then return bb end
-    local out = Blitbuffer.new(self.w, self.h, bb:getType())
-    out:blitFrom(bb, 0, 0, 0, self.header, self.w, self.h)
-    bb:free()
-    return out
-end
-
-function Flowing:draw(max_w, max_h)
+function Flowing:draw(max_w, max_h, window)
     local full_h = self.h + self.header
     local bb = Blitbuffer.new(self.w, full_h, self.doc.render_color and Blitbuffer.TYPE_BBRGB32 or nil)
     -- the page as KOReader has just drawn it (its pictures turned over for
@@ -384,12 +397,40 @@ function Flowing:draw(max_w, max_h)
         bb:free()
         return nil
     end
-    return resized(cutHeader(self, bb), math.min(max_w / self.w, max_h / self.h))
+    local rect = Frame.onPage(window or Frame.whole(), self.w, self.h)
+    if rect.h < full_h or rect.w < self.w then
+        -- (crengine's own line at the top of the page, the book's title and the
+        -- page, is not the book's: it is cut off with what the window leaves out)
+        local out = Blitbuffer.new(rect.w, rect.h, bb:getType())
+        out:blitFrom(bb, 0, 0, rect.x, self.header + rect.y, rect.w, rect.h)
+        bb:free()
+        bb = out
+    end
+    return resized(bb, math.min(max_w / rect.w, max_h / rect.h))
+end
+
+-- Where the picture under a touch stands on the screen: crengine's rectangle of
+-- what a selection made there would hold (its functions name pictures since
+-- KOReader 2024.04; nil before that)
+local function rectOfPicture(engine, x, y)
+    local ok, rect = pcall(function()
+        local range = engine:getTextFromPositions(x, y, x, y, false, false, true)
+        if not (range and range.pos0 and range.pos1) then return nil end
+        local boxes = engine:getWordBoxesFromPositions(range.pos0, range.pos1, true, true) or {}
+        local found = #boxes == 1 and boxes[1] or nil
+        for _idx, box in ipairs(boxes) do
+            if x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1 then found = box end
+        end
+        return found and found.x1 > found.x0 and found.y1 > found.y0
+            and { x = found.x0, y = found.y0, w = found.x1 - found.x0, h = found.y1 - found.y0 } or nil
+    end)
+    return ok and rect or nil
 end
 
 --- What a touch at x, y (0 to 1) finds: a picture of the book, whole and as the
 --- file has it.
---- @return table|nil { item = buffer, raw = the file's bytes when it is a JPEG }
+--- @return table|nil { item = buffer, raw = the file's bytes when it is a JPEG,
+---   rect = where it stands on the screen, or nil }
 function Flowing:find(x, y)
     local ok, bb, raw = redFirst(function()
         local px, py = x * self.w, self.header + y * self.h
@@ -418,10 +459,27 @@ function Flowing:find(x, y)
         logger.warn("KOAssistant: the picture under the finger was not read:", bb)
         return nil
     end
-    return bb and { item = bb, raw = raw } or nil
+    if not bb then return nil end
+    return { item = bb, raw = raw, rect = rectOfPicture(self.doc._document, x * self.w, self.header + y * self.h) }
 end
 
 function Flowing:free() end
+
+-- (where the lines of a flowing page stand is the screen's and the font's:
+-- there is nothing to remember)
+function Flowing:remembered() end
+
+--- As Fixed:place: the part of the screen the pick stood on, while the reader
+--- sees the same piece of the book on it.
+function Flowing:place(what)
+    local rect = what.rect
+    if what.frame then
+        rect = Frame.onPage(what.frame, self.w, self.h)
+        rect.y = rect.y + self.header
+    end
+    return rect and { page = self.page, rect = rect, pos = self.doc:getCurrentPos(),
+        screen_w = Screen:getWidth(), screen_h = Screen:getHeight() } or nil
+end
 
 function Flowing:part(frame)
     local full_h = self.h + self.header
@@ -487,8 +545,8 @@ end
 --- @return table|nil view  { w, h = its size in its own measure, number = what
 ---   the reader knows it by, fixed = whether it is a page of the file, finds =
 ---   what a touch may find: "part" (it is framed), "picture" (it is taken), nil
----   (nothing) } with draw(max_w, max_h) = the page drawn to fit (the caller
----   frees it), find(x, y) = what a touch finds, part(frame) = the picture of a
+---   (nothing) } with draw(max_w, max_h, window) = the page, or the part of it
+---   that a frame names, drawn to fit (the caller frees it), find(x, y) = what a touch finds, part(frame) = the picture of a
 ---   part, free() = to be called when nothing more is touched on it
 function PageCapture.open(ui, page)
     page = page or PageCapture.pages(ui)[1]
@@ -536,7 +594,8 @@ end
 --- @param what table  { frame = frame } or what `find` gave ({ item, raw })
 --- @return table|nil pick  { record = what a message carries (pictures.lua),
 ---   bb = the picture as it goes out (the caller frees it), page = the
----   document's own number of the page it is on }
+---   document's own number of the page it is on, place = where on that page it
+---   stands (SelectionMark.boxes reads it; nil for a whole page) }
 --- @return string|nil err  "draw" (no picture), or `Pictures.add`'s
 function PageCapture.take(view, what)
     local bb, data, mime, kind
@@ -562,13 +621,42 @@ function PageCapture.take(view, what)
     end
     local record, err = Pictures.add{
         data = data, mime = mime, w = bb:getWidth(), h = bb:getHeight(), kind = kind, page = view.number,
+        book = view.doc.file, at = what.frame and view:remembered(what.frame),
     }
     if not record then
         bb:free()
         return nil, err
     end
     logger.dbg("KOAssistant: a picture of", kind, record.w .. "x" .. record.h, mime, record.size, "bytes")
-    return { record = record, bb = bb, page = view.page }
+    return { record = record, bb = bb, page = view.page, place = kind ~= "page" and view:place(what) or nil }
+end
+
+--- A picture of a page of a file, drawn again from what a chat remembers of it
+--- (a record's `at`), for a chat opened later: chat_pictures.lua.
+--- @param at table  Fixed:remembered's
+--- @param path string  the book's file
+--- @param ui table|nil  the reader, when a book is open
+--- @return string|nil data, string mime, number w, number h  nil when the file
+---   is gone, locked or not the one the picture was taken from
+function PageCapture.again(at, path, ui)
+    local doc, opened = ui and ui.document, nil
+    if not (doc and doc.file == path) then
+        if require("libs/libkoreader-lfs").attributes(path, "mode") ~= "file" then return nil end
+        opened = require("document/documentregistry"):openDocument(path)
+        doc = opened
+    end
+    local bb
+    if doc and not doc.is_locked and doc:getPageCount() == at.of then
+        local view = PageCapture.open({ document = doc, paging = true }, at.page)
+        bb = view and view:part(at)
+        bb = bb and onPaper(bb)
+    end
+    if opened then opened:close() end
+    if not bb then return nil end
+    local data, mime = encode(bb)
+    local w, h = bb:getWidth(), bb:getHeight()
+    bb:free()
+    return data, mime, w, h
 end
 
 return PageCapture

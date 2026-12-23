@@ -3692,11 +3692,13 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
     end
     local popup_shown = false
     if use_minimal_popup then
+        local picked = require("koassistant.request.pictures").passage(mp_f, highlightedText)
         popup_shown = require("koassistant.ui.minimal_popup").showForResponse({
             history = history,
             viewer = chatgpt_viewer,
             style = mp_f.minimal_popup_style,
             selection_data = selection_data,
+            place = picked and picked.place or nil,
             window_selection = window_selection,
             ui = ui_instance,
             only_if_fits = require("koassistant.core.constants").minimalPopupMode(mp_f) == "short",
@@ -4485,9 +4487,10 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                 else
                     -- The selection stays marked on the page while the answer is
                     -- on its way and while the popup shows it (B810): KOReader's
-                    -- own selection was cleared when the action was tapped
-                    require("koassistant.ui.selection_mark").show(ui,
-                        temp_config.features.selection_data or f.selection_data)
+                    -- own selection was cleared when the action was tapped. A
+                    -- part of the page picked as a picture has a line around it
+                    require("koassistant.ui.selection_mark").show(ui, picture and { place = picture.place }
+                        or temp_config.features.selection_data or f.selection_data)
                 end
             end
         end
