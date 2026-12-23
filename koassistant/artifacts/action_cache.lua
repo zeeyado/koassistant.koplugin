@@ -2025,8 +2025,7 @@ end
 
 --- What the reader keeps apart from one entry of a book, by name: the `apart`
 --- of XrayParser.findByIdentity, for every search of that entry in another
---- X-Ray (another book's, another version's) and of another book's entry in
---- this one (B580).
+--- X-Ray (sameEntryFinder) and of another book's entry in this one (B580).
 --- @param document_path string The book whose Never pairs hold
 --- @param names table The entry's names, its main name first
 --- @return table|nil set nil: nothing is kept apart from it
@@ -2035,6 +2034,30 @@ function ActionCache.namesKeptApart(document_path, names)
     if type(never_pairs) ~= "table" or #never_pairs == 0 then return nil end
     local px = ActionCache.parsedXrayFor(document_path)
     return require("koassistant.xray.xray_parser").namesKeptApart(px and px.data, never_pairs, names)
+end
+
+--- Finds one entry of a book in other X-Rays (another book's, another
+--- version's) by its names, with what this book knows of it: who the reader
+--- keeps apart from it (B580), and who else here has the stronger claim on the
+--- one found there (B1033: the only "the Captain" of an earlier book is its
+--- Tobias Voss, not every captain of this one).
+--- @param document_path string The book the entry is in
+--- @param names table The entry's names, its main name first
+--- @param own table|nil That book's X-Ray, parsed, where the caller has it
+--- @return function(data, category_key): XrayParser.findByIdentity's answer
+function ActionCache.sameEntryFinder(document_path, names, own)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local apart = ActionCache.namesKeptApart(document_path, names)
+    local function home()
+        if own == nil then
+            local px = ActionCache.parsedXrayFor(document_path)
+            own = px and px.data or false
+        end
+        return own
+    end
+    return function(data, category_key)
+        return XrayParser.findByIdentity(data, names, category_key, apart, home)
+    end
 end
 
 --- Take such pairs off the book's list.
@@ -3374,8 +3397,8 @@ end
 --- holding an ACTIVE entry under any of the identity handles. The same walk
 --- the lookups run on a miss, run on a hit; under protection nothing about
 --- later books comes back, not even that one exists. Read-only, memoized
---- upstream (parsedXrayFor per book). Who the reader keeps apart from the
---- entity ("Never") is not it, though they share a name (B580).
+--- upstream (parsedXrayFor per book). Who is somebody else here is not it,
+--- though they share a name (sameEntryFinder).
 --- @param document_path string
 --- @param names table identity handles (name + aliases)
 --- @param category_key string|nil the entity's own category (searched first)
@@ -3383,10 +3406,9 @@ end
 function ActionCache.alsoInGroup(document_path, names, category_key)
     local out = {}
     if type(names) ~= "table" or #names == 0 then return out end
-    local XrayParser = require("koassistant.xray.xray_parser")
-    local apart = ActionCache.namesKeptApart(document_path, names)
+    local find = ActionCache.sameEntryFinder(document_path, names)
     for _idx, px in ipairs(ActionCache.groupXrays(document_path)) do
-        local item, cat = XrayParser.findByIdentity(px.data, names, category_key, apart)
+        local item, cat = find(px.data, category_key)
         if item then
             out[#out + 1] = { file = px.file, title = px.title, direction = px.direction,
                 item = item, category_key = cat }

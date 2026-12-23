@@ -621,7 +621,7 @@ TestRunner:test("alsoInGroup: nothing of an entry the reader keeps apart, though
         assert(ActionCache.setXrayCache(file, json, 0.5, meta))
     end
     plant(V1, '{"characters":[{"name":"Captain Voss","aliases":["the Captain","Old Voss"],"description":"Drowned."},'
-        .. '{"name":"Elias Marsh","aliases":["the Captain"],"description":"A cabin boy."}]}')
+        .. '{"name":"The Cabin Boy","aliases":["the Captain"],"description":"Mocked with that name."}]}')
     plant(V2, '{"characters":[{"name":"Elias Marsh","aliases":["the Captain"],"description":"Commands the ferry."}]}')
     local series = BookGroups.create("Kept apart")
     BookGroups.addBook(series.id, V1); BookGroups.addBook(series.id, V2)
@@ -633,15 +633,48 @@ TestRunner:test("alsoInGroup: nothing of an entry the reader keeps apart, though
     end
     TestRunner:eq(said(), "Captain Voss", "the first who goes by one of his names")
     ActionCache.addNeverMergePair(V2, "Captain Voss", "Elias Marsh")
-    TestRunner:eq(said(), "Elias Marsh", "kept apart: the next who does")
+    TestRunner:eq(said(), "The Cabin Boy", "kept apart: the next who does")
     local hit = XrayCard.resolve(V2, "Elias Marsh", { position = 0.5 })
-    TestRunner:eq(hit and hit.also_in and hit.also_in[1].item.name, "Elias Marsh", "and on the card")
+    TestRunner:eq(hit and hit.also_in and hit.also_in[1].item.name, "The Cabin Boy", "and on the card")
     -- an update gives him a new main name: the pair goes along
     plant(V2, '{"characters":[{"name":"Commander Marsh","aliases":["Elias Marsh","the Captain"]}]}')
     names = { "Commander Marsh", "Elias Marsh", "the Captain" }
-    TestRunner:eq(said(), "Elias Marsh")
+    TestRunner:eq(said(), "The Cabin Boy")
     plant(V1, '{"characters":[{"name":"Captain Voss","aliases":["the Captain"],"description":"Drowned."}]}')
     TestRunner:eq(said(), "", "nobody else there: nothing is said")
+    BookGroups.remove(series.id)
+end)
+
+TestRunner:test("alsoInGroup: of two who share a name, each has what the other book says of him (B1033)", function()
+    local V1, V2 = TMP_ROOT .. "/two1.epub", TMP_ROOT .. "/two2.epub"
+    for _idx, doc in ipairs({ V1, V2 }) do os.execute(string.format("mkdir -p %q", doc .. ".sdr")) end
+    local meta = { model = "m", used_book_text = true }
+    local function plant(file, json)
+        assert(ActionCache.set(file, "xray", json, 0.5, meta))
+        assert(ActionCache.setXrayCache(file, json, 0.5, meta))
+    end
+    local venn = '{"name":"Tobias Voss","aliases":["the Captain"],"description":"Lost the ferry."}'
+    local marsh = '{"name":"Elias Marsh","aliases":["the Captain"],"description":"Learned to row."}'
+    plant(V1, '{"characters":[' .. venn .. "," .. marsh .. "]}")
+    plant(V2, '{"characters":[' .. marsh .. "," .. venn .. "]}")
+    local series = BookGroups.create("Two captains")
+    BookGroups.addBook(series.id, V1); BookGroups.addBook(series.id, V2)
+    local function said(...)
+        local out = {}
+        for _idx, b in ipairs(ActionCache.alsoInGroup(V2, { ... }, "characters")) do out[#out + 1] = b.item.name end
+        return table.concat(out, ", ")
+    end
+    TestRunner:eq(said("Elias Marsh", "the Captain"), "Elias Marsh", "not the captain who stands above him there")
+    TestRunner:eq(said("Tobias Voss", "the Captain"), "Tobias Voss")
+    -- The earlier book knows one of the two alone
+    plant(V1, '{"characters":[' .. venn .. "]}")
+    TestRunner:eq(said("Elias Marsh", "the Captain"), "", "its only captain is the other man of this book")
+    TestRunner:eq(said("Tobias Voss", "the Captain"), "Tobias Voss")
+    local hit = XrayCard.resolve(V2, "Elias Marsh", { position = 0.5 })
+    TestRunner:ok(hit and hit.also_in == nil, "nor on his card")
+    -- Nobody here is that captain by a name of his own: the shared one stands
+    plant(V2, '{"characters":[' .. marsh .. "]}")
+    TestRunner:eq(said("Elias Marsh", "the Captain"), "Tobias Voss")
     BookGroups.remove(series.id)
 end)
 

@@ -4128,8 +4128,8 @@ function XrayBrowser:_historyRows(item, category_key)
     local names = { XrayParser.getItemName(item, category_key) }
     for _idx, a in ipairs(XrayParser.otherNames(item)) do names[#names + 1] = a end
     -- (a version from before the entry was there can hold another who shares a
-    -- name with it: not one the reader keeps apart, B580)
-    local apart = ActionCache.namesKeptApart(file, names)
+    -- name with it: that one is not it)
+    local find = ActionCache.sameEntryFinder(file, names, self.xray_data)
     item = self:_currentEntry(item, category_key)
     local id = XrayEntry.idOf(item)
     local rows = {}
@@ -4155,7 +4155,7 @@ function XrayBrowser:_historyRows(item, category_key)
             if found then
                 found_key = category_key
             elseif not other and not XrayEntry.numberIn(id, XrayEntry.lineOf(self.xray_data), XrayEntry.lineOf(data)) then
-                found, found_key = XrayParser.findByIdentity(data, names, category_key, apart)
+                found, found_key = find(data, category_key)
             end
         end
         if not found then return end
@@ -4949,8 +4949,8 @@ function XrayBrowser:_linkPickRemote(member_file, member_title, entry, family,
         return
     end
     local self_ref = self
-    local existing = XrayParser.findByIdentity(parsed, our_names, category_key,
-        require("koassistant.artifacts.action_cache").namesKeptApart(self.metadata.book_file, our_names))
+    local existing = require("koassistant.artifacts.action_cache").sameEntryFinder(self.metadata.book_file,
+        our_names, self.xray_data)(parsed, category_key)
     local dialog
     local rows = {}
     for _idx, cat in ipairs(XrayParser.getCategories(parsed)) do

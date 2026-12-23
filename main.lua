@@ -8980,7 +8980,7 @@ function AskGPT:_showGroupMembersPopup(file, mode, opts)
         if ok and entry and entry.result then
           -- Entity presence (2026-08-09 round answer A): with an entity
           -- context, a member whose X-Ray lacks the entity (name+aliases,
-          -- entity's category preferred — findByIdentity) is disabled instead
+          -- entity's category preferred — sameEntryFinder) is disabled instead
           -- of offering a jump that could only fall back. One memoized parse
           -- per member, only at popup-open; the → Group button itself stays
           -- ungated (per-detail gating would pay these reads on every page).
@@ -8995,8 +8995,7 @@ function AskGPT:_showGroupMembersPopup(file, mode, opts)
             for _i, a in ipairs(opts.location.item_aliases or {}) do
               names[#names + 1] = a
             end
-            local item, cat_key = XrayParser.findByIdentity(px.data, names, opts.location.category_key,
-              ActionCache.namesKeptApart(file, names)) -- (B580: never one kept apart from it)
+            local item, cat_key = ActionCache.sameEntryFinder(file, names)(px.data, opts.location.category_key)
             if not item then return nil end
             return {
               name = XrayParser.getItemName(item, cat_key),

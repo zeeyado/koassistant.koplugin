@@ -1412,6 +1412,105 @@ TestRunner:test("findDormantByIdentity: carried entity is the honest landing", f
         "another family's category does not")
 end)
 
+-- Two people of one book can go by one name: the strongest claim decides who
+-- is meant, not who stands first (B1033)
+local SHARED = { "Elias Marsh", "the Captain" }
+
+TestRunner:test("findByIdentity: of several who share a name, the one who is meant", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local data = { type = "fiction", characters = {
+        { name = "Tobias Voss", aliases = { "the Captain", "the Ferryman" } },
+        { name = "Old Marsh", aliases = { "the Captain" } },
+        { name = "Elias Marsh", aliases = { "the Captain" } },
+    } }
+    local function found(names)
+        local item, _key, at = XrayParser.findByIdentity(data, names, "characters")
+        return item and item.name .. " " .. at
+    end
+    TestRunner:assertEqual(found(SHARED), "Elias Marsh 3", "his own main name, though two above share the other")
+    TestRunner:assertEqual(found({ "The Pilot", "the Captain", "Elias Marsh" }), "Elias Marsh 3",
+        "a main name that is one of his other names")
+    TestRunner:assertEqual(found({ "The Ferryman", "the Captain" }), "Tobias Voss 1", "the one who lists his main name")
+    TestRunner:assertEqual(found({ "Nobody Here", "the Captain" }), "Tobias Voss 1",
+        "the shared name alone: the first who has it")
+    -- The carried list
+    local ledger = { type = "fiction", characters = {}, __dormant = {
+        { name = "Tobias Voss", aliases = { "the Captain" }, category = "characters" },
+        { name = "Elias Marsh", aliases = { "the Captain" }, category = "characters" },
+    } }
+    local stub, at = XrayParser.findDormantByIdentity(ledger, SHARED, "characters")
+    TestRunner:assertEqual(stub and stub.name .. " " .. at, "Elias Marsh 2")
+end)
+
+TestRunner:test("findByIdentity: who is somebody else in the X-Ray the search is from is not him", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local there = { type = "fiction", characters = { { name = "Tobias Voss", aliases = { "the Captain" } } } }
+    local asked
+    local function found(data, names, ...)
+        local own = { type = "fiction", characters = { ... }, lexicon = { { term = "Tobias Voss" } } }
+        asked = 0
+        local item = XrayParser.findByIdentity(data, names, "characters", nil, function()
+            asked = asked + 1
+            return own
+        end)
+        return item and item.name
+    end
+    local marsh = { name = "Elias Marsh", aliases = { "the Captain" } }
+    local voss = { name = "Tobias Voss", aliases = { "the Captain" } }
+    TestRunner:assertEqual(found(there, SHARED, marsh, voss), nil, "the only captain there is the other man of this one")
+    TestRunner:assertEqual(found(there, { "Tobias Voss", "the Captain" }, marsh, voss), "Tobias Voss")
+    TestRunner:assertEqual(asked, 0, "the same main name: this one's X-Ray is not even read")
+    -- He has another main name by now, and lists the old one
+    local renamed = { name = "Captain Voss", aliases = { "Tobias Voss", "the Captain" } }
+    TestRunner:assertEqual(found(there, SHARED, marsh, renamed), nil)
+    TestRunner:assertEqual(found(there, { "Captain Voss", "Tobias Voss", "the Captain" }, marsh, renamed), "Tobias Voss")
+    -- Nobody here has a stronger claim on him (a term of that name is no person)
+    TestRunner:assertEqual(found(there, SHARED, marsh), "Tobias Voss", "the shared name stands")
+    TestRunner:assertEqual(found(there, SHARED, marsh, { name = "Old Marsh", aliases = { "the Captain" } }),
+        "Tobias Voss", "an equal claim is no stronger one")
+    -- The next who shares the name, when the first is somebody else
+    local two = { type = "fiction", characters = { there.characters[1], { name = "The Pilot", aliases = { "the Captain" } } } }
+    TestRunner:assertEqual(found(two, SHARED, marsh, voss), "The Pilot")
+    TestRunner:assertEqual((XrayParser.findByIdentity(there, SHARED, "characters", nil, function() return false end)
+        or {}).name, "Tobias Voss", "no X-Ray of its own to ask")
+end)
+
+TestRunner:test("wakeDormant, enrichFromStubs: an earlier book's text goes to the one who is meant (B1033)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    -- Above him stands one who goes by the shared name, and by his
+    local function book(row)
+        return { type = "fiction", characters = {
+            { name = "Tobias Voss", aliases = { "the Captain", "Elias Marsh" } },
+            { name = "Elias Marsh", aliases = { "the Captain" } } },
+            __dormant = { row } }
+    end
+    local function row(name, ...)
+        return { name = name, aliases = { ... }, category = "characters", source = "Vol 1", file = "/1",
+            description = "Learned to row." }
+    end
+    local function told(data)
+        local out = {}
+        for _idx, item in ipairs(data.characters) do
+            if item.background then out[#out + 1] = item.name .. ": " .. item.background[1].text end
+        end
+        return table.concat(out, " | ")
+    end
+    for _idx, r in ipairs({ row("Elias Marsh", "the Captain"), row("The Cabin Boy", "the Captain", "Elias Marsh") }) do
+        local data = book(r)
+        TestRunner:assertEqual(#XrayParser.wakeDormant(data), 1)
+        TestRunner:assertEqual(told(data), "Elias Marsh: Learned to row.", "the carry, for " .. r.name)
+        data = book()
+        TestRunner:assertEqual(XrayParser.enrichFromStubs(data, { r }), 1)
+        TestRunner:assertEqual(told(data), "Elias Marsh: Learned to row.", "the first seed, for " .. r.name)
+    end
+    -- The shared name alone still wakes the first who has it (the carry), and nobody at the seed
+    local data = book(row("The Pilot", "the Captain"))
+    XrayParser.wakeDormant(data)
+    TestRunner:assertEqual(told(data), "Tobias Voss: Learned to row.")
+    data = book()
+    TestRunner:assertEqual(XrayParser.enrichFromStubs(data, { row("The Pilot", "the Captain") }), 0)
+end)
+
 TestRunner:test("populateDormant: a source entry is already here only as an entry of its family", function()
     local XrayParser = require("koassistant.xray.xray_parser")
     local XrayMerge = require("koassistant.xray.xray_merge")

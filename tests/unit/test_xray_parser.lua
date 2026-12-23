@@ -1363,9 +1363,9 @@ TestRunner:test("in another X-Ray too, who the reader keeps apart is not found u
     -- Another book, which knows the captain by yet another main name
     local there = { type = "fiction", characters = {
         { name = "The Drowned Man", aliases = { "Old Voss", "the Captain" } },
-        { name = "Elias Marsh", aliases = { "the Captain" } } } }
+        { name = "The Cabin Boy", aliases = { "the Captain" } } } }
     TestRunner:eq(found(there, his), "The Drowned Man", "by the shared name alone, the first who has it")
-    TestRunner:eq(found(there, his, apart), "Elias Marsh", "kept apart: the next")
+    TestRunner:eq(found(there, his, apart), "The Cabin Boy", "kept apart: the next")
     -- An entry of his own main name is him, whatever else it lists
     local joined = { type = "fiction", characters = { { name = "Commander Marsh", aliases = { "Old Voss" } } } }
     TestRunner:eq(found(joined, his, apart), "Commander Marsh")
