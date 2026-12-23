@@ -8,7 +8,8 @@
 --
 -- The hand-off is run, not read: what each opener hands the window is cut from
 -- the source and evaluated, then the window's own button is pressed, with the
--- notebooks as real files in a scratch folder.
+-- notebooks as real files in a scratch folder. What the window's title says
+-- (B1023) is tested here too, on the same stand-ins.
 --
 -- Run: lua tests/unit/test_quiz_notebook.lua  (or lua tests/run_tests.lua --unit)
 
@@ -206,6 +207,31 @@ print("\n  [the window itself]")
 TestRunner:test("a quiz that belongs to no book says that it has no notebook", function()
     settings = { features = {} }
     TestRunner:assertEqual(press(OPENERS[1], nil), "Notebook not available for this book.")
+end)
+
+TestRunner:test("a chapter's quiz has the chapter's name for its title; the question's number is on the button", function()
+    -- (B1023: the number stood at the title's end, where an ordinary chapter
+    -- name cut it off)
+    local questions = {}
+    for i = 1, 8 do questions[i] = { type = "essay", question = "Question " .. i .. "?", key_points = { "one" } } end
+    local titles, rows = {}, {}
+    local bar, buttons = package.loaded["ui/widget/titlebar"], package.loaded["ui/widget/buttontable"]
+    local real_bar, real_buttons = bar.new, buttons.new
+    bar.new = function(_cls, o) titles[#titles + 1] = o.title; return { getHeight = function() return 40 end } end
+    buttons.new = function(_cls, o) rows = o.buttons; return { getSize = function() return { w = 400, h = 40 } end } end
+    local function shown(chapter)
+        local window = setmetatable({ quiz_data = { questions = questions }, opts = { chapter = chapter },
+            answers = {}, revealed = {}, correct = {}, phase = "taking", current_index = 4,
+            width = 500, height = 700 }, { __index = QuizViewer })
+        local ok, why = pcall(window._buildUI, window)
+        return titles[#titles] or (not ok and why), rows[#rows] and rows[#rows][2].text
+    end
+    local title, number = shown("Chapter Seven. The Road to the Harbour")
+    local whole_book = shown(nil)
+    bar.new, buttons.new = real_bar, real_buttons
+    TestRunner:assertEqual(title, "Quiz: Chapter Seven. The Road to the Harbour")
+    TestRunner:assertEqual(number, "4/8", "the button says which question")
+    TestRunner:assertEqual(whole_book, "Quiz: Question 4/8", "with no chapter the title says it")
 end)
 
 TestRunner:test("one function writes into a notebook: nobody else appends to its file", function()

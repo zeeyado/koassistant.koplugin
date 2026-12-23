@@ -129,10 +129,12 @@ function QuizViewer:_buildUI()
     local q = questions[self.current_index]
     if not q then return end
 
-    -- Title bar
+    -- Title bar. A chapter's quiz has its chapter's name there, and nothing
+    -- after it that a long name would cut off: which question this is stands
+    -- on the button in the bottom row (B1023)
     local title_text
     if self.opts.chapter then
-        title_text = T(_("Quiz: %1 (%2/%3)"), self.opts.chapter, self.current_index, total)
+        title_text = T(_("Quiz: %1"), self.opts.chapter)
     else
         title_text = T(_("Quiz: Question %1/%2"), self.current_index, total)
     end
