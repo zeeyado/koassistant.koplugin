@@ -192,7 +192,7 @@ Dictionary lookups and the short answers of the [Minimal Popup](#minimal-popup) 
 **A chat's answer:**
 
 - **A reply takes its chat with it.** Tap **Background** in the window a reply is waited for in, and the chat's window closes too: the page is yours. **View** brings the whole chat back at the new answer.
-- **It is saved as every chat is** ([Auto-save](Conversations-Notebooks-and-Export#auto-save)). With **Auto-save All Chats** off, the answer to a new question waits in the list below without being saved, and it is gone when KOReader closes. The list says so. To keep it, open it and save it (**Save** is under **More…** unless you put it on the row).
+- **It is saved as every chat is** ([Auto-save](Conversations-Notebooks-and-Export#auto-save)). With **Auto-save All Chats** off, the answer to a new question waits in the list below without being saved, and it is gone when KOReader closes. To keep it, open it and save it (**Save** is under **More…** unless you put it on the row).
 - **One reply at a time.** While a chat's answer is on its way, or waits to be opened, the chat takes no other reply: open it from the list to go on.
 - **When a reply fails, or you stop it,** the chat stays in the list as "No answer". Open it and your question is in the Reply box, ready to change or send again.
 - **It keeps to its own book.** You can open another book in the meantime. The chat is saved with the book it is about, and a reply you type there sends nothing of the book on screen.
@@ -210,7 +210,7 @@ A picture, a saved answer and a chat's answer ask unless you change it; an X-Ray
 - **An X-Ray you started behind the page** (a build in checkpoints, one request in the background, **Update in background**) is in the list from its start to its end, under its book's name. A build's name brings its window back, **Stop** cancels (the checkpoints already built are kept), and the finished X-Ray waits there with **View**. Automatic X-Ray updates are not listed: they stay silent unless **Notify on Background Activity** is on.
 - **A saved answer** is named by its action and its book ("Recap: " and the book's title; a section's result names the section first). Ready, it waits with **View** (a quiz with **Start**) and opens the way it does from View Artifacts, also after you closed its book or opened another one.
 - **A chat** is named by your question ("Chat: " and its first words), or by the action and the passage it is about ("Explain in Context: ").
-- **Remove finished from the list**, when something is ready: the list forgets the finished ones. Their results stay where they are saved (a picture in the gallery, an X-Ray or another saved answer with its book, a chat in Chat History). For a chat that is not saved it asks first, since that one is gone then.
+- **Remove finished from the list**, when something is ready: the list forgets the finished ones. Their results stay where they are saved (a picture in the gallery, an X-Ray or another saved answer with its book, a chat in Chat History). A chat that is not saved is gone then.
 - Under the line, **Pictures when ready**, **X-Ray when ready**, **Artifacts when ready** and **Chats when ready**, for the kinds the list holds: the settings above.
 
 The row leaves the panels when the list is empty. A result you open at its own place (a picture from the gallery, an X-Ray from any of its doors, a saved answer from View Artifacts, a chat from Chat History) leaves the list too, and so does one you delete there.

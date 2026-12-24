@@ -243,12 +243,6 @@ local function unaskedMessage(text)
     })
 end
 
--- What Later is answered with: where the result waits, and until when
-local function keptText(task)
-    return task.unsaved and _("Kept under Background tasks until KOReader closes.")
-        or _("Kept under Background tasks.")
-end
-
 -- Whether the next send of a task a sleep stopped is the reader's (Resume)
 -- and no longer the list's: the kind's own number of stops, or the shared one
 local function resumeOnly(task)
@@ -409,10 +403,9 @@ end
 ---   name = the action that makes the result (a kind of many actions),
 ---   view_text = the word for opening the result where it is not View (a
 ---     quiz is started),
----   back = { view = function(), unsaved = boolean }: the window the run was
----     started from holds something of the reader's (a chat, and the question
----     typed into it): how it is opened again when the run brings nothing
----     (`noAnswer`), and whether what it holds is in the list alone,
+---   back = { view = function() }: the window the run was started from holds
+---     something of the reader's (a chat, and the question typed into it):
+---     how it is opened again when the run brings nothing (`noAnswer`),
 ---   book = the book's path, with ends_with_book = true: a run that stops
 ---     when that book is closed (`bookClosed`) }
 --- @return table|nil the task, or nil when there is no room (said to the
@@ -568,7 +561,7 @@ function Task:ready(result)
         -- way must not answer it (a tap outside is Later)
         flush_events_on_show = true,
         ok_callback = function() task:open() end,
-        cancel_callback = function() task:keep(keptText(task)) end,
+        cancel_callback = function() task:keep(_("Kept under Background tasks.")) end,
     })
 end
 
@@ -581,7 +574,7 @@ function Task:noAnswer(message)
     if not self:listed() or self.state == "ready" then return end
     local text = message and self:failureText(message)
     self.state, self.unanswered = "ready", true
-    self.view, self.unsaved = self.back.view, self.back.unsaved or nil
+    self.view = self.back.view
     self.stop, self.sleep, self.wake, self.page, self.back = nil, nil, nil, nil, nil
     refreshList()
     if not text then return end
@@ -592,7 +585,7 @@ function Task:noAnswer(message)
         cancel_text = _("Later"),
         flush_events_on_show = true,
         ok_callback = function() task:open() end,
-        cancel_callback = function() task:keep(keptText(task)) end,
+        cancel_callback = function() task:keep(_("Kept under Background tasks.")) end,
     })
 end
 
@@ -993,11 +986,8 @@ local function stateLine(task)
     local minutes = math.floor(math.max(0, os.time() - task.started) / 60)
     if task.unanswered then
         return _("No answer came. What you typed is in the chat's reply box.")
-            .. (task.unsaved and "\n" .. _("The chat is not saved: it is gone when KOReader closes.") or "")
     end
-    if task.state == "ready" then
-        return task.unsaved and _("Ready. It is not saved: it is gone when KOReader closes.") or _("Ready.")
-    end
+    if task.state == "ready" then return _("Ready.") end
     if task.state == "paused" or (task.state == "waiting" and resumeOnly(task)) then
         return task.sleeps > 1 and _("Stopped by the device's sleep more than once. Resume sends it again.")
             or _("Stopped by the device's sleep. Resume sends it again.")
@@ -1018,36 +1008,15 @@ local function closeList()
     end
 end
 
--- Take finished tasks out of the list. A saved result stays where it is
--- saved; one that is in the list alone is gone with its row: asked first.
-local function removeFinished(list, after)
-    local unsaved = 0
-    for _idx, task in ipairs(list) do
-        if task.unsaved then unsaved = unsaved + 1 end
-    end
-    local function go()
-        for _idx, task in ipairs(list) do
-            if task:listed() then task:leave() end
-        end
-        if after then after() end
-    end
-    if unsaved == 0 then return go() end
-    require("ui/uimanager"):show(require("ui/widget/confirmbox"):new{
-        text = unsaved == 1 and _("This chat is not saved, and it is gone once it is removed.\n\nTo keep it, open it and save it there.")
-            or T(_("%1 chats here are not saved, and they are gone once they are removed.\n\nTo keep one, open it and save it there."), unsaved),
-        ok_text = _("Remove"),
-        ok_callback = go,
-        cancel_callback = after,
-    })
-end
-
 local function runAct(task, act)
     local UIManager = require("ui/uimanager")
     if not task:listed() then return end
     if act == "view" then
         task:open()
     elseif act == "remove" then
-        removeFinished({ task })
+        -- (a saved result stays where it is saved. A chat that is not saved
+        -- goes without a question, as it does when its window is closed)
+        task:leave()
     elseif act == "resume" then
         -- the row may have stood for hours, and Wi-Fi may still be off
         -- after the sleep: the network first
@@ -1169,10 +1138,9 @@ function BackgroundTasks.show()
                 for _idx, task in ipairs(tasks) do
                     if task.state == "ready" then finished[#finished + 1] = task end
                 end
+                for _idx, task in ipairs(finished) do task:leave() end
                 -- what is still on its way stays in view
-                removeFinished(finished, function()
-                    if #tasks > 0 then BackgroundTasks.show() end
-                end)
+                if #tasks > 0 then BackgroundTasks.show() end
             end,
         } }
     end

@@ -164,7 +164,6 @@ function BackgroundChat.offerReply(spec)
             if sent.window then sent.window:onClose() end
         end,
         back = {
-            unsaved = not history.chat_id or history._ahead_of_store == true,
             view = function()
                 -- A request that a sleep stopped ends without a word to
                 -- anybody: its question still stands in the chat then
@@ -283,10 +282,7 @@ function BackgroundChat.mayReply(history, path)
         text = list().alreadyText("chat")
     elseif history.chat_id then
         local saved = require("koassistant.chat.chat_history_manager"):new():getChatById(path, history.chat_id)
-        local kept, here = #(saved and saved.messages or {}), #history:getMessages()
-        -- (what the window has and the store has not is gone when it closes)
-        history._ahead_of_store = here > kept
-        if kept > here then
+        if #(saved and saved.messages or {}) > #history:getMessages() then
             text = _("This chat went on after this window was opened. Close it and open the chat from Chat History to go on.")
         end
     end

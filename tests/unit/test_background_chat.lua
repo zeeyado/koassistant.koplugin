@@ -264,7 +264,7 @@ TestRunner:test("sent away and answered: saved as the settings say, told, and Vi
     TestRunner:assertEqual(c.config.features.expanded_from_skip, nil, "the Save button says that it is saved")
 end)
 
-TestRunner:test("Auto-save All Chats off: it waits unsaved, says so, and taking its row away asks first", function()
+TestRunner:test("Auto-save All Chats off: it waits unsaved, and nothing warns a reader who does not save chats", function()
     fresh()
     local c = chat({ action = "Explain", passage = "the lamp room", features = { auto_save_all_chats = false } })
     BackgroundChat.send(c, c.config, function() end)
@@ -273,19 +273,15 @@ TestRunner:test("Auto-save All Chats off: it waits unsaved, says so, and taking 
     TestRunner:assertTrue(BackgroundChat.arrived(c))
     TestRunner:assertEqual(next(store[BOOK]), nil, "nothing is saved that the reader did not save")
     last("confirm").cancel_callback()
-    TestRunner:assertEqual(last("toast").text, "Kept under Background tasks until KOReader closes.")
+    TestRunner:assertEqual(last("toast").text, "Kept under Background tasks.")
     TestRunner:assertEqual(rowTexts(), "Explain: the lamp room | View")
-    -- its page says so
     BackgroundTasks.show()
     last("dialog").buttons[1][1].callback()
     local page = last("dialog")
-    TestRunner:assertEqual(page.title, "Explain: the lamp room\n\nReady. It is not saved: it is gone when KOReader closes.")
+    TestRunner:assertEqual(page.title, "Explain: the lamp room\n\nReady.")
+    local asked = count("confirm")
     page.buttons[1][2].callback()
-    TestRunner:assertTrue(last("confirm").text:find("This chat is not saved, and it is gone once it is removed.", 1, true) ~= nil,
-        "Remove asks first")
-    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "still there")
-    last("confirm").ok_callback()
-    TestRunner:assertEqual(#BackgroundTasks.rows(), 0)
+    TestRunner:assertEqual(#BackgroundTasks.rows() .. "," .. count("confirm") - asked, "0,0", "Remove takes it away, unasked")
     -- opened: its Save button saves it, as in the window of a chat of today
     c = chat({ action = "Explain", passage = "the lamp room", features = { auto_save_all_chats = false } })
     BackgroundChat.send(c, c.config, function() end)
@@ -307,7 +303,7 @@ TestRunner:test("Auto-save on and the chat could not be saved: it waits unsaved,
     TestRunner:assertTrue(BackgroundChat.arrived(c))
     TestRunner:assertEqual(next(store[BOOK]), nil)
     last("confirm").cancel_callback()
-    TestRunner:assertEqual(last("toast").text, "Kept under Background tasks until KOReader closes.")
+    TestRunner:assertEqual(last("toast").text, "Kept under Background tasks.")
     TestRunner:assertEqual(c.config.features.expanded_from_skip, true, "a Save button that saves, not one that says Autosaved")
 end)
 
@@ -498,14 +494,11 @@ TestRunner:test("a reply is saved by the rule of a reply: in a saved chat, or wi
         BackgroundChat.arrived(c, r.sent)
         last("confirm").cancel_callback()
         local record = store[BOOK][c.history.conversation_id]
-        return record and #record.messages or 0, last("toast").text
+        return record and #record.messages or 0
     end
-    local kept, text = run({ auto_save_all_chats = false, chat_saved = true })
-    TestRunner:assertEqual(kept .. "," .. text, "5,Kept under Background tasks.", "Auto-save Continued Chats")
-    kept, text = run({ auto_save_all_chats = false }, true)
-    TestRunner:assertEqual(kept .. "," .. text, "0,Kept under Background tasks until KOReader closes.", "a chat that was never saved")
-    kept, text = run({ auto_save_all_chats = false, auto_save_chats = false, chat_saved = true })
-    TestRunner:assertEqual(kept .. "," .. text, "3,Kept under Background tasks until KOReader closes.",
+    TestRunner:assertEqual(run({ auto_save_all_chats = false, chat_saved = true }), 5, "Auto-save Continued Chats")
+    TestRunner:assertEqual(run({ auto_save_all_chats = false }, true), 0, "a chat that was never saved")
+    TestRunner:assertEqual(run({ auto_save_all_chats = false, auto_save_chats = false, chat_saved = true }), 3,
         "saved by hand before: what is in the store is the older chat")
 end)
 
@@ -531,7 +524,7 @@ TestRunner:test("a reply that failed: No answer in the list, and the chat opens 
     TestRunner:assertEqual(#BackgroundTasks.rows(), 0)
 end)
 
-TestRunner:test("a reply that was stopped: no question, its row stays; of a chat that is not saved it says until when", function()
+TestRunner:test("a reply that was stopped: no question, and its row stays", function()
     fresh()
     local c = savedChat({ unsaved = true, features = { auto_save_all_chats = false } })
     reply(c, "And her brother?")
@@ -543,8 +536,7 @@ TestRunner:test("a reply that was stopped: no question, its row stays; of a chat
     TestRunner:assertEqual(rowTexts(), "No answer: And her brother? | View")
     BackgroundTasks.show()
     last("dialog").buttons[1][1].callback()
-    TestRunner:assertEqual(last("dialog").title, "Chat: And her brother?\n\nNo answer came. What you typed is in the chat's reply box.\n"
-        .. "The chat is not saved: it is gone when KOReader closes.")
+    TestRunner:assertEqual(last("dialog").title, "Chat: And her brother?\n\nNo answer came. What you typed is in the chat's reply box.")
 end)
 
 TestRunner:test("a sleep stops a reply: it is not sent again by itself, Resume sends it, and Stop gives the question back", function()
@@ -592,18 +584,11 @@ TestRunner:test("a chat goes on from the list while it is there, and never from 
     TestRunner:assertFalse(BackgroundChat.mayReply(older, BOOK))
     TestRunner:assertEqual(last("message").text,
         "This chat went on after this window was opened. Close it and open the chat from Chat History to go on.")
-    -- a window that knows more than the store: its reply goes, and the list
-    -- says that what it holds is nowhere else
+    -- a window that knows more than the store: its reply goes
     local ahead = savedChat({ features = { auto_save_all_chats = false, auto_save_chats = false } })
     ahead.history:addUserMessage("And her brother?")
     ahead.history:addAssistantMessage("Drowned.", "a-model")
     TestRunner:assertTrue(BackgroundChat.mayReply(ahead.history, BOOK))
-    reply(ahead, "When?")
-    sendAway(ahead.config)
-    ahead.history:removeLastUserMessage()
-    BackgroundChat.failed(ahead.history, CANCELLED)
-    local task = BackgroundTasks.rows()[1].task
-    TestRunner:assertEqual(task.unsaved, true)
     -- a chat that was never saved has nothing to compare with
     local new = chat({ typed = "Hello" })
     answer(new)
