@@ -205,7 +205,7 @@ Tap a line to see it done.
 **You and the AI**
 
 - **[Chats](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)**: about a passage, a book, your library (what to read next, how books compare) or nothing in particular. A row of buttons under the text box sets what goes along: web search, how much of the book, attachments, spoilers.
-- **[Web search, Text Search, reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools)**: current information from the web, the AI looking things up in the text you are reading before it answers, thinking set per model.
+- **[Web search, Text Search, reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools)**: current information from the web, the AI searching the text you are reading, thinking set per model.
 - **[Notes and notebooks](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export)**: an answer kept as the note on its passage, a notebook for each book, your saved answers as a file Anki imports, an Obsidian vault.
 - **[Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)**: answers in any language the AI understands, in a book's own language if you like. The plugin's own screens come in 26.
 

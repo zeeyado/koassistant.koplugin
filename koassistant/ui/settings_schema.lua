@@ -3764,7 +3764,7 @@ local SettingsSchema = {
                     items = {
                         {
                             type = "info",
-                            text = _("The AI looks things up in the text you read"),
+                            text = Constants.textSearchLine(),
                         },
                         {
                             -- Binary since the 2026-08-12 collapse (web-search model);
@@ -3772,7 +3772,7 @@ local SettingsSchema = {
                             id = "enable_book_tools",
                             type = "toggle",
                             text = _("Enable Text Search"),
-                            help_text = _("The AI looks things up in the text you are reading. Before it answers a question you type in a book chat, it searches for words, reads the pages around them and checks the table of contents. Only those passages are sent: far less than the whole text, so it works on long books too. A short text is sent whole (Read Short Texts Whole).\n\nOff: the AI answers without the text, unless you pick some with the Scope chip.\n\nThis sets where new chats start. For one chat, tap its button in the toolbar (Text ON or Text OFF; a magnifier with icons on). For one book: Book Settings.\n\nIt needs a provider and a model that can use tools (Test provider shows whether yours can) and your permission to send book text; a book on Ask is asked about first. With spoiler protection on, it stops at your place in the book.\n\nActions choose for themselves: most are sent the text they need. Explain in Context and Analyze in Context let you pick: Send the text, or Search the text (picked for you while Text Search is on)."),
+                            help_text = _("The AI can search the text and read what it needs. Only those parts are sent, so it works on long books too. A short text is sent whole (Read Short Texts Whole).\n\nIt is for what you ask in a chat about the open book, and for the actions that can search the text (Explain in Context, Analyze in Context).\n\nThis sets how new chats start. The Text button changes one chat, Book Settings one book.\n\nIt needs a model that can use tools, and your permission to send the book's text. With spoiler protection on, it reads up to your place."),
                             path = "features.enable_book_tools",
                             default = false,
                         },

@@ -2421,13 +2421,12 @@ end
 -- toolbar's and the Reply box's button and of the Quick Settings tile, and a
 -- row of Book Settings. Book: Follow global / On / Off (KEY_TOOLS). Global:
 -- On / Off (features.enable_book_tools; legacy tools_posture cleared). Its
--- title says what the search does; All Settings… leads to the Settings screen
--- that says it at length (B950).
+-- title says what the search is; All Settings… leads to its Settings screen
+-- (B950).
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showToolsPosture(opts)
     BookSettings.showLayeredPicker({
-        title = _("Text Search") .. "\n"
-            .. _("On: before it answers a question you type, the AI searches this text and reads the passages it needs. Off: it answers without the text."),
+        title = _("Text Search") .. "\n" .. require("koassistant.core.constants").textSearchLine(),
         key = BookSettings.KEY_TOOLS,
         -- Legacy per-book strings ("auto"/"manual"/"off") read as their binary
         -- equivalent; new writes store true/false/nil only

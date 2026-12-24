@@ -2,9 +2,9 @@
 Text Search: one name, and the doors to what it is (B950).
 
 The AI's search of the open text is called Text Search on every screen, and a
-long press on its button says what On and Off do and leads to its settings:
-from the Quick Settings panel, from the input window's toolbar and from the
-Reply box. Walked here with the reader's taps on KOReader's own windows:
+long press on its button says what it is, in one sentence, and leads to its
+settings: from the Quick Settings panel, from the input window's toolbar and
+from the Reply box. Walked here with the reader's taps on KOReader's own windows:
 
 - Settings: Text Search stands beside Web Search and opens on what it is;
 - each long press opens the picker, whose All Settings… row opens that screen;
@@ -76,7 +76,8 @@ local function withWindow(field)
     end
 end
 
-local ROWS = "The AI looks things up in the text you read | Enable Text Search | Lookup Effort: Standard"
+local LINE = "The AI can search the text and read what it needs."
+local ROWS = LINE .. " | Enable Text Search | Lookup Effort: Standard"
     .. " | Read Short Texts Whole: Medium | When It Searches: Before the answer"
     .. " | Show Indicator in Chat | Show Lookups (debug)"
 
@@ -100,7 +101,7 @@ local function throughThePicker(where, from, to, shot)
     S.hold(from)
     local picker = S.top()
     local title = type(picker.title) == "string" and picker.title or ""
-    S.check(title:find("^Text Search\nOn: ") ~= nil, where .. ": the long press says what On and Off do")
+    S.check(title:sub(1, #LINE + 12) == "Text Search\n" .. LINE, where .. ": the long press says what it is")
     local keys = keyboardAt()
     S.check(keys == nil or keys < (placeOf(picker) or 0), where .. ": the picker does not lie under the keyboard")
     if shot then S.shot(shot) end

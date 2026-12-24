@@ -76,6 +76,40 @@ TestRunner:test("missing position defaults to page 1 → invalid", function()
     TestRunner:assertEqual(reason, "nothing_read", "reason")
 end)
 
+TestRunner:suite("chipScope — full (the whole text)")
+
+TestRunner:test("protection off → first page to last", function()
+    local r = scope({ kind = "full" }, { current_page = 120, total_pages = 300, spoiler_free = false })
+    TestRunner:assertEqual(r.start_page, 1, "start")
+    TestRunner:assertEqual(r.end_page, 300, "end")
+    TestRunner:assertNil(r.clamped, "clamped")
+end)
+
+TestRunner:test("protection on, no yes to the unread part (it was turned on after the pick) → up to the page", function()
+    local r = scope({ kind = "full" }, { current_page = 120, total_pages = 300, spoiler_free = true })
+    TestRunner:assertEqual(r.start_page, 1, "start")
+    TestRunner:assertEqual(r.end_page, 120, "end")
+    TestRunner:assertEqual(r.clamped, true, "clamped")
+end)
+
+TestRunner:test("protection on, on the last page → whole, nothing cut", function()
+    local r = scope({ kind = "full" }, { current_page = 300, total_pages = 300, spoiler_free = true })
+    TestRunner:assertEqual(r.end_page, 300, "end")
+    TestRunner:assertNil(r.clamped, "clamped")
+end)
+
+TestRunner:test("protection on, on page 1 → nothing read", function()
+    local r, reason = scope({ kind = "full" }, { current_page = 1, total_pages = 300, spoiler_free = true })
+    TestRunner:assertNil(r, "range")
+    TestRunner:assertEqual(reason, "nothing_read", "reason")
+end)
+
+TestRunner:test("no page count → bad_pick, never a guessed end", function()
+    local r, reason = scope({ kind = "full" }, { current_page = 120 })
+    TestRunner:assertNil(r, "range")
+    TestRunner:assertEqual(reason, "bad_pick", "reason")
+end)
+
 TestRunner:suite("chipScope — from_section (end = position by construction)")
 
 TestRunner:test("section behind position → start to current", function()

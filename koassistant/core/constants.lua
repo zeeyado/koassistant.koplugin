@@ -640,6 +640,14 @@ function Constants.contentLabel(value, kind)
     return value
 end
 
+--- What Text Search is, in one sentence: the first row of its settings and the
+--- head of its picker. Nothing about what a chat does with the search off: the
+--- text can still go along by the reader's own hand (Scope, Attach) or with an
+--- action.
+function Constants.textSearchLine()
+    return _("The AI can search the text and read what it needs.")
+end
+
 --- A KOAssistant button's label on a surface it shares with KOReader's own
 --- buttons: " (KOA)" appended by the reader's choice for that surface
 --- (koaMode). Under "same_name" the mark stays only where the button could be

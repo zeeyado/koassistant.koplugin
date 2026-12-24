@@ -37,6 +37,8 @@ local BookSettings = require("koassistant.books.book_settings")
 local BookToolRunner = require("koassistant.tools.book_tool_runner")
 local Constants = require("koassistant.core.constants")
 local Schema = require("koassistant.ui.settings_schema")
+-- What it is, the same sentence on both screens
+local LINE = "The AI can search the text and read what it needs."
 
 local function source(file)
     local f = assert(io.open(PLUGIN_DIR .. "/" .. file, "r"))
@@ -165,7 +167,7 @@ TestRunner:test("one screen, right after Web Search, that begins with what the s
     TestRunner:assertEqual(screen.text, "Text Search")
     TestRunner:assertEqual(parent.items[place - 1].id, "web_search_submenu", "beside its sibling")
     TestRunner:assertEqual(screen.items[1].type, "info")
-    TestRunner:assertEqual(screen.items[1].text, "The AI looks things up in the text you read")
+    TestRunner:assertEqual(screen.items[1].text, LINE)
     local ids = {}
     for i = 2, #screen.items do ids[#ids + 1] = screen.items[i].id end
     TestRunner:assertEqual(table.concat(ids, " "),
@@ -176,17 +178,22 @@ TestRunner:test("one screen, right after Web Search, that begins with what the s
     end
 end)
 
-TestRunner:test("the switch says what it does, what goes out, what Off means, what it needs", function()
+-- What a chat does with the search off is not the search's to say: the text can go along by the
+-- Scope chip, by something attached, or with an action that is sent it. "It answers without the
+-- text" was wrong, and "a question you type" left out the actions that follow the button
+TestRunner:test("the switch says what it is, what goes out, where it works, what it needs, and nothing of Off", function()
     local switch = Schema:getItemById("enable_book_tools")
     TestRunner:assertEqual(switch.path, "features.enable_book_tools", "the stored key is the old one")
     TestRunner:assertEqual(switch.default, false, "off as shipped")
-    for _idx, words in ipairs({ "searches for words, reads the pages around them", "Only those passages are sent",
-        "Off: the AI answers without the text", "For one chat,", "For one book: Book Settings",
-        "It needs a provider and a model that can use tools", "your permission to send book text",
-        "it stops at your place in the book", "Send the text, or Search the text" }) do
+    TestRunner:assertEqual(switch.help_text:sub(1, #LINE), LINE, "it begins with the one sentence")
+    for _idx, words in ipairs({ "Only those parts are sent", "a chat about the open book",
+        "(Explain in Context, Analyze in Context)", "The Text button changes one chat, Book Settings one book",
+        "a model that can use tools", "your permission to send the book's text", "it reads up to your place" }) do
         TestRunner:assertTrue(switch.help_text:find(words, 1, true) ~= nil, words)
     end
-    TestRunner:assertEqual(switch.help_text:find("EXPERIMENTAL", 1, true), nil)
+    TestRunner:assertEqual(switch.help_text:find("Off:", 1, true), nil)
+    TestRunner:assertEqual(switch.help_text:find("without the text", 1, true), nil)
+    TestRunner:assertTrue(#switch.help_text <= 700, "short enough to be read: " .. #switch.help_text)
 end)
 
 print("\n  [The pickers]")
@@ -206,16 +213,13 @@ local function openPicker(show, opts)
     return ui, opened, ok, err
 end
 
-TestRunner:test("Text Search's picker says what On and Off do, and its last row opens the settings", function()
+TestRunner:test("Text Search's picker says what it is in one sentence, and its last row opens the settings", function()
     local closed = 0
     local ui, opened, ok, err = openPicker(BookSettings.showToolsPosture, { on_close = function() closed = closed + 1 end })
     local ran, why = pcall(function()
         TestRunner:assertTrue(ok, tostring(err))
         local dialog = ui.stack[#ui.stack]
-        local name, says = dialog.title:match("^([^\n]+)\n(.+)$")
-        TestRunner:assertEqual(name, "Text Search")
-        TestRunner:assertTrue(says:find("^On: ") ~= nil and says:find(" Off: ", 1, true) ~= nil, says)
-        TestRunner:assertTrue(#says <= 180, "a sentence for each, no more: " .. #says)
+        TestRunner:assertEqual(dialog.title, "Text Search\n" .. LINE)
         ui:tap("All Settings…")
         TestRunner:assertEqual(#ui.stack, 0, "the picker is gone")
         TestRunner:assertEqual(#opened, 1)

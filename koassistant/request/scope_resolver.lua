@@ -416,9 +416,10 @@ end
 -- to the current position (plan §2); picks lying entirely beyond the position are invalid
 -- rather than silently empty. The "page" kind never reaches here (no range — the caller
 -- extracts the visible page directly).
--- @param pick table { kind = "to_position"|"from_section"|"section"|"range",
+-- @param pick table { kind = "full"|"to_position"|"from_section"|"section"|"range",
 --   start_page = N|nil, end_page = N|nil }  -- pages only used by the section/range kinds
--- @param p table { current_page = number, spoiler_free = boolean }
+-- @param p table { current_page = number, spoiler_free = boolean,
+--   total_pages = number (only the kind "full" asks for it) }
 -- @return table|nil { start_page, end_page, clamped = true|nil },
 --         string|nil reason when nil: "nothing_read"|"beyond_position"|"bad_pick"
 function ScopeResolver.chipScope(pick, p)
@@ -427,6 +428,14 @@ function ScopeResolver.chipScope(pick, p)
     if kind == "to_position" then
         if cur <= 1 then return nil, "nothing_read" end
         return { start_page = 1, end_page = cur }
+    elseif kind == "full" then
+        local last = p and p.total_pages
+        if not last then return nil, "bad_pick" end
+        if p.spoiler_free and last > cur then
+            if cur <= 1 then return nil, "nothing_read" end
+            return { start_page = 1, end_page = cur, clamped = true }
+        end
+        return { start_page = 1, end_page = last }
     elseif kind == "from_section" then
         -- End = current position by construction (spoiler-safe); a start beyond the
         -- position is rejected regardless of spoiler posture (mirrors the popup's

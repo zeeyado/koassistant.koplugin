@@ -10325,13 +10325,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         local consent = require("koassistant.request.privacy_gates").usable("book_text",
                             require("koassistant.request.privacy_gates").context(feats, send_provider,
                                 { path = document_path, ui = ui_instance }))
-                        local progress_fmt
+                        local progress_fmt, progress
                         do
                             local okr, CE = pcall(require, "koassistant.request.context_extractor")
                             if okr and CE then
                                 local ex = CE:new(ui_instance, feats or {})
                                 local okp, p = pcall(function() return ex:getReadingProgress() end)
-                                if okp and p then progress_fmt = p.formatted end
+                                if okp and p then progress_fmt, progress = p.formatted, p.decimal end
                             end
                         end
                         local dialog
@@ -10490,6 +10490,23 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                         return
                                     end
                                     setPick({ kind = "page" })
+                                end }},
+                            {{ text = mark("full") .. _("Full document"),
+                                callback = function()
+                                    if not consent then explainConsent() return end
+                                    -- (what stands after the reader's page goes along
+                                    -- on their word alone, as the source popup asks it)
+                                    if session_spoiler_free and (progress or 0) < 1 then
+                                        UIManager:show(require("ui/widget/confirmbox"):new{
+                                            text = _("This covers parts you haven't read yet."),
+                                            ok_text = _("Continue"),
+                                            ok_callback = function()
+                                                setPick({ kind = "full", spoiler_consented = true })
+                                            end,
+                                        })
+                                        return
+                                    end
+                                    setPick({ kind = "full" })
                                 end }},
                         }
                         if cur_page > 1 then
@@ -10883,13 +10900,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 if not configuration.features._data_send_asked then
                     local da_kinds, da_amounts = {}, {}
                     if scope_pick and ui_instance and ui_instance.document then
-                        if scope_pick.kind == "page" then
-                            da_kinds[#da_kinds + 1] = "nearby_text"
-                            da_amounts.nearby_text = _("the text of your current page")
-                        else
-                            da_kinds[#da_kinds + 1] = "book_text"
-                            da_amounts.book_text = _("text from this book, the scope you picked")
-                        end
+                        local kind, amount = require("koassistant.ui.book_part").asked(
+                            scope_pick, ui_instance, configuration.features)
+                        da_kinds[#da_kinds + 1] = kind
+                        da_amounts[kind] = amount
                     elseif session_book_tools and ui_instance and ui_instance.document
                             and not xray_context_prefix
                             -- the chip's own rule: eligible (book text not Never, a model
@@ -10980,120 +10994,45 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- "Also send" pick rides the same extraction; the chip never
                 -- renders elsewhere and fresh opens scrub the pick.
                 if scope_pick and ui_instance and ui_instance.document then
-                    local CE = require("koassistant.request.context_extractor")
-                    if scope_pick.kind == "page" then
-                        -- Current visible page: extraction-gating exempt (use_page_text precedent)
-                        local okv, res = pcall(function()
-                            return CE:new(ui_instance, configuration.features or {}):getVisiblePageText()
-                        end)
-                        local text = okv and res and res.text or ""
-                        if text == "" then
-                            UIManager:show(InfoMessage:new{
-                                text = _("Couldn't extract the current page's text. Clear the Scope chip or pick another scope."),
-                                timeout = 4,
-                            })
-                            return
-                        end
-                        scope_block = { label = "Text of the reader's current page:", text = text, kind = "nearby_text" }
-                    else
-                        -- Judged for the provider this Send really goes to (a pending
-                        -- pick re-points it at bake time), for the book's own value and
-                        -- the question's allowance, by the gates module. Runtime
-                        -- requires only (60-cap).
-                        local consent = require("koassistant.request.privacy_gates").allows("book_text",
-                            require("koassistant.request.privacy_gates").context(configuration.features,
-                                send_rv and send_rv.provider
-                                    or require("koassistant.ui.dialogs").effectiveDispatchProvider(
-                                        configuration.features, nil, configuration.provider),
-                                { path = document_path, ui = ui_instance }))
-                        if not consent then
-                            UIManager:show(InfoMessage:new{
-                                text = _("The chosen scope needs book text, which is not allowed for this book. Clear the Scope chip, or allow it in Book Settings → Privacy & Data."),
-                                timeout = 5,
-                            })
-                            return
-                        end
-                        local cur_page = require("koassistant.request.context_extractor").currentPage(ui_instance) or 1
-                        local range, range_reason = require("koassistant.request.scope_resolver").chipScope(
-                            scope_pick, {
-                                current_page = cur_page,
-                                -- A consented beyond-position pick is neither
-                                -- clamped nor rejected (the pick-time ConfirmBox
-                                -- was the decision)
-                                spoiler_free = session_spoiler_free == true
-                                    and not scope_pick.spoiler_consented,
-                            })
-                        if not range then
-                            UIManager:show(InfoMessage:new{
-                                text = range_reason == "beyond_position"
-                                    and _("The chosen section is beyond your current position (spoiler protection is on). Pick another scope.")
-                                    or _("Nothing to include for the chosen scope yet. Pick another scope."),
-                                timeout = 4,
-                            })
-                            return
-                        end
-                        -- Consent (incl. trusted bypass) checked above — pass a resolved flag
-                        local okr, res = pcall(function()
-                            return CE:new(ui_instance, {
-                                enable_book_text_extraction = true,
-                                max_book_text_chars = (configuration.features or {}).max_book_text_chars,
-                            }):getPageRangeText(range.start_page, range.end_page, {})
-                        end)
-                        local text = okr and res and res.text or ""
-                        if text == "" then
-                            UIManager:show(InfoMessage:new{
-                                text = _("Couldn't extract text for the chosen scope. Clear the Scope chip or pick another scope."),
-                                timeout = 4,
-                            })
-                            return
-                        end
-                        local progress_fmt
-                        do
-                            local okp, p = pcall(function()
-                                return CE:new(ui_instance, configuration.features or {}):getReadingProgress()
-                            end)
-                            if okp and p then progress_fmt = p.formatted end
-                        end
-                        progress_fmt = progress_fmt or "?"
-                        -- Prompt text (untranslated, like the other parts labels):
-                        -- self-describing so the model knows exactly what slice it has
-                        -- (smart-retrieval labeling convention).
-                        local label
-                        if scope_pick.kind == "to_position" then
-                            label = string.format(
-                                "Text from the book, from the beginning to the reader's current position (%s):",
-                                progress_fmt)
-                        elseif scope_pick.kind == "from_section" then
-                            label = string.format(
-                                'Text from the book, from the start of the section "%s" to the reader\'s current position (%s):',
-                                scope_pick.title or "", progress_fmt)
-                        elseif scope_pick.kind == "range" then
-                            if range.clamped then
-                                label = string.format(
-                                    'Text from the book, from the section "%s" through "%s", trimmed to the reader\'s current position (%s):',
-                                    scope_pick.from_title or "", scope_pick.to_title or "", progress_fmt)
-                            else
-                                label = string.format(
-                                    'Text from the book, from the section "%s" through "%s":',
-                                    scope_pick.from_title or "", scope_pick.to_title or "")
-                            end
-                        elseif range.clamped then
-                            label = string.format(
-                                'Text of the section "%s" from the book, trimmed to the reader\'s current position (%s):',
-                                scope_pick.title or "", progress_fmt)
-                        else
-                            label = string.format('Text of the section "%s" from the book:',
-                                scope_pick.title or "")
-                        end
-                        scope_block = { label = label, text = text, kind = "book_text" }
-                        if scope_pick.spoiler_consented then
-                            -- One-shot stand-down for THIS request: the reader
-                            -- explicitly included a beyond-position span, so the
-                            -- live spoiler nudge steps aside once (consumed in
-                            -- BookToolRunner.liveSpoilerLine; strays die in
-                            -- _scrubContextFeatures at every entry point)
-                            configuration.features._spoiler_scope_consent = true
-                        end
+                    -- Judged for the provider this Send really goes to (a pending
+                    -- pick re-points it at bake time), for the book's own value and
+                    -- the question's allowance, by the gates module (the page's own
+                    -- text is not judged here). Runtime requires only (60-cap).
+                    if scope_pick.kind ~= "page"
+                            and not require("koassistant.request.privacy_gates").allows("book_text",
+                                require("koassistant.request.privacy_gates").context(configuration.features,
+                                    send_rv and send_rv.provider
+                                        or require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                                            configuration.features, nil, configuration.provider),
+                                    { path = document_path, ui = ui_instance })) then
+                        UIManager:show(InfoMessage:new{
+                            text = _("The chosen scope needs book text, which is not allowed for this book. Clear the Scope chip, or allow it in Book Settings → Privacy & Data."),
+                            timeout = 5,
+                        })
+                        return
+                    end
+                    local why
+                    scope_block, why = require("koassistant.ui.book_part").read(scope_pick, {
+                        ui = ui_instance, features = configuration.features,
+                        protected = session_spoiler_free == true,
+                    })
+                    if not scope_block then
+                        local words = {
+                            page = _("Couldn't extract the current page's text. Clear the Scope chip or pick another scope."),
+                            beyond_position = _("The chosen section is beyond your current position (spoiler protection is on). Pick another scope."),
+                            nothing = _("Nothing to include for the chosen scope yet. Pick another scope."),
+                            empty = _("Couldn't extract text for the chosen scope. Clear the Scope chip or pick another scope."),
+                        }
+                        UIManager:show(InfoMessage:new{ text = words[why], timeout = 4 })
+                        return
+                    end
+                    if scope_pick.spoiler_consented then
+                        -- One-shot stand-down for THIS request: the reader
+                        -- explicitly included a beyond-position span, so the
+                        -- live spoiler nudge steps aside once (consumed in
+                        -- BookToolRunner.liveSpoilerLine; strays die in
+                        -- _scrubContextFeatures at every entry point)
+                        configuration.features._spoiler_scope_consent = true
                     end
                 end
                 local function performSend()
@@ -11263,6 +11202,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             table.insert(parts, sb.label)
                             table.insert(parts, sb.text)
                             table.insert(parts, "")
+                            require("koassistant.ui.book_part").tellCut(history, sb)
                         end
                     elseif configuration.features.is_general_context then
                         -- For general context, no initial context needed
@@ -11413,6 +11353,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             table.insert(parts, hsb.label)
                             table.insert(parts, hsb.text)
                             table.insert(parts, "")
+                            require("koassistant.ui.book_part").tellCut(history, hsb)
                         end
                     end
 
@@ -11715,49 +11656,14 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 end
                 -- Same cost guard as the action path (checkLargeExtractionAndSend);
                 -- here Cancel keeps the dialog open with the typed input intact.
-                -- Model-aware pre-check mirrors the action path (inline require:
-                -- showChatGPTDialog closures sit near the 60-upvalue cap).
-                local scope_cw_note
-                if scope_block then
-                    -- One model id per request (audit B3): the shared resolver, so a
-                    -- nil configuration.model still checks the model that is sent.
-                    local cw_model = require("koassistant.request.model_constraints").dispatchModel(configuration)
-                    local exceeded, window = require("koassistant.request.model_constraints").checkContextWindow(
-                        configuration.provider, cw_model, #scope_block.text)
-                    if exceeded then
-                        scope_cw_note = T(_("This likely exceeds the current model's context window (%1: ~%2K tokens). Pick a smaller scope or switch models."),
-                            cw_model, math.floor(window / 1000))
-                    end
-                end
-                if scope_block
-                        and (#scope_block.text > require("koassistant.core.constants").LARGE_EXTRACTION_THRESHOLD
-                            or scope_cw_note)
-                        and not (configuration.features and configuration.features.suppress_large_extraction_warning) then
-                    local ButtonDialog = require("ui/widget/buttondialog")
-                    local chars_k = math.floor(#scope_block.text / 1000)
-                    local tokens_low = math.floor(#scope_block.text / 4000)
-                    local tokens_high = math.floor(#scope_block.text / 2000)
-                    local warning_dialog
-                    warning_dialog = ButtonDialog:new{
-                        title = T(_("Large text extraction: ~%1K characters (~%2K-%3K tokens). Make sure your model's context window can accommodate this.\n\nYou can pick a smaller scope on the Scope chip, or use KOReader's Hidden Flows to exclude irrelevant content."), chars_k, tokens_low, tokens_high)
-                            .. (scope_cw_note and ("\n\n" .. scope_cw_note) or ""),
-                        buttons = {
-                            {{
-                                text = _("Cancel"),
-                                callback = function()
-                                    UIManager:close(warning_dialog)
-                                end,
-                            }},
-                            {{
-                                text = _("Continue"),
-                                callback = function()
-                                    UIManager:close(warning_dialog)
-                                    dispatchSend()
-                                end,
-                            }},
-                        },
-                    }
-                    UIManager:show(warning_dialog)
+                -- One model id per request (audit B3): the shared resolver, so a
+                -- nil configuration.model still checks the model that is sent.
+                -- (inline requires: the 60-upvalue cap)
+                if scope_block and require("koassistant.ui.book_part").askSize(plugin, scope_block, {
+                        features = configuration.features, provider = configuration.provider,
+                        model = require("koassistant.request.model_constraints").dispatchModel(configuration),
+                        smaller = _("You can pick a smaller scope on the Scope chip, or use KOReader's Hidden Flows to exclude irrelevant content."),
+                    }, dispatchSend) then
                     return
                 end
                 dispatchSend()

@@ -730,7 +730,7 @@ end)
 -- and run on the real gates.
 TestRunner:test("the Scope chip's picker judges its rows for the provider the Send goes to", function()
     local block = dialogs_src:match(
-        "(local send_provider = require%(\"koassistant%.ui%.dialogs\"%)%.effectiveDispatchProvider%(.-)\n%s*local progress_fmt\n")
+        "(local send_provider = require%(\"koassistant%.ui%.dialogs\"%)%.effectiveDispatchProvider%(.-)\n%s*local progress_fmt, progress\n")
     TestRunner:assertTrue(block, "the picker's provider and its book-text question")
     local picker = assert(load("local feats, configuration, document_path, ui_instance = ...\n"
         .. block .. "\nreturn consent, send_provider", "the scope picker"))
