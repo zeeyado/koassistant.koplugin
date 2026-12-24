@@ -154,6 +154,7 @@ Registry.SETTINGS_SUBKEYS = {
         "_qs_layout_v2",
         "_minimal_popup_prev_mode",  -- QS tile ON/OFF toggle: which on-state to restore (main.lua)
         "_image_gen_action_v1",  -- old Show-Generate-Image toggle → action dismissal seed (main.lua initSettings)
+        "_highlight_buttons_in_list_v1",  -- the switches of Chat/Action and Add to Notebook moved into the highlight menu's list (B1037, main.lua initSettings)
         "_kimi_region_migrated", -- pre-split kimi keys stamped kimi_region="china" (main.lua initSettings, 2026-08-14)
         "setup_wizard_completed",                            -- top-level (see TOPLEVEL_SUBKEYS)
         -- Setup Wizard v2 (koassistant/ui/setup_wizard.lua, 2026-08-11; inert

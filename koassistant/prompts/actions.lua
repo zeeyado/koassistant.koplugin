@@ -86,8 +86,8 @@ local Constants = require("koassistant.core.constants")
 --   popup_only       - With menu_button: a button of the dictionary popup alone
 --                      (lookup_chat); the highlight menu's manager does not list it.
 --   menu_only        - With menu_button: a button of the highlight menu alone
---                      (page_select, quick_switch); the dictionary popup's manager does
---                      not list it.
+--                      (page_select, quick_switch, selection_chat, add_to_notebook); the
+--                      dictionary popup's manager does not list it.
 --   keeps_koa_mark   - The button keeps its (KOA) mark where the reader marks only the
 --                      names KOReader has too (Constants.koaLabel): it stands among
 --                      KOReader's own buttons under a name that says nothing of this
@@ -101,12 +101,17 @@ local Constants = require("koassistant.core.constants")
 --                      an EPUB's page (koassistant/chat/chat_pictures.lua) (optional)
 --   menu_button      - A button of the highlight menu and the dictionary popup, not an
 --                      action on the selection (model_switch, quick_switch, page_select,
---                      lookup_chat): placed, moved and removed as the actions of that
---                      list are; the input dialogs, the menu of text selected in a window
---                      and the bypass pickers leave it out
+--                      selection_chat, add_to_notebook, lookup_chat): placed, moved and
+--                      removed as the actions of that list are; the input dialogs, the
+--                      menu of text selected in a window and the bypass pickers leave it
+--                      out
 --   goes_first       - It goes first when added to a list (model_switch), not last
 --   goes_after       - It goes after this one when added to a list (quick_switch, after
 --                      the model button), first where that one is not in the list
+--   after_actions    - It stands at the end of the highlight menu's list, after the
+--                      actions: what is added later goes before it, and of two the one
+--                      with the higher number is last (add_to_notebook 1,
+--                      selection_chat 2). Show quick actions off leaves it in the menu
 --   section_subject  - The prompt's first "{title}"{author_clause} is what the action works
 --                      on: a run on one section names the section there instead of the
 --                      whole work (Actions.scopedPrompt; the built-ins that can run on a
@@ -823,6 +828,40 @@ Use plain language first, adding the technical term in parentheses when it helps
         context = "highlight",
         local_handler = "page_select",
         local_note = _("A button, not an action: nothing is sent until you pick an action for the picture or send a message about it. The highlight menu can show it; the tool is also in Quick Actions, and can have a gesture of its own."),
+        menu_button = true,
+        menu_only = true,
+        exclude_from_compact = true,
+        no_duplicate = true,
+        builtin = true,
+    },
+    -- Chat/Action and Add to Notebook (B1037): the two buttons of the highlight
+    -- menu that had switches of their own until v0.27, now members of its list
+    -- like the others (ActionService.adoptHighlightButtons moved the switches
+    -- over once). main.lua draws both; the menu on a picture from the page has
+    -- Chat/Action too, where the list has it (picture_menu.lua).
+    selection_chat = {
+        id = "selection_chat",
+        text = _("Chat/Action"),
+        description = _("Opens the input window on what you selected: type a question about it, or pick any of your highlight actions."),
+        context = "highlight",
+        local_handler = "selection_chat",
+        in_highlight_menu = 99,  -- last
+        after_actions = 2,
+        local_note = _("A button, not an action: nothing is sent until you send a message or run an action in the window it opens. The highlight menu shows it, and so does the menu on something you picked with Select from Page."),
+        menu_button = true,
+        menu_only = true,
+        exclude_from_compact = true,
+        no_duplicate = true,
+        builtin = true,
+    },
+    add_to_notebook = {
+        id = "add_to_notebook",
+        text = _("Add to Notebook"),
+        description = _("Saves the selected text to this book's notebook, with the page and the time. The notebook is created if there is none yet."),
+        context = "highlight",
+        local_handler = "add_to_notebook",
+        after_actions = 1,
+        local_note = _("A button, not an action: it sends nothing. The highlight menu can show it."),
         menu_button = true,
         menu_only = true,
         exclude_from_compact = true,

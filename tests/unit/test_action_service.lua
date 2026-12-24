@@ -756,13 +756,13 @@ local function runInputInjectionTests()
     -- buildDefaultFromFlags sorts by the numeric in_highlight_menu values with
     -- no tiebreaker, so a future duplicate/gap in those hand-edited literals
     -- would ship a nondeterministic order silently — this pins the exact set.
-    TestRunner:test("fresh highlight-menu defaults: model button first, conditional rows last", function()
+    TestRunner:test("fresh highlight-menu defaults: model button first, conditional rows late, Chat/Action last", function()
         local service = createService({})
         local result = service:getHighlightMenuActions()
         -- xray_lookup (requires_xray_cache) is conditional, so it sits near the
-        -- end, where a hidden row skews no position but the last one's.
+        -- end, where a hidden row skews no position but the last ones'.
         local expected = { "model_switch", "translate", "explain", "quick_explain", "summarize",
-            "quick_define", "dictionary", "xray_lookup", "image_gen" }
+            "quick_define", "dictionary", "xray_lookup", "image_gen", "selection_chat" }
         TestRunner:assertEqual(#result, #expected, "exactly " .. #expected .. " default rows")
         for i, id in ipairs(expected) do
             TestRunner:assertEqual(result[i], id, "row " .. i .. " is " .. id)
@@ -822,7 +822,7 @@ end
 local function runModelButtonTests()
     print("\n--- The model button (model_switch) ---")
 
-    TestRunner:test("added to either menu it goes first; an action still goes last", function()
+    TestRunner:test("added to either menu it goes first; an action goes to the end", function()
         local data = {
             highlight_menu_actions = { "translate", "explain" },
             -- removed once, so the default does not bring it back by itself
@@ -837,7 +837,7 @@ local function runModelButtonTests()
         local hl = service:getHighlightMenuActions()
         TestRunner:assertEqual(hl[1], "model_switch", "highlight menu: first")
         TestRunner:assertEqual(hl[2], "translate", "highlight menu: the rest keep their order")
-        TestRunner:assertEqual(hl[#hl], "eli5", "highlight menu: an action last")
+        TestRunner:assertEqual(hl[#hl - 1] .. " " .. hl[#hl], "eli5 selection_chat", "highlight menu: an action before Chat/Action")
         service:addToDictionaryPopup("model_switch")
         service:addToDictionaryPopup("eli5")
         local dp = service:getDictionaryPopupActions()
@@ -894,10 +894,10 @@ local function runPageSelectButtonTests()
             :getHighlightMenuActions(), "page_select"), false, "an existing list")
     end)
 
-    TestRunner:test("added it goes last, moves like an action, and goes again", function()
+    TestRunner:test("added it goes to the end, moves like an action, and goes again", function()
         local service = createService({ highlight_menu_actions = { "explain", "translate" },
             -- (whether Generate Image shows asks the image providers: not here)
-            _dismissed_highlight_menu_actions = { "image_gen" } })
+            _dismissed_highlight_menu_actions = { "image_gen", "selection_chat" } })
         service:addToHighlightMenu("page_select")
         local list = service:getHighlightMenuActions()
         TestRunner:assertEqual(list[#list], "page_select", "last (the model button alone goes first)")
@@ -922,6 +922,108 @@ local function runPageSelectButtonTests()
         end
         local button = Actions.getById("page_select")
         TestRunner:assertEqual(ActionService.takesPicture(button), false, "nor the picture's own menu")
+    end)
+end
+
+-- Chat/Action and Add to Notebook are entries of the highlight menu's list like
+-- the others (B1037); until v0.27 each had a switch of its own and stood after it
+local function runSelectionButtonsTests()
+    print("\n--- Chat/Action and Add to Notebook in the highlight menu's list ---")
+
+    local SHIPPED = "model_switch translate explain quick_explain summarize quick_define dictionary xray_lookup image_gen"
+    local function split(text)
+        local list = {}
+        for id in text:gmatch("%S+") do list[#list + 1] = id end
+        return list
+    end
+    local function menuOf(data) return table.concat(createService(data):getHighlightMenuActions(), " ") end
+
+    TestRunner:test("Chat/Action stands last, in a list as shipped and in a reader's own; Add to Notebook is there to add", function()
+        TestRunner:assertEqual(menuOf({}), SHIPPED .. " selection_chat")
+        TestRunner:assertEqual(menuOf({ highlight_menu_actions = split("image_gen dictionary model_switch translate explain quick_explain summarize quick_define xray_lookup") }),
+            "image_gen dictionary model_switch translate explain quick_explain summarize quick_define xray_lookup selection_chat")
+        TestRunner:assertEqual(menuOf({ highlight_menu_actions = split("explain"), _dismissed_highlight_menu_actions = split(SHIPPED .. " selection_chat") }),
+            "explain", "taken out it stays out")
+    end)
+
+    TestRunner:test("what is added goes before them while they are last, and to the end where the reader moved them", function()
+        local function added(list, ids)
+            local data = { highlight_menu_actions = split(list), _dismissed_highlight_menu_actions = split(SHIPPED .. " selection_chat") }
+            local service = createService(data)
+            for id in ids:gmatch("%S+") do service:addToHighlightMenu(id) end
+            return table.concat(service:getHighlightMenuActions(), " ")
+        end
+        TestRunner:assertEqual(added("explain selection_chat", "eli5 page_select"), "explain eli5 page_select selection_chat")
+        TestRunner:assertEqual(added("explain selection_chat", "add_to_notebook eli5"), "explain eli5 add_to_notebook selection_chat")
+        TestRunner:assertEqual(added("explain add_to_notebook", "selection_chat eli5"), "explain eli5 add_to_notebook selection_chat")
+        TestRunner:assertEqual(added("selection_chat explain", "eli5"), "selection_chat explain eli5")
+        TestRunner:assertEqual(added("selection_chat explain", "add_to_notebook eli5"), "selection_chat explain eli5 add_to_notebook")
+        TestRunner:assertEqual(added("selection_chat", "model_switch quick_switch"), "model_switch quick_switch selection_chat")
+    end)
+
+    TestRunner:test("a new default of a later release joins the actions, not the end", function()
+        -- (a list shorter than the place its flag names)
+        TestRunner:assertEqual(menuOf({ highlight_menu_actions = split("explain selection_chat"),
+            _dismissed_highlight_menu_actions = split("model_switch translate quick_explain summarize quick_define dictionary xray_lookup") }),
+            "explain image_gen selection_chat")
+    end)
+
+    -- What a reader saw before the move: the list, then each button by its switch
+    TestRunner:test("the one move of the two switches changes nobody's menu", function()
+        local own = "translate explain eli5 model_switch quick_explain summarize quick_define dictionary xray_lookup image_gen"
+        local cases = 0
+        for _i, list in ipairs({ false, own, "" }) do
+            for _c, chat in ipairs({ "unset", true, false }) do
+                for _n, notebook in ipairs({ "unset", true, false }) do
+                    local features = { something = 1 }
+                    if chat ~= "unset" then features.show_koassistant_in_highlight = chat end
+                    if notebook ~= "unset" then features.show_notebook_in_highlight = notebook end
+                    local data = { features = features }
+                    if list then data.highlight_menu_actions = split(list) end
+                    if list == "" then data._dismissed_highlight_menu_actions = split(SHIPPED) end
+                    local before = split(list or SHIPPED)
+                    if notebook == true then before[#before + 1] = "add_to_notebook" end
+                    if chat ~= false then before[#before + 1] = "selection_chat" end
+                    ActionService.adoptHighlightButtons(createMockSettings(data), features)
+                    local what = tostring(list) .. ", chat " .. tostring(chat) .. ", notebook " .. tostring(notebook)
+                    TestRunner:assertEqual(menuOf(data), table.concat(before, " "), what)
+                    TestRunner:assertEqual(menuOf(data), table.concat(before, " "), what .. ", read again")
+                    TestRunner:assertNil(features.show_koassistant_in_highlight, "the old switch is gone")
+                    TestRunner:assertNil(features.show_notebook_in_highlight, "and the other one")
+                    TestRunner:assertEqual(features.something, 1)
+                    cases = cases + 1
+                end
+            end
+        end
+        TestRunner:assertEqual(cases, 27)
+    end)
+
+    TestRunner:test("as shipped nothing is written: the list keeps following the plugin's own", function()
+        local data = { features = {} }
+        ActionService.adoptHighlightButtons(createMockSettings(data), data.features)
+        TestRunner:assertNil(data.highlight_menu_actions)
+        TestRunner:assertNil(data._dismissed_highlight_menu_actions)
+    end)
+
+    TestRunner:test("the highlight menu's list alone offers them; Chat/Action has a place on a picture's menu, through picture_menu.lua", function()
+        local service = createService({})
+        local function has(list, id)
+            for _i, entry in ipairs(list) do if entry.action.id == id then return true end end
+            return false
+        end
+        for _i, id in ipairs({ "selection_chat", "add_to_notebook" }) do
+            TestRunner:assertTrue(has(service:getAllHighlightActionsWithMenuState(), id), id .. ": the highlight menu's manager")
+            TestRunner:assertEqual(has(service:getAllHighlightActionsWithPopupState(), id), false, id .. ": the dictionary popup's")
+            TestRunner:assertEqual(has(service:getAllHighlightActionsWithSelectionMenuState(), id), false, id .. ": text selected in a window")
+            for _k, ctx in ipairs({ "highlight", "xray_chat" }) do
+                TestRunner:assertEqual(has(service:getAllActionsWithInputState(ctx), id), false, id .. ": an input window, " .. ctx)
+            end
+            local button = Actions.getById(id)
+            TestRunner:assertEqual(ActionService.takesPicture(button), false, id)
+            TestRunner:assertNil(ActionService.getInputContextForAction(button), id)
+        end
+        TestRunner:assertEqual(Actions.getById("selection_chat").text, "Chat/Action")
+        TestRunner:assertEqual(Actions.getById("add_to_notebook").text, "Add to Notebook")
     end)
 end
 
@@ -1485,6 +1587,7 @@ local function runAll()
     runOrderingAndContextTests()
     runModelButtonTests()
     runPageSelectButtonTests()
+    runSelectionButtonsTests()
     runQuickSwitchTests()
     runCustomActionsFileTests()
     runDeleteGesturesTests()

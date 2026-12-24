@@ -348,13 +348,8 @@ TestRunner:test("Translate Page on a page with no text says so and asks nothing"
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("the two buttons of the highlight menu that take the selection themselves ask first too", function()
-    for _i, id in ipairs({ "koassistant_dialog", "koassistant_add_notebook" }) do
-        local s = assert(main_src:find('addToHighlightDialog("' .. id .. '"', 1, true))
-        local e = assert(main_src:find("\n    end)\n", s, true))
-        TestRunner:assertTrue(main_src:sub(s, e):find("self:_saidNoText(selected_text, nil, ", 1, true) ~= nil, id)
-    end
-end)
+-- (Chat/Action and Add to Notebook, which take the selection themselves, say so
+-- too: test_action_buttons.lua)
 
 -- The wiring a cut cannot show
 TestRunner:test("the wrappers are installed at the plugin's start and at reader-ready; the row is in Translate Settings", function()
@@ -362,7 +357,7 @@ TestRunner:test("the wrappers are installed at the plugin's start and at reader-
     TestRunner:assertEqual(installs, 2, "installed where the other wrappers of the highlight module are")
     -- the highlight menu's buttons and the take-over share the one capture
     local slots = cut("registerHighlightMenuActions")
-    TestRunner:assertTrue(slots:find("self:runOnSelection(action, reader_highlight_instance, variant, cur_features)", 1, true) ~= nil,
+    TestRunner:assertTrue(slots:find("self:runOnSelection(action, reader_highlight_instance, variant, menu.features)", 1, true) ~= nil,
         "a button of the highlight menu runs through runOnSelection")
     TestRunner:assertTrue(slots:find("fetchSelectionContextWindow", 1, true) == nil, "and captures nothing by itself")
     local SettingsSchema = require("koassistant.ui.settings_schema")

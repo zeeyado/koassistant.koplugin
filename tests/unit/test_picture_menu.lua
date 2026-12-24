@@ -1177,9 +1177,12 @@ end)
 
 TestRunner:test("the menu's list is the highlight menu's, then Read as Text; on a figure the two that are made for it come first", function()
     local service, off = { asked = nil }, {}
+    local list = { "translate", "dictionary", "explain" }
     function service:getHighlightMenuActionObjects(has_book, file)
         self.asked = tostring(has_book) .. " " .. tostring(file)
-        return { Actions.getById("translate"), Actions.getById("dictionary") or { id = "d", compact_view = true, context = "highlight" }, explain }
+        local actions = {}
+        for i, id in ipairs(list) do actions[i] = id == "explain" and explain or Actions.getById(id) end
+        return actions
     end
     function service:getAction(_ctx, id) local a = Actions.getById(id) a.enabled = not off[id] return a end
     plugin.action_service = service
@@ -1203,6 +1206,20 @@ TestRunner:test("the menu's list is the highlight menu's, then Read as Text; on 
     off.read_as_text = nil
     ids(picture("item"))    -- (the shipped actions are on again for the tests that follow)
     TestRunner:assertEqual(service.asked, "true " .. BOOK)
+
+    -- the buttons of the highlight menu that are no action: the model's, Quick
+    -- Answer's and Chat/Action have their place here too, where the reader has them
+    list = { "model_switch", "quick_switch", "translate", "page_select", "explain", "image_gen", "add_to_notebook", "selection_chat" }
+    local PAGE, FIGURE = picture("page"), picture("item")
+    TestRunner:assertEqual(ids(PAGE), "model_switch,quick_switch,translate,explain,read_as_text,selection_chat")
+    TestRunner:assertEqual(ids(FIGURE), "model_switch,quick_switch,explain_figure,read_as_text,translate,explain,selection_chat")
+    list = { "selection_chat", "translate", "model_switch", "explain" }
+    TestRunner:assertEqual(ids(PAGE), "selection_chat,translate,model_switch,explain,read_as_text", "in the reader's order")
+    TestRunner:assertEqual(ids(FIGURE), "explain_figure,read_as_text,selection_chat,translate,model_switch,explain")
+    list = { "translate" }
+    TestRunner:assertEqual(ids(PAGE), "translate,read_as_text", "Chat/Action taken out of the list is not here either")
+    list = { "model_switch" }
+    TestRunner:assertEqual(ids(FIGURE), "model_switch,explain_figure,read_as_text")
 end)
 
 -- The picture menu over a picking screen that counts what is done to it
@@ -1230,7 +1247,8 @@ end
 TestRunner:test("the menu of a word: what else the tap can mean, the actions, KOReader's dictionary, and the door to the list", function()
     local choices = wordChoices()
     local record = wordPicked()
-    local picker, bb = menuOn({ explain, Actions.getById("dictionary"), Actions.getById("xray_lookup") }, record, choices[1])
+    local picker, bb = menuOn({ explain, Actions.getById("dictionary"), Actions.getById("xray_lookup"), Actions.getById("selection_chat") },
+        record, choices[1])
     TestRunner:assertEqual(titleOf(rec:top()), "Word on page 12")
     local rows = {}
     for i, row in ipairs(rec:top().buttons) do
@@ -1263,6 +1281,46 @@ TestRunner:test("a formula: the sign that was touched can be taken instead; it i
     has(all, "○ Word | ● Formula")
     hasNot(all, "ictionary")
     has(all, "Explain")
+end)
+
+TestRunner:test("the model's button and Quick Answer's: the menu stays, and its buttons say what a tap does now", function()
+    local ModelSwitch = require("koassistant.ui.model_switch")
+    local BookSettings = require("koassistant.books.book_settings")
+    local model = "m-1"
+    local saved = { ModelSwitch.show, plugin.getCurrentModel, plugin._openBookDS, BookSettings.toggleQuickAnswer, ActionService.tapIndicatorOpts }
+    local changed
+    ModelSwitch.show = function(_plugin, on_switched) changed = on_switched end
+    plugin.getCurrentModel = function() return model end
+    plugin._openBookDS = function() return nil end
+    BookSettings.toggleQuickAnswer = function() stored.quick_answer_default = not stored.quick_answer_default end
+    ActionService.tapIndicatorOpts = function(_plugin, features) return { quick_on = features.quick_answer_default == true, usable = {} } end
+    local ok, err = pcall(function()
+        local record = picture("page")
+        local picker, bb = menuOn({ Actions.getById("model_switch"), Actions.getById("quick_switch"), explain, Actions.getById("selection_chat") }, record)
+        stored.enable_data_access_indicators = true
+        local menu = rec:top()
+        function menu:getButtonById(id)
+            for _i, row in ipairs(self.buttons) do
+                for _k, b in ipairs(row) do
+                    if b.id == id then
+                        b.setText = b.setText or function(this, text) this.text = text end
+                        return b
+                    end
+                end
+            end
+        end
+        has(table.concat(rec:texts(), " | "), "Model: m-1 | Quick Answer: Off | Explain | ")
+        rec:tap("Quick Answer: Off")
+        has(table.concat(rec:texts(menu), " | "), "Model: m-1 | Quick Answer: On | Explain " .. ActionService.MARKS.quick .. " | ")
+        rec:tap("Model: m-1")
+        model = "m-2"
+        changed()
+        has(table.concat(rec:texts(menu), " | "), "Model: m-2 | Quick Answer: On | ")
+        TestRunner:assertTrue(rec:top() == menu and picker.closed == 0 and bb.freed == 0 and Pictures.has(record), "nothing is closed, the pick is kept")
+    end)
+    ModelSwitch.show, plugin.getCurrentModel, plugin._openBookDS, BookSettings.toggleQuickAnswer, ActionService.tapIndicatorOpts =
+        saved[1], saved[2], saved[3], saved[4], saved[5]
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("a passage has no other meaning and no dictionary", function()
@@ -1389,7 +1447,7 @@ TestRunner:test("an action on the menu and Chat/Action run on the picture, with 
     reset({ _picture_notice_seen = true })
     local service = plugin.action_service
     plugin.action_service = {
-        getHighlightMenuActionObjects = function() return { explain } end,
+        getHighlightMenuActionObjects = function() return { explain, Actions.getById("selection_chat") } end,
         getAction = function() return nil end,
     }
     local saved = { Dialogs.executeDirectAction, Dialogs.showChatGPTDialog, plugin._checkRequirements }

@@ -538,33 +538,38 @@ local function isFigure(record)
     return record.kind ~= "page" and not record.words and (record.unit or "figure") == "figure"
 end
 
---- The menu's actions: what the reader keeps in the highlight menu, in its
---- order, as far as it can run on this picture, then Read as Text. On a figure
---- the two that are made for it stand before the others: Explain Figure, Read
---- as Text.
+--- The menu's buttons: what the reader keeps in the highlight menu, in its
+--- order, as far as it can be had on this picture (Add to Notebook has no text
+--- here: Read as Text's answer does), and Read as Text at the end of the
+--- actions. On a figure the two that are made for it stand before the others:
+--- Explain Figure, Read as Text.
 --- @param record table  the pick's: a word or a few can be looked up too
 --- @return table { action, ... }
 function PictureMenu.actions(plugin, record)
     local ActionService = require("koassistant.prompts.action_service")
+    local isSwitch = require("koassistant.ui.action_buttons").isSwitch
     local service = plugin.action_service
     local list = {}
-    local function add(id)
+    local function add(at, id)
         local action = service:getAction("highlight", id)
-        if action and action.enabled then list[#list + 1] = action end
-    end
-    local figure = isFigure(record)
-    if figure then
-        add("explain_figure")
-        add("read_as_text")
+        if action and action.enabled then table.insert(list, at, action) end
     end
     local file = openBook(plugin.ui)
     for _idx, action in ipairs(service:getHighlightMenuActionObjects(file ~= nil, file)) do
-        if ActionService.takesPicture(action, record)
-                or action.local_handler == "xray_lookup" and Pictures.isFewWords(record) then
+        local kind = action.local_handler
+        if ActionService.takesPicture(action, record) or isSwitch(action) or kind == "selection_chat"
+                or kind == "xray_lookup" and Pictures.isFewWords(record) then
             list[#list + 1] = action
         end
     end
-    if not figure then add("read_as_text") end
+    if isFigure(record) then
+        local first = 1
+        while list[first] and isSwitch(list[first]) do first = first + 1 end
+        add(first, "read_as_text")
+        add(first, "explain_figure")
+    else
+        add(ActionService.endPlace(list), "read_as_text")
+    end
     return list
 end
 
@@ -606,7 +611,7 @@ end
 -- @param rows function(menu) -> rows of buttons. menu.use(fn, ...) closes the menu and
 --   the picking screen and calls fn; menu.leave(show) closes the menu for a screen of
 --   its own, the pick kept: show(back) returns what closes that screen, back() brings
---   the menu again
+--   the menu again; menu.window() is the open menu
 local function menuOn(pick, picker, rows)
     local record, bb = pick.record, pick.bb
     local dialog
@@ -625,6 +630,7 @@ local function menuOn(pick, picker, rows)
         gone(used)
     end
     local menu = {}
+    function menu.window() return dialog end
     function menu.use(fn, ...)
         close(true)
         picker:close()
@@ -668,27 +674,30 @@ local function menuOn(pick, picker, rows)
     return dialog
 end
 
---- The menu on a pick: the actions, a chat, and the door to the list they come from.
+--- The menu on a pick: the buttons of the highlight menu that a picture can have,
+--- KOReader's dictionary for a word, and the door to the list they come from.
 --- @param pick table  PageCapture.take's, with `what` = what was picked
 --- @param picker table  the picking screen, open underneath
 function PictureMenu.show(plugin, pick, picker)
-    local ActionService = require("koassistant.prompts.action_service")
+    local ActionButtons = require("koassistant.ui.action_buttons")
     local record = pick.record
     return menuOn(pick, picker, function(menu)
-        local features = plugin.settings:readSetting("features") or {}
-        -- (what the marks on the buttons say, read once per menu)
-        local marks = ActionService.tapIndicatorOpts(plugin, features)
+        local list = PictureMenu.actions(plugin, record)
+        local buttons = ActionButtons.new(plugin, list, { window = menu.window })
         local flat = {}
-        for _idx, action in ipairs(PictureMenu.actions(plugin, record)) do
+        for i, action in ipairs(list) do
             local function run(variant)
-                if action.local_handler then
+                if action.local_handler == "selection_chat" then
+                    menu.use(PictureMenu.chat, plugin, pick)
+                elseif action.local_handler then
                     menu.use(PictureMenu.lookUp, plugin, action, pick)
                 else
                     menu.use(PictureMenu.run, plugin, action, pick, variant)
                 end
             end
-            flat[#flat + 1] = {
-                text = ActionService.getActionDisplayText(action, features, marks),
+            flat[i] = buttons:switch(i) or {
+                id = ActionButtons.id(i),
+                text = buttons:text(action),
                 callback = function() run(nil) end,
                 hold_callback = function()
                     require("koassistant.ui.action_hold").show(plugin, action, {
@@ -700,7 +709,6 @@ function PictureMenu.show(plugin, pick, picker)
                 end,
             }
         end
-        flat[#flat + 1] = { text = _("Chat/Action"), callback = function() menu.use(PictureMenu.chat, plugin, pick) end }
         local rows = {}
         for i = 1, #flat, 2 do rows[#rows + 1] = { flat[i], flat[i + 1] } end
         if Pictures.isFewWords(record) then

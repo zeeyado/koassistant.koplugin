@@ -869,10 +869,10 @@ TestRunner:test("every call of getActionDisplayText hands in the state, or says 
     end
     list:close()
     TestRunner:eq(#bad, 0, "a call with no state and no reason: " .. table.concat(bad, " | "))
-    TestRunner:eq(with_state, 19, "ten places a tap runs an action (the input window's two, the highlight menu, "
-        .. "the lookup window on both KOReader APIs and once a model is picked in it, Quick Actions, the file browser, "
-        .. "the dictionary popup, the menu on a picture of the page) and nine lists that name them (the action "
-        .. "manager's seven, the two bypass pickers); a new one changes this count")
+    TestRunner:eq(with_state, 18, "nine places a tap runs an action (the input window's two, the highlight menu and the "
+        .. "menu on a picture of the page in one, action_buttons.lua, the lookup window on both KOReader APIs and once a "
+        .. "model is picked in it, Quick Actions, the file browser, the dictionary popup) and nine lists that name them "
+        .. "(the action manager's seven, the two bypass pickers); a new one changes this count")
     TestRunner:eq(static, 2, "the lookup window's chat button, on both KOReader APIs: no request of its own")
 end)
 

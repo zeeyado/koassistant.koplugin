@@ -2984,40 +2984,18 @@ local SettingsSchema = {
                     type = "header",
                     text = _("Highlight menu"),
                 },
-                {
-                    id = "show_koassistant_in_highlight",
-                    type = "toggle",
-                    text = _("Show Chat/Action button"),
-                    path = "features.show_koassistant_in_highlight",
-                    default = true,
-                    help_text = _("Add the main 'Chat/Action' button to the highlight menu. Takes effect the next time the menu opens."),
-                },
+                -- (No button of this menu has a switch of its own: each is an entry of
+                -- Highlight Menu Actions below. Generate Image's switch went on
+                -- 2026-08-13, Chat/Action's and Add to Notebook's with v0.27
+                -- (B1037); main.lua's initSettings moved what a reader had set.)
                 {
                     id = "show_quick_actions_in_highlight",
                     type = "toggle",
                     text = _("Show quick actions"),
                     path = "features.show_quick_actions_in_highlight",
                     default = true,
-                    help_text = _("Add action shortcuts (Explain, Translate, etc.) to the highlight menu. Takes effect the next time the menu opens."),
+                    help_text = _("Show your actions (Explain, Translate and the others) in the highlight menu. With this off, only Chat/Action and Add to Notebook are left in it, as far as they are ticked in Highlight Menu Actions. Takes effect the next time the menu opens."),
                 },
-                {
-                    id = "show_notebook_in_highlight",
-                    type = "toggle",
-                    text = _("Show Add to Notebook button"),
-                    path = "features.show_notebook_in_highlight",
-                    -- Opt-in since the A9 follow-up 2026-08-17 (pare-down;
-                    -- read pattern in main.lua is `== true` to match)
-                    default = false,
-                    help_text = _("Add an 'Add to notebook' button to the highlight menu, saving the selected text directly to this book's notebook. Takes effect the next time the menu opens."),
-                },
-                -- (The model button (#86) is the model_switch entry of the two
-                -- action editors below, not a toggle: added there, it goes first.
-                -- The Quick Answer button (B1051) is the quick_switch entry of the
-                -- highlight menu's, Select from Page (B1037) the page_select one.)
-                -- (The old "Show Generate Image button" toggle is retired:
-                -- image generation is the image_gen ACTION since 2026-08-13 —
-                -- visibility/order via Highlight Menu Actions below; an
-                -- explicit old OFF was migrated to a menu dismissal.)
                 {
                     id = "show_koa_suffix_in_highlight",
                     type = "dropdown",
@@ -3033,7 +3011,7 @@ local SettingsSchema = {
                     text = _("Highlight Menu Actions"),
                     callback = "showHighlightMenuManager",
                     keep_menu_open = true,
-                    help_text = _("Choose which actions appear in the highlight menu, and in which order. The model button (Switch model), Quick Answer and Select from Page can stand among them. Changes take effect the next time the menu opens (up to 30 shown)."),
+                    help_text = _("Choose which of KOAssistant's buttons appear in the highlight menu, and in which order: your actions, Chat/Action, Add to Notebook, the model button (Switch model), Quick Answer and Select from Page. Changes take effect the next time the menu opens (up to 32 shown)."),
                     separator = true,
                 },
                 -- Dictionary popup

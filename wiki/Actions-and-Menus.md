@@ -336,10 +336,11 @@ In the highlight menu, KOAssistant's buttons sit among KOReader's own. A button 
 
 **Managing the menu:**
 
-- Settings → Menus & Buttons → Highlight Menu Actions lists every highlight action; ✓ and a number mark the ones in the menu, in order (up to 30 shown).
+- Settings → Menus & Buttons → Highlight Menu Actions lists every highlight action; ✓ and a number mark the ones in the menu, in order (up to 32 shown).
 - Tap an action to add it to the menu or remove it; hold one that is in the menu to move it up or down.
 - Default actions can be removed (they won't come back on their own).
-- Three entries are buttons rather than actions. **Switch model** ([below](#the-model-button)) is in the menu as shipped; the other two are there once you add them. **Quick Answer** turns short, fast answers on or off ([below](#the-quick-answer-button)). **Select from Page** shows the page with a frame around your selection, to send a picture of it ([Select from Page](Select-from-Page)).
+- Five entries are buttons rather than actions. Two are in the menu as shipped: **Switch model** ([below](#the-model-button)), the first, and **Chat/Action**, the last, which opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on your selection. Three are there to add: **Quick Answer** turns short, fast answers on or off ([below](#the-quick-answer-button)), **Select from Page** shows the page with a frame around your selection, to send a picture of it ([Select from Page](Select-from-Page)), and **Add to Notebook** saves the selected text straight to this book's notebook ([Saving to a notebook](Conversations-Notebooks-and-Export#saving-to-a-notebook)).
+- What you add goes to the end of the actions: before Chat/Action, as long as that is last.
 - Freeform chat is always available through the **Send** button of the input dialog.
 
 Changes take effect the next time the highlight menu opens.
@@ -369,7 +370,7 @@ Tick **Quick Answer** in Settings → Menus & Buttons → Highlight Menu Actions
 - **"(book)"** after the value means that this book has a value of its own, which is what counts here. A tap then changes your other books alone, and says so.
 - **Long-press** it for **Quick Answer settings…** (on or off for this book or for all books, and **Preset settings…** for what Quick changes), **Remove from the highlight menu** and **Other placements…**.
 
-> **Prefer a cleaner menu?** You can turn off KOAssistant's highlight menu integration entirely in Settings → Menus & Buttons. **Show Chat/Action button** (the main button) and **Show quick actions** (the action shortcuts such as Translate and Explain) have separate toggles. There is also **Show Add to Notebook button** (to save selected text straight to the book's notebook), off by default. Generate Image, Quick Answer and Select from Page have no switch here: add or remove them in Highlight Menu Actions.
+> **Prefer a cleaner menu?** In Settings → Menus & Buttons, turn off **Show quick actions**: of KOAssistant's buttons only **Chat/Action** is left (and **Add to Notebook**, if you added it). To take KOAssistant out of the highlight menu altogether, untick those two in Highlight Menu Actions as well.
 
 ## Menus & Buttons
 
@@ -377,14 +378,12 @@ Tick **Quick Answer** in Settings → Menus & Buttons → Highlight Menu Actions
 
 ### Highlight menu
 
-- **Show Chat/Action button** (on): the main **Chat/Action** button, which opens the input dialog. Takes effect the next time the menu opens.
-- **Show quick actions** (on): the action buttons (Explain, Translate and the rest of Highlight Menu Actions, the model button included).
-- **Show Add to Notebook button** (off): an **Add to notebook** button that saves the selected text straight to this book's notebook.
+- **Show quick actions** (on): your actions (Explain, Translate and the rest of Highlight Menu Actions), with the model button, Quick Answer and Select from Page. Turned off, only **Chat/Action** and **Add to Notebook** are left in the menu, as far as they are ticked in the list below. Takes effect the next time the menu opens.
 - **(KOA) Mark** (Only names KOReader has too): which of KOAssistant's buttons end with "(KOA)", to tell them apart from KOReader's own. **Only names KOReader has too** marks only a button whose name one of KOReader's own buttons has as well, such as Translate and Dictionary; Explain and the rest read without the mark. **Every KOAssistant button** marks all of them. **Never** marks none.
-- **Highlight Menu Actions**: which actions appear, and their order (up to 30 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray (only when the book has an X-Ray), Generate Image. Two more buttons are there to add: **Quick Answer**, the switch for short, fast answers ([The Quick Answer button](#the-quick-answer-button)), and **Select from Page**, which shows the page with a frame around your selection, to send a picture of a scanned page, a table, a formula or a figure ([Select from Page](Select-from-Page)). See [Highlight menu actions](#highlight-menu-actions).
+- **Highlight Menu Actions**: which buttons appear, and their order (up to 32 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray (only when the book has an X-Ray), Generate Image, and **Chat/Action**, which opens the input dialog. Three more buttons are there to add: **Quick Answer**, the switch for short, fast answers ([The Quick Answer button](#the-quick-answer-button)), **Select from Page**, which shows the page with a frame around your selection, to send a picture of a scanned page, a table, a formula or a figure ([Select from Page](Select-from-Page)), and **Add to Notebook**, which saves the selected text straight to this book's notebook. See [Highlight menu actions](#highlight-menu-actions).
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png" width="360" alt="Highlight Menu Actions: the actions in the highlight menu, ticked and numbered in order"></a><br>
-<sub>KOAssistant 0.26.0</sub>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png" width="360" alt="Highlight Menu Actions: what is in the highlight menu, ticked and numbered in order, Chat/Action last, and below it what can be added"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 ### Dictionary popup
 

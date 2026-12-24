@@ -1037,6 +1037,25 @@ local function keptWhileFileBroken(service, id)
     return service.custom_actions_error ~= nil and type(id) == "string" and id:match("^config_[%w_]+$") ~= nil
 end
 
+--- Where an action goes that is added at the end of a menu's list: after the
+--- others, before the buttons that stand after the actions (`after_actions`:
+--- Chat/Action last, Add to Notebook before it) as far as those still are last.
+--- @param actions table  the list's actions, in their order
+--- @param action table|nil  the one that is added
+--- @return number its place
+function ActionService.endPlace(actions, action)
+    local rank = action and action.after_actions or 0
+    local at = #actions + 1
+    while at > 1 and (actions[at - 1].after_actions or 0) > rank do at = at - 1 end
+    return at
+end
+
+local function endPlaceOf(service, ids, action)
+    local actions = {}
+    for i, id in ipairs(ids) do actions[i] = service:getAction("highlight", id) or {} end
+    return ActionService.endPlace(actions, action)
+end
+
 -- Process a saved action list: prune stale IDs and inject new flagged defaults
 -- Returns the processed list (may be modified) and whether changes were made
 local function processActionList(service, saved, flag_field, dismissed_key)
@@ -1061,9 +1080,8 @@ local function processActionList(service, saved, flag_field, dismissed_key)
     for _i, id in ipairs(defaults) do
         if not current_set[id] and not dismissed_set[id] then
             local action = service:getAction("highlight", id)
-            local pos = action and action[flag_field] or (#pruned + 1)
-            pos = math.min(pos, #pruned + 1)
-            table.insert(pruned, pos, id)
+            local last = endPlaceOf(service, pruned, action)
+            table.insert(pruned, math.min(action and action[flag_field] or last, last), id)
             current_set[id] = true
         end
     end
@@ -1073,7 +1091,7 @@ end
 
 -- Add an id to a menu list: the model button goes first, among KOAssistant's
 -- buttons, the Quick Answer button after it (first where the model button is
--- not in the list); everything else goes last
+-- not in the list); everything else goes to the end (endPlace)
 local function insertMember(service, list, action_id)
     local action = service:getAction("highlight", action_id)
     if action and action.goes_first then
@@ -1085,8 +1103,38 @@ local function insertMember(service, list, action_id)
         end
         table.insert(list, at + 1, action_id)
     else
-        table.insert(list, action_id)
+        table.insert(list, endPlaceOf(service, list, action), action_id)
     end
+end
+
+--- Chat/Action and Add to Notebook had switches of their own until v0.27 (Show
+--- Chat/Action button, Show Add to Notebook button) and stood after the list's
+--- buttons. Their one move into the list (B1037): what the reader had switched
+--- on is in it, at the place it had, and what they had off is not. Nobody's
+--- menu changes by it. Main.lua's initSettings runs it once.
+--- @param settings table  the plugin's settings (the lists are keys of their own there)
+--- @param features table  the stored features; the two switches are taken out
+function ActionService.adoptHighlightButtons(settings, features)
+    local chat = features.show_koassistant_in_highlight ~= false
+    local notebook = features.show_notebook_in_highlight == true
+    features.show_koassistant_in_highlight, features.show_notebook_in_highlight = nil, nil
+    -- As shipped: a list as shipped has it so already, a stored one gets
+    -- Chat/Action at its end as it gets any new default (processActionList)
+    if chat and not notebook then return end
+    local list = settings:readSetting("highlight_menu_actions")
+        or buildDefaultFromFlags(require("koassistant.prompts.actions"), "in_highlight_menu")
+    for i = #list, 1, -1 do
+        if list[i] == "selection_chat" or list[i] == "add_to_notebook" then table.remove(list, i) end
+    end
+    if notebook then list[#list + 1] = "add_to_notebook" end
+    if chat then
+        list[#list + 1] = "selection_chat"
+    else
+        local dismissed = settings:readSetting("_dismissed_highlight_menu_actions") or {}
+        dismissed[#dismissed + 1] = "selection_chat"
+        settings:saveSetting("_dismissed_highlight_menu_actions", dismissed)
+    end
+    settings:saveSetting("highlight_menu_actions", list)
 end
 
 -- Get ordered list of highlight menu action IDs
@@ -1110,8 +1158,8 @@ function ActionService:isInHighlightMenu(action_id)
     return false
 end
 
--- Add action to highlight menu (appends to end; the model button goes first,
--- the Quick Answer button after it)
+-- Add action to highlight menu (at the end, before Chat/Action; the model
+-- button goes first, the Quick Answer button after it)
 function ActionService:addToHighlightMenu(action_id)
     local actions = self:getHighlightMenuActions()
     -- Don't add duplicates
@@ -3082,8 +3130,8 @@ end
 -- context) would gather around nothing, so they leave the eligible pool
 -- entirely — defaults AND the manager's pickable list (A9 follow-up
 -- 2026-08-17; revisit if X-Ray chat ever gains document access). A
--- menu_button (the model button, the Quick Answer button, Select from Page) is
--- no action: never in an input dialog.
+-- menu_button (the model button, the Quick Answer button, Select from Page,
+-- Chat/Action, Add to Notebook) is no action: never in an input dialog.
 local function excludedFromInputCtx(ctx_name, action)
     return action.menu_button == true
         or (ctx_name == "xray_chat" and action.smart_retrieval == true)

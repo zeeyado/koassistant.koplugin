@@ -294,103 +294,10 @@ function AskGPT:init()
   -- on every onShowHighlightMenu), so toggle/ordering changes apply the next time
   -- the menu opens — no restart or book reopen needed.
   if self.ui and self.ui.highlight then
-    -- Main KOAssistant button (controlled separately from quick actions)
-    self.ui.highlight:addToHighlightDialog("koassistant_dialog", function(reader_highlight_instance)
-        return {
-          text = Constants.koaLabel(_("Chat/Action"), "highlight", self.settings:readSetting("features")),
-          enabled = Device:hasClipboard(),
-          show_in_highlight_dialog_func = function()
-            local feats = self.settings:readSetting("features") or {}
-            return feats.show_koassistant_in_highlight ~= false
-          end,
-          callback = function()
-            -- Capture text and close highlight overlay to prevent darkening on saved highlights
-            local selected_text = reader_highlight_instance.selected_text.text
-            if self:_saidNoText(selected_text, nil, reader_highlight_instance.selected_text) then
-              reader_highlight_instance:onClose()
-              return
-            end
-
-            -- Capture full selection data for "Save to Note" feature (before onClose clears it)
-            local selection_data = nil
-            if reader_highlight_instance.selected_text then
-              local st = reader_highlight_instance.selected_text
-              selection_data = {
-                text = st.text,
-                pos0 = st.pos0,
-                pos1 = st.pos1,
-                sboxes = st.sboxes,
-                pboxes = st.pboxes,
-                ext = st.ext,
-                drawer = st.drawer,
-                color = st.color,
-              }
-            end
-
-            -- Pre-extract the surrounding-context window while the selection is alive
-            -- (onClose clears it; the dialog trims/sends per the resolved mode later)
-            local sc_window = Dialogs.fetchSelectionContextWindow(self.ui, selected_text)
-
-            reader_highlight_instance:onClose()
-            self:ensureInitialized()
-            -- Make sure we're using the latest configuration
-            self:updateConfigFromSettings()
-            -- Scrub stale cross-context state for highlight context (default context)
-            configuration.features = configuration.features or {}
-            self:_scrubContextFeatures(configuration.features)
-            -- Store selection data for "Save to Note" feature
-            configuration.features.selection_data = selection_data
-            configuration.features._selection_context_window = sc_window
-            showChatGPTDialog(self.ui, selected_text, configuration, nil, self)
-          end,
-        }
-    end)
-
-    -- "Add to notebook" utility button — saves the selection straight to this book's
-    -- notebook, no AI involved. Registration id sorts just before "koassistant_dialog"
-    -- under orderedPairs, placing it second-to-last (maintainer decision 2026-07-15).
-    self.ui.highlight:addToHighlightDialog("koassistant_add_notebook", function(reader_highlight_instance)
-      return {
-        text = Constants.koaLabel(_("Add to notebook"), "highlight", self.settings:readSetting("features")),
-        show_in_highlight_dialog_func = function()
-          local feats = self.settings:readSetting("features") or {}
-          -- Opt-in since the A9 follow-up 2026-08-17 (maintainer: highlight-menu
-          -- pare-down; the toggle lives in Menus & Buttons > Highlight menu)
-          return feats.show_notebook_in_highlight == true
-        end,
-        hold_callback = function()
-          UIManager:show(InfoMessage:new{
-            text = _("Save the selected text to this book's notebook (creates the notebook if needed)."),
-          })
-        end,
-        callback = function()
-          -- Capture before onClose clears the selection
-          local selected = reader_highlight_instance.selected_text
-          local selected_text = selected and selected.text
-          reader_highlight_instance:onClose()
-          if self:_saidNoText(selected_text, nil, selected) then return end
-          local doc_path = self.ui and self.ui.document and self.ui.document.file
-          if not doc_path then return end
-          local Notebook = require("koassistant.chat.notebook")
-          local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
-          ChatGPTViewer.appendSnippetToNotebook(doc_path, selected_text, {
-            page_info = Notebook.getPageInfo(self.ui),
-            book_title = self.ui.doc_props
-              and (self.ui.doc_props.display_title or self.ui.doc_props.title),
-          })
-        end,
-      }
-    end)
-    -- The old hardcoded "Generate Image" button is RETIRED (2026-08-13): image
-    -- generation is the `image_gen` ACTION now — membership/order via the
-    -- Highlight Menu manager (it always shows while it is a member; who draws
-    -- is asked at the tap), dispatch through handleLocalAction. The old
-    -- "Show Generate Image button" toggle is migrated in initSettings.
-
-    logger.dbg("KOAssistant: highlight-menu buttons registered (visibility resolved per menu open)")
-
-    -- Register quick-action shortcut slots (own toggle; resolved per menu open)
+    -- One list holds all of them, the reader's own (Highlight Menu Actions):
+    -- the actions, Generate Image, the model's button, Chat/Action
     self:registerHighlightMenuActions()
+    logger.dbg("KOAssistant: highlight-menu buttons registered (visibility resolved per menu open)")
   else
     logger.dbg("Highlight feature not available, skipping highlight dialog integration")
   end
@@ -1695,6 +1602,15 @@ function AskGPT:initSettings()
         end
       end
       features.show_image_gen_in_highlight = nil
+      needs_save = true
+    end
+
+    -- Chat/Action and Add to Notebook became entries of the highlight menu's
+    -- list (B1037): here for the same reason. Not among a fresh install's
+    -- stamps: a configuration.lua that sets the old switches still counts.
+    if not features._highlight_buttons_in_list_v1 then
+      features._highlight_buttons_in_list_v1 = true
+      ActionService.adoptHighlightButtons(self.settings, features)
       needs_save = true
     end
 
@@ -21896,6 +21812,58 @@ function AskGPT:runOnSelection(action, hl, variant, features)
   end
 end
 
+--- The highlight menu's Chat/Action button: the input window on the selection.
+--- Everything that needs the selection is read while it is alive, as above.
+--- @param hl KOReader's ReaderHighlight, holding a selected_text
+function AskGPT:chatAboutSelection(hl)
+  local selected = hl.selected_text
+  local selected_text = selected.text
+  if self:_saidNoText(selected_text, nil, selected) then
+    hl:onClose()
+    return
+  end
+  -- for Save to Note
+  local selection_data = {
+    text = selected.text,
+    pos0 = selected.pos0,
+    pos1 = selected.pos1,
+    sboxes = selected.sboxes,
+    pboxes = selected.pboxes,
+    ext = selected.ext,
+    drawer = selected.drawer,
+    color = selected.color,
+  }
+  -- (the dialog trims and sends it per the resolved mode later)
+  local sc_window = Dialogs.fetchSelectionContextWindow(self.ui, selected_text)
+  -- (closed first: an open menu darkens a saved highlight)
+  hl:onClose()
+  self:ensureInitialized()
+  self:updateConfigFromSettings()
+  -- Stale cross-context state goes: a highlight's chat is the default context
+  configuration.features = configuration.features or {}
+  self:_scrubContextFeatures(configuration.features)
+  configuration.features.selection_data = selection_data
+  configuration.features._selection_context_window = sc_window
+  showChatGPTDialog(self.ui, selected_text, configuration, nil, self)
+end
+
+--- The highlight menu's Add to Notebook button: the selection straight into
+--- this book's notebook, no AI involved.
+--- @param hl KOReader's ReaderHighlight, holding a selected_text
+function AskGPT:addSelectionToNotebook(hl)
+  local selected = hl.selected_text
+  local selected_text = selected and selected.text
+  hl:onClose()
+  if self:_saidNoText(selected_text, nil, selected) then return end
+  local doc_path = self.ui and self.ui.document and self.ui.document.file
+  if not doc_path then return end
+  require("koassistant.ui.chatgptviewer").appendSnippetToNotebook(doc_path, selected_text, {
+    page_info = require("koassistant.chat.notebook").getPageInfo(self.ui),
+    book_title = self.ui.doc_props
+      and (self.ui.doc_props.display_title or self.ui.doc_props.title),
+  })
+end
+
 -- Register quick-action shortcut SLOTS for the highlight menu.
 -- Called once during init. A fixed set of stable slot ids is always registered; each
 -- slot resolves "the i-th entry of the CURRENT ordered highlight-menu action list"
@@ -21903,131 +21871,73 @@ end
 -- and honors show_in_highlight_dialog_func), so enable/disable, membership and
 -- ordering-manager changes apply the next time the menu opens — no restart.
 -- Members past the slot cap are never drawn (B608: the cap was 15 and the
--- ordering manager listed the rest as in the menu; 30 covers every real list).
+-- ordering manager listed the rest as in the menu; 32 covers every real list).
 function AskGPT:registerHighlightMenuActions()
   if not self.ui or not self.ui.highlight then return end
 
-  local MAX_SLOTS = 30
+  local ActionButtons = require("koassistant.ui.action_buttons")
+  local MAX_SLOTS = 32
 
   -- Per-menu-open memo shared by all slot closures. KOReader calls every registered
   -- factory synchronously in ONE sorted onShowHighlightMenu loop, so slot 01 always
   -- runs first among our slots: it resolves the ordered action list once and the
   -- other slots reuse it. Resolving per slot would re-run action requirement checks
-  -- (hasAnyXray → loadCache dofile of the X-Ray cache) up to 15× per menu open —
+  -- (hasAnyXray → loadCache dofile of the X-Ray cache) once per slot and menu open —
   -- a real cost on e-ink storage.
-  local menu_memo = nil
-
-  local function slotId(index) return string.format("koa_slot_%02d", index) end
-  -- An action's button, its marks as the memo's settings are
-  local function actionText(action)
-    return Constants.koaLabel(ActionService.getActionDisplayText(action, menu_memo.features, menu_memo.marks),
-      "highlight", menu_memo.features, action)
-  end
-  -- The Quick Answer button (B1051), with the ⚡ of the menu's own emoji switch
-  local function quickText(action)
-    local f = menu_memo.features
-    return Constants.koaLabel(Constants.getEmojiText("\u{26A1}",
-      require("koassistant.books.book_settings").quickAnswerLabel(self:_openBookDS(), f),
-      f.enable_emoji_icons == true), "highlight", f, action)
-  end
-  -- The model or Quick Answer changed while the menu is open: every button
-  -- says what a tap does now (the marks follow both)
-  local function relabelMenu(dialog)
-    local f = self.settings:readSetting("features") or {}
-    menu_memo.features, menu_memo.marks = f, ActionService.tapIndicatorOpts(self, f)
-    local WindowButtons = require("koassistant.ui.window_buttons")
-    for index, action in ipairs(menu_memo.list) do
-      if action.local_handler == "model_switch" then
-        require("koassistant.ui.model_switch").relabel(self, dialog, slotId(index))
-      elseif action.local_handler == "quick_switch" then
-        WindowButtons.relabel(dialog, slotId(index), quickText(action))
-      elseif not action.menu_button then
-        WindowButtons.relabel(dialog, slotId(index), actionText(action))
-      end
-    end
-  end
+  local menu = nil
 
   for i = 1, MAX_SLOTS do
     local slot_index = i
     -- Numeric prefix for ordering: KOReader's orderedPairs sorts keys alphabetically;
-    -- 90_ comes after KOReader's built-in items and before our koassistant_* buttons
+    -- 90_ comes after KOReader's built-in items
     local dialog_id = string.format("90_%02d_koassistant_slot", i)
 
     self.ui.highlight:addToHighlightDialog(dialog_id, function(reader_highlight_instance)
       -- Slot 01 refreshes the memo each menu open (current toggle/membership/order);
       -- later slots fall back to resolving only if slot 01 somehow never ran
-      if slot_index == 1 or not menu_memo then
-        local cur_features = self.settings:readSetting("features") or {}
-        local list = {}
-        if cur_features.show_quick_actions_in_highlight ~= false then
-          local has_open_book = self.ui and self.ui.document ~= nil
-          local document_path = has_open_book and self.ui.document.file
-          list = self.action_service:getHighlightMenuActionObjects(has_open_book, document_path)
+      if slot_index == 1 or not menu then
+        local has_open_book = self.ui and self.ui.document ~= nil
+        local document_path = has_open_book and self.ui.document.file
+        local list = self.action_service:getHighlightMenuActionObjects(has_open_book, document_path)
+        if (self.settings:readSetting("features") or {}).show_quick_actions_in_highlight == false then
+          -- (Chat/Action and Add to Notebook are no quick actions)
+          for j = #list, 1, -1 do
+            if not list[j].after_actions then table.remove(list, j) end
+          end
         end
-        -- (and what the marks on the buttons say: what a tap runs with for
-        -- the open book, read once per menu)
-        menu_memo = { list = list, features = cur_features,
-          marks = ActionService.tapIndicatorOpts(self, cur_features) }
+        menu = ActionButtons.new(self, list, {
+          window = function() return reader_highlight_instance.highlight_dialog end,
+          mark = function(text, act, features) return Constants.koaLabel(text, "highlight", features, act) end,
+        })
       end
-      local cur_features = menu_memo.features
-      local action = menu_memo.list[slot_index]
+      local action = menu.list[slot_index]
       if not action then
         -- Empty/hidden slot. NEVER return nil here: onShowHighlightMenu indexes the
         -- returned table unconditionally (readerhighlight.lua)
         return { text = "", show_in_highlight_dialog_func = function() return false end }
       end
-      if action.local_handler == "model_switch" then
-        -- The model button (#86): takes no selection. A tap lists favorites and
-        -- recent picks; a pick switches the model for good and the button
-        -- relabels in place (the list stacks on the menu, so the menu and the
-        -- selection stay open). Hold: remove it, other placements
-        local ModelSwitch = require("koassistant.ui.model_switch")
-        return {
-          id = slotId(slot_index),
-          text = ModelSwitch.label(self),
-          hold_callback = function()
-            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight" })
-          end,
-          callback = function()
-            ModelSwitch.show(self, function() relabelMenu(reader_highlight_instance.highlight_dialog) end)
-          end,
-        }
-      end
-      if action.local_handler == "quick_switch" then
-        -- Quick Answer on or off (B1051), as the Quick Settings tile: a tap
-        -- switches it, the menu and the selection stay. Hold: the default for
-        -- this book or for all with Preset settings…, remove it, placements
-        return {
-          id = slotId(slot_index),
-          text = quickText(action),
-          hold_callback = function()
-            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight", rows = { {
-              text = _("Quick Answer settings…"),
-              callback = function()
-                require("koassistant.books.book_settings").showQuickAnswerSettings(self, self.ui, function()
-                  relabelMenu(reader_highlight_instance.highlight_dialog)
-                end)
-              end,
-            } } })
-          end,
-          callback = function()
-            require("koassistant.books.book_settings").toggleQuickAnswer(self, self:_openBookDS())
-            relabelMenu(reader_highlight_instance.highlight_dialog)
-          end,
-        }
-      end
-      if action.local_handler == "page_select" then
-        -- Select from Page (B085): the page with a frame around the selection
-        return {
-          text = Constants.koaLabel(action.text, "highlight", cur_features, action),
-          hold_callback = function()
-            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight" })
-          end,
-          callback = function()
+      -- The model's button and Quick Answer's: the menu and the selection stay
+      local switch = menu:switch(slot_index)
+      if switch then return switch end
+      if action.menu_button then
+        -- The buttons that are no action on the text: each does its own work
+        local work = {
+          page_select = function()
+            -- Select from Page (B085): the page with a frame around the selection
             -- (its place is read once the selection is off the page)
             local selected = reader_highlight_instance.selected_text
             reader_highlight_instance:onClose()
             self:onKOAssistantSelectFromPage(selected)
+          end,
+          selection_chat = function() self:chatAboutSelection(reader_highlight_instance) end,
+          add_to_notebook = function() self:addSelectionToNotebook(reader_highlight_instance) end,
+        }
+        return {
+          id = ActionButtons.id(slot_index),
+          text = menu:text(action),
+          callback = work[action.local_handler],
+          hold_callback = function()
+            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight" })
           end,
         }
       end
@@ -22035,11 +21945,11 @@ function AskGPT:registerHighlightMenuActions()
       -- run it once another way (B345) through the same capture, while the
       -- menu (and so the selection) is still open under the hold dialog
       local function runSlot(variant)
-        self:runOnSelection(action, reader_highlight_instance, variant, cur_features)
+        self:runOnSelection(action, reader_highlight_instance, variant, menu.features)
       end
       return {
-        id = slotId(slot_index),
-        text = actionText(action),
+        id = ActionButtons.id(slot_index),
+        text = menu:text(action),
         enabled = Device:hasClipboard(),
         allow_hold_when_disabled = true,
         hold_callback = function()
