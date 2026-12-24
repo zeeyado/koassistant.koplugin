@@ -131,9 +131,15 @@ local function extended(ui, selection)
     return passage
 end
 
-local function unusable(ui, selection, text)
+local function noPassage(ui, selection)
     if not (ui and ui.highlight and ui.annotation and ui.annotation.annotations) then return "no_reader" end
     if not (selection and selection.pos0 and selection.pos1) then return "no_selection" end
+    return nil
+end
+
+local function unusable(ui, selection, text)
+    local why = noPassage(ui, selection)
+    if why then return why end
     if type(text) ~= "string" or not text:find("%S") then return "no_text" end
     return nil
 end
@@ -449,6 +455,17 @@ local function redraw(ui)
     require("ui/uimanager"):setDirty(ui.highlight.dialog, "ui")
 end
 
+-- KOReader makes the highlight (its style, its colour, the PDF's own copy),
+-- from a table of ours: saveHighlight writes onto what it is given
+local function newHighlight(ui, passage)
+    local hl = ui.highlight
+    hl.selected_text = passage
+    local index = hl:saveHighlight(false)
+    hl:clear()
+    if hl.selected_text == passage then hl.selected_text = nil end
+    return index
+end
+
 --- A text whose lines are lines (a dictionary's definition, a part selected
 --- out of a drawn answer) as a note that is drawn as Markdown: every line a
 --- paragraph of its own, since one line break is a space there. Pure.
@@ -487,13 +504,7 @@ function HighlightNote.save(ui, selection, text, opts)
     local index = existing(ui, selection, wider)
     local created = false
     if not index then
-        -- KOReader makes the highlight (its style, its colour, the PDF's own
-        -- copy), from a table of ours: saveHighlight writes onto what it is given
-        local passage = copy(wider or selection)
-        hl.selected_text = passage
-        index = hl:saveHighlight(false)
-        hl:clear()
-        if hl.selected_text == passage then hl.selected_text = nil end
+        index = newHighlight(ui, copy(wider or selection))
         if not index then return nil, "no_highlight" end
         created = true
     end
@@ -523,6 +534,23 @@ function HighlightNote.save(ui, selection, text, opts)
     end)
     if not ok then logger.warn("KOAssistant: the note was saved, its record was not:", err) end
     return { index = index, annotation = annotation, text = text, created = created, appended = old ~= nil, already = false }
+end
+
+--- The passage as a highlight with no note, as KOReader's own Highlight makes
+--- one (the dictionary popup's button of that name). One the reader has
+--- already stays as it is.
+-- @return table|nil { annotation, created = false where the passage was a highlight before }
+-- @return string|nil why not: "no_reader" | "no_selection" | "no_highlight"
+function HighlightNote.mark(ui, selection)
+    local why = noPassage(ui, selection)
+    if why then return nil, why end
+    local index = existing(ui, selection)
+    local created = index == nil
+    if created then
+        index = newHighlight(ui, copy(selection))
+        if not index then return nil, "no_highlight" end
+    end
+    return { annotation = ui.annotation.annotations[index], created = created }
 end
 
 --- Take a saved answer back out (the popup's tick tapped again): the

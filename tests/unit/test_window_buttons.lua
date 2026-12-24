@@ -656,7 +656,12 @@ TestRunner:test("the gear: how the window shows its text, on the row or not, and
         for _idx, id in ipairs(WindowButtons.listIds(name)) do
             if WindowButtons.IN_GEAR[id] then n = n + 1 end
         end
-        TestRunner:assertTrue(n >= 1, name)
+        -- (the popup over KOReader's dictionary shows its entry one way, and has no gear)
+        if name == "dictionary" then
+            TestRunner:assertEqual(n, 0)
+        else
+            TestRunner:assertTrue(n >= 1, name)
+        end
     end
 end)
 
@@ -1105,7 +1110,7 @@ TestRunner:test("Window Buttons → asks which window; the open list's own row i
     first.onLeftButtonTap()
     ui:tap("Window Buttons →")
     TestRunner:assertEqual(menuRows(),
-        "(Chat Window Buttons) / Artifact Window Buttons / Translate Window Buttons / Entry Page Buttons")
+        "(Chat Window Buttons) / Artifact Window Buttons / Translate Window Buttons / Minimal Popup Buttons / Entry Page Buttons")
     TestRunner:assertEqual(type(ui:top().anchor), "function", "a submenu of the list it was opened from")
     TestRunner:assertTrue(ui.UIManager:isWidgetShown(first), "the list stays until something is picked")
     ui:tap("Translate Window Buttons")
@@ -1114,13 +1119,13 @@ TestRunner:test("Window Buttons → asks which window; the open list's own row i
     pm.window_buttons_menu.onLeftButtonTap()
     ui:tap("Window Buttons →")
     TestRunner:assertEqual(menuRows(),
-        "Chat Window Buttons / Artifact Window Buttons / (Translate Window Buttons) / Entry Page Buttons")
+        "Chat Window Buttons / Artifact Window Buttons / (Translate Window Buttons) / Minimal Popup Buttons / Entry Page Buttons")
     ui:tap("Entry Page Buttons")
     TestRunner:assertTrue(pm.entry_buttons_menu ~= nil and pm.window_buttons_menu == nil)
     pm.entry_buttons_menu.onLeftButtonTap()
     ui:tap("Window Buttons →")
     TestRunner:assertEqual(menuRows(),
-        "Chat Window Buttons / Artifact Window Buttons / Translate Window Buttons / (Entry Page Buttons)")
+        "Chat Window Buttons / Artifact Window Buttons / Translate Window Buttons / Minimal Popup Buttons / (Entry Page Buttons)")
 end)
 
 TestRunner:test("a window that opened a list hears of it once, when the reader leaves the lists of buttons", function()
@@ -1188,13 +1193,15 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     -- the group stands last on its screen, under its own heading
     local items = screen.items
     -- (a list per kind of window: the chat window's, a saved result's, whose
-    -- own cases are in test_result_window.lua, then the translate window's)
+    -- own cases are in test_result_window.lua, then the translate window's
+    -- and the popup's, whose own cases are below)
     TestRunner:assertEqual(items[#items].id, "window_button_icons")
     TestRunner:assertEqual(items[#items - 1].id, "window_button_rows")
-    TestRunner:assertEqual(items[#items - 2].id, "translate_window_buttons")
-    TestRunner:assertEqual(items[#items - 3].id, "result_window_buttons")
-    TestRunner:assertEqual(items[#items - 4].id, "chat_window_buttons")
-    TestRunner:assertEqual(items[#items - 5].type, "header")
+    TestRunner:assertEqual(items[#items - 2].id, "dict_popup_buttons")
+    TestRunner:assertEqual(items[#items - 3].id, "translate_window_buttons")
+    TestRunner:assertEqual(items[#items - 4].id, "result_window_buttons")
+    TestRunner:assertEqual(items[#items - 5].id, "chat_window_buttons")
+    TestRunner:assertEqual(items[#items - 6].type, "header")
     local translate = find("translate_window_buttons")
     TestRunner:assertEqual(translate.callback, "showTranslateWindowButtons")
     TestRunner:assertEqual(translate.keep_menu_open, true)
@@ -1219,6 +1226,170 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     for name, list in pairs(WindowButtons.LISTS) do
         TestRunner:assertTrue(registry:find('"' .. list.key .. '",', 1, true) ~= nil, "the key of the list \"" .. name .. "\" is registered")
     end
+end)
+
+print("")
+print("  [The Minimal Popup over KOReader's dictionary: a row the reader turns on]")
+
+TestRunner:test("its list: every button once with its words, what is shipped, one row whatever Button Rows says", function()
+    local LIST = WindowButtons.LISTS.dictionary
+    local ids, seen = WindowButtons.listIds("dictionary"), {}
+    for _idx, id in ipairs(ids) do
+        TestRunner:assertTrue(not seen[id], "twice in the list: " .. id)
+        seen[id] = true
+        local name, what = WindowButtons.words(id)
+        TestRunner:assertTrue(type(name) == "string" and name ~= "" and name ~= id, "no name for " .. id)
+        TestRunner:assertTrue(type(what) == "string" and what ~= "", "nothing says what it is for: " .. id)
+    end
+    TestRunner:assertEqual(#ids, 12)
+    for _idx, id in ipairs(LIST.shipped) do
+        TestRunner:assertTrue(seen[id], "the shipped row names a button the list lacks: " .. id)
+    end
+    TestRunner:assertEqual(WindowButtons.listName("dictionary"), "Minimal Popup Buttons")
+    local shipped = "wikipedia search translate ai_action more"
+    TestRunner:assertEqual(table.concat(WindowButtons.picked("dictionary", {}), " "), shipped)
+    TestRunner:assertTrue(not seen.close, "a tap outside closes a popup")
+    -- Button Rows is the windows': a popup has one row
+    TestRunner:assertEqual(WindowButtons.rowCount({ window_button_rows = 2 }, "chat"), 2)
+    TestRunner:assertEqual(WindowButtons.rowCount({ window_button_rows = 2 }, "dictionary"), 1)
+    TestRunner:assertEqual(table.concat(WindowButtons.picked("dictionary", { window_button_rows = 2 }), " "), shipped)
+    TestRunner:assertEqual(table.concat(WindowButtons.picked("dictionary",
+        { dict_popup_buttons = { "highlight", "gone", "wikipedia" } }), " "), "highlight wikipedia more",
+        "their own list, More… always")
+end)
+
+TestRunner:test("its list's screen: no Button Rows; the switch that gives the popup its row at the foot", function()
+    noWindowYet()
+    local pm, data = world({ window_button_rows = 2 })
+    pm:showWindowButtonsManager("dictionary")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Minimal Popup Buttons (5 ticked)")
+    TestRunner:assertEqual(pm.window_buttons_menu.item_table[1].text,
+        "✓ = on the row | Tap = toggle | Hold = move | ☰ = navigate", "one row, whatever the windows have")
+    TestRunner:assertEqual(listRows(pm), "✓ [1] Wikipedia / ✓ [2] Search / ✓ [3] Translate / ✓ [4] Your AI action / ✓ [5] More…"
+        .. " /   AI Actions… /   Highlight /   Copy /   +Vocab /   Look Up… /   → Chat /   KOReader")
+    local dials = {}
+    for _i, item in ipairs(pm.window_buttons_menu.item_table) do
+        if not item.button_id and not item.dim then dials[#dials + 1] = item.text end
+    end
+    TestRunner:assertEqual(table.concat(dials, " / "), "Buttons in the Popup: Off / Button Icons: Off", "both off as shipped")
+    dial(pm).callback()
+    TestRunner:assertEqual(data.features.dict_popup_row, true)
+    TestRunner:assertEqual(dial(pm).text, "Buttons in the Popup: On")
+    TestRunner:assertEqual(data.features.dict_popup_buttons, nil, "the list itself is not stored by the switch")
+    dial(pm).callback()
+    TestRunner:assertEqual(data.features.dict_popup_row, false)
+    listRow(pm, "highlight").callback()
+    TestRunner:assertEqual(table.concat(data.features.dict_popup_buttons, " "),
+        "wikipedia search translate ai_action highlight more", "a tick stands before More…")
+end)
+
+TestRunner:test("from an open popup: a long press on More… opens the list, and the switch changed there shows the popup again too", function()
+    fresh()
+    local _pm, data, _flushed, plugin = world({ dict_popup_row = true })
+    local rebuilt, ran = 0, {}
+    local w = { width = 420, button_padding = 0, _plugin = plugin, configuration = { features = {} } }
+    w._rebuildWithThoseBelow = function() rebuilt = rebuilt + 1 return true end
+    local said = "Highlight"
+    local rows = WindowButtons.rows(w, "dictionary", {
+        { id = "wikipedia", text = "Wikipedia", callback = function() end },
+        { id = "translate", text = "Translate", callback = function() end },
+        { id = "highlight", text_func = function() return said end, callback = function() ran[#ran + 1] = "highlight" end },
+        { id = "vocab_add", text = "+Vocab", callback = function() end, menu_when = function() return said ~= "Unhighlight" end },
+        { id = "koreader_window", text = "KOReader", callback = function() end },
+    })
+    TestRunner:assertEqual(ids(rows[1]), "wikipedia translate more", "what this lookup has of the shipped row")
+    ui.stack[#ui.stack + 1] = w
+    local function lines()
+        rows[1][3].callback()
+        local out = {}
+        for i, row in ipairs(ui:top().buttons) do out[i] = row[1] and row[1].text or "=" end
+        return table.concat(out, " / ")
+    end
+    TestRunner:assertEqual(lines(), "Highlight / Add to vocabulary builder / Open KOReader's dictionary",
+        "whole words in the menu, the mark's words as the button says them now")
+    ui:tap("Highlight")
+    TestRunner:assertEqual(ran[1], "highlight")
+    said = "Unhighlight"
+    TestRunner:assertEqual(lines(), "Unhighlight / Open KOReader's dictionary",
+        "read when the menu opens, and a button with nothing left to do has no row")
+    WindowButtons.closeMore(w)
+    local managers, saved_new = {}, PromptsManager.new
+    PromptsManager.new = function(cls, p)
+        local pm = saved_new(cls, p)
+        managers[#managers + 1] = pm
+        return pm
+    end
+    rows[1][3].hold_callback()
+    TestRunner:assertEqual(managers[1].window_buttons_menu.title, "Minimal Popup Buttons (3 on the row)")
+    managers[1].window_buttons_menu.close_callback()
+    TestRunner:assertEqual(rebuilt, 0, "closed with nothing changed")
+    rows[1][3].hold_callback()
+    dial(managers[2], 2).callback()
+    managers[2].window_buttons_menu.close_callback()
+    TestRunner:assertEqual(data.features.window_button_icons, true)
+    TestRunner:assertEqual(rebuilt, 1, "Button Icons: the popup is shown again with them")
+    rows[1][3].hold_callback()
+    dial(managers[3]).callback()
+    managers[3].window_buttons_menu.close_callback()
+    PromptsManager.new = saved_new
+    TestRunner:assertEqual(data.features.dict_popup_row, false)
+    TestRunner:assertEqual(rebuilt, 2, "switched off: the popup is shown again, without its row")
+end)
+
+TestRunner:test("its icons: a button that is one thing has one, the reader's AI action and → Chat keep their words", function()
+    local without = {}
+    for _idx, id in ipairs(WindowButtons.listIds("dictionary")) do
+        if not WindowButtons.ICONS[id] then without[#without + 1] = id end
+    end
+    TestRunner:assertEqual(table.concat(without, " "), "ai_action lookup_chat koreader_window")
+    -- the mark's button is as wide as the longer of its two words from the start
+    local says = "Highlight"
+    local w = { width = 420, button_padding = 0, configuration = { features = { dict_popup_buttons = { "highlight" } } } }
+    local defs = {
+        { id = "highlight", text_func = function() return says end, callback = function() end },
+        { id = "copy_definition", text = "Copy", callback = function() end },
+        { id = "look_up", text = "Look Up…", callback = function() end },
+    }
+    local width = WindowButtons.rows(w, "dictionary", defs)[1][1].width
+    says = "Unhighlight"
+    TestRunner:assertEqual(WindowButtons.rows(w, "dictionary", defs)[1][1].width, width)
+    TestRunner:assertEqual(WindowButtons.showsIcon(w, "highlight"), false)
+    w.configuration.features.window_button_icons = true
+    TestRunner:assertEqual(WindowButtons.rows(w, "dictionary", defs)[1][1].text, WindowButtons.ICONS.highlight)
+    TestRunner:assertEqual(WindowButtons.showsIcon(w, "highlight"), true, "its words then have nowhere to change")
+end)
+
+TestRunner:test("Settings: the switch, off as shipped, and two doors to one list", function()
+    local Schema = require("koassistant.ui.settings_schema")
+    local found = {}
+    local function walk(items, at)
+        for i, item in ipairs(items or {}) do
+            if item.id then found[item.id] = { item = item, before = items[i - 1], screen = at } end
+            walk(item.items, item.id or at)
+        end
+    end
+    walk(Schema.items)
+    local switch, near, far = found.dict_popup_row, found.dictionary_popup_buttons, found.dict_popup_buttons
+    TestRunner:assertEqual(switch.item.path, "features." .. WindowButtons.LISTS.dictionary.switch)
+    TestRunner:assertEqual(switch.item.default, false, "an addition: off")
+    TestRunner:assertEqual(switch.screen, near.screen, "the list's near door stands with its switch, on Dictionary Settings")
+    TestRunner:assertEqual(near.before, switch.item)
+    TestRunner:assertEqual(switch.item.depends_on.id, "dictionary_in_popup", "nothing to switch while KOReader's window shows")
+    TestRunner:assertEqual(near.item.depends_on[2].id, "dict_popup_row")
+    TestRunner:assertTrue(far.screen ~= near.screen, "the far door with the other windows' lists")
+    for _idx, door in ipairs({ near.item, far.item }) do
+        TestRunner:assertEqual(door.callback, "showDictPopupButtons")
+        TestRunner:assertEqual(door.keep_menu_open, true)
+        local function label(features)
+            return door.text_func({ settings = { readSetting = function() return features end } })
+        end
+        TestRunner:assertEqual(label({}), "Minimal Popup Buttons: 5")
+        TestRunner:assertEqual(label({ dict_popup_buttons = { "highlight" } }), "Minimal Popup Buttons: 2")
+    end
+    local main = source("main.lua")
+    TestRunner:assertTrue(main:find("function AskGPT:showDictPopupButtons(touchmenu_instance)", 1, true) ~= nil,
+        "the rows' method exists")
+    TestRunner:assertTrue(main:find('showWindowButtonsManager("dictionary"', 1, true) ~= nil)
 end)
 
 print("")

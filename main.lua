@@ -6577,6 +6577,16 @@ function AskGPT:showTranslateWindowButtons(touchmenu_instance)
   end)
 end
 
+-- The buttons under an entry of KOReader's dictionary in the Minimal Popup
+-- (features.dict_popup_buttons; the row is there where features.dict_popup_row
+-- is on, which the list's own screen switches too)
+function AskGPT:showDictPopupButtons(touchmenu_instance)
+  local prompts_manager = PromptsManager:new(self)
+  prompts_manager:showWindowButtonsManager("dictionary", function()
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+  end)
+end
+
 -- The toolbar's buttons (features.session_chips, read through
 -- Constants.resolveSessionChips): the row under the box where the reader types.
 -- The same list as Toolbar Buttons… in that window's gear menu.
@@ -7244,7 +7254,11 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
     local_config.features = {}
     for k, v in pairs(configuration.features) do local_config.features[k] = v end
     self:_scrubContextFeatures(local_config.features)
-    local_config.features._source_widget = dict_popup
+    -- (a lookup window alone: the Minimal Popup and other plugins hand over a
+    -- table with a window's fields, which nothing can close)
+    if type(dict_popup) == "table" and dict_popup.handleEvent then
+      local_config.features._source_widget = dict_popup
+    end
     -- The surrounding-text window, pre-extracted above while the selection
     -- was alive: an image made from the popup got the title/author frame
     -- only (B460)

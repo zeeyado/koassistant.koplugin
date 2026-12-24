@@ -39,6 +39,8 @@ for _idx, id in ipairs(GEAR) do WindowButtons.IN_GEAR[id] = true end
 ---                group there (a double line)
 ---   shipped      the row as shipped, and `shipped_two` with Button Rows: Two;
 ---                a list without that one has one row whatever the setting says
+---   switch       the setting that turns the whole row on (off as shipped), for
+---                a window that goes without one (the Minimal Popup)
 --- A window shows the buttons it has: an id it lacks takes no place.
 WindowButtons.LISTS = {
     -- The chat window
@@ -99,10 +101,25 @@ WindowButtons.LISTS = {
             "more", "close",
         },
     },
+    -- An entry of KOReader's dictionary in the Minimal Popup (B1009,
+    -- dict_popup.lua), for a reader who turned its row on. As shipped: what
+    -- leads on from a definition and has no sign of its own there (the +
+    -- keeps it, the foot line turns and lists the entries, a tap outside
+    -- closes)
+    dictionary = {
+        key = "dict_popup_buttons",
+        switch = "dict_popup_row",
+        ids = {
+            "wikipedia", "search", "translate", "ai_action", "ai_actions",
+            "", "highlight", "copy_definition", "vocab_add", "look_up", "lookup_chat", "koreader_window",
+            "", "more",
+        },
+        shipped = { "wikipedia", "search", "translate", "ai_action", "more" },
+    },
 }
 
 --- The lists in the order the menus show them
-WindowButtons.ORDER = { "chat", "result", "translate" }
+WindowButtons.ORDER = { "chat", "result", "translate", "dictionary" }
 
 --- A list's name, as its manager's title and its Settings row say it
 -- @param name string a key of LISTS
@@ -111,6 +128,7 @@ function WindowButtons.listName(name)
     if name == "chat" then return _("Chat Window Buttons") end
     if name == "result" then return _("Artifact Window Buttons") end
     if name == "translate" then return _("Translate Window Buttons") end
+    if name == "dictionary" then return _("Minimal Popup Buttons") end
     return tostring(name)
 end
 
@@ -281,6 +299,17 @@ function WindowButtons.words(id)
     if id == "open_book" then return _("Open Doc"), _("open the book") end
     if id == "delete_cache" then return _("Delete"), "" end
     if id == "info_cache" then return _("Info"), _("model, date, what it was made from") end
+    if id == "wikipedia" then return _("Wikipedia"), _("the word's article") end
+    if id == "search" then return _("Search"), _("the word in the book") end
+    if id == "translate" then return _("Translate"), _("the word") end
+    if id == "ai_action" then return _("Your AI action"), _("the Bypass Action, hold it for others") end
+    if id == "ai_actions" then return _("AI Actions…"), _("pick one each time") end
+    if id == "highlight" then return _("Highlight"), _("the word alone, no note") end
+    if id == "copy_definition" then return _("Copy"), _("the definition") end
+    if id == "vocab_add" then return _("+Vocab"), _("KOReader's Vocabulary builder") end
+    if id == "look_up" then return _("Look Up…"), _("another word") end
+    if id == "lookup_chat" then return _("→ Chat"), _("ask about this entry") end
+    if id == "koreader_window" then return "KOReader", _("its own dictionary window") end
     return tostring(id), ""
 end
 
@@ -298,6 +327,7 @@ local STATES = {
     toggle_highlight = function() return { _("Show Quote"), _("Hide Quote") } end,
     toggle_quote = function() return { _("Show Original"), _("Hide Original") } end,
     vocab_add = function() return { _("+Vocab"), _("Added") } end,
+    highlight = function() return { _("Highlight"), _("Unhighlight") } end,
 }
 
 -- Every label a button shows while its window stands: an entry of a row that
@@ -326,6 +356,10 @@ WindowButtons.ICONS = {
     artifacts = "\u{F03A}", group_hub = "\u{F07C}", open_book = "\u{F02D}",
     delete_cache = "\u{F014}", info_cache = "\u{F05A}",
     more = "\u{F141}", close = "\u{F00D}",
+    -- the Minimal Popup's over KOReader's dictionary (its AI action keeps its
+    -- name: which one it is, is the reader's)
+    wikipedia = "\u{F266}", search = "\u{F002}", translate = "\u{F1AB}", ai_actions = "\u{F0D0}",
+    highlight = "\u{F1FC}", copy_definition = "\u{F0C5}", vocab_add = "\u{F19D}", look_up = "\u{F11C}",
     -- the waiting and the streaming window's own (request/stream_handler.lua)
     stop = "\u{F04D}", background = "\u{F017}", quick_retry = "\u{F0E7}",
 }
@@ -397,6 +431,10 @@ local MENU_WORDS = {
     show_reasoning = function() return _("Show Reasoning") end,
     show_sources = function() return _("Show Sources") end,
     info_cache = function() return _("About this result…") end,
+    copy_definition = function() return _("Copy the definition") end,
+    vocab_add = function() return _("Add to vocabulary builder") end,
+    look_up = function() return _("Look up another word…") end,
+    koreader_window = function() return _("Open KOReader's dictionary") end,
 }
 
 --- A button's words as a row of a menu
@@ -798,6 +836,7 @@ function WindowButtons.arrange(window)
         local features = plugin.settings:readSetting("features") or {}
         return table.concat(WindowButtons.picked(state.name, features), ",")
             .. "|" .. WindowButtons.rowCount(features, state.name) .. "|" .. tostring(WindowButtons.icons(features))
+            .. "|" .. tostring(features[WindowButtons.LISTS[state.name].switch])
     end
     local before = now()
     require("koassistant.ui.prompts_manager"):new(plugin):showWindowButtonsManager(state.name, function()

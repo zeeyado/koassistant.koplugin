@@ -168,6 +168,13 @@ local function shortSelectionsChanged(new_value, plugin)
     end
 end
 
+-- The buttons under an entry of KOReader's dictionary in the Minimal Popup
+-- (B1009): one list with two doors, Dictionary Settings and Menus & Buttons
+local function dictPopupButtonsText(plugin)
+    local f = plugin.settings:readSetting("features") or {}
+    return T(_("Minimal Popup Buttons: %1"), #require("koassistant.ui.window_buttons").picked("dictionary", f))
+end
+
 -- The (KOA) mark is a choice of three in each of its three menus (B875): one
 -- list for the three rows. true and false are the values of the switch it
 -- was, kept as "every button" and "never", so a stored choice reads right
@@ -1787,7 +1794,7 @@ local SettingsSchema = {
                         return T(_("Bypass Action: %1"), name or T(_("%1 (no longer exists)"), action_id))
                     end,
                     callback = "buildDictionaryBypassActionMenu",
-                    help_text = _("The action a long-pressed word runs while the dictionary bypass is on. With Look up in X-Ray, a word that has an X-Ray entry opens it directly; any other word goes to KOReader's dictionary."),
+                    help_text = _("The action a long-pressed word runs while the dictionary bypass is on. With Look up in X-Ray, a word that has an X-Ray entry opens it directly; any other word goes to KOReader's dictionary. The AI button under KOReader's dictionary in the Minimal Popup runs this action too (Buttons in the Popup, below), whether the bypass is on or off."),
                 },
                 {
                     -- A second door (B796) to Highlight Settings' row: the same
@@ -1915,6 +1922,27 @@ local SettingsSchema = {
                     },
                     depends_on = { id = "dictionary_in_popup", value = true },
                     help_text = _("When KOReader's dictionary shows in the Minimal Popup, the name of the dictionary an entry is from stands in small grey text at the bottom of the popup, beside the arrows: only when a word has entries to turn through, always, or never. With several entries, tap it for the list of them. A long name is cut short. It never makes the popup wider."),
+                },
+                {
+                    -- B1009: a row of buttons under the entry (dict_popup.lua,
+                    -- rowButtons); which ones is the list below
+                    id = "dict_popup_row",
+                    type = "toggle",
+                    text = _("Buttons in the Popup"),
+                    path = "features.dict_popup_row",
+                    default = false,
+                    depends_on = { id = "dictionary_in_popup", value = true },
+                    help_text = _("When KOReader's dictionary shows in the Minimal Popup, a row of buttons stands under the definition: Wikipedia, Search in the book, Translate, your AI action for a word (hold it for your other actions), and More… for the rest. The popup is then one row taller and always equally wide. Off by default. Which buttons, and in which order: Minimal Popup Buttons, the next row. Also in the menu of the popup's + (hold it)."),
+                },
+                {
+                    -- A second door to Menus & Buttons' row: the same list
+                    id = "dictionary_popup_buttons",
+                    type = "action",
+                    text_func = dictPopupButtonsText,
+                    callback = "showDictPopupButtons",
+                    keep_menu_open = true,
+                    depends_on = { { id = "dictionary_in_popup", value = true }, { id = "dict_popup_row", value = true } },
+                    help_text = _("The buttons under KOReader's dictionary in the Minimal Popup: tick the ones you want on the row and move them into your order. The same list as Menus & Buttons, Window buttons, Minimal Popup Buttons."),
                     separator = true,
                 },
                 {
@@ -3352,7 +3380,17 @@ local SettingsSchema = {
                     end,
                     callback = "showTranslateWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. The Minimal Popup has no buttons: a tap inside it opens this window."),
+                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. A translation in the Minimal Popup has no buttons: a tap inside it opens this window."),
+                },
+                {
+                    -- The row under an entry of KOReader's dictionary in the
+                    -- Minimal Popup (B1009): one row, there where it is switched on
+                    id = "dict_popup_buttons",
+                    type = "action",
+                    text_func = dictPopupButtonsText,
+                    callback = "showDictPopupButtons",
+                    keep_menu_open = true,
+                    help_text = _("The buttons under KOReader's dictionary in the Minimal Popup (Dictionary Settings, Buttons in the Popup: off by default, and also switched at the foot of this list). Tick the ones you want on the row and move them into your order. As shipped: Wikipedia, Search, Translate, your AI action and More…. The AI action is the Bypass Action of Dictionary Settings: tap it to run it, hold it for your other actions for a word. What is not ticked, or does not fit on the row, is under More… in the popup: Highlight, Copy, +Vocab, another word, a chat about the definition, KOReader's own window. This list is also in the menu of the popup's + (a long press), and a long press on More… opens it."),
                 },
                 {
                     id = "window_button_rows",
@@ -3368,7 +3406,7 @@ local SettingsSchema = {
                         { value = 1, text = _("One row, the rest under More…") },
                         { value = 2, text = _("Two rows") },
                     },
-                    help_text = _("How many rows of buttons the chat window, a saved result's window and the translate window have. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold most of what they held before, with More… for the rest. Also at the foot of the three lists above."),
+                    help_text = _("How many rows of buttons the chat window, a saved result's window and the translate window have. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold most of what they held before, with More… for the rest. The Minimal Popup's buttons always have one row. Also at the foot of those three windows' lists above."),
                 },
                 {
                     id = "window_button_icons",
@@ -3376,7 +3414,7 @@ local SettingsSchema = {
                     text = _("Button Icons"),
                     path = "features.window_button_icons",
                     default = false,
-                    help_text = _("Icons in place of words on the buttons of the chat window, a saved result, a translation and the window an answer arrives in. The buttons are equally wide then, whatever your language; Reply, → Chat, Stop and MD ON keep their words. More… in a window and the three lists above show each icon beside its name. The icons are KOReader's own: there is nothing to install. Also at the foot of the three lists above."),
+                    help_text = _("Icons in place of words on the buttons of the chat window, a saved result, a translation, KOReader's dictionary in the Minimal Popup and the window an answer arrives in. The buttons are equally wide then, whatever your language; Reply, → Chat, Stop, MD ON and your AI action keep their words. More… in a window and the lists above show each icon beside its name. The icons are KOReader's own: there is nothing to install. Also at the foot of the lists above."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is

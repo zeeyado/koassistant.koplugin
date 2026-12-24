@@ -1,8 +1,9 @@
 --[[--
 Minimal response popup ("minimal popup" view mode).
 
-A small window with just the answer: no title bar, no buttons. Tap inside =
-hand off to the full viewer (on_expand); tap outside = dismiss. As tall as its
+A small window with just the answer: no title bar, and no buttons unless its
+caller hands it some (`buttons`, below). Tap inside = hand off to the full
+viewer (on_expand); tap outside = dismiss. As tall as its
 answer up to a cap (CAP of the screen); a longer answer scrolls inside it (a
 swipe up or down, or the page keys). No page key closes the popup (B960):
 with nothing more that way it goes on to the next of several answers, else it
@@ -81,6 +82,14 @@ THE PLACE of the one before (`stay`, placed()): the same width (a popup that
 turns does not hug a short answer), the same side of the word, the edge by
 the word where it was, as tall as that answer needs.
 
+A caller's row of buttons (`buttons`, B1009: an entry of KOReader's
+dictionary, for a reader who turned the row on) stands under the text, in the
+same border under a thin grey line: the text's part above it is as it is
+without one, corner sign and foot line included. Which buttons, in which
+order, as many as fit, the rest under More…: the engine of the windows' rows
+(window_buttons.lua), for which this popup is the window. A popup with a row
+is always as wide as it gets, and a touch between two buttons does nothing.
+
 No swipe and no drag moves the box, as the text of KOReader's dictionary
 window moves nothing: a swipe is the text's (it scrolls) or turns to the next
 answer, and what moves the box is a hold on white and a drag.
@@ -148,6 +157,7 @@ local MinimalPopup = InputContainer:extend{
     turn = nil,             -- { index, count, go = function(index, popup, at_end), list = function(popup) | nil }: several answers
                             --   to turn through (at_end: show it from its end), and what opens the list of them (a tap on the caption)
     caption = nil,          -- a short line for the frame's foot, small and grey (a dictionary's name); cut to its room
+    buttons = nil,          -- { name = a key of WindowButtons.LISTS, defs = function(popup) -> every button there is }: a row under the text
     stay = nil,             -- { x, top, bottom, side }: where the popup this one takes the place of stood (placed())
     ui = nil,               -- ReaderUI-like (paging check only)
     para_direction_rtl = nil,  -- plain text only; nil = auto-detect per paragraph
@@ -450,7 +460,8 @@ end
 --- the end of the answer's last lines), never beyond the corner, where a tap
 --- closes the popup; it stops at the frame's own top and far edge.
 -- @param s { side = the sign's box, gap = its distance from the frame's foot, border = the frame's,
---             margin = a finger's margin around the sign, least = the zone's least side (fingerSize; optional) }
+--             margin = a finger's margin around the sign, least = the zone's least side (fingerSize; optional),
+--             over_row = a row of buttons stands under the frame: the zone ends at its foot }
 -- @return table two rectangles in the frame, each { x, y, w, h }: sign = the sign's box, zone = where a touch is the mark's
 function MinimalPopup.keepPlace(frame_w, frame_h, s, mirrored)
     local x = mirrored and s.border or (frame_w - s.border - s.side)
@@ -459,6 +470,7 @@ function MinimalPopup.keepPlace(frame_w, frame_h, s, mirrored)
     local size = math.max(plain, s.least or 0)
     -- the zone's corner beyond the sign stays where the margin puts it
     local foot = y + s.side + s.margin
+    if s.over_row then foot = math.min(foot, frame_h) end
     local top = math.max(math.min(0, y - s.margin), foot - size)
     local left, right
     if mirrored then
@@ -642,7 +654,7 @@ function MinimalPopup:buildAnchor()
         -- container writes on the one it is given
         local stay = self.stay
         return function()
-            local size = self.frame:getSize()
+            local size = self.outer:getSize()
             return MinimalPopup.stayAnchor(stay, size.w, size.h, Screen:getHeight())
         end
     end
@@ -663,7 +675,7 @@ function MinimalPopup:buildAnchor()
         -- screen; one that hugs a short answer by the words it is about).
         -- Padding keeps the popup from abutting the selection.
         local pad = Size.padding.small
-        local w = self.frame:getSize().w
+        local w = self.outer:getSize().w
         return {
             x = MinimalPopup.boxLeft(selectionMiddle(self), w, Screen:getWidth(),
                 math.floor(Screen:scaleBySize(MinimalPopup.SIDE) / 2)),
@@ -759,6 +771,32 @@ function MinimalPopup:hugText(build, text_w, s)
     end
 end
 
+--- The caller's row of buttons (`buttons`), under a grey line across the
+--- popup: laid out by the engine of the windows' rows, for which this popup is
+--- the window (its row's width, its settings, the table its menus hang from).
+-- @param w number the popup's width inside its border
+function MinimalPopup:buttonRow(w)
+    local viewer = self.viewer
+    self._plugin, self.configuration = viewer and viewer._plugin, viewer and viewer.configuration
+    self.width, self.button_padding = w, Size.padding.default
+    self.button_table = require("ui/widget/buttontable"):new{
+        width = w - 2 * self.button_padding,
+        buttons = require("koassistant.ui.window_buttons").rows(self, self.buttons.name, self.buttons.defs(self)),
+        show_parent = self,
+    }
+    return VerticalGroup:new{
+        align = "left",
+        LineWidget:new{
+            dimen = Geom:new{ w = w, h = Size.line.medium },
+            background = Blitbuffer.COLOR_GRAY,
+        },
+        CenterContainer:new{
+            dimen = Geom:new{ w = w, h = self.button_table:getSize().h },
+            self.button_table,
+        },
+    }
+end
+
 function MinimalPopup:init()
     local screen_w, screen_h = Screen:getWidth(), Screen:getHeight()
     local Viewer = require("koassistant.ui.chatgptviewer")
@@ -768,15 +806,20 @@ function MinimalPopup:init()
     local build = self.content or function(w, h, dialog)
         return MinimalPopup.plainWidget(self.text, w, h, dialog, self)
     end
+    -- The caller's buttons: the text's frame is then the upper part of the
+    -- popup, and the border is around both
+    local row = self.buttons and self:buttonRow(g.text_w + 2 * inset) or nil
+    local border = row and 0 or g.border
     -- The corner sign's sizes: the keep mark when the answer can be kept, a
     -- kept note's menu sign
     local sign
     if self.keep or self.more then
         sign = {
             side = Screen:scaleBySize(MinimalPopup.KEEP_SIDE), gap = Screen:scaleBySize(1),
-            border = g.border, margin = Screen:scaleBySize(MinimalPopup.KEEP_MARGIN),
+            border = border, margin = Screen:scaleBySize(MinimalPopup.KEEP_MARGIN),
             -- a finger wide on this screen, whatever its size in pixels
             least = MinimalPopup.fingerSize(Screen.getDPI and Screen:getDPI() or nil),
+            over_row = row ~= nil,
         }
     end
     local finger = MinimalPopup.fingerSize(Screen.getDPI and Screen:getDPI() or nil)
@@ -829,7 +872,7 @@ function MinimalPopup:init()
             -- middle (the half of the row where the screen's density is not
             -- known), which says how far in the row starts (turnLead)
             foot.zone = math.max(finger, foot.arrow_w + foot.space + math.ceil(foot.count_w / 2))
-            foot.lead = MinimalPopup.turnLead({ border = g.border, inset = inset, zone = foot.zone,
+            foot.lead = MinimalPopup.turnLead({ border = border, inset = inset, zone = foot.zone,
                 count_w = foot.count_w, arrow_w = foot.arrow_w, gap = foot.space })
             -- the row's own order; it runs the other way in a mirrored layout
             -- (required here: a popup with one answer needs none of this)
@@ -850,10 +893,11 @@ function MinimalPopup:init()
     end
     -- What the frame adds to its text's height at most: its padding (under a
     -- text that scrolls the foot is as tall as the sign; the foot line with
-    -- what stands over and under it), its border, a panel's rule
+    -- what stands over and under it), its border, a panel's rule, the buttons
     local foot_h = math.max(inset, sign and (sign.gap + sign.side) or 0)
     if foot then foot_h = foot.gap + foot.row_h + foot.pad end
     local chrome = inset + foot_h + 2 * g.border + (g.panel and Size.line.thick or 0)
+        + (row and row:getSize().h or 0)
     local least_h = math.floor(screen_h * MinimalPopup.BESIDE_LEAST)
     local cap = g.cap
     -- In the place of the popup before it (the next of several answers,
@@ -884,8 +928,8 @@ function MinimalPopup:init()
     -- it). The panel keeps the screen's width, and so does a popup with
     -- several answers: each is shown in the place of the one before, and a
     -- box that changed its width with every answer moved its arrows from
-    -- under the finger (B921)
-    if not g.panel and not turning then
+    -- under the finger (B921). A row of buttons needs the width
+    if not g.panel and not turning and not row then
         self:hugText(build, g.text_w, { least = MinimalPopup.LEAST_FINGERS * finger, gain = finger,
             inset = inset, border = g.border })
     end
@@ -962,25 +1006,28 @@ function MinimalPopup:init()
         }
         pad_bottom = foot.pad
     end
+    -- (with buttons under it the frame has neither border nor ground of its
+    -- own: a square white ground would cut the border's round corners)
     self.frame = FrameContainer:new{
-        radius = not g.panel and Size.radius.window or nil,
-        bordersize = g.border,
+        radius = not g.panel and not row and Size.radius.window or nil,
+        bordersize = border,
         padding = inset,
         padding_right = self.hugs_text and self.hug_side or nil,
         padding_bottom = pad_bottom,
         margin = 0,
-        background = Blitbuffer.COLOR_WHITE,
+        background = not row and Blitbuffer.COLOR_WHITE or nil,
         content,
     }
     if line and foot.turn then
         local size = self.frame:getSize()
         self.turn_place = MinimalPopup.turnPlace(size.w, size.h, {
-            border = g.border, inset = inset, foot = foot.pad, row_h = foot.row_h,
+            border = border, inset = inset, foot = foot.pad, row_h = foot.row_h,
             zone = foot.zone, count_w = foot.count_w, arrow_w = foot.arrow_w, gap = foot.space,
         }, foot.mirrored)
         if foot.lists then
             self.list_place = MinimalPopup.listPlace(self.turn_place, size.w, size.h, {
-                over = foot.gap, under = Screen:scaleBySize(MinimalPopup.KEEP_MARGIN) - g.border,
+                over = foot.gap,
+                under = row and 0 or Screen:scaleBySize(MinimalPopup.KEEP_MARGIN) - g.border,
             }, foot.mirrored)
         end
     end
@@ -1006,6 +1053,20 @@ function MinimalPopup:init()
             self.frame,
             self.keep_holder,
         }
+    end
+    -- The popup as it stands on the screen: the frame, or the frame and the
+    -- buttons under it in one border
+    self.outer = self.frame
+    if row then
+        framed = FrameContainer:new{
+            radius = not g.panel and Size.radius.window or nil,
+            bordersize = g.border,
+            padding = 0,
+            margin = 0,
+            background = Blitbuffer.COLOR_WHITE,
+            VerticalGroup:new{ align = "left", framed, row },
+        }
+        self.outer = framed
     end
     if g.panel then
         self.rule_h = Size.line.thick
@@ -1081,6 +1142,12 @@ function MinimalPopup:init()
         self.key_events.Dismiss = { { Device.input.group.Back } }
         self.key_events.ReadNextResult = { { Device.input.group.PgFwd } }
         self.key_events.ReadPrevResult = { { Device.input.group.PgBack } }
+        local screen_kb = Device.hasScreenKB and Device:hasScreenKB()
+        if screen_kb or (Device.hasKeyboard and Device:hasKeyboard()) then
+            local modifier = screen_kb and "ScreenKB" or "Shift"
+            self.key_events.ChangeToNextDict = { { modifier, Device.input.group.PgFwd } }
+            self.key_events.ChangeToPrevDict = { { modifier, Device.input.group.PgBack } }
+        end
     end
 end
 
@@ -1104,6 +1171,7 @@ end
 
 --- Release what the layout made, for a popup that was built and is not shown
 function MinimalPopup:release()
+    if self.button_table then self.button_table:free() end
     local w = self.scroll_w
     if not w then return end
     if w.htmlbox_widget then
@@ -1124,7 +1192,7 @@ end
 --- The popup's own rectangle on screen (after a paint)
 function MinimalPopup:region()
     if self.movable then return self.movable.dimen end
-    local d = self.frame.dimen
+    local d = self.outer.dimen
     if not d then return nil end
     local above = self.rule_h or 0
     return Geom:new{ x = d.x, y = d.y - above, w = d.w, h = d.h + above }
@@ -1190,12 +1258,7 @@ function MinimalPopup:setKept(kept)
     kept = kept == true
     if not self.keep_holder or self.kept == kept then return end
     self.kept = kept
-    -- A kept answer's passage is a highlight from now on: the selection's
-    -- mark comes off it, and goes back on when the answer is taken out again
-    if self.marks_selection then
-        local SelectionMark = require("koassistant.ui.selection_mark")
-        if kept then SelectionMark.clear() else SelectionMark.show(self.ui, self.selection_data) end
-    end
+    self:setHighlighted(kept)
     self.keep_mark = cornerSign(kept and "tick" or "plus", self.keep_place.sign.w)
     self.keep_holder[1] = self.keep_mark
     -- the popup is drawn again (the sign has no ground of its own to cover
@@ -1203,6 +1266,15 @@ function MinimalPopup:setKept(kept)
     UIManager:setDirty(self, function()
         return "ui", onScreen(self.frame, self.keep_place.sign) or self:region()
     end)
+end
+
+--- The passage became a highlight of the book, with the answer kept on it or
+--- by itself: the selection's mark comes off it, and goes back on when it is
+--- no highlight any more
+function MinimalPopup:setHighlighted(yes)
+    if not self.marks_selection then return end
+    local SelectionMark = require("koassistant.ui.selection_mark")
+    if yes then SelectionMark.clear() else SelectionMark.show(self.ui, self.selection_data) end
 end
 
 --- A kept note's menu (`more`): its caller's rows, hanging from the popup's
@@ -1304,6 +1376,18 @@ function MinimalPopup:onReadPrevResult()
     return true
 end
 
+--- A page key with Shift (or the key KOReader has for it): past what is left
+--- of this answer, straight to the next one or the one before, from its start
+function MinimalPopup:onChangeToNextDict()
+    self:turnBy(1)
+    return true
+end
+
+function MinimalPopup:onChangeToPrevDict()
+    self:turnBy(-1)
+    return true
+end
+
 --- A long answer from its end
 function MinimalPopup:toEnd()
     local w = self.scroll_w
@@ -1335,6 +1419,8 @@ function MinimalPopup:onTap(_arg, ges)
     if self.frame.dimen and ges.pos:intersectWith(self.frame.dimen) then
         return self:expand()
     end
+    -- (between two buttons: neither the text nor beside the popup)
+    if self.outer.dimen and ges.pos:intersectWith(self.outer.dimen) then return true end
     return self:onDismiss()
 end
 
@@ -1351,8 +1437,9 @@ function MinimalPopup:onSwipe(_arg, ges)
     -- one before, as in KOReader's dictionary window (the content scrolls up
     -- and down; no swipe moves the box)
     if self.turn_place then
-        local on_frame = self.frame.dimen ~= nil and ges.pos ~= nil and ges.pos:intersectWith(self.frame.dimen)
-        if on_frame and (direction == "west" or direction == "east") then
+        local at = self.outer.dimen
+        local on_popup = at ~= nil and ges.pos ~= nil and ges.pos:intersectWith(at)
+        if on_popup and (direction == "west" or direction == "east") then
             return self:turnBy(direction == "west" and 1 or -1)
         end
     end
@@ -1449,7 +1536,7 @@ function MinimalPopup:onPopupHold(arg, ges)
         return true
     end
     self.box_held, self.turn_held = nil, nil
-    local frame = self.frame.dimen
+    local frame = self.outer.dimen
     if frame then
         local strip = Screen:scaleBySize(MinimalPopup.GRAB)
         local owner
@@ -1571,6 +1658,8 @@ function MinimalPopup:onCloseWidget()
     if self.window_selection and not self.reopening and self.window_selection.clear then
         self.window_selection.clear()
     end
+    -- (a menu of its buttons acts on this popup: it goes with it)
+    if self._more_menu then require("koassistant.ui.window_buttons").closeMore(self) end
     -- (after what closed it has run: a tap's on_expand or on_close comes
     -- after this close; a close by other code has none)
     if self.on_gone and not self.reopening then
@@ -1594,6 +1683,23 @@ function MinimalPopup:reopen(again)
     UIManager:close(self)
     self:release()
     return again(self)
+end
+
+--- The buttons' list, their row's switch or Button Icons changed (the windows'
+--- button engine asks each of its windows so): the same answer again, with the
+--- buttons as they are by then. The icons are every window's: one of ours
+--- under the popup (the word was looked up in it) is built again too.
+function MinimalPopup:_rebuildWithThoseBelow()
+    local icons = require("koassistant.ui.window_buttons").icons(MinimalPopup.liveFeatures(self.viewer))
+    local below = {}
+    if self._row_buttons and self._row_buttons.icons ~= icons then
+        below = require("koassistant.ui.chatgptviewer")._windowsBelow(self)
+    end
+    self:reopen()
+    for _idx, w in ipairs(below) do
+        if type(w) == "table" and w._recreate_func and w._handleScreenChange then w:_handleScreenChange(true) end
+    end
+    return true
 end
 
 --- The row that sets the popup's own font size (B803), for the menus that
@@ -1754,7 +1860,9 @@ end
 --        through (go shows one by its number, from its end where at_end is
 --        true: toEnd; list opens the list of them, from the caption), caption
 --        = a short grey line beside their count (the
---        dictionary's name), stay = where the popup this one takes the place
+--        dictionary's name), buttons = a row of buttons under the text (the
+--        popup's field; a chat window behind the popup goes with it), stay =
+--        where the popup this one takes the place
 --        of stood (its placed(): the next of several answers), word_boxes =
 --        the looked-up word's rectangles on the screen, marked = KOReader
 --        marks the selection itself while it holds it (the popup's own mark
@@ -1788,6 +1896,7 @@ function MinimalPopup.showForResponse(opts)
         word_boxes = opts.word_boxes,
         turn = opts.turn,
         caption = opts.caption,
+        buttons = opts.buttons,
         stay = opts.stay,
         ui = opts.ui,
         on_expand = opts.on_expand,

@@ -7258,8 +7258,10 @@ end
 
 -- The buttons on a window's row (B744; koassistant/ui/window_buttons.lua):
 -- the reader's picks stand on the row, as many as fit, and the rest are rows
--- of the window's More…. The list's own dials are Button Rows and Button
--- Icons, one setting each for every such window.
+-- of the window's More…. The list's own dials: Button Rows, one setting for
+-- every window that knows a second row, Button Icons, one for all of them, and
+-- for a window that goes without a row as shipped (the Minimal Popup) the
+-- switch that gives it one.
 -- @param list_name string a key of WindowButtons.LISTS
 function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
     local WindowButtons = require("koassistant.ui.window_buttons")
@@ -7322,6 +7324,14 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
                     text = T(_("Button Rows: %1"), two() and _("Two") or _("One")),
                     hint = _("tap to change"),
                     callback = function() self_ref:_saveFeature("window_button_rows", two() and 1 or 2) end,
+                }
+            end
+            if list.switch then
+                local on = features()[list.switch] == true
+                out[#out + 1] = {
+                    text = T(_("Buttons in the Popup: %1"), on and _("On") or _("Off")),
+                    hint = _("tap to change"),
+                    callback = function() self_ref:_saveFeature(list.switch, not on) end,
                 }
             end
             out[#out + 1] = {

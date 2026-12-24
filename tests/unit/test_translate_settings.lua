@@ -163,8 +163,9 @@ TestRunner:test("Dictionary Settings and Translate Settings are grouped under th
         "[What is sent]", "dictionary_context_mode", "dictionary_context_chars",
         "[The answer]", "dictionary_show_excerpt", "dictionary_enable_streaming", "dictionary_text_mode",
         -- (KOReader's own dictionary in the Minimal Popup, B832; its headword, B895;
-        -- the dictionary's name at the popup's foot, B921)
-        "dictionary_in_popup", "dict_popup_headword", "dict_popup_name",
+        -- the dictionary's name at the popup's foot, B921; its row of buttons
+        -- and the door to their list, B1009)
+        "dictionary_in_popup", "dict_popup_headword", "dict_popup_name", "dict_popup_row", "dictionary_popup_buttons",
         "[Keeping]", "dictionary_auto_note", "dictionary_show_note", "dict_selection_saves_note", "dict_note_headword",
         "dictionary_note_content", "dictionary_copy_content", "dictionary_disable_auto_save", "dictionary_bypass_vocab_add",
     }, " "))

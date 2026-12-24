@@ -1015,6 +1015,467 @@ TestRunner:test("the word stays marked a moment after a popup the reader closed,
     if not ok then error(err, 0) end
 end)
 
+-- ── The row of buttons under an entry (Buttons in the Popup, B1009) ─────────
+-- The engine that lays the buttons out is test_window_buttons.lua's, the
+-- popup that shows them test_minimal_popup.lua's: here, which buttons a
+-- lookup has and what each does.
+
+-- Everything a reader's KOReader and this plugin can have for the row, on the
+-- reader's word: `did` says in which order things happened
+local function rowReader(more)
+    local features = { dictionary_in_popup = true, dict_popup_row = true }
+    for k, v in pairs(more or {}) do features[k] = v end
+    local plugin, dict, window, close, log = reader(features)
+    log.did = {}
+    local function did(what) log.did[#log.did + 1] = what end
+    local ui = plugin.ui
+    ui.highlight = dict.highlight
+    ui.annotation, ui.vocabbuilder = {}, {}
+    ui.wikipedia = {}
+    ui.handleEvent = function(_u, event) did("event") log.event = event end
+    ui.search = { searchText = function(_s, text) did("search " .. text) end }
+    dict.onShowDictionaryLookup = function() did("box") end
+    local actions = {
+        quick_define = { id = "quick_define", text = "Quick Define" },
+        dictionary = { id = "dictionary", text = "Dictionary" },
+        translate = { id = "translate", text = "Translate" },
+        look_up_xray = { id = "look_up_xray", text = "Look up in X-Ray", requires_xray_cache = true },
+    }
+    log.actions = actions
+    log.list = { actions.dictionary, { id = "chat", text = "Chat", menu_button = true }, actions.translate }
+    plugin.action_service = {
+        getAction = function(_s, _ctx, id) return actions[id] end,
+        getDictionaryPopupActionObjects = function(_s, has_open, path)
+            log.asked_list = { has_open = has_open, path = path }
+            return log.list
+        end,
+    }
+    plugin._translateAction = function() return actions.translate end
+    plugin.chatAboutLookup = function(_p, lookup) did("chat") log.chat = lookup end
+    plugin.showDictionaryPopupManager = function() did("choose") end
+    local run = plugin.executeDictAction
+    plugin.executeDictAction = function(p, action, word, handed, non_reader, book, variant)
+        did("run " .. action.id)
+        log.place = ui.highlight and ui.highlight.selected_text
+        run(p, action, word, handed, non_reader, book)
+        log.ran[#log.ran].variant = variant
+        if log.fails then error("a stand-in's failure", 0) end
+    end
+    return plugin, dict, window, close, log, features
+end
+
+-- A lookup taken, with its popup's buttons as the engine would build them:
+-- each a table by its id, and the shown ones in a stand-in of KOReader's
+-- table of buttons
+local function rowOf(o)
+    local popup, defs, order = o._popup, {}, {}
+    popup.setKept = function(p, kept) p.said_kept = kept end
+    popup.setHighlighted = function(p, yes) p.said_highlighted = yes end
+    popup.expand = function(p) p.expanded = true end
+    local shown = {}
+    popup.button_table = { getButtonById = function(_t, id) return shown[id] end }
+    popup.width, popup.button_padding = 600, 0
+    popup._plugin, popup.configuration = o.viewer._plugin, o.viewer.configuration
+    for _i, def in ipairs(o.buttons.defs(popup)) do
+        TestRunner:assertEqual(defs[def.id], nil, "twice: " .. def.id)
+        defs[def.id], order[#order + 1] = def, def.id
+        local button = { text = def.text_func and def.text_func() or def.text, width = 100, frame = {}, dimen = { of = def.id } }
+        button.setText = function(b, text) b.text = text end
+        button.disable = function(b) b.disabled = true end
+        shown[def.id] = button
+    end
+    return defs, order, shown, popup
+end
+-- (what the row's code asks for that the shared mock has not)
+local function withRowParts(fn)
+    local names = { note = "koassistant.chat.highlight_note", hold = "koassistant.ui.action_hold",
+        panel = "koassistant.ui.quick_panel" }
+    local saved, parts = {}, { held = {}, panel = {}, note = { deleted = {} } }
+    for key, name in pairs(names) do saved[key] = package.loaded[name] end
+    package.loaded[names.note] = {
+        mark = function(ui, selection)
+            parts.note.asked = { ui = ui, selection = selection }
+            return parts.note.answer
+        end,
+        deleteHighlight = function(ui, annotation) parts.note.deleted[#parts.note.deleted + 1] = { ui = ui, annotation = annotation } end,
+    }
+    package.loaded[names.hold] = { show = function(plugin, action, opts)
+        parts.held[#parts.held + 1] = { plugin = plugin, action = action, opts = opts }
+    end }
+    package.loaded[names.panel] = { row = function(plugin, id)
+        parts.panel.asked = { plugin = plugin, id = id }
+        return { value = "Quick Define", pick = function(done, anchor) parts.panel.done, parts.panel.anchor = done, anchor end }
+    end }
+    local Device = require("device")
+    local had = { has = rawget(Device, "hasClipboard"), input = rawget(Device, "input") }
+    Device.hasClipboard = function() return true end
+    Device.input = { setClipboardText = function(text) parts.copied = text end }
+    local ok, err = pcall(fn, parts)
+    Device.hasClipboard, Device.input = had.has, had.input
+    for key, name in pairs(names) do package.loaded[name] = saved[key] end
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("the row is the reader's to turn on; every button of its list is one a held word has (B1009)", function()
+    TestRunner:assertEqual(DictPopup.hasRow(nil), false)
+    TestRunner:assertEqual(DictPopup.hasRow({}), false, "off as shipped")
+    TestRunner:assertEqual(DictPopup.hasRow({ dict_popup_row = true }), true)
+    withRowParts(function()
+        useStandIns()
+        local plugin, dict, window, close = rowReader({ dict_popup_row = false })
+        DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
+        TestRunner:assertEqual(asked[1].buttons, nil, "off: the popup as it was")
+        useStandIns()
+        plugin, dict, window, close = rowReader()
+        DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
+        TestRunner:assertEqual(asked[1].buttons.name, "dictionary")
+        local defs, order = rowOf(asked[1])
+        TestRunner:assertEqual(table.concat(order, " "), "wikipedia search translate ai_action ai_actions highlight"
+            .. " copy_definition vocab_add look_up lookup_chat koreader_window")
+        for _i, id in ipairs(require("koassistant.ui.window_buttons").listIds("dictionary")) do
+            TestRunner:assertTrue(id == "more" or defs[id] ~= nil, "the list names a button no lookup has: " .. id)
+        end
+        for _i, id in ipairs(order) do
+            TestRunner:assertTrue((defs[id].text or defs[id].text_func()) ~= "", id)
+        end
+        TestRunner:assertEqual(defs.ai_action.text, "Quick Define", "the AI button says what it runs")
+    end)
+end)
+
+TestRunner:test("a button that has nothing to do for this word is not there (B1009)", function()
+    withRowParts(function()
+        local function ids(o)
+            local _defs, order = rowOf(o)
+            return " " .. table.concat(order, " ") .. " "
+        end
+        -- a word that does not stand on the page (held in this popup, a link, typed): nothing to
+        -- search or mark in the book
+        useStandIns()
+        local plugin, dict, window, close = rowReader()
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        dict.highlight = nil
+        DictPopup.take(plugin, dict, window, "plant", results(1), BOXES, nil, function() end)
+        local line = ids(asked[2])
+        TestRunner:assertTrue(not line:find(" search ", 1, true) and not line:find(" highlight ", 1, true), line)
+        TestRunner:assertTrue(line:find(" wikipedia translate ai_action ", 1, true) ~= nil, line)
+        -- the AI action is Translate: one button for it, the AI's (it holds the choice)
+        useStandIns()
+        plugin, dict, window, close = rowReader({ dictionary_bypass_action = "translate" })
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        line = ids(asked[1])
+        TestRunner:assertTrue(line:find(" search ai_action ai_actions ", 1, true) ~= nil, line)
+        -- an X-Ray lookup in a book without one: the list of actions still, no button that answers nothing
+        useStandIns()
+        plugin, dict, window, close = rowReader({ dictionary_bypass_action = "look_up_xray" })
+        local CACHE = "koassistant.artifacts.action_cache"
+        local had, has_xray, asked_for = package.loaded[CACHE], false, nil
+        package.loaded[CACHE] = { hasAnyXray = function(path) asked_for = path return has_xray end }
+        local ok, err = pcall(function()
+            DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+            line = ids(asked[1])
+            TestRunner:assertTrue(line:find(" search translate ai_actions ", 1, true) ~= nil, line)
+            TestRunner:assertEqual(asked_for, "/books/a.epub", "the book the word is of")
+            has_xray = true
+            line = ids(asked[1])
+            TestRunner:assertTrue(line:find(" translate ai_action ai_actions ", 1, true) ~= nil, line)
+        end)
+        package.loaded[CACHE] = had
+        if not ok then error(err, 0) end
+        -- a KOReader without its Vocabulary builder, its Wikipedia, its search
+        useStandIns()
+        plugin, dict, window, close = rowReader()
+        plugin.ui.wikipedia, plugin.ui.search, plugin.ui.annotation = nil, nil, nil
+        local real_row = Viewer.vocabularyRow
+        Viewer.vocabularyRow = function() return nil end
+        plugin.ui.vocabbuilder = nil
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        line = ids(asked[1])
+        Viewer.vocabularyRow = real_row
+        TestRunner:assertEqual(line, " translate ai_action ai_actions copy_definition look_up lookup_chat koreader_window ")
+    end)
+end)
+
+TestRunner:test("what the buttons do: over the popup, or after it (B1009)", function()
+    withRowParts(function(parts)
+        useStandIns()
+        local plugin, dict, window, close, log = rowReader()
+        dict._koassistant_lookup_book = "/books/b.epub"
+        DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
+        local o = asked[1]
+        local defs, _order, _shown, popup = rowOf(o)
+        recorded(function(rec)
+            -- KOReader's article for the word, over the popup as over its own window
+            local real_event = package.loaded["ui/event"]
+            package.loaded["ui/event"] = { new = function(_e, name, ...) return { name = name, args = { ... } } end }
+            local ok, err = pcall(defs.wikipedia.callback)
+            package.loaded["ui/event"] = real_event
+            if not ok then error(err, 0) end
+            TestRunner:assertEqual(log.event.name, "LookupWikipedia")
+            TestRunner:assertEqual(log.event.args[1], "sowed")
+            TestRunner:assertEqual(log.event.args[2], false)
+            TestRunner:assertTrue(log.event.args[3] ~= BOXES and log.event.args[3][1].x == 500, "beside the word, on rectangles of its own")
+            defs.copy_definition.callback()
+            TestRunner:assertEqual(parts.copied, "to plant seed\nto scatter")
+            TestRunner:assertEqual(rec.shown[1].text, "Copied")
+            defs.lookup_chat.callback()
+            TestRunner:assertEqual(log.chat.word, "sowed")
+            TestRunner:assertEqual(log.chat.dict_index, 1)
+            TestRunner:assertEqual(log.chat.results[1].dict, "First Dictionary")
+            TestRunner:assertEqual(log.chat._koassistant_lookup_book, "/books/b.epub", "about the lookup's book")
+            defs.look_up.callback()
+            TestRunner:assertEqual(log.did[#log.did], "box", "KOReader's box for another word")
+            TestRunner:assertEqual(popup.closed, 0, "the popup stays under each of these")
+            defs.koreader_window.callback()
+            TestRunner:assertEqual(popup.expanded, true, "as a tap on the text")
+            -- Search: the popup first (the word's selection goes with it, never a hit's mark)
+            local real_close = popup.onClose
+            popup.onClose = function(p) log.did[#log.did + 1] = "closed" return real_close(p) end
+            log.did = {}
+            defs.search.callback()
+            TestRunner:assertEqual(table.concat(log.did, ", "), "closed, search sowed")
+        end)
+        -- an action: it reads the word's place off KOReader's selection, then the popup goes
+        useStandIns()
+        plugin, dict, window, close, log = rowReader()
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        defs, _order, _shown, popup = rowOf(asked[1])
+        defs.translate.callback()
+        TestRunner:assertEqual(log.ran[1].action, "translate")
+        TestRunner:assertEqual(log.ran[1].word, "sowed")
+        TestRunner:assertEqual(log.place.pos0, "p0", "the word is still selected while the run starts")
+        TestRunner:assertEqual(popup.closed, 1)
+        defs.translate.hold_callback()
+        TestRunner:assertEqual(parts.held[1].action.id, "translate", "a hold: that action's own long-press menu")
+        TestRunner:assertEqual(parts.held[1].opts.surface, "dictionary")
+        parts.held[1].opts.run("its variant")
+        TestRunner:assertEqual(log.ran[2].variant, "its variant")
+    end)
+end)
+
+TestRunner:test("the AI button: a tap runs it, a hold lists the reader's other actions and what it runs from now on (B1009)", function()
+    withRowParts(function(parts)
+        useStandIns()
+        local plugin, dict, window, close, log = rowReader()
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        local defs, _order, _shown, popup = rowOf(asked[1])
+        recorded(function(rec)
+            defs.ai_action.hold_callback()
+            local dialog = rec.shown[1]
+            TestRunner:assertEqual(rowTexts(dialog), "Quick Define | Dictionary | Translate |  | Always: Quick Define | Choose Actions…",
+                "its own first, where the reader's list lacks it; a button that is no action is not here")
+            TestRunner:assertEqual(log.asked_list.path, "/books/a.epub")
+            TestRunner:assertEqual(dialog.anchor().of, "ai_action", "it hangs from the button")
+            -- a tap runs one once, for this word
+            dialog.buttons[2][1].callback()
+            TestRunner:assertEqual(rec.closed[1], dialog)
+            TestRunner:assertEqual(log.ran[1].action, "dictionary")
+            TestRunner:assertEqual(popup.closed, 1)
+            -- a hold on one: its own long-press menu
+            dialog.buttons[3][1].hold_callback()
+            TestRunner:assertEqual(parts.held[1].action.id, "translate")
+            -- what the button runs from now on: the setting's own picker, then the popup again
+            dialog.buttons[5][1].callback()
+            TestRunner:assertEqual(parts.panel.asked.id, "dictionary_bypass_action", "one setting: the bypass runs it too")
+            TestRunner:assertEqual(parts.panel.anchor().of, "ai_action", "hanging from the same button")
+            TestRunner:assertEqual(popup.reopened, 0)
+            parts.panel.done()
+            TestRunner:assertEqual(popup.reopened, 1, "the button says the new action")
+            dialog.buttons[6][1].callback()
+            TestRunner:assertEqual(log.did[#log.did], "choose")
+            -- the reader's list has it already: it stands where they put it, once
+            log.list = { log.actions.dictionary, log.actions.quick_define }
+            defs.ai_actions.callback()
+            TestRunner:assertEqual(rowTexts(rec.shown[2]), "Dictionary | Quick Define |  | Always: Quick Define | Choose Actions…")
+            TestRunner:assertEqual(rec.shown[2].anchor().of, "ai_actions", "from the button that opened it")
+        end)
+    end)
+end)
+
+TestRunner:test("a run after the definition was kept: the word's place is lent for that one call, a failed run's too (B1009)", function()
+    withRowParts(function()
+        local function kept()
+            useStandIns()
+            local plugin, dict, window, close, log = rowReader()
+            local hl = dict.highlight
+            hl.clear = function() log.cleared = log.cleared + 1 hl.selected_text = nil end
+            DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+            asked[1].keep.toggle(function() end)
+            TestRunner:assertEqual(hl.selected_text, nil, "a highlight now: KOReader's selection is gone")
+            return rowOf(asked[1]), hl, log, asked[1]._popup
+        end
+        local defs, hl, log, popup = kept()
+        defs.ai_action.callback()
+        TestRunner:assertEqual(log.place.pos0 .. " " .. log.place.text, "p0 sowed", "the run finds the passage, so its sentence too")
+        TestRunner:assertEqual(hl.selected_text, nil, "and gives it back")
+        TestRunner:assertEqual(popup.closed, 1)
+        defs, hl, log, popup = kept()
+        log.fails = true
+        local ok, err = pcall(defs.ai_action.callback)
+        TestRunner:assertTrue(not ok and tostring(err):find("a stand-in's failure", 1, true) ~= nil, "a failure is not hidden")
+        TestRunner:assertEqual(hl.selected_text, nil, "nothing is left selected after it")
+        TestRunner:assertEqual(popup.closed, 0, "the popup stays")
+        -- a word that stands in a popup has no place on the page to lend
+        useStandIns()
+        local plugin, dict, window, close, log2 = rowReader()
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        dict.highlight = nil
+        plugin.ui.highlight = {}
+        DictPopup.take(plugin, dict, window, "plant", results(1), BOXES, nil, function() end)
+        rowOf(asked[2]).ai_action.callback()
+        TestRunner:assertEqual(log2.ran[1].word, "plant")
+        TestRunner:assertEqual(log2.place, nil, "the first word's passage is not this word's")
+        TestRunner:assertEqual(log2.ran[1].non_reader, true)
+    end)
+end)
+
+TestRunner:test("what the popup hands an action as its window is none, and main.lua keeps only a window to close later (B1009)", function()
+    withRowParts(function()
+        useStandIns()
+        local plugin, dict, window, close, log = rowReader()
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        rowOf(asked[1]).ai_action.callback()
+        local handed = log.ran[1].window
+        TestRunner:assertEqual(handed.word, "sowed")
+        -- (main.lua's own test of what the X-Ray's browser may close, cut from its source: a table
+        -- with no handleEvent reached UIManager:close, and KOReader ended there)
+        local f = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
+        local main = f:read("*a")
+        f:close()
+        local test = main:match("if ([^\n]+) then%s+local_config%.features%._source_widget = dict_popup%s+end")
+        TestRunner:assertTrue(test ~= nil, "main.lua asks before it keeps the window")
+        local isWindow = assert(load("local dict_popup = ... return " .. test))
+        TestRunner:assertTrue(not isWindow(handed), "the popup's table is not kept")
+        TestRunner:assertTrue(isWindow({ word = "sowed", handleEvent = function() end }), "KOReader's own window is")
+        TestRunner:assertTrue(not isWindow(nil))
+    end)
+end)
+
+TestRunner:test("Highlight marks the word alone and takes the mark off again, with what was kept on it meanwhile (B1009)", function()
+    withRowParts(function(parts)
+        useStandIns()
+        local plugin, dict, window, close, log = rowReader()
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        local o = asked[1]
+        local defs, _order, shown, popup = rowOf(o)
+        parts.note.answer = { annotation = "the mark", created = true }
+        recorded(function(rec)
+            defs.highlight.callback()
+            TestRunner:assertEqual(parts.note.asked.selection.pos0, "p0")
+            TestRunner:assertEqual(log.cleared, 1, "a highlight now: KOReader's selection comes off")
+            TestRunner:assertEqual(popup.said_highlighted, true, "and the popup's own mark")
+            TestRunner:assertEqual(shown.highlight.text, "Unhighlight")
+            TestRunner:assertEqual(defs.highlight.text_func(), "Unhighlight", "under More… too")
+            defs.highlight.callback()
+            TestRunner:assertEqual(parts.note.deleted[1].annotation, "the mark")
+            TestRunner:assertEqual(popup.said_highlighted, false)
+            TestRunner:assertEqual(shown.highlight.text, "Highlight")
+            -- kept with the + meanwhile: the mark's note goes with it, and the tick
+            defs.highlight.callback()
+            o.keep.toggle(function() end)
+            defs.highlight.callback()
+            TestRunner:assertEqual(popup.said_kept, false)
+            TestRunner:assertEqual(o.keep.current(), nil, "nothing is kept any more")
+            TestRunner:assertEqual(#parts.note.deleted, 2)
+            -- a word the reader highlighted before stays as it is
+            parts.note.answer = { annotation = "theirs", created = false }
+            popup.said_highlighted = nil
+            defs.highlight.callback()
+            TestRunner:assertEqual(rec.shown[#rec.shown].text, "This word is highlighted already")
+            TestRunner:assertEqual(popup.said_highlighted, nil)
+            TestRunner:assertEqual(shown.highlight.text, "Highlight")
+            parts.note.answer = nil
+            defs.highlight.callback()
+            TestRunner:assertEqual(rec.shown[#rec.shown].text, "Could not highlight the word")
+            TestRunner:assertEqual(#parts.note.deleted, 2, "nothing of theirs is taken away")
+            -- a button that shows its icon keeps it: the mark says it (Button Icons)
+            popup._row_buttons = { icons = true }
+            shown.highlight.text = "the icon"
+            parts.note.answer = { annotation = "another", created = true }
+            defs.highlight.callback()
+            TestRunner:assertEqual(popup.said_highlighted, true)
+            TestRunner:assertEqual(shown.highlight.text, "the icon")
+            TestRunner:assertEqual(defs.highlight.text_func(), "Unhighlight", "its row of More… says it in words")
+        end)
+        -- the closer look: KOReader's window and the next entry find the mark as it stands
+        TestRunner:assertEqual(popup.closed, 0)
+    end)
+end)
+
+TestRunner:test("+Vocab adds once: the button says so, More… has no row for it, the next entry knows it (B1009)", function()
+    withRowParts(function()
+        useStandIns()
+        local plugin, dict, window, close = rowReader()
+        local real_row = Viewer.vocabularyRow
+        Viewer.vocabularyRow = function(self)
+            if self._vocab_word_added then return nil end
+            return { text = "Add to vocabulary builder", callback = function() self._vocab_word_added = true end }
+        end
+        local ok, err = pcall(function()
+            DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
+            local defs, _order, shown = rowOf(asked[1])
+            TestRunner:assertEqual(defs.vocab_add.menu_when(), true)
+            defs.vocab_add.callback()
+            TestRunner:assertEqual(shown.vocab_add.text, "Added")
+            TestRunner:assertEqual(shown.vocab_add.disabled, true)
+            TestRunner:assertEqual(defs.vocab_add.menu_when(), false)
+            asked[1].turn.go(2, asked[1]._popup)
+            defs = rowOf(asked[2])
+            TestRunner:assertEqual(defs.vocab_add.text, "Added")
+            TestRunner:assertEqual(defs.vocab_add.enabled, false)
+            TestRunner:assertEqual(defs.vocab_add.menu_when(), false)
+        end)
+        Viewer.vocabularyRow = real_row
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("the + and the row: its menu turns the row on, and with one it holds the settings alone (B1009)", function()
+    withRowParts(function()
+        local saved = {}
+        local real = rawget(Viewer, "persistFeatureSetting")
+        Viewer.persistFeatureSetting = function(_self, key, value) saved[key] = value end
+        local ok, err = pcall(function()
+            useStandIns()
+            local plugin, dict, window, close = rowReader({ dict_popup_row = false })
+            DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+            recorded(function(rec)
+                local o = asked[1]
+                o.keep.menu(nil, nil, nil, o._popup)
+                TestRunner:assertEqual(rowTexts(rec.shown[1]), "Open KOReader's dictionary | Look up another word… | "
+                    .. "Add to vocabulary builder | Quick Define |  | Popup font size | Show a row of buttons | "
+                    .. "Dictionary Settings… | Minimal Popup Settings…")
+                rec.shown[1].buttons[7][1].callback()
+                TestRunner:assertEqual(saved.dict_popup_row, true)
+                TestRunner:assertEqual(o._popup.reopened, 1, "the same entry, with its row")
+            end)
+            useStandIns()
+            plugin, dict, window, close = rowReader()
+            DictPopup.take(plugin, dict, window, "sowed", results(3), BOXES, nil, close)
+            recorded(function(rec)
+                local o = asked[1]
+                local _defs, _order, _shown, popup = rowOf(o)
+                popup.list_place = {}
+                o.keep.menu(nil, nil, nil, popup)
+                TestRunner:assertEqual(rowTexts(rec.shown[1]), "Popup font size | Minimal Popup Buttons… | Dictionary Settings… | "
+                    .. "Minimal Popup Settings…", "what the row and its More… have is not here a second time")
+                local WindowButtons = require("koassistant.ui.window_buttons")
+                local real_arrange, arranged = WindowButtons.arrange, nil
+                WindowButtons.arrange = function(w) arranged = w end
+                rec.shown[1].buttons[2][1].callback()
+                WindowButtons.arrange = real_arrange
+                TestRunner:assertEqual(arranged, popup, "the row's list, for this popup")
+                -- where no name is shown to tap, the list of the entries has no other way in
+                popup.list_place = nil
+                o.keep.menu(nil, nil, nil, popup)
+                TestRunner:assertTrue(rowTexts(rec.shown[2]):find("Show all 3 entries… |  | Popup font size", 1, true) == 1,
+                    rowTexts(rec.shown[2]))
+            end)
+        end)
+        Viewer.persistFeatureSetting = real
+        if not ok then error(err, 0) end
+    end)
+end)
+
 -- ── Where KOReader builds its window (install, around) ──────────────────────
 -- A stand-in of KOReader's window class and of its showDict (which builds the
 -- window with DictQuickLookup:new{...}, takes its notice away and shows the

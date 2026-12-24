@@ -36,6 +36,14 @@ is a highlight from then on, and a tap on the tick takes it out again. A hold
 on the mark: KOReader's dictionary, another word to look up, the Vocabulary
 builder, the Bypass Action on the word, the popup's font size.
 
+A row of buttons under the entry for a reader who turned it on (Buttons in
+the Popup, `dict_popup_row`, off as shipped; B1009): the reader's picks in
+their order, as in the plugin's other windows (window_buttons.lua, the list
+"dictionary"), rowButtons their code. As shipped what leads on from an entry
+and has no sign of its own on the popup: Wikipedia (over the popup, as over
+KOReader's window), Search in the book, Translate, the AI button (the Bypass
+Action; a hold lists the reader's other actions for a word) and More….
+
 A word held in the popup's text is looked up again (the dictionary window's
 own handling) and its definition stands beside it, over the first; what is
 kept there goes on the first word's passage, as a lookup made inside
@@ -289,6 +297,12 @@ DictPopup._entryCss = entryCss  -- test seam
 function DictPopup.turned(index, count, step)
     if type(count) ~= "number" or count < 1 then return 1 end
     return ((((tonumber(index) or 1) - 1 + step) % count) + 1)
+end
+
+--- Whether the reader has the row of buttons under an entry (Buttons in the
+--- Popup, `dict_popup_row`), pure: off as shipped.
+function DictPopup.hasRow(features)
+    return type(features) == "table" and features.dict_popup_row == true
 end
 
 -- KOReader's selection of the word, captured (the fields a note's highlight
@@ -560,27 +574,256 @@ local function askAnotherWord(state)
     end
 end
 
+-- An action run on the word, the way KOReader's window runs one: the run
+-- reads the word's place and its sentence off KOReader's selection now, and
+-- the popup goes after it (the answer has its own place). A word whose
+-- definition was kept is a highlight and no selection any more: its place is
+-- lent to KOReader for that one call.
+-- @param variant table|nil a run option (the long-press menu's Run once with…)
+local function runAction(state, popup, action, variant)
+    local highlight = state.ui and state.ui.highlight
+    local lent = highlight and highlight.selected_text == nil and not state.onward
+        and captured({ selected_text = state.selection }) or nil
+    if lent then highlight.selected_text = lent end
+    local ok, err = pcall(state.plugin.executeDictAction, state.plugin, action, state.word,
+        { word = state.word, _koassistant_lookup_window = state.flags.lookup_window },
+        state.flags.non_reader, state.flags.lookup_book, variant)
+    if lent and highlight.selected_text == lent then highlight.selected_text = nil end
+    if not ok then error(err, 0) end
+    popup:onClose()
+end
+
+-- An action's words on a button or a row that runs it, with its marks
+local function actionText(state, action, features)
+    local ActionService = require("koassistant.prompts.action_service")
+    return ActionService.getActionDisplayText(action, features,
+        ActionService.tapIndicatorOpts(state.plugin, features))
+end
+
+-- An action's long-press menu, as on its button in KOReader's window
+local function holdAction(state, popup, action)
+    require("koassistant.ui.action_hold").show(state.plugin, action, {
+        surface = "dictionary",
+        run = function(variant) runAction(state, popup, action, variant) end,
+    })
+end
+
+-- Whether an action has anything to do for this word (one that needs an
+-- X-Ray, in a book without one), as for its button in KOReader's window
+local function offered(state, action)
+    local open = state.ui and state.ui.document
+    local path = state.flags.lookup_book or open and open.file
+    return DictButtons.shouldShow({ word = state.word }, action, open ~= nil, function()
+        return path ~= nil and require("koassistant.artifacts.action_cache").hasAnyXray(path)
+    end)
+end
+
+-- The reader's actions for a word (the list of KOReader's window, Dictionary
+-- Popup, with the AI button's own where that list lacks it): a tap runs one
+-- for this word, a hold on one is its long-press menu. Under the double line
+-- what the button runs from now on, and that list.
+-- @param id string the button the list hangs from
+local function showActions(state, popup, id)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local plugin = state.plugin
+    local features = plugin.settings:readSetting("features") or {}
+    local anchor = require("koassistant.ui.window_buttons").anchor(popup, id)
+    local dialog
+    local rows, listed = {}, {}
+    local function row(text, callback, hold)
+        rows[#rows + 1] = { {
+            text = text,
+            align = "left",
+            callback = function()
+                UIManager:close(dialog)
+                callback()
+            end,
+            hold_callback = hold and function()
+                UIManager:close(dialog)
+                hold()
+            end or nil,
+        } }
+    end
+    local function actionRow(action)
+        listed[action.id] = true
+        row(actionText(state, action, features), function() runAction(state, popup, action) end,
+            function() holdAction(state, popup, action) end)
+    end
+    local open = state.ui and state.ui.document
+    local own = bypassAction(plugin, features)
+    local list = plugin.action_service:getDictionaryPopupActionObjects(open ~= nil,
+        state.flags.lookup_book or open and open.file)
+    local has_own = false
+    for _idx, action in ipairs(list) do has_own = has_own or (own ~= nil and action.id == own.id) end
+    if own and not has_own and offered(state, own) then actionRow(own) end
+    for _idx, action in ipairs(list) do
+        -- (a button that is no action, the model's or the chat's, has its own place)
+        if not action.menu_button and not listed[action.id] then actionRow(action) end
+    end
+    if #rows > 0 then rows[#rows + 1] = {} end
+    local dial = require("koassistant.ui.quick_panel").row(plugin, "dictionary_bypass_action")
+    if dial then
+        row(T(_("Always: %1"), dial.value), function()
+            dial.pick(function() popup:reopen() end, anchor)
+        end)
+    end
+    if plugin.showDictionaryPopupManager then
+        row(_("Choose Actions…"), function() plugin:showDictionaryPopupManager() end)
+    end
+    dialog = ButtonDialog:new{ buttons = rows, shrink_unneeded_width = true, anchor = anchor }
+    UIManager:show(dialog)
+end
+
+local function notify(text)
+    UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 2 })
+end
+
+-- A button's words after a tap changed what it says; one that shows its icon
+-- keeps it
+local function relabel(popup, id, text)
+    local WindowButtons = require("koassistant.ui.window_buttons")
+    if not WindowButtons.showsIcon(popup, id) then WindowButtons.relabel(popup.button_table, id, text) end
+end
+
+-- Highlight: the word marked in the book without its definition, as the
+-- button of that name in KOReader's window does. Tapped again the mark comes
+-- off, and what was kept on it meanwhile with it. A word that is a highlight
+-- already stays as it is.
+local function toggleHighlight(state, popup)
+    local HighlightNote = require("koassistant.chat.highlight_note")
+    if state.made then
+        HighlightNote.deleteHighlight(state.ui, state.made)
+        state.made = nil
+        if state.kept then
+            state.kept = nil
+            popup:setKept(false)
+        else
+            popup:setHighlighted(false)
+        end
+    else
+        local made = HighlightNote.mark(state.ui, state.selection)
+        if not (made and made.created) then
+            notify(made and _("This word is highlighted already") or _("Could not highlight the word"))
+            return
+        end
+        state.made = made.annotation
+        clearSelection(state)
+        popup:setHighlighted(true)
+    end
+    relabel(popup, "highlight", state.made and _("Unhighlight") or _("Highlight"))
+end
+
+-- Every button this lookup has for the popup's row (window_buttons.lua's list
+-- "dictionary"): which stand on it, and in which order, is the reader's
+local function rowButtons(state, popup)
+    local plugin, ui, viewer = state.plugin, state.ui, state.viewer
+    local features = plugin.settings:readSetting("features") or {}
+    -- the word stands on the open book's page
+    local on_page = state.selection ~= nil and not state.onward
+    local defs = {}
+    local function button(id, text, callback, more)
+        local def = { id = id, text = text, callback = callback }
+        for k, v in pairs(more or {}) do def[k] = v end
+        defs[#defs + 1] = def
+    end
+
+    if ui and ui.wikipedia then
+        button("wikipedia", _("Wikipedia"), function()
+            ui:handleEvent(require("ui/event"):new("LookupWikipedia", state.word, false, copied(state.boxes)))
+        end)
+    end
+    if on_page and ui.document and ui.search and ui.search.searchText then
+        button("search", _("Search"), function()
+            -- (the popup first: the word's selection comes off with it, and
+            -- after the search that would take a hit's mark along)
+            popup:onClose()
+            ui.search:searchText(state.word)
+        end)
+    end
+    if plugin.executeDictAction and plugin.action_service then
+        local own = bypassAction(plugin, features)
+        if own and not offered(state, own) then own = nil end
+        local translate = plugin._translateAction and plugin:_translateAction() or nil
+        if translate and not (own and own.id == translate.id) then
+            button("translate", actionText(state, translate, features),
+                function() runAction(state, popup, translate) end,
+                { hold_callback = function() holdAction(state, popup, translate) end })
+        end
+        if own then
+            button("ai_action", actionText(state, own, features),
+                function() runAction(state, popup, own) end,
+                { hold_callback = function() showActions(state, popup, "ai_action") end })
+        end
+        button("ai_actions", _("AI Actions…"), function() showActions(state, popup, "ai_actions") end)
+    end
+
+    if on_page and ui.annotation then
+        button("highlight", nil, function() toggleHighlight(state, popup) end, { text_func = function()
+            return state.made and _("Unhighlight") or _("Highlight")
+        end })
+    end
+    local Device = require("device")
+    if Device.hasClipboard and Device:hasClipboard() then
+        button("copy_definition", _("Copy"), function()
+            Device.input.setClipboardText(viewer.text)
+            notify(_("Copied"))
+        end)
+    end
+    -- (greyed once the word is in KOReader's builder, as in the dictionary windows)
+    local vocab = viewer.vocabularyRow and viewer:vocabularyRow()
+    if vocab then
+        button("vocab_add", _("+Vocab"), function()
+            vocab.callback()
+            if not viewer._vocab_word_added then return end
+            state.vocab_added = true
+            local shown = popup.button_table and popup.button_table:getButtonById("vocab_add")
+            if shown then shown:disable() end
+            relabel(popup, "vocab_add", _("Added"))
+        end, { menu_when = function() return not state.vocab_added end })
+    elseif ui and ui.vocabbuilder
+            and (viewer._vocab_word_added or viewer.configuration.features.vocab_word_auto_added) then
+        button("vocab_add", _("Added"), nil, { enabled = false, menu_when = function() return false end })
+    end
+    if type(state.dict.onShowDictionaryLookup) == "function" then
+        button("look_up", _("Look Up…"), function() askAnotherWord(state) end)
+    end
+    if plugin.chatAboutLookup then
+        button("lookup_chat", _("→ Chat"), function()
+            plugin:chatAboutLookup({ results = state.results, dict_index = state.index, word = state.word,
+                _koassistant_lookup_book = state.flags.lookup_book })
+        end)
+    end
+    button("koreader_window", "KOReader", function() popup:expand() end)
+    return defs
+end
+
 -- The rows that hang from the keep mark (a hold): one-offs above the double
--- line, settings under it: the popup's font size, then the doors to the
--- dictionary's settings and to the popup's own (the popup's rows and opener,
+-- line, settings under it: the popup's font size, the row of buttons (turned
+-- on, or its list once there is one), then the doors to the dictionary's
+-- settings and to the popup's own. What the row and its More… hold is not
+-- here a second time: this menu is then what a window's gear is. (The doors
+-- are the popup's rows and opener,
 -- MinimalPopup:settingsRows, on the tiles' panels: closed, the entry is shown
 -- again as the settings are by then, its name and its headword, or in
 -- KOReader's own window where the popup was switched off there, `off` below).
 -- A row closes the menu, then runs.
 local function menuRows(state, popup)
     local rows = {}
-    rows[#rows + 1] = {
-        text = _("Open KOReader's dictionary"),
-        callback = function()
-            UIManager:close(popup)
-            DictPopup.expand(state)
-        end,
-    }
-    if type(state.dict.onShowDictionaryLookup) == "function" then
+    local with_row = popup.button_table ~= nil
+    if not with_row then
         rows[#rows + 1] = {
-            text = _("Look up another word…"),
-            callback = function() askAnotherWord(state) end,
+            text = _("Open KOReader's dictionary"),
+            callback = function()
+                UIManager:close(popup)
+                DictPopup.expand(state)
+            end,
         }
+        if type(state.dict.onShowDictionaryLookup) == "function" then
+            rows[#rows + 1] = {
+                text = _("Look up another word…"),
+                callback = function() askAnotherWord(state) end,
+            }
+        end
     end
     -- (where the popup shows no dictionary's name to tap)
     if #state.results > 1 and not popup.list_place then
@@ -589,31 +832,40 @@ local function menuRows(state, popup)
             callback = function() showList(state, popup) end,
         }
     end
-    local vocab = state.viewer and state.viewer.vocabularyRow and state.viewer:vocabularyRow()
-    if vocab then rows[#rows + 1] = vocab end
-    local features = state.plugin.settings:readSetting("features") or {}
-    local action = bypassAction(state.plugin, features)
-    if action and state.plugin.executeDictAction then
-        local ActionService = require("koassistant.prompts.action_service")
-        rows[#rows + 1] = {
-            text = ActionService.getActionDisplayText(action, features,
-                ActionService.tapIndicatorOpts(state.plugin, features)),
-            callback = function()
-                -- the run reads the word's sentence off KOReader's selection
-                -- now; the popup goes after (its answer has its own place)
-                state.plugin:executeDictAction(action, state.word, { word = state.word,
-                    _koassistant_lookup_window = state.flags.lookup_window },
-                    state.flags.non_reader, state.flags.lookup_book)
-                popup:onClose()
-            end,
-        }
+    if not with_row then
+        local vocab = state.viewer and state.viewer.vocabularyRow and state.viewer:vocabularyRow()
+        if vocab then rows[#rows + 1] = vocab end
+        local features = state.plugin.settings:readSetting("features") or {}
+        local action = bypassAction(state.plugin, features)
+        if action and state.plugin.executeDictAction then
+            rows[#rows + 1] = {
+                text = actionText(state, action, features),
+                callback = function() runAction(state, popup, action) end,
+            }
+        end
     end
     local settings = {}
     local font = popup:fontRow()
     if font then settings[#settings + 1] = font end
+    local viewer = state.viewer
+    if with_row then
+        local WindowButtons = require("koassistant.ui.window_buttons")
+        settings[#settings + 1] = {
+            text = T(_("%1…"), WindowButtons.listName("dictionary")),
+            callback = function() WindowButtons.arrange(popup) end,
+        }
+    elseif viewer and viewer.persistFeatureSetting then
+        settings[#settings + 1] = {
+            text = _("Show a row of buttons"),
+            callback = function()
+                viewer:persistFeatureSetting("dict_popup_row", true)
+                popup:reopen()
+            end,
+        }
+    end
     for _idx, door in ipairs(popup:settingsRows()) do settings[#settings + 1] = door end
     if #settings > 0 then
-        rows[#rows + 1] = { separator = true }
+        if #rows > 0 then rows[#rows + 1] = { separator = true } end
         for _idx, row in ipairs(settings) do rows[#rows + 1] = row end
     end
     return rows
@@ -745,6 +997,8 @@ function DictPopup.show(state)
             return DictButtons.windowOf({ results = state.results, dict_index = state.index, word = state.word },
                 require("koassistant.ui.window_chat").htmlText)
         end,
+        -- (added by hand from the entry before this one)
+        _vocab_word_added = state.vocab_added,
     }
     state.viewer = viewer
     local MinimalPopup = require("koassistant.ui.minimal_popup")
@@ -775,6 +1029,10 @@ function DictPopup.show(state)
         selection_data = not state.onward and state.selection or nil,
         marked = state.highlight ~= nil,
         keep = keepSpec(state),
+        buttons = DictPopup.hasRow(features) and {
+            name = "dictionary",
+            defs = function(current) return rowButtons(state, current) end,
+        } or nil,
         turn = count > 1 and {
             index = state.index,
             count = count,

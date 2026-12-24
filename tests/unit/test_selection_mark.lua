@@ -410,9 +410,12 @@ TestRunner:test("who shows the mark and who takes it off", function()
     TestRunner:assertTrue(close ~= nil and close:find("selection_mark", 1, true) ~= nil and close:find("reopening", 1, true) ~= nil,
         "the popup takes it off when it closes, unless the same answer is shown again")
     local kept = popup:match("function MinimalPopup:setKept%(kept%)(.-)\nend\n")
-    TestRunner:assertTrue(kept ~= nil and kept:find("SelectionMark.clear()", 1, true) ~= nil
-        and kept:find("SelectionMark.show(self.ui, self.selection_data)", 1, true) ~= nil,
-        "a kept answer's passage is a highlight: the mark comes off, and goes back on when the answer is taken out")
+    TestRunner:assertTrue(kept ~= nil and kept:find("self:setHighlighted(kept)", 1, true) ~= nil,
+        "a kept answer's passage is a highlight")
+    local highlighted = popup:match("function MinimalPopup:setHighlighted%(yes%)(.-)\nend\n")
+    TestRunner:assertTrue(highlighted ~= nil and highlighted:find("SelectionMark.clear()", 1, true) ~= nil
+        and highlighted:find("SelectionMark.show(self.ui, self.selection_data)", 1, true) ~= nil,
+        "a passage that is a highlight: the mark comes off, and goes back on when it is none any more")
     TestRunner:assertTrue(popup:find('selection_mark").boxes(self.ui, self.selection_data)', 1, true) ~= nil,
         "the popup asks the module where what it is about stands")
     local main = read("main.lua")

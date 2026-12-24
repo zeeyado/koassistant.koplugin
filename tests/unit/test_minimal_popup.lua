@@ -2542,6 +2542,41 @@ TestRunner:test("several answers: a page key left over goes to the next one, or 
             TestRunner:assertEqual(went[4].at_end, nil)
         end)
     end)
+    -- with a keyboard: Shift and a page key, straight to the next or the one
+    -- before, each from its start; the key KOReader has for it where a device
+    -- has no Shift
+    for _i, device in ipairs({ { modifier = "Shift", hasKeyboard = true }, { modifier = "ScreenKB", hasScreenKB = true }, {} }) do
+        local had = { hasKeyboard = rawget(Device, "hasKeyboard"), hasScreenKB = rawget(Device, "hasScreenKB") }
+        Device.hasKeyboard = function() return device.hasKeyboard == true end
+        Device.hasScreenKB = function() return device.hasScreenKB == true end
+        local ok, err = pcall(function()
+            withKeys(function()
+                withFoot(function()
+                    local went = {}
+                    MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
+                        turn = turningAt(went, 2, 3) })
+                    painted(shown)
+                    local taken = {}
+                    for name, seq in pairs(shown.key_events) do
+                        if seq[1][2] then taken[seq[1][1] .. " " .. seq[1][2]] = name end
+                    end
+                    if not device.modifier then
+                        TestRunner:assertEqual(next(taken), nil, "no keyboard: no key with another")
+                        return
+                    end
+                    for _j, key in ipairs({ "PgFwd", "PgBack" }) do
+                        local name = taken[device.modifier .. " " .. key]
+                        TestRunner:assertEqual(shown["on" .. tostring(name)](shown), true, device.modifier .. " and " .. key)
+                    end
+                    TestRunner:assertEqual(went[1].index, 3)
+                    TestRunner:assertEqual(went[2].index, 1)
+                    TestRunner:assertEqual(went[2].at_end, nil, "the one before from its start too, as KOReader's window has it")
+                end)
+            end)
+        end)
+        Device.hasKeyboard, Device.hasScreenKB = had.hasKeyboard, had.hasScreenKB
+        if not ok then error(err, 0) end
+    end
     -- from its end: a long answer scrolls there, a short one has no other place
     withWidgets(function()
         for _i, case in ipairs({ { needs = CAP * 3, to = 1 }, { needs = 100 } }) do
@@ -2730,6 +2765,207 @@ TestRunner:test("a caller's own mark, its own way to show again and a word's pla
         p:reopen()
         TestRunner:assertEqual(again, 1, "a size change shows the caller's answer again its own way")
         TestRunner:assertEqual(p.word_boxes and p.word_boxes[1].x, 500, "the looked-up word's place, which the box stands beside")
+    end)
+end)
+
+-- ── A caller's row of buttons under the answer (B1009) ──────────────────────
+-- The engine of the windows' rows and KOReader's table of buttons as far as
+-- the popup asks them (what they do: test_window_buttons.lua; how it looks:
+-- the real app)
+local ROW_H = 40
+local function withRow(fn)
+    local names = { engine = "koassistant.ui.window_buttons", table_ = "ui/widget/buttontable" }
+    local saved = {}
+    for key, name in pairs(names) do saved[key] = package.loaded[name] end
+    local seen = { laid = {}, freed = 0, closed = {} }
+    package.loaded[names.engine] = {
+        rows = function(window, name, defs)
+            seen.laid[#seen.laid + 1] = { window = window, name = name, width = window.width,
+                padding = window.button_padding, plugin = window._plugin, configuration = window.configuration }
+            local row = {}
+            for i, def in ipairs(defs) do row[i] = def end
+            row[#row + 1] = { id = "more", text = "More…" }
+            seen.rows = { row }
+            return seen.rows
+        end,
+        closeMore = function(window) seen.closed[#seen.closed + 1] = window end,
+        icons = function(features) return features.window_button_icons == true end,
+    }
+    local Table = {}
+    function Table:new(o) return setmetatable(o or {}, { __index = self }) end
+    function Table:getSize() return { w = self.width, h = ROW_H } end
+    function Table:free() seen.freed = seen.freed + 1 end
+    package.loaded[names.table_] = Table
+    -- (what the shared mock's sizes and groups lack)
+    local had_line, had_default = Size.line.medium, Size.padding.default
+    Size.line.medium, Size.padding.default = 1, 5
+    local Group = assert(captured(MinimalPopup.buttonRow, "VerticalGroup"), "the popup's column")
+    local had_size = rawget(Group, "getSize")
+    Group.getSize = function(self)
+        local h = 0
+        for _i, child in ipairs(self) do h = h + (child.dimen and child.dimen.h or 0) end
+        return { w = 0, h = h }
+    end
+    local ok, err = pcall(withFoot, function() fn(seen) end)
+    Group.getSize = had_size
+    Size.line.medium, Size.padding.default = had_line, had_default
+    for key, name in pairs(names) do package.loaded[name] = saved[key] end
+    if not ok then error(err, 0) end
+end
+-- Two buttons, and which popup they were asked for
+local function twoButtons(asked)
+    return { name = "dictionary", defs = function(popup)
+        if asked then asked[#asked + 1] = popup end
+        return { { id = "wikipedia", text = "Wikipedia" }, { id = "search", text = "Search" } }
+    end }
+end
+-- The popup as a paint leaves it: the text's part 200 tall (what the frame
+-- here measures), the row 50 under it: from 300 to 350 on the screen
+local function paintedWithRow(p)
+    painted(p)
+    p.outer.dimen = { x = 100, y = 100, w = 600, h = 250 }
+end
+
+TestRunner:test("a row of buttons: under the text in the popup's own border, laid out by the windows' engine for this popup (B1009)", function()
+    withRow(function(seen)
+        local viewer = keepingViewer({})
+        viewer._plugin, viewer.configuration = { name = "the plugin" }, { features = {} }
+        local asked = {}
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = viewer, buttons = twoButtons(asked) })
+        local p = shown
+        TestRunner:assertEqual(#seen.laid, 1)
+        TestRunner:assertEqual(asked[1], p, "the caller names its buttons for this popup")
+        local laid = seen.laid[1]
+        TestRunner:assertEqual(laid.window, p, "the popup is the engine's window: its menus hang from it")
+        TestRunner:assertEqual(laid.name, "dictionary")
+        TestRunner:assertEqual(laid.width, BOX_TEXT_W, "a row as wide as the popup inside its border")
+        TestRunner:assertEqual(laid.plugin, viewer._plugin, "the reader's settings are the window's behind it")
+        TestRunner:assertEqual(laid.configuration, viewer.configuration)
+        TestRunner:assertEqual(p.button_table.width, BOX_TEXT_W - 2 * laid.padding, "the width the engine measured with")
+        TestRunner:assertEqual(p.button_table.show_parent, p)
+        TestRunner:assertEqual(p.button_table.buttons, seen.rows, "drawn as the engine dressed them, as every window's row is")
+        -- one border around the text and the row
+        TestRunner:assertTrue(p.outer ~= p.frame)
+        TestRunner:assertEqual(p.outer.bordersize, 1)
+        TestRunner:assertTrue(p.outer.radius ~= nil and p.outer.background ~= nil, "the box's round corners and its white ground")
+        TestRunner:assertEqual(p.frame.bordersize, 0)
+        TestRunner:assertEqual(p.frame.radius, nil)
+        TestRunner:assertEqual(p.frame.background, nil, "a square ground of the text's own would cut the corners")
+        TestRunner:assertEqual(p.outer[1][2][2][1], p.button_table, "a grey line, then the buttons, under the text")
+        p:release()
+        TestRunner:assertEqual(seen.freed, 1, "built and not shown: the buttons are let go with the text")
+        -- a popup with no buttons is what it was
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = viewer })
+        TestRunner:assertEqual(shown.button_table, nil)
+        TestRunner:assertEqual(shown.outer, shown.frame)
+        TestRunner:assertEqual(shown.frame.bordersize, 1)
+        TestRunner:assertEqual(#seen.laid, 1, "the engine is not asked")
+    end)
+end)
+
+TestRunner:test("a popup with a row is always as wide as it gets, its text as tall as what the row leaves (B1009)", function()
+    withRow(function()
+        local MovableContainer = assert(captured(MinimalPopup.buildAnchor, "MovableContainer"))
+        local had = rawget(MovableContainer, "ensureAnchor")
+        MovableContainer.ensureAnchor = function() end
+        local ok, err = pcall(function()
+            local lined = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h)
+                return linedWidget({ 200, 150 })(w, h)
+            end }
+            MinimalPopup.showForResponse({ history = history("a"), viewer = lined })
+            TestRunner:assertEqual(shown.hugs_text, true, "a short answer's box hugs its text")
+            MinimalPopup.showForResponse({ history = history("a"), viewer = lined, buttons = twoButtons() })
+            TestRunner:assertEqual(shown.hugs_text, nil, "with a row it does not")
+            TestRunner:assertEqual(shown.scroll_w.width, BOX_TEXT_W)
+            -- the place of the one before: from the word's side to where its foot was, less the row
+            local long = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h) return htmlWidget(5000)(w, h) end }
+            local function cap(buttons)
+                MinimalPopup.showForResponse({ history = history("long"), viewer = long, turn = turningTo({})(2, 3),
+                    word_boxes = { { x = 300, y = 410, w = 60, h = 20 } }, ui = {}, buttons = buttons,
+                    stay = { x = 50, top = 60, bottom = 250, side = "above" } })
+                return shown.cap
+            end
+            TestRunner:assertEqual(cap(nil) - cap(twoButtons()), ROW_H + 1, "the row and its line come off the text's room")
+        end)
+        MovableContainer.ensureAnchor = had
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("touches on a popup with a row: the text's, the row's, and nothing between two buttons (B1009)", function()
+    withRow(function()
+        local went, did = {}, {}
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}),
+            turn = turningAt(went, 1, 3, function() did[#did + 1] = "list" end), caption = "A Dictionary", buttons = twoButtons(),
+            on_expand = function() did[#did + 1] = "window" end, on_close = function() did[#did + 1] = "closed" end })
+        local p = shown
+        paintedWithRow(p)
+        TestRunner:assertEqual(p:onTap(nil, { pos = at(300, 325) }), true)
+        TestRunner:assertEqual(#did, 0, "between two buttons (a button takes its own): not the text, not outside")
+        p:onSwipe(nil, { direction = "west", pos = at(300, 325) })
+        TestRunner:assertEqual(went[1].index, 2, "a swipe over the row turns as over the text")
+        local held = 0
+        p.movable.onMovableHold = function() held = held + 1 return true end
+        p.scroll_w.htmlbox_widget.dimen = { x = 101, y = 101, w = 598, h = 100 }
+        p:onPopupHold(nil, { pos = at(300, 325) })
+        TestRunner:assertEqual(held, 1, "a hold there moves the box, as on any white of it")
+        p:onTap(nil, { pos = at(300, 120) })
+        TestRunner:assertEqual(did[1], "window", "the text: the full window")
+        p:onTap(nil, { pos = at(300, 420) })
+        TestRunner:assertEqual(did[2], "closed", "beside the popup")
+        -- what stands at the text's foot takes no touch of the row's
+        TestRunner:assertTrue(p.keep_place.zone.y + p.keep_place.zone.h <= 200, "the corner sign's")
+        TestRunner:assertTrue(p.list_place.y + p.list_place.h <= 200, "the dictionary's name")
+        TestRunner:assertTrue(p.turn_place.on.y + p.turn_place.on.h <= 200, "an arrow's")
+        -- a panel: its rectangle is the text's and the row's together
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), style = "panel",
+            buttons = twoButtons() })
+        paintedWithRow(shown)
+        TestRunner:assertEqual(shown:region().h, 250 + shown.rule_h, "what hangs from the popup hangs under its row")
+    end)
+    -- pure: with a row under the frame the sign's touch ends at the frame's foot, else a margin beyond it
+    local s = { side = 40, gap = 2, border = 0, margin = 25, least = 107 }
+    TestRunner:assertEqual(MinimalPopup.keepPlace(600, 200, s, false).zone.y + 107, 200 - 2 + 25)
+    s.over_row = true
+    local place = MinimalPopup.keepPlace(600, 200, s, false)
+    TestRunner:assertEqual(place.zone.y + place.zone.h, 200)
+    TestRunner:assertEqual(place.zone.h, 107, "still a finger tall")
+end)
+
+TestRunner:test("the row's list or its switch changed: the same answer again; an open menu of the row goes with its popup (B1009)", function()
+    withRow(function(seen)
+        local again = 0
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({}), buttons = twoButtons(),
+            again = function() again = again + 1 return true end })
+        local p = shown
+        paintedWithRow(p)
+        TestRunner:assertEqual(p:_rebuildWithThoseBelow(), true, "what the engine asks of a window: built again")
+        TestRunner:assertEqual(again, 1, "the caller shows the answer again, by the settings as they are now")
+        -- one of our windows under it (the word was looked up in it): built
+        -- again only where its own buttons change too, with Button Icons
+        local Viewer = package.loaded["koassistant.ui.chatgptviewer"]
+        local had_below, below = Viewer._windowsBelow, 0
+        local chat = { _recreate_func = function() end, _handleScreenChange = function(_w, at_once)
+            TestRunner:assertEqual(at_once, true)
+            TestRunner:assertEqual(again, 3, "the popup first: the window goes back under it")
+            below = below + 1
+        end }
+        Viewer._windowsBelow = function(window)
+            TestRunner:assertEqual(window, p)
+            return { chat, { name = "KOReader's own" } }
+        end
+        p._row_buttons = { icons = false }
+        p:_rebuildWithThoseBelow()
+        TestRunner:assertEqual(below, 0, "the popup's own list alone")
+        p.viewer.configuration = { features = { window_button_icons = true } }
+        p:_rebuildWithThoseBelow()
+        TestRunner:assertEqual(below, 1)
+        Viewer._windowsBelow = had_below
+        p:onCloseWidget()
+        TestRunner:assertEqual(#seen.closed, 0, "no menu open")
+        p._more_menu = { "More…" }
+        p:onCloseWidget()
+        TestRunner:assertEqual(seen.closed[1], p)
     end)
 end)
 
