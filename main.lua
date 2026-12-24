@@ -9289,50 +9289,18 @@ function AskGPT:showCacheViewer(cache_info)
         -- hamburger — every show path gets them, incl. fresh generation)
         -- Add scope metadata for section X-Rays
         if is_section_xray and cache_info.data.scope_label then
-          local scope_start = cache_info.data.scope_start_page
-          local scope_end = cache_info.data.scope_end_page
-          local scope_summary = cache_info.data.scope_page_summary
-          -- Reconvert XPointers to current pages if book is open (font-size independence)
-          -- Only reconvert when start_xpointer exists (confirms XPointers were stored at generation);
-          -- another book keeps the range stored with its section
+          -- Its pages in this layout where the book is open; another book keeps the
+          -- range stored with its section
           local doc = self.ui and self.ui.document
           if doc and not require("koassistant.storage.doc_settings").samePath(doc.file, file) then
             doc = nil
           end
-          if doc and doc.getPageFromXPointer then
-            local start_xp = cache_info.data.scope_start_xpointer
-            local end_xp = cache_info.data.scope_end_xpointer
-            if start_xp then
-              local new_start = doc:getPageFromXPointer(start_xp)
-              if new_start then scope_start = new_start end
-              if end_xp then
-                local new_end = doc:getPageFromXPointer(end_xp)
-                if new_end then scope_end = new_end - 1 end  -- XPointer was at next section start
-              else
-                -- Last section: find last visible page (excluding hidden flows)
-                local total = doc.info.number_of_pages or 0
-                if doc.hasHiddenFlows and doc:hasHiddenFlows() then
-                  for page = total, 1, -1 do
-                    if doc:getPageFlow(page) == 0 then
-                      scope_end = page
-                      break
-                    end
-                  end
-                else
-                  scope_end = total
-                end
-              end
-              -- Convert to visible page numbers for display
-              local vis_start = doc.getPageNumberInFlow and doc:getPageNumberInFlow(scope_start) or scope_start
-              local vis_end = doc.getPageNumberInFlow and doc:getPageNumberInFlow(scope_end) or scope_end
-              scope_summary = T(_("pp %1–%2"), vis_start, vis_end)
-            end
-          end
+          local scope_start, scope_end = ActionCache.getSectionPageRange(cache_info.data, doc)
           browser_metadata.scope = {
             label = cache_info.data.scope_label,
             start_page = scope_start,
             end_page = scope_end,
-            page_summary = scope_summary,
+            page_summary = ActionCache.reconvertPageSummary(cache_info.data, doc),
             cache_key = cache_info.key,
           }
           browser_metadata.progress = "Complete"
@@ -10187,8 +10155,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       -- Check for matching section summary
       local doc = self_ref.ui and self_ref.ui.document
       local match = ActionCache.findBestSectionForScope(
-          file, doc, ActionCache.SECTION_PREFIXES.summary,
-          state.section_entry.start_page, state.section_entry.end_page)
+          file, doc, ActionCache.SECTION_PREFIXES.summary, state.section_entry,
+          { contents = require("koassistant.request.context_extractor").contents(self_ref.ui) })
       -- Also check full document summary (independent)
       local full_doc = ActionCache.getSummaryCache(file)
       local has_section = match and match.data and match.data.result and match.data.result ~= ""
@@ -10414,6 +10382,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               title = chapter.info.title,
               start_page = chapter.presets.chapter.start_page,
               end_page = chapter.presets.chapter.end_page,
+              starts_at = chapter.presets.chapter.starts_at,
+              ends_at = chapter.presets.chapter.ends_at,
             }
             state.section_label = chapter.info.title
             if state.source == "section_summary" then
@@ -10487,7 +10457,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                   title = _("Range end: which section?"),
                   on_cancel = function() buildAndShow() end,
                   on_select = function(end_entry)
-                    if end_entry.start_page < start_entry.start_page then
+                    local span = require("koassistant.request.scope_resolver").span(start_entry, end_entry)
+                    if not span then
                       UIManager:show(InfoMessage:new{
                         text = _("The end section comes before the start section."),
                         timeout = 3,
@@ -10495,13 +10466,10 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                       buildAndShow()
                       return
                     end
+                    span.title = rangeSectionLabel(start_entry) .. " – " .. rangeSectionLabel(end_entry)
                     state.scope = "range"
-                    state.section_entry = {
-                      start_page = start_entry.start_page,
-                      end_page = end_entry.end_page,
-                      title = rangeSectionLabel(start_entry) .. " – " .. rangeSectionLabel(end_entry),
-                    }
-                    state.section_label = state.section_entry.title
+                    state.section_entry = span
+                    state.section_label = span.title
                     -- Extracted text, the search or AI knowledge only (no summary
                     -- matches a two-section span).
                     textOrSearch()
@@ -10811,7 +10779,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                 -- Quiz-only preset: current chapter's start → current page, so-far framing.
                 -- The label carries the % so successive positions don't clobber each other.
                 local range = chapter.presets.chapter_so_far
-                return { start_page = range.start_page, end_page = range.end_page, title = chapter.info.title },
+                return { start_page = range.start_page, end_page = range.end_page, starts_at = range.starts_at,
+                    title = chapter.info.title },
                   T(_("%1 (to %2)"), chapter.info.title, reading_progress.formatted),
                   { source_mode = state.source, data_once = state.data_once,
                     section_so_far = { section = chapter.info.title,
@@ -10822,7 +10791,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                 -- framing/label treatment as the quiz chapter preset, but the start is the
                 -- user's own TOC pick — chapter resolution is not involved.
                 return { start_page = state.section_entry.start_page, end_page = chapter.current_page,
-                    title = state.section_label },
+                    starts_at = state.section_entry.starts_at, title = state.section_label },
                   T(_("%1 (to %2)"), state.section_label, reading_progress.formatted),
                   { source_mode = state.source, data_once = state.data_once,
                     section_so_far = { section = state.section_label,
@@ -11811,7 +11780,8 @@ end
 --- @param action table|nil Action definition (the X-Ray's, whose name box follows by itself)
 --- @param opts table|nil
 ---   title      the tree's title
----   on_select  function(entry { title, start_page, end_page, depth, parent_title, by_page });
+---   on_select  function(entry { title, start_page, end_page, depth, parent_title, by_page,
+---              starts_at, ends_at = the headings its text stands between (ScopeResolver.section) });
 ---              nil = on to the X-Ray's name box, with run_variant and from_window
 ---   on_cancel  function() at a way out without a pick
 ---   ok_text    the pages window's button where no name box follows the pick
@@ -11853,27 +11823,20 @@ function AskGPT:_showSectionPicker(action, opts)
   local entries = {}
   for i, entry in ipairs(effective_toc) do
     if entry.page then
-      local d = entry.depth or 1
+      local section = require("koassistant.request.scope_resolver").section(effective_toc, i, total_pages)
+      local d = section.depth
       if d > max_depth then max_depth = d end
-      local end_page = require("koassistant.request.scope_resolver")
-        .sectionLastPage(effective_toc, i, total_pages)
       -- Find parent title for sub-chapters (used in section name suggestions)
-      local parent_title
       if d > 1 then
         for j = #entries, 1, -1 do
           if entries[j].depth < d then
-            parent_title = entries[j].title
+            section.parent_title = entries[j].title
             break
           end
         end
       end
-      table.insert(entries, {
-        title = entry.title or "",
-        start_page = entry.page,
-        end_page = end_page,
-        depth = d,
-        parent_title = parent_title,
-      })
+      section.title = entry.title or ""
+      table.insert(entries, section)
     end
   end
 
@@ -11907,7 +11870,7 @@ function AskGPT:_showSectionPicker(action, opts)
       indent = toc_indent * (d - 1),
       depth = d,
       index = i,
-      start_page = entry.start_page,
+      start_page = entry.start_page,  -- (pages alone: the row's; its pick is `_entry`)
       end_page = entry.end_page,
       is_current = is_current,
       _entry = entry,
@@ -12235,18 +12198,16 @@ function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel, from_win
           self_ref:_showSectionRangePicker(action, run_variant, on_cancel, from_window)
         end,
         on_select = function(second)
-          local a, b = first, second
-          if (b.start_page or 0) < (a.start_page or 0) then a, b = b, a end
-          local entry
-          if a.start_page == b.start_page and a.end_page == b.end_page then
-            entry = a
-          else
-            entry = {
-              title = T(_("%1 – %2"), a.title or "", b.title or ""),
-              start_page = a.start_page,
-              end_page = math.max(a.end_page or 0, b.end_page or 0),
-              depth = math.min(a.depth or 1, b.depth or 1),
-            }
+          local span = require("koassistant.request.scope_resolver").span
+          local a, b, entry = first, second, first
+          if first.starts_at.index ~= second.starts_at.index then
+            entry = span(a, b, true)
+            if not entry then
+              a, b = b, a
+              entry = span(a, b, true)
+            end
+            entry.title = T(_("%1 – %2"), a.title or "", b.title or "")
+            entry.depth = math.min(a.depth or 1, b.depth or 1)
           end
           self_ref:_showSectionXrayNameInput(action, entry, run_variant, on_cancel, from_window)
         end,
@@ -13608,7 +13569,8 @@ end
 
 --- Build section scope metadata from a TOC entry.
 --- Extracts XPointers for font-size-independent storage (EPUB only), computes page summary.
---- @param entry table TOC entry { start_page, end_page }
+--- @param entry table TOC entry { start_page, end_page, starts_at, ends_at = the headings its text
+---   stands between, handed on to the extraction and saved with the result }
 --- @param label string Display label
 --- @param cache_label string Sanitized label (no colons)
 --- @param prefix string Section prefix (e.g., ActionCache.SECTION_XRAY_PREFIX)
@@ -13633,12 +13595,14 @@ function AskGPT:_buildSectionScope(entry, label, cache_label, prefix)
       end
     end
   end
-  local start_xp, end_xp
+  -- (a heading's own place holds in every layout, the top of its page in this one alone)
+  local start_xp = entry.starts_at and entry.starts_at.xpointer
+  local end_xp = entry.ends_at and entry.ends_at.xpointer
   if self.ui.document.getPageXPointer then
     -- (a page with nothing on it has no start: the next one that has, B878)
     local ContextExtractor = require("koassistant.request.context_extractor")
-    start_xp = ContextExtractor.startFrom(self.ui.document, entry.start_page)
-    if entry.end_page < visible_total then
+    start_xp = start_xp or ContextExtractor.startFrom(self.ui.document, entry.start_page)
+    if not end_xp and entry.end_page < visible_total then
       end_xp = ContextExtractor.startFrom(self.ui.document, entry.end_page + 1)
     end
   end
@@ -13650,6 +13614,8 @@ function AskGPT:_buildSectionScope(entry, label, cache_label, prefix)
     end_page = entry.end_page,
     start_xpointer = start_xp,
     end_xpointer = end_xp,
+    starts_at = entry.starts_at,
+    ends_at = entry.ends_at,
     page_summary = page_summary,
     cache_key = prefix .. cache_label,
   }
@@ -13732,6 +13698,8 @@ function AskGPT:_sectionRun(action, action_id, entry, label, opts)
       label = label,
       start_page = entry.start_page,
       end_page = entry.end_page,
+      starts_at = entry.starts_at,
+      ends_at = entry.ends_at,
       page_summary = T(_("pp %1–%2"), vis_sp, vis_ep),
     }
   end
@@ -13913,8 +13881,8 @@ function AskGPT:_showSectionNameInput(action, action_id, entry, opts)
               -- (a longer result these pages lie in is another one, and stays)
               local doc = self_ref.ui and self_ref.ui.document
               local scope_match = file and doc and entry.start_page and entry.end_page
-                  and ActionCache.findBestSectionForScope(file, doc, prefix, entry.start_page, entry.end_page,
-                    { exact = true })
+                  and ActionCache.findBestSectionForScope(file, doc, prefix, entry, { exact = true,
+                    contents = require("koassistant.request.context_extractor").contents(self_ref.ui) })
               if scope_match and scope_match.key ~= cache_key then
                 local confirm_dialog
                 confirm_dialog = ButtonDialog:new{
@@ -15577,18 +15545,20 @@ end
 
 --- Content page range [start, end] of a chapter, bounded by the next TOC entry at the same or
 --- shallower depth (the quiz scope). Used by the min-pages gate and _runChapterQuiz.
+--- @return number|nil start_page, number|nil end_page
+--- @return table|nil the chapter as ScopeResolver.section has it, with the headings its text stands between
 function AskGPT:_chapterContentRange(chapter_index)
   local toc = self.ui.toc.toc
-  local chapter = toc[chapter_index]
-  if not chapter then return nil end
-  return chapter.page, (require("koassistant.request.scope_resolver")
-    .sectionLastPage(toc, chapter_index, self.ui.document:getPageCount()))
+  if not toc[chapter_index] then return nil end
+  local section = require("koassistant.request.scope_resolver")
+    .section(toc, chapter_index, self.ui.document:getPageCount())
+  return section.start_page, section.end_page, section
 end
 
 --- Chapter containing the current page, resolved at the same chapter level as the auto
 --- chapter quiz (per-book quiz setting > global > level 2), so the manual "Current chapter"
 --- scope presets and the chapter-end trigger agree on what "a chapter" is.
---- @return table|nil { start_page, end_page, current_page, title } (nil = no TOC / front matter)
+--- @return table|nil { start_page, end_page, current_page, title, starts_at, ends_at } (nil = no TOC / front matter)
 function AskGPT:_currentChapterInfo()
   if not (self.ui and self.ui.document and self.ui.toc) then return nil end
   local reader_toc = self:_filledToc()
@@ -15603,14 +15573,15 @@ function AskGPT:_currentChapterInfo()
   local QuizChapters = require("koassistant.quiz.quiz_chapters")
   local idx = QuizChapters.currentChapter(self.ui.toc.toc, indices, current_page)
   if not idx then return nil end
-  local start_page, end_page = self:_chapterContentRange(idx)
+  local start_page, end_page, section = self:_chapterContentRange(idx)
   if not start_page then return nil end
   local title = self.ui.toc.toc[idx].title or ""
   if self.ui.toc.cleanUpTocTitle then
     title = self.ui.toc:cleanUpTocTitle(title) or title
   end
   if title == "" then title = T(_("Chapter %1"), idx) end
-  return { start_page = start_page, end_page = end_page, current_page = current_page, title = title }
+  return { start_page = start_page, end_page = end_page, current_page = current_page, title = title,
+    starts_at = section.starts_at, ends_at = section.ends_at }
 end
 
 --- Reading time (seconds) the user spent in a page range, from KOReader's statistics DB.
@@ -18525,7 +18496,7 @@ function AskGPT:_runChapterQuiz(chapter_index)
   if not chapter then return end
 
   -- Chapter content page range (next entry at same-or-shallower depth → quiz scope)
-  local start_page, end_page = self:_chapterContentRange(chapter_index)
+  local start_page, end_page, section = self:_chapterContentRange(chapter_index)
 
   local chapter_title = chapter.title or ""
   if self.ui.toc.cleanUpTocTitle then
@@ -18544,6 +18515,8 @@ function AskGPT:_runChapterQuiz(chapter_index)
   self:_executeSectionAction(action, "quiz", {
     start_page = start_page,
     end_page = end_page,
+    starts_at = section.starts_at,
+    ends_at = section.ends_at,
     title = label,
   }, label, { source_mode = "full_text" })
 end

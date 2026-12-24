@@ -11,6 +11,9 @@ Two things stand between that and text:
   boxes.
 - A word the print broke at a line's end arrives in two halves, the first with its hyphen.
 
+A part of the book that begins or ends at a heading is cut on the heading's page at the line it is
+printed on (FixedPage.between).
+
 No settings, no gate, no window: who may read the text is the caller's question.
 
 @module koassistant.request.fixed_page
@@ -63,13 +66,15 @@ end
 local function isDigit(code) return code >= 48 and code <= 57 end
 
 -- The capital of one character: KOReader's table where it loads (Latin with accents, Greek,
--- Cyrillic: two bytes each, which are never broken UTF-8), ASCII alone otherwise
+-- Cyrillic: two bytes each; broken UTF-8 would end the app there, so nothing else is handed over),
+-- ASCII alone otherwise
 local upper = string.upper
 do
     local ok, Utf8Proc = pcall(require, "ffi/utf8proc")
     if ok and type(Utf8Proc) == "table" and type(Utf8Proc.uppercase_dumb) == "function" then
         upper = function(ch)
-            if #ch ~= 2 then return ch:upper() end
+            local lead = ch:byte()
+            if #ch ~= 2 or lead < 194 or lead > 223 then return ch:upper() end
             local done, out = pcall(Utf8Proc.uppercase_dumb, ch)
             return done and out or ch
         end
@@ -166,21 +171,160 @@ function FixedPage.join(lines)
     return table.concat(out)
 end
 
+-- A heading on its page ------------------------------------------------------------------------
+-- KOReader's contents of such a document name a heading's page, not its place there. The heading
+-- is looked for by its words among the page's printed lines (measured on 20 PDFs: 96% are found,
+-- the others are not printed on the page: a cover, a title the file's maker typed).
+
+-- Letters and digits alone: what a title in the contents and the printed one share, whatever
+-- signs, spaces and joined letters (one character for "fi") either of them is set with
+local JOINED = { ["\239\172\128"] = "ff", ["\239\172\129"] = "fi", ["\239\172\130"] = "fl",
+    ["\239\172\131"] = "ffi", ["\239\172\132"] = "ffl" }
+local function bare(text)
+    text = text:gsub("\239\172[\128-\132]", JOINED):gsub("\226[\128\129][\128-\191]", "")
+        :gsub("\194[\160-\191]", ""):gsub("\227\128\128", ""):gsub("[%s%p%c]", "")
+    return text
+end
+local function capitals(text) return (text:gsub(CHAR, upper)) end
+
+-- "3.1 Results", "IV. Results", "Chapter 3: Results" without what counts them
+local function withoutNumber(title)
+    return title:match("^%s*%d[%d%.]*[%s%)%:%-]+(%S.*)$")
+        or title:match("^%s*[IVXLC]+[%.%)%:]%s*(%S.*)$")
+        or title:match("^%s*%a+%s+%d+[%.%:%s%-]+(%S.*)$")
+end
+-- Is what a printed heading has in front of its title a number ("31", "CHAPTER3", "IV", "B")?
+local function isNumber(prefix)
+    return #prefix <= 14 and prefix:match("^%D*%d+%a?$") ~= nil
+        or prefix:match("^[IVXLC]+$") ~= nil or prefix:match("^%u$") ~= nil
+end
+
+local function lineBox(line)
+    local box, heights, n = nil, 0, 0
+    eachWord(line, function(w)
+        if not hasBox(w) then return end
+        box = box or { x0 = w.x0, y0 = w.y0, x1 = w.x1, y1 = w.y1 }
+        box.x0, box.y0 = math.min(box.x0, w.x0), math.min(box.y0, w.y0)
+        box.x1, box.y1 = math.max(box.x1, w.x1), math.max(box.y1, w.y1)
+        heights, n = heights + w.y1 - w.y0, n + 1
+    end)
+    if box then box.height = heights / n end
+    return box or false
+end
+
+--- The lines a heading is printed on: up to five in a row that hold its words and nothing else;
+--- else its words without their number, or with one the contents leave out; else the line that
+--- begins with them (a heading set at the head of its paragraph). Among equals the tallest line:
+--- the page's running head repeats the title in a smaller type, or in the same one above it. A
+--- number alone in the page's last line is the page's, never the heading of chapter 7.
+--- @param boxes table the lines' boxes (lineBox)
+--- @return table|nil { first, last, x0, x1, y0 }
+local function headingOn(lines, boxes, title)
+    local as_printed = bare(title)
+    local whole = capitals(as_printed)
+    if whole == "" then return nil end
+    local short = withoutNumber(title)
+    short = short and capitals(bare(short)) or ""
+    local plain, texts = {}, {}
+    for i, line in ipairs(lines) do
+        plain[i] = bare(FixedPage.lineText(line))
+        texts[i] = capitals(plain[i])
+    end
+    local best
+    local function offer(rank, first, last)
+        local height = boxes[first] and boxes[first].height or 0
+        if not best or rank < best.rank or rank == best.rank and (height > best.height * 1.05
+                or best.first <= 2 and height > best.height * 0.95) then
+            best = { rank = rank, height = height, first = first, last = last }
+        end
+    end
+    for first = 1, #lines do
+        local joined = ""
+        for last = first, texts[first] ~= "" and math.min(first + 4, #lines) or 0 do
+            joined = joined .. texts[last]
+            local more = #joined - #whole
+            if joined == whole then
+                if last < #lines or not whole:match("^%d+$") then offer(1, first, last) end
+                break
+            elseif #short >= 3 and joined == short or #whole >= 3 and more > 0
+                    and joined:sub(-#whole) == whole and isNumber(joined:sub(1, more)) then
+                offer(2, first, last)
+                break
+            elseif last == first and #whole >= 8 and plain[first]:sub(1, #as_printed) == as_printed then
+                offer(3, first, last)
+                break
+            elseif more > 14 then
+                break
+            end
+        end
+    end
+    if not best then return nil end
+    -- (its number in a line of its own, where the print sets it far from the words)
+    local beside = best.first - 1
+    if boxes[beside] and boxes[best.first] and isNumber(texts[beside]) and sameRow(boxes[beside], boxes[best.first]) then
+        best.first = beside
+    end
+    for i = best.first, best.last do
+        local box = boxes[i]
+        if box then
+            best.x0, best.x1 = math.min(best.x0 or box.x0, box.x0), math.max(best.x1 or box.x1, box.x1)
+            best.y0 = math.min(best.y0 or box.y0, box.y0)
+        end
+    end
+    return best
+end
+
+--- Does a line stand before a heading? In the heading's own column its height on the page tells
+--- (a file can hold its lines in another order than the page shows them), beside that column its
+--- place in the file, which goes column by column.
+local function standsBefore(boxes, i, heading)
+    if i >= heading.first and i <= heading.last then return false end
+    local box = boxes[i]
+    if box and heading.y0 and box.x0 < heading.x1 and heading.x0 < box.x1 then
+        return (box.y0 + box.y1) / 2 < heading.y0
+    end
+    return i < heading.first
+end
+
+--- What of a page's printed lines stands between two of its headings.
+--- @param lines table array of lines (see lineText)
+--- @param from string|nil the title it begins with
+--- @param upto string|nil the title it ends before
+--- @return table lines
+--- @return boolean, boolean whether each was found: one that was not cuts nothing
+function FixedPage.between(lines, from, upto)
+    local boxes = {}
+    for i, line in ipairs(lines) do boxes[i] = lineBox(line) end
+    local first = from and headingOn(lines, boxes, from)
+    local last = upto and headingOn(lines, boxes, upto)
+    if first and last and not standsBefore(boxes, first.first, last) then last = nil end
+    local kept = {}
+    for i, line in ipairs(lines) do
+        if not (first and standsBefore(boxes, i, first)) and (not last or standsBefore(boxes, i, last)) then
+            kept[#kept + 1] = line
+        end
+    end
+    return kept, first ~= nil, last ~= nil
+end
+
+-- A page's printed lines, or its text where a document answers with that
+local function pageLines(document, page)
+    -- KOReader's general function asks the PAGE for its words, which a DjVu's page does not know:
+    -- there the document answers
+    if document.provider == "djvulibre" then return document:getPageTextBoxes(page) end
+    return document:getPageText(page)
+end
+local function asText(got)
+    if type(got) == "table" then return FixedPage.join(got) end
+    return type(got) == "string" and got or ""
+end
+
 --- The text of one page. Raises an error where the page cannot be read.
 --- @param document table KOReader's document
 --- @param page number raw page
 --- @return string "" for a page without text (a scan, a picture, a blank page)
 function FixedPage.text(document, page)
-    -- KOReader's general function asks the PAGE for its words, which a DjVu's page does not know:
-    -- there the document answers
-    local got
-    if document.provider == "djvulibre" then
-        got = document:getPageTextBoxes(page)
-    else
-        got = document:getPageText(page)
-    end
-    if type(got) == "table" then return FixedPage.join(got) end
-    return type(got) == "string" and got or ""
+    return asText(pageLines(document, page))
 end
 
 --- Whether KOReader finds text on a page: its own test for what a long press there selects from
@@ -206,16 +350,27 @@ end
 --- @param from_page number
 --- @param to_page number
 --- @param max_bytes number|nil no further page once the text is this long
+--- @param from table|nil the heading the text begins with, { title, page } (ScopeResolver.section)
+--- @param upto table|nil the heading it ends before. Where that one stands on the page after
+---   `to_page`, the lines above it there belong to the text; none of that page where it is not found
 --- @return string
-function FixedPage.rangeText(document, from_page, to_page, max_bytes)
+function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto)
     local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
     local function visibleText(page)
         if has_hidden and document:getPageFlow(page) ~= 0 then return nil end
-        return FixedPage.text(document, page)
+        local got, ends_here = pageLines(document, page), page <= to_page
+        local begin = from and from.page == page and from.title
+        local stop = upto and upto.page == page and upto.title
+        if type(got) == "table" and (begin or stop) then
+            local kept, _found, stopped = FixedPage.between(got, begin, stop)
+            got, ends_here = kept, ends_here or stopped and #kept > 0
+        end
+        return ends_here and asText(got) or nil
     end
     local pages, size, unread, why = {}, 0, 0, nil
     local started = clock()
-    for page = from_page, to_page do
+    local last_page = upto and upto.page == to_page + 1 and upto.page or to_page
+    for page = from_page, last_page do
         local ok, text = pcall(visibleText, page)
         if not ok then
             unread, why = unread + 1, text
@@ -226,7 +381,7 @@ function FixedPage.rangeText(document, from_page, to_page, max_bytes)
         end
     end
     if unread > 0 then
-        logger.warn("FixedPage: pages that could not be read:", unread, "of", to_page - from_page + 1, why)
+        logger.warn("FixedPage: pages that could not be read:", unread, "of", last_page - from_page + 1, why)
     end
     if #pages > 20 then  -- (the screen stands still while a long run is read)
         logger.dbg("FixedPage: read", #pages, "pages,", size, "bytes, in", clock() - started, "ms")

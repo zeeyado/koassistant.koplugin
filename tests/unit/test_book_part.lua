@@ -36,7 +36,7 @@ function ContextExtractor:new(ui, settings)
     local o = { ui = ui, settings = settings }
     function o:getReadingProgress() return progress end
     function o:getFullDocumentText() asked = { "full", self.settings }; return answer end
-    function o:getPageRangeText(from, to) asked = { "range", self.settings, from, to }; return answer end
+    function o:getPageRangeText(from, to, options) asked = { "range", self.settings, from, to, options }; return answer end
     function o:getVisiblePageText() asked = { "page", self.settings }; return answer end
     return o
 end
@@ -131,6 +131,31 @@ TestRunner:test("the other picks: their pages, their names", function()
         'Text from the book, from the section "Two" through "Six", trimmed to the reader\'s current position (40%):')
     TestRunner:assertEqual(label({ kind = "page" }), "Text of the reader's current page:")
     TestRunner:assertEqual(read({ kind = "page" }).kind, "nearby_text")
+end)
+
+TestRunner:test("a section's two headings go to the reading, and the reader's page while protection holds", function()
+    reset()
+    local from, upto = { title = "Two", page = 5 }, { title = "Three", page = 31 }
+    local section = { kind = "section", start_page = 5, end_page = 30, title = "Two", starts_at = from, ends_at = upto }
+    local function options(protected)
+        read(section, protected)
+        return asked[5]
+    end
+    local got = options(false)
+    TestRunner:assertEqual(got.starts_at, from, "its own heading")
+    TestRunner:assertEqual(got.ends_at, upto, "the next one")
+    TestRunner:assertEqual(got.place, nil, "protection off: it ends where it ends")
+    got = options(true)
+    TestRunner:assertEqual(got.ends_at, upto, "a section the reader has behind them")
+    TestRunner:assertEqual(got.place, 40, "with their page, past which nothing is read")
+    section.end_page = 60
+    got = options(true)
+    TestRunner:assertEqual(got.starts_at, from, "one they are in: from its heading")
+    TestRunner:assertEqual(got.ends_at, nil, "to their page")
+    section.spoiler_consented = true
+    got = options(true)
+    TestRunner:assertEqual(got.ends_at, upto, "a yes to the unread part: whole")
+    TestRunner:assertEqual(got.place, nil)
 end)
 
 TestRunner:test("nothing to send: why", function()

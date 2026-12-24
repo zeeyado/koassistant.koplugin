@@ -333,6 +333,12 @@ local function saveCache(document_path, cache)
             if entry.scope_end_xpointer then
                 file:write(string.format("        scope_end_xpointer = %q,\n", entry.scope_end_xpointer))
             end
+            if entry.scope_heading then
+                file:write(string.format("        scope_heading = %q,\n", entry.scope_heading))
+            end
+            if entry.scope_next_heading then
+                file:write(string.format("        scope_next_heading = %q,\n", entry.scope_next_heading))
+            end
             if entry.scope_page_summary then
                 file:write(string.format("        scope_page_summary = %q,\n", entry.scope_page_summary))
             end
@@ -527,6 +533,10 @@ function ActionCache.set(document_path, action_id, result, progress_decimal, met
         scope_end_page = metadata and metadata.scope_end_page,
         scope_start_xpointer = metadata and metadata.scope_start_xpointer,
         scope_end_xpointer = metadata and metadata.scope_end_xpointer,
+        -- The headings the section's text stands between, as the contents word them (nil = picked
+        -- by its pages, and before the first or after the last): several can stand on one page
+        scope_heading = metadata and metadata.scope_heading,
+        scope_next_heading = metadata and metadata.scope_next_heading,
         scope_page_summary = metadata and metadata.scope_page_summary,
         -- Timeline slice 1 (xray_ecosystem_plan.md item 37): honest coverage
         -- as a span set ("a-b,c-d", internal pages — WriteBack span helpers;
@@ -2915,38 +2925,16 @@ end
 --- @return string page_summary
 function ActionCache.reconvertPageSummary(data, doc)
     if not data then return "" end
-    if not doc or not doc.getPageFromXPointer then return data.scope_page_summary or "" end
-    local start_xp = data.scope_start_xpointer
-    if not start_xp then return data.scope_page_summary or "" end
-    local new_start = doc:getPageFromXPointer(start_xp)
-    local new_end
-    local end_xp = data.scope_end_xpointer
-    if end_xp then
-        new_end = doc:getPageFromXPointer(end_xp)
-        if new_end then new_end = new_end - 1 end
-    else
-        -- Last section: find last visible page (excluding hidden flows)
-        local total = (doc.info and doc.info.number_of_pages) or 0
-        if doc.hasHiddenFlows and doc:hasHiddenFlows() then
-            for page = total, 1, -1 do
-                if doc:getPageFlow(page) == 0 then
-                    new_end = page
-                    break
-                end
-            end
-        else
-            new_end = total
-        end
+    if not (doc and doc.getPageFromXPointer and data.scope_start_xpointer) then
+        return data.scope_page_summary or ""
     end
-    if new_start and new_end then
-        -- Convert to visible page numbers (excludes hidden flow pages like footnotes)
-        if doc.getPageNumberInFlow then
-            new_start = doc:getPageNumberInFlow(new_start)
-            new_end = doc:getPageNumberInFlow(new_end)
-        end
-        return T(_("pp %1–%2"), new_start, new_end)
+    local first, last = ActionCache.getSectionPageRange(data, doc)
+    if not (first and last) then return data.scope_page_summary or "" end
+    -- Convert to visible page numbers (excludes hidden flow pages like footnotes)
+    if doc.getPageNumberInFlow then
+        first, last = doc:getPageNumberInFlow(first), doc:getPageNumberInFlow(last)
     end
-    return data.scope_page_summary or ""
+    return T(_("pp %1–%2"), first, last)
 end
 
 --- Get the section prefix for an action, based on its cache key or action ID.
@@ -3082,8 +3070,8 @@ local function getSectionPageRange(data, doc)
     if start_page and end_page and end_page < start_page then end_page = start_page end
     return start_page, end_page
 end
--- Exported for the marks scan (slice 2): section ranges resolve once per
--- disk change there and compare per page turn without re-parsing
+-- THE one answer to which pages a saved section stands on in this layout, for
+-- every surface that shows or compares them
 ActionCache.getSectionPageRange = getSectionPageRange
 
 --- Find the best X-Ray for the current reading position.
@@ -3734,32 +3722,36 @@ function ActionCache.findMatchingSections(document_path, doc, prefix)
     return matching
 end
 
---- Find the best section artifact covering a given page range (scope).
+--- Find the best section artifact covering a picked part of the book (scope).
 --- Used to match an existing section summary/artifact against a user-picked section scope.
 --- Priority: exact match > containing match. Most recent wins ties.
 --- @param document_path string The document file path
 --- @param doc table Document object (needed for xpointer-based page conversion)
 --- @param prefix string Section prefix (e.g., SECTION_PREFIXES.summary)
---- @param scope_start number Start page of the scope to match
---- @param scope_end number End page of the scope to match
---- @param opts table|nil { exact = true }: only one of exactly these pages
----   (would a new result take its place? One inside a longer one does not)
+--- @param scope table { start_page, end_page, starts_at, ends_at }, as it was picked
+--- @param opts table|nil { exact = true }: only one of exactly this part
+---   (would a new result take its place? One inside a longer one does not);
+---   contents = the book's table of contents (ContextExtractor.contents), which
+---   tells the sections of one page apart (ScopeResolver.holds)
 --- @return table|nil Best matching section { key, label, data } or nil
-function ActionCache.findBestSectionForScope(document_path, doc, prefix, scope_start, scope_end, opts)
-    if not document_path or not prefix or not scope_start or not scope_end then return nil end
+function ActionCache.findBestSectionForScope(document_path, doc, prefix, scope, opts)
+    if not document_path or not prefix or not (scope and scope.start_page and scope.end_page) then return nil end
     local sections = ActionCache.getSections(document_path, prefix)
     if #sections == 0 then return nil end
 
+    local holds = require("koassistant.request.scope_resolver").holds
     local best_exact, best_containing
     for _idx, sec in ipairs(sections) do
         local sp, ep = getSectionPageRange(sec.data, doc)
         if sp and ep then
-            if sp == scope_start and ep == scope_end then
+            local how = holds({ start_page = sp, end_page = ep, heading = sec.data.scope_heading,
+                next_heading = sec.data.scope_next_heading }, scope, opts and opts.contents)
+            if how == "same" then
                 -- Exact match: prefer most recent
                 if not best_exact or (sec.data.timestamp or 0) > (best_exact.data.timestamp or 0) then
                     best_exact = sec
                 end
-            elseif sp <= scope_start and ep >= scope_end then
+            elseif how then
                 -- Containing match: prefer tightest fit (smallest range), then most recent
                 local range = ep - sp
                 if not best_containing then

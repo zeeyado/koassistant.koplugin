@@ -7,7 +7,8 @@ Replace deleted the saved one on the spot, before anything had run: closing the
 popup that came next left the reader with neither.
 
 What holds:
-  - the question is about a result of exactly these pages; a longer one stays
+  - the question is about a result of exactly these pages; a longer one stays,
+    and so does another section's on the same page (B956)
   - Replace deletes nothing: which result gives way rides the picked entry to
     the run, and the WRITE of the new result takes it out, when what stands
     there is still the one that was asked about
@@ -116,7 +117,7 @@ TestRunner:test("the same pages, or for its older readers the tightest longer on
     save("Up to 42%", 1, 60, 100)
     save("Chapters 1 and 2", 1, 28, 100)
     local function find(first, last, opts)
-        local hit = ActionCache.findBestSectionForScope(BOOK, DOC, PREFIX, first, last, opts)
+        local hit = ActionCache.findBestSectionForScope(BOOK, DOC, PREFIX, { start_page = first, end_page = last }, opts)
         return hit and hit.label
     end
     TestRunner:assertEqual(find(1, 14), "Chapters 1 and 2", "a summary that covers the pages will do")
@@ -127,6 +128,48 @@ TestRunner:test("the same pages, or for its older readers the tightest longer on
     TestRunner:assertEqual(find(1, 14, { exact = true }), "The opening", "of two, the newer")
     TestRunner:assertEqual(find(1, 14), "The opening", "the same without the option")
     TestRunner:assertEqual(find(90, 95, { exact = true }), nil, "pages nothing was made of")
+end)
+
+-- A paper: chapter 2 begins on page 5, and two of its three sections stand on that page whole
+local PAPER = {
+    { title = "1 Setting", page = 1, depth = 1 },
+    { title = "2 Method", page = 5, depth = 1 },
+    { title = "2.1 People", page = 5, depth = 2 },
+    { title = "2.2 Tools", page = 5, depth = 2 },
+    { title = "2.3 Steps", page = 5, depth = 2 },
+    { title = "3 Results", page = 9, depth = 1 },
+}
+local ScopeResolver = require("koassistant.request.scope_resolver")
+local function heading(index)
+    local section = ScopeResolver.section(PAPER, index, 144)
+    section.title = PAPER[index].title
+    return section
+end
+
+TestRunner:test("of the sections on one page each has its own saved result", function()
+    fresh()
+    local function saved(index)
+        local part = heading(index)
+        assert(ActionCache.set(BOOK, PREFIX .. part.title, "text of " .. part.title, 1.0, { scope_label = part.title,
+            scope_start_page = part.start_page, scope_end_page = part.end_page, scope_heading = part.starts_at.title,
+            scope_next_heading = part.ends_at and part.ends_at.title, timestamp = 100 }))
+    end
+    local function find(index, exact)
+        local hit = ActionCache.findBestSectionForScope(BOOK, DOC, PREFIX, heading(index), { exact = exact, contents = PAPER })
+        return hit and hit.label
+    end
+    saved(3)
+    TestRunner:assertEqual(find(3, true), "2.1 People", "itself")
+    TestRunner:assertEqual(find(4, true), nil, "the next one stands on the same page and is another one")
+    TestRunner:assertEqual(find(4), nil, "so its summary is not the first one's")
+    saved(2)
+    TestRunner:assertEqual(find(4), "2 Method", "but the chapter's, which has them both")
+    TestRunner:assertEqual(find(3), "2.1 People", "one with a result of its own keeps to that")
+    TestRunner:assertEqual(find(2, true), "2 Method")
+    -- one saved before the headings were kept is known by its pages alone, as it was
+    fresh()
+    save("2.1 People", 5, 5, 100)
+    TestRunner:assertEqual(find(4, true), "2.1 People", "an older result")
 end)
 
 print("")
@@ -186,12 +229,12 @@ local reader = setmetatable({
 }, { __index = AskGPT })
 
 -- the naming box for chapter 1, its name typed, Generate
-local function pick(name, extra)
+local function pick(name, extra, entry)
     started, generated, back = nil, nil, 0
     while ui:top() do ui.UIManager:close(ui:top()) end
     local opts = { on_cancel = function() back = back + 1 end }
     for k, v in pairs(extra or {}) do opts[k] = v end
-    reader:_showSectionNameInput(KEYS, "key_arguments", CHAPTER, opts)
+    reader:_showSectionNameInput(KEYS, "key_arguments", entry or CHAPTER, opts)
     if name then ui:type(name) end
     ui:tap(opts.on_confirm and "Confirm" or "Generate")
 end
@@ -228,6 +271,26 @@ TestRunner:test("the same pages under another name: the older one stays until th
     TestRunner:assertEqual(names(), "Chapter 1: The Lamp | Up to 42%", "an answer that could not be saved costs nothing")
     answer("the lamp must stay lit")
     TestRunner:assertEqual(names(), "My name | Up to 42%", "saved: it stands in the older one's place, the longer one stays")
+end)
+
+TestRunner:test("two sections of one page: nothing asked, both are kept", function()
+    fresh()
+    reader.ui.toc = { toc = PAPER }
+    pick(nil, nil, heading(3))
+    TestRunner:assertEqual(started.section_scope.starts_at.title .. " > " .. started.section_scope.ends_at.title,
+        "2.1 People > 2.2 Tools", "the run is told the headings its text stands between")
+    answer("twelve of them")
+    pick(nil, nil, heading(4))
+    TestRunner:assertEqual(asked(), nil, "no question about the section beside it")
+    answer("a lamp each")
+    TestRunner:assertEqual(names(), "2.1 People | 2.2 Tools", "both are saved")
+    pick("The people", nil, heading(3))
+    TestRunner:assertEqual(asked(), 'A Key Arguments for this page range already exists: "2.1 People". Replace it?',
+        "the same section under another name is asked about")
+    ui:tap("Replace")
+    answer("twelve again")
+    TestRunner:assertEqual(names(), "2.2 Tools | The people", "and takes its own older one's place alone")
+    reader.ui.toc = nil
 end)
 
 TestRunner:test("made again while the run was away in the background: the newer result stays", function()

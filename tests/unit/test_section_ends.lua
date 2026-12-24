@@ -2,6 +2,8 @@
 -- next heading" for themselves, and two headings on one page gave a section that ends before it
 -- begins: "pp 5–4" in the section picker and in the saved X-Ray, which the reader on page 5 was
 -- then never inside, and an entry the AI's list of the contents did not have.
+-- What a section hands on for its text to begin and end at its headings, how two of them make a
+-- range, and when a saved one speaks for a picked one (ScopeResolver.section, span, holds): below.
 --
 -- Run: lua tests/unit/test_section_ends.lua  (or lua tests/run_tests.lua --unit)
 
@@ -78,6 +80,95 @@ TestRunner:test("a heading without a page or a level does no harm", function()
     TestRunner:assertEqual(ScopeResolver.sectionLastPage({ { title = "x" }, { page = 6 } }, 1, 9), 5)
 end)
 
+-- a part as one line: its pages, the heading its text begins with, the one it ends before
+local function words(part)
+    if not part then return "none" end
+    return string.format("%d-%d %s > %s", part.start_page, part.end_page,
+        part.starts_at and part.starts_at.title or "the page", part.ends_at and part.ends_at.title or "the end")
+end
+local function section(i) return ScopeResolver.section(PAPER, i, 14) end
+
+TestRunner:test("a section's text stands between two headings, wherever on a page", function()
+    TestRunner:assertEqual(words(section(1)), "3-8 Method > Results", "a chapter runs over its own sections")
+    TestRunner:assertEqual(words(section(2)), "3-4 Setting > People")
+    TestRunner:assertEqual(words(section(3)), "5-5 People > Tools", "two of them on one page")
+    TestRunner:assertEqual(words(section(4)), "5-5 Tools > Steps")
+    TestRunner:assertEqual(words(section(5)), "5-8 Steps > Results")
+    TestRunner:assertEqual(words(section(7)), "12-14 Closing > the end")
+    local people = section(3)
+    TestRunner:assertEqual(people.depth, 2)
+    TestRunner:assertEqual(people.starts_at.index .. ", " .. people.ends_at.index, "3, 4", "their places in the contents")
+    TestRunner:assertEqual(people.starts_at.page .. ", " .. people.ends_at.page, "5, 5", "and their pages")
+    TestRunner:assertEqual(ScopeResolver.section({ { page = 2 } }, 1, 9).starts_at.title, "", "a heading without words")
+end)
+
+TestRunner:test("in a flowing book a heading is a place; one KOReader has moved has its page alone", function()
+    -- (contents whose pages do not go up: KOReader writes a neighbour's page into such an entry,
+    -- keeps the real one in orig_page and leaves the place, which can be hundreds of pages away)
+    local toc = {
+        { title = "One", page = 3, depth = 1, xpointer = "/one" },
+        { title = "Two", page = 5, orig_page = 90, depth = 1, xpointer = "/two" },
+        { title = "Three", page = 8, depth = 1, xpointer = "/three" },
+    }
+    local one, two = ScopeResolver.section(toc, 1, 20), ScopeResolver.section(toc, 2, 20)
+    TestRunner:assertEqual(one.starts_at.xpointer, "/one")
+    TestRunner:assertEqual(one.ends_at.xpointer, nil)
+    TestRunner:assertEqual(two.starts_at.xpointer, nil)
+    TestRunner:assertEqual(two.ends_at.xpointer, "/three")
+    TestRunner:assertEqual(words(two), "5-7 Two > Three")
+end)
+
+TestRunner:test("from one section to another", function()
+    local function span(a, b, whole) return words(ScopeResolver.span(section(a), section(b), whole)) end
+    TestRunner:assertEqual(span(2, 6), "3-11 Setting > Closing")
+    TestRunner:assertEqual(span(2, 4), "3-5 Setting > Steps")
+    TestRunner:assertEqual(span(3, 4), "5-5 People > Steps", "two on one page")
+    TestRunner:assertEqual(span(4, 4), "5-5 Tools > Steps", "one twice")
+    TestRunner:assertEqual(span(6, 2), "none", "the second begins before the first")
+    TestRunner:assertEqual(span(4, 3), "none", "on one page the contents' order tells")
+    TestRunner:assertEqual(span(1, 3), "3-5 Method > Tools", "a chapter and one of its own sections: to where that ends")
+    TestRunner:assertEqual(span(1, 3, true), "3-8 Method > Results", "or with the chapter whole")
+    TestRunner:assertEqual(span(1, 6, true), "3-11 Method > Closing", "which changes nothing for two that follow")
+    TestRunner:assertEqual(span(6, 7, true), "9-14 Results > the end")
+    -- the last chapter with a section of it: neither has a heading after it
+    local last = { { title = "End", page = 9, depth = 1 }, { title = "Notes", page = 10, depth = 2 } }
+    local whole = ScopeResolver.span(ScopeResolver.section(last, 1, 14), ScopeResolver.section(last, 2, 14), true)
+    TestRunner:assertEqual(words(whole), "9-14 End > the end")
+    -- picked by their pages
+    TestRunner:assertEqual(words(ScopeResolver.span({ start_page = 2, end_page = 4 }, { start_page = 6, end_page = 9 })),
+        "2-9 the page > the end")
+end)
+
+TestRunner:test("whether a saved part speaks for a picked one", function()
+    local function saved(i)
+        local part = section(i)
+        return { start_page = part.start_page, end_page = part.end_page, heading = part.starts_at.title,
+            next_heading = part.ends_at and part.ends_at.title }
+    end
+    local function how(a, b, toc) return ScopeResolver.holds(a, b, toc) or "no" end
+    TestRunner:assertEqual(how(saved(3), section(3), PAPER), "same")
+    TestRunner:assertEqual(how(saved(3), section(4), PAPER), "no", "its neighbour on the same page")
+    TestRunner:assertEqual(how(saved(4), section(3), PAPER), "no", "and the other way round")
+    TestRunner:assertEqual(how(saved(1), section(4), PAPER), "holds", "a chapter has its sections")
+    TestRunner:assertEqual(how(saved(4), section(1), PAPER), "no", "never the other way round")
+    TestRunner:assertEqual(how(saved(7), section(7), PAPER), "same", "the last one, with nothing after it")
+    TestRunner:assertEqual(how(saved(6), section(2), PAPER), "no", "other pages")
+    -- what one of the two does not know is asked of the pages alone, as it was before
+    TestRunner:assertEqual(how({ start_page = 5, end_page = 5 }, section(4), PAPER), "same", "saved before this was kept")
+    TestRunner:assertEqual(how(saved(4), { start_page = 5, end_page = 5 }, PAPER), "same", "picked by its pages")
+    TestRunner:assertEqual(how(saved(3), section(4)), "same", "no contents at hand")
+    local renamed = saved(3)
+    renamed.heading = "Persons"
+    TestRunner:assertEqual(how(renamed, section(4), PAPER), "same", "a heading the contents do not have any more")
+    -- a chapter up to the reader's page has no heading after it
+    local so_far = saved(1)
+    so_far.next_heading = nil
+    TestRunner:assertEqual(how(so_far, section(1), PAPER), "holds", "not the chapter's own result, whose last lines it lacks")
+    -- two chapters of one name are told apart by their pages
+    local twins = { { title = "Notes", page = 2, depth = 1 }, { title = "Notes", page = 6, depth = 1 } }
+    TestRunner:assertEqual(how({ start_page = 6, end_page = 9, heading = "Notes" }, ScopeResolver.section(twins, 2, 9), twins), "same")
+end)
+
 TestRunner:test("the chapter a quiz is about", function()
     local main = source("main.lua")
     local from = assert(main:find("\nfunction AskGPT:_chapterContentRange(", 1, true))
@@ -88,6 +179,7 @@ TestRunner:test("the chapter a quiz is about", function()
         { __index = AskGPT })
     local first, last = plugin:_chapterContentRange(3)
     TestRunner:assertEqual(first .. "-" .. last, "5-5")
+    TestRunner:assertEqual(words(select(3, plugin:_chapterContentRange(3))), "5-5 People > Tools", "with the headings of its text")
     first, last = plugin:_chapterContentRange(7)
     TestRunner:assertEqual(first .. "-" .. last, "12-14")
     TestRunner:assertEqual(plugin:_chapterContentRange(99), nil)

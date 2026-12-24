@@ -1212,11 +1212,12 @@ end
 --- reads of the book while it keeps to the reader's place. The end is the
 --- page the highlights stop at too (ContextExtractor.lastPageOnScreen: with
 --- two pages side by side, or in the continuous view, the passage itself can
---- stand on the second one). `to_place` marks the range that starts at the
+--- stand on the second one). `starts_at` = the heading the text begins with
+--- (ScopeResolver.section). `to_place` marks the range that starts at the
 --- book's start: the extractor labels its text as the book up to the
 --- reader's page. nil when the page is not known.
 --- (view-page: the view's number only where the extractor has no answer)
-local function rangeToPlace(ui, start_page)
+local function rangeToPlace(ui, start_page, starts_at)
     local page = tonumber(require("koassistant.request.context_extractor").lastPageOnScreen(ui)
         or (ui and ui.view and ui.view.state and ui.view.state.page))
     if not page then return nil end
@@ -1224,7 +1225,8 @@ local function rangeToPlace(ui, start_page)
     return {
         start_page = start_page,
         end_page = math.max(page, start_page),
-        to_place = start_page == 1 or nil,
+        starts_at = starts_at,
+        to_place = start_page == 1 and not starts_at or nil,
     }
 end
 
@@ -7020,6 +7022,8 @@ if prune_book_text then
                         scope_end_page = section_scope.end_page,
                         scope_start_xpointer = section_scope.start_xpointer,
                         scope_end_xpointer = section_scope.end_xpointer,
+                        scope_heading = section_scope.starts_at and section_scope.starts_at.title,
+                        scope_next_heading = section_scope.ends_at and section_scope.ends_at.title,
                         scope_page_summary = section_scope.page_summary,
                         -- Timeline slice 1: a section point covers exactly its scope
                         coverage_spans = (section_scope.start_page and section_scope.end_page)
@@ -7893,15 +7897,16 @@ local function runWithSource(spec, pick)
         features._highlight_section_scope = {
             start_page = pick.section_entry.start_page,
             end_page = pick.section_entry.end_page,
+            starts_at = pick.section_entry.starts_at,
+            ends_at = pick.section_entry.ends_at,
         }
     elseif pick.scope == "read_so_far" or pick.scope == "from_section" then
         -- Consolidation P5: bounded so-far scopes for highlight actions: page
         -- 1 (or the picked section's start) up to the reader's place, riding
         -- the same extraction bound as the section scope above (the range a
         -- run with no source pick reads too: rangeToPlace, B935)
-        local to_place = rangeToPlace(spec.ui,
-            pick.scope == "from_section" and pick.section_entry
-                and pick.section_entry.start_page or nil)
+        local from = pick.scope == "from_section" and pick.section_entry or {}
+        local to_place = rangeToPlace(spec.ui, from.start_page, from.starts_at)
         if to_place then
             features._highlight_section_scope = to_place
         end
@@ -10423,6 +10428,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                                     kind = kind,
                                                     start_page = entry.start_page,
                                                     end_page = entry.end_page,
+                                                    starts_at = entry.starts_at,
+                                                    ends_at = entry.ends_at,
                                                     title = pickerEntryLabel(entry),
                                                     spoiler_consented = true,
                                                 }
@@ -10438,6 +10445,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                         kind = kind,
                                         start_page = entry.start_page,
                                         end_page = entry.end_page,
+                                        starts_at = entry.starts_at,
+                                        ends_at = entry.ends_at,
                                         title = pickerEntryLabel(entry),
                                     }
                                     refreshInputDialog()
@@ -10453,7 +10462,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             plugin:_showSectionPicker({}, {
                                 title = _("Range end: which section?"),
                                 on_select = function(end_entry)
-                                    if end_entry.start_page < start_entry.start_page then
+                                    local span = require("koassistant.request.scope_resolver").span(start_entry, end_entry)
+                                    if not span then
                                         UIManager:show(InfoMessage:new{
                                             text = _("The end section comes before the start section."),
                                         })
@@ -10462,8 +10472,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                         local to_title = pickerEntryLabel(end_entry)
                                         feats._session_scope = {
                                             kind = "range",
-                                            start_page = start_entry.start_page,
-                                            end_page = end_entry.end_page,
+                                            start_page = span.start_page,
+                                            end_page = span.end_page,
+                                            starts_at = span.starts_at,
+                                            ends_at = span.ends_at,
                                             title = from_title .. " – " .. to_title,
                                             from_title = from_title,
                                             to_title = to_title,
@@ -10573,6 +10585,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                             kind = "section", preset = "chapter",
                                             start_page = presets.chapter.start_page,
                                             end_page = presets.chapter.end_page,
+                                            starts_at = presets.chapter.starts_at,
+                                            ends_at = presets.chapter.ends_at,
                                             title = ch_info.title,
                                         })
                                     end,
@@ -10587,6 +10601,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                         setPick({
                                             kind = "from_section", preset = "chapter_so_far",
                                             start_page = presets.chapter_so_far.start_page,
+                                            starts_at = presets.chapter_so_far.starts_at,
                                             title = ch_info.title,
                                         })
                                     end,
@@ -12655,38 +12670,16 @@ local function openXrayBrowserFromCache(ui, data, cached, config, plugin, book_m
 
     -- Section X-Ray: set scope metadata and override progress display
     if best and best.is_section then
-        local scope_start = cached.scope_start_page
-        local scope_end = cached.scope_end_page
-        local scope_summary = cached.scope_page_summary
-        -- Reconvert XPointers to current pages if book is open (identity-
+        -- Its pages in this layout where its book is the open one (identity-
         -- guarded: another open book's pages would be garbage for this one)
         local doc = ui and ui.document
         if doc and target_file and doc.file ~= target_file then doc = nil end
-        if doc and doc.getPageFromXPointer and cached.scope_start_xpointer then
-            local new_start = doc:getPageFromXPointer(cached.scope_start_xpointer)
-            if new_start then scope_start = new_start end
-            if cached.scope_end_xpointer then
-                local new_end = doc:getPageFromXPointer(cached.scope_end_xpointer)
-                if new_end then scope_end = new_end - 1 end
-            else
-                local total = doc.info.number_of_pages or 0
-                if doc.hasHiddenFlows and doc:hasHiddenFlows() then
-                    for page = total, 1, -1 do
-                        if doc:getPageFlow(page) == 0 then scope_end = page; break end
-                    end
-                else
-                    scope_end = total
-                end
-            end
-            local vis_start = doc.getPageNumberInFlow and doc:getPageNumberInFlow(scope_start) or scope_start
-            local vis_end = doc.getPageNumberInFlow and doc:getPageNumberInFlow(scope_end) or scope_end
-            scope_summary = T(_("pp %1–%2"), vis_start, vis_end)
-        end
+        local scope_start, scope_end = ActionCache.getSectionPageRange(cached, doc)
         browser_metadata.scope = {
             label = best.label or cached.scope_label,
             start_page = scope_start,
             end_page = scope_end,
-            page_summary = scope_summary,
+            page_summary = ActionCache.reconvertPageSummary(cached, doc),
             cache_key = best.key,
         }
         browser_metadata.progress = _("Complete")
@@ -14711,7 +14704,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                             -- (Full View's About this result…, in the words a reopened X-Ray shows)
                             info_popup_text = plugin and plugin.cacheInfoText
                                 and plugin.cacheInfoText(section_cache) or nil,
-                            scope = {
+                            scope = {  -- (pages alone: what the browser shows of it)
                                 label = scope.label,
                                 start_page = scope.start_page,
                                 end_page = scope.end_page,

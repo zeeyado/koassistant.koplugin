@@ -107,6 +107,8 @@ local FULL_METADATA = {
     scope_end_page = 60,
     scope_start_xpointer = "/body/DocFragment[5]/body/p[1]",
     scope_end_xpointer = "/body/DocFragment[5]/body/p[99]",
+    scope_heading = "Chapter 3: The \"Lamp\"",
+    scope_next_heading = "Chapter 4",
     scope_page_summary = "pages 40-60",
     -- Timeline slice 1 (xray_ecosystem_plan.md item 37)
     coverage_spans = "1-40,60-80",

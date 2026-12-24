@@ -213,6 +213,159 @@ TestRunner:test("a byte budget stops the reading at the page that fills it", fun
     TestRunner:assertEqual(read, 2, "no page more is read")
 end)
 
+-- A part of the book cut at its headings. KOReader keeps a heading's page alone, not its place on
+-- it: it is looked for among the printed lines. A sheet = its lines, each
+-- { x, y, "the line", height (10) }, five units wide a letter; "|" cuts a line into two of KOReader's.
+local function sheet(rows)
+    local lines = {}
+    for _i, row in ipairs(rows) do
+        local x, y, height = row[1], row[2], row[4] or 10
+        for piece in (row[3] .. "|"):gmatch("([^|]*)|") do
+            local one = {}
+            for word in piece:gmatch("%S+") do
+                local w = 5 * select(2, word:gsub("[^\128-\191]", ""))
+                one[#one + 1] = { word = word, x0 = x, x1 = x + w, y0 = y, y1 = y + height }
+                x = x + w + 5
+            end
+            lines[#lines + 1] = one
+            x = x + 20
+        end
+    end
+    return lines
+end
+local function between(rows, from, upto)
+    local kept, from_found, upto_found = FixedPage.between(sheet(rows), from, upto)
+    local out = {}
+    for i, one in ipairs(kept) do out[i] = FixedPage.lineText(one) end
+    return table.concat(out, " / "), from_found, upto_found
+end
+
+TestRunner:test("a part begins at its heading and ends above the next one", function()
+    local rows = { { 0, 0, "the end of what stood before." }, { 0, 20, "2 Method" }, { 0, 40, "We asked them." },
+        { 0, 60, "3 Results" }, { 0, 80, "They said no." } }
+    TestRunner:assertEqual(between(rows, "2 Method"), "2 Method / We asked them. / 3 Results / They said no.")
+    TestRunner:assertEqual(between(rows, nil, "2 Method"), "the end of what stood before.")
+    TestRunner:assertEqual(between(rows, "2 Method", "3 Results"), "2 Method / We asked them.")
+    local text, from, upto = between(rows, "2 Method", "4 Discussion")
+    TestRunner:assertEqual(text, "2 Method / We asked them. / 3 Results / They said no.", "a title that is not there cuts nothing")
+    TestRunner:assertTrue(from)
+    TestRunner:assertFalse(upto, "and says so")
+    text, from = between(rows, "Conclusion")
+    TestRunner:assertEqual(#text > 0 and from, false)
+    TestRunner:assertEqual(text, "the end of what stood before. / 2 Method / We asked them. / 3 Results / They said no.", "the whole page")
+end)
+
+TestRunner:test("the contents and the page word a heading each in its own way", function()
+    local function found(title, ...)
+        local rows = { { 0, 0, "Before it." } }
+        for i, printed in ipairs({ ... }) do rows[i + 1] = { 0, 20 * i, printed } end
+        rows[#rows + 1] = { 0, 200, "After it." }
+        return between(rows, title) ~= between(rows) and between(rows, title)
+    end
+    TestRunner:assertEqual(found("Method", "2.1 Method"), "2.1 Method / After it.", "a number on the page alone")
+    TestRunner:assertEqual(found("2.1 Method", "Method"), "Method / After it.", "or in the contents alone")
+    TestRunner:assertEqual(found("Chapter 4: The Lamp", "THE LAMP"), "THE LAMP / After it.", "in capitals")
+    TestRunner:assertEqual(found("The Lamp", "CHAPTER 4", "The Lamp"), "The Lamp / After it.", "the line of its own words")
+    TestRunner:assertEqual(found("Results", "IV. Results"), "IV. Results / After it.")
+    TestRunner:assertEqual(found("Results", "3|Results"), "3 / Results / After it.", "its number in a box of its own")
+    TestRunner:assertEqual(found("The Long Way Down to the Sea", "The Long Way", "Down to the Sea"),
+        "The Long Way / Down to the Sea / After it.", "over two lines")
+    TestRunner:assertEqual(found("The office's first year", "The of\239\172\129ce\226\128\153s \239\172\129rst year"),
+        "The of\239\172\129ce\226\128\153s \239\172\129rst year / After it.", "joined letters and typeset signs")
+    TestRunner:assertEqual(found("La fêlure", "LA FÊLURE"), package.loaded["ffi/utf8proc"] and "LA FÊLURE / After it." or false)
+    TestRunner:assertEqual(found("第一章\227\128\128緒論", "第一章 緒論"), "第一章緒論 / After it.", "a wide space")
+    TestRunner:assertEqual(found("...", "..."), false, "a title without a letter is not looked for")
+    TestRunner:assertEqual(found("Method", "Methods and means"), false, "another heading that begins with its letters")
+    TestRunner:assertEqual(found("Method", "the method"), false, "nor one that ends with them")
+end)
+
+TestRunner:test("a heading set at the head of its paragraph", function()
+    local rows = { { 0, 0, "Before it." }, { 0, 20, "Participants. We asked twelve people," }, { 0, 40, "all of them at home." } }
+    TestRunner:assertEqual(between(rows, "Participants"), "Participants. We asked twelve people, / all of them at home.")
+    rows[1][3] = "participants came late, and"
+    TestRunner:assertEqual(between(rows, "Participants"), "Participants. We asked twelve people, / all of them at home.",
+        "never a sentence that only has its word")
+    rows = { { 0, 0, "Tools are what we need." }, { 0, 20, "So we took them." } }
+    TestRunner:assertEqual(select(2, between(rows, "Tools")), false, "nor a short title, which any sentence can begin with")
+end)
+
+TestRunner:test("the running head repeats the title, and is not the heading", function()
+    TestRunner:assertEqual(between({ { 0, 0, "METHOD", 8 }, { 0, 20, "of before." }, { 0, 40, "Method", 14 }, { 0, 60, "We asked." } },
+        "Method"), "Method / We asked.", "in a smaller type")
+    TestRunner:assertEqual(between({ { 0, 0, "Method" }, { 0, 20, "of before." }, { 0, 40, "Method" }, { 0, 60, "We asked." } },
+        "Method"), "Method / We asked.", "in the same type, above it")
+    TestRunner:assertEqual(between({ { 0, 0, "Method", 14 }, { 0, 20, "We asked." }, { 0, 40, "Method" }, { 0, 60, "is a word." } },
+        "Method"), "Method / We asked. / Method / is a word.", "a heading at the page's top, its word again in the text")
+end)
+
+TestRunner:test("a page's number is no heading, whatever a chapter is called", function()
+    local poem = { { 0, 0, "7" }, { 0, 20, "The lamp must stay lit." }, { 100, 200, "7" } }
+    TestRunner:assertEqual(between(poem, "7"), "7 / The lamp must stay lit. / 7", "poem 7 on page 7")
+    TestRunner:assertEqual(select(2, between({ { 0, 0, "Seven" }, { 0, 20, "The lamp." }, { 100, 200, "17" } }, "7")), false,
+        "nor does 17 end with a chapter's name")
+end)
+
+TestRunner:test("two columns: beside the heading's own the lines' order in the file decides", function()
+    -- the left column whole, then the right one, a footer over both at the end
+    local rows = { { 0, 0, "Left one." }, { 0, 20, "Left two." }, { 0, 40, "Left three." },
+        { 200, 0, "Right one." }, { 200, 20, "3 Results" }, { 200, 40, "Right three." }, { 0, 60, "The journal of lamps and of nothing else at all" } }
+    TestRunner:assertEqual(between(rows, "3 Results"), "3 Results / Right three. / The journal of lamps and of nothing else at all",
+        "the whole left column stands before it, however low")
+    TestRunner:assertEqual(between(rows, nil, "3 Results"), "Left one. / Left two. / Left three. / Right one.")
+    rows[2][3], rows[5][3] = "2 Method", "Right two."
+    TestRunner:assertEqual(between(rows, nil, "2 Method"), "Left one.", "and the right one after it, however high")
+end)
+
+TestRunner:test("a page whose lines stand in the file in another order", function()
+    local rows = { { 0, 40, "3 Results" }, { 0, 60, "They said no." }, { 0, 0, "2 Method" }, { 0, 20, "We asked them." } }
+    TestRunner:assertEqual(between(rows, "2 Method", "3 Results"), "2 Method / We asked them.", "in one column the height decides")
+    TestRunner:assertEqual(between(rows, "3 Results"), "3 Results / They said no.")
+end)
+
+TestRunner:test("two headings found the wrong way round: only the first is believed", function()
+    local rows = { { 0, 0, "Notes" }, { 0, 20, "One." }, { 0, 40, "Method" }, { 0, 60, "Two." } }
+    local text, _from, upto = between(rows, "Method", "Notes")
+    TestRunner:assertEqual(text, "Method / Two.")
+    TestRunner:assertFalse(upto)
+    TestRunner:assertEqual(between(rows, "Notes", "Notes"), "Notes / One. / Method / Two.", "two of one name")
+end)
+
+TestRunner:test("lines without boxes, empty ones and other things do no harm to the search", function()
+    local lines = { { { word = "Before." } }, {}, "x", { { word = "Method" } }, { { word = "We" }, { word = "asked." } } }
+    local kept, found = FixedPage.between(lines, "Method")
+    TestRunner:assertTrue(found)
+    TestRunner:assertEqual(FixedPage.join(kept), "Method We asked.", "the file's order alone")
+    TestRunner:assertEqual(#FixedPage.between({}, "Method", "Results"), 0)
+end)
+
+TestRunner:test("a run of pages between two headings", function()
+    local sheets = {
+        { { 0, 0, "One before." }, { 0, 20, "2 Method" }, { 0, 40, "We asked them." } },
+        { { 0, 0, "Some of them twice." } },
+        { { 0, 0, "The last of it." }, { 0, 20, "3 Results" }, { 0, 40, "They said no." } },
+    }
+    local function doc(more) return pdf(3, function(p) return sheet(sheets[p]) end, more) end
+    local METHOD, RESULTS = { title = "2 Method", page = 1 }, { title = "3 Results", page = 3 }
+    TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2, nil, METHOD, RESULTS),
+        "2 Method We asked them.\nSome of them twice.\nThe last of it.", "its last lines stand on the page after its last page")
+    TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2), "One before. 2 Method We asked them.\nSome of them twice.", "whole pages without them")
+    TestRunner:assertEqual(FixedPage.rangeText(doc(), 3, 3, nil, RESULTS), "3 Results They said no.")
+    TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2, nil, METHOD, { title = "4 Closing", page = 3 }),
+        "2 Method We asked them.\nSome of them twice.", "not found there: nothing of that page")
+    local last_of_it = table.remove(sheets[3], 1)
+    TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2, nil, METHOD, RESULTS),
+        "2 Method We asked them.\nSome of them twice.", "the next heading on top of its page: no empty line for it")
+    table.insert(sheets[3], 1, last_of_it)
+    TestRunner:assertEqual(FixedPage.rangeText(doc({ hasHiddenFlows = function() return true end,
+        getPageFlow = function(_self, p) return p == 3 and 1 or 0 end }), 1, 2, nil, METHOD, RESULTS),
+        "2 Method We asked them.\nSome of them twice.", "nor of a page the reader has hidden")
+    local said = warnings(function()
+        local broken = pdf(3, function(p) if p == 3 then error("cannot open page #3") end return sheet(sheets[p]) end)
+        TestRunner:assertEqual(FixedPage.rangeText(broken, 1, 2, nil, METHOD, RESULTS), "2 Method We asked them.\nSome of them twice.")
+    end)
+    TestRunner:assertEqual(#said, 1, "the page that could not be read is told")
+end)
+
 TestRunner:test("a DOI in a DjVu, and one that runs over a line's end", function()
     local DOIResolver = require("koassistant.books.doi_resolver")
     TestRunner:assertEqual(DOIResolver.extractDOIFromPage(djvu(1, function()

@@ -7,6 +7,7 @@ question names it by and the question before a long text.
 A pick is a small table:
   { kind = "page"|"full"|"to_position"|"from_section"|"section"|"range",
     start_page, end_page, title,   -- the section kinds
+    starts_at, ends_at,            -- the headings the text stands between (ScopeResolver.section)
     from_title, to_title,          -- a range's two sections
     preset,                        -- a chapter row's mark in the list
     spoiler_consented }            -- the reader said yes to pages after theirs
@@ -86,12 +87,14 @@ function BookPart.read(pick, opts)
         if text == "" then return nil, "page" end
         return { label = "Text of the reader's current page:", text = text, kind = "nearby_text" }
     end
+    local page = ContextExtractor.currentPage(ui) or 1
+    -- (a yes to pages after the reader's own was the decision: such a pick
+    -- is neither cut there nor refused)
+    local to_place = opts.protected == true and not pick.spoiler_consented
     local range, reason = require("koassistant.request.scope_resolver").chipScope(pick, {
-        current_page = ContextExtractor.currentPage(ui) or 1,
+        current_page = page,
         total_pages = ui.document.info and ui.document.info.number_of_pages,
-        -- (a yes to pages after the reader's own was the decision: such a pick
-        -- is neither cut there nor refused)
-        spoiler_free = opts.protected == true and not pick.spoiler_consented,
+        spoiler_free = to_place,
     })
     if not range then return nil, reason == "beyond_position" and reason or "nothing" end
     local ok, res = pcall(function()
@@ -101,7 +104,9 @@ function BookPart.read(pick, opts)
             max_pdf_pages = features.max_pdf_pages,
         })
         if pick.kind == "full" and not range.clamped then return reader:getFullDocumentText() end
-        return reader:getPageRangeText(range.start_page, range.end_page, {})
+        return reader:getPageRangeText(range.start_page, range.end_page, {
+            starts_at = range.starts_at, ends_at = range.ends_at, place = to_place and page or nil,
+        })
     end)
     local text = ok and res and res.text or ""
     if text == "" then return nil, "empty" end

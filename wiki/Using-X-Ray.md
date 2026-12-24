@@ -495,7 +495,7 @@ Section X-Rays are focused X-Rays of one chapter, part or section, chosen from t
 1. In the X-Ray popup, or in the ☰ menu of the book's X-Ray, open **Section X-Rays…** → **Generate Section X-Ray…**.
 2. Pick the section in the table of contents tree. In a document without a table of contents you pick [its pages](#picking-a-part-by-its-pages) instead.
 3. Name it if you like (**Section X-Ray Name**; the name defaults to the table of contents title, or to the pages; 80 characters at most) and tap **Generate**. A name already in use offers to replace that section X-Ray.
-4. Only the text of that page range is sent. The result is a complete X-Ray, built with the book's X-Ray categories, depth, type and Current State setting, as a new X-Ray would be (Book Settings → X-Ray, or the defaults in Settings).
+4. Only that section's text is sent: from its heading up to the next one, wherever on a page the two stand. (In a PDF a heading is found by its words. One that is not printed on its page, a cover for example, brings that page whole.) The result is a complete X-Ray, built with the book's X-Ray categories, depth, type and Current State setting, as a new X-Ray would be (Book Settings → X-Ray, or the defaults in Settings).
 
 **Section ranges.** **Generate for a section range…** (in the same group) asks for the first and the last section, in either order, and builds one section X-Ray spanning everything between them (chapters 3 to 7 as one, for example). The name defaults to "First – Last". That is one request, instead of building each chapter and merging them.
 
@@ -529,7 +529,7 @@ Many PDFs and DjVu files, and plain text files, have no table of contents. There
 - A table of contents that puts the whole document under one entry counts as none.
 - To pick by heading instead, make a [custom table of contents](#hidden-flows-and-tables-of-contents) in KOReader. That works in a PDF too.
 
-The section choice of every other action, and **Choose section…** on the [Scope button](Contexts-and-Chat#session-controls-chips), ask for the pages the same way.
+The section choice of every other action, and **Choose section…** on the [Scope button](Contexts-and-Chat#session-controls-chips), ask for the pages the same way. Pages picked by number are sent whole.
 
 ## Story guides from BookOrbit
 

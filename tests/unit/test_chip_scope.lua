@@ -178,6 +178,24 @@ TestRunner:test("missing page bounds → bad_pick", function()
     TestRunner:assertEqual(reason, "bad_pick", "reason")
 end)
 
+TestRunner:test("the headings the text stands between go along; a part that stops at the reader's page has no last one", function()
+    local from, upto = { title = "Two" }, { title = "Three" }
+    local function pick(kind, first, last)
+        return { kind = kind, start_page = first, end_page = last, starts_at = from, ends_at = upto }
+    end
+    for _i, kind in ipairs({ "section", "range" }) do
+        local r = scope(pick(kind, 50, 90), { current_page = 120, spoiler_free = true })
+        TestRunner:assertEqual(r.starts_at, from, kind .. ": its own")
+        TestRunner:assertEqual(r.ends_at, upto, kind .. ": the next one")
+        r = scope(pick(kind, 100, 140), { current_page = 120, spoiler_free = true })
+        TestRunner:assertEqual(r.starts_at, from, kind .. " cut at the reader's page: its own")
+        TestRunner:assertNil(r.ends_at, kind .. " cut at the reader's page: no next one")
+    end
+    local r = scope(pick("from_section", 100), { current_page = 120 })
+    TestRunner:assertEqual(r.starts_at, from, "from a section on")
+    TestRunner:assertNil(r.ends_at, "to the reader's page")
+end)
+
 TestRunner:suite("chipScope — range (section rules across two picks)")
 
 TestRunner:test("no spoiler → raw range passes", function()

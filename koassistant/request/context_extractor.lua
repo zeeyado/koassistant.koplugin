@@ -489,11 +489,39 @@ end
 --- @param first_page number raw page
 --- @param last_page number raw page
 --- @param total_pages number|nil Page count (defaults to document.info.number_of_pages)
+--- @param from_xp string|nil the text begins here, not at the first page's top
+--- @param upto_xp string|nil the text ends here, not at the last page's end
 --- @return string text
-function ContextExtractor.rangeText(document, first_page, last_page, total_pages)
-    local from = ContextExtractor.startFrom(document, first_page)
+function ContextExtractor.rangeText(document, first_page, last_page, total_pages, from_xp, upto_xp)
+    local from = from_xp or ContextExtractor.startFrom(document, first_page)
     return textBetween(document, from,
-        from and ContextExtractor.rangeEndXPointer(document, last_page, total_pages))
+        from and (upto_xp or ContextExtractor.rangeEndXPointer(document, last_page, total_pages)))
+end
+
+-- Can a text begin or end at this place of a reflowable document?
+local function placeKnown(document, xp)
+    return type(xp) == "string" and xp ~= ""
+        and not (document.isXPointerInDocument and not document:isXPointerInDocument(xp))
+end
+
+-- The two headings a part's text stands between (ScopeResolver.section), as far as they fit these
+-- pages: the first one on the first page, the one it ends before on the last page or on the page
+-- after it. In a reflowable document they are places, and the first must stand before the second
+-- (two entries of the contents can point to one place).
+-- `options.place` = the reader's page, for a run that keeps to it: the lines above the next heading
+-- are left out while that heading's page is still ahead of the reader.
+local function partEnds(document, start_page, end_page, options)
+    local from, upto, place = options.starts_at, options.ends_at, options.place
+    if from and from.page ~= start_page then from = nil end
+    if upto and (upto.page < start_page or upto.page > end_page + 1
+            or place and end_page <= place and upto.page > place) then
+        upto = nil
+    end
+    if document.info.has_pages then return from, upto end
+    if from and not placeKnown(document, from.xpointer) then from = nil end
+    if upto and not placeKnown(document, upto.xpointer) then upto = nil end
+    if from and upto and document:compareXPointers(from.xpointer, upto.xpointer) ~= 1 then upto = nil end
+    return from, upto
 end
 
 --- A reflowable book read page by page: each page's text runs from its start to
@@ -551,11 +579,15 @@ end
 --- @param document table KOReader document object
 --- @param ranges table Array of {start_page, end_page} from getVisiblePageRanges
 --- @param total_pages number Total pages in document
+--- @param from table|nil the heading the first range begins with (partEnds)
+--- @param upto table|nil the heading the last range ends before
 --- @return string text
-local function extractVisibleText(document, ranges, total_pages)
+local function extractVisibleText(document, ranges, total_pages, from, upto)
     local parts = {}
     for _idx, r in ipairs(ranges) do
-        local text = ContextExtractor.rangeText(document, r.start_page, r.end_page, total_pages)
+        local text = ContextExtractor.rangeText(document, r.start_page, r.end_page, total_pages,
+            from and r.start_page == from.page and from.xpointer or nil,
+            upto and r.end_page == upto.page and upto.xpointer or nil)
         if text ~= "" then table.insert(parts, text) end
     end
     return table.concat(parts, "\n")
@@ -1084,10 +1116,13 @@ function ContextExtractor:getFullDocumentText(options)
 end
 
 --- Get text for a specific page range (used for Section X-Ray extraction).
--- Extracts text bounded to [start_page, end_page], respecting hidden flows.
+-- Extracts text bounded to [start_page, end_page], respecting hidden flows. A part that begins
+-- or ends at a heading (ScopeResolver.section) is cut there, in the middle of a page too: its text
+-- begins with its own heading, and what stands above the next heading belongs to it.
 -- @param start_page number Start page (inclusive)
 -- @param end_page number End page (inclusive)
--- @param options table { max_chars = 1000000 }
+-- @param options table { max_chars = 1000000, starts_at, ends_at = the two headings,
+--   place = the reader's page for a run that keeps to it (partEnds) }
 -- @return table { text, truncated, char_count, disabled }
 function ContextExtractor:getPageRangeText(start_page, end_page, options)
     options = options or {}
@@ -1123,16 +1158,16 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
     end_page = math.max(start_page, math.min(end_page, total_pages))
 
     local book_text = ""
+    local document = self.ui.document
+    local from, upto = partEnds(document, start_page, end_page, options)
 
-    if not self.ui.document.info.has_pages then
+    if not document.info.has_pages then
         -- EPUB: extract using XPointers for the page range
-        local document = self.ui.document
-
         if document.hasHiddenFlows and document:hasHiddenFlows() then
             -- Flow-aware: only visible pages within range
             local success, text = pcall(function()
-                local ranges = ContextExtractor.getVisiblePageRanges(document, start_page, end_page)
-                return extractVisibleText(document, ranges, total_pages)
+                local ranges = ContextExtractor.getVisiblePageRanges(document, start_page, upto and upto.page or end_page)
+                return extractVisibleText(document, ranges, total_pages, from, upto)
             end)
             if success then
                 book_text = text
@@ -1141,7 +1176,8 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
             end
         else
             -- Standard: XPointer-based range extraction
-            local success, text = pcall(ContextExtractor.rangeText, document, start_page, end_page, total_pages)
+            local success, text = pcall(ContextExtractor.rangeText, document, start_page, end_page, total_pages,
+                from and from.xpointer, upto and upto.xpointer)
             if success then
                 book_text = text
             else
@@ -1150,7 +1186,7 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
         end
     else
         -- PDF: extract specified page range
-        book_text = FixedPage.rangeText(self.ui.document, start_page, end_page)
+        book_text = FixedPage.rangeText(document, start_page, end_page, nil, from, upto)
     end
 
     -- (no page limit here: the pages were picked)
@@ -1979,7 +2015,11 @@ function ContextExtractor:extractForAction(action)
             if action._section_scope then
                 -- Section scope: extract only the scoped page range
                 local scope = action._section_scope
-                full_doc_result = self:getPageRangeText(scope.start_page, scope.end_page, options)
+                full_doc_result = self:getPageRangeText(scope.start_page, scope.end_page, {
+                    max_chars = options.max_chars, starts_at = scope.starts_at, ends_at = scope.ends_at,
+                    place = self.settings._notes_stop_at_place
+                        and ContextExtractor.lastPageOnScreen(self.ui) or nil,
+                })
                 -- Labelled as the part it is, not "Full document:" (B391)
                 data.full_document_label = ContextExtractor.sectionTextLabel(scope)
             else
@@ -2074,7 +2114,7 @@ function ContextExtractor:extractForAction(action)
             local scope = action._section_scope
             local match = ActionCache.findBestSectionForScope(
                 file, self.ui.document, ActionCache.SECTION_PREFIXES.summary,
-                scope.start_page, scope.end_page)
+                scope, { contents = ContextExtractor.contents(self.ui) })
             if match then
                 summary = { text = match.data.result or "", used_book_text = match.data.used_book_text }
             end

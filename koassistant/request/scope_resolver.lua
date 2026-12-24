@@ -355,7 +355,8 @@ end
 -- explicitly via Pick section… / From section…); UI labels, chapter resolution,
 -- extraction, and gating all stay in main.lua.
 -- @param p table {
---   chapter = { start_page = N, end_page = N } | nil,  -- current chapter (nil = no TOC / front matter)
+--   chapter = { start_page = N, end_page = N, starts_at, ends_at } | nil,  -- current chapter (as
+--     `section` has it; nil = no TOC / front matter)
 --   current_page = number,
 --   spoiler_free = boolean,  -- resolved per-book/global posture (session chip never applies here)
 -- }
@@ -381,33 +382,120 @@ function ScopeResolver.chapterPresets(p)
         past_start = cur > ch.start_page
     end
     if past_start and cur < ch.end_page then
-        out.chapter_so_far = { start_page = ch.start_page, end_page = cur }
+        out.chapter_so_far = { start_page = ch.start_page, end_page = cur, starts_at = ch.starts_at }
     end
     -- "Current chapter": spoiler posture clamps any scope's end to the current position
     -- (plan §2) — mid-chapter the clamped range IS the so-far row, so hide this one
     -- instead of double-listing it.
     if not (p.spoiler_free and cur < ch.end_page) then
-        out.chapter = { start_page = ch.start_page, end_page = ch.end_page }
+        out.chapter = { start_page = ch.start_page, end_page = ch.end_page,
+            starts_at = ch.starts_at, ends_at = ch.ends_at }
     end
     return out
 end
 
---- The last page of a heading's section: the page before the next heading of its own level or of
--- one above it, `last_page` where none follows. Never before the heading's own page: two headings
--- can stand on one page, and the first one's section is then that page.
+-- Where in the contents a heading's section ends: at the next heading of its own level or of one
+-- above it. nil where none follows.
+local function headingAfter(toc, index)
+    local depth = toc[index].depth or 1
+    for i = index + 1, #toc do
+        if toc[i].page and (toc[i].depth or 1) <= depth then return i end
+    end
+end
+
+--- The last page of a heading's section: the page before the heading that ends it, `last_page`
+-- where none follows. Never before the heading's own page: two headings can stand on one page, and
+-- the first one's section is then that page.
 -- @param toc table KOReader's contents ({ page, depth }, in the book's order)
 -- @param index number the heading's place in it
 -- @param last_page number the last page of what is looked at (the book's, or the reader's)
 -- @return number, number|nil the page the next such heading stands on
 function ScopeResolver.sectionLastPage(toc, index, last_page)
-    local depth = toc[index].depth or 1
-    for i = index + 1, #toc do
-        local after = toc[i]
-        if after.page and (after.depth or 1) <= depth then
-            return math.max(toc[index].page or 1, math.min(last_page, after.page - 1)), after.page
+    local after = toc[headingAfter(toc, index)]
+    if not after then return last_page end
+    return math.max(toc[index].page or 1, math.min(last_page, after.page - 1)), after.page
+end
+
+--- A heading's section as a part to read. Its pages are whole pages; its text begins at its own
+-- heading and ends before the next one, wherever on a page the two stand: `starts_at` and `ends_at`
+-- tell the reader of the text (ContextExtractor:getPageRangeText). Whoever makes a part of a book
+-- out of this one hands the two on: a range takes the first one's `starts_at` and the last one's
+-- `ends_at`, a part that stops at the reader's page has no `ends_at`.
+-- @param toc table KOReader's contents ({ title, page, depth, xpointer }, in the book's order)
+-- @return table { start_page, end_page, depth, starts_at, ends_at (nil at the end of the book) };
+--   a heading = { title, page, index = its place in the contents, xpointer = its place in the text
+--   (nil in a page-based book) }
+function ScopeResolver.section(toc, index, last_page)
+    local function heading(i)
+        local entry = i and toc[i]
+        if not entry then return nil end
+        return { title = entry.title or "", page = entry.page, index = i,
+            -- (contents whose pages do not go up: KOReader moves such a heading to another page and
+            -- leaves its place where it was, far from there; its page is all there is to go by)
+            xpointer = not entry.orig_page and entry.xpointer or nil }
+    end
+    return {
+        start_page = toc[index].page,
+        end_page = (ScopeResolver.sectionLastPage(toc, index, last_page)),
+        depth = toc[index].depth or 1,
+        starts_at = heading(index),
+        ends_at = heading(headingAfter(toc, index)),
+    }
+end
+
+--- From one section to another, both picked from the contents, as one part: from the first one's
+-- heading to where the second one ends. nil where the second begins before the first; on one page
+-- the contents' order tells.
+-- @param first table a section, as `section` has it
+-- @param last table
+-- @param whole boolean|nil the first one is in it to its own end, where the second is a part of it
+function ScopeResolver.span(first, last, whole)
+    local a, b = first.starts_at, last.starts_at
+    if last.start_page < first.start_page
+            or last.start_page == first.start_page and a and b and b.index < a.index then
+        return nil
+    end
+    local ends = last
+    if whole then
+        -- (one without a heading after it runs to the end of the book)
+        local own, other = first.ends_at, last.ends_at
+        if first.end_page > last.end_page or first.end_page == last.end_page and other
+                and (not own or own.index > other.index) then
+            ends = first
         end
     end
-    return last_page
+    return { start_page = first.start_page, end_page = ends.end_page, starts_at = a, ends_at = ends.ends_at }
+end
+
+--- How a saved part of the book stands to a picked one: "same", "holds" (the picked one lies in it)
+-- or nil. Their pages tell, and where both know the headings they stand between, those too: several
+-- sections of a paper can stand on one page, and none of them speaks for another.
+-- @param saved table { start_page, end_page (in this layout), heading, next_heading = the titles it
+--   was saved with, if any }
+-- @param picked table a part as `section` has it; without `starts_at` its pages tell alone
+-- @param toc table|nil the contents
+function ScopeResolver.holds(saved, picked, toc)
+    if saved.start_page > picked.start_page or saved.end_page < picked.end_page then return nil end
+    local same = saved.start_page == picked.start_page and saved.end_page == picked.end_page
+    -- a heading's place in the contents, known by its words and its page
+    local function place(title, page)
+        for i, entry in ipairs(title and toc or {}) do
+            if entry.page == page and (entry.title or "") == title then return i end
+        end
+    end
+    -- (no heading after a part, or one the contents do not have any more: its pages told already)
+    local function between(part, title, next_title)
+        return place(title, part.start_page), place(next_title, part.end_page + 1)
+            or place(next_title, part.end_page) or math.huge
+    end
+    local saved_from, saved_upto = between(saved, saved.heading, saved.next_heading)
+    local from, upto = between(picked, picked.starts_at and picked.starts_at.title,
+        picked.ends_at and picked.ends_at.title)
+    if saved_from and from then
+        if saved_from > from or saved_upto < upto then return nil end
+        same = same and saved_from == from and saved_upto == upto
+    end
+    return same and "same" or "holds"
 end
 
 --- Resolve a freeform Scope-chip pick into an extractable page range (flexible_scope_plan.md
@@ -417,10 +505,10 @@ end
 -- rather than silently empty. The "page" kind never reaches here (no range — the caller
 -- extracts the visible page directly).
 -- @param pick table { kind = "full"|"to_position"|"from_section"|"section"|"range",
---   start_page = N|nil, end_page = N|nil }  -- pages only used by the section/range kinds
+--   start_page = N|nil, end_page = N|nil, starts_at, ends_at }  -- only used by the section/range kinds
 -- @param p table { current_page = number, spoiler_free = boolean,
 --   total_pages = number (only the kind "full" asks for it) }
--- @return table|nil { start_page, end_page, clamped = true|nil },
+-- @return table|nil { start_page, end_page, starts_at, ends_at, clamped = true|nil },
 --         string|nil reason when nil: "nothing_read"|"beyond_position"|"bad_pick"
 function ScopeResolver.chipScope(pick, p)
     local cur = (p and p.current_page) or 1
@@ -442,16 +530,17 @@ function ScopeResolver.chipScope(pick, p)
         -- pick-time rule).
         if not (pick.start_page) then return nil, "bad_pick" end
         if pick.start_page > cur then return nil, "beyond_position" end
-        return { start_page = pick.start_page, end_page = cur }
+        return { start_page = pick.start_page, end_page = cur, starts_at = pick.starts_at }
     elseif kind == "section" or kind == "range" then
         if not (pick.start_page and pick.end_page) then return nil, "bad_pick" end
         if p and p.spoiler_free then
             if pick.start_page > cur then return nil, "beyond_position" end
             if pick.end_page > cur then
-                return { start_page = pick.start_page, end_page = cur, clamped = true }
+                return { start_page = pick.start_page, end_page = cur, starts_at = pick.starts_at, clamped = true }
             end
         end
-        return { start_page = pick.start_page, end_page = pick.end_page }
+        return { start_page = pick.start_page, end_page = pick.end_page,
+            starts_at = pick.starts_at, ends_at = pick.ends_at }
     end
     return nil, "bad_pick"
 end

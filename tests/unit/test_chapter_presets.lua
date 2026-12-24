@@ -104,6 +104,15 @@ TestRunner:test("default current_page (1) before chapter → chapter only", func
     TestRunner:assertNil(out.chapter_so_far, "so-far hidden")
 end)
 
+TestRunner:test("the headings its text stands between go along; up to the reader's page nothing ends it", function()
+    local from, upto = { title = "Two" }, { title = "Three" }
+    local out = presets({ chapter = { start_page = 100, end_page = 140, starts_at = from, ends_at = upto }, current_page = 120 })
+    TestRunner:assertEqual(out.chapter.starts_at, from, "the chapter's own heading")
+    TestRunner:assertEqual(out.chapter.ends_at, upto, "and the one after it")
+    TestRunner:assertEqual(out.chapter_so_far.starts_at, from, "so far: from its own heading")
+    TestRunner:assertNil(out.chapter_so_far.ends_at, "to the reader's page")
+end)
+
 TestRunner:suite("chapterPresets — spoiler clamp policy")
 
 TestRunner:test("spoiler + mid-chapter → full chapter hidden, so-far shown", function()

@@ -299,8 +299,9 @@ end
 
 --- A book a scenario makes itself, for what the fixture's books do not have: <dir>/<name>.epub
 --- (dir under S.BOOKS), one file of the book per entry of `files` (the inside of its <body>, so
---- each one starts a page); returns its path
-function S.makeEpub(dir, name, title, files)
+--- each one starts a page), and with `toc` a table of contents: { title, the id it points to in
+--- the first file, depth (1) } per entry; returns its path
+function S.makeEpub(dir, name, title, files, toc)
     local function run(cmd)
         local ok = os.execute(cmd)
         assert(ok == 0 or ok == true, "command failed: " .. cmd)
@@ -336,6 +337,21 @@ function S.makeEpub(dir, name, title, files)
         manifest[i] = string.format('    <item id="%s" href="%s.xhtml" media-type="application/xhtml+xml"/>', id, id)
         spine[i] = string.format('    <itemref idref="%s"/>', id)
     end
+    if toc then
+        local points, open = {}, 0
+        for i, entry in ipairs(toc) do
+            local depth = entry[3] or 1
+            for _d = depth, open do points[#points + 1] = "</navPoint>" end
+            points[#points + 1] = string.format('<navPoint id="n%d" playOrder="%d"><navLabel><text>%s</text></navLabel>'
+                .. '<content src="part01.xhtml#%s"/>', i, i, S.xml(entry[1]), entry[2])
+            open = depth
+        end
+        for _d = 1, open do points[#points + 1] = "</navPoint>" end
+        write("OEBPS/toc.ncx", { '<?xml version="1.0" encoding="UTF-8"?>',
+            '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/>',
+            "<docTitle><text>" .. S.xml(title) .. "</text></docTitle><navMap>", table.concat(points, "\n"), "</navMap></ncx>", "" })
+        manifest[#manifest + 1] = '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
+    end
     write("OEBPS/content.opf", {
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="2.0">',
@@ -348,7 +364,7 @@ function S.makeEpub(dir, name, title, files)
         "  <manifest>",
         table.concat(manifest, "\n"),
         "  </manifest>",
-        "  <spine>",
+        toc and '  <spine toc="ncx">' or "  <spine>",
         table.concat(spine, "\n"),
         "  </spine>",
         "</package>",
