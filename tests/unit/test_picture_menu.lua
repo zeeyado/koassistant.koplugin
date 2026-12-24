@@ -1458,11 +1458,15 @@ TestRunner:test("KOReader's dictionary and the X-Ray get the word as text: one s
         TestRunner:assertEqual(Actions.getById("read_as_text").use_surrounding_context, false, "Read as Text itself keeps to what was picked")
         TestRunner:assertTrue(reading.action.whole_answer, "half a word is no word to look up: Stop cancels")
         TestRunner:assertEqual(Actions.getById("read_as_text").whole_answer, nil, "Read as Text itself keeps what had come")
-        reading.on_result(" **horn**\n")
-        TestRunner:assertEqual(looked, "horn")
+        -- (as models write a word: with the mark that touches it)
+        for answer, word in pairs({ [" **horn**\n"] = "horn", ["horn,"] = "horn", ["\226\128\156Mara's.\226\128\157"] = "Mara's",
+            ["الْقَرْنِ،"] = "الْقَرْنِ" }) do
+            reading.on_result(answer)
+            TestRunner:assertEqual(looked, word)
+        end
         -- what cannot be read is said, and nothing is looked up
         looked = nil
-        for _i, bad in ipairs({ "[?]", "  ", string.rep("a word ", 30) }) do
+        for _i, bad in ipairs({ "[?]", "hor[?]", "  ", "،", string.rep("a word ", 30) }) do
             rec.shown = {}
             reading.on_result(bad)
             has(titleOf(rec.shown[1]), "could not be read")
@@ -1478,7 +1482,7 @@ TestRunner:test("KOReader's dictionary and the X-Ray get the word as text: one s
         for _r, row in ipairs(rec:top().buttons) do
             for _b, b in ipairs(row) do if (b.text or ""):find("X%-Ray") then b.callback() break end end
         end
-        reading.on_result("Mara")
+        reading.on_result("Mara,")
         TestRunner:assertEqual(direct[1] .. " " .. direct[2] .. " " .. tostring(direct[3]), "xray_lookup Mara nil")
     end)
     Dialogs.executeActionForResult, Dialogs.executeDirectAction, ChatGPTViewer.lookupNative, plugin._checkRequirements,

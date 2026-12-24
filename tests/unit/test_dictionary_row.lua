@@ -180,6 +180,25 @@ TestRunner:test("the wrapper says it handled the lookup, as KOReader's own funct
     TestRunner:assertEqual(#own_looked, 1, "KOReader's dictionary opened")
 end)
 
+-- KOReader's own cleaning takes off the Latin marks alone, and a word of a PDF brings
+-- the mark that touches it in any script
+TestRunner:test("a word held in a PDF is looked up without the Arabic comma that touches it; a typed one as it is", function()
+    reset()
+    local asked = {}
+    local saved = ActionCache.matchAnyXrayExact
+    ActionCache.matchAnyXrayExact = function(_file, word, opts) asked[#asked + 1] = word .. " " .. opts.also return false end
+    local plugin, ui, looked, _cards, setIntercept = reader({ dictionary_bypass_enabled = true })
+    setIntercept(true)
+    plugin:syncDictionaryBypass()
+    ui.dictionary:onLookupWord("القرن،", false, nil, ui.highlight)
+    ui.dictionary:onLookupWord("القرن،", true, nil, ui.highlight)
+    ui.dictionary:onLookupWord("،", false, nil, ui.highlight)
+    ActionCache.matchAnyXrayExact = saved
+    TestRunner:assertEqual(table.concat(asked, " | "), "القرن، القرن | القرن، القرن، | ، ", "the X-Ray is asked for both")
+    TestRunner:assertEqual(#ran .. " " .. ran[1].word .. " " .. ran[2].word, "2 القرن القرن،", "the bypass's action")
+    TestRunner:assertEqual(table.concat(looked, " "), "،", "a mark alone is KOReader's to answer")
+end)
+
 TestRunner:test("the highlight menu's own Dictionary row opens KOReader's dictionary", function()
     reset()
     local plugin, ui, looked = reader({ dictionary_bypass_enabled = true })

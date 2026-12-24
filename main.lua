@@ -22130,6 +22130,10 @@ function AskGPT:syncDictionaryBypass()
       local clean_word = word
       if type(word) == "string" and dict_self.cleanSelection then
         clean_word = dict_self:cleanSelection(word, is_sane)
+        -- (it knows the Latin marks alone: an Arabic comma or a « stays on a PDF's word)
+        if not is_sane then
+          clean_word = require("koassistant.xray.xray_parser").trimEdgePunctuation(clean_word)
+        end
       end
       -- Whose this lookup is (B829): the book its window handed over, else
       -- the nearest window under the one on top that names its owner, else

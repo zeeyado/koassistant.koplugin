@@ -405,12 +405,18 @@ end
 -- Edge punctuation a selection drags along. CJK text puts no space before
 -- its stops, so a selected name usually arrives as "name。" or "name." and
 -- the lookup then searched for the stop too (#90 device round 2026-09-09).
+-- A word of a PDF, and one a model read from a picture of a page, bring the
+-- mark that touches them in any script: "القرن،" (B1040).
 -- ASCII %p plus the common CJK / typographic marks; never "・" (part of names).
 local EDGE_MARKS = {
     "\227\128\130", "\227\128\129", "\227\128\140", "\227\128\141", "\227\128\142", "\227\128\143",
     "\227\128\144", "\227\128\145", "\239\188\129", "\239\188\159", "\239\188\136", "\239\188\137",
     "\239\188\140", "\239\188\154", "\239\188\155", "\226\128\166", "\226\128\156", "\226\128\157",
     "\226\128\152", "\226\128\153", "\226\128\147", "\226\128\148",
+    "\194\171", "\194\187", "\226\128\185", "\226\128\186", "\226\128\158", "\226\128\154",  -- « » ‹ › „ ‚
+    "\194\161", "\194\191",                                                                -- ¡ ¿
+    "\216\140", "\216\155", "\216\159", "\219\148", "\239\180\190", "\239\180\191",        -- ، ؛ ؟ ۔ ﴾ ﴿
+    "\224\165\164", "\224\165\165",                                                        -- । ॥
 }
 function XrayParser.trimEdgePunctuation(s)
     if type(s) ~= "string" then return s end

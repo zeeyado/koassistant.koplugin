@@ -240,14 +240,22 @@ end
 --- And in place of the text around a word, where the picture shows its lines.
 Pictures.LINES = "[the lines in the attached picture]"
 
+--- What a model wrote for a picked word, as the word alone: models write the mark
+--- that touches it too ("horn,"), which is no part of what is looked up. nil where
+--- it is no word: a sentence, or one it could not read to its end ("hor[?]").
+function Pictures.asWord(text)
+    if type(text) ~= "string" or text:find("[?]", 1, true) then return nil end
+    -- (required here: this file loads without KOReader)
+    local word = require("koassistant.xray.xray_parser").trimEdgePunctuation((text:gsub("[*`]", "")))
+    if word == "" or #word > 120 then return nil end
+    return word
+end
+
 --- The word a picture shows, as the answer writes it: a dictionary answer begins
 --- with its headword in bold. nil where it does not, or for a picture of more.
 function Pictures.headword(record, answer)
     if not Pictures.isFewWords(record) or type(answer) ~= "string" then return nil end
-    local word = answer:match("^[%s#]*%*%*([^*\n]+)%*%*")
-    word = word and word:gsub("^[%s%p]+", ""):gsub("[%s%p]+$", ""):gsub("\216\140$", "")
-    if not word or word == "" or #word > 120 then return nil end
-    return word
+    return Pictures.asWord(answer:match("^[%s#]*%*%*([^*\n]+)%*%*"))
 end
 
 local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas. "

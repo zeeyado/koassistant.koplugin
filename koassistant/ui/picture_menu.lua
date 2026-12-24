@@ -478,13 +478,6 @@ function PictureMenu.chat(plugin, pick)
     end)
 end
 
--- What the model wrote for a word, as the word alone, or nil
-local function asWord(answer)
-    local word = answer:gsub("[*`]", ""):gsub("%s+", " "):match("^ ?(.-) ?$")
-    if word == "" or #word > 120 or word:find("[?]", 1, true) then return nil end
-    return word
-end
-
 -- The picked word as text, for what looks words up and cannot see (KOReader's
 -- dictionary, the X-Ray): one small request reads it, Read as Text's own on the word
 -- in its lines. It asks what a run asks; a cancel ends there.
@@ -502,7 +495,7 @@ local function readWord(plugin, pick, name, done)
         if plugin:_checkRequirements(action) then return end
         local Dialogs = require("koassistant.ui.dialogs")
         Dialogs.executeActionForResult(action, label, plugin.ui, config, plugin, nil, function(answer, err)
-            local word = answer and asWord(answer)
+            local word = Pictures.asWord(answer)
             if word then
                 done(word)
             elseif answer then
