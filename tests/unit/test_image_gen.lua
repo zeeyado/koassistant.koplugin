@@ -865,6 +865,23 @@ local function runAll()
         p = ImageGenerator.buildPrompt("sel", opts, { image_gen_frame_identity = false })
         TestRunner:assert(not p:find("time and place", 1, true), "Include book title/author off: " .. p)
     end)
+    TestRunner:test("a file name standing in for a missing title is no time and place (B995)", function()
+        local scan = { title = "scan 1", author = "A", title_from_filename = true }
+        local p = ImageGenerator.buildPrompt("Mara ran.", { book_metadata = scan }, {})
+        TestRunner:assert(not p:find("scan 1", 1, true) and not p:find("time and place", 1, true), p)
+        TestRunner:assertEquals(ImageGenerator.namedBook({ book_metadata = scan }, {}), nil, "nor does the writer read it")
+        -- what the writer and the plain prompt may name, one rule for both
+        local function named(opts, features)
+            local book = ImageGenerator.namedBook(opts, features or {})
+            return book and book.title .. "/" .. tostring(book.author) or nil
+        end
+        local work = { title = "T", author = "A" }
+        TestRunner:assertEquals(named({ book_metadata = work }), "T/A")
+        TestRunner:assertEquals(named({ book_metadata = work, book_info_level = "title" }), "T/nil", "Title only")
+        TestRunner:assertEquals(named({ book_metadata = work, book_info_level = "none" }), nil)
+        TestRunner:assertEquals(named({ book_metadata = work }, { image_gen_frame_identity = false }), nil)
+        TestRunner:assertEquals(named({ book_metadata = { title = "T", author = "" } }), "T/nil", "no author")
+    end)
     TestRunner:test("the text after the selection follows the clamp", function()
         local window = { prev = "Before it.", next = " rest of the sentence. Next sentence.\nNext paragraph." }
         local p = ImageGenerator.buildPrompt("sel", { window = window, after_limit = "sentence" }, {})

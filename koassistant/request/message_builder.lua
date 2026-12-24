@@ -147,6 +147,30 @@ local function neutralBookPlaceholders(text)
     return text
 end
 
+--- THE line that names the work in a request's [Context]: every request's that
+--- names one (an action's, a typed question's, a saved result's chat). A work
+--- without a title in its metadata is named by its file name, AS a file name:
+--- told the file name was the title, the model answered about whatever the name
+--- resembled.
+--- @param work table { title, author, title_from_filename }
+--- @param level string the Book info level: "title" leaves the author out (at
+---   "none" the caller writes no line)
+--- @param about_passage boolean|nil a passage of the work stands below the line
+--- @return string
+function MessageBuilder.nameLine(work, level, about_passage)
+    local line
+    if work.title_from_filename then
+        line = string.format(about_passage and 'From a book with no title in its metadata (file name "%s")'
+            or 'Book: no title in its metadata (file name "%s", not the title)', work.title or "")
+    else
+        line = string.format(about_passage and 'From "%s"' or 'Book: "%s"', work.title or "Unknown")
+    end
+    if level ~= "title" and work.author and work.author ~= "" then
+        line = line .. " by " .. work.author
+    end
+    return line
+end
+
 function MessageBuilder.build(params)
     local prompt = params.prompt or {}
     local context = params.context or "general"
@@ -665,19 +689,9 @@ function MessageBuilder.build(params)
         if data.book_metadata then
             local metadata = data.book_metadata
             if book_info_level ~= "none" then
-                -- Add book context so AI knows which book we're discussing. A
-                -- book without a title in its metadata is named by its file
-                -- name, AS a file name: told the file name was the title, the
-                -- model answered about whatever the name resembled.
+                -- Add book context so AI knows which book we're discussing
                 table.insert(parts, "[Context]")
-                local book_info = metadata.title_from_filename
-                    and string.format('Book: no title in its metadata (file name "%s", not the title)',
-                        metadata.title or "")
-                    or string.format('Book: "%s"', metadata.title or "Unknown")
-                if book_info_level ~= "title" and metadata.author and metadata.author ~= "" then
-                    book_info = book_info .. " by " .. metadata.author
-                end
-                table.insert(parts, book_info)
+                table.insert(parts, MessageBuilder.nameLine(metadata, book_info_level))
                 if book_info_level == "full" then appendPositionLines(parts, data) end
                 table.insert(parts, "")
             end
@@ -741,12 +755,10 @@ function MessageBuilder.build(params)
 
             -- Add book info if available (controlled by include_book_context flag + book-info level)
             if show_book_line then
-                local show_author = (data._book_info_level or "basic") ~= "title"
-                    and data.book_author and data.book_author ~= ""
-                local from = data.book_title_from_filename
-                    and string.format('From a book with no title in its metadata (file name "%s")', data.book_title)
-                    or string.format('From "%s"', data.book_title)
-                table.insert(parts, from .. (show_author and (" by " .. data.book_author) or ""))
+                table.insert(parts, MessageBuilder.nameLine({
+                    title = data.book_title, author = data.book_author,
+                    title_from_filename = data.book_title_from_filename,
+                }, data._book_info_level or "basic", true))
                 if (data._book_info_level or "basic") == "full" then appendPositionLines(parts, data) end
             end
 

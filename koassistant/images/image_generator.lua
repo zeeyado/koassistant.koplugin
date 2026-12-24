@@ -2038,15 +2038,28 @@ local function paragraphs(list)
     return table.concat(out, "\n\n")
 end
 
--- The book in a plain prompt, by the Book info level (None sends neither,
--- Title the title alone, as in chat: data_access_picture.md P7) and its own
--- switch. Without quotation marks: they ask an image model for lettering.
-local function bookLine(opts, features)
+--- The book a picture's request may name, by the Book info level (None sends
+--- neither, Title the title alone, as in chat: data_access_picture.md P7) and
+--- the identity's own switch. A file name standing in for a missing title is
+--- no title: it says nothing of a time or a place, and a picture model draws
+--- what it reads.
+--- @return table|nil { title, author }
+function ImageGenerator.namedBook(opts, features)
     local meta = (features.image_gen_frame_identity ~= false) and opts.book_metadata or nil
-    local level = opts.book_info_level or "basic"
-    if level == "none" or not (meta and type(meta.title) == "string" and meta.title ~= "") then return "" end
-    local by = (level ~= "title" and type(meta.author) == "string" and meta.author ~= "") and (" by " .. meta.author) or ""
-    return "In the time and place of " .. meta.title .. by .. "."
+    if opts.book_info_level == "none" or not meta or meta.title_from_filename
+            or type(meta.title) ~= "string" or meta.title == "" then
+        return nil
+    end
+    local with_author = opts.book_info_level ~= "title" and type(meta.author) == "string" and meta.author ~= ""
+    return { title = meta.title, author = with_author and meta.author or nil }
+end
+
+-- The book in a plain prompt. Without quotation marks: they ask an image model
+-- for lettering.
+local function bookLine(opts, features)
+    local book = ImageGenerator.namedBook(opts, features)
+    if not book then return "" end
+    return "In the time and place of " .. book.title .. (book.author and " by " .. book.author or "") .. "."
 end
 
 -- The reader's note on one line, "" for none
@@ -4431,14 +4444,8 @@ function ImageGenerator._run(st)
     -- The prompt writer (S5): the material the question settled, in tagged
     -- blocks; the title and author per the Book info level and the identity
     -- toggle, the book's Background, the style and the shape
-    local meta = (features.image_gen_frame_identity ~= false) and opts.book_metadata or nil
-    if opts.book_info_level == "none" then meta = nil end
-    local book, book_said
-    if meta and type(meta.title) == "string" and meta.title ~= "" then
-        local with_author = opts.book_info_level ~= "title" and type(meta.author) == "string" and meta.author ~= ""
-        book = { title = meta.title, author = with_author and meta.author or nil }
-        book_said = with_author and "both" or "title"
-    end
+    local book = ImageGenerator.namedBook(opts, features)
+    local book_said = book and (book.author and "both" or "title") or nil
     local shape = features.image_gen_shape or "fit"
     local okc, color = pcall(function() return Screen:isColorEnabled() end)
     local grayscale = okc and color == false

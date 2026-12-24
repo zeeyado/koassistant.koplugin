@@ -158,12 +158,14 @@ local DOIResolver = require("koassistant.books.doi_resolver")
 --- Raw props include the identifiers field that extendProps() filters out.
 --- RAW = the original metadata: a title edited in Book information is NOT in
 --- here (SafeDocSettings.overlayCustomProps for anything user-facing).
+--- The open book's come from its live settings: KOReader writes them to disk
+--- at the first save or at the close, so a book opened for the first time has
+--- none in its file yet.
 --- @param file string Document file path
 --- @return table|nil Raw document properties, or nil
 local function getRawDocProps(file)
     if not file then return nil end
-    local DocSettings = require("docsettings")
-    local ok, doc_settings = pcall(DocSettings.open, DocSettings, file)
+    local ok, doc_settings = pcall(require("koassistant.storage.doc_settings").resolve, file)
     if ok and doc_settings then
         return doc_settings:readSetting("doc_props") -- raw-props: DOI identifiers, callers overlay for display
     end

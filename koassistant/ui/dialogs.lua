@@ -11182,11 +11182,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         if book_info_level ~= "none" then
                             table.insert(parts, "[Context]")
                             if ai_book_metadata then
-                                local show_author = book_info_level ~= "title"
-                                    and ai_book_metadata.author and ai_book_metadata.author ~= ""
-                                table.insert(parts, string.format('Book: "%s"%s',
-                                    ai_book_metadata.title or "Unknown",
-                                    show_author and (" by " .. ai_book_metadata.author) or ""))
+                                table.insert(parts, require("koassistant.request.message_builder").nameLine(
+                                    ai_book_metadata, book_info_level))
                             elseif highlighted_text then
                                 -- Fallback to highlighted_text if it contains formatted book info
                                 table.insert(parts, highlighted_text)
@@ -11215,11 +11212,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             .resolveBookInfoLevel(doc_settings, configuration.features)
                         table.insert(parts, "[Context]")
                         if ai_book_metadata and ai_book_metadata.title and book_info_level ~= "none" then
-                            local show_author = book_info_level ~= "title"
-                                and ai_book_metadata.author and ai_book_metadata.author ~= ""
-                            table.insert(parts, string.format('From "%s"%s',
-                                ai_book_metadata.title,
-                                show_author and (" by " .. ai_book_metadata.author) or ""))
+                            table.insert(parts, require("koassistant.request.message_builder").nameLine(
+                                ai_book_metadata, book_info_level, true))
                             if book_info_level == "full" then appendSendPosition() end
                             table.insert(parts, "")
                         end
@@ -15494,7 +15488,15 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     local ai_book_metadata = book_metadata
     local artifact_ds = document_path and SafeDocSettings.resolve(document_path, ui) or nil
     if document_path then
-        ai_book_metadata = require("koassistant.books.book_settings").applyMetadataOverride(book_metadata, artifact_ds)
+        -- The callers hand over the name their window shows, which is the
+        -- file's where the metadata has no title: the request says so
+        local props = artifact_ds and SafeDocSettings.overlayCustomProps(artifact_ds:readSetting("doc_props"), document_path)
+        if props and not (props.title and props.title ~= "") then
+            ai_book_metadata = {}
+            for k, v in pairs(book_metadata) do ai_book_metadata[k] = v end
+            ai_book_metadata.title_from_filename = true
+        end
+        ai_book_metadata = require("koassistant.books.book_settings").applyMetadataOverride(ai_book_metadata, artifact_ds)
         artifact_research = require("koassistant.books.book_settings").resolveResearch(
             artifact_ds, configuration.features,
             { doi = book_metadata and book_metadata.doi })
@@ -15669,10 +15671,7 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     local art_info_level = require("koassistant.books.book_settings").resolveBookInfoLevel(
         artifact_ds, configuration.features)
     if ai_book_metadata and ai_book_metadata.title and art_info_level ~= "none" then
-        table.insert(parts, string.format('From "%s"%s',
-            ai_book_metadata.title,
-            (art_info_level ~= "title" and ai_book_metadata.author and ai_book_metadata.author ~= "")
-                and (" by " .. ai_book_metadata.author) or ""))
+        table.insert(parts, MessageBuilder.nameLine(ai_book_metadata, art_info_level, true))
         table.insert(parts, "")
     end
 
