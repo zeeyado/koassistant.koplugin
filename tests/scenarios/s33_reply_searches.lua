@@ -203,8 +203,8 @@ S.plugin:onKOAssistantBookChat()
 S.settle()
 S.tap("Web OFF", box())
 S.tap("Text OFF", box())
-S.tap({ "^Spoiler Protection ON" }, box())
-for _i, look in ipairs({ { "Web", "Web ON" }, { "Text", "Text ON" }, { "Spoiler", "Spoiler Protection OFF" } }) do
+S.tap("\u{F132} ON", box())
+for _i, look in ipairs({ { "Web", "Web ON" }, { "Text", "Text ON" }, { "\u{F132}", "\u{F132} OFF" } }) do
     S.hold(look[2])
     S.tap("Close", S.top())
     S.check(button(look[1]) == look[2], "the input window: a look keeps " .. look[2] .. ": " .. tostring(button(look[1])))

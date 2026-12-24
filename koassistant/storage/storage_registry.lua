@@ -174,6 +174,7 @@ Registry.SETTINGS_SUBKEYS = {
         "_privacy_decided",        -- a privacy preset was picked or Ask kept: the Setup Wizard's privacy probe (main.lua applyPrivacyPreset, setup_wizard.lua stepPrivacy)
         "_picture_notice_seen",    -- the reader was told once what a picture of a page shows, before the first one went out (data_access.lua pictureNotice, B085)
         "_selection_menu_decided", -- the Setup Wizard's question about the selection menu in KOReader's own windows was answered (setup_wizard.lua stepSelection, B795)
+        "_hold_hints",             -- how many notices have said that a button has more on its long press: the first three do (window_buttons.lua withHoldHint, B1055)
         "_dictionary_popup_decided", -- the Setup Wizard's question about KOReader's dictionary in the Minimal Popup was answered (setup_wizard.lua stepDictionary, B1009)
         "_stream_autoscroll_off_migrated",  -- a stored "on" of Auto-scroll Streaming cleared once for the new default, off (B752, migrations.lua)
         "_minimal_popup_always_migrated",  -- a stored When it fits of the Minimal Popup's view cleared once for the new default, Always (B809, migrations.lua)

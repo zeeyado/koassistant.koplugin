@@ -438,7 +438,7 @@ To give KOAssistant's panels and actions a gesture, use **Settings → Gestures*
 - **Translate Window Buttons**: the same for the window a translation opens in. See [Dictionary and Translation](Dictionary-and-Translation#the-translate-window).
 - **Minimal Popup Buttons**: the same for the row of buttons under KOReader's own dictionary in the Minimal Popup. That row is off until you turn it on, at the foot of this list or with **Buttons in the Popup** in Dictionary Settings. See [Dictionary and Translation](Dictionary-and-Translation#a-row-of-buttons).
 - **Button Rows** (One): one row with every other button under More…, or two rows, in the chat window, in artifact windows and in the translate window. The Minimal Popup's buttons always have one row.
-- **Button Icons** (off): icons in place of words on the buttons of all these windows, the Minimal Popup's row included, and of the one an answer arrives in. They are KOReader's own icons, so nothing has to be installed.
+- **Button Icons** (on): icons in place of words on the buttons of all these windows, the Minimal Popup's row included. The window an answer arrives in has words either way. They are KOReader's own icons, so nothing has to be installed.
 
 **Restarts:** adding an action to the gesture menu and **Register gesture actions** need a KOReader restart, since they are registered when the plugin starts. Binding a gesture in **Settings → Gestures** does not while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
 

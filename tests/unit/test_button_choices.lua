@@ -241,7 +241,10 @@ TestRunner:test("Ask every time: a tap is the same list with no tick, and Always
         v:copyChat()
         eq(clip, "markdown:qa")
         eq(open(rec), 0, "no list")
-        eq(rec:top().text, "Copied")
+        eq(rec:top().text, "Copied. Hold the button for more choices.", "the first times, a word on the long press")
+        v:copyChat(true)
+        rec:tap("Last response only")
+        eq(rec:top().text, "Copied", "who picked from the list knows it")
     end)
 end)
 

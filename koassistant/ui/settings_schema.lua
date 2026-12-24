@@ -375,7 +375,7 @@ local SettingsSchema = {
                             text = _("Latest Reply on New Page"),
                             path = "features.chat_exchange_page_breaks",
                             default = true,
-                            help_text = _("Open the newest reply on a fresh page: your question, the usage line and the KOAssistant label stay on the page before, and the reply's first line opens the page. Markdown chats get a real page break (older exchanges stay compact; the break moves forward with each reply and never touches saves or exports); Plain Text chats align the view so the reply's first line starts the screen. Chat window only."),
+                            help_text = _("Open the newest reply on a fresh page: your question and the KOAssistant label stay on the page before, and the reply's first line opens the page. Markdown chats get a real page break (older exchanges stay compact; the break moves forward with each reply and never touches saves or exports); Plain Text chats align the view so the reply's first line starts the screen. Chat window only."),
                         },
                         {
                             id = "scroll_to_last_message",
@@ -3391,7 +3391,7 @@ local SettingsSchema = {
                     end,
                     callback = "showChatWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. As shipped: Reply, Copy, Save to Note, Notebook, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window. How the window shows its text (Markdown or plain, with or without the quote) is in its gear menu, on the row or not. One setup for all chats. This list is also in that gear menu, and a long press on More… opens it."),
+                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. As shipped: Reply, Copy, Save to Note, Notebook, the arrows to the first and the last page, and More…. What is not ticked, or does not fit on the row, is under More… in the window. How the window shows its text (Markdown or plain, with or without the quote) is in its gear menu, on the row or not. One setup for all chats. This list is also in that gear menu, and a long press on More… opens it."),
                 },
                 {
                     id = "result_window_buttons",
@@ -3403,7 +3403,7 @@ local SettingsSchema = {
                     end,
                     callback = "showArtifactWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. As shipped: → Chat, Copy, Regenerate (or Update), the arrows to the first and the last page, More… and Close; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. Markdown or plain text is in its gear menu, on the row or not. One setup for every kind of saved result. This list is also in that gear menu, and a long press on More… opens it."),
+                    help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. As shipped: → Chat, Copy, Regenerate (or Update), the arrows to the first and the last page, and More…; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. Markdown or plain text is in its gear menu, on the row or not. One setup for every kind of saved result. This list is also in that gear menu, and a long press on More… opens it."),
                 },
                 {
                     id = "translate_window_buttons",
@@ -3415,7 +3415,7 @@ local SettingsSchema = {
                     end,
                     callback = "showTranslateWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. A translation in the Minimal Popup has no buttons: a tap inside it opens this window."),
+                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, and More…. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. A translation in the Minimal Popup has no buttons: a tap inside it opens this window."),
                 },
                 {
                     -- The row under an entry of KOReader's dictionary in the
@@ -3448,8 +3448,8 @@ local SettingsSchema = {
                     type = "toggle",
                     text = _("Button Icons"),
                     path = "features.window_button_icons",
-                    default = false,
-                    help_text = _("Icons in place of words on the buttons of the chat window, a saved result, a translation, KOReader's dictionary in the Minimal Popup and the window an answer arrives in. The buttons are equally wide then, whatever your language; Reply, → Chat, Stop, MD ON and your AI action keep their words. More… in a window and the lists above show each icon beside its name. The icons are KOReader's own: there is nothing to install. Also at the foot of the lists above."),
+                    default = true,
+                    help_text = _("Icons in place of words on the buttons of the chat window, a saved result, a translation and KOReader's dictionary in the Minimal Popup. The buttons are equally wide then, whatever your language; Reply, → Chat, MD ON and your AI action keep their words. Hold an icon to see its name, or the choices behind it; More… in a window and the lists above show each icon beside its name. Turn this off for words on every button. The window an answer arrives in always has words. The icons are KOReader's own: there is nothing to install. Also at the foot of the lists above."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is
@@ -3662,12 +3662,12 @@ local SettingsSchema = {
                             callback = "buildReasoningModelProviderMenu",
                             separator = true,
                         },
-                        -- Indicator in chat (display only, separate from "Show Reasoning" button)
+                        -- The link at an answer's end (display only; More… has Show Reasoning whatever it says)
                         {
                             id = "show_reasoning_indicator",
                             type = "toggle",
-                            text = _("Show Indicator in Chat"),
-                            help_text = _("Include reasoning in the combined usage indicator line (e.g. '*[Reasoning/Thinking was used]*') when reasoning is requested or used.\n\nFull reasoning content is always viewable via 'Show Reasoning' button."),
+                            text = _("Show Link Under Answers"),
+                            help_text = _("An answer the model reasoned for ends with the link \"Reasoning\". A tap on it shows what the model thought.\n\nOff: no link. Show Reasoning under More… still has it."),
                             path = "features.show_reasoning_indicator",
                             default = true,
                             separator = true,
@@ -3783,8 +3783,8 @@ local SettingsSchema = {
                         {
                             id = "show_web_search_indicator",
                             type = "toggle",
-                            text = _("Show Indicator in Chat"),
-                            help_text = _("Include web search in the combined usage indicator line (e.g. '*[Web search was used]*') when web search is used.\n\nStreaming indicator ('Searching the web...') is always shown."),
+                            text = _("Show Link Under Answers"),
+                            help_text = _("An answer the model searched the web for ends with the link \"Sources\" and their number. A tap on it lists the searches and the pages they found.\n\nOff: no link. Show Sources under More… still has them."),
                             path = "features.show_web_search_indicator",
                             default = true,
                         },
@@ -3887,8 +3887,8 @@ local SettingsSchema = {
                         {
                             id = "show_book_tools_indicator",
                             type = "toggle",
-                            text = _("Show Indicator in Chat"),
-                            help_text = _("Include text search in the combined usage indicator line (e.g. '*[Text search (3 lookups) was used]*') when the AI searched the text.\n\nShow Sources lists every lookup, whatever this says."),
+                            text = _("Show Link Under Answers"),
+                            help_text = _("An answer the AI searched the text for ends with the link \"Text search\" and the number of lookups. A tap on it lists them.\n\nOff: no link. Show Sources under More… still has them."),
                             path = "features.show_book_tools_indicator",
                             default = true,
                         },

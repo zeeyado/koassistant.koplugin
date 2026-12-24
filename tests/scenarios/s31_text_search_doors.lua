@@ -81,7 +81,7 @@ end
 local LINE = "The AI can search the text and read what it needs."
 local ROWS = LINE .. " | Enable Text Search | Source for Each Action… | Lookup Effort: Standard"
     .. " | Read Short Texts Whole: Medium | When It Searches: Before the answer"
-    .. " | Show Indicator in Chat | Show Lookups (debug)"
+    .. " | Show Link Under Answers | Show Lookups (debug)"
 
 -- ── The settings ────────────────────────────────────────────────────────────
 S.menuPath({ "KOAssistant", "Advanced" })
@@ -177,7 +177,7 @@ opensOverTheKeyboard("the input window", function()
 end, {
     { "tap", { "Domain$" } }, { "hold", { "^Web O" } }, { "hold", { "^Text O" } }, { "hold", { "^Quick" } },
     { "tap", { "^Scope" } }, { "hold", { "^Scope" } }, { "tap", { "^Attach" } }, { "hold", { "^Attach" } },
-    { "hold", { "^Spoiler Protection" } }, { "hold", "Send" }, { "hold", { "^About" } }, { "tap", "View Artifacts" },
+    { "hold", { "^\u{F132} O" } }, { "hold", "Send" }, { "hold", { "^About" } }, { "tap", "View Artifacts" },
 })
 
 -- The Reply box, which opens with its keyboard

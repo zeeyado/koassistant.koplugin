@@ -2816,6 +2816,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             _recreate_func = recreate_func,
             -- where the reader was (the viewer lands there before its first paint)
             _initial_place = state.place,
+            back_to_popup = state.back_to_popup,
+            _kept_note = state._kept_note,
         }
         -- Set close_callback after creation so new_viewer is defined.
         -- Inherits the stacked-view restore duty (see showResponseDialog's close_callback).
@@ -3710,7 +3712,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                 local gf = plugin and plugin.settings and plugin.settings:readSetting("features") or mp_f
                 return not Constants.answersInPopup(gf, note_action)
             end,
-            on_expand = function()
+            on_expand = function(back)
+                chatgpt_viewer.back_to_popup = back
                 _G.ActiveChatViewer = chatgpt_viewer
                 UIManager:show(chatgpt_viewer)
             end,
@@ -7831,7 +7834,7 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
             config.features._forced_document_context = bundle
             local n = info and info.tool_calls or 0
             -- What was looked up goes with the run: handlePredefinedPrompt folds
-            -- it into the answer's provenance (the usage line, Show Sources).
+            -- it into the answer's provenance (the link at its end, Show Sources).
             -- BookToolRunner.run's rule: a search that made no lookup says
             -- nothing, since no lookups there means the text was read in full
             if n > 0 or (info and info.whole_text) then
@@ -10339,13 +10342,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- Shield + ON/OFF states the PROTECTION directly (maintainer 2026-08-16:
                 -- now that the feature is named "Spoiler Protection" with the shield icon,
                 -- the chip follows it; the old No-spoilers/Spoilers-OK outcome labels read
-                -- inverted against the feature name). Emoji off: the name substitutes.
-                local spoiler_state
-                if session_spoiler_free then
-                    spoiler_state = enable_emoji and ("\u{1F6E1}\u{FE0F} " .. _("ON")) or _("Spoiler Protection ON")
-                else
-                    spoiler_state = enable_emoji and ("\u{1F6E1}\u{FE0F} " .. _("OFF")) or _("Spoiler Protection OFF")
-                end
+                -- inverted against the feature name). Emoji off: the shield of KOReader's
+                -- symbols font (B1015: three words made this the row's widest button).
+                local spoiler_state = (enable_emoji and "\u{1F6E1}\u{FE0F} " or "\u{F132} ")
+                    .. (session_spoiler_free and _("ON") or _("OFF"))
                 return {
                     text = spoiler_state,
                     callback = function()

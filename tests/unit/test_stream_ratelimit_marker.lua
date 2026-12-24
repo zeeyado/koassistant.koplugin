@@ -780,7 +780,7 @@ TestRunner:test("the status window: the Background button beside Stop only where
     local picture = last_dialog
     TestRunner:assertEqual(ids(picture), "close,background",
         "Stop keeps the id KOReader's InputDialog closes with; Background has its own")
-    TestRunner:assertEqual(button(picture, "background").text, "Background", "the word on it")
+    TestRunner:assertEqual(button(picture, "background").text, "Background")
     TestRunner:assertEqual(type(button(picture, "background").hold_callback), "function",
         "a long-press shows how the reader is told")
     button(picture, "background").callback()
@@ -1642,6 +1642,13 @@ TestRunner:test("the Background button stands second in the row, only for a run 
     local late = startStream(SSE_BODY, { background = ended })
     TestRunner:assertEqual(late.ids(), "close,scroll_control", "a run that ended offers nothing")
     late.drain()
+    -- what happens to the request stands together, how the page moves after it
+    local quick = startStream(SSE_BODY, { background = newOffer(), quick_retry_available = true })
+    TestRunner:assertEqual(quick.ids(), "close,background,quick_retry,scroll_control", "Quick stands in the middle")
+    quick.drain()
+    quick = startStream(SSE_BODY, { quick_retry_available = true })
+    TestRunner:assertEqual(quick.ids(), "close,quick_retry,scroll_control")
+    quick.drain()
     BackgroundTasks._reset()
 end)
 
@@ -1970,21 +1977,34 @@ TestRunner:test("a streaming window's row: the button that follows the text has 
     TestRunner:assertEqual(called, 2, "each window's row, right before its build")
 end)
 
-TestRunner:test("Button Icons in a waiting and a streaming window: Stop keeps its word, no button is narrower", function()
+TestRunner:test("Quick's button in a streaming window: the lightning where emoji icons are on, else its word", function()
     withMeasuredRow(function()
-        local ICONS = require("koassistant.ui.window_buttons").ICONS
-        local features = { window_button_icons = true }
-        StreamHandler.showToolStatusDialog({ settings = { large_stream_dialog = false, features = features },
-            on_stop = function() end, on_background = function() end, background_kind = "picture" })
-        TestRunner:assertEqual((rowOf(last_dialog)), ICONS.stop .. " Stop 20 | " .. ICONS.background .. " 20 | △ 20 | ▽ 20")
-        local buttons = last_dialog.buttons[1]
-        TestRunner:assertTrue(math.abs(buttons[2].width - buttons[3].width) <= 1, "even shares")
-        TestRunner:assertEqual(buttons[1].id, "close", "Stop is still what the Back key runs")
-        local run = startStream(SSE_BODY, { large_stream_dialog = false, features = features })
-        TestRunner:assertEqual((rowOf(run.dialog)), ICONS.stop .. " Stop 20 | Auto ↓ OFF 20 | △ 20 | ▽ 20",
-            "a state is said in words")
-        run.drain()
+        for _idx, case in ipairs({ { false, "Quick" }, { true, "\u{26A1}" } }) do
+            local run = startStream(SSE_BODY, { large_stream_dialog = false, quick_retry_available = true,
+                enable_emoji_icons = case[1] })
+            TestRunner:assertEqual((rowOf(run.dialog)), "Stop 16 | " .. case[2] .. " 16 | Auto ↓ OFF 16 | △ 16 | ▽ 16")
+            local buttons = run.dialog.buttons[1]
+            TestRunner:assertEqual(buttons[4].height, buttons[1].height, "KOReader's own arrows are as high as the rest")
+            run.drain()
+        end
     end)
+end)
+
+TestRunner:test("a long press on Quick in these windows says what it does", function()
+    local UI = package.loaded["ui/uimanager"]
+    local NOTICE = "ui/widget/notification"
+    local real_show, saved_notice = UI.show, package.loaded[NOTICE]
+    package.loaded[NOTICE] = { new = function(_class, o) return o end }
+    local said
+    UI.show = function(_self, w) said = w.text end
+    local run = startStream(SSE_BODY, { quick_retry_available = true })
+    said = nil
+    run.button("quick_retry").hold_callback()
+    local quick = said
+    run.drain()
+    UI.show, package.loaded[NOTICE] = real_show, saved_notice
+    TestRunner:assertEqual(quick, "Quick: ask again for a fast answer")
+    TestRunner:assertTrue(run.button("close").hold_callback == nil)
 end)
 
 package.loaded["koassistant.ui.background_tasks"] = nil

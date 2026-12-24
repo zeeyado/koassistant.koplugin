@@ -330,7 +330,7 @@ end)
 -- whole hand-off is run: the run's own code writes, the dispatch's and the
 -- answer's lines are cut from the source, and the answer's window text is the
 -- chat's own.
-TestRunner:test("a search's lookups reach the answer's usage line and Show Sources", function()
+TestRunner:test("a search's lookups reach the line under the answer and Show Sources", function()
     reset()
     local src = read("koassistant/ui/dialogs.lua")
     local take = src:match("\n(    local source_mode = config%.features and config%.features%._source_mode\n.-\n    end\n)"
@@ -362,17 +362,17 @@ TestRunner:test("a search's lookups reach the answer's usage line and Show Sourc
         return shown, entries, left
     end
     local shown, entries, left = answered(nil)
-    TestRunner:assertTrue(shown:find("Text search (2 lookups)", 1, true) ~= nil, shown)
+    TestRunner:assertTrue(shown:find("*[Text search (2)](", 1, true) ~= nil, shown)
     TestRunner:assertEqual(#entries, 1)
     TestRunner:assertEqual(entries[1].trace[1], "search_book: 1 query")
     TestRunner:assertEqual(left, nil, "consumed: the next run's answer names its own search only")
     -- beside a web search of the same answer
     shown = answered(true)
-    TestRunner:assertTrue(shown:find("Web search and Text search (2 lookups) were used", 1, true) ~= nil, shown)
+    TestRunner:assertTrue(shown:find("*%[Web search%]%([^)]*%) · %[Text search %(2%)%]") ~= nil, shown)
     -- the readable text sent whole: said as that
     gather_info = { tool_calls = 0, trace = { "whole text" }, whole_text = true }
     shown = answered(nil)
-    TestRunner:assertTrue(shown:find("*[Full text was used", 1, true) ~= nil, shown)
+    TestRunner:assertTrue(shown:find("*[Whole text](", 1, true) ~= nil, shown)
     -- no lookup was made: nothing is claimed
     gather_info = { tool_calls = 0, trace = {} }
     shown, entries = answered(nil)

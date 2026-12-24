@@ -278,8 +278,8 @@ end
 for _idx, on in ipairs({ true, false }) do
     drawn = nil
     local words = passageWindow()
-    S.check(S.find("Spoiler Protection ON") ~= nil, "a passage's window, protected as the book is")
-    if not on then S.tap("Spoiler Protection ON") end
+    S.check(S.find("\u{F132} ON") ~= nil, "a passage's window, protected as the book is")
+    if not on then S.tap("\u{F132} ON") end
     S.tap({ "^Attach" })
     attachNote("The keeper is an old woman")
     if on then S.shot("passage_window_attached") end

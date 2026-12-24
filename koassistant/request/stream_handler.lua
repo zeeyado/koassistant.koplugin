@@ -535,35 +535,39 @@ local function ownRows(rows)
 end
 
 --- The row of a waiting or a streaming window, with the look of every row of
---- our windows (window_buttons.lua: one size of words, not bold, the arrows
---- narrow, icons for a reader who has them): `row` in place, as the
+--- our windows in words (window_buttons.lua: one size, not bold, the arrows
+--- narrow), whatever Button Icons says: `row` in place, as the
 --- InputDialog is handed it. KOReader's dialog adds its two scroll arrows to
 --- that row as it is built, in its own look: what comes back is given to the
 --- dialog as its `_addScrollButtons`, which has KOReader add them, then gives
 --- them the room and the size they were counted with here.
 --- row = the window's one row; an entry whose words change while the window
 --- stands names every word it shows in `koa_words`. dialog_width = the
---- InputDialog's width. features = the reader's settings.
+--- InputDialog's width.
 --- @return function the dialog's `_addScrollButtons`
-local function dressRow(row, dialog_width, features)
-    local icons = WindowButtons.icons(features)
-    for i, entry in ipairs(row) do row[i] = WindowButtons.drawn(entry, icons) end
-    local arrows = { up = { text = "△", koa_sign = not icons }, down = { text = "▽", koa_sign = not icons } }
+local function dressRow(row, dialog_width)
+    local arrows = { up = { text = "△", koa_sign = true }, down = { text = "▽", koa_sign = true } }
     local whole = {}
     for i, entry in ipairs(row) do whole[i] = entry end
     whole[#whole + 1], whole[#whole + 2] = arrows.up, arrows.down
     -- (the dialog's button table is the dialog's width less its button
     -- padding on each side)
-    WindowButtons.dress({ whole }, dialog_width - 2 * Size.padding.default, icons)
+    WindowButtons.dress({ whole }, dialog_width - 2 * Size.padding.default)
     return function(dialog, nav_bar)
         InputDialog._addScrollButtons(dialog, nav_bar)
         for _idx, entry in ipairs(dialog.buttons and dialog.buttons[1] or {}) do
             local look = arrows[entry.id]
             if look then
-                entry.font_size, entry.font_bold, entry.width = look.font_size, look.font_bold, look.width
+                entry.font_size, entry.font_bold = look.font_size, look.font_bold
+                entry.width, entry.height = look.width, look.height
             end
         end
     end
+end
+
+-- A long press on Quick in these windows: with emoji icons it is a sign alone
+local function sayQuick()
+    WindowButtons.holdNotice(_("Quick: ask again for a fast answer"))
 end
 
 --- A stream window in the chat window's frame (B696): `build(text_height)`
@@ -599,7 +603,7 @@ StreamHandler._buildInChatFrame = buildInChatFrame   -- for tests
 --- look as the streaming dialog, but with externally-pushed text (no subprocess of its
 --- own). The tool runner updates it per lookup round, closes it, and the phase-2 streamed
 --- request then opens the real stream dialog in the same place.
---- @param opts table: { settings = {large_stream_dialog, response_font_size, enable_emoji_icons, features},
+--- @param opts table: { settings = {large_stream_dialog, response_font_size, enable_emoji_icons},
 ---                      initial_text = string, on_stop = function, on_skip = function,
 ---                      on_quick = function,
 ---                      on_background = function, background_kind = string,
@@ -640,7 +644,6 @@ function StreamHandler.showToolStatusDialog(opts)
             text = opts.stop_text or _("Stop"),
             -- InputDialog runs the button named "close" for the Back key
             id = opts.on_hide and "stop" or "close",
-            koa_icon = "stop",
             callback = stop,
         },
     }
@@ -670,6 +673,8 @@ function StreamHandler.showToolStatusDialog(opts)
             text = settings.enable_emoji_icons and "\u{26A1}" or _("Quick"),
             koa_sign = settings.enable_emoji_icons and true or nil,
             id = "quick_retry",
+            hold_callback = sayQuick,
+            allow_hold_when_disabled = true,
             callback = function()
                 UIManager:show(require("ui/widget/infomessage"):new{
                     text = _("Quick answer, resending..."),
@@ -679,7 +684,7 @@ function StreamHandler.showToolStatusDialog(opts)
             end,
         })
     end
-    local add_arrows = dressRow(button_row, width, settings.features)
+    local add_arrows = dressRow(button_row, width)
     dialog = buildInChatFrame(function(text_height)
         return InputDialog:new{
             _addScrollButtons = add_arrows,
@@ -1704,13 +1709,14 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         UIManager:setDirty(streamDialog, "ui")
     end
 
-    -- The buttons, the one that follows the text always among them
+    -- The buttons, the one that follows the text always among them. What
+    -- happens to the request stands first (Stop, Background, Quick), how the
+    -- page moves after it (Auto beside the two arrows)
     local dialog_buttons = {
         {
             {
                 text = _("Stop"),
                 id = "close",
-                koa_icon = "stop",
                 callback = stopStream,
             },
             {
@@ -1729,10 +1735,12 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- (nothing to speed up). The resend itself is handled by queryChatGPT, which reads
     -- self.quick_retry_requested off this handler instance when the stream finishes.
     if settings and settings.quick_retry_available then
-        table.insert(dialog_buttons[1], {
+        table.insert(dialog_buttons[1], 2, {
             text = settings.enable_emoji_icons and "\u{26A1}" or _("Quick"),
             koa_sign = settings.enable_emoji_icons and true or nil,
             id = "quick_retry",
+            hold_callback = sayQuick,
+            allow_hold_when_disabled = true,
             enabled = not settings.quick_already_active,
             callback = function()
                 self.quick_retry_requested = true
@@ -1820,7 +1828,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
     -- The window in the chat window's frame, its title bar as that window's
     -- and with the close button (buildInChatFrame)
-    local add_arrows = dressRow(dialog_buttons[1], width, settings and settings.features)
+    local add_arrows = dressRow(dialog_buttons[1], width)
     streamDialog = buildInChatFrame(function(text_height)
         return InputDialog:new{
             _addScrollButtons = add_arrows,

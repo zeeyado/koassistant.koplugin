@@ -679,21 +679,24 @@ local function runCreateResultTextTests()
         TestRunner:assertContains(out, "behavior=none, domain=none", "what the system text holds, not the setting: " .. out)
     end)
 
-    TestRunner:test("reasoning indicator shown by default", function()
+    -- What an answer came with is named under it, each a link to its own
+    -- (tests/unit/test_answer_links.lua has the line itself)
+    TestRunner:test("the thinking is named under the answer by default", function()
         local h = MessageHistory:new()
         h:addUserMessage("Q")
         h:addAssistantMessage("text", nil, "deep thinking")
         local result = h:createResultText(nil, emptyConfig())
-        TestRunner:assertContains(result, "Reasoning/Thinking was used")
+        TestRunner:assertEqual(result, "text\n\n*[Reasoning](koashow://reasoning/2)*\n\n",
+            "nothing stands above it: the window opens on the answer")
     end)
 
-    TestRunner:test("reasoning indicator skipped in dictionary windows, web search kept", function()
+    TestRunner:test("the thinking is left out in dictionary windows, a web search is not", function()
         local h = MessageHistory:new()
         h:addUserMessage("Q")
         h:addAssistantMessage("Definition", nil, "deep thinking")
         for _idx, view in ipairs({ "compact_view", "dictionary_view" }) do
             local result = h:createResultText("word", { features = { [view] = true } })
-            TestRunner:assertNotContains(result, "Reasoning/Thinking", view .. ": no reasoning line")
+            TestRunner:assertNotContains(result, "Reasoning", view .. ": no line")
             TestRunner:assertContains(result, "Definition", view .. ": answer shown")
         end
         TestRunner:assertEqual(#h:getReasoningEntries(), 1, "the content stays for Show Reasoning")
@@ -701,25 +704,22 @@ local function runCreateResultTextTests()
         web:addUserMessage("Q")
         web:addAssistantMessage("Definition", nil, "deep thinking", nil, true)
         local wres = web:createResultText("word", { features = { compact_view = true } })
-        TestRunner:assertContains(wres, "Web search was used", "other indicators stay")
-        TestRunner:assertNotContains(wres, "Reasoning/Thinking", "reasoning still skipped")
+        TestRunner:assertContains(wres, "Definition\n\n*[Web search](koashow://web/2)*", "the search is named")
+        TestRunner:assertNotContains(wres, "Reasoning", "the thinking still is not")
     end)
 
-    TestRunner:test("OpenAI requested reasoning indicator", function()
+    TestRunner:test("each answer has its own line, before the line that ends it", function()
         local h = MessageHistory:new()
         h:addUserMessage("Q")
-        h:addAssistantMessage("text", nil, { _requested = true, effort = "high" })
+        h:addAssistantMessage("one", nil, { _requested = true, effort = "high" })
+        h:addUserMessage("Q2")
+        h:addAssistantMessage("two", nil, nil, nil, true)
+        h:addUserMessage("Q3")
+        h:addAssistantMessage("three")
         local result = h:createResultText(nil, emptyConfig())
-        TestRunner:assertContains(result, "Reasoning requested")
-        TestRunner:assertContains(result, "high")
-    end)
-
-    TestRunner:test("web search indicator shown", function()
-        local h = MessageHistory:new()
-        h:addUserMessage("Q")
-        h:addAssistantMessage("text", nil, nil, nil, true)
-        local result = h:createResultText(nil, emptyConfig())
-        TestRunner:assertContains(result, "Web search was used")
+        TestRunner:assertContains(result, "one\n\n*[Reasoning (high)](koashow://reasoning/2)*\n\n---\n\n▶ User:\n\nQ2")
+        TestRunner:assertContains(result, "two\n\n*[Web search](koashow://web/4)*\n\n---")
+        TestRunner:assertEqual(result:sub(-7), "three\n\n", "nothing under an answer that came with nothing")
     end)
 
     TestRunner:test("compact_view hides prefixes", function()
@@ -827,105 +827,32 @@ local function runProvenanceTests()
         TestRunner:assertEqual(entries[1].lookups, 2)
     end)
 
-    TestRunner:test("createResultText shows book-tools lookup indicator", function()
-        local h = MessageHistory:new("system")
-        h:addUserMessage("question")
-        h:addAssistantMessage("answer", nil, nil, nil, {
-            book_tools = { lookups = 4 },
-        })
-        local text = h:createResultText(nil, { features = {} })
-        TestRunner:assertContains(text, "Text search (4 lookups) was used")
-    end)
-
-    TestRunner:test("book-tools indicator respects show_book_tools_indicator=false", function()
-        local h = MessageHistory:new("system")
-        h:addUserMessage("question")
-        h:addAssistantMessage("answer", nil, nil, nil, {
-            book_tools = { lookups = 4 },
-        })
-        local text = h:createResultText(nil, { features = { show_book_tools_indicator = false } })
-        TestRunner:assertEqual(text:find("Text search", 1, true), nil)
-    end)
-
-    TestRunner:test("web indicator still shows for provenance tables", function()
-        local h = MessageHistory:new("system")
-        h:addUserMessage("question")
-        h:addAssistantMessage("answer", nil, nil, nil, {
-            web_search = true,
-            sources = { { url = "https://a.example" } },
-        })
-        local text = h:createResultText(nil, { features = {} })
-        TestRunner:assertContains(text, "*[Web search was used")
-    end)
-
-    TestRunner:test("multiple usage elements combine into one indicator line", function()
+    TestRunner:test("each of the three has its own switch", function()
         local h = MessageHistory:new("system")
         h:addUserMessage("question")
         h:addAssistantMessage("answer", nil, "deep thinking", nil, {
             web_search = true,
-            book_tools = { lookups = 2 },
+            sources = { { url = "https://a.example" }, { url = "https://b.example" } },
+            book_tools = { lookups = 4 },
         })
-        local text = h:createResultText(nil, { features = {} })
-        TestRunner:assertContains(text,
-            "*[Reasoning/Thinking, Web search and Text search (2 lookups) were used. Tap More… to review details]*")
-        -- One combined line, not stacked per-feature lines
-        local _, brackets = text:gsub("%*%[", "")
-        TestRunner:assertEqual(brackets, 1)
+        local function line(features)
+            local text = h:createResultText(nil, { features = features })
+            return (text:match("answer\n\n%*(.-)%*\n\n$") or "none"):gsub("%]%(koashow://(%a+)/3%)", "=%1"):gsub("%[", "")
+        end
+        TestRunner:assertEqual((line({})), "Reasoning=reasoning · Sources (2)=web · Text search (4)=text")
+        TestRunner:assertEqual((line({ show_reasoning_indicator = false })), "Sources (2)=web · Text search (4)=text")
+        TestRunner:assertEqual((line({ show_web_search_indicator = false })), "Reasoning=reasoning · Text search (4)=text")
+        TestRunner:assertEqual((line({ show_book_tools_indicator = false })), "Reasoning=reasoning · Sources (2)=web")
+        TestRunner:assertEqual((line({ show_reasoning_indicator = false, show_web_search_indicator = false,
+            show_book_tools_indicator = false })), "none")
     end)
 
-    TestRunner:test("the hint appears only on first indicator-bearing response", function()
+    TestRunner:test("nothing of the line reaches the messages: a saved chat and a copy have none", function()
         local h = MessageHistory:new("system")
-        h:addUserMessage("q1")
-        h:addAssistantMessage("a1", nil, "thinking")
-        h:addUserMessage("q2")
-        h:addAssistantMessage("a2", nil, "thinking")
-        local text = h:createResultText(nil, { features = {} })
-        local _, hints = text:gsub("Tap More… to review details", "")
-        TestRunner:assertEqual(hints, 1)
-    end)
-
-    -- Show Reasoning and Show Sources are buttons of the chat window and of
-    -- the translate window (under More… as shipped; B744) and rows of the gear
-    -- in a window that keeps rows of its own: the hint names the place of the
-    -- window it is shown in.
-    TestRunner:test("the hint names where the window keeps the details", function()
-        local function textFor(features)
-            local h = MessageHistory:new("system")
-            h:addUserMessage("question")
-            h:addAssistantMessage("answer", nil, nil, nil, { web_search = true })
-            return h:createResultText(nil, { features = features })
-        end
-        TestRunner:assertContains(textFor({}), "*[Web search was used. Tap More… to review details]*")
-        TestRunner:assertContains(textFor({ translate_view = true }),
-            "*[Web search was used. Tap More… to review details]*", "the translate window")
-        -- a dictionary window (its own rows: minimal_buttons)
-        for _idx, features in ipairs({ { minimal_buttons = true },
-                { compact_view = true, minimal_buttons = true }, { dictionary_view = true, minimal_buttons = true } }) do
-            local text = textFor(features)
-            TestRunner:assertContains(text, "*[Web search was used. Tap the gear icon to review details]*")
-            TestRunner:assertEqual(text:find("Tap More…", 1, true), nil, "one place, not two")
-        end
-        -- an action that shows its answer in the small window with the chat window's buttons
-        for _idx, flag in ipairs({ "compact_view", "dictionary_view" }) do
-            TestRunner:assertContains(textFor({ [flag] = true }),
-                "*[Web search was used. Tap More… to review details]*", flag .. " with the chat's row")
-        end
-    end)
-
-    -- the viewer picks its rows by the same flag: every window but the
-    -- dictionary's has the reader's row, with More… for the rest
-    TestRunner:test("the hint's flag is the one the window picks its rows by", function()
-        local handle = assert(io.open("koassistant/ui/chatgptviewer.lua", "r"))
-        local viewer = handle:read("*a")
-        handle:close()
-        local a = viewer:find("if self.minimal_buttons then\n      table.insert(buttons, minimal_button_row1)", 1, true)
-        local last = a
-        for _idx, name in ipairs({ "result", "translate", "chat" }) do
-            local at = viewer:find('require("koassistant.ui.window_buttons").rows(self, "' .. name .. '", defs)', 1, true)
-            TestRunner:assertEqual((at and last and at > last) and true or false, true,
-                "the chain of rows changed: the hint's flag follows it (" .. name .. ")")
-            last = at
-        end
+        h:addUserMessage("question")
+        h:addAssistantMessage("answer", nil, "deep thinking")
+        h:createResultText(nil, { features = {} })
+        TestRunner:assertEqual(h:getMessages()[3].content, "answer")
     end)
 end
 

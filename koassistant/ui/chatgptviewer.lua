@@ -46,6 +46,11 @@ local Constants = require("koassistant.core.constants")
 local ScriptFonts = require("koassistant.ui.script_fonts")
 local Place = require("koassistant.ui.viewer_place")
 
+-- What a long press on a button says about it
+local function holdNotice(text)
+  require("koassistant.ui.window_buttons").holdNotice(text)
+end
+
 -- Task lists ("- [ ] to do", "- [x] done", GitHub's extension): the Markdown
 -- library knows no task items and MuPDF draws no form controls, so the box is
 -- written as a character at the item's start. Lines inside a code fence are
@@ -453,9 +458,9 @@ local function applyCarryPageBreak(html_body, carry_anchor, carry_occurrence)
     return html_body
   end
   -- Marker-less text (artifact views): the composed prefix is viewer-only
-  -- indicator lines ("*[... was used]*", "*Response generated without: ...*")
-  -- rendered as emphasis-only paragraphs — 46-73 chars, so they beat the
-  -- 40-char guard and the break put an indicator line alone on page 1
+  -- notices ("*Response generated without: ...*") rendered as emphasis-only
+  -- paragraphs — 46-73 chars, so they beat the 40-char guard and the break
+  -- put a notice alone on page 1
   -- (recon 2b, 2026-08-16). When everything above the anchor's block is
   -- emphasis-only, nothing the reader was keeping their place in sits above
   -- the spot — skip the break.
@@ -561,10 +566,10 @@ local function applyExchangePageBreaks(html_body, configuration, carry_anchor, c
   -- (see div.koa-exchange-break in getViewerCSS). luamd emits the marker as
   -- its own plain paragraph (verified against the bundled lib).
   -- The break comes AFTER the reply's label (maintainer 2026-11-06, B561):
-  -- the question, the usage line (reasoning, web, lookups) and the label stay
-  -- on the page before, and the landed page opens with the reply's first
-  -- line. Three rules from the audit of 2026-11-12, each seen as a defect in
-  -- the real widget (tests/scenarios/s09_reply_landing.lua):
+  -- the question and the label stay on the page before, and the landed page
+  -- opens with the reply's first line. Three rules from the audit of
+  -- 2026-11-12, each seen as a defect in the real widget
+  -- (tests/scenarios/s09_reply_landing.lua):
   -- 1. The label goes to the page before only where the window lands on the
   --    reply. A window that opens at the top (`lands` false: Open Chats at
   --    Latest Exchange off, the Chat button of a dictionary or translate
@@ -737,10 +742,6 @@ local function handleLinkTap(link)
         showLinkDialog(link.uri)
     end
 end
-
--- The address of a chat's own picture in its window's text (B085:
--- ChatGPTViewer:_linkPictures), its place in the window's list after it
-local PICTURE_LINK = "koapicture://"
 
 -- What Copy, Save to Note or Export takes: the list of a long press on the
 -- button, or of a tap where its setting is Ask every time
@@ -1419,6 +1420,10 @@ local ChatGPTViewer = InputContainer:extend {
   -- Set by dialogs.lua to enable window recreation on screen rotation
   _recreate_func = nil,
 
+  -- Opened from the Minimal Popup by a tap in it: what shows the popup again
+  -- (MinimalPopup:wayBack), for backToPopup
+  back_to_popup = nil,
+
   -- Session-only toggle for hiding highlighted text (does not persist)
   hide_highlighted_text = false,
 
@@ -1622,7 +1627,7 @@ function ChatGPTViewer:_markdownHtml(text)
   if self.full_page then
     return ChatGPTViewer._flushTop((finishHtml(self, self.full_page.html, {})))
   end
-  local html_body, reply_break = markdownHtml(self, typedLineParagraphs(self:_linkPictures(text)), {
+  local html_body, reply_break = markdownHtml(self, typedLineParagraphs(self:_linkOwn(text)), {
     ipa_fix = self:_needsRtlFix(),
     main = self:_answerDirection(text),
     carry_anchor = self._stream_carry_anchor,
@@ -1638,6 +1643,7 @@ end
 -- place; a page of the plugin's own as it is written
 function ChatGPTViewer:_plainText(text)
   if self.full_page then return text end
+  text = require("koassistant.ui.answer_links").asWords(text or "", self.minimal_buttons)
   local shown = self.strip_markdown_in_text_mode and stripMarkdown(text, self.para_direction_rtl) or text
   if self:_needsRtlFix() then shown = fixIPABidi(shown) end
   return shown
@@ -1678,9 +1684,7 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, 
     height = height,
     dialog = dialog or self,
     highlight_text_selection = true,
-    html_link_tapped_callback = function(link)
-      if not self:_tapPicture(link) then handleLinkTap(link) end
-    end,
+    html_link_tapped_callback = handleLinkTap,
   }
   local widget
   local page = not dialog and self.full_page or nil
@@ -1703,6 +1707,10 @@ function ChatGPTViewer:_htmlWidget(html_body, width, height, dialog, font_size, 
   require("koassistant.ui.html_selection").install(widget.htmlbox_widget)
   if page then goOnAtTheEnds(widget, page) end
   if page and page.dress then page.dress(widget.htmlbox_widget) end
+  -- (this window's text alone: a popup's holds one answer, and none of them)
+  if not dialog and not page and self._own_links and self._own_links:any() then
+    self._own_links:dress(widget.htmlbox_widget, function(to) self:_openOwnLink(to) end)
+  end
   return widget
 end
 
@@ -2160,10 +2168,7 @@ function ChatGPTViewer:init()
       self:showPinStarDialog()
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = _("Pin as artifact or star this conversation"),
-        timeout = 2,
-      })
+      holdNotice(_("Pin as artifact or star this conversation"))
     end,
   })
   -- Tag button -- moved to the end of row 1 in the 2026-07 layout pass.
@@ -2181,10 +2186,7 @@ function ChatGPTViewer:init()
       end
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = _("Add or manage tags for this chat"),
-        timeout = 2,
-      })
+      holdNotice(_("Add or manage tags for this chat"))
     end,
   })
 
@@ -2435,10 +2437,7 @@ function ChatGPTViewer:init()
       end
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = _("Look up word in Wikipedia"),
-        timeout = 2,
-      })
+      holdNotice(_("Look up word in Wikipedia"))
     end,
   })
 
@@ -2451,10 +2450,7 @@ function ChatGPTViewer:init()
       id = "vocab_added",
       enabled = false,
       hold_callback = function()
-        UIManager:show(Notification:new{
-          text = _("Word added to vocabulary builder"),
-          timeout = 2,
-        })
+        holdNotice(_("Word added to vocabulary builder"))
       end,
     })
   else
@@ -2485,10 +2481,7 @@ function ChatGPTViewer:init()
         end
       end,
       hold_callback = function()
-        UIManager:show(Notification:new{
-          text = _("Add word to vocabulary builder"),
-          timeout = 2,
-        })
+        holdNotice(_("Add word to vocabulary builder"))
       end,
     })
   end
@@ -2503,10 +2496,7 @@ function ChatGPTViewer:init()
       self:expandToFullView()
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = _("Open full chat with all options"),
-        timeout = 2,
-      })
+      holdNotice(_("Open full chat with all options"))
     end,
   })
 
@@ -2521,10 +2511,7 @@ function ChatGPTViewer:init()
       self:chooseRunLanguage(function(features, lang) features.dictionary_language = lang end)
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = _("Re-run with a different dictionary language"),
-        timeout = 2,
-      })
+      holdNotice(_("Re-run with a different dictionary language"))
     end,
   })
 
@@ -2586,10 +2573,7 @@ function ChatGPTViewer:init()
       )
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = has_context and _("Re-run without surrounding context") or _("Re-run with surrounding context"),
-        timeout = 2,
-      })
+      holdNotice(has_context and _("Re-run without surrounding context") or _("Re-run with surrounding context"))
     end,
   })
 
@@ -2691,13 +2675,10 @@ function ChatGPTViewer:init()
       UIManager:show(action_dialog)
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = (has_rerun and #other_actions > 0)
-          and _("Switch to a different dictionary action")
-          or (native_row and _("Open KOReader's dictionary for this word")
-            or _("No other dictionary actions available")),
-        timeout = 2,
-      })
+      holdNotice((has_rerun and #other_actions > 0)
+        and _("Switch to a different dictionary action")
+        or (native_row and _("Open KOReader's dictionary for this word")
+          or _("No other dictionary actions available")))
     end,
   })
 
@@ -2743,10 +2724,7 @@ function ChatGPTViewer:init()
         self:translateAgainWithAI()
       end,
       hold_callback = function()
-        UIManager:show(Notification:new{
-          text = _("Translate this again with your AI model"),
-          timeout = 2,
-        })
+        holdNotice(_("Translate this again with your AI model"))
       end,
     })
   else
@@ -2757,10 +2735,7 @@ function ChatGPTViewer:init()
         self:expandToFullView()
       end,
       hold_callback = function()
-        UIManager:show(Notification:new{
-          text = _("Open full chat with all options"),
-          timeout = 2,
-        })
+        holdNotice(_("Open full chat with all options"))
       end,
     })
   end
@@ -2779,10 +2754,7 @@ function ChatGPTViewer:init()
       self:toggleTranslateQuoteVisibility()
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = self.translate_hide_quote and _("Show the original text") or _("Hide the original text"),
-        timeout = 2,
-      })
+      holdNotice(self.translate_hide_quote and _("Show the original text") or _("Hide the original text"))
     end,
   })
 
@@ -2800,10 +2772,7 @@ function ChatGPTViewer:init()
       end)
     end,
     hold_callback = function()
-      UIManager:show(Notification:new{
-        text = _("Re-run translation in another language"),
-        timeout = 2,
-      })
+      holdNotice(_("Re-run translation in another language"))
     end,
   })
 
@@ -3045,7 +3014,7 @@ function ChatGPTViewer:init()
               hold_callback = function()
                 local typed = chat_input:getInputText()
                 if not typed or typed == "" then
-                  UIManager:show(Notification:new{ text = _("Type a message first."), timeout = 2 })
+                  holdNotice(_("Type a message first."))
                   return
                 end
                 require("koassistant.ui.action_hold").showSend(artifact_viewer._plugin, {
@@ -3064,10 +3033,7 @@ function ChatGPTViewer:init()
         chat_input:onShowKeyboard()
       end,
       hold_callback = function()
-        UIManager:show(Notification:new{
-          text = self.launch_chat_hold_hint or _("Start a new chat about this artifact"),
-          timeout = 2,
-        })
+        holdNotice(self.launch_chat_hold_hint or _("Start a new chat about this artifact"))
       end,
     })
   end
@@ -3254,7 +3220,7 @@ function ChatGPTViewer:init()
   -- own (an X-Ray entry's) get it here
   local WindowButtons = require("koassistant.ui.window_buttons")
   if not self._row_buttons then
-    WindowButtons.dress(buttons, self.width - 2 * self.button_padding, false)
+    WindowButtons.dress(buttons, self.width - 2 * self.button_padding)
   end
   self.button_table = ButtonTable:new {
     width = self.width - 2 * self.button_padding,
@@ -3491,7 +3457,43 @@ function ChatGPTViewer:_chatExtraButtons()
         self:showProvenanceViewer()
       end,
     },
+    {
+      text = _("→ Popup"),
+      id = "to_popup",
+      enabled_func = function()
+        return self.back_to_popup ~= nil
+      end,
+      menu_when = function()
+        return self.back_to_popup ~= nil
+      end,
+      callback = function()
+        self:backToPopup()
+      end,
+      hold_callback = function()
+        holdNotice(_("Show this answer in the small popup again"))
+      end,
+    },
   }
+end
+
+--- The way back to the Minimal Popup this window was opened from (B707): the
+--- window closes and the popup shows the answer again, in this window's view
+--- and size, kept where it was kept here. A tap in the popup opens this window
+--- again as it was left. The next reply is a new window, which has no popup to
+--- go back to.
+function ChatGPTViewer:backToPopup()
+  local back, rebuild = self.back_to_popup, self._recreate_func
+  if not (back and rebuild) then return end
+  local state = self:captureState()
+  self:onClose()
+  back({
+    viewer = self,
+    kept = self._kept_note,
+    on_expand = function(again)
+      state.back_to_popup = again
+      rebuild(state)
+    end,
+  })
 end
 
 --- The Reply box's two rows. Its chips stand in the toolbar's order (Toolbar
@@ -3929,7 +3931,7 @@ function ChatGPTViewer:askAnotherQuestion()
           hold_callback = function()
             local typed = input_dialog:getInputText()
             if not typed or typed == "" then
-              UIManager:show(Notification:new{ text = _("Type a message first."), timeout = 2 })
+              holdNotice(_("Type a message first."))
               return
             end
             local sm = cfg_features._session_model
@@ -4375,8 +4377,7 @@ function ChatGPTViewer:scrollToLastQuestion()
         end
       end
       -- With the spacer after the label (applyExchangePageBreaks), the reply
-      -- itself opens the NEXT page: the label's page holds the question and
-      -- the usage line (B561)
+      -- itself opens the NEXT page: the label's page holds the question (B561)
       if target and matched == markers[1] and self._reply_break
           and box.page_count and target < box.page_count then
         target = target + 1
@@ -5090,20 +5091,27 @@ function ChatGPTViewer:showTextSelectionPopup(text, elsewhere)
   })
 end
 
+-- (the marks the plain-text widget takes out itself: bold on and off)
+local function withoutMarks(plain)
+  return (plain:gsub("\239\191[\177-\179]", ""))
+end
+
 -- An answer's text as plain words: the Markdown taken out
 local function plainWords(text)
   local ok, plain = pcall(stripMarkdown, text or "")
-  plain = ok and type(plain) == "string" and plain or (text or "")
-  -- (the marks the plain-text widget takes out itself: bold on and off)
-  return (plain:gsub("\239\191[\177-\179]", ""))
+  return withoutMarks(ok and type(plain) == "string" and plain or (text or ""))
 end
 
 --- This window's text as plain words (the Plain Text view's own, else the
 --- Markdown taken out), for a chat about a selection made in it
 function ChatGPTViewer:windowText()
+  local AnswerLinks = require("koassistant.ui.answer_links")
+  -- (without the lines under its answers, which are no words of the chat)
+  local named = AnswerLinks.has(self.text)
+  local text = named and AnswerLinks.without(self.text) or self.text
   local tw = self.scroll_text_w and self.scroll_text_w.text_widget
-  if tw and type(tw.text) == "string" then return tw.text end
-  return plainWords(self.text)
+  if tw and type(tw.text) == "string" then return named and withoutMarks(self:_plainText(text)) or tw.text end
+  return plainWords(text)
 end
 
 --- What this window is, as a chat about text selected in it needs it
@@ -5924,13 +5932,7 @@ function ChatGPTViewer:update(new_text, scroll_to_bottom)
       self.scroll_text_w:scrollToRatio(1)
     end
   else
-    -- For plain text, optionally strip markdown and recreate widget
-    local display_text = self.strip_markdown_in_text_mode and stripMarkdown(new_text, self.para_direction_rtl) or new_text
-    -- Fix BiDi issues for RTL dictionary compact view
-    if (self.compact_view or self.dictionary_view) and self.para_direction_rtl then
-      display_text = fixIPABidi(display_text)
-    end
-    self.scroll_text_w = self:_plainWidget(display_text,
+    self.scroll_text_w = self:_plainWidget(self:_plainText(new_text),
       self.width - 2 * self.text_padding - 2 * self.text_margin,
       self.textw:getSize().h - 2 * self.text_padding - 2 * self.text_margin)
 
@@ -6215,7 +6217,9 @@ function ChatGPTViewer:copyChat(pick)
     local books_info = features.is_library_context and features.books_info or nil
     local data = Export.fromHistory(history, self.original_highlighted_text, features.book_metadata, books_info)
     Device.input.setClipboardText(Export.format(data, selected_content, self:_setting("export_style") or "markdown"))
-    UIManager:show(Notification:new{ text = _("Copied"), timeout = 2 })
+    local done, seconds = _("Copied"), 2
+    if not pick then done, seconds = require("koassistant.ui.window_buttons").withHoldHint(self._plugin, done) end
+    UIManager:show(Notification:new{ text = done, timeout = seconds })
   end
   local content, spec = self:_standingContent(COPY_KINDS)
   if pick or content == "ask" then
@@ -6419,8 +6423,8 @@ end
 function ChatGPTViewer:saveToNote(pick, opts)
   opts = opts or {}
   local reader_ui, history, why = noteSource(self)
-  local function notify(text)
-    UIManager:show(Notification:new{ text = text, timeout = 2 })
+  local function notify(text, seconds)
+    UIManager:show(Notification:new{ text = text, timeout = seconds or 2 })
   end
   if not reader_ui then
     notify(why)
@@ -6435,6 +6439,7 @@ function ChatGPTViewer:saveToNote(pick, opts)
       return
     end
     if not opts.popup then
+      self._kept_note = saved  -- (for the popup this window may go back to)
       -- The translate window is done once its translation is kept: the page shows again
       if self.translate_view then
         UIManager:close(self)
@@ -6442,7 +6447,9 @@ function ChatGPTViewer:saveToNote(pick, opts)
       if saved.already then
         notify(_("Already in this highlight's note"))
       elseif saved.created then
-        notify(_("Saved as a note"))
+        local done, seconds = _("Saved as a note"), nil
+        if not pick then done, seconds = require("koassistant.ui.window_buttons").withHoldHint(self._plugin, done) end
+        notify(done, seconds)
       else
         notify(_("Added to the highlight's note"))
       end
@@ -7133,12 +7140,12 @@ end
 -- The window's text with the lines that name this chat's pictures ("Picture:
 -- part of page 12") as links that open them. Each picture's line comes before
 -- the answers that speak of it, so the first one not yet a link is its own.
-function ChatGPTViewer:_linkPictures(text)
-  self._linked_pictures = nil
+-- `links` = the window's own (NameLinks.new)
+function ChatGPTViewer:_linkPictures(text, links)
   local records = type(text) == "string" and self:_chatPictures() or {}
   if #records == 0 then return text end
   local label = require("koassistant.ui.picture_menu").label
-  for i, record in ipairs(records) do
+  for _idx, record in ipairs(records) do
     local words, from = label(record), 1
     while true do
       local s, e = text:find(words, from, true)
@@ -7146,23 +7153,39 @@ function ChatGPTViewer:_linkPictures(text)
       local before = text:sub(math.max(1, s - 4), s - 1)
       -- (a line of its own; the translate window's first line has its mark)
       if (s == 1 or before:sub(-1) == "\n" or before == "▶ ") and (e == #text or text:sub(e + 1, e + 1) == "\n") then
-        text = text:sub(1, s - 1) .. "[" .. words .. "](" .. PICTURE_LINK .. i .. ")" .. text:sub(e + 1)
+        text = text:sub(1, s - 1) .. links:link(words, { picture = record }) .. text:sub(e + 1)
         break
       end
       from = e + 1
     end
   end
-  self._linked_pictures = records
   return text
 end
 
--- A tapped link of _linkPictures: true when it was one
-function ChatGPTViewer:_tapPicture(link)
-  local n = link and tostring(link.uri):match("^" .. PICTURE_LINK .. "(%d+)$")
-  local record = n and self._linked_pictures and self._linked_pictures[tonumber(n)]
-  if not record then return false end
-  self:showPictures(record)
-  return true
+-- The window's text with what of it leads somewhere in the chat itself as
+-- links: the lines that name its pictures, and the line under an answer that
+-- names its thinking and its sources (answer_links.lua). They carry the dotted
+-- line of every link of ours (name_links.lua), put on by _htmlWidget. Where
+-- KOReader follows no link they are words.
+function ChatGPTViewer:_linkOwn(text)
+  self._own_links = nil
+  if type(text) ~= "string" then return text end
+  local AnswerLinks = require("koassistant.ui.answer_links")
+  local NameLinks = require("koassistant.xray.name_links")
+  if not NameLinks.followed() then return AnswerLinks.asWords(text, self.minimal_buttons, true) end
+  local links = NameLinks.new()
+  self._own_links = links
+  text = self:_linkPictures(text, links)
+  if not AnswerLinks.has(text) then return text end
+  return AnswerLinks.linked(text, links,
+    require("koassistant.tools.book_tool_runner").hidesThinking(self.configuration, self._ui))
+end
+
+-- A tap on one of them
+function ChatGPTViewer:_openOwnLink(to)
+  if to.picture then return self:showPictures(to.picture) end
+  if to.what == "reasoning" then return self:showReasoningViewer(to.index) end
+  self:showProvenanceViewer(to.index, to.what)
 end
 
 -- Check if there's any reasoning content available to view
@@ -7242,8 +7265,21 @@ function ChatGPTViewer:showToolTextViewer(title, text, export_basename, render_m
   UIManager:show(viewer)
 end
 
--- Show reasoning content in a viewer
-function ChatGPTViewer:showReasoningViewer()
+-- One answer's entry among those of every answer (`index` = its place among
+-- the chat's messages; nil = all of them)
+local function entriesOf(entries, index)
+  if not (index and entries) then return entries end
+  local one = {}
+  for _idx, entry in ipairs(entries) do
+    if entry.index == index then one[#one + 1] = entry end
+  end
+  return one
+end
+
+--- Shows the model's thinking in a window.
+-- @param index number|nil one answer's place among the chat's messages (the
+--   link under it); nil = every answer's
+function ChatGPTViewer:showReasoningViewer(index)
   if not self.original_history then
     UIManager:show(Notification:new{
       text = _("No conversation history available"),
@@ -7252,7 +7288,7 @@ function ChatGPTViewer:showReasoningViewer()
     return
   end
 
-  local entries = self.original_history:getReasoningEntries()
+  local entries = entriesOf(self.original_history:getReasoningEntries(), index)
   if not entries or #entries == 0 then
     UIManager:show(Notification:new{
       text = _("No reasoning content available"),
@@ -7302,9 +7338,12 @@ function ChatGPTViewer:hasProvenanceContent()
   return entries and #entries > 0
 end
 
--- Show response provenance (web-search sources/queries + book-tool lookups) in a
--- viewer — the "one surface" counterpart to Show Reasoning
-function ChatGPTViewer:showProvenanceViewer()
+--- Shows what the answers came from in a window: the web searches with their
+--- sources, and the lookups in the text.
+-- @param index number|nil one answer's place among the chat's messages (a
+--   link under it); nil = every answer's
+-- @param only string|nil "web" or "text": that link's part alone
+function ChatGPTViewer:showProvenanceViewer(index, only)
   if not self.original_history or not self.original_history.getProvenanceEntries then
     UIManager:show(Notification:new{
       text = _("No conversation history available"),
@@ -7313,7 +7352,7 @@ function ChatGPTViewer:showProvenanceViewer()
     return
   end
 
-  local entries = self.original_history:getProvenanceEntries()
+  local entries = entriesOf(self.original_history:getProvenanceEntries(), index)
   if not entries or #entries == 0 then
     UIManager:show(Notification:new{
       text = _("No sources or lookups recorded"),
@@ -7332,7 +7371,7 @@ function ChatGPTViewer:showProvenanceViewer()
       table.insert(content_parts, string.format("## Response #%d\n\n", entry.msg_num))
     end
 
-    if entry.web_search_used then
+    if entry.web_search_used and only ~= "text" then
       if entry.queries and #entry.queries > 0 then
         table.insert(content_parts, "**" .. _("Web search queries:") .. "**\n\n")
         for _q, query in ipairs(entry.queries) do
@@ -7367,9 +7406,12 @@ function ChatGPTViewer:showProvenanceViewer()
       end
     end
 
-    if entry.book_tools_used then
+    if entry.book_tools_used and only ~= "web" then
       local n = tonumber(entry.lookups) or 0
-      table.insert(content_parts, "**" .. T(_("Lookups in the text: %1"), n) .. "**\n\n")
+      -- (none, and what was read: a text short enough to be sent whole)
+      local whole = n == 0 and entry.trace and #entry.trace > 0
+      table.insert(content_parts, "**"
+        .. (whole and _("The text was sent whole:") or T(_("Lookups in the text: %1"), n)) .. "**\n\n")
       if entry.trace and #entry.trace > 0 then
         for _t, line in ipairs(entry.trace) do
           table.insert(content_parts, "- " .. line .. "\n")
@@ -7379,7 +7421,8 @@ function ChatGPTViewer:showProvenanceViewer()
     end
   end
 
-  self:showToolTextViewer(_("Sources & Lookups"), table.concat(content_parts), _("sources"), "markdown")
+  local title = only == "web" and _("Sources") or only == "text" and _("Text Search") or _("Sources & Lookups")
+  self:showToolTextViewer(title, table.concat(content_parts), _("sources"), "markdown")
 end
 
 -- Internal function to handle rotation/resize recreation
@@ -7572,6 +7615,8 @@ function ChatGPTViewer:captureState()
     original_highlighted_text = self.original_highlighted_text,
     reply_draft = self.reply_draft,
     selection_data = self.selection_data,  -- Preserve for "Save to Note" feature
+    back_to_popup = self.back_to_popup,
+    _kept_note = self._kept_note,
     -- Plugin/UI references for text selection dictionary lookup
     _plugin = self._plugin,
     _ui = self._ui,
@@ -7902,6 +7947,15 @@ function ChatGPTViewer:showViewerSettings()
   -- Reasoning and Show Sources as buttons, on the row or under More…: its
   -- gear holds settings alone.
   local as_buttons = self._row_buttons and self._row_buttons.defs.export_chat ~= nil
+  if self.back_to_popup and not as_buttons then
+    table.insert(buttons, { {
+      text = _("Back to Popup"),
+      callback = function()
+        close()
+        self:backToPopup()
+      end,
+    } })
+  end
   if not self.simple_view and not as_buttons then
     table.insert(buttons, {
       {

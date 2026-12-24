@@ -1,7 +1,6 @@
 local ModelConstraints = require("koassistant.request.model_constraints")
 local ReasoningPrefs = require("koassistant.request.reasoning_prefs")
 local DebugUtils = require("koassistant.core.debug_utils")
-local Constants = require("koassistant.core.constants")
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 
@@ -821,37 +820,18 @@ function MessageHistory:createResultText(highlightedText, config)
         table.insert(result, "------------------\n\n")
     end
 
-    -- Check if reasoning indicator should be shown in chat
-    -- Controlled by show_reasoning_indicator setting (default: true)
-    local show_reasoning_indicator = config and config.features and config.features.show_reasoning_indicator
-    if show_reasoning_indicator == nil then show_reasoning_indicator = true end  -- Default to showing indicator
-    -- Dictionary windows skip it: a model that always thinks (Gemini 3.x
-    -- Flash cannot turn it off) opened every lookup with the line. Show
-    -- Reasoning on the gear still has the content; expanded chats keep it.
-    if config and config.features and (config.features.compact_view or config.features.dictionary_view) then
-        show_reasoning_indicator = false
-    end
-
-    -- Check if web search indicator should be shown in chat
-    -- Controlled by show_web_search_indicator setting (default: true)
-    local show_web_search_indicator = config and config.features and config.features.show_web_search_indicator
-    if show_web_search_indicator == nil then show_web_search_indicator = true end  -- Default to showing indicator
-
-    -- Check if book tools indicator should be shown in chat
-    -- Controlled by show_book_tools_indicator setting (default: true)
-    local show_book_tools_indicator = config and config.features and config.features.show_book_tools_indicator
-    if show_book_tools_indicator == nil then show_book_tools_indicator = true end  -- Default to showing indicator
-
-    -- One-time "where to review" hint (controls parity slice (e) item 7):
-    -- added once, on the first response that shows a reasoning/web/tools indicator,
-    -- so users learn where the full reasoning and the sources are. Tied to the
-    -- indicator toggles above (all off -> no hint); display-only, like the indicators.
-    -- The place it names is the window's: Show Reasoning and Show Sources are
-    -- buttons of a window whose row is the reader's (under More… as shipped;
-    -- B744) and rows of the gear in a window with rows of its own (a
-    -- dictionary window's: the viewer's own chain).
-    local gear_hint_added = false
-    local hint_at_gear = config and config.features and config.features.minimal_buttons and true or false
+    -- What an answer came with is named under it, each a link to its own
+    -- (koassistant/ui/answer_links.lua); the reader's three switches, on as
+    -- shipped. Dictionary windows leave the thinking out: a model that always
+    -- thinks put the line under every lookup, and the gear has it.
+    local AnswerLinks = require("koassistant.ui.answer_links")
+    local features = config and config.features or {}
+    local named = {
+        reasoning = features.show_reasoning_indicator ~= false
+            and not (features.compact_view or features.dictionary_view),
+        web = features.show_web_search_indicator ~= false,
+        text = features.show_book_tools_indicator ~= false,
+    }
 
     -- Show conversation (non-context messages)
     -- In compact mode (dictionary lookups), hide prefixes for cleaner display
@@ -873,37 +853,6 @@ function MessageHistory:createResultText(highlightedText, config)
                 prefix = msg.role == self.ROLES.USER and "▶ User:\n\n" or "◉ KOAssistant:\n\n"
             end
 
-            -- Combined usage indicator: everything that applies to this response on
-            -- ONE line (reasoning + web search + book tools), instead of stacked
-            -- per-feature lines. msg.reasoning can be:
-            --   string: actual reasoning content (Anthropic, DeepSeek, Gemini - non-streaming)
-            --   true: reasoning detected but not captured (streaming mode)
-            --   { _requested = true, effort = "..." }: requested but API doesn't expose (OpenAI)
-            -- Note: Full reasoning content is viewable via "Show Reasoning".
-            -- The hint (item 7) rides the first indicator-bearing response only.
-            if msg.role == self.ROLES.ASSISTANT then
-                local reasoning_opt
-                if show_reasoning_indicator and msg.reasoning then
-                    if type(msg.reasoning) == "table" and msg.reasoning._requested then
-                        reasoning_opt = { requested = true, effort = msg.reasoning.effort }
-                    else
-                        reasoning_opt = true
-                    end
-                end
-                local indicator = Constants.buildUsageIndicator({
-                    reasoning = reasoning_opt,
-                    web_search = (show_web_search_indicator and msg.web_search_used) or nil,
-                    book_lookups = (show_book_tools_indicator and msg.book_tools_used)
-                        and (tonumber(msg.book_lookups) or 0) or nil,
-                    gear_hint = not gear_hint_added and hint_at_gear,
-                    more_hint = not gear_hint_added and not hint_at_gear,
-                })
-                if indicator then
-                    table.insert(result, indicator .. "\n\n")
-                    gear_hint_added = true
-                end
-            end
-
             -- (a question names what was attached to it; where nothing was
             -- typed the names stand above the answer)
             local attached = attachedPictures(self.messages, i)
@@ -916,7 +865,12 @@ function MessageHistory:createResultText(highlightedText, config)
                 if #result == 0 and attached == "" then prefix = "" end
                 prefix, attached = attached .. prefix, ""
             end
-            table.insert(result, prefix .. attached .. msg.content .. "\n\n")
+            local content = msg.content
+            if msg.role == self.ROLES.ASSISTANT then
+                local line = AnswerLinks.line(msg, i, named)
+                if line then content = AnswerLinks.under(content, line) end
+            end
+            table.insert(result, prefix .. attached .. content .. "\n\n")
         end
     end
 

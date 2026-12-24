@@ -984,6 +984,62 @@ TestRunner:test("a tap elsewhere in the popup still opens the full window", func
     end)
 end)
 
+TestRunner:test("the window a tap opens is handed the way back: the same answer where the popup stood (B707)", function()
+    withWidgets(function()
+        local calls, back = {}, nil
+        local viewer = keepingViewer(calls)
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer, only_if_fits = true,
+            on_expand = function(way) back = way end })
+        local first = shown
+        painted(first)
+        first.home = { x = 0, y = 0 }
+        first:onTap(nil, { pos = at(300, 150) })
+        TestRunner:assertEqual(type(back), "function")
+        -- back with nothing changed; the window it opens now is the caller's again
+        local way, opened = back, 0
+        TestRunner:assertEqual(way({ on_expand = function(next_way) opened, back = opened + 1, next_way end }), true)
+        local second = shown
+        TestRunner:assertTrue(second ~= first, "a popup of its own")
+        TestRunner:assertEqual(second.stay and second.stay.x .. " " .. second.stay.top, "100 100", "at the place of the first one")
+        TestRunner:assertEqual(second.viewer, viewer)
+        TestRunner:assertEqual(second.kept, false)
+        painted(second)
+        second.home = { x = 0, y = 0 }
+        second:onTap(nil, { pos = at(300, 150) })
+        TestRunner:assertEqual(opened, 1, "a tap opens the window again")
+        TestRunner:assertTrue(type(back) == "function" and back ~= way, "with a way back of its own")
+        -- what the reader did in the window: another window object draws it,
+        -- and the answer was kept as a note there
+        local as_left = keepingViewer(calls)
+        local note = { created = true, text = "kept in the window" }
+        back({ viewer = as_left, kept = note })
+        TestRunner:assertEqual(shown.viewer, as_left, "drawn by the window as the reader left it")
+        TestRunner:assertEqual(shown.kept, true, "and ticked")
+        shown.keep.toggle(function() end, shown)
+        TestRunner:assertEqual(calls[#calls].saved, note, "a tap on the tick takes that note back out")
+        -- a screen turned since: the place is the old screen's
+        local had = rawget(Screen, "getWidth")
+        Screen.getWidth = function() return 600 end
+        local ok, err = pcall(way, {})
+        local stay = shown.stay
+        Screen.getWidth = had
+        if not ok then error(err, 0) end
+        TestRunner:assertEqual(stay, nil, "beside its words, as a first popup")
+    end)
+end)
+
+TestRunner:test("no way back for a popup beside text selected in a window, nor for one no window draws", function()
+    withWidgets(function()
+        local handed = {}
+        local function open(way) handed[#handed + 1] = way == nil and "none" or type(way) end
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}), on_expand = open,
+            window_selection = { clear = function() end } })
+        shown:expand()
+        TestRunner:assertEqual(table.concat(handed, " "), "none")
+        TestRunner:assertEqual(MinimalPopup.wayBack({}), nil, "a popup that cannot be shown again")
+    end)
+end)
+
 TestRunner:test("an answer saved automatically arrives ticked; a tap takes that one out", function()
     withWidgets(function()
         local calls = {}

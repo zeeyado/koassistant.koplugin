@@ -165,7 +165,7 @@ local MinimalPopup = InputContainer:extend{
     ui = nil,               -- ReaderUI-like (paging check only)
     para_direction_rtl = nil,  -- plain text only; nil = auto-detect per paragraph
     lang = nil,             -- BCP-ish language hint for xtext, optional (plain text only)
-    on_expand = nil,        -- tap inside the popup
+    on_expand = nil,        -- tap inside the popup, handed the way back (wayBack)
     on_close = nil,         -- dismissed without expanding
     on_gone = nil,          -- function(popup), on the next tick after ANY close but a reopen (a close by other code included)
     on_select = nil,        -- function(text, hold_duration, clear_highlight, boxes): a word or a passage held in the text
@@ -1485,11 +1485,31 @@ function MinimalPopup:onTap(_arg, ges)
     return self:onDismiss()
 end
 
---- The way a tap inside leaves the popup: it closes and its caller's window opens
+--- The way a tap inside leaves the popup: it closes and its caller's window
+--- opens, with the way back in its hand (wayBack)
 function MinimalPopup:expand()
+    local place = self:placed()
     UIManager:close(self)
-    if self.on_expand then self.on_expand() end
+    if self.on_expand then self.on_expand(self:wayBack(place)) end
     return true
+end
+
+--- The way back from the window a tap inside opened (B707): a function that
+--- shows this popup's answer again, where the popup stood (not on a screen
+--- turned since). nil for a popup that cannot be shown again, and for one
+--- beside text selected in a window: that window may be another one by then.
+-- @param place table|nil placed(), as it was before the popup closed
+-- @return function(now)|nil now = what is different this time, fields of
+--   showForResponse's opts: on_expand (the window's own way in: a closed
+--   window cannot be shown again), viewer (the window as the reader left it),
+--   kept (the answer was kept there)
+function MinimalPopup:wayBack(place)
+    if not self.again or self.window_selection then return nil end
+    local w, h = Screen:getWidth(), Screen:getHeight()
+    return function(now)
+        if w == Screen:getWidth() and h == Screen:getHeight() then now.stay = place end
+        return self.again(self, now)
+    end
 end
 
 function MinimalPopup:onSwipe(_arg, ges)
@@ -1998,9 +2018,10 @@ function MinimalPopup.showForResponse(opts)
             local draw, font_size = opts.content, spec.font_size
             spec.content = function(w, h, dialog) return draw(w, h, dialog, font_size) end
         end
-        -- the same answer once more, for a change of that size: kept or not
-        -- as it is by then, never handed to the full window for its length
-        spec.again = function(popup)
+        -- the same answer once more, for a change of that size and for the
+        -- way back from its window (`now`: wayBack): kept or not as it is by
+        -- then, never handed to the full window for its length
+        spec.again = function(popup, now)
             local again = {}
             for k, v in pairs(opts) do again[k] = v end
             if popup and popup.keep and popup.keep.current then again.kept = popup.keep.current() end
@@ -2008,6 +2029,7 @@ function MinimalPopup.showForResponse(opts)
             again.beside = popup and popup.beside
             -- (in the shape of the one it follows: its settings panel may have changed it)
             if popup and popup.style then again.style = popup.style end
+            for k, v in pairs(now or {}) do again[k] = v end
             return MinimalPopup.showForResponse(again)
         end
         -- (a caller that shows its own answer again: the dictionary's popup

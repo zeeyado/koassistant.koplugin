@@ -17845,7 +17845,7 @@ function AskGPT:_showXrayBuildWindow()
     if handle then handle.close() end
   end
   handle = require("koassistant.request.stream_handler").showToolStatusDialog({
-    settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size, features = features },
+    settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size },
     title = _("Building the X-Ray"),
     initial_text = text(),
     -- Short: the row also holds the window's two scroll buttons, and KOReader

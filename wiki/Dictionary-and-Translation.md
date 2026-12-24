@@ -159,7 +159,7 @@ Both dictionary windows share two rows of buttons:
 | **The action's name** | Shows the current action; tap for a list under the button: the other actions of the dictionary popup, to run the lookup again with one of them, and **Open KOReader's dictionary**, which opens KOReader's own dictionary for the word over this window. AI Wiki, Look up in X-Ray and Switch model are not offered here |
 | **Close** | Closes the window. Long-press to close everything down to the page at once (dictionary windows and the highlight menu too) |
 
-The gear menu of both windows has **Show Excerpt** ([Show Excerpt](#show-excerpt)); the full-size window also has **Window Size** ([Chat Windows](Chat-Windows#window-size-and-rotation)). For right-to-left dictionary languages both windows lay mixed entries out correctly ([Right-to-left languages](#right-to-left-languages)).
+The gear menu of both windows has **Show Excerpt** ([Show Excerpt](#show-excerpt)); the full-size window also has **Window Size** ([Chat Windows](Chat-Windows#window-size-and-rotation)). In a window you opened by a tap in the Minimal Popup it has **Back to Popup** ([Minimal Popup](Chat-Windows#minimal-popup)). For right-to-left dictionary languages both windows lay mixed entries out correctly ([Right-to-left languages](#right-to-left-languages)).
 
 ## Translation
 
@@ -173,7 +173,7 @@ Every translation action (Translate from the highlight menu, the highlight bypas
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-both.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-both.gif" width="360" alt="A German sentence is translated in the small popup, and a tap on the popup opens the translate window with the sentence and its translation"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-One row of buttons sits under the translation: **→ Chat**, **Copy**, **Save to Note**, **Show Original**, the arrows **⇱** and **⇲**, **More…** and **Close**. **More…** opens a menu with what else you can do with the translation. Which buttons stand on the row, and in which order, is yours to pick: see below the table.
+One row of buttons sits under the translation: **→ Chat**, then an icon each for **Copy**, **Save to Note**, **Show Original** (a quotation mark), the first and the last page (**⇱**, **⇲**) and **More…** (three dots). Hold an icon and it says its name, or opens its choices where it has some. **More…** opens a menu with what else you can do with the translation. The **×** in the corner closes the window. Which buttons stand on the row, in which order, and whether they show icons or words, is yours to pick: see below the table.
 
 | Button | Does |
 |---|---|
@@ -182,7 +182,6 @@ One row of buttons sits under the translation: **→ Chat**, **Copy**, **Save to
 | **Save to Note** | Saves the translation at once as a note on your highlight and closes the translate window; a short notice says it is saved. A passage that is already highlighted keeps its one highlight and gets the note. Long-press to choose the note's content for this time or for good, or pick **Edit before saving…** for KOReader's note editor. Grayed out when the text did not come from a highlight (Translate Page) |
 | **Show Original** / **Hide Original** | Shows or hides the text you translated. A row of the gear menu too |
 | **⇱**, **⇲** | To the start or the end of a long translation |
-| **Close** | Closes the window. Long-press to close everything down to the page |
 
 Under **More…** as shipped:
 
@@ -192,6 +191,7 @@ Under **More…** as shipped:
 | **Export** | Writes the translation to a file ([Copy and export](Chat-Windows#copy-and-export)) |
 | **Show Picture** | What you picked on the page, when the translation is of a picture ([Select from Page](Select-from-Page)) |
 | **Show Reasoning**, **Show Sources** | The model's thinking, and the web sources it used, once there are any ([Chat Windows](Chat-Windows#show-sources-and-show-reasoning)) |
+| **Back to Popup** | Closes the window and shows the translation in the [Minimal Popup](Chat-Windows#minimal-popup) again, when you opened the window by a tap in it |
 
 The switch between Markdown and Plain Text is in the window's [gear menu](Chat-Windows#the-gear-menu).
 
@@ -372,7 +372,7 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 
 **Settings → Dictionary Settings → Buttons in the Popup** (off by default) puts a row of buttons under every definition in the popup. The same switch is in the popup itself: long-press the **+** and tap **Buttons in the Popup**. The row is there at once, and a second tap in the same place takes it away again. With the row the popup is one row taller, and always as wide as it gets.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/dictionary-buttons.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/dictionary-buttons.png" width="360" alt="A rare word is held, its definition stands in the small popup, and under it a row of buttons: Wikipedia, Search, Translate, Quick Define and More…"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/dictionary-buttons.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/dictionary-buttons.png" width="360" alt="A rare word is held, its definition stands in the small popup, and under it a row of buttons: icons for Wikipedia, Search and Translate, then Quick Define, and three dots for More…"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 | Button | Tap | Long-press |
@@ -382,6 +382,8 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 | **Translate** | Your [Translate](#translation) action on the word | The action's long-press menu |
 | **Quick Define** (your **Bypass Action**, by its name) | Asks the AI about the word, whether the dictionary bypass is on or off | Your other AI actions for a word: tap one to run it this once. Below them, **Always: …** picks what the button runs from now on (it is the **Bypass Action** itself), and **Choose Actions…** opens the list of actions, which is the one of KOReader's dictionary popup ([Choosing the popup's buttons](#choosing-the-popups-buttons)) |
 | **More…** | Every button that is not on the row | The list that picks the row |
+
+All but your AI action show an icon as shipped: hold **Wikipedia** or **Search** and it says its name. With **Button Icons** off they have words.
 
 Under **More…**, unless you put them on the row:
 
@@ -393,7 +395,7 @@ Under **More…**, unless you put them on the row:
 
 A button shows only where it has something to do: a word you looked up inside a definition does not stand on the page, so it has no Search and no Highlight. When your Bypass Action is Translate, there is one button for the two. On a small screen the last buttons that do not fit are under **More…** as well.
 
-**The row is yours.** A long-press on **More…**, **Choose Buttons…** in the menu of the **+** (long-press it), or **Settings → Menus & Buttons → Minimal Popup Buttons** opens the list: tap a button to put it on the row or to take it off, long-press one on the row to move it. At the foot of the list you can turn the whole row off again, or have icons in place of words (**Button Icons**, one setting for every window's buttons; your AI action keeps its name). It works as the chat window's list does ([Your own row](Chat-Windows#your-own-row)), but this popup always has one row.
+**The row is yours.** A long-press on **More…**, **Choose Buttons…** in the menu of the **+** (long-press it), or **Settings → Menus & Buttons → Minimal Popup Buttons** opens the list: tap a button to put it on the row or to take it off, long-press one on the row to move it. At the foot of the list you can turn the whole row off again, or have words in place of icons (**Button Icons**, one setting for every window's buttons; your AI action has its name either way). It works as the chat window's list does ([Your own row](Chat-Windows#your-own-row)), but this popup always has one row.
 
 With the row on, the menu of the **+** holds the popup's switches and settings alone: everything else it had is on the row or under **More…**. The buttons are for KOReader's dictionary only. An AI answer in the popup has none: a tap on it opens its window.
 

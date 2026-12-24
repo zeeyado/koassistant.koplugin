@@ -37,7 +37,7 @@ The window title names the artifact and the book, with how far into the book the
 
 ### The artifact window
 
-Its buttons stand in one row: **→ Chat**, **Copy**, then **Update**, **Redo** or **Regenerate** (where the artifact can be made again), the arrows **⇱** and **⇲** to its first and its last page, **More…** and **Close**. A notebook has **Edit** and **Open in Reader** where an artifact has Regenerate. **More…** holds the rest, as far as the artifact has them (where that is a single button, such as a notebook's **Export**, the button itself stands there):
+Its buttons stand in one row: **→ Chat**, then an icon each for **Copy**, for **Update**, **Redo** or **Regenerate** (a turning arrow, where the artifact can be made again), its first and its last page (**⇱**, **⇲**) and **More…** (three dots). Hold an icon and it says its name. The **×** in the corner closes the window. A notebook has **Edit** and **Open in Reader** where an artifact has Regenerate. **More…** holds the rest, as far as the artifact has them (where that is a single button, such as a notebook's **Export**, the button itself stands there):
 
 | Row of More… | What it does |
 |---|---|

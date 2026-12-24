@@ -117,7 +117,7 @@ TestRunner:test("the chat window's own conversion applies it, the shared pipelin
     local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/chatgptviewer.lua", "r"))
     local src = f:read("*a")
     f:close()
-    TestRunner:assertTrue(src:find("markdownHtml(self, typedLineParagraphs(self:_linkPictures(text)), {", 1, true) ~= nil,
+    TestRunner:assertTrue(src:find("markdownHtml(self, typedLineParagraphs(self:_linkOwn(text)), {", 1, true) ~= nil,
         "ChatGPTViewer:_markdownHtml, the one conversion of a window's whole text")
     local _s, calls = src:gsub("typedLineParagraphs%(", "")
     TestRunner:assertEqual(calls, 2, "its definition and that one call: the stream view's pieces never see it")

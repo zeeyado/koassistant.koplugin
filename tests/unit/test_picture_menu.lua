@@ -1064,6 +1064,12 @@ local function windowOf(history, more)
 end
 
 TestRunner:test("each picture's line is a link to it; the same words in a sentence are not", function()
+    -- (the window's links, as far as a picture's line asks: name_links.lua)
+    local targets = {}
+    local links = { link = function(_self, words, to)
+        targets[#targets + 1] = to
+        return "<" .. words .. "|" .. #targets .. ">"
+    end }
     local first, second = picture(), picture()
     local h = MessageHistory:new("sys", "Explain")
     h:addUserMessage("the request", true, { first })
@@ -1072,26 +1078,21 @@ TestRunner:test("each picture's line is a link to it; the same words in a senten
     h:addUserMessage("And this?")
     h:addAssistantMessage("a second answer", "m")
     local w = windowOf(h)
-    local text = w:_linkPictures(h:createResultText("Picture: part of page 12", EMPTY))
-    TestRunner:assertEqual(text:find("[Picture: part of page 12](koapicture://1)\n\n", 1, true), 1)
+    local text = w:_linkPictures(h:createResultText("Picture: part of page 12", EMPTY), links)
+    TestRunner:assertEqual(text:find("<Picture: part of page 12|1>\n\n", 1, true), 1)
     has(text, "\"Picture: part of page 12\" is no picture")
-    has(text, "▶ User:\n\n[Picture: part of page 12](koapicture://2)\n\nAnd this?", "the second picture's own")
+    has(text, "▶ User:\n\n<Picture: part of page 12|2>\n\nAnd this?", "the second picture's own")
     local opened = {}
     w.showPictures = function(_self, record) opened[#opened + 1] = record end
-    TestRunner:assertTrue(w:_tapPicture({ uri = "koapicture://2" }))
-    TestRunner:assertTrue(w:_tapPicture({ uri = "koapicture://1" }))
-    TestRunner:assertTrue(opened[1] == second and opened[2] == first)
-    for _idx, uri in ipairs({ "https://example.org/1", "koapicture://3", "koapicture://", "koabook://1" }) do
-        TestRunner:assertFalse(w:_tapPicture({ uri = uri }), uri)
-    end
-    TestRunner:assertFalse(w:_tapPicture(nil))
-    TestRunner:assertEqual(#opened, 2)
+    w:_openOwnLink(targets[2])
+    w:_openOwnLink(targets[1])
+    TestRunner:assertTrue(#opened == 2 and opened[1] == second and opened[2] == first)
     -- the translate window begins with its mark
     h = MessageHistory:new("sys", "Translate")
     h:addUserMessage("the request", true, { first })
     h:addAssistantMessage("Il était une fois", "m")
-    has(windowOf(h):_linkPictures(h:createTranslateViewText("Picture: part of page 12", false)),
-        "▶ [Picture: part of page 12](koapicture://1)\n\n---")
+    has(windowOf(h):_linkPictures(h:createTranslateViewText("Picture: part of page 12", false), links),
+        "▶ <Picture: part of page 12|3>\n\n---")
 end)
 
 TestRunner:test("a picture that can't be had is named and is no link", function()
