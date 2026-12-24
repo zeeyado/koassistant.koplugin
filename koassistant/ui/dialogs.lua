@@ -7883,8 +7883,9 @@ local function runWithSource(spec, pick)
     -- Round 4 (maintainer): the SCOPE pick governs the tool session: "full" =
     -- the whole document (the Run consent covered unread reach under
     -- protection), "read_so_far" = tools clamped to the current position
-    -- whatever the posture. The section-extraction transient is dropped: the
-    -- tools own the bound here, and the gathered bundle replaces extraction.
+    -- whatever the posture, a section, a range or "from section" = the tools
+    -- read that part alone (B148). The section-extraction transient is dropped:
+    -- the tools own the bound here, and the gathered bundle replaces extraction.
     features._highlight_section_scope = nil
     local target = runTarget(spec.action, config,
         { run_variant = variant, from_window = spec.from_window, ui = spec.ui })
@@ -7906,7 +7907,11 @@ local function runWithSource(spec, pick)
     local function gather()
         -- Consumed once by gatherForAction, so it can never leak into a
         -- later chat session: set only now, past the question
-        features._tool_reading_scope = pick.scope == "read_so_far" and "current" or "full"
+        if pick.scope == "read_so_far" or picked_scope and picked_scope.to_place then
+            features._tool_reading_scope = "current"
+        else
+            features._tool_reading_scope = picked_scope or "full"
+        end
         runSmartRetrieval(spec.action, spec.action_id, spec.text, spec.ui,
             target.config, spec.plugin, spec.run)
     end

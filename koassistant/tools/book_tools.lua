@@ -457,7 +457,10 @@ function BookTools:new(ui, settings)
     instance.ui = ui
     instance.settings = settings or {}
     -- "current" = clamp all reads/searches to the current reading position (spoiler-safe);
-    -- "full" = the whole document is readable (research/non-fiction/finished books).
+    -- "full" = the whole document is readable (research/non-fiction/finished books);
+    -- "part" = the pages the reader picked for this run and no others (B148):
+    -- settings.read_floor to settings.read_ceiling, a section, a range of sections, or from
+    -- a section to the reader's place.
     instance.reading_scope = instance.settings.reading_scope or "current"
     instance.extractor = ContextExtractor:new(ui, instance.settings)
     instance.sentence_cache = {}   -- page -> sentences (split once, reused by every query)
@@ -495,14 +498,15 @@ function BookTools:isAvailable()
 end
 
 --- Highest page the tools may read/search. Equals the current page under "current" scope
--- (spoiler-safe — the model cannot reach later pages) or the last page under "full" scope.
+-- (spoiler-safe — the model cannot reach later pages), the last page under "full" scope, or
+-- the end of the part the reader picked ("part").
 function BookTools:getReadCeiling()
     if self.reading_scope == "full" then
         local total = self:getTotalPages()
         if total > 0 then return total end
     end
     -- settings.read_ceiling: a text that ends elsewhere than the reader's page
-    -- (an X-Ray checkpoint's target, B337b)
+    -- (an X-Ray checkpoint's target, B337b; the part the reader picked)
     local fixed = tonumber(self.settings.read_ceiling)
     if fixed and fixed >= 1 then
         return math.min(math.floor(fixed), math.max(1, self:getTotalPages()))
@@ -510,10 +514,26 @@ function BookTools:getReadCeiling()
     return self:getCurrentPage() or self:getTotalPages()
 end
 
---- Note for every result while the reading ceiling hides part of the book.
+--- First page the tools may read/search: the book's, or the start of the part the reader
+--- picked for this run. Everything that reads pages asks for both ends: a section's search
+--- never shows the end of the section before it.
+function BookTools:getReadFloor()
+    if self.reading_scope ~= "part" then return 1 end
+    local floor = math.floor(tonumber(self.settings.read_floor) or 1)
+    return clamp(floor, 1, math.max(1, self:getReadCeiling() or 1))
+end
+
+--- Note for every result while the readable range hides part of the book.
 function BookTools:readableRangeNote()
     local total = self:getTotalPages()
     local ceiling = self:getReadCeiling()
+    if self.reading_scope == "part" then
+        local floor = self:getReadFloor()
+        if floor <= 1 and ceiling >= total then return nil end
+        return string.format("This call covers pages %d-%d of %d only, the part the reader chose for this "
+            .. "task: a missing hit is not evidence that the rest of the text lacks it.",
+            floor, ceiling, total)
+    end
     if self.reading_scope ~= "full" and ceiling < total then
         return string.format("This call covers pages 1-%d of %d only (the reader's current position). "
             .. "The %d later pages are out of reach while spoiler protection is on: a missing hit is not "
@@ -528,6 +548,16 @@ function BookTools:hiddenFlowsNote(what)
     if document and document.hasHiddenFlows and document:hasHiddenFlows() then
         local visible = ContextExtractor.getFlowFingerprint(document)
         local total = self:getTotalPages()
+        if self.reading_scope == "part" and visible then
+            -- Of the pages of this part: what is hidden elsewhere says nothing here
+            local floor, ceiling = self:getReadFloor(), self:getReadCeiling()
+            total, visible = ceiling - floor + 1, 0
+            for page = floor, ceiling do
+                if (safeCall(function() return document:getPageFlow(page) end) or 0) == 0 then
+                    visible = visible + 1
+                end
+            end
+        end
         if visible and total > visible then
             return string.format("%d of %d pages are in sections the reader has hidden (KOReader hidden "
                 .. "flows) and were not %s.", total - visible, total, what)
@@ -559,7 +589,7 @@ end
 ---   may be read
 --- @return number|nil how much of it stands on `page` (bytes)
 function BookTools:cutSentence(page)
-    if page < 1 or page >= (self:getReadCeiling() or 0) then return nil end
+    if page < self:getReadFloor() or page >= (self:getReadCeiling() or 0) then return nil end
     local here = self:getSentences(page)
     local last = here[#here]
     if not last then return nil end
@@ -596,12 +626,13 @@ end
 -- crengine document (EPUB, FB2, MOBI...): the walk costs the whole DOM regardless of
 -- position, so a short range scans instead. Page-based documents (PDF/DjVu) scan too:
 -- their findAllText has another signature and extracts every page per walk.
-function BookTools:useNativeSearch(ceiling)
+-- @param span number how many pages may be read
+function BookTools:useNativeSearch(span)
     if self.settings.native_search == false then return false end
     local document = self.ui and self.ui.document
     if not document or type(document.findAllText) ~= "function" then return false end
     if document.provider ~= "crengine" then return false end
-    return ceiling > self.scan_pages
+    return span > self.scan_pages
 end
 
 --- One native walk: the visible-flow pages of the whole document holding `pattern`
@@ -654,20 +685,38 @@ function BookTools:wordPages(word, case_sensitive)
     return entry
 end
 
-local function pagesWithin(list, ceiling)
+local function pagesWithin(list, floor, ceiling)
     local pages = {}
     for _idx, page in ipairs(list) do
-        if page <= ceiling then table.insert(pages, page) end
+        if page >= floor and page <= ceiling then table.insert(pages, page) end
     end
     return pages
 end
 
---- Candidate pages for one query from native walks: pages (sorted, <= ceiling) holding
+--- Candidate pages for one query from native walks: pages (sorted, floor to ceiling) holding
 -- at least `need` of the query words, where a word that hit the cap or the walk budget
 -- counts as present everywhere but never carries a page on its own. Returns the pages
 -- and the notes to attach; nil plus an error sentence when nothing could be walked.
-function BookTools:nativeCandidates(query, query_tokens, case_sensitive, ceiling)
+function BookTools:nativeCandidates(query, query_tokens, case_sensitive, floor, ceiling)
     local notes = {}
+    local span = ceiling - floor + 1
+    -- A walk that stopped at the hit cap knows the book's opening only: enough for a range
+    -- that ends there; for a part that goes on further, its first pages are read instead.
+    local function capped(entry)
+        local covered = entry.pages[#entry.pages] or 0
+        if covered >= ceiling then return pagesWithin(entry.pages, floor, ceiling) end
+        if floor > 1 then
+            local last = math.min(ceiling, floor + self.scan_pages - 1)
+            local pages = {}
+            for page = floor, last do pages[#pages + 1] = page end
+            if last < ceiling then
+                table.insert(notes, string.format("This is very common in the book, so only pages %d-%d were checked for it; narrow the query for the rest.", floor, last))
+            end
+            return pages
+        end
+        table.insert(notes, string.format("Only the first %d occurrences, from the start of the book, were checked; narrow the query for the rest.", self.native_max_hits))
+        return pagesWithin(entry.pages, floor, ceiling)
+    end
     -- Literal (token-less) query: one walk for the text itself.
     if #query_tokens == 0 then
         if self.walks_this_call >= self.native_max_walks then
@@ -676,10 +725,8 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, ceiling
         self.walks_this_call = self.walks_this_call + 1
         local entry = self:walkPattern(query, case_sensitive)
         if not entry then return nil, "The book search failed for this query." end
-        if entry.capped then
-            table.insert(notes, string.format("Only the first %d occurrences, from the start of the book, were checked; narrow the query for the rest.", self.native_max_hits))
-        end
-        return pagesWithin(entry.pages, ceiling), notes
+        if entry.capped then return capped(entry), notes end
+        return pagesWithin(entry.pages, floor, ceiling), notes
     end
 
     -- Longest words first: the best rarity guess without a vocabulary, so the walk
@@ -690,7 +737,7 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, ceiling
         if #a == #b then return a < b end
         return #a > #b
     end)
-    -- Page counts within the ceiling decide content vs common (wordStats). A capped walk
+    -- Page counts within the range decide content vs common (wordStats). A capped walk
     -- covers the book's opening only, so its count is estimated from the density there
     -- (distinct pages over pages covered: "the" 0.98, "man" 0.77, "unconscious" 0.45 on
     -- a 6,759-page book). An unwalked word (budget spent) has no count: unknown, still
@@ -704,19 +751,19 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, ceiling
             if why == "failed" then return nil, "The book search failed for this query." end
         elseif entry.capped then
             local covered = entry.pages[#entry.pages] or 1
-            pages_with[token] = math.floor(ceiling * #entry.pages / covered)
+            pages_with[token] = math.floor(span * #entry.pages / covered)
             walked_any = walked_any or entry
         else
             local n = 0
             for _p, page in ipairs(entry.pages) do
-                if page <= ceiling then n = n + 1 end
+                if page >= floor and page <= ceiling then n = n + 1 end
             end
             pages_with[token] = n
             entries[token] = entry
             walked_any = walked_any or entry
         end
     end
-    local stats = wordStats(query_tokens, pages_with, ceiling)
+    local stats = wordStats(query_tokens, pages_with, span)
 
     -- Candidates = pages holding enough of the content words that were walked. When no
     -- content word was (all unknown), the walked common words narrow instead; the rungs
@@ -728,7 +775,7 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, ceiling
             if entry then
                 constraining = constraining + 1
                 for _p, page in ipairs(entry.pages) do
-                    if page <= ceiling then counts[page] = (counts[page] or 0) + 1 end
+                    if page >= floor and page <= ceiling then counts[page] = (counts[page] or 0) + 1 end
                 end
             end
         end
@@ -759,10 +806,8 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, ceiling
         if not entry then return nil, "The book search failed for this query." end
         table.insert(notes, "Every word of this query is very common, so only sentences holding the exact phrase were counted (single words and partial matches were not).")
     end
-    if entry.capped then
-        table.insert(notes, string.format("Only the first %d occurrences, from the start of the book, were checked; narrow the query for the rest.", self.native_max_hits))
-    end
-    return pagesWithin(entry.pages, ceiling), notes, stats
+    if entry.capped then return capped(entry), notes, stats end
+    return pagesWithin(entry.pages, floor, ceiling), notes, stats
 end
 
 --- About how many characters a page holds here, from the last three that may be read: pages
@@ -770,7 +815,7 @@ end
 function BookTools:pageChars()
     local last = self:getReadCeiling() or 0
     if last < 1 then return nil end
-    local first = math.max(1, last - 2)
+    local first = math.max(self:getReadFloor(), last - 2)
     local _text, chars = squeeze(self:getPagesText(first, last)):gsub("[^\128-\191]", "")
     local per_page = math.floor(chars / (last - first + 1) / 100 + 0.5) * 100
     return per_page > 0 and per_page or nil
@@ -780,7 +825,7 @@ function BookTools:getScope()
     local total_pages = self:getTotalPages()
     local current_page = self:getCurrentPage() or total_pages
     return {
-        start_page = 1,
+        start_page = self:getReadFloor(),
         current_page = current_page,
         end_page = self:getReadCeiling(),
         total_pages = total_pages,
@@ -822,7 +867,7 @@ end
 function BookTools:getRangeText(start_page, end_page, max_chars)
     local current_page = self:getReadCeiling()
     if not current_page then current_page = 1 end
-    start_page = clamp(start_page, 1, current_page)
+    start_page = clamp(start_page, self:getReadFloor(), current_page)
     end_page = clamp(end_page, start_page, current_page)
 
     local result = self.extractor:getPageRangeText(start_page, end_page, {
@@ -841,17 +886,21 @@ end
 --- @param at_page number|nil  the page of a passage that has no words (a picture of the page,
 ---   B085): all of that page's text leads up to it
 --- @return table|nil nil when the passage does not reach into the page on the screen (words
----   of a window, a saved highlight opened from a list): nothing is known to lead up to it
+---   of a window, a saved highlight opened from a list): nothing is known to lead up to it;
+---   nor when it stands outside the part the reader picked
 function BookTools:readUpTo(passage, max_chars, at_page)
     local needle = squeeze(passage)
     if needle == "" or not self:isAvailable() then return nil end
+    local floor = self:getReadFloor()
     local last = math.min(at_page or ContextExtractor.lastPageOnScreen(self.ui) or 0, self:getReadCeiling())
-    if last < 1 then return nil end
+    if last < floor then return nil end
+    -- (the reader is past the part they picked: its last pages lead up to nothing)
+    if self.reading_scope == "part" and (at_page or self:getCurrentPage() or 0) > last then return nil end
     local screen_top = math.min(last, self:getCurrentPage() or last)
     -- By its first words alone: a passage may run on past the last page read
     local head = ScopeResolver.utf8Head(needle, PASSAGE_HEAD_BYTES)
     local text, first, at, on_screen = "", last, nil, 0
-    for page = last, math.max(1, last - MAX_RUN_UP_PAGES + 1), -1 do
+    for page = last, math.max(floor, last - MAX_RUN_UP_PAGES + 1), -1 do
         first = page
         text = squeeze(self:getPagesText(page, last))
         if page >= screen_top then on_screen = #text end
@@ -921,7 +970,8 @@ end
 
 -- Scan path: pages holding each query word (as a substring of the normalized text),
 -- over the pages about to be scored.
-function BookTools:scanWordStats(query_tokens, pages, case_sensitive, ceiling)
+-- `span` = how many pages may be read.
+function BookTools:scanWordStats(query_tokens, pages, case_sensitive, span)
     local pages_with = {}
     for _idx, token in ipairs(query_tokens) do pages_with[token] = 0 end
     for _page_idx, page in ipairs(pages) do
@@ -940,7 +990,7 @@ function BookTools:scanWordStats(query_tokens, pages, case_sensitive, ceiling)
             if remaining == 0 then break end
         end
     end
-    return wordStats(query_tokens, pages_with, ceiling)
+    return wordStats(query_tokens, pages_with, span)
 end
 
 function BookTools:collectQueries(args)
@@ -965,7 +1015,8 @@ function BookTools:collectQueries(args)
     return queries
 end
 
-function BookTools:runQuery(query, current_page, case_sensitive, q_index, max_hits)
+-- `first_page` and `last_page` = the readable range (getReadFloor, getReadCeiling).
+function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_index, max_hits)
     local query_tokens = tokenize(query, case_sensitive)
     local normalized_query = normalizeText(query, case_sensitive)
     -- No word tokens (CJK and other scripts outside [%w]): match the text literally instead
@@ -989,8 +1040,9 @@ function BookTools:runQuery(query, current_page, case_sensitive, q_index, max_hi
     -- The pages worth reading: every readable page when the range is short (or the
     -- document has no native search), else the pages the native walks return.
     local pages, page_notes, stats
-    if self:useNativeSearch(current_page) then
-        pages, page_notes, stats = self:nativeCandidates(query, query_tokens, case_sensitive, current_page)
+    local span = last_page - first_page + 1
+    if self:useNativeSearch(span) then
+        pages, page_notes, stats = self:nativeCandidates(query, query_tokens, case_sensitive, first_page, last_page)
         if not pages then
             return {
                 query = query,
@@ -1003,10 +1055,10 @@ function BookTools:runQuery(query, current_page, case_sensitive, q_index, max_hi
         end
     else
         pages = {}
-        for page = 1, current_page do pages[page] = page end
+        for page = first_page, last_page do pages[#pages + 1] = page end
     end
     if not literal and not stats then
-        stats = self:scanWordStats(query_tokens, pages, case_sensitive, current_page)
+        stats = self:scanWordStats(query_tokens, pages, case_sensitive, span)
     end
     local content_tokens = stats and stats.content or query_tokens
     local function excerptOf(sentence)
@@ -1131,7 +1183,7 @@ function BookTools:searchBook(args)
         return { ok = false, error = "query or queries is required" }
     end
 
-    local current_page = self:getReadCeiling()
+    local first_page, last_page = self:getReadFloor(), self:getReadCeiling()
     local case_sensitive = args.case_sensitive == true
     local max_hits = clamp(args.max_hits or DEFAULT_MAX_HITS, 1, MAX_HITS_CEILING)
     self.last_hits = {}
@@ -1140,14 +1192,14 @@ function BookTools:searchBook(args)
     local query_blocks = {}
     local total_hits = 0
     for q_index, query in ipairs(queries) do
-        local block = self:runQuery(query, current_page, case_sensitive, q_index, max_hits)
+        local block = self:runQuery(query, first_page, last_page, case_sensitive, q_index, max_hits)
         table.insert(query_blocks, block)
         total_hits = total_hits + (block.total_hits or 0)
     end
 
     local result = {
         ok = true,
-        scope = { start_page = 1, end_page = current_page },
+        scope = { start_page = first_page, end_page = last_page },
         query_count = #queries,
         total_hits = total_hits,
         result_format = "Per-query blocks in queries[]. Hit IDs are namespaced like q1:p42:3. Pass multiple search terms via queries=[...] to batch lookups; use read_around with hit_ids or pages for surrounding context.",
@@ -1181,11 +1233,12 @@ function BookTools:resolveReadTarget(args)
     end
 
     local current_page = self:getReadCeiling()
+    local floor = self:getReadFloor()
     local requested_page = page
-    page = clamp(page, 1, current_page)
+    page = clamp(page, floor, current_page)
     local before_pages = clamp(args.before_pages or 1, 0, MAX_READ_PAGES - 1)
     local after_pages = clamp(args.after_pages or 1, 0, MAX_READ_PAGES - 1)
-    local start_page = math.max(1, page - before_pages)
+    local start_page = math.max(floor, page - before_pages)
     local end_page = math.min(current_page, page + after_pages)
 
     while end_page - start_page + 1 > MAX_READ_PAGES do
@@ -1216,7 +1269,10 @@ function BookTools:resolveReadTarget(args)
         chars = #text,
         text = text,
     }
-    if requested_page > current_page then
+    if self.reading_scope == "part" and page ~= requested_page then
+        addNote(result, string.format("Page %d is outside the part the reader chose (pages %d-%d); pages %d-%d were read instead.",
+            requested_page, floor, current_page, start_page, end_page))
+    elseif requested_page > current_page then
         addNote(result, string.format("Page %d is past the readable range (the reader is at page %d of %d); pages %d-%d were read instead.",
             requested_page, current_page, self:getTotalPages(), start_page, end_page))
     end
@@ -1394,11 +1450,15 @@ function BookTools.languageOf(ui)
 end
 
 -- The TOC entries within the readable range, in document order, each with depth, page
--- range, parent path and the continues-past-position marker. Returns the items plus the
--- counts of entries left out: past the reading ceiling, in hidden flows.
+-- range, parent path and the marker of one that goes on past the range. Returns the items
+-- plus the counts of entries left out: past the reading ceiling, outside the part the reader
+-- picked, in hidden flows.
 function BookTools:collectTocEntries()
     local current_page = self:getReadCeiling()
     local total_pages = self:getTotalPages()
+    local part = self.reading_scope == "part"
+    local floor = self:getReadFloor()
+    local outside = 0
     local toc, hidden_count = self:getEffectiveToc()
     local items = {}
     local past_position = 0
@@ -1411,7 +1471,9 @@ function BookTools:collectTocEntries()
             local depth = entry.depth or 1
             for d = depth, MAX_TOC_PATH_DEPTH do ancestors[d] = nil end
             ancestors[depth] = entry.title or ""
-            if start_page and start_page > current_page then
+            if part and start_page and (start_page > current_page or start_page < floor) then
+                outside = outside + 1
+            elseif start_page and start_page > current_page then
                 past_position = past_position + 1
             elseif start_page then
                 local end_page, next_page = ScopeResolver.sectionLastPage(toc, i, current_page)
@@ -1426,7 +1488,10 @@ function BookTools:collectTocEntries()
                     end_page = end_page,
                 }
                 if #path > 0 then item.path = table.concat(path, " > ") end
-                if current_page < total_pages and (not next_page or next_page > current_page) then
+                if part then
+                    -- (what stands beside the part is no secret: an entry that ends with it is whole)
+                    item.continues_past_part = (next_page and next_page - 1 or total_pages) > current_page or nil
+                elseif current_page < total_pages and (not next_page or next_page > current_page) then
                     item.continues_past_position = true
                 end
                 if depth > deepest then deepest = depth end
@@ -1437,6 +1502,8 @@ function BookTools:collectTocEntries()
     return items, {
         has_toc = toc ~= nil and #toc > 0,
         past_position = past_position,
+        outside = outside,
+        first_page = floor,
         hidden = hidden_count or 0,
         deepest = deepest,
         current_page = current_page,
@@ -1475,7 +1542,8 @@ end
 function BookTools:getOutline()
     local items, info = self:collectTocEntries()
     if not info.has_toc then
-        return { entries = {}, total = 0, has_toc = false, past_position = info.past_position, hidden = info.hidden }
+        return { entries = {}, total = 0, has_toc = false, past_position = info.past_position,
+            outside = info.outside, hidden = info.hidden }
     end
     local depth_shown, deepest = fitDepth(items, OUTLINE_MAX_ENTRIES)
     local shown = keepUpToDepth(items, depth_shown)
@@ -1494,6 +1562,7 @@ function BookTools:getOutline()
         deepest = deepest,
         omitted = omitted,
         past_position = info.past_position,
+        outside = info.outside,
         hidden = info.hidden,
         reading_scope = self.reading_scope,
     }
@@ -1577,12 +1646,13 @@ function BookTools:toc(args)
             snippet = snippet,
             path = item.path,
             continues_past_position = item.continues_past_position,
+            continues_past_part = item.continues_past_part,
         })
     end
 
     local result = {
         ok = true,
-        scope = { start_page = 1, end_page = current_page },
+        scope = { start_page = info.first_page, end_page = current_page },
         entry_count = #entries,
         total_entries = #eligible,
         truncated = #eligible > #entries,
@@ -1590,7 +1660,7 @@ function BookTools:toc(args)
         entries = entries,
     }
     if not info.has_toc then
-        addNote(result, string.format("This book has no table of contents; pages 1-%d are readable.", current_page))
+        addNote(result, string.format("This book has no table of contents; pages %d-%d are readable.", info.first_page, current_page))
     elseif #eligible == 0 and (title_filter or max_depth) then
         addNote(result, "No entries match the given title_contains / max_depth filters within the readable range.")
     end
@@ -1607,6 +1677,10 @@ function BookTools:toc(args)
     if info.past_position > 0 and self.reading_scope ~= "full" then
         addNote(result, string.format("%d entries start after the reader's current position (page %d of %d) and were not listed; spoiler protection keeps them out of reach, so say so rather than guessing the later structure.",
             info.past_position, current_page, total_pages))
+    end
+    if info.outside > 0 then
+        addNote(result, string.format("%d entries stand outside the part the reader chose for this task (pages %d-%d of %d) and were not listed.",
+            info.outside, info.first_page, current_page, total_pages))
     end
     if info.hidden > 0 then
         addNote(result, string.format("%d entries are in sections the reader has hidden (KOReader hidden flows) and were not listed.", info.hidden))

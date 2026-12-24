@@ -10342,6 +10342,14 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       end,
     }
 
+    -- The source after a pick of a part no summary covers: the search stays
+    -- when it was the pick (it reads that part alone, B148), else the text
+    local function textOrSearch()
+      if state.source ~= "smart_retrieval" then
+        state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
+      end
+    end
+
     -- Helper: section label
     local function addLabel(text)
       table.insert(vgroup, VerticalSpan:new{ width = Size.padding.large })
@@ -10447,7 +10455,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             state.section_label = nil
             -- Default to extracted text when available, else AI knowledge (summary never applies —
             -- a whole-doc summary isn't chronological).
-            state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
+            textOrSearch()
             buildAndShow()
           elseif btn_entry.provider == "chapter" then
             if state.scope == "chapter" then return end
@@ -10505,7 +10513,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                     picked_label = T(_("Page %1"), vis_sp)
                   end
                   state.section_label = picked_label
-                  state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
+                  textOrSearch()
                 end
                 buildAndShow()
               end,
@@ -10548,9 +10556,9 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                       title = rangeSectionLabel(start_entry) .. " – " .. rangeSectionLabel(end_entry),
                     }
                     state.section_label = state.section_entry.title
-                    -- Extracted text or AI knowledge only (no summary matches a
-                    -- two-section span).
-                    state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
+                    -- Extracted text, the search or AI knowledge only (no summary
+                    -- matches a two-section span).
+                    textOrSearch()
                     buildAndShow()
                   end,
                 })
@@ -10641,17 +10649,6 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     -- === Source section ===
     addLabel(_("Source"))
 
-    -- Smart retrieval rides the full or up-to-position scope (round 4, maintainer:
-    -- scope means SCOPE regardless of source — full searches the whole document,
-    -- read-so-far clamps the tool session to the position). Section scopes stay
-    -- out: their START bound can't be told to the tools, so the combination would
-    -- mislead (deferred by maintainer).
-    if state.source == "smart_retrieval" and state.scope ~= "full"
-        and state.scope ~= "read_so_far" then
-      -- Scope switched to a section scope while smart retrieval was selected — fall back
-      state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
-    end
-
     -- Build source radio buttons dynamically (section scope may add extra summary rows)
     local extract_text = text_extraction_enabled
         and _("Send the text")
@@ -10740,15 +10737,15 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
 
     -- Smart retrieval row (between summary and AI knowledge: decreasing text volume).
     -- Always shown for pilot actions; disabled (not hidden) with the reason when the
-    -- session can't use it or the scope isn't full — stable popup height, discoverable.
+    -- session can't use it — stable popup height, discoverable.
     if smart_row_shown then
       -- Round 4 (maintainer): the SCOPE pick governs the tool session — full =
       -- whole document (the normal Run consent fires under protection, like any
-      -- other source), read-so-far = tools clamped to the position. No special
-      -- label: scope says what it covers.
+      -- other source), read-so-far = tools clamped to the position, a section, a
+      -- range or "from section" = that part alone (B148). No special label: scope
+      -- says what it covers.
       local sr_label = _("Search the text")
-      local sr_scope_ok = state.scope == "full" or state.scope == "read_so_far"
-      local sr_enabled = smart_eligible == true and sr_scope_ok
+      local sr_enabled = smart_eligible == true
       local sr_text
       if not smart_eligible then
         if smart_block_reason == "consent" then
@@ -10756,8 +10753,6 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
         else
           sr_text = sr_label .. "  (" .. _("not supported by this provider") .. ")"
         end
-      elseif not sr_scope_ok then
-        sr_text = sr_label .. "  (" .. _("full or up-to-position only") .. ")"
       else
         sr_text = _("Search the text (only passages are sent)")
       end

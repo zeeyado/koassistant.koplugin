@@ -760,6 +760,187 @@ TestRunner:test("native search: hits past the ceiling and in hidden flows are no
     TestRunner:assertEqual(#cjk.ui.document.walks, 1, "one walk for a literal query")
 end)
 
+-- ── the part of the text the reader picked for a run (B148): both ends hold ──
+
+-- The same document with its tools held to pages `first` to `last`
+local function partOf(tools, first, last, settings)
+    local own = { enable_book_text_extraction = true, reading_scope = "part", read_floor = first, read_ceiling = last }
+    for k, v in pairs(settings or {}) do own[k] = v end
+    return BookTools:new(tools.ui, own)
+end
+
+local EIGHT_PAGES = {
+    "The lantern hangs in the hall.",
+    "Alice reads a letter about the lantern.",
+    "The garden is dark.",
+    "A lantern burns in the garden.",
+    "The cellar holds a lantern too.",
+    "Nobody carries the lantern now.",
+    "The lantern goes out.",
+    "The end of the lantern.",
+}
+local EIGHT_TOC = {
+    { title = "Book One", page = 1, depth = 1 },
+    { title = "The Hall", page = 1, depth = 2 },
+    { title = "The Garden", page = 3, depth = 2 },
+    { title = "A Lantern", page = 4, depth = 3 },
+    { title = "The Cellar", page = 5, depth = 2 },
+    { title = "Book Two", page = 7, depth = 1 },
+}
+
+TestRunner:test("a picked part: the search finds what stands in it and says which pages it covers (B148)", function()
+    local whole = makeToolsWithPages(EIGHT_PAGES, 2, EIGHT_TOC, "full")
+    TestRunner:assertEqual(whole:searchBook({ query = "lantern" }).queries[1].matching_pages, 7, "the whole text")
+    -- the reader on page 2, before the part: it is the pick that decides, not the place
+    local tools = partOf(whole, 3, 5)
+    local result = tools:searchBook({ query = "lantern" })
+    TestRunner:assertEqual(result.queries[1].total_hits, 2, "the two of pages 3 to 5")
+    TestRunner:assertEqual(result.queries[1].results[1].page .. " " .. result.queries[1].results[2].page, "4 5")
+    TestRunner:assertEqual(result.scope.start_page .. "-" .. result.scope.end_page, "3-5", "the range it reports")
+    TestRunner:assertTrue(hasNote(result.notes, "pages 3-5 of 8 only, the part the reader chose"), "the range is said")
+    TestRunner:assertTrue(hasNote(result.notes, "not evidence"), "a word it does not find may stand elsewhere")
+    TestRunner:assertTrue(not BookTools.isRoutineNote(result.notes[1]), "and the answer is told so")
+    TestRunner:assertEqual(partOf(whole, 3, 5):searchBook({ query = "Alice" }).queries[1].total_hits, 0, "before the part")
+    TestRunner:assertEqual(partOf(whole, 3, 5):searchBook({ query = "Nobody" }).queries[1].total_hits, 0, "after it")
+    -- a pick that covers every page is the whole text: nothing to say
+    TestRunner:assertEqual(partOf(whole, 1, 8):searchBook({ query = "lantern" }).notes, nil)
+    -- a layout that has fewer pages than the pick was made on, and a part without a start
+    TestRunner:assertEqual(partOf(whole, 6, 30):getReadCeiling(), 8, "never past the last page")
+    TestRunner:assertEqual(partOf(whole, 30, 40):getReadFloor(), 8)
+    TestRunner:assertEqual(partOf(whole, nil, 5):getReadFloor(), 1)
+end)
+
+TestRunner:test("a picked part: a reading stays in it (B148)", function()
+    local tools = partOf(makeToolsWithPages(EIGHT_PAGES, 2, EIGHT_TOC, "full"), 3, 5)
+    local at_start = tools:readAround({ page = 3, before_pages = 2, after_pages = 0 })
+    TestRunner:assertEqual(at_start.text, "The garden is dark.", "nothing of the page before the part")
+    local at_end = tools:readAround({ page = 5, before_pages = 0, after_pages = 2 })
+    TestRunner:assertEqual(at_end.text, "The cellar holds a lantern too.", "nothing of the page after it")
+    local before = tools:readAround({ page = 1, before_pages = 0, after_pages = 0 })
+    TestRunner:assertEqual(before.page, 3, "a page before the part: its first page instead")
+    TestRunner:assertTrue(hasNote(before.notes, "Page 1 is outside the part the reader chose (pages 3-5); pages 3-3 were read instead."), "said")
+    local after = tools:readAround({ page = 7, before_pages = 0, after_pages = 0 })
+    TestRunner:assertEqual(after.page, 5)
+    TestRunner:assertTrue(hasNote(after.notes, "Page 7 is outside the part the reader chose"), "said")
+    local text = tools:getRangeText(1, 8)
+    TestRunner:assertTrue(text:find("The garden is dark.", 1, true) ~= nil and text:find("The cellar", 1, true) ~= nil, "its pages")
+    TestRunner:assertTrue(text:find("Alice", 1, true) == nil and text:find("Nobody", 1, true) == nil,
+        "a range that reaches past both ends: " .. text)
+end)
+
+TestRunner:test("a picked part: the page beside it completes no sentence (B148)", function()
+    local whole = makeReflowable(THIEF)
+    -- "He pictured the thief with the |casket in his frozen hand."
+    TestRunner:assertEqual(partOf(whole, 2, 3):readAround({ page = 2, before_pages = 0, after_pages = 0 }).text,
+        "casket in his frozen hand. Nobody came.", "the part begins inside a sentence")
+    TestRunner:assertEqual(partOf(whole, 1, 1):readAround({ page = 1, before_pages = 0, after_pages = 0 }).text,
+        "The door was shut. He pictured the thief with the", "and ends inside one")
+    TestRunner:assertEqual(partOf(whole, 1, 2):searchBook({ query = "casket" }).queries[1].results[1].snippet,
+        "He pictured the thief with the casket in his frozen hand.", "inside the part it is whole")
+    TestRunner:assertEqual(partOf(whole, 2, 3):cutSentence(1), nil)
+    TestRunner:assertEqual(partOf(whole, 2, 3):cutSentence(3), nil)
+end)
+
+TestRunner:test("a picked part: what leads up to a passage begins with it (B148)", function()
+    local whole = makeReflowable(THIEF, 4, "current")
+    local run_up = partOf(whole, 2, 5):readUpTo("Then they left.", 5000)
+    TestRunner:assertEqual(run_up.text, "casket in his frozen hand. Nobody came. They held a lantern up. Then they left.")
+    TestRunner:assertEqual(run_up.range.start_page .. "-" .. run_up.range.end_page, "2-4")
+    -- the passage stands outside the part (the reader chose another section): nothing of the
+    -- part leads up to it, also where its words stand on the part's last page too
+    TestRunner:assertEqual(partOf(whole, 1, 2):readUpTo("Then they left.", 5000), nil, "the part is before the passage")
+    TestRunner:assertEqual(partOf(whole, 5, 5):readUpTo("Then they left.", 5000), nil, "or after it")
+    TestRunner:assertEqual(partOf(whole, 1, 2):readUpTo("Nobody came.", 5000), nil, "the same words, elsewhere")
+    -- a picture has no words: its page decides
+    TestRunner:assertEqual(partOf(whole, 2, 5):readUpTo("a note about the picture", 5000, 3).range.start_page, 2)
+    TestRunner:assertEqual(partOf(whole, 1, 2):readUpTo("a note about the picture", 5000, 4), nil)
+end)
+
+TestRunner:test("a picked part: the contents list its entries and count the others (B148)", function()
+    local whole = makeToolsWithPages(EIGHT_PAGES, 2, EIGHT_TOC, "full")
+    local toc = partOf(whole, 3, 5):toc()
+    local titles = {}
+    for _idx, entry in ipairs(toc.entries) do titles[#titles + 1] = entry.title end
+    TestRunner:assertEqual(table.concat(titles, ", "), "The Garden, A Lantern, The Cellar")
+    TestRunner:assertEqual(toc.scope.start_page .. "-" .. toc.scope.end_page, "3-5")
+    TestRunner:assertTrue(hasNote(toc.notes, "3 entries stand outside the part the reader chose for this task (pages 3-5 of 8)"), "counted")
+    TestRunner:assertEqual(toc.entries[1].path, "Book One", "what holds the section is named")
+    TestRunner:assertEqual(toc.entries[2].continues_past_part, nil, "it ends inside the part")
+    TestRunner:assertEqual(toc.entries[3].continues_past_part, true, "the cellar's pages are 5 and 6")
+    TestRunner:assertEqual(toc.entries[3].continues_past_position, nil, "and nothing is said of the reader's place")
+    local scope = partOf(whole, 3, 5):getScope()
+    TestRunner:assertEqual(scope.start_page .. "-" .. scope.end_page .. " " .. scope.reading_scope, "3-5 part")
+    TestRunner:assertEqual(#scope.outline.entries, 3)
+    TestRunner:assertEqual(scope.outline.outside, 3)
+    TestRunner:assertEqual(scope.outline.past_position, 0, "the place is not what holds it")
+    local bare = partOf(makeToolsWithPages(EIGHT_PAGES, 2, {}, "full"), 3, 5):toc()
+    TestRunner:assertTrue(hasNote(bare.notes, "no table of contents; pages 3-5 are readable"), "without contents")
+end)
+
+TestRunner:test("a picked part: hidden pages are counted in it alone (B148)", function()
+    local whole = makeToolsWithPages(EIGHT_PAGES, 2, EIGHT_TOC, "full")
+    local document = whole.ui.document
+    document.hasHiddenFlows = function() return true end
+    document.getPageFlow = function(_self, page) return (page == 4 or page == 7) and 1 or 0 end
+    local result = partOf(whole, 3, 5):searchBook({ query = "lantern" })
+    TestRunner:assertEqual(result.queries[1].total_hits, 1, "page 5 alone")
+    TestRunner:assertTrue(hasNote(result.notes, "1 of 3 pages are in sections the reader has hidden"), "of the part's three pages")
+    TestRunner:assertTrue(not hasNote(partOf(whole, 5, 6):searchBook({ query = "lantern" }).notes, "hidden"), "none hidden there")
+end)
+
+TestRunner:test("a picked part: how much a page holds is told from its own pages (B148)", function()
+    local long, short = string.rep("abcd ", 200), string.rep("abcd ", 40)
+    local whole = makeToolsWithPages({ long, long, short, short, long, long }, 6, {}, "full")
+    TestRunner:assertEqual(partOf(whole, 3, 4):pageChars(), 200, "not from the pages before it")
+end)
+
+TestRunner:test("a picked part: the document's own search gives the scan's hits, from any page on (B148)", function()
+    local pages = generatedPages()
+    local scan = partOf(makeToolsWithPages(pages, 5, nil, "full"), 25, 45)
+    for _v, xpointers in ipairs({ false, true }) do
+        local native = partOf(nativeTools(pages, 5, "full", nil, xpointers), 25, 45, { scan_pages = 0 })
+        TestRunner:assertEqual(native:useNativeSearch(21), true, "native path on")
+        for _q, query in ipairs({ "rabbit", "garden lantern", "white rabbit garden", "o'clock cellar", "1984 house" }) do
+            local a = scan:searchBook({ query = query, max_hits = 40 }).queries[1]
+            local b = native:searchBook({ query = query, max_hits = 40 }).queries[1]
+            TestRunner:assertEqual(b.total_hits, a.total_hits, "total " .. query)
+            TestRunner:assertTrue(a.total_hits > 0, "it finds something: " .. query)
+            TestRunner:assertEqual(#b.results, #a.results, "shown " .. query)
+            for i, hit in ipairs(a.results) do
+                TestRunner:assertEqual(b.results[i].hit_id, hit.hit_id, "order " .. query)
+                TestRunner:assertTrue(hit.page >= 25 and hit.page <= 45, "inside the part: page " .. hit.page)
+            end
+        end
+    end
+    -- few pages to read: they are read, also deep in a long book
+    local deep = partOf(nativeTools(pages, 5, "full"), 25, 45)
+    TestRunner:assertEqual(deep:useNativeSearch(21), false)
+    deep:searchBook({ query = "rabbit" })
+    TestRunner:assertEqual(#deep.ui.document.walks, 0, "no walk over the whole book for a short part")
+end)
+
+TestRunner:test("a picked part: a word the document's search gives up on before the part is still looked for (B148)", function()
+    local pages = generatedPages()
+    local function hits(tools)
+        return tools:searchBook({ query = "rabbit", max_hits = 40 }).queries[1]
+    end
+    -- the walk stops after three hits, on the first pages of the book: until this the part
+    -- further on had none, and the note spoke of the book's start
+    local scan = hits(partOf(makeToolsWithPages(pages, 5, nil, "full"), 25, 45))
+    local all = hits(partOf(nativeTools(pages, 5, "full"), 25, 45, { native_max_hits = 3, scan_pages = 20 }))
+    TestRunner:assertTrue(all.total_hits > 0 and all.total_hits < scan.total_hits, "the first 20 of its 21 pages")
+    TestRunner:assertTrue(hasNote(all.notes, "only pages 25-44 were checked for it"), "said: " .. tostring((all.notes or {})[1]))
+    TestRunner:assertTrue(not hasNote(all.notes, "from the start of the book"), "and not the book's start")
+    for _idx, hit in ipairs(all.results) do
+        TestRunner:assertTrue(hit.page >= 25 and hit.page <= 44, "page " .. hit.page)
+    end
+    -- a part the walk covered needs neither
+    local covered = nativeTools(pages, 5, "full", { native_max_hits = 40, scan_pages = 0 })
+    local first_pages = hits(partOf(covered, 1, 5, { native_max_hits = 40, scan_pages = 0 }))
+    TestRunner:assertEqual(first_pages.total_hits, hits(partOf(makeToolsWithPages(pages, 5, nil, "full"), 1, 5)).total_hits)
+    TestRunner:assertEqual(first_pages.notes, nil, "complete for these pages: " .. tostring((first_pages.notes or {})[1]))
+end)
+
 TestRunner:test("executeAsync runs in process without a fork and returns no cancel", function()
     local tools = makeTools()
     local got

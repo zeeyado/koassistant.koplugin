@@ -14,7 +14,9 @@ Reply box. Walked here with the reader's taps on KOReader's own windows:
   KOReader keeps the keyboard above every plain window. Walked for every button
   of the two windows that opens something, by its tap or its long press;
 - the source popup of Explain in Context names its two ways as a pair, Send the
-  text and Search the text.
+  text and Search the text, and the search stays where it was picked when a
+  part of the text is picked after it: a section, a range of sections, from a
+  section on, up to the reader's place (B148).
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
@@ -217,4 +219,48 @@ for _i, b in ipairs(S.buttons()) do named[#named + 1] = tostring(b.text) end
 local all = table.concat(named, " | ")
 S.check(all:find("Send the text", 1, true) ~= nil and all:find("Search the text (only passages are sent)", 1, true) ~= nil,
     "Explain in Context: Send the text, Search the text: " .. all)
+
+-- What of the text a run covers is one pick, how it reaches the model another
+local function picked()
+    local on = {}
+    for _i, b in ipairs(S.buttons()) do
+        if b.checked then on[#on + 1] = b.text end
+    end
+    return table.concat(on, " + ")
+end
+-- The table of contents a section is picked from sits inside a container
+local function menuIn(w, depth)
+    if type(w) ~= "table" or (depth or 0) > 6 then return nil end
+    if w.item_table and w.onMenuSelect then return w end
+    for i = 1, #w do
+        local m = menuIn(w[i], (depth or 0) + 1)
+        if m then return m end
+    end
+end
+local function pickSection(n)
+    local toc = menuIn(S.top())
+    S.tap(toc.item_table[n].text, toc)
+    S.settle()
+end
+local SEARCH = "Search the text (only passages are sent)"
+S.tap({ "^Search the text" })
+S.check(picked():find(SEARCH, 1, true) ~= nil, "(the search is picked: " .. picked() .. ")")
+S.tap("Pick section…")
+pickSection(2)
+S.check(picked() == "Pick section… + " .. SEARCH, "a section: the search stays: " .. picked())
+S.shot("source_popup_section")
+S.tap("Pick section range…")
+pickSection(1)
+pickSection(3)
+S.check(picked() == "Pick section range… + " .. SEARCH, "a range of sections: the search stays: " .. picked())
+S.tap({ "^From section" })
+pickSection(1)
+S.check(picked():find("^From section") ~= nil and picked():find(SEARCH, 1, true) ~= nil, "from a section on: " .. picked())
+S.tap({ "^Up to current position" })
+S.check(picked():find("^Up to current position") ~= nil and picked():find(SEARCH, 1, true) ~= nil,
+    "up to the reader's place: " .. picked())
+S.tap("Send the text")
+S.tap("Pick section…")
+pickSection(2)
+S.check(picked() == "Pick section… + Send the text", "and the text stays where it was the pick: " .. picked())
 S.finish()

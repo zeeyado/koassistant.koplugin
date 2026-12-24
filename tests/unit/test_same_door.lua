@@ -395,6 +395,30 @@ TestRunner:test("runWithSource: the search asks first, then gathers within the p
     Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "read_so_far" })
     TestRunner:assertEqual(gathers[1].scope, "current")
     TestRunner:assertEqual(ran[1].scope, nil)
+    -- a section, a range of sections, from a section to the reader's place: that part is
+    -- what the tools read, wherever the reader is in it (B148)
+    local PART = { start_page = 14, end_page = 17 }
+    local FROM = { start_page = 6, end_page = 8 }
+    for _idx, case in ipairs({
+        { { scope = "section", section_entry = PART }, 14, 17 },
+        { { scope = "range", section_entry = PART }, 14, 17 },
+        { { scope = "from_section", section_entry = FROM }, 6, 10 },
+    }) do
+        reset(); cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+        case[1].source = "smart_retrieval"
+        Dialogs.runWithSource(spec, case[1])
+        TestRunner:assertEqual(type(gathers[1].scope), "table", case[1].scope)
+        TestRunner:assertEqual(gathers[1].scope.start_page, case[2], case[1].scope)
+        TestRunner:assertEqual(gathers[1].scope.end_page, case[3], case[1].scope)
+        TestRunner:assertEqual(ran[1].passages, "PASSAGES", case[1].scope)
+        TestRunner:assertEqual(ran[1].scope, nil, "the passages stand in for the part's text")
+        TestRunner:assertEqual(asks[1].scope, nil, "and nothing is set before the question")
+    end
+    -- from the book's first section on: all that was read
+    reset(); cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "from_section",
+        section_entry = { start_page = 1, end_page = 3 } })
+    TestRunner:assertEqual(gathers[1].scope, "current")
     -- the question answered Continue: the gather follows it
     reset(); ask_mode = "continue"; cfg = config({ enable_book_text_extraction = "ask" })
     spec, ran = runSpec(EXPLAIN, cfg, ui)
@@ -439,6 +463,13 @@ TestRunner:test("runWithSource: a run option's model runs the search too, or the
     TestRunner:assertEqual(#asks, 0, "the dispatch asks for the text")
     TestRunner:assertEqual(ran[1].source, "full_text", "never a run with no source (B935)")
     TestRunner:assertEqual(ran[1].scope.end_page, 10)
+    -- and of a picked section that section's text, never more than was picked
+    reset(); can_search = false; cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui, { run_variant = rv })
+    Dialogs.runWithSource(spec, { source = "smart_retrieval", scope = "section",
+        section_entry = { start_page = 14, end_page = 17 } })
+    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(ran[1].source, "full_text")
+    TestRunner:assertEqual(ran[1].scope.start_page .. "-" .. ran[1].scope.end_page, "14-17")
 end)
 
 TestRunner:test("runDefaultSource: a run nobody picked for takes what the popup would open with", function()

@@ -58,6 +58,12 @@ When answering questions about the current book, use the local book tools when y
 -- (the model is also clamped in BookTools); "full" lets it use the whole document.
 local SCOPE_NOTE_CURRENT = " The tools can only read pages up to the user's current reading position; do not request or claim access to later pages."
 local SCOPE_NOTE_FULL = " The tools can read the entire document."
+-- "part" = the pages the reader picked for this run (a section, a range of sections, B148).
+local SCOPE_NOTE_PART = " The tools can only read the part of the document the user chose for this task; do not request or claim access to its other pages."
+local function scopeNote(reading_scope)
+    if reading_scope == "part" then return SCOPE_NOTE_PART end
+    return reading_scope == "full" and SCOPE_NOTE_FULL or SCOPE_NOTE_CURRENT
+end
 
 -- The interactive final pass's own wording. It rides the user message that pass appends,
 -- never the system text: the system prompt stays the tool rounds' (B416, see requestFinal).
@@ -216,6 +222,12 @@ local function copyMessages(messages)
     return copy
 end
 
+-- What a contents entry's page range does not say: the entry itself goes on
+local function pastMark(entry)
+    return entry.continues_past_position and ", continues past the reader's position"
+        or entry.continues_past_part and ", goes on past the chosen part" or ""
+end
+
 -- Contents outline for the scope message: the levels that fit, one line per entry, and
 -- what was left out. Sent once per session so the model's first query can start from the
 -- book's shape instead of a guess.
@@ -239,13 +251,16 @@ local function outlineLines(outline)
             entry.title or "",
             entry.start_page or 0,
             entry.end_page or 0,
-            entry.continues_past_position and ", continues past the reader's position" or ""))
+            pastMark(entry)))
     end
     if (outline.omitted or 0) > 0 then
         table.insert(lines, string.format("... %d more entries at these levels are not listed here.", outline.omitted))
     end
     if (outline.past_position or 0) > 0 and outline.reading_scope ~= "full" then
         table.insert(lines, string.format("%d entries start after the reader's current position and are not listed (spoiler protection).", outline.past_position))
+    end
+    if (outline.outside or 0) > 0 then
+        table.insert(lines, string.format("%d entries stand outside the chosen part and are not listed.", outline.outside))
     end
     if (outline.hidden or 0) > 0 then
         table.insert(lines, string.format("%d entries are in sections the reader has hidden (KOReader hidden flows) and are not listed.", outline.hidden))
@@ -261,6 +276,12 @@ local function appendScopeMessage(messages, scope)
             tostring(scope.current_page or "?"), tostring(scope.total_pages or "?")))
         table.insert(lines, string.format("You may read the entire document (pages 1-%s).",
             tostring(scope.end_page or scope.total_pages or "?")))
+    elseif scope.reading_scope == "part" then
+        table.insert(lines, string.format("Current page: %s of %s",
+            tostring(scope.current_page or "?"), tostring(scope.total_pages or "?")))
+        table.insert(lines, string.format("Readable page range: %s-%s, the part of the text the reader chose for this task.",
+            tostring(scope.start_page or 1), tostring(scope.end_page or "?")))
+        table.insert(lines, "Do not request pages outside it.")
     else
         table.insert(lines, string.format("Current page: %s of %s",
             tostring(scope.current_page or "?"), tostring(scope.total_pages or "?")))
@@ -346,13 +367,7 @@ local function buildToolConfig(config, mode, reading_scope)
     -- returned thinking block only while the system prompt it was made under is unchanged
     -- (a 400 on accounts created from 2026-08-31, B416). Its own wording rides the message
     -- requestFinal appends.
-    local spoiler_safe = reading_scope ~= "full"
-    local instructions
-    if mode == "gather" then
-        instructions = GATHER_INSTRUCTIONS .. (spoiler_safe and SCOPE_NOTE_CURRENT or SCOPE_NOTE_FULL)
-    else
-        instructions = TOOL_INSTRUCTIONS .. (spoiler_safe and SCOPE_NOTE_CURRENT or SCOPE_NOTE_FULL)
-    end
+    local instructions = (mode == "gather" and GATHER_INSTRUCTIONS or TOOL_INSTRUCTIONS) .. scopeNote(reading_scope)
     -- Budget-aware prompt (tools_ux_plan.md §2): tell the model its total lookup budget
     -- up front so it plans (broad → narrow, deliberate done) instead of being cut off by
     -- an invisible cap. Kept on "final" too, for the same unchanged system text.
@@ -364,7 +379,8 @@ local function buildToolConfig(config, mode, reading_scope)
     return tool_config
 end
 
-local function buildToolSettings(features, reading_scope)
+-- `part` = { start_page, end_page } for the reading scope "part".
+local function buildToolSettings(features, reading_scope, part)
     features = features or {}
     return {
         -- Consent is enforced upstream in BookToolRunner.shouldUse (requires
@@ -375,6 +391,8 @@ local function buildToolSettings(features, reading_scope)
         max_book_text_chars = features.max_book_text_chars,
         max_pdf_pages = features.max_pdf_pages,
         reading_scope = reading_scope,
+        read_floor = part and part.start_page or nil,
+        read_ceiling = part and part.end_page or nil,
     }
 end
 
@@ -745,7 +763,7 @@ local function formatToolResultText(name, result)
                     entry.title or "",
                     entry.start_page or 0,
                     entry.end_page or 0,
-                    entry.continues_past_position and ", continues past the reader's position" or "",
+                    pastMark(entry),
                     snippet))
             end
         end
@@ -1150,12 +1168,13 @@ end
 local WHOLE_TEXT_SAMPLE_PAGES = 3
 local WHOLE_TEXT_ESTIMATE_SLACK = 1.5  -- skip when the estimate exceeds this times the budget
 
-local function estimateReadableBytes(tools, end_page, limit)
-    if end_page <= WHOLE_TEXT_SAMPLE_PAGES * 2 then return 0 end  -- too small to bother
+local function estimateReadableBytes(tools, first_page, end_page, limit)
+    local span = end_page - first_page + 1
+    if span <= WHOLE_TEXT_SAMPLE_PAGES * 2 then return 0 end  -- too small to bother
     local sampled, count = 0, 0
     for i = 1, WHOLE_TEXT_SAMPLE_PAGES do
-        local page = math.floor(end_page * (i - 0.5) / WHOLE_TEXT_SAMPLE_PAGES)
-        page = math.max(1, math.min(end_page, page))
+        local page = first_page - 1 + math.floor(span * (i - 0.5) / WHOLE_TEXT_SAMPLE_PAGES)
+        page = math.max(first_page, math.min(end_page, page))
         local ok, text = pcall(tools.getPageText, tools, page, limit + 1)
         if ok and type(text) == "string" then
             sampled = sampled + #text
@@ -1163,7 +1182,7 @@ local function estimateReadableBytes(tools, end_page, limit)
         end
     end
     if count == 0 then return 0 end
-    return sampled / count * end_page
+    return sampled / count * span
 end
 
 -- The reader's size ("Text Search: Read Short Texts Whole", B402). false = Off and
@@ -1199,9 +1218,10 @@ local function wholeReadableText(tools, features, fits)
     local limit = wholeTextLimit(features)
     if not limit then return nil end
     local scope = tools:getScope()
+    local first_page = tonumber(scope.start_page) or 1
     local end_page = tonumber(scope.end_page)
     if not end_page or end_page < 1 then return nil end
-    local estimate = estimateReadableBytes(tools, end_page, limit)
+    local estimate = estimateReadableBytes(tools, first_page, end_page, limit)
     if estimate > limit * WHOLE_TEXT_ESTIMATE_SLACK then
         return nil
     end
@@ -1211,7 +1231,7 @@ local function wholeReadableText(tools, features, fits)
     end
     local parts = {}
     local total = 0
-    for page = 1, end_page do
+    for page = first_page, end_page do
         -- limit + 1 so an oversized single page is seen as such (the default per-page
         -- extraction cap would hide it).
         local ok, text = pcall(tools.getPageText, tools, page, limit + 1)
@@ -1228,6 +1248,7 @@ local function wholeReadableText(tools, features, fits)
     return {
         text = text,
         chars = #text,
+        start_page = first_page,
         end_page = end_page,
         total_pages = scope.total_pages,
         reading_scope = scope.reading_scope,
@@ -1235,6 +1256,10 @@ local function wholeReadableText(tools, features, fits)
 end
 
 local function wholeTextRangeLine(whole)
+    if whole.reading_scope == "part" then
+        return string.format("Pages %d-%d of %d, the part the reader chose for this task; the rest of the text is not given here.",
+            whole.start_page, whole.end_page, whole.total_pages or whole.end_page)
+    end
     if whole.reading_scope ~= "full" and whole.total_pages and whole.end_page < whole.total_pages then
         return string.format("Pages 1-%d of %d, up to the reader's current position; spoiler protection keeps the later pages out of reach, so say so if the question needs them.",
             whole.end_page, whole.total_pages)
@@ -1247,13 +1272,14 @@ end
 -- the text read before. With the range first, the change began at the top and the whole
 -- text was billed again (B402).
 local function wholeTextBlock(whole)
-    return "[The book's readable text, in full]\n\n" .. whole.text
+    return (whole.reading_scope == "part" and "[The part of the text the reader chose, in full]\n\n"
+        or "[The book's readable text, in full]\n\n") .. whole.text
         .. "\n\n[End of the readable text] " .. wholeTextRangeLine(whole)
 end
 
 local function wholeTextTraceLine(whole)
-    return string.format("read the readable text in full: pp. 1-%d of %d (%d chars)",
-        whole.end_page, whole.total_pages or whole.end_page, whole.chars)
+    return string.format("read the readable text in full: pp. %d-%d of %d (%d chars)",
+        whole.start_page or 1, whole.end_page, whole.total_pages or whole.end_page, whole.chars)
 end
 
 -- Execute a turn's tool calls in order, then opts.on_done(executed, saw_done). search_book
@@ -1850,16 +1876,21 @@ function BookToolRunner.gatherForAction(params)
     -- Explicit scope pick (round 4, maintainer: scope means SCOPE regardless of
     -- source): the unified popup's smart-retrieval dispatch stashes the committed
     -- scope — "full" = whole document (the Run consent already covered unread
-    -- reach under protection), "current" = up to the reading position. Consumed
-    -- ONCE here so it can never leak into a later session's tool scope; direct
-    -- entries set nothing and keep the posture-resolved clamp.
+    -- reach under protection), "current" = up to the reading position,
+    -- { start_page, end_page } = the part picked there (B148: its text alone is
+    -- searched, read and listed). Consumed ONCE here so it can never leak into a
+    -- later session's tool scope; direct entries set nothing and keep the
+    -- posture-resolved clamp.
     local scope_override = features._tool_reading_scope
     features._tool_reading_scope = nil
-    if scope_override ~= "full" and scope_override ~= "current" then
+    local part
+    if type(scope_override) == "table" then
+        part, scope_override = scope_override, "part"
+    elseif scope_override ~= "full" and scope_override ~= "current" then
         scope_override = nil
     end
     local reading_scope = scope_override or resolveReadingScope(config, params.ui)
-    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope))
+    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, part))
     local budget = budgetFor(features)
     local messages
     local trace = {}

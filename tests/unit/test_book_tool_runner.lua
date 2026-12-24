@@ -1661,6 +1661,147 @@ TestRunner:test("gatherForAction: search then done returns the bundle and call c
     TestRunner:assertEqual(first_config.tools.mode, "ANY", "gather rounds force a tool call")
 end)
 
+-- Six pages in three chapters, the reader on the last one
+local function chaptersUi(page_text)
+    local ui = makeUi()
+    local pages = {
+        "Alice hides the letter in the hall.",
+        "The garden is dark. Daisy finds the letter.",
+        "A lantern burns in the garden.",
+        "The letter is read aloud in the cellar.",
+        "Nobody speaks of the letter.",
+        "The end.",
+    }
+    ui.document.info.number_of_pages = #pages
+    ui.document.getPageText = page_text or function(_self, page) return pages[page] or "" end
+    ui.view.state.page = 6
+    ui.toc = { toc = {
+        { title = "The Hall", page = 1, depth = 1 },
+        { title = "The Garden", page = 2, depth = 1 },
+        { title = "The Cellar", page = 4, depth = 1 },
+    } }
+    return ui
+end
+
+TestRunner:test("gatherForAction: a picked part is all its search can read (B148)", function()
+    local first_messages, first_config, second_messages
+    local calls = 0
+    local config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false,
+        spoiler_free_chat = true, _tool_reading_scope = { start_page = 2, end_page = 3 } } }
+    local bundle, info
+    BookToolRunner.gatherForAction({
+        question = "Task: Explain",
+        query_fn = function(messages, round_config, callback)
+            calls = calls + 1
+            if calls == 1 then
+                first_messages, first_config = messages, round_config
+                callback(true, searchCallAnswer("letter"))
+            else
+                second_messages = messages
+                callback(true, doneAnswer())
+            end
+        end,
+        config = config,
+        ui = chaptersUi(),
+        on_complete = function(b, i) bundle, info = b, i end,
+    })
+    TestRunner:assertEqual(calls, 2, "one round of lookups, then done")
+    TestRunner:assertEqual(info.tool_calls, 1)
+    TestRunner:assertEqual(config.features._tool_reading_scope, nil, "consumed: no later session reads by it")
+    -- what the model is told it may read
+    local system = first_config.system.text
+    TestRunner:assertTrue(system:find("only read the part of the document the user chose for this task", 1, true) ~= nil, "in the instructions")
+    TestRunner:assertEqual(system:find("current reading position", 1, true), nil, "nothing of the reader's place")
+    TestRunner:assertEqual(system:find("the entire document", 1, true), nil, "nor of the whole document")
+    local scope_message
+    for _idx, message in ipairs(first_messages) do
+        if type(message.content) == "string" and message.content:find("[Book tool scope]", 1, true) then
+            scope_message = message.content
+        end
+    end
+    TestRunner:assertTrue(scope_message:find("Readable page range: 2-3, the part of the text the reader chose for this task.", 1, true) ~= nil, scope_message)
+    TestRunner:assertTrue(scope_message:find("- The Garden (pp. 2-3)", 1, true) ~= nil, scope_message)
+    TestRunner:assertEqual(scope_message:find("The Cellar", 1, true), nil, "the chapters beside it are counted")
+    TestRunner:assertTrue(scope_message:find("2 entries stand outside the chosen part and are not listed.", 1, true) ~= nil, scope_message)
+    -- what the search found
+    TestRunner:assertTrue(second_messages ~= nil)
+    TestRunner:assertTrue(bundle:find("Daisy finds the letter.", 1, true) ~= nil, bundle)
+    for _idx, outside in ipairs({ "Alice hides", "read aloud", "Nobody speaks" }) do
+        TestRunner:assertEqual(bundle:find(outside, 1, true), nil, "nothing beside the part: " .. outside)
+    end
+    TestRunner:assertTrue(bundle:find("pages 2-3 of 6 only, the part the reader chose", 1, true) ~= nil, "and the answer is told what was searched: " .. bundle)
+end)
+
+TestRunner:test("gatherForAction: a part that fits is returned whole, however long the text around it (B148, B402)", function()
+    local read, calls = {}, 0
+    local function pageText(_self, page)
+        read[page] = (read[page] or 0) + 1
+        if page == 2 then return "The garden is dark." end
+        if page == 3 then return "A lantern burns." end
+        return string.rep("x", 60000)
+    end
+    local function gather(scope)
+        local bundle, info
+        read, calls = {}, 0
+        BookToolRunner.gatherForAction({
+            question = "Task: Explain",
+            query_fn = function(_m, _c, callback) calls = calls + 1; callback(true, doneAnswer()) end,
+            config = { provider = "gemini", features = { is_book_context = true, _tool_reading_scope = scope } },
+            ui = chaptersUi(pageText),
+            on_complete = function(b, i) bundle, info = b, i end,
+        })
+        return bundle, info
+    end
+    local bundle, info = gather({ start_page = 2, end_page = 3 })
+    TestRunner:assertEqual(calls, 0, "no gather request")
+    TestRunner:assertEqual(info.whole_text, true)
+    TestRunner:assertTrue(bundle:find("[The part of the text the reader chose, in full]\n\nThe garden is dark.\n\nA lantern burns.", 1, true) ~= nil, bundle)
+    TestRunner:assertTrue(bundle:find("Pages 2-3 of 6, the part the reader chose for this task; the rest of the text is not given here.", 1, true) ~= nil, bundle)
+    TestRunner:assertEqual(bundle:find("The book's readable text", 1, true), nil, "it is not called the book's text")
+    TestRunner:assertTrue(info.trace[1]:find("pp. 2-3 of 6", 1, true) ~= nil, info.trace[1])
+    TestRunner:assertTrue(not (read[1] or read[4] or read[5] or read[6]), "no page beside the part is read")
+    -- the whole of that text does not fit, and a part of it that does not fit either is searched
+    gather("full")
+    TestRunner:assertTrue(calls > 0, "the whole text: a gather request")
+    gather({ start_page = 3, end_page = 6 })
+    TestRunner:assertTrue(calls > 0, "a long part: a gather request")
+end)
+
+TestRunner:test("gatherForAction: up to the reader's place stays what it was beside a picked part (B148)", function()
+    local function firstScope(scope, page)
+        local found, config
+        local ui = chaptersUi()
+        ui.view.state.page = page
+        BookToolRunner.gatherForAction({
+            question = "Task: Explain",
+            query_fn = function(messages, round_config, callback)
+                for _idx, message in ipairs(messages) do
+                    if type(message.content) == "string" and message.content:find("[Book tool scope]", 1, true) then
+                        found = found or message.content
+                    end
+                end
+                config = config or round_config
+                callback(true, doneAnswer())
+            end,
+            config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false,
+                _tool_reading_scope = scope } },
+            ui = ui,
+            on_complete = function() end,
+        })
+        return found, config.system.text
+    end
+    local message, system = firstScope("current", 3)
+    TestRunner:assertTrue(message:find("Readable page range: 1-3", 1, true) ~= nil, message)
+    TestRunner:assertTrue(system:find("current reading position", 1, true) ~= nil)
+    TestRunner:assertEqual(message:find("the reader chose", 1, true), nil)
+    message, system = firstScope("full", 3)
+    TestRunner:assertTrue(message:find("You may read the entire document (pages 1-6).", 1, true) ~= nil, message)
+    TestRunner:assertTrue(system:find("the entire document", 1, true) ~= nil)
+    -- a value nobody writes is no pick: the posture decides, as for a direct entry
+    message = firstScope("somewhere", 3)
+    TestRunner:assertTrue(message:find("Readable page range: 1-3", 1, true) ~= nil, message)
+end)
+
 TestRunner:test("actionTask: the action's own prompt, without what stands for material or names the work (B992)", function()
     TestRunner:assertEqual(BookToolRunner.actionTask({ text = "Explain in Context", prompt = [[Explain this passage in context.
 
