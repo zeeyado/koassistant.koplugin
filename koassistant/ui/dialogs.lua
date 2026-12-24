@@ -13290,6 +13290,7 @@ local function predLookupHandled(ui, query, config, plugin, book_metadata,
         end
         local chooser
         local rows, texts = {}, {}
+        hits = require("koassistant.xray.xray_who").sorted(ui, document_path, hits[1].within.data, hits)
         for i, h in ipairs(hits) do
             texts[i] = { name = h.name, item = h.item, what = h.direction == "later"
                 and T(_("From %1 (later in the series)"), h.source_title or in_title)
@@ -13921,18 +13922,25 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
     -- its "full entry" tap must open exactly that one, never a re-search
     -- (device: two entries sharing a handle landed the tap on an unranked
     -- search list instead of the entity the card had just shown). Consume-
-    -- once transient; the card threads it for live-main hits only, so the
-    -- target branch below reads the main artifact directly. A target of
+    -- once transient (XrayCard.targetOf). It is looked for in the X-Ray the
+    -- card is from: the main one, or the section's of `section`. A target of
     -- { choose = true } names nobody: the card said that several entries hold
-    -- the name (B012), and the lookup asks which, among the main artifact's.
+    -- the name (B012), and the lookup asks which, among that X-Ray's.
     local card_target = config and config.features and config.features._xray_lookup_target
     if config and config.features then config.features._xray_lookup_target = nil end
-    if card_target then
-        local main = ActionCache.getXrayCache(document_path)
-        if not (main and main.result) then
-            card_target = nil -- artifact vanished since the card resolved
+    local card_best
+    if card_target and card_target.section then
+        for _idx, sec in ipairs(ActionCache.getSectionXrays(document_path)) do
+            if sec.key == card_target.section then
+                card_best = { entry = sec.data, key = sec.key, is_section = true, label = sec.label }
+            end
         end
+    elseif card_target then
+        local main = ActionCache.getXrayCache(document_path)
+        if main and main.result then card_best = { entry = main } end
     end
+    -- (its X-Ray vanished since the card resolved: the normal search)
+    if not card_best then card_target = nil end
 
     -- Build cleanup list: widgets to close when browser launches book text search.
     -- Prevents dictionary popup and cross-section results from blocking search highlights.
@@ -13943,7 +13951,7 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
     end
 
     -- Cross-section search: when multiple X-Rays exist and no override, search all
-    -- (a card target skips this — its entity lives in the main artifact)
+    -- (a card target skips this: its X-Ray is known)
     if not override_best and not card_target then
         local sections = ActionCache.getSectionXrays(document_path)
         local main = ActionCache.getXrayCache(document_path)
@@ -14021,15 +14029,9 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
         end
     end
 
-    -- Find best X-Ray: prefer section covering current page, fall back to main
-    -- (card target forces the MAIN artifact — that is where its entity lives,
-    -- and findBestXray could prefer a section covering the current page)
-    local best
-    if card_target then
-        best = { entry = ActionCache.getXrayCache(document_path) }
-    else
-        best = override_best or ActionCache.findBestXray(document_path, doc)
-    end
+    -- Find best X-Ray: the one a card target is in, else prefer the section
+    -- covering the current page, fall back to main
+    local best = card_best or override_best or ActionCache.findBestXray(document_path, doc)
 
     if not best then
         UIManager:show(InfoMessage:new{
@@ -14092,7 +14094,8 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
         local ledger = data[XrayParser.DORMANT_KEY]
         if type(ledger) == "table" then
             for s_i, s in ipairs(ledger) do
-                if type(s) == "table" and s.name == card_target.name then
+                if type(s) == "table" and s.name == card_target.name
+                        and (not card_target.stub_idx or s_i == card_target.stub_idx) then
                     openCarriedStubDetail(ui, data, config, plugin, book_metadata,
                         #cleanup_widgets > 0 and cleanup_widgets or nil, document_path, s_i, s)
                     return
@@ -14127,16 +14130,19 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
     -- category — no search at all. A stale target (entity renamed/removed
     -- since the card resolved) falls through to the normal flow.
     if card_target and card_target.name and card_target.category_key then
-        local titems = data[card_target.category_key]
-        if type(titems) == "table" then
-            for _t_idx, titem in ipairs(titems) do
-                if XrayParser.getItemName(titem, card_target.category_key) == card_target.name
-                        and (not card_target.item_id
-                            or require("koassistant.xray.xray_entry").idOf(titem) == card_target.item_id) then
-                    openEntry(titem, card_target.category_key)
-                    return
-                end
+        local titems, found = data[card_target.category_key], nil
+        for t_i, titem in ipairs(type(titems) == "table" and titems or {}) do
+            if XrayParser.getItemName(titem, card_target.category_key) == card_target.name
+                    and (not card_target.item_id
+                        or require("koassistant.xray.xray_entry").idOf(titem) == card_target.item_id)
+                    -- (two of one name with no numbers: the one at its place)
+                    and (not found or t_i == card_target.item_idx) then
+                found = titem
             end
+        end
+        if found then
+            openEntry(found, card_target.category_key)
+            return
         end
     end
 
@@ -14228,18 +14234,22 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
             -- they were, a card's tap comes here too (B012).
             local ButtonDialog = require("ui/widget/buttondialog")
             local chooser
-            local texts, opens = {}, {}
-            for _idx, r in ipairs(exact) do
-                texts[#texts + 1] = { name = XrayParser.getItemName(r.item, r.category_key), item = r.item,
-                    what = tostring(r.category_label or r.category_key) }
-                opens[#opens + 1] = function() openEntry(r.item, r.category_key) end
-            end
-            for _idx, s in ipairs(stub_exact) do
-                texts[#texts + 1] = { name = s.stub.name, item = s.stub,
-                    what = T(_("Carried from %1"), s.source_title or _("earlier books")) }
-                opens[#opens + 1] = function()
-                    openCarriedStubDetail(ui, carried_mdata, config, plugin, book_metadata,
-                        carried_cw, document_path, s.stub_idx, s.stub)
+            local texts, opens, holders = {}, {}, {}
+            for _idx, r in ipairs(exact) do holders[#holders + 1] = r end
+            for _idx, s in ipairs(stub_exact) do holders[#holders + 1] = s end
+            -- (the one the page likelier means first, as on the card)
+            for _idx, r in ipairs(require("koassistant.xray.xray_who").sorted(ui, document_path, data, holders)) do
+                if r.stub then
+                    texts[#texts + 1] = { name = r.stub.name, item = r.stub,
+                        what = T(_("Carried from %1"), r.source_title or _("earlier books")) }
+                    opens[#opens + 1] = function()
+                        openCarriedStubDetail(ui, carried_mdata, config, plugin, book_metadata,
+                            carried_cw, document_path, r.stub_idx, r.stub)
+                    end
+                else
+                    texts[#texts + 1] = { name = XrayParser.getItemName(r.item, r.category_key), item = r.item,
+                        what = tostring(r.category_label or r.category_key) }
+                    opens[#opens + 1] = function() openEntry(r.item, r.category_key) end
                 end
             end
             local rows = {}

@@ -4291,7 +4291,10 @@ local function cardOpener(Dialogs, file)
     return function(word)
         local XrayCard = require("koassistant.xray.xray_card")
         local show, shown = XrayCard.show, nil
-        XrayCard.show = function(hit, opts) shown = { hit = hit, tap = function() opts.on_full(hit) end } end
+        -- (part = a finger on that one of several, else a tap that names nobody)
+        XrayCard.show = function(hit, opts)
+            shown = { hit = hit, tap = function(part) opts.on_full(part and hit.choices[part] or hit) end }
+        end
         local ok, err = pcall(askgpt.openXrayCard, askgpt, word, { document_path = file })
         XrayCard.show = show
         if not ok then error(err, 0) end
@@ -4301,29 +4304,50 @@ end
 
 -- The two Gil Rooks' X-Ray, the browser's pages replaced by notes of what was
 -- opened: `fn(open, opened, ids, lookUp)`, lookUp = a word looked up with no
--- card before it
-local function withTwoRooks(fn)
+-- card before it. opts: `ledger` = the X-Ray's list of names from earlier
+-- books, `unnumbered` = an X-Ray from before the entries had numbers, `section`
+-- = the two are in a section's X-Ray, and the book's own has a lane named after
+-- them alone
+local function withTwoRooks(fn, opts)
+    opts = opts or {}
     local versions, ids = sonVersions()
+    local data, sections = versions[2].data, {}
+    data[XrayParser.DORMANT_KEY] = opts.ledger
+    if opts.unnumbered then require("koassistant.xray.xray_entry").strip(data) end
+    if opts.section then
+        sections[1] = { key = "section_xray:2", label = "Part Two", data = { result = XrayParser.serialize(data) } }
+        local whole = KoaMock.xray("Mock Series 3")
+        entry(whole, "characters", "Gil Rook").name = "Gil Rook's Lane"
+        versions[2].data = whole
+    end
     local h = historyHarness(versions, 0.45)
     local had_dialogs = package.loaded["koassistant.ui.dialogs"]
     local had_guide = package.loaded["koassistant.xray.story_guide_import"]
     local had = {}
-    for _idx, name in ipairs({ "show", "showCategoryItems", "showItemDetail", "showSearchResults" }) do
+    for _idx, name in ipairs({ "show", "showCategoryItems", "showItemDetail", "showSearchResults", "showDormantList",
+            "_dormantRows", "showDormantDetail" }) do
         had[name] = rawget(XrayBrowser, name)
     end
     local saved_overlay_fn, saved_sections = ActionCache.matchOverlay, ActionCache.getSectionXrays
     ActionCache.matchOverlay = function() return {} end
-    ActionCache.getSectionXrays = function() return {} end
+    ActionCache.getSectionXrays = function() return sections end
     local ok, err = pcall(run, h, function()
         package.loaded["koassistant.xray.story_guide_import"] = { settle = function() end }
         package.loaded["koassistant.ui.dialogs"] = nil
         local Dialogs = require("koassistant.ui.dialogs")
         local XrayEntry = require("koassistant.xray.xray_entry")
         local file, opened = h.b.metadata.book_file, {}
-        XrayBrowser.show = function() opened[#opened + 1] = "the X-Ray" end
+        XrayBrowser.show = function(_self, _data, facts)
+            opened[#opened + 1] = facts and facts.scope and "the section's X-Ray" or "the X-Ray"
+        end
         XrayBrowser.showCategoryItems = function() end
-        XrayBrowser.showItemDetail = function(_self, item) opened[#opened + 1] = XrayEntry.idOf(item) end
+        XrayBrowser.showItemDetail = function(_self, item)
+            opened[#opened + 1] = XrayEntry.idOf(item) or item.description:find("bees", 1, true) and "the son" or "the father"
+        end
         XrayBrowser.showSearchResults = function(_self, query) opened[#opened + 1] = "the search for " .. query end
+        XrayBrowser.showDormantList = function() end
+        XrayBrowser._dormantRows = function() return {} end
+        XrayBrowser.showDormantDetail = function(_self, _place, stub) opened[#opened + 1] = stub.name .. ", " .. stub.category end
         fn(cardOpener(Dialogs, file), opened, ids, function(word)
             Dialogs.executeDirectAction({}, { id = "xray_lookup", text = "Look up", local_handler = "xray_lookup" },
                 word, { features = {} }, plugin, { document_path = file })
@@ -4341,7 +4365,7 @@ TestRunner:test("the card of a name one of the two alone has: its tap opens that
     withTwoRooks(function(open, opened, ids)
         local before = ui:top()
         local card = open("young Rook")
-        TestRunner:assertTrue(card.hit.others == nil, "nobody else is called that")
+        TestRunner:assertTrue(card.hit.choices == nil, "nobody else is called that")
         card.tap()
         TestRunner:assertEqual(list(opened), list({ "the X-Ray", ids.son }), "the son's page")
         open("the grafter").tap()
@@ -4351,10 +4375,61 @@ TestRunner:test("the card of a name one of the two alone has: its tap opens that
     end)
 end)
 
-TestRunner:test("the card of the name both have: its tap asks which, and the two rows can be told apart (B012)", function()
+TestRunner:test("the card of the name both have: a finger on one of them opens that one, though both have the very same name (B1049)", function()
+    withTwoRooks(function(open, opened, ids)
+        local before = ui:top()
+        local card = open("Gil Rook")
+        TestRunner:assertEqual(#(card.hit.choices or {}), 2, "both are on it")
+        card.tap(2)
+        TestRunner:assertEqual(list(opened), list({ "the X-Ray", ids.son }))
+        card.tap(1)
+        TestRunner:assertEqual(opened[4], ids.father)
+        TestRunner:assertTrue(ui:top() == before, "and nothing was asked")
+    end)
+end)
+
+TestRunner:test("a person and a word of the very same name, both from an earlier book: each one's card opens its own page", function()
+    local function known(category) return { name = "Keelson", category = category, source = "Mock Series 1", description = "Of the " .. category .. "." } end
+    withTwoRooks(function(open, opened)
+        local card = open("Keelson")
+        TestRunner:assertEqual(card.hit.source .. " " .. #card.hit.choices, "carried 2")
+        card.tap(2)
+        card.tap(1)
+        TestRunner:assertEqual(list(opened), "the X-Ray | Keelson, lexicon | the X-Ray | Keelson, characters")
+    end, { ledger = { known("characters"), known("lexicon") } })
+end)
+
+TestRunner:test("nor does it take numbers to open the right one of the two: an X-Ray from before them", function()
+    withTwoRooks(function(open, opened)
+        local card = open("Gil Rook")
+        TestRunner:assertEqual(#(card.hit.choices or {}), 2, "both are on it")
+        card.tap(2)
+        card.tap(1)
+        TestRunner:assertEqual(list(opened), "the X-Ray | the son | the X-Ray | the father")
+    end, { unnumbered = true })
+end)
+
+TestRunner:test("two of one name in a section's X-Ray: the tapped one opens there, and the question is about those two", function()
+    withTwoRooks(function(open, opened)
+        local card = open("Gil Rook")
+        TestRunner:assertEqual(card.hit.source .. " " .. #(card.hit.choices or {}), "section 2")
+        card.tap(2)
+        TestRunner:assertEqual(list(opened), "the section's X-Ray | the son")
+        card.tap()
+        local rows = ui:texts(ui:top())
+        TestRunner:assertEqual(#rows, 3, list(rows))
+        ui:tap(rows[1], ui:top())
+        TestRunner:assertEqual(list(opened), "the section's X-Ray | the son | the section's X-Ray | the father")
+        -- a name one of them alone has: that one at once, though the book's
+        -- own X-Ray has another entry with the word in its name
+        open("the grafter").tap()
+        TestRunner:assertEqual(opened[5] .. " | " .. opened[6], "the section's X-Ray | the father")
+    end, { unnumbered = true, section = true })
+end)
+
+TestRunner:test("a tap on that card that names neither asks which, and the two rows can be told apart (B012)", function()
     withTwoRooks(function(open, opened, ids)
         local card = open("Gil Rook")
-        TestRunner:assertEqual(#(card.hit.others or {}), 1, "the card knows of the other")
         card.tap()
         TestRunner:assertEqual(list(opened), "", "nothing is opened before the reader has chosen")
         local ask = ui:top()

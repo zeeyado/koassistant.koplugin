@@ -255,9 +255,11 @@ end)
 
 -- The card of a name that several entries hold showed the first of them, and
 -- nothing said that there was another (B012; the maintainer, 2026-08-18: a
--- nickname of two people "always opens the FIRST exact hit"). It says who else
--- the name can be, and that its tap asks which one.
-TestRunner:suite("a name several entries hold (B012)")
+-- nickname of two people "always opens the FIRST exact hit"). It shows who can
+-- be meant, each in one line, and a tap on one of them opens that one (B1049).
+-- Who stands first: test_xray_who.lua; the drawn card: the headless
+-- s41_xray_shared_name.
+TestRunner:suite("a name several entries hold (B012, B1049)")
 local XrayParser = require("koassistant.xray.xray_parser")
 local function put(data)
     local text = assert(XrayParser.serialize(data))
@@ -270,63 +272,113 @@ local function cardOf(words, opts)
 end
 local OLD = { name = "Old Marsh", aliases = { "the Keeper" }, role = "Lamp keeper", description = "Sat alone with the lamp. Says little." }
 local ELIAS = { name = "Elias Marsh", aliases = { "the Keeper" }, role = "Toll keeper", description = "Keeps the toll box." }
-local function carried(e)
-    return { name = e.name, aliases = e.aliases, category = "characters", role = e.role, description = e.description, source = "Vol 2" }
+local function carried(e, from)
+    return { name = e.name, aliases = e.aliases, category = "characters", role = e.role, description = e.description, source = from or "Vol 2" }
 end
-TestRunner:test("the card names the other, in both styles, and its tap asks", function()
+-- What a card of several says of each: its name, kind, where it is from, text
+local function told(c)
+    local out = {}
+    for i, e in ipairs(c.parts or {}) do
+        out[i] = e.name .. " · " .. e.kind .. (e.line and " [" .. e.line .. "]" or "") .. ": " .. e.body
+    end
+    return table.concat(out, " | ")
+end
+TestRunner:test("everybody who has the name, a line each, in both styles and in Plain Text", function()
     put({ characters = { OLD, ELIAS } })
     local hit, c = cardOf("the Keeper")
-    TestRunner:eq(hit.name, "Old Marsh", "the first is the one shown, as before")
-    TestRunner:eq(#hit.others, 1)
-    TestRunner:eq(c.shared, '"the Keeper" can also be: Elias Marsh')
-    TestRunner:eq(c.hint, "Tap to choose which one")
-    TestRunner:eq(XrayCard._cardContent(hit, { card_length = "full" }).hint, "Tap to choose which one", "a card that shows the whole entry too")
+    TestRunner:eq(#hit.choices .. " " .. tostring(hit.one_thing), "2 nil")
+    TestRunner:eq(hit.choices[2].name .. "/" .. hit.choices[2].query .. "/" .. hit.choices[2].source, "Elias Marsh/Elias Marsh/live",
+        "each is a hit of its own, asked for by its main name")
+    TestRunner:eq(told(c), "Old Marsh · Cast (Lamp keeper): Sat alone with the lamp. | Elias Marsh · Cast (Toll keeper): Keeps the toll box.")
+    TestRunner:eq(told(XrayCard._cardContent(hit, { card_length = "full" })), told(c), "in short, whatever Card Shows says")
     local small = '<p><span style="font-size:80%; color:#555555">'
-    TestRunner:eq(XrayCard._popupPage(c), "<p><strong>Old Marsh</strong> · Cast (Lamp keeper)</p>"
-        .. small .. '"the Keeper" can also be: Elias Marsh</span></p><p>Sat alone with the lamp.</p>'
-        .. small .. "Tap to choose which one</span></p>", "the popup")
-    TestRunner:eq(XrayCard._popupText(c), "**Old Marsh** · Cast (Lamp keeper)\n\n"
-        .. '"the Keeper" can also be: Elias Marsh\n\nSat alone with the lamp.\n\nTap to choose which one', "its Plain Text view")
-    local panel = XrayCard._footnotePage(c, {})
-    local a = panel:find('can also be: Elias Marsh', 1, true)
-    local b = panel:find("Sat alone with the lamp.", 1, true)
-    assert(a and b and a < b, "the panel says it above the text: " .. panel)
+    local function part(name, kind, text)
+        return '<p style="margin-bottom:0"><strong>' .. name .. "</strong> · " .. kind
+            .. '</p><p style="margin-top:0"><span style="font-size:85%">' .. text .. "</span></p>"
+    end
+    TestRunner:eq(XrayCard._popupPage(c), small .. '"the Keeper" can be one of these. Tap to choose.</span></p>'
+        .. part("Old Marsh", "Cast (Lamp keeper)", "Sat alone with the lamp.")
+        .. part("Elias Marsh", "Cast (Toll keeper)", "Keeps the toll box."), "the popup")
+    TestRunner:eq(XrayCard._popupText(c), '"the Keeper" can be one of these. Tap to choose.\n\n'
+        .. "**Old Marsh** · Cast (Lamp keeper)\nSat alone with the lamp.\n\n"
+        .. "**Elias Marsh** · Cast (Toll keeper)\nKeeps the toll box.", "its Plain Text view")
+    TestRunner:eq((XrayCard._footnotePage(c, {})), '<div class="koa-over">"the Keeper" can be one of these. Tap to choose.</div>'
+        .. '<div class="koa-part"><b>Old Marsh</b> · Cast (Lamp keeper)</div><div class="koa-who">Sat alone with the lamp.</div>'
+        .. '<div class="koa-part"><b>Elias Marsh</b> · Cast (Toll keeper)</div><div class="koa-who">Keeps the toll box.</div>', "the panel")
     -- a name of one of them alone
     hit, c = cardOf("Elias Marsh")
-    TestRunner:eq(hit.others, nil)
-    TestRunner:eq(c.shared, nil)
+    TestRunner:eq(hit.choices, nil)
+    TestRunner:eq(c.parts, nil)
     TestRunner:eq(c.hint, "Tap for the full entry")
 end)
-TestRunner:test("one of another category says which, one of the very same name how its text begins", function()
+TestRunner:test("what is said of each: a role of a whole line, or else the first sentence, no more than about two small lines", function()
+    local role = "Daughter of the old toll keeper, sister of the surveyor and mother of two"
+    local words = string.rep("over the hill and ", 20)
+    local arabic = string.rep("\216\179\217\132\217\133\217\137 ", 60)
     put({ characters = {
-        { name = "The Warden", description = "Walks the wall at night." },
-        { name = "The Warden", description = "The Warden who took the post after his brother, and never sleeps." },
-        { name = "Hale", aliases = { "the Warden" }, description = "Is called so in jest." },
-    }, locations = { { name = "Gatehouse", aliases = { "the Warden" }, description = "Stands in the north wall." } } })
-    local place = XrayParser.categoryLabel({ characters = {} }, "locations")
-    local _hit, c = cardOf("the Warden")
-    TestRunner:eq(c.shared, '"the Warden" can also be: The Warden (… who took the post after his…), Hale, Gatehouse (' .. place .. ")")
+        { name = "Ilse Marsh", aliases = { "the Keeper" }, role = role, description = "Trusts nobody." },
+        { name = "Jory Marsh", aliases = { "the Keeper" }, description = "Went " .. words .. "home. Slept." },
+        { name = "Omar Marsh", aliases = { "the Keeper" }, description = arabic },
+        { name = "Nan Marsh", aliases = { "the Keeper" } },
+    } })
+    local hit, c = cardOf("the Keeper")
+    TestRunner:eq(c.parts[1].kind .. ": " .. c.parts[1].body, "Cast: " .. role)
+    local cut = c.parts[2].body
+    TestRunner:eq(cut:sub(1, 22) .. " " .. cut:sub(-3), "Went over the hill and …")
+    assert(#cut > 120 and #cut <= 143 and ("Went " .. words):find(cut:sub(1, -4) .. " ", 1, true) == 1, "cut at a word: " .. cut)
+    local _all, letters = c.parts[3].body:gsub("[^\128-\191]", "")
+    assert(letters > 100 and letters <= 141, "letters, not bytes: " .. letters)
+    c = XrayCard._cardContent(hit, { shown = 4 })
+    TestRunner:eq(told({ parts = { c.parts[4] } }), "Nan Marsh · Cast: ", "somebody of whom nothing is written")
 end)
-TestRunner:test("more than three others are counted", function()
+TestRunner:test("three at most, the others counted", function()
     local people = {}
     for i = 1, 6 do people[i] = { name = "King " .. i, aliases = { "the king" }, description = "Rules." } end
     put({ characters = people })
     local hit, c = cardOf("the king")
-    TestRunner:eq(#hit.others, 5)
-    TestRunner:eq(c.shared, '"the king" can also be: King 2, King 3, King 4 and 2 more')
+    TestRunner:eq(#hit.choices, 6)
+    TestRunner:eq(#c.parts .. " and " .. c.more, "3 and 3")
+    assert(XrayCard._popupPage(c):find('and 3 more…</span></p>$'), XrayCard._popupPage(c))
+    assert(XrayCard._popupText(c):find("\n\nand 3 more…$"), XrayCard._popupText(c))
+    assert(XrayCard._footnotePage(c, {}):find('<div class="koa%-meta">and 3 more…</div>$'), (XrayCard._footnotePage(c, {})))
 end)
-TestRunner:test("a person carried from an earlier book counts too, beside an entry and beside another carried one", function()
+TestRunner:test("one thing listed in two categories: its card, the other listing named, and nothing to choose", function()
+    put({ characters = { OLD }, locations = { { name = "Salt Road", description = "The low road. It floods." } },
+        lexicon = { { term = "salt road", definition = "Any road the sea has been on." } } })
+    local hit, c = cardOf("Salt Road")
+    TestRunner:eq(tostring(hit.one_thing) .. " " .. #hit.choices, "true 2")
+    TestRunner:eq(c.parts, nil)
+    TestRunner:eq(XrayCard._popupText(c), "**Salt Road** · World\n\nAlso under Lexicon\n\nThe low road.")
+    TestRunner:eq(c.hint, "Tap for the full entry")
+    -- two people of the very same name are two, and so are a person and a place with a name of its own
+    put({ characters = { { name = "The Warden", description = "Walks the wall at night." }, { name = "The Warden", description = "His brother." } } })
+    hit, c = cardOf("the Warden")
+    TestRunner:eq(tostring(hit.one_thing) .. " " .. told(c), "nil The Warden · Cast: Walks the wall at night. | The Warden · Cast: His brother.")
+    put({ characters = { { name = "Hale", aliases = { "the Warden" }, description = "Is called so in jest." } },
+        locations = { { name = "Gatehouse", aliases = { "the Warden" }, description = "Stands in the north wall." } } })
+    hit, c = cardOf("the Warden")
+    TestRunner:eq(tostring(hit.one_thing) .. " " .. told(c), "nil Hale · Cast: Is called so in jest. | Gatehouse · World: Stands in the north wall.")
+end)
+TestRunner:test("people carried from an earlier book: said of each, or once where all of them are", function()
     put({ characters = { OLD }, __dormant = { carried(ELIAS) } })
     local hit, c = cardOf("the Keeper")
-    TestRunner:eq(hit.source, "live")
-    TestRunner:eq(c.shared, '"the Keeper" can also be: Elias Marsh')
+    TestRunner:eq(hit.choices[1].source .. " " .. hit.choices[2].source, "live carried")
+    TestRunner:eq(c.line, nil)
+    TestRunner:eq(told(c), "Old Marsh · Cast (Lamp keeper): Sat alone with the lamp. | "
+        .. "Elias Marsh · Cast (Toll keeper) [Carried from Vol 2]: Keeps the toll box.")
+    assert(XrayCard._popupText(c):find("**Elias Marsh** · Cast (Toll keeper)\nCarried from Vol 2\nKeeps the toll box.", 1, true), XrayCard._popupText(c))
+    assert(XrayCard._popupPage(c):find('</p><p style="margin:0"><span style="font-size:80%; color:#555555">Carried from Vol 2</span></p>'
+        .. '<p style="margin-top:0">', 1, true), XrayCard._popupPage(c))
+    assert(XrayCard._footnotePage(c, {}):find('</div><div class="koa-over">Carried from Vol 2</div><div class="koa-who">Keeps', 1, true),
+        (XrayCard._footnotePage(c, {})))
     put({ characters = { { name = "Tamsin Vael", description = "Minds the orchard." } }, __dormant = { carried(OLD), carried(ELIAS) } })
     hit, c = cardOf("the Keeper")
-    TestRunner:eq(hit.source, "carried")
-    TestRunner:eq(hit.name, "Old Marsh")
+    TestRunner:eq(hit.source .. " " .. hit.choices[2].stub_idx, "carried 2")
     TestRunner:eq(c.line, "Carried from Vol 2")
-    TestRunner:eq(c.shared, '"the Keeper" can also be: Elias Marsh')
-    TestRunner:eq(c.hint, "Tap to choose which one")
+    TestRunner:eq(told(c), "Old Marsh · Cast (Lamp keeper): Sat alone with the lamp. | Elias Marsh · Cast (Toll keeper): Keeps the toll box.")
+    assert(XrayCard._popupText(c):find("Tap to choose.\n\nCarried from Vol 2\n\n**Old Marsh**", 1, true), XrayCard._popupText(c))
+    assert(XrayCard._footnotePage(c, {}):find('choose.</div><div class="koa-over">Carried from Vol 2</div><div class="koa-part">', 1, true),
+        (XrayCard._footnotePage(c, {})))
 end)
 TestRunner:test("two in a section's X-Ray", function()
     assert(ActionCache.set(DOC, "_xray_section:Ch. 3", XrayParser.serialize({ characters = { OLD, ELIAS } }),
@@ -335,7 +387,7 @@ TestRunner:test("two in a section's X-Ray", function()
     local hit, c = cardOf("the Keeper")
     TestRunner:eq(hit.source, "section")
     TestRunner:eq(c.line, "From the section X-Ray: Ch. 3")
-    TestRunner:eq(c.shared, '"the Keeper" can also be: Elias Marsh')
+    TestRunner:eq(told(c), "Old Marsh · Cast (Lamp keeper): Sat alone with the lamp. | Elias Marsh · Cast (Toll keeper): Keeps the toll box.")
     ActionCache.clear(DOC, "_xray_section:Ch. 3")
 end)
 TestRunner:test("an upcoming entry says nothing of another: who else will be called that is ahead as well", function()
@@ -343,11 +395,20 @@ TestRunner:test("an upcoming entry says nothing of another: who else will be cal
     assert(ActionCache.pushXrayLadderRung(DOC, { result = XrayParser.serialize({ characters = { OLD, ELIAS } }),
         progress_decimal = 0.6, timestamp = 1700000650 }))
     local hit = cardOf("the Keeper", { position = 0.5 })
-    TestRunner:eq(hit.source, "ahead")
+    TestRunner:eq(hit.source .. " " .. tostring(hit.choices), "ahead nil")
     for _idx, stage in ipairs({ "name", "sentence" }) do
         local c = XrayCard._cardContent(hit, { stage = stage })
-        assert(c.shared == nil and not XrayCard._popupText(c):find("Elias", 1, true), stage)
+        assert(c.parts == nil and c.also_under == nil and not XrayCard._popupText(c):find("Elias", 1, true), stage)
     end
+end)
+TestRunner:test("a chat about words selected on it gets the text of each, under the name tapped", function()
+    put({ characters = { OLD, ELIAS }, __dormant = { carried({ name = "Vex Marsh", aliases = { "the Keeper" }, description = "Barks." }) } })
+    local hit, c = cardOf("the Keeper")
+    local window = XrayCard._windowFor(hit, c)
+    TestRunner:eq(window.entry.name, "the Keeper")
+    assert(window.text:find("Sat alone with the lamp. Says little.", 1, true) and window.text:find("Keeps the toll box.", 1, true), window.text)
+    assert(not window.text:find("Barks", 1, true), "never another book's")
+    TestRunner:eq(table.concat(window.kinds, ","), "book_text")
 end)
 TestRunner:test("the rows of a choice: what each is, and where two would read alike how their texts begin", function()
     local texts = XrayCard.choiceTexts({
@@ -604,11 +665,18 @@ local function linkBox()
         for n = 1, 9 do out[n] = { uri = "koaentry://" .. n, x0 = 0, y0 = n * 100, x1 = 50, y1 = n * 100 + 20 } end
         return out
     end } end }
-    function box.tap(n) box.html_link_tapped_callback(box:getLinkByPosition({ x = 10, y = n * 100 + 10 })) end
+    -- a finger at a height of the page: whether it was on a link
+    function box.touch(y)
+        local link = box:getLinkByPosition({ x = 10, y = y })
+        if link then box.html_link_tapped_callback(link) end
+        return link ~= nil
+    end
+    function box.tap(n) assert(box.touch(n * 100 + 10), "no link " .. n) end
     return box
 end
--- One card after the other in the style named: what each shows, and its taps
-local function cards(style, go)
+-- One card after the other in the style named: what each shows, and its taps.
+-- `pages(html)` = how many the panel's text takes, one unless said
+local function cards(style, go, pages)
     local MODULES = { "koassistant.ui.minimal_popup", "ui/widget/footnotewidget", "koassistant.ui.chatgptviewer" }
     local saved = {}
     for i, name in ipairs(MODULES) do saved[i] = package.loaded[name] end
@@ -625,7 +693,9 @@ local function cards(style, go)
     }
     package.loaded[MODULES[2]] = { new = function(_class, params)
         local box = linkBox()
+        box.page_count = pages and pages(params.html) or 1
         local panel = { htmlwidget = { htmlbox_widget = box, setTapScrollEnabled = function() end } }
+        function panel.free() panel.gone = true end
         now = { widget = panel, html = params.html, box = box, full = params.follow_callback }
         return panel
     end }
@@ -660,8 +730,83 @@ TestRunner:test("a tap on a name: that entry's card in this one's place, the ful
         now().full()
         TestRunner:eq(#full, 1)
         TestRunner:eq(full[1].name .. "/" .. full[1].query .. "/" .. full[1].source, "Edric Fenn/Edric Fenn/live")
-        TestRunner:eq(full[1].category_key .. " " .. tostring(full[1].others), "characters nil")
+        TestRunner:eq(full[1].category_key .. " " .. tostring(full[1].choices), "characters nil")
         assert(type(full[1].built_from) == "table", "what the X-Ray was built from goes with it")
+    end
+    touched(function()
+        cards("popup", walk)
+        cards("footnote", walk)
+    end)
+end)
+
+TestRunner:test("the card of several: a tap anywhere on one of them opens that one, on the line that counts the rest asks, and so does one above", function()
+    local people = {}
+    for i = 1, 5 do people[i] = person("King " .. i, "Ruler", "Rules with King 1 & a dog.", { "King 1 (heir)" }, { "the king" }) end
+    put({ characters = people })
+    local function walk(style, now, closed)
+        local full
+        local hit = assert(XrayCard.resolve(DOC, "the king", { include_ahead = false }))
+        local function show() full = nil XrayCard.show(hit, { style = style, features = {}, on_full = function(h) full = h end }) end
+        show()
+        assert(now().html:find('"the king" can be one of these. Tap the one you mean.', 1, true), now().html)
+        TestRunner:eq(select(2, now().html:gsub("<a ", "")), 9, "links: the three names and the last line, a word each")
+        assert(not now().html:find("Connections", 1, true), "no connections among several")
+        now().box.tap(2)
+        TestRunner:eq(full.name .. "/" .. full.query .. "/" .. tostring(full.choices) .. " " .. closed(), "King 2/King 2/nil 1")
+        show()
+        now().box.touch(290)
+        TestRunner:eq(full.name, "King 2", "a finger on the text under his name")
+        show()
+        now().box.tap(4)
+        TestRunner:eq(full.query .. " " .. #full.choices, "the king 5", "and 2 more: which of the five")
+        show()
+        TestRunner:eq(now().box.touch(50), false, "above the first name: the card's own tap")
+        now().full()
+        TestRunner:eq(full.query .. " " .. #full.choices, "the king 5")
+    end
+    touched(function()
+        cards("popup", walk)
+        cards("footnote", walk)
+    end)
+end)
+
+TestRunner:test("the panel: as many of them as stand on its one page, the others counted", function()
+    put({ characters = { OLD, ELIAS, person("Nan Marsh", nil, "Mends nets.", nil, { "the Keeper" }) } })
+    touched(function()
+        for room, says in pairs({ [3] = "Old Elias Nan ", [2] = "Old Elias and 1 more…", [0] = "Old and 2 more…" }) do
+            local built = 0
+            cards("footnote", function(style, now)
+                XrayCard.show(assert(XrayCard.resolve(DOC, "the Keeper", { include_ahead = false })), { style = style, features = {} })
+                local text = now().html:gsub("<[^>]*>", " ")
+                local out = ""
+                for _idx, name in ipairs({ "Old", "Elias", "Nan" }) do if text:find(name .. "%s+Marsh") then out = out .. name .. " " end end
+                TestRunner:eq(out .. (text:match("and%s+%d%s+more…") or ""):gsub("%s+", " "), says)
+                assert(not now().widget.gone, "the one shown is whole")
+                TestRunner:eq(built, room == 3 and 1 or room == 2 and 2 or 3, "built until it fits, or shows one")
+            end, function(html)
+                built = built + 1
+                return select(2, html:gsub("koa%-part", "")) > room and 2 or 1
+            end)
+        end
+    end)
+end)
+
+TestRunner:test("one thing in two categories: the line under its name leads to the other listing and back, and a tap opens the one shown", function()
+    put({ characters = { OLD }, locations = { person("Salt Road", nil, "The low road.") },
+        lexicon = { { term = "Salt road", definition = "Any road the sea has been on." } } })
+    local function walk(style, now)
+        local full
+        XrayCard.show(assert(XrayCard.resolve(DOC, "salt road", { include_ahead = false })),
+            { style = style, features = {}, on_full = function(h) full = h end })
+        assert(now().html:find("Also under " .. a(1, "Lexicon"), 1, true), now().html)
+        now().full()
+        TestRunner:eq(full.category_key .. " " .. tostring(full.choices), "locations nil", "nothing to choose")
+        now().box.tap(1)
+        assert(now().html:find("Any road the sea has been on.", 1, true) and not now().html:find("Also under", 1, true), now().html)
+        now().full()
+        TestRunner:eq(full.category_key, "lexicon")
+        now().box.tap(1)
+        assert(now().html:find("The low road.", 1, true) and now().html:find("Also under", 1, true), "and back: " .. now().html)
     end
     touched(function()
         cards("popup", walk)

@@ -22851,7 +22851,7 @@ function AskGPT:openXrayCard(query, opts)
   local XrayCard = require("koassistant.xray.xray_card")
   local ok, hit = pcall(XrayCard.resolve, file, query,
     { include_ahead = self:_xrayAheadEnabled(file),
-      position = self:_xrayReaderPosition(file) })
+      position = self:_xrayReaderPosition(file), ui = self.ui })
   if not ok or not hit then
     -- The exact gate said yes but the resolver disagreed (disk moved,
     -- parse hiccup): the old path handles it — incl. its no-result flows
@@ -22861,25 +22861,17 @@ function AskGPT:openXrayCard(query, opts)
   local self_ref = self
   local openFull
   openFull = function(h)
-    if h.others and h.source ~= "section" then
-      -- The name belongs to several entries, and the card said so (B012): the
-      -- lookup's own small window asks which one, among those of the X-Ray the
-      -- card is from (a section's name goes to the plain lookup, below)
+    if h.choices then
+      -- Several entries have the name, and the tap named none of them (it was
+      -- on no entry's part of the card, or no card came first; B012, B1049):
+      -- the lookup's own small window asks which one, among those of the X-Ray
+      -- the card is from
       if h.source == "predecessor" then
         Dialogs.predLookupHandled(self_ref.ui, h.query, configuration, self_ref, nil, nil, file)
       else
-        self_ref:_openXrayEntityDirect(h.query, { document_path = file, target = { choose = true } })
+        self_ref:_openXrayEntityDirect(h.query,
+          { document_path = file, target = { choose = true, section = h.section_key } })
       end
-      return
-    end
-    if h.source == "carried" then
-      -- Carried stub (S1, ref #90): its full page is the browser's
-      -- carried-entity detail — threaded through the lookup the way live
-      -- card targets are (consume-once transient, stale target re-searches)
-      self_ref:_openXrayEntityDirect(h.query, {
-        document_path = opts and opts.document_path or nil,
-        target = { carried = true, name = h.name },
-      })
       return
     end
     if h.source == "predecessor" then
@@ -22897,16 +22889,13 @@ function AskGPT:openXrayCard(query, opts)
       return
     end
     if h.source ~= "ahead" then
-      -- Live-main hits carry the resolved identity so "full entry" opens the
-      -- entity the CARD showed — two entries sharing a handle used to dump
-      -- this tap on an unranked search list (round 19); two entries of one
-      -- name are told apart by the number. Section hits keep the plain
-      -- lookup (their entity lives outside the main artifact).
+      -- The entry the CARD showed is told to the lookup, which opens that one
+      -- in the X-Ray it is from: two entries sharing a handle used to dump
+      -- this tap on an unranked search list (round 19). A carried one's full
+      -- page is the browser's carried-entity detail (S1, ref #90)
       self_ref:_openXrayEntityDirect(h.query, {
         document_path = opts and opts.document_path or nil,
-        target = h.source == "live"
-          and { category_key = h.category_key, name = h.name,
-            item_id = require("koassistant.xray.xray_entry").idOf(h.item) } or nil,
+        target = XrayCard.targetOf(h),
       })
       return
     end

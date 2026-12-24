@@ -157,7 +157,9 @@ local LARGER_REACH = 30
 --- @param on_name function(name, place): a name was tapped; `place` = where it
 ---   stands on the screen, { x, y, w, h }
 --- @param opts table|nil { close = true: never more than the smaller reach, for
----   a small text in which a tap beside the names does something of its own }
+---   a small text in which a tap beside the names does something of its own;
+---   parts = true: each name heads a part of the text, and a tap anywhere from
+---   its line down to the next name's is its own }
 function NameLinks:dress(box, on_name, opts)
     local places, of_page
     local function onPage(w)
@@ -175,6 +177,13 @@ function NameLinks:dress(box, on_name, opts)
         NameLinks.dots(bb, boxes)
     end
     box.getLinkByPosition = function(w, pos)
+        if opts and opts.parts then
+            local head
+            for _idx, p in ipairs(onPage(w)) do
+                if p.y0 <= pos.y and not (head and head.y0 > p.y0) then head = p end
+            end
+            return head
+        end
         local larger = not (opts and opts.close) and G_reader_settings:isTrue("larger_tap_area_to_follow_links")
         local reach = require("device").screen:scaleByDPI(larger and LARGER_REACH or REACH)
         local nearest, least = nil, reach * reach

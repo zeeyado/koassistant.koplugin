@@ -10,7 +10,7 @@
 --   * the dotted line there, painted over the finished page: the one painter
 --     of the marks in the book
 --   * a tap on a name, or just beside it, is its caller's; other links stay
---     the widget's
+--     the widget's; in a text in parts, a tap anywhere in a part
 -- What a screen shows of it: tests/scenarios/s28_xray_pages.lua (the pages) and
 -- s20_xray_card_popup.lua (the cards).
 --
@@ -204,6 +204,29 @@ TestRunner:test("a tap on a name or just beside it, the nearest one's; any other
         tapped = nil
         w.html_link_tapped_callback({ uri = "https://a.example/" })
         eq(tostring(tapped) .. " " .. table.concat(w.taps, ","), "nil https://a.example/", "another link goes where it went")
+    end)
+end)
+
+TestRunner:test("a text in parts, a name at the head of each: a tap is the part's it falls in, one above the first nobody's", function()
+    on({}, {}, function()
+        local links = NameLinks.new()
+        for _idx, name in ipairs({ "Osric Dunmere", "Gil", "Jory" }) do links:link(name, { name = name }) end
+        -- (the second one's name wrapped: its part starts at the first of its lines)
+        local w = widget({ { link("1.1", 0, 40, 50, 60), link("1.2", 55, 40, 120, 60), link("2.1", 150, 100, 190, 120), link("2.1", 0, 120, 20, 140),
+            link("3.1", 0, 200, 40, 220) } })
+        local tapped = {}
+        links:dress(w, function(name) tapped[#tapped + 1] = name.name end, { close = true, parts = true })
+        w:paintTo(w.bb, 0, 0)
+        local function at(x, y)
+            local l = w:getLinkByPosition({ x = x, y = y })
+            return l and l.name.name or "nobody"
+        end
+        eq(at(20, 10), "nobody")
+        eq(at(20, 40) .. ", " .. at(500, 99) .. ", " .. at(400, 100) .. ", " .. at(300, 199) .. ", " .. at(10, 5000),
+            "Osric Dunmere, Osric Dunmere, Gil, Gil, Jory")
+        w.html_link_tapped_callback(w:getLinkByPosition({ x = 300, y = 170 }))
+        eq(table.concat(tapped, ","), "Gil")
+        TestRunner:assertTrue(#w.painted > 1, "the names have their dotted lines")
     end)
 end)
 

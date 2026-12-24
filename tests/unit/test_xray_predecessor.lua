@@ -194,7 +194,12 @@ TestRunner:test("Upcoming Entities off: pred tier stays, hint and peek stand dow
         nil, "peek stood down")
 end)
 
-TestRunner:test("a name that several entries of the earlier book hold: the card says who else it can be (B012)", function()
+TestRunner:test("a name that several entries of the earlier book hold: the card shows them all, and where they are from once (B012, B1049)", function()
+    local function told(hit)
+        local c, out = XrayCard._cardContent(hit, {}), {}
+        for i, e in ipairs(c.parts or {}) do out[i] = e.name .. (e.line and " [" .. e.line .. "]" or "") end
+        return table.concat(out, ", ") .. " / " .. tostring(c.line)
+    end
     local two = '{"characters":[{"name":"Petra Lund","role":"Innkeeper","description":"Keeps the crossing inn and hears everything twice."},'
         .. '{"name":"Old Lund","aliases":["Petra Lund"],"description":"Her mother, of the same name."}],'
         .. '"lexicon":[{"term":"salt road","definition":"The low road that shows only at ebb."}],'
@@ -204,11 +209,12 @@ TestRunner:test("a name that several entries of the earlier book hold: the card 
     local hit = XrayCard.resolve(VOL3, "Petra Lund", { position = 0.5 })
     TestRunner:eq(hit and hit.source, "predecessor")
     TestRunner:eq(hit.name, "Petra Lund", "her own name before a nickname of another")
-    TestRunner:eq(XrayCard._cardContent(hit, {}).shared, '"Petra Lund" can also be: Old Lund')
+    TestRunner:eq(told(hit), "Petra Lund, Old Lund / From " .. hit.pred_title .. "'s X-Ray")
+    TestRunner:eq(hit.choices[2].pred_file .. " " .. hit.choices[2].source, VOL2 .. " predecessor", "each opens as that book's")
     hit = XrayCard.resolve(VOL3, "the lamplighter", { position = 0.5 })
     TestRunner:eq(hit and hit.pred_stub, true)
-    TestRunner:eq(XrayCard._cardContent(hit, {}).shared, '"the lamplighter" can also be: Dell')
-    TestRunner:eq(XrayCard.resolve(VOL3, "salt road", { position = 0.5 }).others, nil, "a name of one alone")
+    TestRunner:eq(told(hit), "Wick, Dell / Carried from Volume One")
+    TestRunner:eq(XrayCard.resolve(VOL3, "salt road", { position = 0.5 }).choices, nil, "a name of one alone")
     assert(ActionCache.setXrayCache(VOL2, VOL2_JSON, 1.0, { model = "m", used_book_text = true }))
 end)
 
