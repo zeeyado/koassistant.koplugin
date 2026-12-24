@@ -12973,30 +12973,6 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
         })
       end)
     end
-    -- Send book info off in the window this was opened from, and a pick that
-    -- does not follow it (B1013): why, and the way to the setting it follows
-    local name_warning = BookSettings.xrayBookInfoWarning(self_ref.ui.doc_settings,
-      self_ref.settings:readSetting("features"), cr.delivery, window_book_info)
-    if name_warning then
-      tapLine(name_warning.line, function()
-        local why
-        why = ButtonDialog:new{
-          title = name_warning.text,
-          buttons = {
-            {{ text = _("Change for this book…"), callback = function()
-              UIManager:close(why)
-              UIManager:close(current_dialog)
-              BookSettings.showBookInfoPicker({
-                ui = self_ref.ui, plugin = self_ref, target_override = "book",
-                on_close = function() buildAndShow() end,
-              })
-            end }},
-            {{ text = _("Close"), id = "close", callback = function() UIManager:close(why) end }},
-          },
-        }
-        UIManager:show(why)
-      end)
-    end
     -- A fast model with a big ask (B747): a warning, not a choice
     local model_warning = BookSettings.xraySmallModelWarning(self_ref, action, cr.delivery,
       (mode == "extend" and not pick_rebuild and not force_rebuild) and base_entry or nil)

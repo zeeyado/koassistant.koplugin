@@ -435,28 +435,6 @@ function BookSettings.xrayProtectionLine(doc_settings, features)
     return note .. " " .. _("Tap to change."), case
 end
 
---- The form's warning when the chat window it was opened from has Send book
---- info off and the pick is "as I read", or nil (B1013): those checkpoints
---- come from no window, so they go by the Book info setting, where every
---- other pick keeps the window's choice. One grey line, its sentence and the
---- way to the setting a tap away. Nothing where the setting is None: then
---- they name nothing either.
---- @param doc_settings table|nil the book's settings
---- @param features table|nil the saved features
---- @param delivery string|nil the form's pick
---- @param window_book_info boolean|nil the window's Send book info (false = off)
---- @return table|nil { line = string, text = string }
-function BookSettings.xrayBookInfoWarning(doc_settings, features, delivery, window_book_info)
-    if delivery ~= "follow" or window_book_info ~= false then return nil end
-    local level = BookSettings.resolveBookInfoLevel(doc_settings, features)
-    if level == "none" then return nil end
-    return {
-        line = _("⚠ These checkpoints name the book. Tap for more."),
-        text = T(_("You turned Send book info off in the chat window, but checkpoints built as you read go by the Book info setting, now \"%1\". Set it to None to keep the book's name out of them."),
-            BookSettings.bookInfoLabel(level)),
-    }
-end
-
 --- The grey text under the X-Ray creation form's Build rows: what the picked
 --- way to build gives, in two or three short sentences, and the facts that
 --- change a decision about money or about the saved X-Ray. Pure. The text had

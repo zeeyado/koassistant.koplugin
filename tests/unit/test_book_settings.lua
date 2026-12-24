@@ -1457,35 +1457,6 @@ TestRunner:test("xraySmallModelWarning: the form's own call, the model the X-Ray
         "and no button of the dials carries help or a warning")
 end)
 
--- A build "as I read" comes from no window: started from one whose Send book
--- info is off, the form says that its checkpoints name the book all the same
-TestRunner:test("xrayBookInfoWarning: as I read, from a window with Send book info off (B1013)", function()
-    local warning = BookSettings.xrayBookInfoWarning
-    local w = warning(fakeDocSettings({}), {}, "follow", false)
-    truthy(w and #w.line <= WARN_LINE_MAX and w.line:find("^\226\154\160 These checkpoints name the book") ~= nil,
-        "one short grey line that starts with the warning sign: " .. tostring(w and w.line))
-    truthy(w.text:find("Title & author", 1, true) ~= nil and #w.text <= 220,
-        "its message names the setting's value, in two sentences: " .. #w.text)
-    truthy(not w.text:find("\226\128\148", 1, true), "no em dash")
-    w = warning(fakeDocSettings({ koassistant_book_info_level = "title" }), { book_info_in_chat = "none" }, "follow", false)
-    truthy(w and w.text:find("Title only", 1, true) ~= nil, "the book's own value is the one they go by")
-    -- nothing to warn of
-    TestRunner:assertEqual(warning(fakeDocSettings({}), { book_info_in_chat = "none" }, "follow", false), nil, "None for all books")
-    TestRunner:assertEqual(warning(fakeDocSettings({ koassistant_book_info_level = "none" }), {}, "follow", false), nil,
-        "None for this book")
-    for _i, delivery in ipairs({ "checkpoints", "one_bg", "one" }) do
-        TestRunner:assertEqual(warning(fakeDocSettings({}), {}, delivery, false), nil, delivery .. " keeps the window's choice")
-    end
-    TestRunner:assertEqual(warning(fakeDocSettings({}), {}, "follow", true), nil, "the switch on")
-    TestRunner:assertEqual(warning(fakeDocSettings({}), {}, "follow", nil), nil, "from no window")
-    local fh = assert(io.open("main.lua", "r"))
-    local src = fh:read("*a")
-    fh:close()
-    truthy(src:find('BookSettings.xrayBookInfoWarning(self_ref.ui.doc_settings,\n      self_ref.settings:readSetting("features"), cr.delivery, window_book_info)', 1, true) ~= nil,
-        "the form asks with the window's switch and its own pick")
-    truthy(src:find("tapLine(name_warning.line, function()", 1, true) ~= nil, "and shows it as its other grey lines")
-end)
-
 -- The form's text budget. The maintainer, 2026-11-20: "too much information,
 -- causing you to have to scroll. explanatory text is too long, must be more
 -- concise"; and 2026-11-21, of the cut that left one sentence and put the
