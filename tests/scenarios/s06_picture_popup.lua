@@ -5,9 +5,11 @@
 -- form's dials show theirs ("Shape: Portrait ▾", a tap opens its list):
 -- Prompt (Write the prompt with AI), Style beside Layout (how it is drawn,
 -- what kind of picture: B882), Shape beside Detail, the provider beside the
--- model that draws; Generate at the foot. A pick is the setting, a book's own
--- Style or Layout is marked (book); the note and the entries go with this
--- picture only. The entry
+-- model that draws; Generate at the foot, and beside it Generate in background
+-- (B930: the picture is made behind the page from its start; a full list of
+-- background tasks is said at the tap, and the popup stays). A pick is the
+-- setting, a book's own Style or Layout is marked (book); the note and the
+-- entries go with this picture only. The entry
 -- list: the picked, the suggested, then each category, a carried entry
 -- naming its book, and closing it keeps what is ticked. The long-press
 -- offers no run buttons. Illustrate… and a gallery picture's Image
@@ -54,6 +56,21 @@ local function picksButton()
     end
 end
 
+-- The two buttons that draw, as the popup has them: their words, whether
+-- KOReader drew one in a smaller font than the other, and their place
+local function drawButtons(in_background, in_window)
+    local out = {}
+    for _idx, b in ipairs(S.buttons()) do
+        local key = b.text == in_background and "away" or b.text == in_window and "here" or nil
+        if key then
+            local label = b.button.label_widget
+            out[key] = { size = label and label.face and label.face.orig_size, shrunk = b.button.did_truncation_tweaks == true,
+                x = b.button.dimen.x, y = b.button.dimen.y }
+        end
+    end
+    return out
+end
+
 local passage = "Gil Rook handed Tamsin the knife by way of hello."
 S.chapter("The Grafter")
 
@@ -84,7 +101,14 @@ local DEFAULT_IMAGE_MODEL = require("koassistant.request.model_lists")._image_mo
 S.check(all:find("Provider: OpenAI ▾ | Model: " .. DEFAULT_IMAGE_MODEL .. " ▾", 1, true) ~= nil,
     "the provider and the model that draw (" .. DEFAULT_IMAGE_MODEL .. ")")
 S.check(not all:find("Write the prompt with AI", 1, true), "no check box: the Prompt dial says it")
-S.check(all:find("Generate", 1, true) ~= nil, "Generate at the foot")
+S.check(all:find("| Generate in background | Generate$") ~= nil, "at the foot: Generate in background, and Generate")
+do
+    S.UIManager:forceRePaint()
+    local b = drawButtons("Generate in background", "Generate")
+    S.check(b.away and b.here and b.away.y == b.here.y and b.away.x < b.here.x, "side by side, Generate on the right")
+    S.check(b.away and b.here and not b.away.shrunk and not b.here.shrunk and b.away.size == b.here.size,
+        "both words at one size (" .. tostring(b.away and b.away.size) .. ", " .. tostring(b.here and b.here.size) .. ")")
+end
 S.check(drawn == nil, "nothing drawn yet")
 local frame = S.top()._frame
 S.note("popup height:", frame.dimen.h, "of", S.Screen:getHeight())
@@ -245,6 +269,7 @@ S.tap("Generate")
 S.check(drawn ~= nil and drawn.text == passage, "Generate draws the passage")
 S.check(drawn and drawn.gen_opts.note == "at dusk, Jory at the gate", "with the note")
 S.check(drawn and table.concat(drawn.gen_opts.picked or {}, "|") == "Gil Rook|Hollowmere", "with the list")
+S.check(drawn and not drawn.gen_opts.start_away, "waited for in its window")
 S.check(S.top() == ui, "the popup is gone")
 
 -- ── The next tap starts afresh ──
@@ -254,6 +279,38 @@ S.settle()
 S.check(S.find("Add a note…") ~= nil and S.find("X-Ray entries: Gil Rook ▾") ~= nil,
     "the next picture starts with no note, the entries as its passage names them")
 S.check(S.find("Style: Watercolor ▾") ~= nil, "but the style stays as picked")
+
+-- ── Generate in background: the same picture, behind the page ──
+do
+    local BackgroundTasks = require("koassistant.ui.background_tasks")
+    -- the long-press: how the reader is told, for pictures
+    local popup_window = S.top()
+    S.hold("Generate in background")
+    S.check(S.top() ~= popup_window and S.top().title == "When a picture is ready"
+        and table.concat(S.texts(), " | ") == "✓ Ask (View / Later) | Notify | Close",
+        "its long-press asks how to tell you: " .. table.concat(S.texts(), " | "))
+    S.shot("background_long_press")
+    S.tap("Close")
+    S.check(S.top() == popup_window and drawn == nil, "closed: the popup again, nothing drawn")
+    -- no room: said at the tap, before anything is asked, and the popup stays
+    local hasRoom = BackgroundTasks.hasRoom
+    BackgroundTasks.hasRoom = function() return false, 4 end
+    S.tap("Generate in background")
+    S.check(S.top().text == "4 tasks are already running in the background. Start this one when one of them has finished, "
+        .. "or tap \"Generate\" and wait for it in its window.", "a full list is said, naming the button beside it")
+    S.shot("background_full")
+    BackgroundTasks.hasRoom = hasRoom
+    S.UIManager:close(S.top())
+    S.settle()
+    S.check(S.top() == popup_window and drawn == nil, "the popup stays, nothing drawn")
+    S.tap("Generate in background")
+    S.check(drawn and drawn.text == passage and drawn.gen_opts.start_away == true,
+        "a tap draws the passage, started behind the page")
+    S.check(S.top() == ui, "and the popup is gone")
+    drawn = nil
+    Dialogs.executeDirectAction(ui, Actions.highlight.image_gen, passage, S.plugin.configuration, S.plugin)
+    S.settle()
+end
 
 -- ── Every exit closes it and draws nothing: the X, a tap outside, Back ──
 local Event = require("ui/event")
@@ -321,9 +378,23 @@ S.note("Illustrate:", all)
 S.check(title() == "Illustrate \"Gil Rook\"", "Illustrate… opens the picture popup")
 S.check(all:find("Add a note…", 1, true) and not all:find("X-Ray", 1, true),
     "a note, no entries (the entry is the subject)")
+S.check(all:find("| Illustrate in background | Illustrate$") ~= nil, "Illustrate in background beside Illustrate")
+do
+    S.UIManager:forceRePaint()
+    local b = drawButtons("Illustrate in background", "Illustrate")
+    S.check(b.away and b.here and not b.away.shrunk and not b.here.shrunk and b.away.size == b.here.size,
+        "both words at one size (" .. tostring(b.away and b.away.size) .. ", " .. tostring(b.here and b.here.size) .. ")")
+end
 S.shot("illustrate")
+S.tap("Illustrate in background")
+S.check(drawn and drawn.gen_opts.entry and drawn.gen_opts.entry.name == "Gil Rook" and drawn.gen_opts.start_away == true,
+    "Illustrate in background draws the entry behind the page")
+drawn = nil
+XrayBrowser:_illustrate(gil, "characters")
+S.settle()
 S.tap("Illustrate")
-S.check(drawn and drawn.gen_opts.entry and drawn.gen_opts.entry.name == "Gil Rook", "Illustrate draws the entry")
+S.check(drawn and drawn.gen_opts.entry and drawn.gen_opts.entry.name == "Gil Rook" and not drawn.gen_opts.start_away,
+    "Illustrate draws the entry, waited for in its window")
 S.closeAll()
 
 -- ── Carried entries: named, listed with their book, picked like the book's own ──
@@ -443,7 +514,7 @@ S.check(title() == "Image settings" and not all:find("Add a note", 1, true)
     and not all:find("Prompt:", 1, true), "the gallery's: settings only, no prompt to write")
 S.check(all:find("Style: Watercolor ▾ | Layout: One scene ▾ | Shape:", 1, true) ~= nil,
     "the Style beside the Layout there too")
-S.check(all:find("Regenerate and replace", 1, true) ~= nil, "with the two Regenerates")
+S.check(all:find("| Regenerate | Regenerate and replace$") ~= nil, "with the two Regenerates, and no start behind the page")
 S.shot("image_settings")
 S.closeAll()
 

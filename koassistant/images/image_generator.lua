@@ -3518,7 +3518,8 @@ end
 --- same way: the writer reads it (so there is one for this picture, whatever
 --- the setting says), and it is required, being there for this very picture.
 --- opts.back opens the picture's popup again with all it had: after a Cancel,
---- and under a refusal.
+--- and under a refusal. opts.start_away = the reader started it behind the page
+--- (the popup's Generate in background): the same questions, then no window.
 function ImageGenerator._askAndRun(provider, description, config_table, settings, book_info, opts)
     local PromptWriter = require("koassistant.images.prompt_writer")
     local Gates = require("koassistant.request.privacy_gates")
@@ -3684,7 +3685,13 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     -- The run, after what a picture of a page shows was said once (it goes by
     -- the text around what you tap, on Allow as shipped: DataAccess)
     local function run()
-        local function go() protected(ImageGenerator._run, st) end
+        -- (a question may have stood for minutes: the network first. A run
+        -- started behind the page is in the background list from its first
+        -- request on, and a "no" to KOReader's own question about Wi-Fi there
+        -- would leave its row for good)
+        local function go()
+            require("ui/network/manager"):runWhenConnected(function() protected(ImageGenerator._run, st) end)
+        end
         if not DataAccess.pictureNotice(plugin, { records = pictures, provider_name = who,
                 action_name = action_name, run_label = _("Generate"), on_cancel = opts.back }, go) then
             go()
@@ -3866,7 +3873,11 @@ function ImageGenerator._run(st)
     -- the run is on its way; bg.flight = the request on the wire, which a
     -- sleep must be able to stop and send again (bg.sleep, bg.wake). One
     -- table, for the closures below (60 upvalues a function).
-    local bg = { hidden = false }
+    -- A run the reader started behind the page has that tap behind it: it
+    -- leaves as its first request goes out (setPhase). Read once: a further
+    -- try is asked for in a notice, and has its window.
+    local bg = { hidden = false, start_away = opts.start_away }
+    opts.start_away = nil
     local function leaveBackground()
         if not bg.task then return end
         local task = bg.task
@@ -3933,6 +3944,10 @@ function ImageGenerator._run(st)
     end
     local function setPhase(text)
         phase_text = text
+        if bg.start_away then
+            bg.start_away = nil
+            sendToBackground()
+        end
         if bg.hidden then
             -- no window: the phase is kept for the list of background tasks
             if bg.task then bg.task:setPhase(text) end

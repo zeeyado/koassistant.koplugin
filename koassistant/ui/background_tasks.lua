@@ -82,8 +82,7 @@ BackgroundTasks.WAYS = {
 -- The kinds of result. `setting` = the features key of the kind's row on
 -- Settings → Chat & Export → Background Tasks, `default` = that row's shipped
 -- choice where it is not the question; the rest is every word of the kind,
--- once (`failed` and `paused` only for a kind the list itself sends again;
--- `sleep_stops` in place of MAX_SLEEP_STOPS where it is another number).
+-- once (`failed` and `paused` only for a kind the list itself sends again).
 -- Every function that takes a subject is also handed the task's name (the
 -- action that made the result), which only a kind of many actions uses
 -- (`withAction`: the two in one, for a kind whose results may have no action).
@@ -168,9 +167,6 @@ local KINDS = {
     -- saved there is the reader's Auto-save setting (`unsaved`).
     chat = {
         setting = "background_ready_chat",
-        -- Not sent again by itself after a sleep: a second send may be paid
-        -- for as well, and that is ruled for the other kinds alone
-        sleep_stops = 1,
         sent = function() return _("You will be told when the answer is ready.") end,
         row = function(title, name) return withAction(title, name or _("Chat")) end,
         ready = function(title, name)
@@ -186,7 +182,7 @@ local KINDS = {
                 withAction(title, name))
         end,
         paused = function(title, name)
-            return T(_("The answer made in the background (%1) was stopped by the device's sleep.\n\nIt was not sent again, since a provider may charge for every send. Resume it from Background tasks."),
+            return T(_("The answer made in the background (%1) was stopped by the device's sleep more than once.\n\nIt was not sent again, since a provider may charge for every send. Resume it from Background tasks."),
                 withAction(title, name))
         end,
         already = function()
@@ -244,9 +240,9 @@ local function unaskedMessage(text)
 end
 
 -- Whether the next send of a task a sleep stopped is the reader's (Resume)
--- and no longer the list's: the kind's own number of stops, or the shared one
+-- and no longer the list's
 local function resumeOnly(task)
-    return task.sleeps >= (KINDS[task.kind].sleep_stops or BackgroundTasks.MAX_SLEEP_STOPS)
+    return task.sleeps >= BackgroundTasks.MAX_SLEEP_STOPS
 end
 
 -- A subject on one line, within max_bytes: cut on a whole character, and on
@@ -369,13 +365,14 @@ end
 
 --- Whether a run can be started behind the page now. A full list is said
 --- before anything is asked or sent: nothing has started, and the reader can
---- still wait for the run in its window (Run).
-function BackgroundTasks.canStart()
+--- still wait for the run in its window.
+--- @param in_window string the words of the button that starts it there
+function BackgroundTasks.canStart(in_window)
     local room, running = BackgroundTasks.hasRoom()
     if room then return true end
     require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
-        text = T(_("%1 tasks are already running in the background. Start this one when one of them has finished, or tap Run and wait for it in its window."),
-            running),
+        text = T(_("%1 tasks are already running in the background. Start this one when one of them has finished, or tap \"%2\" and wait for it in its window."),
+            running, in_window),
     })
     return false
 end
@@ -989,8 +986,7 @@ local function stateLine(task)
     end
     if task.state == "ready" then return _("Ready.") end
     if task.state == "paused" or (task.state == "waiting" and resumeOnly(task)) then
-        return task.sleeps > 1 and _("Stopped by the device's sleep more than once. Resume sends it again.")
-            or _("Stopped by the device's sleep. Resume sends it again.")
+        return _("Stopped by the device's sleep more than once. Resume sends it again.")
     end
     if task.state == "waiting" then
         return _("Stopped by the device's sleep. It is sent again when Wi-Fi is back. Resume connects and sends it now.")
@@ -1224,9 +1220,9 @@ function BackgroundTasks.onSuspend()
 end
 
 --- Wi-Fi is back: what the sleep stopped is sent again, a few seconds later
---- and only with the radio on. A task the sleep stopped as often as its kind
---- allows (`resumeOnly`) is not sent again by itself: its row offers Resume,
---- and the reader is told.
+--- and only with the radio on. A task the sleep stopped MAX_SLEEP_STOPS times
+--- (`resumeOnly`) is not sent again by itself: its row offers Resume, and the
+--- reader is told.
 --- A run with an engine of its own is left to that engine here as well.
 function BackgroundTasks.onNetworkConnected()
     local waiting = false

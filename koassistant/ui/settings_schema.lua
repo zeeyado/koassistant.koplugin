@@ -715,7 +715,7 @@ local SettingsSchema = {
                             path = "features.background_ready_picture",
                             default = "ask",
                             options = require("koassistant.ui.background_tasks").WAYS,
-                            help_text = _("While a picture is being made, its window has a Background button beside Stop: tap it to go on reading. This row says how you are told when such a picture is ready.\n\nAsk: a question with View and Later. Later keeps the picture under Background tasks, a row the Quick Actions and Quick Settings panels show while something runs or waits there.\n\nNotify: one line at the top of the page, and the picture waits under Background tasks.\n\nThe same choice is behind a long-press on the Background button."),
+                            help_text = _("While a picture is being made, its window has a Background button beside Stop: tap it to go on reading. The popup you start a picture from also has Generate in background (Illustrate in background for an X-Ray entry), which starts the picture without a window. This row says how you are told when such a picture is ready.\n\nAsk: a question with View and Later. Later keeps the picture under Background tasks, a row the Quick Actions and Quick Settings panels show while something runs or waits there.\n\nNotify: one line at the top of the page, and the picture waits under Background tasks.\n\nThe same choice is behind a long-press on the Background button and on Generate in background."),
                         },
                         {
                             id = "background_ready_xray",

@@ -10744,7 +10744,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
         kind = saved and "artifact" or "chat",
         text = _("Run in background"),
         on_background = function()
-          if not BackgroundTasks.canStart() then return end
+          if not BackgroundTasks.canStart(_("Run")) then return end
           in_background = true
           action_buttons:getButtonById("run").callback()
         end,

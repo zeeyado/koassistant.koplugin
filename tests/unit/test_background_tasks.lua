@@ -213,7 +213,7 @@ TestRunner:test("a device short of memory: two always have room, one more only w
     _three, third = run("three")
     TestRunner:assertTrue(third ~= nil, "with enough memory free it goes")
     memory.free = BackgroundTasks.SPARE_MEMORY - 1
-    TestRunner:assertFalse(BackgroundTasks.canStart(), "and with less again no fourth starts")
+    TestRunner:assertFalse(BackgroundTasks.canStart("Run"), "and with less again no fourth starts")
     TestRunner:assertEqual(last("message").text:match("^%d+ tasks are already running"), "3 tasks are already running",
         "the message counts what is running")
 end)
@@ -560,15 +560,15 @@ end)
 
 TestRunner:test("a full list is said before a start behind the page asks or sends anything", function()
     fresh()
-    TestRunner:assertTrue(BackgroundTasks.canStart(), "an empty list has room")
+    TestRunner:assertTrue(BackgroundTasks.canStart("Run"), "an empty list has room")
     TestRunner:assertEqual(#shown, 0, "and nothing is said")
     local newest = fill()
-    TestRunner:assertFalse(BackgroundTasks.canStart(), "four on their way: no")
+    TestRunner:assertFalse(BackgroundTasks.canStart("Generate"), "four on their way: no")
     TestRunner:assertEqual(last("message").text,
-        "4 tasks are already running in the background. Start this one when one of them has finished, or tap Run and wait for it in its window.",
-        "what the reader can do")
+        "4 tasks are already running in the background. Start this one when one of them has finished, or tap \"Generate\" and wait for it in its window.",
+        "what the reader can do, by the name of the button beside")
     newest:ready({ view = function() end })
-    TestRunner:assertTrue(BackgroundTasks.canStart(), "a finished one that waits to be opened takes no room")
+    TestRunner:assertTrue(BackgroundTasks.canStart("Run"), "a finished one that waits to be opened takes no room")
 end)
 
 suite("A device that sleeps")
@@ -2001,7 +2001,7 @@ TestRunner:test("the hand-off runs: the scope popup starts an answer in the back
         fill()
         row[1].callback()
         TestRunner:assertEqual(#ran, 0, "the popup stays: nothing was asked or sent")
-        TestRunner:assertTrue(last("message").text:find("or tap Run and wait for it in its window.", 1, true) ~= nil, "and says what to do")
+        TestRunner:assertTrue(last("message").text:find('or tap "Run" and wait for it in its window.', 1, true) ~= nil, "and says what to do")
         row[2].callback()
         TestRunner:assertEqual(ran[1], "in its window", "Run still runs")
     end)
@@ -2236,14 +2236,17 @@ TestRunner:test("the plugin's sleep and reconnect handlers reach the list before
         "before the open-book gate: a run goes on in the file browser")
 end)
 
-TestRunner:test("one Background button: the waiting windows take it from the list's module", function()
+TestRunner:test("one Background button: the waiting windows and the popups take it from the list's module", function()
     local stream = source("koassistant/request/stream_handler.lua")
     TestRunner:assertTrue(stream:find('require("koassistant.ui.background_tasks").button(', 1, true) ~= nil,
         "the status window's button")
+    for _idx, rel in ipairs({ "main.lua", "koassistant/images/image_options.lua" }) do
+        TestRunner:assertTrue(source(rel):find("BackgroundTasks.button({", 1, true) ~= nil, rel .. ": the popup's second button")
+    end
     local own = {}
     for _idx, rel in ipairs({ "koassistant/request/stream_handler.lua", "koassistant/request/gpt_query.lua",
             "koassistant/images/image_generator.lua", "koassistant/tools/book_tool_runner.lua",
-            "koassistant/ui/dialogs.lua" }) do
+            "koassistant/ui/dialogs.lua", "koassistant/images/image_options.lua", "main.lua" }) do
         if source(rel):find('id = "background"', 1, true) then own[#own + 1] = rel end
     end
     TestRunner:assertEqual(table.concat(own, ", "), "", "a window that builds the button itself")

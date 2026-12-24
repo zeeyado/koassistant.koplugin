@@ -1020,7 +1020,9 @@ local function runAll()
             sh = package.loaded["koassistant.request.stream_handler"],
             show = UIManager.show, unschedule = UIManager.unschedule,
             run = ffiutil.runInSubProcess, build = ImageGenerator.buildRequest,
+            network = package.loaded["ui/network/manager"],
         }
+        package.loaded["ui/network/manager"] = { runWhenConnected = function(_self, run) run() end }
         UIManager.unschedule = function() end
         local cap = { shown = {} }
         package.loaded["koassistant.request.gpt_query"] = {
@@ -1047,6 +1049,7 @@ local function runAll()
         local ok, err = pcall(fn, cap)
         package.loaded["koassistant.request.gpt_query"] = saved.gq
         package.loaded["koassistant.request.stream_handler"] = saved.sh
+        package.loaded["ui/network/manager"] = saved.network
         UIManager.show, ffiutil.runInSubProcess, ImageGenerator.buildRequest = saved.show, saved.run, saved.build
         UIManager.unschedule = saved.unschedule
         if not ok then error(err, 0) end
@@ -6413,6 +6416,95 @@ local function runAll()
                 end
             end)
         end)
+        -- Generate in background, as the picture popup starts it
+        local function startAway(description, features, opts)
+            opts = opts or {}
+            opts.start_away = true
+            ImageGenerator._askAndRun("openai", description or "Mara ran to the rocks.", config(features), mockSettings({}), nil, opts)
+            return opts
+        end
+        TestRunner:test("started behind the page: in the list from its first request, no window at any step, and the reader is told", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                for _idx, writer_on in ipairs({ true, false }) do
+                    withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                        local opts = startAway(nil, { image_gen_writer = writer_on })
+                        TestRunner:assertEquals(#cap.writers, writer_on and 1 or 0)
+                        TestRunner:assertEquals(#cap.requests, 1, "on its way")
+                        TestRunner:assertEquals(cap.rows(), "Picture: Mara ran to the rocks. [Stop]")
+                        TestRunner:assertEquals(#cap.shown, 1, "one line")
+                        TestRunner:assertEquals(cap.shown[1].text, "You will be told when the picture is ready.")
+                        TestRunner:assert(BackgroundTasks.rows()[1].task.phase:find("Generating image with OpenAI", 1, true),
+                            "its page says the step")
+                        TestRunner:assertEquals(opts.start_away, nil, "read once: a further try of this run has its window")
+                        cap.step()
+                        TestRunner:assertEquals(cap.windows, 0, "no window came")
+                        TestRunner:assert(cap.saved, "saved")
+                        TestRunner:assertEquals(cap.last("viewer"), nil, "not opened over the page")
+                        TestRunner:assertEquals(cap.last("confirm").text, "Your picture is ready:\n\nMara ran to the rocks.")
+                    end)
+                end
+            end)
+        end)
+        TestRunner:test("started behind the page: its questions come first, and nothing is in the list before the last of them", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                local ASK = { nearby_text_sharing = "ask", image_gen_writer = false }
+                local function around(back)
+                    return { window = { prev = "The storm broke.", next = " Waves rose." }, back = back }
+                end
+                local spec = { respond = function() return 200, PICTURE end }
+                withBackground(spec, function(cap)
+                    local back = 0
+                    startAway(nil, ASK, around(function() back = back + 1 end))
+                    TestRunner:assert(cap.shown[1].title:find("Generate Image will send to OpenAI:", 1, true), cap.shown[1].title)
+                    TestRunner:assertEquals(BackgroundTasks.any(), false, "asked: not on its way yet")
+                    cap.tap("Cancel")
+                    TestRunner:assertEquals(back, 1, "the popup is back")
+                    TestRunner:assertEquals(BackgroundTasks.any(), false)
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    startAway(nil, ASK, around())
+                    cap.tap("Continue without")
+                    TestRunner:assertEquals(cap.rows(), "Picture: Mara ran to the rocks. [Stop]", "answered: it leaves")
+                    TestRunner:assertEquals(#cap.requests, 1)
+                    TestRunner:assertEquals(cap.windows, 0)
+                end)
+                -- the connection went while the question stood: KOReader asks about Wi-Fi, and a "no" leaves no row behind
+                withBackground(spec, function(cap)
+                    startAway(nil, ASK, around())
+                    spec.offline = true
+                    cap.tap("Continue without")
+                    TestRunner:assertEquals(BackgroundTasks.any(), false)
+                    TestRunner:assertEquals(#cap.requests, 0)
+                end)
+            end)
+        end)
+        TestRunner:test("started behind the page: refused, its further try has its window; with no room left it waits in its window", function()
+            withApikeys({ openai = "sk-real-key", gemini = "gm-real-key" }, function()
+                withBackground({ respond = function(n)
+                    if n == 1 then return 400, MODERATION end
+                    return 200, GEMINI_PICTURE
+                end }, function(cap)
+                    startAway("He leaned over the rail.")
+                    cap.step()
+                    TestRunner:assertEquals(BackgroundTasks.any(), false, "it needs the reader")
+                    TestRunner:assert(cap.shown[#cap.shown].title:find("The picture made in the background (He leaned over the rail.)", 1, true),
+                        cap.shown[#cap.shown].title)
+                    cap.tap("Try with Gemini")
+                    TestRunner:assertEquals(cap.windows, 1, "the reader is here")
+                    cap.step()
+                    TestRunner:assert(cap.last("viewer"), "and its picture is shown at once")
+                end)
+                withBackground({ respond = function() return 200, PICTURE end }, function(cap)
+                    for _idx, words in ipairs({ "one", "two", "three", "four" }) do startAway(words) end
+                    TestRunner:assertEquals(cap.windows, 0)
+                    startAway("five")
+                    TestRunner:assertEquals(#BackgroundTasks.rows(), 4)
+                    TestRunner:assertEquals(cap.shown[#cap.shown].text,
+                        "4 tasks are already running in the background, so this one stays in its window.")
+                    TestRunner:assertEquals(cap.windows, 1)
+                    TestRunner:assertEquals(type(cap.status[1].opts.on_background), "function", "with its Background button")
+                end)
+            end)
+        end)
         TestRunner:test("a sleep that takes the radio: the request is stopped, its late answer ignored, and it is sent again", function()
             withApikeys({ openai = "sk-real-key" }, function()
                 withBackground({ respond = function() return 200, PICTURE end }, function(cap)
@@ -7888,10 +7980,13 @@ local function runAll()
                         "The prompt writer failed (HTTP 500: upstream down), so the picture was made without what you attached.")
                     TestRunner:assertEquals(cap.saved.meta.written, false)
                 end)
-                withTransport({ respond = drawing, writer = function() return false end, offline = true }, function(cap)
+                local later = { respond = drawing, writer = function() return false end }
+                withTransport(later, function(cap)
                     ask(o())
+                    local before = cap.network_checks
+                    later.offline = true
                     cap.tap("Try again")
-                    TestRunner:assertEquals(cap.network_checks, 1, "the network first")
+                    TestRunner:assertEquals(cap.network_checks, before + 1, "the network first")
                     TestRunner:assertEquals(#cap.writers, 1)
                     TestRunner:assertEquals(cap.windows, 1, "no window is left waiting")
                 end)

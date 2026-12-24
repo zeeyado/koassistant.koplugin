@@ -4395,8 +4395,8 @@ function XrayBrowser:_illustrate(item, category_key)
             subject = { data = self.xray_data, item = item, category_key = category_key },
             state = state,
             actions = {
-                { text = _("Illustrate"), callback = function()
-                    gen_opts.note = state.note
+                { text = _("Illustrate"), background_text = _("Illustrate in background"), callback = function(in_background)
+                    gen_opts.note, gen_opts.start_away = state.note, in_background
                     require("ui/network/manager"):runWhenConnected(function()
                         if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
                         ImageGenerator.generate(nil, configuration, plugin.settings, book_info, gen_opts)

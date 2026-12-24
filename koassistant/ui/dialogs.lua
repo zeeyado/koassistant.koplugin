@@ -14337,7 +14337,9 @@ local function pictureRun(ui, document_path, book_metadata, config, plugin, opts
                 list = state.attached, providers = providers, on_change = on_change,
             }).open()
         end
-        spec.actions = { { text = _("Generate"), needs_words = spec.words, callback = function()
+        spec.actions = { { text = _("Generate"), background_text = _("Generate in background"),
+                needs_words = spec.words, callback = function(in_background)
+            gen.start_away = in_background
             gen.attached = ImageOptions.attachedOf(state)
             gen.written = ImageOptions.writes(state, plugin.settings:readSetting("features"), spec.words)
             gen.back = function() popup(state, spec) end

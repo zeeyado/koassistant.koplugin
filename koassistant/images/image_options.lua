@@ -1279,9 +1279,11 @@ end
 --- writer (the Prompt button), note (the note), words (asked for in the
 --- reader's own words), xray (the X-Ray whose entries
 --- can be picked), book and ui (the picture's book, for its own style),
---- state = { note, words, picked }, actions = { { text, callback, needs_words },
---- ... } (each closes the popup first; one that needs words asks for them
---- while there are none, and the popup stays), on_close (runs when the popup closes
+--- state = { note, words, picked }, actions = { { text, callback, needs_words,
+--- background_text }, ... } (each closes the popup first; one that needs words
+--- asks for them while there are none, and the popup stays; background_text =
+--- the words of a second button, which draws behind the page: the callback is
+--- handed true then), on_close (runs when the popup closes
 --- for good: a tap outside, Back, its close mark or one of its actions,
 --- never the rebuild after a pick; the gallery's hold view re-reads the
 --- settings then) }. plugin = the KOAssistant instance (its settings, the
@@ -1370,28 +1372,44 @@ function ImageOptions.show(plugin, spec)
 
         -- The buttons that draw, at the foot
         local action_rows, line = {}, {}
+        local actions
         for _idx, a in ipairs(spec.actions or {}) do
             local action = a
-            line[#line + 1] = {
-                text = action.text,
-                callback = function()
-                    if action.needs_words and not spec.state.words then
-                        for _j, row in ipairs(rows) do
-                            if row.id == "words" then row.items[1].callback() end
-                        end
-                        return
+            local function draw(in_background)
+                if action.needs_words and not spec.state.words then
+                    for _j, row in ipairs(rows) do
+                        if row.id == "words" then row.items[1].callback() end
                     end
-                    UIManager:close(window)
-                    action.callback()
-                end,
-            }
+                    return
+                end
+                UIManager:close(window)
+                action.callback(in_background)
+            end
+            -- A picture can be made behind the page from its start (B930): the
+            -- ONE Background button, before there is a window to send away. Its
+            -- words are the longer ones: with half the row each, KOReader drew
+            -- them smaller than the words beside them
+            if action.background_text then
+                local BackgroundTasks = require("koassistant.ui.background_tasks")
+                local away = BackgroundTasks.button({
+                    kind = "picture",
+                    text = action.background_text,
+                    on_background = function()
+                        if BackgroundTasks.canStart(action.text) then draw(true) end
+                    end,
+                    anchor = function() return actions:getButtonById("background").dimen end,
+                })
+                away.width = math.floor(content_w * 0.6)
+                line[#line + 1] = away
+            end
+            line[#line + 1] = { text = action.text, callback = function() draw() end }
             if #line == 2 then
                 action_rows[#action_rows + 1] = line
                 line = {}
             end
         end
         if #line > 0 then action_rows[#action_rows + 1] = line end
-        local actions = #action_rows > 0 and ButtonTable:new{
+        actions = #action_rows > 0 and ButtonTable:new{
             width = content_w, buttons = action_rows, zero_sep = true, show_parent = window,
         } or nil
 

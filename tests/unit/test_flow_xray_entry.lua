@@ -293,9 +293,12 @@ TestRunner:test("Illustrate… opens the picture popup: a note for this picture,
         TestRunner:assertTrue(spec.xray == nil, "no picks: the entry is the subject")
         TestRunner:assertEqual(spec.book, file, "the book, for its own image style")
         TestRunner:assertEqual(#spec.actions, 1)
-        TestRunner:assertEqual(spec.actions[1].text, "Illustrate")
+        TestRunner:assertEqual(spec.actions[1].text .. " | " .. spec.actions[1].background_text, "Illustrate | Illustrate in background")
         spec.state.note = "up the ladder, at dusk"
+        spec.actions[1].callback(true)
+        TestRunner:assertEqual(drawn.gen_opts.start_away, true, "the second button: behind the page")
         spec.actions[1].callback()
+        TestRunner:assertEqual(drawn.gen_opts.start_away, nil, "the first one: in its window, whatever was tapped before")
         TestRunner:assertTrue(drawn ~= nil, "the picture was asked for")
         TestRunner:assertEqual(drawn.gen_opts.note, "up the ladder, at dusk")
         TestRunner:assertEqual(drawn.gen_opts.entry.name, "Gil Rook")
