@@ -12637,31 +12637,36 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
     return goalFor() <= (base_progress or 0) + 0.01
   end
 
-  -- Extend picks never plan an intro; create picks do unless a leftover intro
-  -- rung exists. A rebuild is a create (B361): it plans its own intro, and
-  -- the old lineage's intro rung is not its. The count here must match the
-  -- engine's or the "In checkpoints, now" row miscounts by 1 (2026-08-15).
+  -- The checkpoints of the pick, by the engine's own planner: the count shown
+  -- must match the plan. Seed-aware (round 19): whole-book/target builds gain
+  -- a first checkpoint at the reading position. Extend picks plan FROM the
+  -- disk base (round 23); rebuild picks plan from nothing (round 24).
+  local chapter_ends
+  local function rungsFor()
+    if not flowing then return {} end
+    if chapter_ends == nil then
+      chapter_ends = features.xray_ladder_chapter_snap ~= false
+        and self_ref:_ladderChapterBoundaries() or false
+    end
+    return (self_ref:_planXrayGrid(
+      (mode == "extend" and not pickIsRebuild()) and base_progress or 0,
+      self_ref:_xrayLadderSpacing(), goalFor(), decimal, chapter_ends or nil, pickIsRebuild()))
+  end
+
+  local function stepsFor()
+    return #rungsFor()
+  end
+
+  -- Whether an introduction comes first, as the engine decides it: extend
+  -- picks never plan one, create picks may unless a leftover intro rung
+  -- exists. A rebuild is a create (B361): the old lineage's intro is not its.
   local function planIntroStep()
     -- To-position plans build no intro (2026-08-25): the chain ends AT the
     -- reader's position whatever the spacing, and a premise-only step ahead of
     -- a bounded plan the reader asked for is a spend they did not ask for
     if cr.coverage == "position" then return false end
-    if pickIsRebuild() then return true end
-    if mode == "extend" then return false end
-    return not has_intro_rung
-  end
-
-  local function stepsFor()
-    if not flowing then return 0 end
-    local spacing = self_ref:_xrayLadderSpacing()
-    -- Seed-aware (round 19): whole-book/target builds gain a first checkpoint
-    -- at the reading position, and the shown step count must match the plan.
-    -- Extend picks plan FROM the disk base (round 23); rebuild picks plan
-    -- from nothing (round 24).
-    local rungs = XrayAuto.planBuildRungs(
-      (mode == "extend" and not pickIsRebuild()) and base_progress or 0,
-      spacing, goalFor(), decimal, pickIsRebuild())
-    return #rungs
+    if not pickIsRebuild() and (mode == "extend" or has_intro_rung) then return false end
+    return XrayAuto.wantsIntro(rungsFor()[1], decimal, self_ref:_xrayFollowsPlace())
   end
 
   -- Keep the delivery pick valid when coverage changes. Round 21 (unified
@@ -13049,9 +13054,9 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
     end
     local n_steps = stepsFor()
     if n_steps >= 1 then
-      -- From-nothing/rebuild checkpoint builds start with the introductory
-      -- step (round 20); extend picks never do (rounds 23/24) — the shown
-      -- count must match the build confirm's plan. A ONE-step plan stays
+      -- A from-nothing/rebuild checkpoint build may start with the
+      -- introductory step (round 20, XrayAuto.wantsIntro) — the shown count
+      -- must match the build confirm's plan. A ONE-step plan stays
       -- pickable (2026-08-25, maintainer): wide spacing on a short range is
       -- still the ladder path, the count says so
       local shown = n_steps + (planIntroStep() and 1 or 0)
@@ -13512,12 +13517,13 @@ function AskGPT:_enableXrayFollowForBook(decimal, opts)
   self:_xrayFollowCatchUp(decimal, o)
 end
 
---- Size of the establishment chain the engine would run right now: intro +
---- missing checkpoints to the position + one ahead. Mirrors the fire path's
---- planning exactly (planAutoWork + shared grid + truncation). nil when
---- nothing would build. opts.rebuild (deferred rebuild): from-scratch plan,
---- ignoring the disk lineage entirely, introduction included (a rebuild is a
---- create; B361).
+--- Size of the establishment chain the engine would run right now: the
+--- introduction where the reader needs one (XrayAuto.wantsIntro) + missing
+--- checkpoints to the position + one ahead. Mirrors the fire path's planning
+--- exactly (planAutoWork + shared grid + truncation). nil when nothing would
+--- build. opts.rebuild (deferred rebuild): from-scratch plan, ignoring the
+--- disk lineage entirely, its introduction too (a rebuild is a create; B361).
+--- @return number|nil requests, boolean|nil with_intro
 function AskGPT:_xrayEstablishmentSteps(opts)
   if not self.ui or not self.ui.document or not self.ui.document.file
       or not self.ui.doc_settings then return nil end
@@ -13557,13 +13563,15 @@ function AskGPT:_xrayEstablishmentSteps(opts)
     spacing, work.goal, decimal, boundaries, rebuild)
   rungs = XrayAuto.truncateToOneAhead(rungs, decimal, labels)
   if #rungs == 0 then return nil end
-  return #rungs + ((rebuild or work.plan_intro) and 1 or 0)
+  local with_intro = (rebuild or work.plan_intro)
+    and XrayAuto.wantsIntro(rungs[1], decimal, self:_xrayFollowsPlace()) or false
+  return #rungs + (with_intro and 1 or 0), with_intro
 end
 
 --- The follow pick's engine start, shared with the tri-state picker's "On"
 --- (round 21, unified engine): an explicit enable stamps the coverage ask
 --- (it IS the answer) and immediately establishes the one-ahead invariant —
---- intro + missing checkpoints to the reader's position + one ahead, each
+--- missing checkpoints to the reader's position + one ahead, each
 --- installing as built. Round 22 (known gap (c), load-bearing after the D1
 --- seed ceiling): a catch-up of more than a few requests names its cost
 --- before the chain starts; declining pauses automatic building for this
@@ -13618,7 +13626,7 @@ function AskGPT:_xrayFollowCatchUp(_decimal, opts)
     after()
     return
   end
-  local n = self:_xrayEstablishmentSteps(rebuild and { rebuild = true } or nil)
+  local n, with_intro = self:_xrayEstablishmentSteps(rebuild and { rebuild = true } or nil)
   -- nil = nothing would build right now (the X-Ray is already ahead of the
   -- reader, or a lineage automation never touches): no spend, no confirm,
   -- unless the question itself is still owed
@@ -13629,9 +13637,12 @@ function AskGPT:_xrayFollowCatchUp(_decimal, opts)
   local lines = {}
   if opts and opts.intro then lines[#lines + 1] = opts.intro end
   if rebuild then
-    lines[#lines + 1] = _("Automatic X-Ray on: the X-Ray is rebuilt from the start in background requests, the introduction and checkpoints up to your position, plus one ahead.")
+    lines[#lines + 1] = _("Automatic X-Ray on: the X-Ray is rebuilt from the start in background requests, in checkpoints up to your position, plus one ahead.")
   else
-    lines[#lines + 1] = _("Automatic X-Ray on: background requests build the introduction and checkpoints up to your position, plus one ahead.")
+    lines[#lines + 1] = _("Automatic X-Ray on: background requests build checkpoints up to your position, plus one ahead.")
+  end
+  if with_intro then
+    lines[#lines] = lines[#lines] .. " " .. _("A spoiler-free introduction comes first.")
   end
   if n and n > 0 then
     lines[#lines + 1] = T(_("Requests needed now: %1. Each covers a bounded slice of the text."), n)
@@ -13700,7 +13711,7 @@ end
 
 --- Round 19/21 ("auto-toggle entry"): turning per-book Automatic X-Ray ON from
 --- the tri-state picker starts the engine like the Create form's follow pick —
---- first-ever books get intro + catch-up + one ahead; books with an X-Ray just
+--- first-ever books get the catch-up + one ahead; books with an X-Ray just
 --- get their next checkpoint ahead. 2026-09-04: behind the catch-up confirm;
 --- `prev` = the key's value before the pick (Cancel restores it unless the
 --- book was already "on"), `after` = the picker's deferred surface reopen.
@@ -16357,15 +16368,18 @@ function AskGPT:_fireXrayAutoCheckpoints(opts)
     spacing, work.goal, decimal, boundaries, chain_rebuild)
   local rungs, labels = XrayAuto.truncateToOneAhead(grid, decimal, grid_labels)
   if #rungs == 0 then return end
-  -- A rebuild plans from scratch, introduction included (B361)
-  local plan_intro = chain_rebuild or work.plan_intro
+  -- A rebuild plans from scratch, its introduction too (B361): one comes
+  -- first only where the reader has nothing to open without it (B664)
+  local plan_intro = (chain_rebuild or work.plan_intro)
+    and XrayAuto.wantsIntro(rungs[1], decimal, self:_xrayFollowsPlace()) or false
   XrayAuto.markScheduled(os.time())
   logger.dbg("KOAssistant: automatic X-Ray building", #rungs + (plan_intro and 1 or 0),
     "checkpoint(s) to", rungs[#rungs], chain_rebuild and "(rebuild)" or "")
   -- The whole grid rides along: a step skipped as front matter takes its
   -- next point (B353)
   XrayAuto.beginLadderBuild(file, rungs, labels,
-    { intro = plan_intro, silent = not (opts and opts.notify), rebuild = chain_rebuild,
+    { intro = plan_intro, has_intro = not chain_rebuild and work.has_intro or nil,
+      silent = not (opts and opts.notify), rebuild = chain_rebuild,
       grid = grid, grid_labels = grid_labels })
   self:_fireXrayLadderRung()
 end
@@ -16600,6 +16614,14 @@ function AskGPT:_xrayPosture()
   if not (self.ui and self.ui.doc_settings) then return "track", "global" end
   return require("koassistant.books.book_settings").resolveXrayPosture(
     self.ui.doc_settings, self.settings:readSetting("features") or {})
+end
+
+--- Whether the open book's X-Ray follows its reader's place: under spoiler
+--- protection, or by the book's own pick (X-Ray updates: Follow my position).
+--- @return boolean
+function AskGPT:_xrayFollowsPlace()
+  return self:_xrayPosture() ~= "full"
+    or require("koassistant.books.book_settings").xrayPromotionHold(self.ui.doc_settings)
 end
 
 --- Defer a promotion off the page-turn tick (same pattern as the API fire).
@@ -17331,8 +17353,9 @@ function AskGPT:_startXrayLadderBuild(build_opts)
     resume, has_intro = false, false
   end
   -- To-position chains (form, 2026-08-25) skip the intro too: the plan ends
-  -- at the reader's position, and the form's step count assumes no intro
-  local plan_intro = base_progress == nil and not has_intro and not one_shot
+  -- at the reader's position, and the form's step count assumes no intro.
+  -- Whether one comes first is asked about the plan (XrayAuto.wantsIntro)
+  local may_intro = base_progress == nil and not has_intro and not one_shot
     and not (build_opts and build_opts.to_position)
   -- Round 19: a from-nothing build seeds its first checkpoint AT the reading
   -- position, so the reader gets a promotable (openable) X-Ray from the very
@@ -17362,6 +17385,8 @@ function AskGPT:_startXrayLadderBuild(build_opts)
         or _("Nothing to build: the X-Ray already covers the whole book."), timeout = 3 })
       return
     end
+    local plan_intro = may_intro
+      and XrayAuto.wantsIntro(rungs[1], seed_position, self_ref:_xrayFollowsPlace())
     local snapped = next(rung_labels) ~= nil
     local base_pct = math.floor((base_progress or 0) * 100 + 0.5)
     local goal_text
@@ -17440,7 +17465,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
             -- Round 22 (D3): an explicit build start ends any cancel pause
             XrayAuto.clearAutoSuppression(file)
             XrayAuto.beginLadderBuild(file, rungs, rung_labels,
-              { intro = plan_intro, rebuild = chain_rebuild, one_shot = one_shot,
+              { intro = plan_intro, has_intro = has_intro, rebuild = chain_rebuild, one_shot = one_shot,
                 to_position = build_opts and build_opts.to_position or nil,
                 -- a run option (B345) rides a one-shot build only; chains keep the default
                 run_variant = one_shot and build_opts and build_opts.run_variant or nil,
@@ -17748,6 +17773,8 @@ function AskGPT:_fireXrayLadderRung()
           and meta_or_err.config._xray_nothing_built
         if nothing_built and create_mode and XrayAuto.skipFrontMatterStep() then
           cur.retried = nil
+          -- what is left may begin ahead of the reader now
+          XrayAuto.introAfterSkip(self_ref:_readingPlace(), self_ref:_xrayFollowsPlace())
           logger.dbg("KOAssistant: ladder step", cur.step or cur.idx, "built nothing from its text, skipped")
           UIManager:scheduleIn(1, function() self_ref:_fireXrayLadderRung() end)
           return

@@ -31,8 +31,8 @@ to one font size and one screen. From that place the rule is the same in every l
 is passed once the reader is on a page that STARTS at or after it.
 
 The guide follows the reader FORWARD, a chapter at a time; it never goes back by itself (what
-was read stays shown), and after a jump over several chapters it waits for the reader's own
-word (follow with `manual`), as a checkpoint X-Ray does.
+was read stays shown), and after a jump it waits until pages were turned there, as a checkpoint
+X-Ray does (XrayAuto.followPage); the reader's own word (follow with `manual`) moves it at once.
 ]]
 
 local ContextExtractor = require("koassistant.request.context_extractor")

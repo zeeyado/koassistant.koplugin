@@ -691,6 +691,19 @@ function XrayAuto.planBuildRungs(base_progress, spacing, target_end, position, f
   return rungs, seed
 end
 
+--- Whether a build from nothing starts with the introduction (the premise alone, safe to open
+--- at any place), one more request: only where the reader would have nothing to open without it,
+--- the plan's first checkpoint being ahead of them. Further into the book the first checkpoint
+--- is theirs at once, and with spoiler protection off any checkpoint is (B664). Pure.
+--- @param first number|nil the plan's first checkpoint 0..1
+--- @param place number|nil how far the reader has read 0..1
+--- @param follows boolean the X-Ray follows the reader's place (AskGPT:_xrayFollowsPlace)
+--- @return boolean
+function XrayAuto.wantsIntro(first, place, follows)
+  if not (follows and tonumber(first)) then return false end
+  return first > (tonumber(place) or 0) + XrayAuto.PROMOTE_TOLERANCE
+end
+
 --- Round 22 (T2): the auto scheduler's pure decision core — everything
 --- _fireXrayAutoCheckpoints derives before planning the grid. Pure over its
 --- inputs; the caller does the disk reads.
@@ -708,7 +721,8 @@ end
 ---   has_any         a NON-intro artifact exists (D1: intro-only books are
 ---                   still a first spend for the create guard and the ask),
 ---   goal            validated goal or nil (= whole book),
----   plan_intro      establishment should build the intro first,
+---   plan_intro      the book has neither a checkpoint nor an intro: one comes
+---                   first where the reader needs it (wantsIntro decides),
 ---   build           true when the engine should build now,
 ---   lineage_blocked / reason ("no_position"|"goal_reached"|"ahead")
 ---                   set when it should not,
@@ -1004,8 +1018,9 @@ end
 --- @param labels table|nil sparse array parallel to rungs (snapLadderRungs output):
 --- labels[i] = chapter title for rungs[i], carried into each rung's cache entry
 --- @param opts table|nil { intro = true } → an INTRODUCTORY step runs before
---- rung 1 (round 20): it reads the same opening slice as rung 1 but writes a
---- premise-only rung at progress 0, openable at any position. The display
+--- rung 1 (round 20; planned by wantsIntro): it reads the same opening slice
+--- as rung 1 but writes a premise-only rung at progress 0, openable at any
+--- position. { has_intro = true } = the book has one already. The display
 --- total counts it; `idx` stays the RUNG index (the intro never consumes it),
 --- `step` is the display step number. { silent = true } (round 21) → an auto
 --- scheduler chain: routine progress/completion toasts are gated on the
@@ -1028,6 +1043,8 @@ function XrayAuto.beginLadderBuild(file, rungs, labels, opts)
     -- front-matter step leaves the plan (B353) and a chain stays a chain.
     single_step = (total == 1) or nil,
     intro_pending = (opts and opts.intro) or nil,
+    -- An introduction is planned or there already: a skipped step adds none
+    has_intro = (opts and (opts.intro or opts.has_intro)) or nil,
     silent = (opts and opts.silent) or nil,
     rebuild = (opts and opts.rebuild) or nil,
     -- 2026-08-15: a commissioned one-shot installs its goal rung at completion
@@ -1125,6 +1142,19 @@ function XrayAuto.skipFrontMatterStep()
   b.front_matter_skips = (b.front_matter_skips or 0) + 1
   changed()
   return true
+end
+
+--- After a skipped step: what is left of the plan may begin ahead of the reader, who has
+--- nothing to open until they get there, and a rebuild's first checkpoint takes the old X-Ray's
+--- place (B361). The introduction such a build was planned without comes first, then (B664).
+--- @param place number|nil how far the reader has read 0..1
+--- @param follows boolean the X-Ray follows the reader's place
+function XrayAuto.introAfterSkip(place, follows)
+  local b = ladder_build
+  if not b or b.has_intro or not XrayAuto.wantsIntro(b.rungs[b.idx], place, follows) then return end
+  b.has_intro, b.intro_pending, b.single_step = true, true, nil
+  b.total = b.total + 1
+  changed()
 end
 
 --- Advance to the next rung. Returns the next target ratio, or nil when done.

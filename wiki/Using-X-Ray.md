@@ -89,7 +89,7 @@ Below the picks sit the settings for a new X-Ray: a **Preset** button, then four
 
 Finish with **Create** (it reads **Extend** or **Rebuild** when that is what the pick does). On a small or landscape screen the form scrolls between its title and the **Cancel** / **Create** row, which stay in view.
 
-**Extend or rebuild.** On a book that has an X-Ray, **Extend…** grows it forward from what it covers, and **Rebuild…** opens the same form building from scratch. A rebuild works like a new X-Ray (built in checkpoints, it starts with the same introduction), and your current X-Ray stays until the new one's first part is saved, so a rebuild cancelled or failed before then changes nothing. The outgoing X-Ray is then archived under **All versions**, and the checkpoints built for it are deleted. When the X-Ray already covers the whole book, or was built in a way that cannot be extended (as a whole document, from AI knowledge, or in an older format), the popup shows a single **Rebuild X-Ray…** row instead.
+**Extend or rebuild.** On a book that has an X-Ray, **Extend…** grows it forward from what it covers, and **Rebuild…** opens the same form building from scratch. A rebuild works like a new X-Ray, and your current X-Ray stays until the new one's first part is saved, so a rebuild cancelled or failed before then changes nothing. The outgoing X-Ray is then archived under **All versions**, and the checkpoints built for it are deleted. When the X-Ray already covers the whole book, or was built in a way that cannot be extended (as a whole document, from AI knowledge, or in an older format), the popup shows a single **Rebuild X-Ray…** row instead.
 
 **Another model, once.** Long-press the X-Ray button to run it once with another model (see [Actions and Menus](Actions-and-Menus)). The pick carries through the popup to a one-request build, an update or a section X-Ray you start there; checkpoint builds and Automatic X-Ray keep your default model.
 
@@ -393,7 +393,7 @@ Checkpoints are versions of the book's X-Ray at points through the book, built i
 - **In checkpoints, now**: builds the whole set now, one incremental step at a time.
 - **In checkpoints, as I read (automatic)**: lets [Automatic X-Ray](#automatic-x-ray) build them as you go.
 
-A confirmation names the plan (how many checkpoints, where) and the number of requests, and waits for **Build** (**Start** for the automatic pick). A build from nothing, and a rebuild, starts with a spoiler-free introduction (the premise, the setting, the first characters), which is one more request; a build bounded at your current position skips it.
+A confirmation names the plan (how many checkpoints, where) and the number of requests, and waits for **Build** (**Start** for the automatic pick). Near the beginning of a book, where the first checkpoint is still ahead of you, a new X-Ray or a rebuild starts with a spoiler-free introduction (the premise, the setting, the first characters), so that there is something to open right away. That is one more request. Further into the book there is none: the first checkpoint is at your place or before it, and opens as soon as it is built. With spoiler protection off there is none either, since every checkpoint opens as soon as it is built.
 
 **Spacing.** About one checkpoint every 10% of a normal-length book, adapting to length: wider on short books so a novella isn't sliced into tiny calls, narrower on very long books so a single version never covers an oversized slice. With Settings → Reading & Library → X-Ray → Checkpoints at Chapter Ends on (the default), each checkpoint moves to the nearest chapter end when the book has a usable table of contents, so versions read as "up to the end of a chapter" and the versions list shows chapter names. The form's **Spacing: every N% ▾** button changes it for this book (2.5% to 50%, the recommended value marked, with live checkpoint counts). The pick sticks for the book; Book Settings → X-Ray → **Checkpoint spacing** changes it later.
 
@@ -430,7 +430,7 @@ If you built them for the second or third reason and don't want the spoiler gati
 
 ### Automatic X-Ray
 
-Automatic X-Ray keeps a book's X-Ray up to your reading position in the background, so you never face one giant catch-up request on a long book. It builds the introduction and then checkpoints at chapter-sized steps, always keeping the next one ready ahead of you: reaching a checkpoint installs it instantly, and the one after starts building. It is off by default.
+Automatic X-Ray keeps a book's X-Ray up to your reading position in the background, so you never face one giant catch-up request on a long book. It builds checkpoints at chapter-sized steps, always keeping the next one ready ahead of you: reaching a checkpoint installs it instantly, and the one after starts building. It is off by default.
 
 **Two ways to turn it on:**
 

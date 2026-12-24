@@ -1992,7 +1992,7 @@ function BookSettings.showXrayAutoPicker(opts)
         end }}
     picker = ButtonDialog:new{
         title = (is_group and _("Automatic X-Ray (this group)") or _("Automatic X-Ray (this book)")) .. "\n"
-            .. _("On: build this book's X-Ray automatically as you read: a spoiler-free introduction first, then checkpoints, always keeping the next one ready ahead of you (background API calls; WiFi + text-extraction consent required).")
+            .. _("On: build this book's X-Ray automatically as you read, in checkpoints, always keeping the next one ready ahead of you (background API calls; WiFi + text-extraction consent required).")
             .. (isPageBased(opts.ui, opts.document_path)
                 and ("\n" .. _("This book is page-based (PDF/DJVU): automatic X-Ray only runs on flowing books (EPUB), so this setting has no effect here."))
                 or ""),

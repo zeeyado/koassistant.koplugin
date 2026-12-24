@@ -1821,6 +1821,67 @@ TestRunner:test("B361: a rebuild's introduction skips front matter like a create
   XrayAuto.endLadderBuild()
 end)
 
+TestRunner:test("wantsIntro (B664): an introduction only where there is nothing else to open", function()
+  -- the first checkpoint ahead of the reader, whose X-Ray follows their place
+  TestRunner:assertEqual(XrayAuto.wantsIntro(0.1, 0.02, true), true, "at the start of a book")
+  TestRunner:assertEqual(XrayAuto.wantsIntro(0.1, 0, true), true, "on the first page")
+  TestRunner:assertEqual(XrayAuto.wantsIntro(0.1, nil, true), true, "a place that is not known")
+  -- the first checkpoint at the reader's place or before it: theirs at once
+  TestRunner:assertEqual(XrayAuto.wantsIntro(0.28, 0.28, true), false, "a first checkpoint at the reader's page")
+  TestRunner:assertEqual(XrayAuto.wantsIntro(0.1, 0.5, true), false, "half through the book")
+  -- as near as an install takes for reached
+  TestRunner:assertEqual(XrayAuto.wantsIntro(0.5 + XrayAuto.PROMOTE_TOLERANCE, 0.5, true), false, "a hair ahead")
+  -- spoiler protection off: the first checkpoint shows at once wherever it ends
+  TestRunner:assertEqual(XrayAuto.wantsIntro(0.1, 0.02, false), false, "newest first")
+  TestRunner:assertEqual(XrayAuto.wantsIntro(nil, 0.02, true), false, "no plan, no introduction")
+end)
+
+TestRunner:test("introAfterSkip (B664): a skip that leaves the reader nothing to open brings the introduction back", function()
+  -- Rebuild at 4%: a checkpoint at the reader's place and one ahead, no introduction planned.
+  -- The first held only front matter, so the next would replace the old X-Ray and lie ahead (B361)
+  XrayAuto.beginLadderBuild("/books/a.epub", { 0.038, 0.1 }, nil,
+    { rebuild = true, grid = { 0.038, 0.1, 0.2, 0.3 } })
+  local b = XrayAuto.ladderBuild()
+  TestRunner:assertEqual(b.total, 2, "planned: two requests")
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(), true, "4% was front matter")
+  XrayAuto.introAfterSkip(0.038, true)
+  local step = XrayAuto.currentLadderStep()
+  TestRunner:assertEqual(step.intro, true, "the introduction comes first now")
+  TestRunner:assertEqual(step.target, 0.1, "read from the next slice")
+  TestRunner:assertEqual(b.total, 2, "as many steps as were announced")
+  TestRunner:assertEqual(b.single_step, nil, "a chain")
+  -- a second skip adds no second one
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(), true, "10% was front matter too")
+  XrayAuto.introAfterSkip(0.038, true)
+  TestRunner:assertEqual(b.total, 2, "the introduction reads the next slice, and is one step")
+  TestRunner:assertEqual(XrayAuto.currentLadderStep().intro, true, "still first")
+  XrayAuto.completeIntro()
+  TestRunner:assertEqual(XrayAuto.currentLadderStep().target, 0.2, "then the checkpoint")
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(), true, "the checkpoint built nothing")
+  XrayAuto.introAfterSkip(0.038, true)
+  TestRunner:assertEqual(XrayAuto.currentLadderStep().intro, nil, "one introduction a build")
+
+  -- what is left still begins at the reader's place or before it: none
+  XrayAuto.beginLadderBuild("/books/a.epub", { 0.1, 0.2, 0.3 })
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(), true, "skipped")
+  XrayAuto.introAfterSkip(0.28, true)
+  TestRunner:assertEqual(XrayAuto.currentLadderStep().intro, nil, "20% is theirs at once")
+  -- protection off: none
+  XrayAuto.beginLadderBuild("/books/a.epub", { 0.038, 0.1 })
+  XrayAuto.skipFrontMatterStep()
+  XrayAuto.introAfterSkip(0.038, false)
+  TestRunner:assertEqual(XrayAuto.currentLadderStep().intro, nil, "10% shows as soon as it is built")
+  -- the book has one from an earlier try: none
+  XrayAuto.beginLadderBuild("/books/a.epub", { 0.038, 0.1 }, nil, { has_intro = true })
+  TestRunner:assertEqual(XrayAuto.ladderBuild().total, 2, "one that is there is no step")
+  XrayAuto.skipFrontMatterStep()
+  XrayAuto.introAfterSkip(0.038, true)
+  TestRunner:assertEqual(XrayAuto.currentLadderStep().intro, nil, "it is there already")
+  XrayAuto.endLadderBuild()
+  XrayAuto.introAfterSkip(0.038, true)
+  TestRunner:assertEqual(XrayAuto.ladderBuild(), nil, "no build, nothing")
+end)
+
 TestRunner:test("B361: a rebuild plans the introduction like a create, which swaps in first (source guard)", function()
   local here = debug.getinfo(1, "S").source:match("@?(.*)")
   local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
@@ -1834,15 +1895,16 @@ TestRunner:test("B361: a rebuild plans the introduction like a create, which swa
   -- Every planner agrees, or a confirm's count and the build differ by one
   TestRunner:assertTrue(main:find("if chain_rebuild then\n    resume, has_intro = false, false\n  end", 1, true),
     "the checkpoint build: a rebuild's intro is its own")
-  TestRunner:assertTrue(main:find("local plan_intro = chain_rebuild or work.plan_intro", 1, true),
-    "the automatic engine")
-  TestRunner:assertTrue(main:find("return #rungs + ((rebuild or work.plan_intro) and 1 or 0)", 1, true),
-    "the as-I-read confirm's count")
+  -- (that the counts agree is tapped through in tests/scenarios/s38_xray_introduction.lua)
+  local _planners, planners = main:gsub("XrayAuto%.wantsIntro%(rungs%[1%]", "")
+  TestRunner:assertEqual(planners, 3, "the build, the automatic engine and the as-I-read confirm ask the one rule")
   local form = main:match("local function planIntroStep%(%)(.-)\n  end\n")
   TestRunner:assertTrue(form, "the form's count found")
   local pos = form:find('if cr.coverage == "position" then return false end', 1, true)
-  local reb = form:find("if pickIsRebuild() then return true end", 1, true)
-  TestRunner:assertTrue(pos and reb and pos < reb, "the form: a rebuild plans one, except to your position")
+  local reb = form:find('if not pickIsRebuild() and (mode == "extend" or has_intro_rung) then return false end', 1, true)
+  local rule = form:find("XrayAuto.wantsIntro(rungsFor()[1], decimal,", 1, true)
+  TestRunner:assertTrue(pos and reb and rule and pos < reb and reb < rule,
+    "the form: a rebuild may plan one, except to your position")
   -- The step runs it over the old lineage, and its save is the swap
   TestRunner:assertTrue(main:find("if is_intro and not (build.rebuild and not build.rebuild_swapped) then", 1, true),
     "a rebuild's intro is not skipped for the old X-Ray")
