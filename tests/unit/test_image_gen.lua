@@ -4556,15 +4556,20 @@ local function runAll()
     end
     TestRunner:test("Replicate's list: short, plain data, the default first", function()
         local ids = ModelLists.getImageModels("replicate")
-        TestRunner:assert(#ids >= 4 and #ids <= 7, "four to seven models")
+        TestRunner:assert(#ids >= 4 and #ids <= 9, "four to nine models")
         TestRunner:assertEquals(ModelLists.getDefaultImageModel("replicate"), "black-forest-labs/flux-schnell")
         for i, m in ipairs(ReplicateModels) do
             TestRunner:assertEquals(ids[i], m.id, "the list is the data module's, in its order")
             TestRunner:assert(ImageGenerator.replicateModelId(m.id), m.id .. " is owner/name")
             TestRunner:assert(type(m.name) == "string" and m.name ~= "", m.id .. " has a name")
-            TestRunner:assert(type(m.ratios) == "table" and #m.ratios > 0, m.id .. " has ratios")
-            for _j, ratio in ipairs(m.ratios) do
+            TestRunner:assert((type(m.ratios) == "table" and #m.ratios > 0) ~= (type(m.area) == "table"),
+                m.id .. " has ratios, or an area for its width and height, never both")
+            for _j, ratio in ipairs(m.ratios or {}) do
                 TestRunner:assert(ratio:match("^%d+%.?%d*:%d+%.?%d*$"), m.id .. ": " .. ratio .. " is a ratio")
+            end
+            for _j, setting in ipairs(m.area and { "draft", "standard", "best" } or {}) do
+                TestRunner:assert(type(m.area[setting]) == "number", m.id .. " has an area for every Detail")
+                TestRunner:assert(m.longest * m.longest >= m.area[setting], m.id .. ": a square of it fits")
             end
             for _j, setting in ipairs({ "draft", "standard", "best" }) do
                 TestRunner:assert(m.detail == nil or type(m.detail[setting]) == "table", m.id .. " maps every Detail")
@@ -4672,12 +4677,62 @@ local function runAll()
         TestRunner:assertEquals(qwen.aspect_ratio, "1:1")
         TestRunner:assertEquals(qwen.output_format, nil, "Qwen: it takes no format")
         TestRunner:assertEquals(input("alibaba/qwen-image-3-pro", nil, nil, { w = 2000, h = 1000 }).aspect_ratio, "2:1")
+        local seedream = input("bytedance/seedream-4.5", "best")
+        TestRunner:assertEquals(seedream.size, "2K", "one size: its next, 4K, is more than an e-reader shows")
+        TestRunner:assertEquals(seedream.max_images, 1, "one picture")
+        TestRunner:assertEquals(seedream.aspect_ratio, "3:4")
+        TestRunner:assertEquals(seedream.output_format, nil, "Seedream 4.5: it takes no format")
+        TestRunner:assertEquals(ImageGenerator.pictureFacts("replicate", "bytedance/seedream-4.5").detail, false)
         TestRunner:assertEquals(input("google/nano-banana-2.1", nil, "auto").aspect_ratio, nil, "Let the model choose: none")
         -- the entry's tables are copied, never changed by a request
         input("google/nano-banana-2.1").output_format = "jpg"
         input("google/nano-banana-2.1", "best").resolution = "4K"
         TestRunner:assertEquals(ImageGenerator.replicateModel("google/nano-banana-2.1").input.output_format, "png")
         TestRunner:assertEquals(ImageGenerator.replicateModel("google/nano-banana-2.1").detail.best.resolution, "2K")
+    end)
+    TestRunner:test("Replicate: a model that takes a width and a height gets the shape itself, by its price steps", function()
+        local zimage = "prunaai/z-image-turbo"
+        local function input(detail, shape, screen)
+            return ImageGenerator.buildRequest("replicate", zimage, "p",
+                { image_gen_detail = detail, image_gen_shape = shape }, screen or SCREEN).body.input
+        end
+        local function size(...)
+            local i = input(...)
+            return string.format("%dx%d", i.width, i.height)
+        end
+        TestRunner:assertEquals(size(), "864x1152", "Fit my screen at Draft: the screen's own proportions")
+        TestRunner:assertEquals(size("standard"), "864x1152")
+        TestRunner:assertEquals(size("best"), "1216x1616", "Best: twice the pixels")
+        TestRunner:assertEquals(size(nil, nil, { w = 1680, h = 1264 }), "1152x864", "the reader held sideways")
+        TestRunner:assertEquals(size(nil, "portrait"), "816x1216")
+        TestRunner:assertEquals(size(nil, "landscape"), "1216x816")
+        TestRunner:assertEquals(size(nil, "square"), "992x992")
+        TestRunner:assertEquals(size(nil, "auto"), "992x992", "Let the model choose: a square, as it draws by itself")
+        TestRunner:assertEquals(size("best", nil, { w = 1080, h = 2400 }), "944x2048", "a long phone: no side over the model's most")
+        TestRunner:assertEquals(input().aspect_ratio, nil, "a field the model ignores is not sent")
+        local count = 0
+        for _k in pairs(input()) do count = count + 1 end
+        TestRunner:assertEquals(count, 5, "the prompt, the two sides, the format, the filter")
+        TestRunner:assertEquals(ImageGenerator.pictureFacts("replicate", zimage).detail, true)
+        -- whatever the screen: billed by the pixel, so never over a step (a
+        -- million, two million), never far under it, in sizes the model takes
+        for _idx, screen in ipairs({ { w = 600, h = 800 }, { w = 758, h = 1024 }, { w = 1072, h = 1448 },
+                { w = 1264, h = 1680 }, { w = 1404, h = 1872 }, { w = 1860, h = 2480 }, { w = 824, h = 1648 },
+                { w = 1080, h = 2400 }, { w = 2400, h = 1080 }, { w = 400, h = 3200 } }) do
+            for detail, most in pairs({ draft = 1000000, standard = 1000000, best = 2000000 }) do
+                local i = input(detail, nil, screen)
+                local what = string.format("%dx%d at %s: %dx%d", screen.w, screen.h, detail, i.width, i.height)
+                TestRunner:assert(i.width * i.height <= most, what .. " is under its price step")
+                TestRunner:assert(i.width % 16 == 0 and i.height % 16 == 0, what .. " is in steps of 16")
+                TestRunner:assert(math.min(i.width, i.height) >= 64 and math.max(i.width, i.height) <= 2048,
+                    what .. " is in the model's range")
+                if screen.h / screen.w <= 2 and screen.w / screen.h <= 2 then
+                    TestRunner:assert(i.width * i.height > most * 0.95, what .. " uses what is paid for")
+                    TestRunner:assert(math.abs(i.width / i.height / (screen.w / screen.h) - 1) < 0.025,
+                        what .. " has the screen's proportions")
+                end
+            end
+        end
     end)
     TestRunner:test("Content Filter (B879): each provider is asked for its least strict filter, or for nothing", function()
         local Constants = require("koassistant.core.constants")
@@ -4697,16 +4752,20 @@ local function runAll()
         -- Replicate: what each listed model's own inputs offer
         local loosest = {
             ["black-forest-labs/flux-schnell"] = { "disable_safety_checker", true },
+            ["prunaai/z-image-turbo"] = { "enable_safety_filter", false },
+            ["bytedance/seedream-4.5"] = { "disable_safety_checker", true },
             ["black-forest-labs/flux-3.1-image"] = { "safety_tolerance", 4 },
             ["black-forest-labs/flux-2-pro"] = { "safety_tolerance", 5 },
             ["openai/gpt-image-2.6-flare"] = { "moderation", "low" },
         }
-        local FILTER_INPUTS = { "disable_safety_checker", "safety_tolerance", "moderation" }
+        local FILTER_INPUTS = { "disable_safety_checker", "enable_safety_filter", "safety_tolerance", "moderation" }
         for _idx, m in ipairs(ReplicateModels) do
             local input, plain = body("replicate", m.id).input, body("replicate", m.id, own).input
             local want = loosest[m.id]
             for _j, name in ipairs(FILTER_INPUTS) do
-                TestRunner:assertEquals(input[name], want and want[1] == name and want[2] or nil, m.id .. " " .. name)
+                local value
+                if want and want[1] == name then value = want[2] end
+                TestRunner:assertEquals(input[name], value, m.id .. " " .. name)
                 TestRunner:assertEquals(plain[name], nil, m.id .. " " .. name .. ", Provider default: nothing sent")
             end
             -- nothing else differs between the two choices

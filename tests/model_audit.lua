@@ -3973,7 +3973,8 @@ local FILTER_WORDS = { "safety", "moderation", "tolerance", "nsfw" }
 --- an input the page no longer has (Replicate ignores one), a value its
 --- range or enum does not allow (Replicate refuses one, and the plugin then
 --- sends the request again without the filter's inputs), a tolerance that is
---- no longer the top of its range, and a filter input the entry does not set.
+--- no longer the top of its range, and a filter input the entry does not set
+--- (one the page itself calls unused is none).
 --- @param entry table the listed model (id, loosest)
 --- @param page table the decoded answer of GET /v1/models/<owner>/<name>
 --- @return table lines, one per difference (empty = in step)
@@ -4030,7 +4031,8 @@ function ModelAudit.replicateFilterDrift(entry, page)
     end
     local unset = {}
     for name, p in pairs(props) do
-        if loosest[name] == nil and type(p) == "table" then
+        if loosest[name] == nil and type(p) == "table"
+                and not tostring(p.description or ""):lower():find("^%s*unused") then
             local text = (name .. " " .. tostring(p.description or "")):lower()
             for _j, word in ipairs(FILTER_WORDS) do
                 if text:find(word, 1, true) then

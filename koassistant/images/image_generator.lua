@@ -2659,12 +2659,16 @@ end
 --- models add `resolutions`, `qualities` and `formats` from its catalog: the listed
 --- models' own, or a More models… pick's, stored in
 --- features.image_gen_openrouter_caps. Replicate's listed models bring their
---- entry's ratios, and Detail where the entry maps it; a typed model the
+--- entry's ratios, and Detail where the entry maps it, or `area` and `longest`
+--- for a model that takes a width and a height and no ratio; a typed model the
 --- conservative ratios and no Detail. Pure; the Detail row asks it too.
 function ImageGenerator.pictureFacts(provider, model, features)
     model = type(model) == "string" and model or ""
     if provider == "replicate" then
         local listed = REPLICATE_MODELS[model]
+        if listed and listed.area then
+            return { area = listed.area, longest = listed.longest, detail = true }
+        end
         return { ratios = ratioList(listed and listed.ratios) or REPLICATE_TYPED_RATIOS,
             detail = listed ~= nil and type(listed.detail) == "table" }
     end
@@ -2757,6 +2761,14 @@ local function openaiSize(ratio, shape, custom)
     return nearest(OPENAI_SIZES, ratio, function(e) return e[2] end)[1]
 end
 
+-- The width and height of a picture of `ratio` that has at most `area` pixels
+-- and no side over `longest`, each side in steps of 16 (what image models
+-- work in; rounded down, so that a price by the pixel stays under its step)
+local function pixelSize(ratio, area, longest)
+    local function side(n) return math.floor(math.min(n, longest) / 16) * 16 end
+    return side(math.sqrt(area * ratio)), side(math.sqrt(area / ratio))
+end
+
 --- The request one image costs (B064): the URL, the authentication header's
 --- name and the body, exactly as sent. Shape and Detail come from features
 --- (image_gen_shape, default Fit my screen; image_gen_detail, default Draft);
@@ -2804,8 +2816,10 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
     end
     if endpoint.is_replicate then
         -- A listed model takes what its entry says: the nearest of its
-        -- ratios, its fixed inputs (one PNG where it takes them), Detail as
-        -- the entry maps it. A typed model gets the prompt and the nearest
+        -- ratios, or a width and a height of the shape itself (a square, as
+        -- such a model draws by itself, under Let the model choose), its
+        -- fixed inputs (one PNG where it takes them), Detail as the entry
+        -- maps it. A typed model gets the prompt and the nearest
         -- of the conservative ratios, nothing more: Replicate ignores a
         -- field a model does not know, but answers a value outside a
         -- model's enum with a 500 that says nothing (seen 2026-12-06). The
@@ -2816,7 +2830,11 @@ function ImageGenerator.buildRequest(provider, model, prompt, features, screen)
         local input = {}
         for k, v in pairs(listed and type(listed.input) == "table" and listed.input or {}) do input[k] = v end
         input.prompt = prompt
-        if ratio and facts.ratios then input.aspect_ratio = nearest(facts.ratios, ratio, ratioValue) end
+        if facts.area then
+            input.width, input.height = pixelSize(ratio or 1, facts.area[detail], facts.longest)
+        elseif ratio and facts.ratios then
+            input.aspect_ratio = nearest(facts.ratios, ratio, ratioValue)
+        end
         local mapped = listed and type(listed.detail) == "table" and listed.detail[detail]
         for k, v in pairs(type(mapped) == "table" and mapped or {}) do input[k] = v end
         -- The Content Filter's inputs (the entry's `loosest`). A tolerance

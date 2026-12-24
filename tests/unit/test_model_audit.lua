@@ -1042,6 +1042,21 @@ local gone = ModelAudit.replicateFilterDrift({ loosest = { disable_safety_checke
     replicatePage({ prompt = { type = "string" } }))
 TestRunner:check("filter drift: an input the model no longer has",
     #gone == 1 and gone[1] == "loosest.disable_safety_checker: the model has no such input now")
+-- Z-Image Turbo's page: the one switch that counts, and the names of other
+-- models' switches kept for their clients, which the page calls unused
+local compat = replicatePage({
+    enable_safety_filter = { type = "boolean", default = false,
+        description = "Check the prompt against the content policy." },
+    disable_safety_checker = { type = "boolean", default = true,
+        description = "Unused compatibility field; use enable_safety_filter." },
+    safety_tolerance = { type = "integer", minimum = 1, maximum = 6,
+        description = "Unused compatibility field for Flux-style clients; this model has no safety checker." },
+})
+TestRunner:check("filter drift: a switch sent as off is in step, and an input its page calls unused is none to set",
+    #ModelAudit.replicateFilterDrift({ loosest = { enable_safety_filter = false } }, compat) == 0)
+local unswitched = ModelAudit.replicateFilterDrift({}, compat)
+TestRunner:check("filter drift: of such a page only the switch that counts is named",
+    #unswitched == 1 and unswitched[1] == "enable_safety_filter: a filter input the entry's loosest does not set")
 -- an enum behind a $ref, as Replicate's pages carry it
 local moderated = replicatePage({
     moderation = { allOf = { { ["$ref"] = "#/components/schemas/moderation" } }, default = "auto",

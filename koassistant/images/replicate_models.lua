@@ -11,10 +11,14 @@ Each entry:
   ratios  the aspect_ratio values the model takes (Shape sends the nearest;
           only "w:h" values: an enum's match_input_image, auto or exact
           sizes are no candidates)
+  area    instead of ratios, for a model that takes a width and a height and
+          no ratio: { draft = n, standard = n, best = n }, the most pixels a
+          picture has at each Detail setting (Shape gives the proportions)
+  longest with area: the most pixels the model takes on one side
   input   fixed inputs sent with every picture (nil = none)
   detail  optional: { draft = {...}, standard = {...}, best = {...} }, the
           inputs each Detail setting adds; without it the Detail row is
-          grayed
+          grayed (an area is a Detail mapping too)
   loosest optional: the inputs that ask the model for its least strict
           content filter (a tolerance's top value, a safety checker turned
           off, OpenAI's low moderation), sent unless the Content Filter
@@ -23,7 +27,8 @@ Each entry:
 
 Source: each model's input schema as Replicate's API served it on
 2026-12-06 (GET /v1/models/<owner>/<name>; FLUX 3.1 Image's on 2026-12-08;
-the filter inputs of all seven on 2026-12-22). A field the schema names is sent
+the filter inputs of those seven on 2026-12-22; Z-Image Turbo's and Seedream
+4.5's whole on 2026-12-24). A field the schema names is sent
 only with a value its enum or its range allows (Replicate refuses a value
 outside them, with a 422 that names the input or a 500 that says nothing:
 `lua tests/model_audit.lua --images replicate` compares each `loosest` with
@@ -41,6 +46,18 @@ return {
         ratios = { "1:1", "16:9", "21:9", "3:2", "2:3", "4:5", "5:4", "3:4", "4:3", "9:16", "9:21" },
         input = { output_format = "png", num_outputs = 1 },
         loosest = { disable_safety_checker = true },
+    },
+    -- The other quick and cheap one. It takes a width and a height (64 to 2048) and
+    -- ignores an aspect_ratio. Billed by the picture's pixels: $0.005 up to 1,000,000,
+    -- the next step up to 2,000,000 ($0.01 by its readme; its price table can be read
+    -- as $0.02). 1024x1024, its own default, is over the first step
+    {
+        id = "prunaai/z-image-turbo",
+        name = "Z-Image Turbo",
+        area = { draft = 1000000, standard = 1000000, best = 2000000 },
+        longest = 2048,
+        input = { output_format = "png" },
+        loosest = { enable_safety_filter = false },   -- its default today; sent, so that it stays so
     },
     {
         id = "google/nano-banana-2.1",
@@ -81,6 +98,15 @@ return {
         input = { output_format = "png", max_images = 1 },
         -- 2K is its smallest size
         detail = { draft = { size = "2K" }, standard = { size = "2K" }, best = { size = "3K" } },
+    },
+    {
+        id = "bytedance/seedream-4.5",
+        name = "Seedream 4.5",
+        ratios = { "1:1", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "3:2", "2:3", "21:9", "9:21" },
+        -- 2K is its smallest size and 4K the next: sixteen million pixels, more than an
+        -- e-reader shows or opens easily, so it has no Detail. It takes no output_format
+        input = { size = "2K", max_images = 1 },
+        loosest = { disable_safety_checker = true },
     },
     {
         id = "openai/gpt-image-2.6-flare",
