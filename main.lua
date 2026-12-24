@@ -23350,9 +23350,11 @@ function AskGPT:_scrubContextFeatures(features)
   -- protected send); any stray on the shared table dies here
   features._spoiler_scope_consent = nil
   -- Quick-pin touch marks are dialog-scoped (A9 (b) 2026-08-17); stale marks
-  -- would exempt a facet from the preset in the NEXT quick chat
+  -- would exempt a facet from the preset in the NEXT quick chat. (So is what
+  -- the preset turned off in one chat: QuickPreset.own)
   features._session_web_touched = nil
   features._session_tools_touched = nil
+  features._before_quick = nil
   -- The dialog's Send book info switch is dialog-scoped (2026-10-19), and
   -- its AI response language pick (B893)
   features._session_book_info = nil

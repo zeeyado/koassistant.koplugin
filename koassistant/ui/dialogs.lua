@@ -405,32 +405,9 @@ end
 -- fallback IS 4096 a pinned 4096 is not "< fallback", so the net never fired
 -- precisely where the budget was tightest.
 local REASONING_HEADROOM_FLOOR = ModelConstraints.REASONING_HEADROOM_FLOOR
--- The ⚡ Quick preset's facet-off rule, ONE implementation (six-pack [1] —
--- this was hand-duplicated at ~12 dispatch/label/toast sites and the copies
--- could drift silently). Returns true when the preset forces `facet`
--- ("web" | "tools") OFF. `quick_on` is passed by the site because two signals
--- exist: the bake reads the dispatch consumable _quick_answer_active, chip
--- labels and the reply window read the session state. Pin-beats-preset: a
--- facet TOUCHED while Quick is on keeps its own value. Web exempts an action
--- that explicitly forces web on (matrix §10); tools carry NO action exemption
--- here because the bake separately forces tools off for every predefined
--- action — that asymmetry is deliberate and pinned by the unit test.
-local function quickPresetForces(facet, quick_on, features, action)
-    if not quick_on or not features then return false end
-    if facet == "web" then
-        if action and action.enable_web_search == true then return false end
-        return features.quick_preset_web_off ~= false
-            and not features._session_web_touched
-    end
-    if facet == "tools" then
-        return features.quick_preset_tools_off ~= false
-            and not features._session_tools_touched
-    end
-    -- Book info is no facet of the preset (removed 2026-10-20 before the tag:
-    -- a privacy switch has one home per scope, Settings → Privacy & Data, the
-    -- gear menu's Send book info for a chat, the hold menu for one run)
-    return false
-end
+-- The ⚡ Quick preset's facet-off rule, ONE implementation (quick_preset.lua,
+-- where the buttons' asterisk and a chat's own values behind the preset are too)
+local quickPresetForces = require("koassistant.request.quick_preset").forces
 
 -- The Quick preset's "book tools off" for an action that takes the preset (R4,
 -- ruled 2026-10-20): Smart retrieval is not preselected in the source popup
@@ -553,6 +530,9 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     features._run_model = nil
     features._run_reasoning = nil
     features._run_book_info = nil
+    -- (what the Quick preset turns off below, as the chat itself has it:
+    -- QuickPreset.own)
+    features._before_quick = nil
     local run_model, run_web
     if type(run_variant) == "table" then
         local model_only = require("koassistant.request.run_options").isModelOnly(action)
@@ -699,6 +679,10 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         -- Pin-beats-preset (A9 sitting 2026-08-17, option (b)): a chip TOUCHED
         -- while Quick is on is the user's pin for that facet — the preset stands
         -- down and the baked chip value (just written by performSend) rides.
+        -- A typed chat keeps what the button said on record (below, an action's
+        -- chat never has Text Search): Quick turned off in its Reply box brings
+        -- it back, and the button there says that Quick changed it.
+        if not action then features._before_quick = { tools = features._tools_active } end
         features._tools_active = false
     end
 
@@ -880,9 +864,6 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     -- wins — matrix §10), or the chip was touched while Quick was on (the pin,
     -- A9 sitting 2026-08-17 option (b) — the manual chip value baked at line
     -- ~635 stays authoritative).
-    if quickPresetForces("web", quick_answer, features, action) then
-        config.enable_web_search = false
-    end
     -- Effective boolean for the system-prompt nudge (mirrors the handlers' read:
     -- override-first, else global; an untouched global keeps Perplexity's native
     -- default, search on, while turning it off there now really means no search)
@@ -893,6 +874,13 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         web_search_effective = features.enable_web_search == true
     else
         web_search_effective = (config.provider or config.default_provider) == "perplexity"
+    end
+    if quickPresetForces("web", quick_answer, features, action) then
+        -- (on record for the chat, as Text above)
+        features._before_quick = features._before_quick or {}
+        features._before_quick.web = web_search_effective
+        config.enable_web_search = false
+        web_search_effective = false
     end
     -- The nudge speaks of "running a web search": only for a provider and model
     -- that can (B798; the provider and model are final here, the one-shot
@@ -915,8 +903,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     -- skip_background = false ("always include") counts as a pin and wins.
     local quick_behavior
     if quick_answer then
-        if features.quick_preset_skip_domain == true
-            and not (action and action.domain) then
+        if quickPresetForces("domain", quick_answer, features, action) then
             domain_context = nil
         end
         if features.quick_preset_skip_background == true
@@ -2107,16 +2094,20 @@ local function applyQuickReplyOverrides(config, plugin)
 
     local orig = f._quick_reply_orig
     if not orig then
+        -- (Web and Text as the chat itself has them: one begun with Quick on
+        -- runs with what the preset left it, and Quick off must bring them back)
+        local own_web, own_tools = require("koassistant.request.quick_preset").own(config)
         orig = {
             provider = config.provider,
             model = config.model,
             provider_settings = config.provider_settings,
-            enable_web_search = config.enable_web_search,
-            tools_active = f._tools_active,
+            enable_web_search = own_web,
+            tools_active = own_tools,
             api_params = {},
         }
         for k, v in pairs(config.api_params or {}) do orig.api_params[k] = v end
         f._quick_reply_orig = orig
+        f._before_quick = nil
     end
     -- Restore the baseline (idempotent base for the current picks)
     config.provider = orig.provider
@@ -2249,6 +2240,7 @@ local function privateChatConfig(viewer, cfg)
         qf._session_model = nil
         qf._session_language = nil
         qf._quick_reply_orig = nil
+        qf._before_quick = nil
     end
     if viewer then viewer.configuration = copy end
     return copy
@@ -8607,10 +8599,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     -- that follows its group keeps following; the chip's own list wrote a
     -- plain value over the marker) and the global one, as the Web and Tools
     -- chips' holds open the engine. Its close re-reads what the chip shows.
-    local function showDomainSelector()
+    local function showDomainSelector(note)
         BookSettings.showDomainResearch({
             plugin = plugin, ui = ui_instance, doc_settings = doc_settings,
             document_path = document_path, global_only = doc_settings == nil,
+            note = note,
             on_close = function()
                 book_domain_id = getBookDomain(doc_settings)
                 book_research_id = getBookResearchMode(doc_settings)
@@ -8666,6 +8659,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     local enable_emoji = configuration and configuration.features
         and configuration.features.enable_emoji_icons == true
 
+    -- @return string the Web button's words, boolean whether Quick changed them
     local function getWebToggleText()
         -- Emoji SWAPS the word (globe = web) to keep the chip narrow; the state suffix
         -- stays. Unsupported provider/model: N/A (tap explains, doesn't toggle).
@@ -8674,17 +8668,19 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
         -- Effective state (A9 sitting 2026-08-17, pin-beats-preset (b)): while
         -- Quick holds an UNTOUCHED facet off, the chip says so instead of lying
-        -- ON; a touched chip shows its own value (the pin), which dispatch honors.
-        local eff = session_web_search
+        -- ON, with an asterisk (it goes for what is typed and for the actions
+        -- that take Quick, not for the others: B1052); a touched chip shows its
+        -- own value (the pin), which dispatch honors.
+        local QuickPreset = require("koassistant.request.quick_preset")
         local qf = configuration.features
-        if require("koassistant.ui.dialogs")
-                .quickPresetForces("web", qf._session_quick_answer, qf) then
-            eff = false
-        end
+        local eff, by_quick = QuickPreset.shown("web", session_web_search, qf._session_quick_answer, qf)
+        local words
         if enable_emoji then
-            return "\u{1F310} " .. (eff and _("ON") or _("OFF"))
+            words = "\u{1F310} " .. (eff and _("ON") or _("OFF"))
+        else
+            words = eff and _("Web ON") or _("Web OFF")
         end
-        return eff and _("Web ON") or _("Web OFF")
+        return QuickPreset.signed(words, by_quick), by_quick
     end
 
     -- Shared action execution for grid buttons, More Actions, and expanded in-grid buttons.
@@ -9961,27 +9957,33 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 local research_on = book_research_id == true
                     or (book_research_id == nil and configuration.features
                         and configuration.features.research_mode == true)
+                -- (one the Quick preset leaves out, Skip domain lens, reads as
+                -- none, with the asterisk: B1052)
+                local QuickPreset = require("koassistant.request.quick_preset")
+                local _kept, left_out = QuickPreset.shown("domain", has_domain and true or false,
+                    configuration.features._session_quick_answer, configuration.features)
                 local label
                 if enable_emoji then
                     label = (research_on and "\u{1F52C} " or "\u{1F3DB}\u{FE0F} ")
-                        .. getDomainDisplayName(true)
+                        .. (left_out and _("None") or getDomainDisplayName(true))
                 else
-                    label = has_domain and getDomainDisplayName(true) or _("Domain")
+                    label = has_domain and not left_out and getDomainDisplayName(true) or _("Domain")
                     if research_on then
                         label = _("(research)") .. " " .. label
                     end
                 end
                 return {
-                    text = label,
+                    text = QuickPreset.signed(label, left_out),
                     opens_menu = true,
                     callback = function()
-                        showDomainSelector()
+                        showDomainSelector(QuickPreset.note(left_out))
                     end,
                 }
             end,
             web_search = function()
+                local web_text, web_by_quick = getWebToggleText()
                 return {
-                    text = getWebToggleText(),
+                    text = web_text,
                     callback = function()
                         -- Gate: unsupported providers can't search — explain instead of toggling
                         if not ConfigHelper:supportsWebSearch(configuration) then
@@ -10022,6 +10024,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             ui = chips_book_or_highlight and ui_instance or nil,
                             document_path = chips_book_or_highlight and document_path or nil,
                             provider = configuration.provider,
+                            note = require("koassistant.request.quick_preset").note(web_by_quick),
                             -- A pick re-seeds the chip: a nil session value skips
                             -- the refresh marshal, so the reopened dialog
                             -- re-derives it from disk (device 2026-08-05:
@@ -10064,9 +10067,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 end
                 -- Offered while book text is on Ask (the Send asks, B395)
                 local eligible, reason = BookToolRunner.sessionEligible(configuration, ui_instance, { offer = true })
+                local tools_by_quick = false  -- (set below, where the button can be on)
                 local function holdPicker()
                     BookSettings.showChatDefault("text", {
                         plugin = plugin, ui = ui_instance, document_path = document_path,
+                        note = require("koassistant.request.quick_preset").note(tools_by_quick),
                         -- Same re-seed as the Web chip: picker changes reach the chip
                         on_close = function(change)
                             if change and change.on ~= nil then
@@ -10103,17 +10108,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     }
                 end
                 -- Effective state under Quick (A9 sitting 2026-08-17, pin (b)):
-                -- untouched + preset component on = reads OFF; touched = the pin.
-                local tools_eff = session_book_tools
-                do
-                    local qf = configuration.features
-                    if require("koassistant.ui.dialogs")
-                            .quickPresetForces("tools", qf._session_quick_answer, qf) then
-                        tools_eff = false
-                    end
-                end
+                -- untouched + preset component on = reads OFF, with the asterisk
+                -- (B1052); touched = the pin.
+                local QuickPreset = require("koassistant.request.quick_preset")
+                local tools_eff
+                tools_eff, tools_by_quick = QuickPreset.shown("tools", session_book_tools,
+                    configuration.features._session_quick_answer, configuration.features)
                 return {
-                    text = BookToolRunner.buttonLabel(tools_eff == true, enable_emoji),
+                    text = QuickPreset.signed(BookToolRunner.buttonLabel(tools_eff == true, enable_emoji),
+                        tools_by_quick),
                     callback = function()
                         -- Pin-beats-preset (b): flip the EFFECTIVE state, touch = pin
                         local qf = configuration.features
@@ -10186,11 +10189,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             local tools_flips = qf.quick_preset_tools_off ~= false
                                 and session_book_tools == true and tools_present
                             if web_flips and tools_flips then
-                                msg = _("Quick answer: web search and text search off for this chat")
+                                msg = _("Web and text search off*, but not for every action")
                             elseif web_flips then
-                                msg = _("Quick answer: web search off for this chat")
+                                msg = _("Web search off*, but not for every action")
                             elseif tools_flips then
-                                msg = _("Quick answer: text search off for this chat")
+                                msg = _("Text search off*, but not for every action")
                             end
                         else
                             -- Quick just turned OFF: was the preset holding the

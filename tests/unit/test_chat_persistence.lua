@@ -813,6 +813,43 @@ TestRunner:test("captureControlState: captures picks and baked flags", function(
     TestRunner:assertTrue(cs.tools == false, "baked tools flag captured")
 end)
 
+-- Web and Text of a chat that Quick holds off are kept as the chat has them, so
+-- that Quick turned off after it is opened again brings them back; and one the
+-- reader set against the preset stays theirs (B1052)
+TestRunner:test("captureControlState: a quick chat keeps its own Web and Text", function()
+    local capture = ChatHistoryManager.captureControlState
+    local cs = capture({ enable_web_search = false, features = { _session_quick_answer = true,
+        _tools_active = false, _before_quick = { web = true, tools = true } } })
+    TestRunner:assertTrue(cs.web_search == true and cs.tools == true, "begun quick: its own values")
+    TestRunner:assertTrue(cs.web_pinned == nil and cs.tools_pinned == nil, "nothing of the reader's against Quick")
+    cs = capture({ enable_web_search = false, features = { _session_quick_answer = true,
+        _tools_active = false, _quick_reply_orig = { enable_web_search = true, tools_active = false } } })
+    TestRunner:assertTrue(cs.web_search == true and cs.tools == false, "after a quick reply")
+    cs = capture({ enable_web_search = true, features = { _session_quick_answer = true,
+        _session_web_touched = true, _tools_active = false } })
+    TestRunner:assertTrue(cs.web_search == true and cs.web_pinned == true, "turned on in the input window, Quick on")
+    TestRunner:assertTrue(cs.tools == false and cs.tools_pinned == nil, "the other button is not")
+    cs = capture({ enable_web_search = false, features = { _session_quick_answer = true,
+        _tools_active = true, _quick_reply_orig = { enable_web_search = false, tools_active = false } } })
+    TestRunner:assertTrue(cs.tools == true and cs.tools_pinned == true, "turned on in the Reply box, Quick on")
+    -- (not quick: what the chat runs with, as ever)
+    cs = capture({ enable_web_search = true, features = { _session_web_touched = true, _tools_active = false } })
+    TestRunner:assertTrue(cs.web_search == true and cs.web_pinned == nil and cs.tools == false, "a chat that is not quick")
+    -- (a chat that follows the reader's setting goes on following it)
+    cs = capture({ enable_web_search = false, features = { _session_quick_answer = true,
+        _quick_reply_orig = {} } })
+    TestRunner:assertTrue(cs.quick_answer == true and cs.web_search == nil, "following stays following")
+end)
+
+TestRunner:test("restorePins: a reopened chat has its own pins and nobody else's", function()
+    local QuickPreset = require("koassistant.request.quick_preset")
+    local f = { _session_web_touched = true, _session_tools_touched = true }
+    QuickPreset.restorePins(f, nil, true)
+    TestRunner:assertTrue(f._session_web_touched == nil and f._session_tools_touched == true, "its own")
+    QuickPreset.restorePins(f, nil, nil)
+    TestRunner:assertTrue(f._session_tools_touched == nil, "none")
+end)
+
 TestRunner:test("captureControlState: follow-sentinels do not capture as overrides", function()
     local cs = ChatHistoryManager.captureControlState({
         features = {

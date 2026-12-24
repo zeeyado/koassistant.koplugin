@@ -82,6 +82,98 @@ TestRunner:test("clearing every pick restores the stash and drops it", function(
     TestRunner:eq(f._quick_reply_orig, nil, "stash dropped so a later pick re-stashes fresh")
 end)
 
+-- A chat begun with Quick on runs with what the preset left it. Until B1052
+-- nobody knew what it had before: Quick turned off in the Reply box left Web and
+-- Text off, whatever the buttons had said when it began.
+local function begun(features, action)
+    local f = { _quick_answer_active = true, _session_quick_answer = true,
+        _web_search_active = true, _tools_active = true }
+    for k, v in pairs(features or {}) do f[k] = v end
+    local cfg = makeConfig(f)
+    Dialogs._buildUnifiedRequestConfig(cfg, nil, action, nil)
+    return cfg, cfg.features
+end
+TestRunner:test("a chat begun with Quick on: Quick off brings its Web and Text back", function()
+    local cfg, f = begun()
+    TestRunner:eq(cfg.enable_web_search, false, "the first request: no web")
+    TestRunner:eq(f._tools_active, false, "and no text search")
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    TestRunner:eq(cfg.enable_web_search, false, "a reply with Quick still on: no web")
+    TestRunner:eq(f._tools_active, false, "and no text search")
+    f._session_quick_answer = false
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    TestRunner:eq(cfg.enable_web_search, true, "Quick off: the web is back")
+    TestRunner:eq(f._tools_active, true, "and text search")
+    f._session_quick_answer = true
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    TestRunner:eq(cfg.enable_web_search, false, "on again: off again")
+    -- (off before the first reply too)
+    cfg, f = begun()
+    f._session_quick_answer = false
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    TestRunner:eq(cfg.enable_web_search, true, "turned off before any reply: the same")
+    TestRunner:eq(f._tools_active, true)
+end)
+
+TestRunner:test("what was off when the chat began stays off", function()
+    local cfg, f = begun({ _web_search_active = false, _tools_active = false })
+    f._session_quick_answer = false
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    TestRunner:eq(cfg.enable_web_search, false, "web")
+    TestRunner:eq(f._tools_active, false, "text")
+end)
+
+TestRunner:test("an action's chat gets the web back, never a text search", function()
+    local cfg, f = begun(nil, { id = "explain", text = "Explain", prompt = "x", accept_quick_answer = true })
+    TestRunner:eq(cfg.enable_web_search, false, "the run: no web")
+    f._session_quick_answer = false
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    TestRunner:eq(cfg.enable_web_search, true, "its replies, Quick off")
+    TestRunner:eq(f._tools_active, false)
+end)
+
+TestRunner:test("the streaming window's Quick button keeps what the chat has of Web and Text", function()
+    local Runner = require("koassistant.tools.book_tool_runner")
+    local sentinel = require("koassistant.core.constants").QUICK_RETRY_SENTINEL
+    -- One request, given up for a quick answer with that button, then the answer
+    local function retried(cfg)
+        local sent = {}
+        Runner.queryWith(function(_messages, config, callback)
+            sent[#sent + 1] = { web = config.enable_web_search, tools = config.features._tools_active }
+            if #sent == 1 then callback(false, nil, sentinel) else callback(true, "short") end
+        end, { { role = "user", content = "Who is this?" } }, cfg, function() end)
+        return sent
+    end
+    local function off(cfg)
+        cfg.features._session_quick_answer = false
+        Dialogs.applyQuickReplyOverrides(cfg, nil)
+        return tostring(cfg.enable_web_search) .. " " .. tostring(cfg.features._tools_active)
+    end
+    -- a chat that is not quick
+    local cfg = makeConfig({ _tools_active = true })
+    local sent = retried(cfg)
+    TestRunner:eq(#sent, 2, "the request goes out again")
+    TestRunner:eq(tostring(sent[2].web) .. " " .. tostring(sent[2].tools), "false false", "the quick one: no web, no text search")
+    TestRunner:eq(off(cfg), "true true", "Quick off: both are back")
+    -- a chat that is quick, with Text turned on against it in the Reply box
+    local f
+    cfg, f = begun()
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    f._tools_active = true
+    sent = retried(cfg)
+    TestRunner:eq(tostring(sent[2].web) .. " " .. tostring(sent[2].tools), "false false", "quick already: the same request")
+    TestRunner:eq(off(cfg), "true true", "Quick off: what the chat had, the web it never used included")
+end)
+
+TestRunner:test("the record is one chat's: the next bake starts without it", function()
+    local cfg, f = begun()
+    TestRunner:ok(f._before_quick and f._before_quick.web == true and f._before_quick.tools == true, "on record")
+    f._web_search_active = false
+    f._session_quick_answer = nil
+    Dialogs._buildUnifiedRequestConfig(cfg, nil, nil, nil)
+    TestRunner:eq(f._before_quick, nil)
+end)
+
 TestRunner:test("{follow=true} reasoning sentinel wipes stale wire keys and re-resolves", function()
     local f = { _session_reasoning = { follow = true } }
     local cfg = makeConfig(f)

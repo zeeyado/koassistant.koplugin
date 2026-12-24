@@ -187,8 +187,8 @@ S.check(button("Quick") == "Quick" and viewer().configuration.features._session_
     "Quick's default, Off picked again for a chat that is not quick: nothing changes, its own model included")
 S.hold({ "^Quick" })
 S.tap("○ On")
-S.check(button("Quick") == "Quick ON" and button("Text") == "Text OFF",
-    "Quick's default turned on: the chat is quick, and its preset turns the search off: "
+S.check(button("Quick") == "Quick ON" and button("Text") == "Text OFF*",
+    "Quick's default turned on: the chat is quick, and its preset turns the search off, which the asterisk says: "
         .. tostring(button("Quick")) .. ", " .. tostring(button("Text")))
 S.shot("quick_from_the_reply_box")
 type_("In a word?")

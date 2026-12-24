@@ -86,7 +86,7 @@ The action's own settings still apply: an action that turns reasoning off, or al
 
 ### What the action follows
 
-The chips of an input dialog (your domain, Web, Text, Quick, Ctx, Attach, Spoiler Protection) describe the message you type. An action follows a chip, or the setting behind it when you start the action somewhere else, only where its own definition leaves that open. The line under the description says which:
+The chips of an input dialog (your domain, Web, Text, Quick, Ctx, Attach, Spoiler Protection) describe the message you type. An action follows a chip, or the setting behind it when you start the action somewhere else, only where its own definition leaves that open. (A chip that reads **OFF\*** was turned off by Quick. Only an action that follows Quick takes that; the others go by the chip's own value.) The line under the description says which:
 
 - **Follows:** the chips whose state the action takes. Explain reads "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search."
 - **Always:** what the action does whatever the chip says (Fact Check always searches the web).

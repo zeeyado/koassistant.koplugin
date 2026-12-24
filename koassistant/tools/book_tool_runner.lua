@@ -1133,8 +1133,14 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
     local function wrapped(success, answer, err, ...)
         if err == require("koassistant.core.constants").QUICK_RETRY_SENTINEL then
             cfg.features = cfg.features or {}
+            -- A fresh baseline for the transform. The chat's own Web and Text stay
+            -- on record in it, also where Quick was on already (a search the reader
+            -- asked for in spite of it): Quick off brings them back
+            local QuickPreset = require("koassistant.request.quick_preset")
+            local web, tools = QuickPreset.saved("web", cfg), QuickPreset.saved("tools", cfg)
             cfg.features._session_quick_answer = true
-            cfg.features._quick_reply_orig = nil  -- fresh baseline for the transform
+            cfg.features._quick_reply_orig = nil
+            cfg.features._before_quick = { web = web, tools = tools }
             -- OFF->ON = fresh preset application (A9 (b) invariant): stale
             -- input-dialog pins must not keep web/tools alive on the quick retry
             cfg.features._session_web_touched = nil

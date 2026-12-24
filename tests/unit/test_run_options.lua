@@ -399,6 +399,7 @@ TestRunner:test("B295: a pinned action's model does not ride into the next actio
         features = {
             _model_stash = { orig = { provider = "anthropic", model = "claude-sonnet-5" }, ps = { openai = false } },
             _quick_reply_orig = { provider = "openai" },
+            _before_quick = { web = true },
             _run_model = { provider = "openai", model = "gpt-pin" },
             _run_reasoning = "off",
         },
@@ -414,6 +415,7 @@ TestRunner:test("B295: a pinned action's model does not ride into the next actio
     TestRunner:assertEqual(inherited_stash.ps.openai, false, "inherited stash not mutated")
     TestRunner:assertEqual(temp.features._model_stash.orig.provider, "anthropic", "new orig")
     TestRunner:assertEqual(temp.features._quick_reply_orig, nil, "old reply baseline dropped")
+    TestRunner:assertEqual(temp.features._before_quick, nil, "and what Quick had turned off in that chat")
     TestRunner:assertEqual(temp.features._run_model, nil, "old run model dropped")
     TestRunner:assertEqual(temp.features._run_reasoning, nil, "old run reasoning dropped")
 end)

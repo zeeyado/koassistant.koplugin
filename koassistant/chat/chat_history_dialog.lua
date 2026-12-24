@@ -1720,6 +1720,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     config.features._session_reasoning = nil
     config.features._session_model = nil
     config.features._session_language = nil
+    config.features._before_quick = nil
 
     -- Private per-resume copy (parity §8c): the passed config is usually the
     -- shared module table, and reply-time Quick overrides (model/reasoning —
@@ -1759,6 +1760,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     -- vanished provider/key fails politely at send (established pattern).
     -- Chats saved before this feature have no control_state → globals, as before.
     local cs = chat.control_state
+    require("koassistant.request.quick_preset").restorePins(config.features,
+        cs and cs.web_pinned, cs and cs.tools_pinned)
     if cs then
         if cs.quick_answer ~= nil then
             config.features._session_quick_answer = cs.quick_answer

@@ -1758,6 +1758,7 @@ end
 --   document_path   string|nil  -- explicit target book; nil = the open book
 --   on_close        function|nil -- called after the dialog closes (e.g. reopen QS panel)
 --   target_override "book" | "global" | nil  -- forces the editing layer (used by the toggle)
+--   note            string|nil  -- a line under the title (showLayeredPicker's)
 function BookSettings.showDomainResearch(opts)
     opts = opts or {}
     local plugin = opts.plugin
@@ -1828,7 +1829,7 @@ function BookSettings.showDomainResearch(opts)
             BookSettings.showDomainResearch({
                 plugin = plugin, ui = ui, document_path = document_path,
                 doc_settings = opts.doc_settings, scope = opts.scope, global_only = opts.global_only,
-                on_close = on_close, target_override = new_target,
+                on_close = on_close, target_override = new_target, note = opts.note,
             })
         end,
         pick_book_domain = function(val)
@@ -1860,7 +1861,7 @@ function BookSettings.showDomainResearch(opts)
                     BookSettings.showDomainResearch({
                         plugin = plugin, ui = ui, document_path = document_path,
                         doc_settings = opts.doc_settings, scope = opts.scope,
-                        on_close = on_close, target_override = "book",
+                        on_close = on_close, target_override = "book", note = opts.note,
                     })
                 end,
             })
@@ -1882,7 +1883,7 @@ function BookSettings.showDomainResearch(opts)
             cb.set_book_research, mark)
     end
     dialog = ButtonDialog:new{
-        title = _("Domain & Research"),
+        title = opts.note and _("Domain & Research") .. "\n" .. opts.note or _("Domain & Research"),
         buttons = BookSettings.buildDomainResearchButtons(state, cb),
         -- Tap-outside behaves like Close (plugin tenet, applied across every
         -- picker in this file): the caller's surface must come back
@@ -2256,6 +2257,9 @@ function BookSettings.showLayeredPicker(spec, opts)
 
     local title = spec.title
     if type(title) == "function" then title = title(ctx) end
+    -- opts.note: a line of the button that opened this (what the asterisk on it
+    -- means: QuickPreset.note)
+    if opts.note then title = title .. "\n" .. opts.note end
     dialog = ButtonDialog:new{ title = title, buttons = buttons,
         tap_close_callback = function() dialog = nil; if on_close then on_close() end end }
     UIManager:show(dialog)
@@ -2421,12 +2425,13 @@ end
 -- toolbar's and the Reply box's button and of the Quick Settings tile, and a
 -- row of Book Settings. Book: Follow global / On / Off (KEY_TOOLS). Global:
 -- On / Off (features.enable_book_tools; legacy tools_posture cleared). Its
--- title says what the search is; All Settings… leads to its Settings screen
--- (B950).
--- @param opts table: { plugin, ui, document_path, on_close, target_override }
+-- title says what the search is (or, opened from a button Quick has changed,
+-- what that is: opts.note); All Settings… leads to its Settings screen (B950).
+-- @param opts table: { plugin, ui, document_path, on_close, target_override, note }
 function BookSettings.showToolsPosture(opts)
     BookSettings.showLayeredPicker({
-        title = _("Text Search") .. "\n" .. require("koassistant.core.constants").textSearchLine(),
+        title = opts and opts.note and _("Text Search")
+            or _("Text Search") .. "\n" .. require("koassistant.core.constants").textSearchLine(),
         key = BookSettings.KEY_TOOLS,
         -- Legacy per-book strings ("auto"/"manual"/"off") read as their binary
         -- equivalent; new writes store true/false/nil only
@@ -2793,6 +2798,8 @@ local CHAT_DEFAULTS = {
 -- @param opts table: the picker's own (plugin, ui, document_path,
 --   preset_settings), and:
 --     provider: who answers this chat (web: Perplexity searches as shipped)
+--     note: a line under the picker's title (QuickPreset.note, for a button
+--       that Quick has changed)
 --     on_close(change): change = nil when nothing here concerns the chat, else
 --       { on = the default as it is now, or nil when only the settings beside
 --         it changed (search depth, lookup effort, the Quick preset),

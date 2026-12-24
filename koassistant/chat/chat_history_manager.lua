@@ -181,12 +181,12 @@ function ChatHistoryManager.captureControlState(config)
     if type(f._session_language) == "string" and f._session_language ~= "" then
         cs.language = f._session_language
     end
-    if config and config.enable_web_search ~= nil then
-        cs.web_search = config.enable_web_search == true
-    end
-    if f._tools_active ~= nil then
-        cs.tools = f._tools_active == true
-    end
+    -- Web and Text as the chat itself has them, also while Quick holds them off,
+    -- and the ones the reader set against it (QuickPreset.saved): a chat opened
+    -- again has the buttons it was left with
+    local QuickPreset = require("koassistant.request.quick_preset")
+    cs.web_search, cs.web_pinned = QuickPreset.saved("web", config)
+    cs.tools, cs.tools_pinned = QuickPreset.saved("tools", config)
     -- Spoiler protection (spoiler_posture_plan.md C4 REVISED 2026-08-11,
     -- PROVISIONAL): capture ELIGIBILITY, not the answer. The nudge is turn-level
     -- and live — every send re-resolves posture and position — so a resumed chat
