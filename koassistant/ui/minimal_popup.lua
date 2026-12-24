@@ -1936,7 +1936,7 @@ function MinimalPopup.showForResponse(opts)
             local again = {}
             for k, v in pairs(opts) do again[k] = v end
             if popup and popup.keep and popup.keep.current then again.kept = popup.keep.current() end
-            again.only_if_fits = false
+            again.only_if_fits, again.unshown = false, nil
             again.beside = popup and popup.beside
             -- (in the shape of the one it follows: its settings panel may have changed it)
             if popup and popup.style then again.style = popup.style end

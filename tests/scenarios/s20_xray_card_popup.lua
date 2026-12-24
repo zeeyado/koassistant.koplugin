@@ -34,9 +34,13 @@ window built for it and never shown draws the text and takes what is held).
      for this: who the entry's role and text name and who it is connected with
      stand over the dotted line of a name marked in the book, an Arabic one
      too. A tap on one shows that entry's card in this one's place, where it
-     stood; ← leads back; a tap beside the names opens the entry of the card
-     that is on the screen. With KOReader's setting for links off the same
-     words lead nowhere, and in the popup's Plain Text view they are words.
+     stood; ← over its name leads back; a tap beside the names opens the entry
+     of the card that is on the screen. With KOReader's setting for links off
+     the same words lead nowhere, and in the popup's Plain Text view they are
+     words.
+ 14. Larger type, in both styles: a card that would run past its room keeps
+     the names of its connections alone, and then none of them; one whose own
+     text is longer scrolls with all of it. The way back is in sight on each.
 
 Parts 7 to 10 and 12 hand the card an entry the fixture does not hold (the
 same call a tapped name ends in).
@@ -625,8 +629,8 @@ do
         S.shot("names_" .. style)
         S.check((follow("Mira Dunmere") or follow("Mira")) and S.top() ~= first and not UIManager:isWidgetShown(first)
             and said():find("Rows by night.", 1, true) ~= nil, style .. ": a tap on a name shows her card in this one's place")
-        S.check(names():find("^Osric Fenn | ") ~= nil and names():find("Osric Fenn$") ~= nil,
-            style .. ": who she is connected with, and the way back (" .. names() .. ")")
+        S.check(names():find("^← Osric Fenn | Osric Fenn") ~= nil,
+            style .. ": the way back, and who she is connected with (" .. names() .. ")")
         if style == "popup" then
             local f = S.top().frame.dimen
             S.check(f.y >= name_box.y + name_box.h - 2 or f.y + f.h <= name_box.y + 2,
@@ -650,8 +654,8 @@ do
         -- a tap beside the names is the card's
         follow("Hollis")
         local box = cardBox()
-        local last = S.nameLinks(box)[1]
-        gesture("tap", box.dimen.x + math.floor(box.dimen.w * 0.8), last and math.floor(last.y - last.h * 1.2) or box.dimen.y + 10)
+        local back = S.nameLinks(box)[1]
+        gesture("tap", box.dimen.x + math.floor(box.dimen.w * 0.8), back and math.floor(back.y + back.h * 2) or box.dimen.y + 10)
         S.settle()
         UIManager:forceRePaint()
         local opened = S.top()
@@ -660,6 +664,54 @@ do
         away()
         S.closeAll()
     end
+    -- 14. Larger type: the panel's follows the book's, the popup's is its own
+    local function whole()
+        local box, out = cardBox(), {}
+        for n = 1, box.page_count do
+            local pg = box.document:openPage(n)
+            for _i, line in ipairs(pg:getPageText()) do
+                for _j, w in ipairs(line) do
+                    if type(w) == "table" and type(w.word) == "string" then out[#out + 1] = w.word end
+                end
+            end
+            pg:close()
+        end
+        return table.concat(out, " ")
+    end
+    local own_size = ui.document.configurable.font_size
+    for _idx, style in ipairs({ "footnote", "popup" }) do
+        local seen, forms, whole_card, in_sight = {}, {}, true, true
+        for size = 22, style == "popup" and 32 or 36 do
+            ui.document.configurable.font_size = size
+            set({ xray_card_style = style, minimal_popup_font_size = style == "popup" and size or false })
+            S.plugin:openXrayCard("Mira Dunmere", { sboxes = { name_box }, document_path = file })
+            S.settle()
+            UIManager:forceRePaint()
+            follow("Osric Fenn")
+            local pages, text = cardBox().page_count, whole()
+            local form = text:find("Edric Fenn (father)", 1, true) and "all"
+                or text:find("Connections: Edric Fenn, Hollis", 1, true) and "names" or "none"
+            if pages > 1 then form = form .. ", scrolls" end
+            forms[form] = true
+            seen[#seen + 1] = size .. " " .. form
+            whole_card = whole_card and (pages == 1 or form == "all, scrolls")
+            in_sight = in_sight and names():find("^← Mira Dunmere") ~= nil and said():find("Osric Fenn keeps", 1, true) ~= nil
+            if seen[#seen - 1] == nil or not seen[#seen - 1]:find(" " .. form .. "$") then S.shot("larger_" .. style .. "_" .. size) end
+            S.closeAll()
+        end
+        S.note(style, table.concat(seen, " | "))
+        S.check(seen[1] == "22 all", style .. ": all of it at an ordinary size")
+        if style == "popup" then
+            S.check(forms.names, "popup: as the type grows, the names of the connections alone")
+        else
+            S.check(forms.none, "footnote: none of them, where their names alone would not fit either")
+        end
+        S.check(whole_card and (style == "popup" or forms["all, scrolls"]),
+            style .. ": a card stands on one page, or scrolls with all of it when its own text is longer")
+        S.check(in_sight, style .. ": the way back is in sight on each")
+    end
+    ui.document.configurable.font_size = own_size
+    set({ minimal_popup_font_size = false })
     -- links off
     G_reader_settings:makeFalse("tap_to_follow_links")
     S.plugin:openXrayCard("Osric Fenn", { sboxes = { name_box }, document_path = file })

@@ -328,7 +328,7 @@ TestRunner:test("what is said of each: a role of a whole line, or else the first
     assert(#cut > 120 and #cut <= 143 and ("Went " .. words):find(cut:sub(1, -4) .. " ", 1, true) == 1, "cut at a word: " .. cut)
     local _all, letters = c.parts[3].body:gsub("[^\128-\191]", "")
     assert(letters > 100 and letters <= 141, "letters, not bytes: " .. letters)
-    c = XrayCard._cardContent(hit, { shown = 4 })
+    c = XrayCard._cardContent(hit, {}, { shown = 4 })
     TestRunner:eq(told({ parts = { c.parts[4] } }), "Nan Marsh · Cast: ", "somebody of whom nothing is written")
 end)
 TestRunner:test("three at most, the others counted", function()
@@ -675,19 +675,25 @@ local function linkBox()
     return box
 end
 -- One card after the other in the style named: what each shows, and its taps.
--- `pages(html)` = how many the panel's text takes, one unless said
+-- `pages(html)` = how many its text takes, one unless said; a card that was
+-- laid out and not shown is `gone`
 local function cards(style, go, pages)
     local MODULES = { "koassistant.ui.minimal_popup", "ui/widget/footnotewidget", "koassistant.ui.chatgptviewer" }
     local saved = {}
     for i, name in ipairs(MODULES) do saved[i] = package.loaded[name] end
-    local now, closed = nil, 0
+    local now, closed, laid = nil, 0, {}
+    local UIManager = require("ui/uimanager")
+    local show, close = UIManager.show, UIManager.close
     package.loaded[MODULES[3]] = { hasDominantRTL = function() return false end }
     package.loaded[MODULES[1]] = {
         windowBehind = function() return {}, function() end end,
         showForResponse = function(spec)
             local popup = {}
-            now = { widget = popup, html = spec.html, box = linkBox(), full = spec.on_expand }
-            if spec.dress then spec.dress(now.box) end
+            function popup.hasOverflow() return pages ~= nil and pages(spec.html) > 1 end
+            function popup.release() popup.gone = true end
+            assert(spec.unshown, "shown by the card, once it fits")
+            laid[popup] = { widget = popup, html = spec.html, text = spec.text, box = linkBox(), full = spec.on_expand }
+            if spec.dress then spec.dress(laid[popup].box) end
             return true, popup
         end,
     }
@@ -696,15 +702,23 @@ local function cards(style, go, pages)
         box.page_count = pages and pages(params.html) or 1
         local panel = { htmlwidget = { htmlbox_widget = box, setTapScrollEnabled = function() end } }
         function panel.free() panel.gone = true end
-        now = { widget = panel, html = params.html, box = box, full = params.follow_callback }
+        laid[panel] = { widget = panel, html = params.html, box = box, full = params.follow_callback }
         return panel
     end }
-    require("ui/uimanager").close = function(_self, w)
+    UIManager.show = function(_self, w)
+        now = assert(laid[w], "a card")
+        for other, card in pairs(laid) do
+            assert((w == other) == not other.gone, "the one shown is whole, every other let go: " .. card.html)
+        end
+        laid = {}
+    end
+    UIManager.close = function(_self, w)
         TestRunner:eq(w, now.widget, "the card on the screen is the one that closes")
         closed = closed + 1
     end
     local ok, err = pcall(go, style, function() return now end, function() return closed end)
     for i, name in ipairs(MODULES) do package.loaded[name] = saved[i] end
+    UIManager.show, UIManager.close = show, close
     if not ok then error(style .. ": " .. err, 0) end
 end
 
@@ -718,14 +732,13 @@ TestRunner:test("a tap on a name: that entry's card in this one's place, the ful
         now().box.tap(1)
         TestRunner:eq(closed(), 1)
         assert(now().html:find(">Edric Fenn<", 1, true) and now().html:find("Dead since the flood.", 1, true), now().html)
-        assert(now().html:find(a(2, "\u{2190} Osric Fenn"), 1, true), "back to who led here: " .. now().html)
-        -- his own connection is who names him; the way back is the last link
-        assert(now().html:find("Connections: " .. a(1, "Osric Fenn"), 1, true), now().html)
+        assert(now().html:find("^<[^>]*><?[^>]*>?" .. a(1, "\u{2190} Osric Fenn"):gsub("%p", "%%%0")), "first, back to who led here: " .. now().html)
+        -- his own connection is who names him
+        assert(now().html:find("Connections: " .. a(2, "Osric Fenn"), 1, true), now().html)
+        now().box.tap(2)
+        assert(now().html:find(a(1, "\u{2190} Edric Fenn"), 1, true), "a step further on")
         now().box.tap(1)
-        assert(now().html:find(a(6, "\u{2190} Edric Fenn"), 1, true), "a step further on")
-        -- (this card: Edric, Mira, Edric, Hollis, Mira, then the way back)
-        now().box.tap(6)
-        assert(now().html:find("Dead since the flood.", 1, true) and now().html:find(a(2, "\u{2190} Osric Fenn"), 1, true),
+        assert(now().html:find("Dead since the flood.", 1, true) and now().html:find(a(1, "\u{2190} Osric Fenn"), 1, true),
             "back at Edric's, whose own way back is still there")
         now().full()
         TestRunner:eq(#full, 1)
@@ -781,12 +794,52 @@ TestRunner:test("the panel: as many of them as stand on its one page, the others
                 local out = ""
                 for _idx, name in ipairs({ "Old", "Elias", "Nan" }) do if text:find(name .. "%s+Marsh") then out = out .. name .. " " end end
                 TestRunner:eq(out .. (text:match("and%s+%d%s+more…") or ""):gsub("%s+", " "), says)
-                assert(not now().widget.gone, "the one shown is whole")
                 TestRunner:eq(built, room == 3 and 1 or room == 2 and 2 or 3, "built until it fits, or shows one")
             end, function(html)
                 built = built + 1
                 return select(2, html:gsub("koa%-part", "")) > room and 2 or 1
             end)
+        end
+    end)
+end)
+
+TestRunner:test("a card too tall for its room: the names of its connections alone, then none; one whose text alone is too long keeps them all", function()
+    ferryTown()
+    local WHOLE = "Connections: Edric Fenn (father), Hollis (rival "
+    -- what of its connections a card shows, and how often it was laid out
+    local function shown(style, room, length)
+        local says, built, linked = nil, 0, nil
+        cards(style, function(_style, now)
+            local full
+            local hit = assert(XrayCard.resolve(DOC, "Osric Fenn", { include_ahead = false }))
+            XrayCard.show(hit, { style = style, features = {}, card_length = length, on_full = function(h) full = h end })
+            local text = now().html:gsub("<[^>]*>", "")
+            says = text:find(WHOLE, 1, true) and "all" or text:find("Connections: Edric Fenn, Hollis, ", 1, true) and "names"
+                or not text:find("Connections", 1, true) and "none" or text
+            assert(text:find("Keeps the gate", 1, true), "never less of its own text: " .. text)
+            if now().text then
+                TestRunner:eq(now().text:find(WHOLE, 1, true) ~= nil, says == "all", "the popup's plain text says the same")
+                TestRunner:eq(now().text:find("Connections", 1, true) ~= nil, says ~= "none")
+            end
+            linked = select(2, now().html:gsub("<a ", ""))
+            now().full()
+            TestRunner:eq(full.name, "Osric Fenn", "a tap on it opens the entry, whichever was shown")
+        end, function(html)
+            built = built + 1
+            local tall = html:find("(father)", 1, true) and 3 or html:find("Connections", 1, true) and 2 or 1
+            return tall > room and 2 or 1
+        end)
+        return says .. " " .. built, linked
+    end
+    touched(function()
+        for _idx, style in ipairs({ "popup", "footnote" }) do
+            TestRunner:eq(shown(style, 3), "all 1", style .. ": room for all of it")
+            TestRunner:eq(shown(style, 2), "names 3", style)
+            local says, linked = shown(style, 1)
+            TestRunner:eq(says, "none 3", style)
+            assert(linked > 0, style .. ": the names in its text still lead on")
+            TestRunner:eq(shown(style, 0), "all 2", style .. ": it scrolls whatever is left out")
+            TestRunner:eq(shown(style, 1, "full"), "all 1", style .. ": one set to the whole entry leaves out nothing")
         end
     end)
 end)
@@ -855,8 +908,8 @@ TestRunner:test("somebody known from an earlier book alone: a link too, to the c
             now().full()
             TestRunner:eq(table.concat({ full.name, full.query, full.source, full.source_title, full.stub_idx, full.category_label }, "/"),
                 "Orrin Blackwood/Orrin Blackwood/carried/The Lantern/2/Cast")
-            -- and on from there, to a word of an earlier book's
-            now().box.tap(1)
+            -- and on from there, to a word of an earlier book's (the first link is the way back)
+            now().box.tap(2)
             now().full()
             TestRunner:eq(full.name .. "/" .. full.query .. "/" .. full.stub_idx .. "/" .. full.category_label, "Sluice/Sluice/1/Lexicon")
         end)

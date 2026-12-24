@@ -507,14 +507,17 @@ end
 --- the sentence stage for a tapped handle unlike the entry's name, 2026-08-25,
 --- was dropped 2026-10-26: one rule the reader can predict, #120).
 --- A name several entries have (hit.choices): `parts` = what the card says of
---- each it shows (opts.shown of them at most: { hit, name, kind, beside, line,
---- body }), in short whatever the card is set to, `more` = how many it leaves
---- out, `line` = where they come from when that is one place for all.
+--- each it shows ({ hit, name, kind, beside, line, body }), in short whatever
+--- the card is set to, `more` = how many it leaves out, `line` = where they
+--- come from when that is one place for all.
+--- @param fit table|nil what it leaves out for want of room (`fitted`):
+---   `shown` = of several entries no more than so many, `connections` =
+---   "names" (without what ties the two) or "none"
 --- @return table { name, kind, beside = the role in it, role, line, also_under
 ---   = the other listings of this thing, body, connections, hint, next_stage,
 ---   parts, more }
-local function cardContent(hit, opts)
-    opts = opts or {}
+local function cardContent(hit, opts, fit)
+    opts, fit = opts or {}, fit or {}
     if hit.choices and not hit.one_thing then
         local parts = {}
         local from = sectionLine(hit.choices[1]) or carriedLine(hit.choices[1])
@@ -524,7 +527,7 @@ local function cardContent(hit, opts)
                 line = sectionLine(h) or carriedLine(h) }
             if parts[i].line ~= from then from = nil end
         end
-        local more = #parts - math.min(#parts, opts.shown or SHOWN)
+        local more = #parts - math.min(#parts, fit.shown or SHOWN)
         for _n = 1, more do table.remove(parts) end
         for _idx, e in ipairs(parts) do if from then e.line = nil end end
         return { name = hit.query, kind = "", body = "", line = from, parts = parts, more = more }
@@ -542,9 +545,12 @@ local function cardContent(hit, opts)
     -- An entry the reader has met; `line` = where it comes from
     local function known(line)
         local kind, beside = kindLabel(hit)
+        local connections = connectionsFor(hit)
+        if connections and fit.connections == "names" then connections.bare = true end
+        if connections and fit.connections == "none" then connections.shown = 0 end
         return { name = hit.name or "", kind = kind, beside = beside, role = roleLine(hit, opts), line = line,
             also_under = otherListings(hit), body = bodyFor(hit, opts),
-            connections = connectionsFor(hit), hint = tapHint(opts) }
+            connections = connections, hint = tapHint(opts) }
     end
     if hit.source == "carried" then
         -- Carried stub (S1): known identity from an earlier book — the
@@ -653,20 +659,21 @@ end
 --- @return string|nil
 local function connectionsLine(c, html, links)
     local rows = c.connections
-    if not rows then return nil end
+    if not rows or rows.shown == 0 then return nil end
     local function plain(s) return html and esc(s) or s end
     local out = {}
     for i = 1, rows.shown do
         local row = rows[i]
         out[i] = (html and links and links:link(row.name, row) or plain(row.name))
-            .. (row.tie and (" (" .. plain(row.tie) .. ")") or "")
+            .. (row.tie and not rows.bare and (" (" .. plain(row.tie) .. ")") or "")
     end
     local list = table.concat(out, ", ")
     if #rows > rows.shown then list = T(plain(_("%1 and %2 more")), list, #rows - rows.shown) end
     return plain(_("Connections:")) .. " " .. list
 end
 
--- The way back to the card before, in the hint's small grey; nil without one
+-- The way back to the card before, a small grey line over the card's name (at
+-- its foot it would be out of sight on a card that scrolls); nil without one
 local function backHtml(back, links)
     return back and links and links:link("\u{2190} " .. back.hit.name, { back = back }) or nil
 end
@@ -1125,6 +1132,7 @@ local function popupPage(c, features, links, back)
         local styled, n = attrs:gsub('style="', 'style="' .. margins .. "; ", 1)
         out[#out + 1] = "<p" .. (n > 0 and styled or attrs .. ' style="' .. margins .. '"') .. ">" .. html .. "</p>"
     end
+    small(MUTED, backHtml(back, links))
     if c.parts then
         small(MUTED, esc(severalLine(c, links ~= nil)))
         small(MUTED, c.line and esc(c.line) or nil)
@@ -1148,10 +1156,42 @@ local function popupPage(c, features, links, back)
     end
     small(MUTED, moreHtml(c, links))
     small(MUTED, c.next_stage and esc(c.hint) or nil)
-    small(MUTED, backHtml(back, links))
     return table.concat(out)
 end
 XrayCard._popupPage = popupPage  -- test seam
+
+--- A card as its room takes it, for both styles. What does not fit stands on a
+--- second page nobody looks for, so a card that is too tall leaves out: of
+--- several entries the last, which goes among those it counts; of one entry's
+--- connections what ties the two, and then all of them (its page has them).
+--- One whose own text is longer than the room scrolls, and loses nothing; so
+--- does one that is set to show the whole entry.
+--- @param opts table show's
+--- @param build function(fit) → { c = its content (cardContent's, with `fit`),
+---   over = whether it is too tall, free = function() }: the card laid out and
+---   not shown; nil when that failed
+--- @return table|nil the one to show
+local function fitted(opts, build)
+    local card = build()
+    while card and card.over and card.c.parts and #card.c.parts > 1 do
+        card.free()
+        card = build({ shown = #card.c.parts - 1 })
+    end
+    if not (card and card.over and card.c.connections) or opts.card_length == "full" then return card end
+    local none = build({ connections = "none" })
+    if not none or none.over then
+        if none then none.free() end
+        return card
+    end
+    card.free()
+    local names = build({ connections = "names" })
+    if names and not names.over then
+        none.free()
+        return names
+    end
+    if names then names.free() end
+    return none
+end
 
 --- Floating-popup style: the plugin's MinimalPopup, anchored at the tapped
 --- word when opts carries its rectangles (centered fallback). Tap
@@ -1162,9 +1202,9 @@ XrayCard._popupPage = popupPage  -- test seam
 --- direction, each script's face), and a word or a passage held in it is that
 --- window's (a word is looked up, a passage gets the selection menu), told
 --- what the card is as the footnote panel's card tells it (windowFor).
-local function showPopupCard(hit, opts)
+local function popupCard(hit, opts, fit)
     local MinimalPopup = require("koassistant.ui.minimal_popup")
-    local c = cardContent(hit, opts)
+    local c = cardContent(hit, opts, fit)
     local text = popupText(c)
     local links = linksOf(hit, c, opts.back)
     -- The card's bold name is the card's own Markdown, whatever the reader's
@@ -1209,8 +1249,18 @@ local function showPopupCard(hit, opts)
         on_close = release,
         -- (closed by other code)
         on_gone = release,
+        unshown = true,
     })
-    if not shown then release() end
+    if not shown then return release() end
+    return { c = c, over = popup:hasOverflow(), widget = popup, free = function()
+        popup:release()
+        release()
+    end }
+end
+
+local function showPopupCard(hit, opts)
+    local card = fitted(opts, function(fit) return popupCard(hit, opts, fit) end)
+    if card then UIManager:show(card.widget) end
 end
 
 --- KOReader's FootnoteWidget builds its page without a resource folder, and
@@ -1293,16 +1343,19 @@ local function footnotePage(c, features, links, back)
         lines = nil
         if c.more > 0 then block("koa-meta", line, moreHtml(c, links)) end
     else
+        -- (the hint's text gives the line its direction: the interface's)
+        local way_back = backHtml(back, links)
+        if way_back then block("koa-back", c.hint, way_back) end
         entry(c)
         -- Affordance: stock footnote panels do nothing on an inside tap, ours
         -- advances the card / opens the full entry — say so, muted
-        local way_back = backHtml(back, links)
-        block("koa-meta", c.hint, way_back and (esc(c.hint) .. " · " .. way_back) or nil)
+        block("koa-meta", c.hint)
     end
     html = Bidi.holdBrackets(html)
     local css = Bidi.pageRule(text_align)
         .. " .koa-line { margin-top: 0.4em; } .koa-role { margin-top: 0.3em; font-size: 85%; }"
         .. " .koa-meta { margin-top: 0.5em; font-size: 80%; color: #555555; }"
+        .. " .koa-back { margin-bottom: 0.4em; font-size: 80%; }"
         .. " .koa-over { font-size: 80%; color: #555555; } .koa-part { margin-top: 0.5em; } .koa-who { font-size: 85%; }"
     local font_dir
     local ok_sf, ScriptFonts = pcall(require, "koassistant.ui.script_fonts")
@@ -1322,14 +1375,8 @@ XrayCard._footnotePage = footnotePage  -- test seam
 --- Footnote-panel style: KOReader's FootnoteWidget (the bottom panel from
 --- footnote popups), sized/margined like the book. Tap the panel, swipe
 --- west, or Press = full entry; tap outside / swipe south / Back = dismiss.
---- Falls back to the floating popup if construction fails (older KOReader).
---- @param shown number|nil of several entries, no more than so many
-local function showFootnoteCard(hit, opts, shown)
-    local ok_req, FootnoteWidget = pcall(require, "ui/widget/footnotewidget")
-    if not ok_req or not FootnoteWidget then
-        return showPopupCard(hit, opts)
-    end
-    local c = cardContent(hit, shown and { shown = shown } or opts)
+local function footnoteCard(FootnoteWidget, hit, opts, fit)
+    local c = cardContent(hit, opts, fit)
     local links = linksOf(hit, c, opts.back)
     local html, css, font_dir = footnotePage(c, opts.features, links, opts.back)
 
@@ -1372,18 +1419,11 @@ local function showFootnoteCard(hit, opts, shown)
     ok_new, popup = withFontFolder(font_dir, function() return FootnoteWidget:new(params) end)
     if not ok_new or type(popup) ~= "table" then
         logger.warn("KOAssistant: footnote card construction failed, falling back to popup style", popup)
-        popup = nil
-        return showPopupCard(hit, opts)
+        return nil
     end
     local page = popup.htmlwidget and popup.htmlwidget.htmlbox_widget
-    if c.parts and #c.parts > 1 and page and (page.page_count or 1) > 1 then
-        -- No room for all of these at the foot of the page: the last goes
-        -- among those it counts, not over to a second page nobody would look for
-        popup:free()
-        return showFootnoteCard(hit, opts, #c.parts - 1)
-    end
-    -- The card never scrolls (short content) — free the inside tap for the
-    -- full-entry action instead of ScrollHtmlWidget's tap-to-scroll zones
+    -- A tap inside is the card's, never ScrollHtmlWidget's tap-to-scroll zones
+    -- (a card longer than the panel is scrolled by a swipe)
     if popup.htmlwidget and popup.htmlwidget.setTapScrollEnabled then
         popup.htmlwidget:setTapScrollEnabled(false)
     end
@@ -1402,7 +1442,18 @@ local function showFootnoteCard(hit, opts, shown)
         tapAction(hit, opts, c)
         return true
     end
-    UIManager:show(popup)
+    return { c = c, over = page ~= nil and (page.page_count or 1) > 1, widget = popup,
+        free = function() popup:free() end }
+end
+
+--- The panel, or the floating popup where it cannot be built (an older
+--- KOReader).
+local function showFootnoteCard(hit, opts)
+    local ok, FootnoteWidget = pcall(require, "ui/widget/footnotewidget")
+    local card = ok and FootnoteWidget
+        and fitted(opts, function(fit) return footnoteCard(FootnoteWidget, hit, opts, fit) end)
+    if not card then return showPopupCard(hit, opts) end
+    UIManager:show(card.widget)
 end
 
 --- Show the card. opts = { style ("footnote"|"popup"), ui, sboxes (KOReader's
