@@ -369,7 +369,7 @@ end
 --- @return table|nil the rows, { name, tie, item, category_key, category_label }
 ---   each, `shown` = how many of them the card names
 local function connectionsFor(hit)
-    local data = hit.within and hit.within.data
+    local data = hit.within and hit.source ~= "ahead" and hit.within.data
     if not data then return nil end
     local XrayParser = require("koassistant.xray.xray_parser")
     local rows, room = {}, CONNECTIONS_LETTERS
@@ -560,21 +560,27 @@ local function smallLines(c)
     return out
 end
 
+--- The names in a text about a hit's entry that lead to other entries of the
+--- X-Ray it reaches, or to the names on its carried list
+--- (XrayParser.nameFinder's finder).
+--- @param connections table|nil connectionsFor's
+local function finderFor(hit, text, connections)
+    local linked = {}
+    for _idx, row in ipairs(connections or {}) do linked[row.item] = true end
+    return require("koassistant.xray.xray_parser").nameFinder(hit.within.data, text,
+        { own = hit.item, linked = linked, carried = true })
+end
+
 --- The names on a card that lead to another card, for the two styles' pages:
 --- those in the entry's role and text, the connections' and the way back's
 --- (which are links whatever the text says). Nil where a tap on a name does
 --- nothing, and for an entry that leads nowhere (an upcoming one).
 --- @param back table|nil opts.back
 local function linksOf(hit, c, back)
-    if not (hit.within or back) or not NameLinks.followed() then return nil end
-    local find
-    if hit.within then
-        local linked = {}
-        for _idx, row in ipairs(c.connections or {}) do linked[row.item] = true end
-        find = require("koassistant.xray.xray_parser").nameFinder(hit.within.data,
-            table.concat({ c.beside or c.role or "", c.body }, "\n"), { own = hit.item, linked = linked })
-    end
-    return NameLinks.new(find)
+    local leads = hit.within and hit.source ~= "ahead"
+    if not (leads or back) or not NameLinks.followed() then return nil end
+    return NameLinks.new(leads and finderFor(hit,
+        table.concat({ c.beside or c.role or "", c.body }, "\n"), c.connections) or nil)
 end
 XrayCard._linksOf = linksOf  -- test seam
 
@@ -649,7 +655,8 @@ end
 -- a first name alone)
 local function within(data, make)
     return { data = data, other = function(r)
-        return make(r, require("koassistant.xray.xray_parser").getItemName(r.item, r.category_key))
+        return make(r, r.stub and r.stub.name
+            or require("koassistant.xray.xray_parser").getItemName(r.item, r.category_key))
     end }
 end
 
@@ -662,6 +669,20 @@ local function makeHit(r, query, source, ahead_progress)
         category_label = r.category_label,
         source = source,
         ahead_progress = ahead_progress,
+        query = query,
+    }
+end
+
+-- One name of an X-Ray's carried list (a row of XrayParser.searchLedger, or
+-- nameFinder's) as the cards take it
+local function makeCarriedHit(data, r, query, source)
+    return {
+        name = r.stub.name,
+        item = r.stub,
+        category_key = r.category_key,
+        category_label = require("koassistant.xray.xray_parser").categoryLabel(data, r.category_key),
+        source = source,
+        source_title = r.source_title,
         query = query,
     }
 end
@@ -710,25 +731,57 @@ local function builtFrom(entry)
 end
 
 --- The hit of an entry already at hand (a name tapped on another entry's
---- page): what resolve makes of a name it has to look up first.
---- @param r table { item, category_key, category_label }
+--- page), or of a name on that X-Ray's carried list: what resolve makes of a
+--- name it has to look up first.
+--- @param r table { item, category_key, category_label }, or a carried one's
+---   { stub, stub_idx, category_key, source_title }
 --- @param opts table { query = the words tapped, entry = the X-Ray it is in
 ---   (its stamps), file = its book, when the card may say which other books
 ---   of the group have the entry, section_label = the section, when that
 ---   X-Ray is a section's, data = that X-Ray, parsed: the names on the card
----   lead to its other entries }
+---   lead to its other entries (a carried one needs it) }
 --- @return table hit
 function XrayCard.hitOf(r, opts)
-    local hit = makeHit(r, opts.query, opts.section_label and "section" or "live")
-    hit.section_label = opts.section_label
-    hit.built_from = builtFrom(opts.entry)
+    local hit
+    if r.stub then
+        hit = makeCarriedHit(opts.data, r, opts.query, "carried")
+        hit.stub_idx = r.stub_idx
+    else
+        hit = makeHit(r, opts.query, opts.section_label and "section" or "live")
+        hit.section_label = opts.section_label
+        hit.built_from = builtFrom(opts.entry)
+    end
     if opts.data then
         hit.within = within(opts.data, function(o, name)
             return XrayCard.hitOf(o, { query = name, entry = opts.entry, file = opts.file,
                 section_label = opts.section_label, data = opts.data })
         end)
     end
-    return opts.file and withAlsoIn(hit, opts.file) or hit
+    return opts.file and not r.stub and withAlsoIn(hit, opts.file) or hit
+end
+
+--- The hit of an entry another book of the group has: one of its X-Ray, or
+--- one on that book's own carried list.
+--- @param g table { file, title, data, direction }: a book of
+---   ActionCache.groupXrays, or parsedXrayFor's with the direction
+--- @param r table a row of XrayParser.searchAll or nameFinder, or one of
+---   searchLedger
+--- @param query string|nil the words it was found by
+--- @return table hit
+function XrayCard.memberHit(g, r, query)
+    local hit
+    if r.stub then
+        hit = makeCarriedHit(g.data, r, query, "predecessor")
+        hit.pred_stub = true
+        hit.source_title = r.source_title or g.title
+    else
+        hit = makeHit(r, query, "predecessor")
+        hit.source_title = g.title
+    end
+    hit.match_field = r.match_field
+    hit.pred_file, hit.pred_title, hit.direction = g.file, g.title, g.direction
+    hit.within = within(g.data, function(o, name) return XrayCard.memberHit(g, o, name) end)
+    return hit
 end
 
 --- Resolve an exact entity hit across the live main X-Ray, every section
@@ -751,8 +804,9 @@ end
 ---   name other entries of the same X-Ray hold too has them in `others`
 ---   ({ name, item, category_label } each; B012). An upcoming hit never says
 ---   so: who else will be called that is ahead of the reader as well. Every
----   hit but an upcoming one has `within`: { data = the X-Ray the names on its
----   card lead into, other(row) → the hit of another entry of it } }
+---   hit has `within`: { data = the X-Ray the names in its text lead into,
+---   other(row) → the hit of another entry of it }; an upcoming one's is this
+---   book's X-Ray as it is, for its full entry alone (its card leads nowhere) }
 function XrayCard.resolve(file, query, opts)
     if not file or type(query) ~= "string" or query == "" then return nil end
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -818,23 +872,8 @@ function XrayCard.resolve(file, query, opts)
     if live_data then
         local stubs = XrayParser.searchLedger(live_data, query, { exact = true })
         if #stubs > 0 then
-            local s = stubs[1]
-            local hit = {
-                name = s.stub.name,
-                item = s.stub,
-                category_key = s.category_key,
-                category_label = XrayParser.categoryLabel(live_data, s.category_key),
-                source = "carried",
-                source_title = s.source_title,
-                stub_idx = s.stub_idx,
-                query = query,
-                others = othersOf(live_data, {}, stubs),
-                -- (its text is an earlier book's; the names in it lead to
-                -- whom this book's own X-Ray has under them)
-                within = within(live_data, function(o, name)
-                    return XrayCard.hitOf(o, { query = name, entry = live, file = file, data = live_data })
-                end),
-            }
+            local hit = XrayCard.hitOf(stubs[1], { query = query, entry = live, file = file, data = live_data })
+            hit.others = othersOf(live_data, {}, stubs)
             local _ar, ap = aheadProbe()
             hit.also_ahead = ap
             return hit
@@ -850,43 +889,14 @@ function XrayCard.resolve(file, query, opts)
     -- checkpoint sits closer to what the reader is reading than another
     -- book's take.
     local group_list = ActionCache.groupXrays(file)
-    -- an entry of another book of the group, asked for by `name`
-    local function memberHit(g, r, name)
-        local hit = makeHit(r, name, "predecessor")
-        hit.source_title = g.title
-        hit.pred_file = g.file
-        hit.pred_title = g.title
-        hit.direction = g.direction
-        hit.within = within(g.data, function(o, own_name) return memberHit(g, o, own_name) end)
-        return hit
-    end
     local function groupHit(g)
         local results = XrayParser.searchAll(g.data, query, { exact = true })
         local stubs = XrayParser.searchLedger(g.data, query, { exact = true })
-        if #results > 0 then
-            local hit = memberHit(g, results[1], query)
-            hit.others = othersOf(g.data, results, stubs)
-            return hit
-        end
-        if #stubs > 0 then
-            local s = stubs[1]
-            return {
-                name = s.stub.name,
-                item = s.stub,
-                category_key = s.category_key,
-                category_label = XrayParser.categoryLabel(g.data, s.category_key),
-                source = "predecessor",
-                source_title = s.source_title,
-                pred_file = g.file,
-                pred_title = g.title,
-                pred_stub = true,
-                direction = g.direction,
-                query = query,
-                others = othersOf(g.data, {}, stubs),
-                within = within(g.data, function(o, name) return memberHit(g, o, name) end),
-            }
-        end
-        return nil
+        local first = results[1] or stubs[1]
+        if not first then return nil end
+        local hit = XrayCard.memberHit(g, first, query)
+        hit.others = othersOf(g.data, results, stubs)
+        return hit
     end
     for _idx, g in ipairs(group_list) do
         if g.direction ~= "later" then
@@ -901,7 +911,15 @@ function XrayCard.resolve(file, query, opts)
     -- The identification peek (P5: stood down when the Upcoming Entities
     -- setting is off; B269: the one rung covering the reader's stretch)
     local r, rp = aheadProbe()
-    if r then return makeHit(r, query, "ahead", rp) end
+    if r then
+        local hit = makeHit(r, query, "ahead", rp)
+        -- (its text is the next checkpoint's: the names in it lead to whom
+        -- this book's X-Ray has now)
+        hit.within = live_data and within(live_data, function(o, name)
+            return XrayCard.hitOf(o, { query = name, entry = live, file = file, data = live_data })
+        end) or nil
+        return hit
+    end
     for _idx, g in ipairs(group_list) do
         if g.direction == "later" then
             local hit = groupHit(g)
@@ -1248,13 +1266,34 @@ function XrayCard.show(hit, opts)
     return showFootnoteCard(hit, opts)
 end
 
+--- What a tap on a name opens, as the reader set it for this book or for all
+--- (Exact hits open): the card in its style, or at once what a tap on the card
+--- opens (`on_full`).
+--- @param hit table
+--- @param opts table show's; the reader's settings are filled in here (style,
+---   features, card_length, ahead_card), from `plugin` or else `features`,
+---   and from the book the name was tapped in (`document_path`)
+function XrayCard.open(hit, opts)
+    local file, plugin = opts.document_path, opts.plugin
+    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or opts.features or {}
+    local marking = require("koassistant.books.book_settings").resolveXrayMarking(
+        file and require("koassistant.storage.doc_settings").resolve(file, opts.ui) or nil, features)
+    if marking.card == "full" then return opts.on_full(hit) end
+    opts.style, opts.features = marking.card, features
+    opts.card_length, opts.ahead_card = marking.card_length, marking.ahead_card
+    return XrayCard.show(hit, opts)
+end
+
 --- The full entry the browser cannot hold: an upcoming one (it is in the next
 --- checkpoint, past the reader's place), or one of another book's X-Ray. The
 --- same page as an entry's own (XrayPage), with where it comes from under its
---- name.
+--- name. The names in it lead to entries of that other book, an upcoming
+--- entry's to those this book's X-Ray has.
 --- @param hit table
 --- @param opts table { ui, plugin, configuration, document_path = the book the
----   reader looked from, buttons = its rows, or nil; on_open = function(window) }
+---   reader looked from, buttons = its rows, or nil; on_open =
+---   function(window); on_full = function(hit): the full entry of a name
+---   tapped in the text (without it no name is a link) }
 --- @return table the window
 function XrayCard.showFullDetail(hit, opts)
     local ok, _text, pieces = pcall(require("koassistant.xray.xray_parser").itemDetail, hit.item, hit.category_key)
@@ -1285,6 +1324,13 @@ function XrayCard.showFullDetail(hit, opts)
         blocks = blocks,
         buttons = buttons,
         file = opts.document_path, ui = opts.ui, plugin = opts.plugin, configuration = opts.configuration,
+        names = hit.within and opts.on_full and function(text)
+            return finderFor(hit, text, connectionsFor(hit))
+        end or nil,
+        on_name = function(name, box)
+            XrayCard.open(hit.within.other(name), { word_boxes = { box }, on_full = opts.on_full,
+                ui = opts.ui, plugin = opts.plugin, document_path = opts.document_path })
+        end,
         -- (no text of it goes with a chat about words selected here, as from
         -- its card)
         describe = function() return windowFor(hit, { name = hit.name }) end,

@@ -12836,8 +12836,7 @@ end
 -- Reached from the card tap-through, the lookup's exact hits, the
 -- predecessor results list and the earlier-books sweep.
 -- @param opts table { ui, config, plugin, book_metadata, cleanup_widgets,
---   document_path (CURRENT book), hit { name, item, category_key,
---   category_label, source_title, pred_file, pred_title, pred_stub },
+--   document_path (CURRENT book), hit (XrayCard.memberHit's),
 --   before_open (fn, G2 round 2: run before "Open in <title>'s X-Ray"
 --   switches — the group members popup retires the origin browser there,
 --   the browser being a singleton), return_to (Q16 descriptor for that
@@ -12847,7 +12846,6 @@ local function showPredecessorEntity(opts)
     local XrayCard = require("koassistant.xray.xray_card")
     local XrayParser = require("koassistant.xray.xray_parser")
     local hit = opts.hit
-    hit.source = "predecessor" -- the shared provenance line renders off this
     local pred_entry = hit.pred_file and ActionCache.getXrayCache(hit.pred_file) or nil
     local viewer
     local action_row = {}
@@ -12967,6 +12965,18 @@ local function showPredecessorEntity(opts)
         ui = opts.ui, plugin = opts.plugin, configuration = opts.config, document_path = opts.document_path,
         buttons = #action_row > 0 and { action_row } or nil,
         on_open = function(window) viewer = window end,
+        -- (of a name tapped in its text, over this page; a switch to that
+        -- book's X-Ray from there leaves this one too)
+        on_full = function(other)
+            local o = {}
+            for k, v in pairs(opts) do o[k] = v end
+            o.hit = other
+            o.before_open = function()
+                UIManager:close(viewer)
+                if opts.before_open then opts.before_open() end
+            end
+            showPredecessorEntity(o)
+        end,
     })
 end
 
@@ -13081,29 +13091,16 @@ end
 -- provenance the entity view and the chooser render.
 local function collectPredGroups(preds, query, exact)
     local XrayParser = require("koassistant.xray.xray_parser")
+    local XrayCard = require("koassistant.xray.xray_card")
     local sopts = exact and { exact = true } or { skip_description = true }
     local groups = {}
     for _idx, pred in ipairs(preds) do
         local rows = {}
         for _i, r in ipairs(XrayParser.searchAll(pred.data, query, sopts)) do
-            rows[#rows + 1] = {
-                name = XrayParser.getItemName(r.item, r.category_key),
-                item = r.item, category_key = r.category_key,
-                category_label = r.category_label, match_field = r.match_field,
-                source_title = pred.title, pred_file = pred.file, pred_title = pred.title,
-                direction = pred.direction,
-            }
+            rows[#rows + 1] = XrayCard.memberHit(pred, r)
         end
         for _i, s in ipairs(XrayParser.searchLedger(pred.data, query, sopts)) do
-            rows[#rows + 1] = {
-                name = s.stub.name, item = s.stub,
-                category_key = s.category_key,
-                category_label = XrayParser.categoryLabel(pred.data, s.category_key),
-                match_field = s.match_field,
-                source_title = s.source_title or pred.title,
-                pred_file = pred.file, pred_title = pred.title, pred_stub = true,
-                direction = pred.direction,
-            }
+            rows[#rows + 1] = XrayCard.memberHit(pred, s)
         end
         if #rows > 0 then
             groups[#groups + 1] = { file = pred.file, title = pred.title,

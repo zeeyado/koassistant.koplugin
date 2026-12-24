@@ -36,6 +36,12 @@ On the third book of the series, with an X-Ray written for this run:
      the words the reader was at, as the way back from Appearances does. None
      are links with KOReader's own setting for them off, or in Plain Text. The
      same for a book that is not open.
+ 12. The same on the other pages: a step of the history (← leads back to the
+     entry whose history it was), a name carried from an earlier book (to this
+     book's entries and to other carried names, each with the way back), an
+     entry of an earlier book (its names lead to that book's entries, each on a
+     page over the one before) and an upcoming one (whom this X-Ray knows
+     alone).
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local Event = require("ui/event")
@@ -562,6 +568,138 @@ do
     S.settle()
     S.check(card() == nil and page() ~= nil, "and a tap on them is the page's")
     setCard({})
+end
+
+-- ── 12. The other pages ─────────────────────────────────────────────────────
+do
+    local ORRIN = S.book("Mock Series 2")
+    local with_carried = xray(PEOPLE, STATE):gsub("}$", ', "__dormant": [{"name": "Osric Fenn", "category": "characters",'
+        .. ' "description": "Osric Fenn ferried Sorrel Dane across.", "source": "Mock Series 2 - The Ferry", "file": "'
+        .. ORRIN .. '"}]}')
+    ActionCache.setXrayCache(file, with_carried, before.progress_decimal, meta)
+    local older = { '{"name": "Tamsin Vael", "role": "Lantern keeper", "description": "Tamsin Vael keeps the lantern'
+        .. ' Sorrel Dane sold her."}' }
+    local later = { '{"name": "Hester Lune", "role": "Salt walker", "description": "Hester Lune walks the salt line.'
+        .. '\\n\\nShe has met Gil Rook and Ketil Roe there."}', '{"name": "Ketil Roe", "description": "Counts boats."}' }
+    local ahead_at = math.min(0.95, before.progress_decimal + 0.3)
+    ActionCache.saveXrayLadder(file, {
+        { result = xray(older, '"Nothing has begun."'), progress_decimal = 0.1, timestamp = 1700000000, used_book_text = true },
+        { result = xray(later, '"Much has."'), progress_decimal = ahead_at, timestamp = 1700000100, used_book_text = true },
+    })
+    S.settle()
+    -- a finger in the middle of the card, or on its name line where the text
+    -- under it may hold a name
+    local function tapCard()
+        local d = S.top().container.dimen
+        gesture("tap", d.x + math.floor(d.w * 0.9), d.y + math.floor(d.h - Screen:scaleBySize(12)))
+        S.settle()
+        UIManager:forceRePaint()
+    end
+
+    -- a step of the history
+    w = openEntry("Tamsin Vael")
+    S.tap(tr("History"), w)
+    S.tap({ "^◀" }, page())
+    w = page()
+    S.check(w ~= nil and shown(w):find("Lantern keeper", 1, true) ~= nil and linkWords(w) == "Sorrel Dane",
+        "a step of the history names another entry (" .. tostring(w and linkWords(w)) .. ")")
+    S.check(dotted(links(w)[1]))
+    S.shot("names_history")
+    tapLink(w, 1)
+    S.check(card() ~= nil and page() == nil, "its card opens over the step")
+    tapCard()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Sorrel Dane") ~= nil, "a tap on the card: that entry's page")
+    S.tap({ "^← Tamsin" }, w)
+    S.check(page() ~= nil and page().text:find("^Tamsin Vael") ~= nil and page()._titlebar.title_widget.text:find("^" .. tr("Cast")) ~= nil,
+        "and ← leads back to the entry whose history it was")
+
+    -- a name carried from an earlier book
+    S.closeAll()
+    S.plugin:openXrayCard("Osric Fenn")
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(card() ~= nil, "a carried name's card")
+    tapCard()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Osric Fenn") ~= nil and linkWords(w) == "Sorrel Dane",
+        "its page names an entry of this book, and not itself (" .. tostring(w and linkWords(w)) .. ")")
+    S.check(dotted(links(w)[1]))
+    S.shot("names_carried")
+    tapLink(w, 1)
+    tapCard()
+    S.check(page() ~= nil and page().text:find("^Sorrel Dane") ~= nil, "which a tap on the card opens")
+    S.tap({ "^← Osric" }, page())
+    S.check(page() ~= nil and page().text:find("^Osric Fenn") ~= nil, "and ← leads back to it")
+
+    -- one whose text names another carried one, by the first name alone
+    S.closeAll()
+    S.plugin:openXrayCard("Elias Penrose")
+    S.settle()
+    UIManager:forceRePaint()
+    S.shot("card_names_carried")
+    tapCard()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Elias Penrose") ~= nil and linkWords(w) == "Orrin's",
+        "a carried name's page names another carried one (" .. tostring(w and linkWords(w)) .. ")")
+    tapLink(w, 1)
+    S.check(card() ~= nil and tostring(S.top().html):find(">Orrin Blackwood<", 1, true) ~= nil
+        and tostring(S.top().html):find("Mock Series 2", 1, true) ~= nil, "his card says which book he is from")
+    tapCard()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Orrin Blackwood") ~= nil, "a tap on it: his page")
+    S.shot("names_carried_from_carried")
+    S.tap({ "^← Elias" }, w)
+    S.check(page() ~= nil and page().text:find("^Elias Penrose") ~= nil, "and ← leads back to the first")
+
+    -- the entry another book of the group has
+    w = openEntry("Tamsin Vael")
+    S.tap(tr("More…"), w)
+    S.tap("→ " .. tr("Group"))
+    S.tap({ "^1%. Mock Series 1" })
+    S.settle()
+    UIManager:forceRePaint()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Tamsin Vael") ~= nil and shown(w):find("Lantern keeper", 1, true) ~= nil,
+        "an earlier book's entry has a page (" .. tostring(w and w.text:match("^[^\n]*")) .. ")")
+    S.check(linkWords(w) == "Cass Merrow", "whom it names is an entry of that book (" .. linkWords(w) .. ")")
+    S.check(dotted(links(w)[1]))
+    S.shot("names_earlier_book")
+    local first = w
+    tapLink(w, 1)
+    S.check(card() ~= nil and tostring(S.top().html):find(">Cass Merrow<", 1, true) ~= nil
+        and tostring(S.top().html):find("From Mock Series 1", 1, true) ~= nil, "her card is that book's")
+    tapCard()
+    w = page()
+    S.check(w ~= nil and w ~= first and w.text:find("^Cass Merrow") ~= nil and UIManager:isWidgetShown(first),
+        "her page opens over the first")
+    S.tap(tr("Close"), w)
+    S.check(page() == first, "Close shows the first again")
+
+    -- an upcoming one
+    S.closeAll()
+    S.plugin:openXrayCard("Hester Lune")
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(card() ~= nil and #S.nameLinks(S.top().htmlwidget.htmlbox_widget) == 0, "an upcoming name's card leads nowhere")
+    for _i = 1, 2 do
+        if card() then tapCard() end
+    end
+    S.tap(tr("Reveal"))
+    UIManager:forceRePaint()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Hester Lune") ~= nil and linkWords(w) == "Gil Rook",
+        "her full entry names who this X-Ray knows, and nobody else (" .. tostring(w and linkWords(w)) .. ")")
+    S.check(dotted(links(w)[1]))
+    S.shot("names_upcoming")
+    first = w
+    tapLink(w, 1)
+    tapCard()
+    w = page()
+    S.check(w ~= nil and w.text:find("^Gil Rook") ~= nil and w == XrayBrowser._detail_viewer, "his page is this book's own")
+    w:onClose()
+    S.settle(1)
+    S.check(page() == first, "and closing it leads back to hers")
 end
 do
     -- the X-Ray of a book that is not the open one

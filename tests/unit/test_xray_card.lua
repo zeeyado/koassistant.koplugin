@@ -692,17 +692,39 @@ TestRunner:test("a first name alone leads to the person by the full name; a term
     end)
 end)
 
-TestRunner:test("an upcoming entry leads nowhere; a carried one and a section's lead into their X-Ray", function()
+TestRunner:test("somebody known from an earlier book alone: a link too, to the carried card", function()
+    ferryTown()
+    put({ characters = { person("Osric Fenn", nil, "Keeps the gate as Orrin did.") },
+        __dormant = {
+            { name = "Sluice", category = "lexicon", source = "The Lantern", description = "The gate that Orrin Blackwood built." },
+            { name = "Orrin Blackwood", category = "characters", source = "The Lantern", description = "Shut the sluice, as Orrin would." },
+        } })
+    touched(function()
+        cards("footnote", function(style, now)
+            local full
+            XrayCard.show(assert(XrayCard.resolve(DOC, "Osric Fenn", { include_ahead = false })),
+                { style = style, features = {}, on_full = function(h) full = h end })
+            assert(now().html:find("Keeps the gate as " .. a(1, "Orrin") .. " did.", 1, true), now().html)
+            now().box.tap(1)
+            assert(now().html:find("Carried from The Lantern", 1, true), "the card a carried name has: " .. now().html)
+            now().full()
+            TestRunner:eq(table.concat({ full.name, full.query, full.source, full.source_title, full.stub_idx, full.category_label }, "/"),
+                "Orrin Blackwood/Orrin Blackwood/carried/The Lantern/2/Cast")
+            -- and on from there, to a word of an earlier book's
+            now().box.tap(1)
+            now().full()
+            TestRunner:eq(full.name .. "/" .. full.query .. "/" .. full.stub_idx .. "/" .. full.category_label, "Sluice/Sluice/1/Lexicon")
+        end)
+    end)
+end)
+
+TestRunner:test("an upcoming entry's card leads nowhere; a carried one's and a section's lead into their X-Ray", function()
     ferryTown()
     touched(function()
-        local ahead = aheadHit("the Ferryman")
-        local c = XrayCard._cardContent(ahead, { stage = "sentence" })
-        TestRunner:eq(c.connections, nil)
-        TestRunner:eq(XrayCard._linksOf(ahead, c), nil)
+        local hit, c
         -- carried from an earlier book: the names in its text are this book's
         put({ characters = { person("Osric Fenn", nil, "Keeps the gate.") },
             __dormant = { carried(person("Orrin Blackwood", nil, "Taught Osric Fenn the knots.")) } })
-        local hit
         hit, c = cardOf("Orrin Blackwood")
         TestRunner:eq(hit.source, "carried")
         assert(XrayCard._popupPage(c, {}, XrayCard._linksOf(hit, c)):find("Taught " .. a(1, "Osric Fenn") .. " the knots.", 1, true))
@@ -717,6 +739,50 @@ TestRunner:test("an upcoming entry leads nowhere; a carried one and a section's 
         TestRunner:eq(XrayCard._cardContent(other, {}).line, "From the section X-Ray: Ch. 4")
         TestRunner:eq(#other.within.data.characters, 2, "and from there on")
     end)
+end)
+
+TestRunner:test("an upcoming entry: nothing on its card leads on; its full entry does, to whom this book's X-Ray has, as the reader set it", function()
+    ferryTown()
+    local SDS, XrayPage = require("koassistant.storage.doc_settings"), require("koassistant.xray.xray_page")
+    local saved = { SDS.resolve, XrayPage.show, XrayCard.show, ActionCache.getXrayLadder(DOC) }
+    assert(ActionCache.saveXrayLadder(DOC, { { progress_decimal = 0.7, timestamp = 1700000700, result = assert(XrayParser.serialize({
+        characters = { person("Hester Lune", "Cousin of Hollis", "Walks the salt line with Mira Dunmere and Ketil Roe.", { "Osric Fenn (debtor)" }),
+            person("Ketil Roe", nil, "Counts the boats.") } })) } }))
+    local ok, err = pcall(touched, function()
+        local hit = assert(XrayCard.resolve(DOC, "Hester Lune", { position = 0.5 }))
+        TestRunner:eq(hit.source, "ahead")
+        local c = XrayCard._cardContent(hit, { stage = "sentence" })
+        TestRunner:eq(c.connections, nil, "no connections before the reader asked for the entry")
+        TestRunner:eq(XrayCard._linksOf(hit, c), nil, "and no link")
+        local page, card, full
+        SDS.resolve = function() return nil end
+        XrayPage.show = function(opts) page = opts return {} end
+        XrayCard.show = function(h, opts) card = { hit = h, opts = opts } end
+        local features = {}
+        XrayCard.showFullDetail(hit, { document_path = DOC, plugin = { settings = { readSetting = function() return features end } },
+            on_full = function(h) full = h end })
+        local html = XrayPage.html(page.blocks, NameLinks.new(page.names(XrayPage.text(page.blocks))))
+        assert(html:find("with " .. a(1, "Mira Dunmere") .. " and Ketil Roe.", 1, true), "whom this X-Ray does not know is no link: " .. html)
+        assert(html:find(a(2, "Osric Fenn"), 1, true), "whom she is connected with: " .. html)
+        local function tap() card, full = nil, nil page.on_name({ item = hit.within.data.characters[3], category_key = "characters", category_label = "Cast" }, { x = 1 }) end
+        tap()
+        TestRunner:eq(card.hit.name .. "/" .. card.hit.source .. "/" .. card.opts.style, "Mira Dunmere/live/footnote")
+        TestRunner:eq(card.opts.word_boxes[1].x, 1)
+        card.opts.on_full(card.hit)
+        TestRunner:eq(full.name, "Mira Dunmere", "and its full entry is the caller's")
+        features = { xray_card_style = "popup", xray_card_length = "full" }
+        tap()
+        TestRunner:eq(card.opts.style .. "/" .. tostring(card.opts.card_length), "popup/full")
+        features = { xray_card_landing = false }
+        tap()
+        assert(card == nil and full.name == "Mira Dunmere", "names open the full entry: at once")
+        -- a caller that opens no other entry has no links
+        XrayCard.showFullDetail(hit, { document_path = DOC })
+        TestRunner:eq(page.names, nil)
+    end)
+    SDS.resolve, XrayPage.show, XrayCard.show = saved[1], saved[2], saved[3]
+    ActionCache.saveXrayLadder(DOC, saved[4])
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("where a tap on a link does nothing no name looks like one; who it is connected with is still said", function()

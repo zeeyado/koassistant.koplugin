@@ -8975,16 +8975,10 @@ function AskGPT:_showGroupMembersPopup(file, mode, opts)
             end
             local item, cat_key = ActionCache.sameEntryFinder(file, names)(px.data, opts.location.category_key)
             if not item then return nil end
-            return {
-              name = XrayParser.getItemName(item, cat_key),
-              item = item,
-              category_key = cat_key,
-              category_label = XrayParser.categoryLabel(px.data, cat_key),
-              source_title = raw_title,
-              pred_file = captured,
-              pred_title = raw_title,
+            return require("koassistant.xray.xray_card").memberHit({
+              file = captured, title = raw_title, data = px.data,
               direction = BookGroups.directionOf(file, captured), -- its line says "later in the series"
-            }
+            }, { item = item, category_key = cat_key, category_label = XrayParser.categoryLabel(px.data, cat_key) })
           end
           local function jump(book_title)
             if opts and opts.before_open then opts.before_open() end
@@ -23007,7 +23001,6 @@ function AskGPT:_xrayCardMode(file)
 end
 
 function AskGPT:openXrayCard(query, opts)
-  local features = self.settings:readSetting("features") or {}
   local file = (opts and opts.document_path)
     or (self.ui and self.ui.document and self.ui.document.file)
   -- An imported story guide (B840) answers as its reader's place and settings
@@ -23024,7 +23017,8 @@ function AskGPT:openXrayCard(query, opts)
   end
   logger.dbg("KOAssistant: X-Ray card resolved for a query of", #tostring(query), "characters")
   local self_ref = self
-  local function openFull(h)
+  local openFull
+  openFull = function(h)
     if h.others and h.source ~= "section" then
       -- The name belongs to several entries, and the card said so (B012): the
       -- lookup's own small window asks which one, among those of the X-Ray the
@@ -23091,6 +23085,7 @@ function AskGPT:openXrayCard(query, opts)
       XrayCard.showFullDetail(h, {
         ui = self_ref.ui, plugin = self_ref, configuration = configuration, document_path = file,
         buttons = {{{ text = _("Matching…"), callback = function() matching(false) end }}},
+        on_full = openFull,
       })
     end
     local ConfirmBox = require("ui/widget/confirmbox")
@@ -23102,32 +23097,15 @@ function AskGPT:openXrayCard(query, opts)
       other_buttons = {{{ text = _("Matching…"), callback = function() matching(true) end }}},
     })
   end
-  -- Round 5: landing + style resolve per book (book three-way > global pair).
-  -- B269: the card-content dials ride the same resolver.
-  local ds_m = file and require("koassistant.storage.doc_settings").resolve(file, self.ui) or nil
-  local marking = require("koassistant.books.book_settings").resolveXrayMarking(ds_m, features)
-  local card_mode = marking.card
-  if card_mode == "full" then
-    -- Full-entry landing (round 16): an AHEAD-ONLY entity still needs the
-    -- reveal flow — the direct lookup searches the position tier and would
-    -- dead-end on "no results" for a hit the gate just confirmed
-    return openFull(hit)
-  end
-  XrayCard.show(hit, {
-    -- Presentation (round 15): footnote panel (default) or floating popup,
-    -- anchored at the tapped word when the landing carried geometry
-    style = card_mode,
+  -- The card in the reader's style for this book, the popup at the tapped
+  -- word when the landing carried geometry; or the full entry at once, an
+  -- upcoming one's behind its question too
+  XrayCard.open(hit, {
     ui = self.ui,
     sboxes = opts and opts.sboxes or nil,
     page = opts and opts.page or nil,
     word_boxes = opts and opts.word_boxes or nil,
     on_full = openFull,
-    card_length = marking.card_length,
-    ahead_card = marking.ahead_card,
-    -- the footnote panel's page takes the reader's Arabic font from it, the
-    -- popup the view of its text
-    features = features,
-    -- (the popup style: a word or a passage held in the card)
     plugin = self,
     document_path = file,
   })

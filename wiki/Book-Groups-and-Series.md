@@ -121,13 +121,13 @@ Carried entries belong to the book's main X-Ray: a section X-Ray or an archived 
 
 ### A carried entry's page
 
-Tap a carried entry for its page: its name and role, its other names, the book it comes from and its description there, the lines earlier books left on it (one block for each book, under **From earlier books**), and a closing note that it has not been seen in this book yet and is linked on its own when an update names it. Its buttons:
+Tap a carried entry for its page: its name and role, its other names, the book it comes from and its description there, the lines earlier books left on it (one block for each book, under **From earlier books**), and a closing note that it has not been seen in this book yet and is linked on its own when an update names it. The names in its text [lead to their entries](Using-X-Ray#entry-pages), this book's and other carried ones. Its buttons:
 
 - **Open in *Title*'s X-Ray**: the entry in the book it comes from, when that book's X-Ray still has it.
 - **Link to an entry of this book…**: for a name that changed between books (a short name here, the full name carried). Pick the entry (from the same category; a long category has a name filter): each is listed with its role, a line of its description and its first other name at the end of the row, which tells two similar entries apart. The entry you pick takes the carried entry's names and its history, and the row leaves the carried list. Free: nothing is sent.
 - **Add as a new entry**: after a confirm, it becomes an entry of this book's X-Ray. It stays an entry across checkpoint installs and rebuilds until you move it back with **Move back to carried list** in the entry's **More…** popup.
 - **Remove**: takes it off this book's carried list for good. Neither the automatic carry nor a checkpoint install brings it back; adding it again by hand from the other book's entry does.
-- **←** goes back to the list the page was opened from; **◀** and **▶** step through that list.
+- **←** goes back to the list the page was opened from, or to the page whose text named it; **◀** and **▶** step through that list.
 
 Rebuilding an X-Ray, or installing a checkpoint, carries the carried list forward instead of destroying it, and a row that comes back after a rebuild still names its book.
 

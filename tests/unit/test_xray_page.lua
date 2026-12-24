@@ -209,7 +209,8 @@ local function named(data, lines, opts)
             TestRunner:assertTrue(n.s > at, "in order, none over another")
             at = n.e
             TestRunner:assertTrue(n.category_key ~= nil and n.category_label ~= nil)
-            out[#out + 1] = i .. ":" .. n.name .. ">" .. XrayParser.getItemName(n.item, n.category_key)
+            out[#out + 1] = i .. ":" .. n.name .. ">"
+                .. (n.stub and "carried " .. n.stub.name or XrayParser.getItemName(n.item, n.category_key))
         end
     end
     return table.concat(out, " | ")
@@ -347,6 +348,49 @@ TestRunner:test("no first or last name in a description, after a small word, in 
     -- a name with a hyphen, and one with an accent, are whole words
     eq(says("Anne-Lise Bégin", "It fell to Anne-Lise."), "1:Anne-Lise>Anne-Lise Bégin")
     eq(says("Lise Bégin", "It fell to Zoé-Lise and Bégin."), "1:Bégin>Lise Bégin")
+end)
+
+TestRunner:test("the names carried from earlier books, when asked for: where no entry here has the name", function()
+    local data = ferry()
+    data.characters = {
+        { name = "Mira Fenn", aliases = { "Fenn" }, description = "Rows by night, for Osric mostly." },
+        { name = "Osric Dunmere", description = "Keeps the weir." },
+    }
+    local ledger = {
+        { name = "Hollis Fenn", category = "characters", source = "The Lantern", description = "Mira's father." },
+        { name = "Osric Vale", aliases = { "Dunmere" }, category = "characters", source = "The Lantern", description = "A cousin." },
+        { name = "Loom", aliases = { "Tarr" }, description = "." },
+        { name = "Anne Tarr", aliases = { "Tarr" }, category = "characters", description = "." },
+        { name = "Sluice", category = "lexicon", source = "The Lantern", description = "A gate." },
+        { name = "The Weir Cottage Garden", category = "locations", description = "Herbs." },
+    }
+    data[XrayParser.DORMANT_KEY] = ledger
+    local mira = data.characters[1]
+    local carried = { own = mira, carried = true }
+    local lines = { "Hollis Fenn shut the sluice; near Osric Vale, Loom slept." }
+    eq(named(data, lines, { own = mira }), "", "not asked for: as before")
+    eq(named(data, lines, carried), "1:Hollis Fenn>carried Hollis Fenn | 1:sluice>carried Sluice"
+        .. " | 1:Osric Vale>carried Osric Vale | 1:Loom>carried Loom")
+    -- a name an entry here has is that entry's: a first or last name alone,
+    -- one a carried person lists, one the page's own entry has
+    eq(named(data, { "She saw Osric, and Dunmere waved, and Fenn." }, carried), "1:Osric>Osric Dunmere")
+    eq(named(data, { "She saw Dunmere wave." }, carried), "1:Dunmere>Osric Dunmere")
+    -- nobody here has it: the carried one by the first name; of two who share
+    -- a name neither
+    eq(named(data, { "She saw Hollis, and Tarr." }, carried), "1:Hollis>carried Hollis Fenn")
+    -- the longer name is the longer one's, whoever has it
+    eq(named(data, { "From the Weir Cottage garden to the weir." }, carried),
+        "1:the Weir Cottage garden>carried The Weir Cottage Garden | 1:the weir>The Weir")
+    -- a carried person's own page: the names of others, their own never, also
+    -- where somebody here goes by it
+    eq(named(data, { "Osric Vale, or Osric, or Dunmere, knew Hollis Fenn and Mira." }, { own = ledger[2], carried = true }),
+        "1:Hollis Fenn>carried Hollis Fenn | 1:Mira>Mira Fenn")
+    -- what a card needs of a carried one
+    local row = XrayParser.nameFinder(data, "The sluice.", { carried = true })("The sluice.")[1]
+    eq(row.stub_idx .. "/" .. row.category_key .. "/" .. row.category_label .. "/" .. row.source_title, "5/lexicon/Lexicon/The Lantern")
+    TestRunner:assertTrue(row.stub == ledger[5] and row.item == ledger[5])
+    row = XrayParser.nameFinder(data, "The weir.", { carried = true })("The weir.")[1]
+    eq(tostring(row.stub) .. tostring(row.stub_idx) .. tostring(row.source_title), "nilnilnil", "an entry's row has none of it")
 end)
 
 TestRunner:test("nonfiction: last names alone, for a group's first word is a word like any other", function()

@@ -212,6 +212,26 @@ TestRunner:test("a name that several entries of the earlier book hold: the card 
     assert(ActionCache.setXrayCache(VOL2, VOL2_JSON, 1.0, { model = "m", used_book_text = true }))
 end)
 
+TestRunner:test("an entry of another book is told one way, whatever list it comes from: its book, and what its names lead into", function()
+    local g = ActionCache.groupXrays(VOL3)[1]
+    TestRunner:eq(g.file, VOL2)
+    local hit = XrayCard.memberHit(g, XrayParser.searchAll(g.data, "crossing", {})[1])
+    TestRunner:eq(table.concat({ hit.name, hit.source, hit.match_field, hit.category_label, tostring(hit.pred_stub) }, "|"),
+        "Petra Lund|predecessor|description|Cast|nil")
+    TestRunner:eq(hit.pred_file .. hit.pred_title .. hit.source_title .. hit.direction, VOL2 .. g.title .. g.title .. "earlier")
+    -- one on that book's own carried list, asked for by a name on the first one's page
+    local stub = XrayCard.memberHit(g, XrayParser.searchLedger(g.data, "Wick", { exact = true })[1], "Wick")
+    TestRunner:eq(table.concat({ stub.name, stub.category_label, stub.source_title, stub.query, tostring(stub.pred_stub) }, "|"),
+        "Wick|Cast|Volume One|Wick|true")
+    TestRunner:eq(XrayCard.memberHit(g, { stub = { name = "Dell" }, category_key = "characters" }).source_title, g.title,
+        "with no book named on it: the one whose list it is on")
+    TestRunner:eq(stub.within.other({ stub = { name = "Sluice" }, category_key = "lexicon", source_title = "The Weir" }).query, "Sluice",
+        "a name on that book's own carried list, by its name")
+    local road = stub.within.other({ item = g.data.lexicon[1], category_key = "lexicon", category_label = "Lexicon" })
+    TestRunner:eq(road.name .. "/" .. road.source .. "/" .. road.pred_file, "salt road/predecessor/" .. VOL2)
+    TestRunner:ok(road.within.data == g.data, "and from there on")
+end)
+
 TestRunner:suite("carryOne — the manual single-entity seed (Q2)")
 
 TestRunner:test("carries actives and term-keyed entries; refreshes by name", function()

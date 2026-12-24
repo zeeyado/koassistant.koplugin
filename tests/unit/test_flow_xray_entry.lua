@@ -1628,53 +1628,68 @@ TestRunner:test("an entry reached from another entry keeps its own way back", fu
     end)
 end)
 
-TestRunner:test("a name in the text: its card over the page, then its page, and back to where the reader was", function()
-    local h = connectionsHarness()
+-- A name as a link in a page's HTML
+local function a(n, text)
+    local n_word = 0
+    return (text:gsub("%S+", function(word)
+        n_word = n_word + 1
+        return '<a href="koaentry://' .. n .. "." .. n_word .. '" style="color:#000000; text-decoration:none">' .. word .. "</a>"
+    end))
+end
+-- run() on a touch screen: `fn(tap, asked)`, tap(n) = a finger on the name of
+-- number n of the page on top, which answers with the card it opened
+-- ({ hit, opts }; nil when it opened none); asked.group = the book whose group
+-- was asked who else has the entry
+local function runTapping(h, fn)
     local Device, XrayCard = require("device"), require("koassistant.xray.xray_card")
     local before = { touch = Device.isTouchDevice, reader = _G.G_reader_settings, show = XrayCard.show,
         also = ActionCache.alsoInGroup, dpi = Device.screen.scaleByDPI }
     Device.isTouchDevice, Device.screen.scaleByDPI = function() return true end, function(_s, n) return n end
     _G.G_reader_settings = setmetatable({ isFalse = function() return false end, isTrue = function() return false end },
         { __index = before.reader })
-    local card, asked_group
+    local card
+    local asked = {}
     XrayCard.show = function(hit, opts) card = { hit = hit, opts = opts } end
-    ActionCache.alsoInGroup = function(file) asked_group = file return {} end
-    local ok, err = pcall(run, h, function()
+    ActionCache.alsoInGroup = function(file) asked.group = file return {} end
+    local function tap(n)
+        card = nil
+        local box = { page_number = 1, dimen = { x = 10, y = 20 }, paintTo = function() end,
+            document = { openPage = function() return { close = function() end, getPageLinks = function()
+                return { { uri = "koaentry://" .. n, x0 = 1, y0 = 2, x1 = 31, y1 = 14 } }
+            end } end } }
+        ui:top().full_page.dress(box)
+        box.html_link_tapped_callback(box:getLinkByPosition({ x = 5, y = 5 }))
+        return card
+    end
+    local ok, err = pcall(run, h, function() fn(tap, asked) end)
+    features.xray_card_landing, features.xray_card_style = nil, nil
+    Device.isTouchDevice, _G.G_reader_settings = before.touch, before.reader
+    Device.screen.scaleByDPI = before.dpi
+    XrayCard.show, ActionCache.alsoInGroup = before.show, before.also
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("a name in the text: its card over the page, then its page, and back to where the reader was", function()
+    local h = connectionsHarness()
+    runTapping(h, function(tap, asked)
         local b = h.b
         h.tamsin.description = "Took over from Gil Rook, she says. Jory brings the sacks to Gil Rook."
         b:_dismissDetail(h.page)
         b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
         local page = ui:top()
         local html = page.full_page.html
-        local function a(n, text)
-            local n_word = 0
-            return (text:gsub("%S+", function(word)
-                n_word = n_word + 1
-                return '<a href="koaentry://' .. n .. "." .. n_word .. '" style="color:#000000; text-decoration:none">' .. word .. "</a>"
-            end))
-        end
         TestRunner:assertTrue(html:find("from " .. a(1, "Gil Rook") .. ", she says. "
             .. a(2, "Jory") .. " brings the sacks to Gil Rook.", 1, true) ~= nil, html)
         function page:capturePlace() return { ratio = 0.4 } end
-        -- a finger on the page's link number n, in the widget that shows it
-        local function tap(n)
-            card = nil
-            local box = { page_number = 1, dimen = { x = 10, y = 20 }, paintTo = function() end,
-                document = { openPage = function() return { close = function() end, getPageLinks = function()
-                    return { { uri = "koaentry://" .. n, x0 = 1, y0 = 2, x1 = 31, y1 = 14 } }
-                end } end } }
-            ui:top().full_page.dress(box)
-            box.html_link_tapped_callback(box:getLinkByPosition({ x = 5, y = 5 }))
-        end
-        asked_group = nil
-        tap(1)
+        asked.group = nil
+        local card = tap(1)
         TestRunner:assertTrue(card ~= nil and UIManager:isWidgetShown(page), "a card over the page")
         TestRunner:assertEqual(card.opts.style, "footnote", "as the reader's marked names open it")
         TestRunner:assertEqual(card.hit.name .. "/" .. card.hit.query .. "/" .. card.hit.source, "Gil Rook/Gil Rook/live")
         TestRunner:assertEqual(card.hit.category_label, "Cast")
         TestRunner:assertTrue(card.hit.item == entry(b.xray_data, "characters", "Gil Rook"), "the entry itself, not looked up")
         TestRunner:assertTrue(type(card.hit.built_from) == "table", "what the X-Ray was built from goes with it")
-        TestRunner:assertEqual(asked_group, b.metadata.book_file, "and which other books of the group have it")
+        TestRunner:assertEqual(asked.group, b.metadata.book_file, "and which other books of the group have it")
         local box = card.opts.word_boxes[1]
         TestRunner:assertEqual(table.concat({ box.x, box.y, box.w, box.h }, " "), "11 22 30 12", "the popup style stands beside the name")
         TestRunner:assertEqual(card.opts.document_path, b.metadata.book_file)
@@ -1692,25 +1707,135 @@ TestRunner:test("a name in the text: its card over the page, then its page, and 
         TestRunner:assertEqual(again._initial_place.ratio, 0.4, "where the reader was in its text")
         -- the other two styles
         features.xray_card_style = "popup"
-        tap(2)
+        card = tap(2)
         TestRunner:assertEqual(card.opts.style .. " " .. card.hit.name, "popup Jory")
         features.xray_card_landing = false
-        tap(2)
-        TestRunner:assertTrue(card == nil, "names open the full entry: no card")
+        TestRunner:assertTrue(tap(2) == nil, "names open the full entry: no card")
         TestRunner:assertEqual(ui:top().text:match("^Jory"), "Jory")
         b:_dismissDetail(ui:top())
         -- an earlier version's page says nothing of the group's other books, on the card too
         features.xray_card_landing, features.xray_card_style = nil, nil
-        b.metadata.checkpoint, asked_group = { progress = 0.2 }, nil
+        b.metadata.checkpoint, asked.group = { progress = 0.2 }, nil
         b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
-        tap(1)
-        TestRunner:assertEqual(asked_group, nil)
+        card = tap(1)
+        TestRunner:assertEqual(asked.group, nil)
         TestRunner:assertEqual(card.hit.name, "Gil Rook")
     end)
-    features.xray_card_landing, features.xray_card_style = nil, nil
-    Device.isTouchDevice, _G.G_reader_settings = before.touch, before.reader
-    Device.screen.scaleByDPI = before.dpi
-    XrayCard.show, ActionCache.alsoInGroup = before.show, before.also
+end)
+
+-- The first words of the page on top, and what its ← says; back() = a tap on it
+local function onTop()
+    local page = ui:top()
+    return page.title .. ": " .. page.text:match("^%S+ %S+") .. ", " .. page.buttons_table[#page.buttons_table][1].text
+end
+local function back()
+    local page = ui:top()
+    page.buttons_table[#page.buttons_table][1].callback()
+end
+
+TestRunner:test("a carried entry's page: the names in its text lead to this book's entries and to other carried ones, its own to nobody", function()
+    local h = connectionsHarness()
+    runTapping(h, function(tap)
+        local b = h.b
+        b:_dismissDetail(h.page)
+        local osric = { name = "Osric Dunmere", category = "characters", source = "Mock Series 1", file = "/koamock/1",
+            description = "Osric Dunmere ferried Gil Rook across, and Mira Fenn, and Nobody Known.",
+            background = { { source = "The Lantern", text = "Taught Jory to row.", file = "/koamock/1" } } }
+        local mira = { name = "Mira Fenn", category = "characters", source = "Mock Series 1",
+            description = "Osric Dunmere's aunt, of whom Gil Rook is fond." }
+        b.xray_data[XrayParser.DORMANT_KEY] = { osric, mira }
+        b:showDormantDetail(1, osric, { rows = b:_dormantRows(), index = 2 })
+        local page = ui:top()
+        function page:capturePlace() return { ratio = 0.4 } end
+        local html = page.full_page.html
+        TestRunner:assertTrue(html:find("Osric Dunmere ferried " .. a(1, "Gil Rook") .. " across, and " .. a(2, "Mira Fenn")
+            .. ", and Nobody Known.", 1, true) ~= nil, html)
+        TestRunner:assertTrue(html:find("Taught " .. a(3, "Jory") .. " to row.", 1, true) ~= nil, "an earlier book's line too: " .. html)
+        local card = tap(1)
+        TestRunner:assertEqual(card.hit.name .. "/" .. card.hit.source, "Gil Rook/live")
+        TestRunner:assertTrue(UIManager:isWidgetShown(page), "over the page")
+        card.opts.on_full(card.hit)
+        TestRunner:assertTrue(not UIManager:isWidgetShown(page))
+        TestRunner:assertEqual(onTop(), "Cast: Gil Rook, ← Osric Dunm…")
+        back()
+        TestRunner:assertEqual(onTop(), "Carried entries · 2 of 2: Osric Dunmere, ←", "the page it was tapped on, in its list")
+        TestRunner:assertEqual(ui:top()._initial_place.ratio, 0.4, "where the reader was in its text")
+        -- another carried one, and on to a third page from there
+        card = tap(2)
+        TestRunner:assertEqual(card.hit.name .. "/" .. card.hit.source .. "/" .. card.hit.source_title, "Mira Fenn/carried/Mock Series 1")
+        card.opts.on_full(card.hit)
+        TestRunner:assertEqual(onTop(), "Carried entries: Mira Fenn, ← Osric Dunm…")
+        card = tap(2)
+        card.opts.on_full(card.hit)
+        TestRunner:assertEqual(onTop(), "Cast: Gil Rook, ← Mira Fenn")
+        back()
+        TestRunner:assertEqual(onTop(), "Carried entries: Mira Fenn, ← Osric Dunm…")
+        back()
+        TestRunner:assertEqual(onTop(), "Carried entries · 2 of 2: Osric Dunmere, ←")
+        back()
+        TestRunner:assertTrue(ui:top() == nil, "and the first page's ← shows the list")
+        -- an entry's own text that names somebody of an earlier book
+        h.tamsin.description = "Fears Mira Fenn."
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        card = tap(1)
+        card.opts.on_full(card.hit)
+        TestRunner:assertEqual(onTop(), "Carried entries: Mira Fenn, ← Tamsin Vael")
+        back()
+        TestRunner:assertEqual(onTop(), "Cast · 1 of 7: Tamsin Vael, ← Cast")
+        ui:top():onClose()
+        -- somebody of this book who goes by the same name is somebody else
+        mira.name, mira.description = "Gil Rook", "Gil Rook the elder, whom Jory never met."
+        -- (the row from before the list was read again, as a way back holds it)
+        b:showDormantDetail(2, { name = "Gil Rook", category = "characters", source = "Mock Series 1", description = "Old." })
+        html = ui:top().full_page.html
+        TestRunner:assertTrue(html:find("Gil Rook the elder, whom " .. a(1, "Jory") .. " never met.", 1, true) ~= nil, html)
+        ui:top():onClose()
+    end)
+end)
+
+TestRunner:test("another book's entry: a name in it opens that book's entry over it, and the switch to that X-Ray leaves both", function()
+    local h = connectionsHarness()
+    local had_dialogs, had_viewer = package.loaded["koassistant.ui.dialogs"], plugin.showCacheViewer
+    package.loaded["koassistant.ui.dialogs"] = nil
+    local saved_live = ActionCache.getXrayCache
+    ActionCache.getXrayCache = function(file) return file == "/koamock/1" and { result = "{}" } or nil end
+    local ok, err = pcall(runTapping, h, function(tap)
+        local Dialogs = require("koassistant.ui.dialogs")
+        local XrayCard = require("koassistant.xray.xray_card")
+        h.b:_dismissDetail(h.page)
+        local book = { file = "/koamock/1", title = "The Lantern", direction = "earlier", data = { characters = {
+            { name = "Osric Fenn", description = "Keeps the gate with Mira Dunmere.", connections = { "Edric Fenn (father)" } },
+            { name = "Mira Dunmere", description = "Rows by night." },
+            { name = "Edric Fenn", description = "Dead since the flood." },
+        } } }
+        local retired, viewed = 0, nil
+        plugin.showCacheViewer = function(_self, what) viewed = what.file end
+        Dialogs.showPredecessorEntity{
+            ui = {}, plugin = plugin, config = { features = features }, document_path = h.b.metadata.book_file,
+            hit = XrayCard.memberHit(book, { item = book.data.characters[1], category_key = "characters", category_label = "Cast" }),
+            before_open = function() retired = retired + 1 end,
+        }
+        local first = ui:top()
+        local html = first.full_page.html
+        TestRunner:assertTrue(html:find("Keeps the gate with " .. a(1, "Mira Dunmere") .. ".", 1, true) ~= nil, html)
+        TestRunner:assertTrue(html:find(a(2, "Edric Fenn"), 1, true) ~= nil, "its connections: " .. html)
+        local card = tap(1)
+        TestRunner:assertEqual(card.hit.name .. "/" .. card.hit.source .. "/" .. card.hit.source_title,
+            "Mira Dunmere/predecessor/The Lantern", "that book's own")
+        TestRunner:assertEqual(card.opts.document_path, h.b.metadata.book_file, "in the style of the book the reader looked from")
+        card.opts.on_full(card.hit)
+        local second = ui:top()
+        TestRunner:assertEqual(second.text:match("^Mira Dunmere"), "Mira Dunmere")
+        TestRunner:assertTrue(UIManager:isWidgetShown(first), "over the first")
+        ui:tap("Close", second)
+        TestRunner:assertTrue(ui:top() == first, "which is there again")
+        card.opts.on_full(card.hit)
+        ui:tap("Open in The Lantern's X-Ray", ui:top())
+        TestRunner:assertTrue(ui:top() == nil, "the switch leaves both pages")
+        TestRunner:assertEqual(retired .. " " .. tostring(viewed), "1 /koamock/1")
+    end)
+    ActionCache.getXrayCache = saved_live
+    package.loaded["koassistant.ui.dialogs"], plugin.showCacheViewer = had_dialogs, had_viewer
     if not ok then error(err, 0) end
 end)
 
@@ -2944,6 +3069,59 @@ TestRunner:test("History on the page: the entry as the X-Ray shows it now, and a
         -- its own button closes it onto the entry's page
         ui:tap("← Tamsin Vael", win)
         TestRunner:assertTrue(ui:top() == h.page, "the entry's page")
+    end)
+end)
+
+TestRunner:test("History: a name in a step leads to its entry as the X-Ray has it now; who is not in it yet is no link", function()
+    local versions = {
+        { at = 0.1, says = "A stranger at Gil Rook's gate." },
+        { at = 0.4, says = "Tamsin Vael has come inland.", now = true },
+        { at = 0.6, says = "Tamsin Vael has left with Osric Dunmere, and Jory after her.",
+            also = { name = "Osric Dunmere", description = "Rows." } },
+    }
+    local h = historyHarness(versions, 0.45)
+    runTapping(h, function(tap)
+        function h.page:capturePlace() return { ratio = 0.7 } end
+        ui:tap("History", h.page)
+        ui:tap("Later (asks first) ▶", ui:top())
+        sayYes(ui:top())
+        local html = ui:top().full_page.html
+        TestRunner:assertTrue(html:find("has left with Osric Dunmere, and " .. a(1, "Jory") .. " after her.", 1, true) ~= nil,
+            "whom only the later version knows is not marked: " .. html)
+        ui:tap("◀ Earlier (40%)", ui:top())
+        ui:tap("◀ Earlier (10%)", ui:top())
+        local win = ui:top()
+        TestRunner:assertTrue(win.full_page.html:find("A stranger at " .. a(1, "Gil Rook") .. "'s gate.", 1, true) ~= nil,
+            win.full_page.html)
+        local card = tap(1)
+        TestRunner:assertEqual(card.hit.name .. "/" .. card.hit.source, "Gil Rook/live")
+        TestRunner:assertTrue(UIManager:isWidgetShown(win), "over the step")
+        card.opts.on_full(card.hit)
+        TestRunner:assertTrue(not UIManager:isWidgetShown(win) and not UIManager:isWidgetShown(h.page), "his page in their place")
+        local target = ui:top()
+        TestRunner:assertEqual(target.text:match("^Gil Rook"), "Gil Rook")
+        ui:tap("← Tamsin Vael", target)
+        TestRunner:assertTrue(ui:top().text:find("^Tamsin Vael") ~= nil, "back at the entry whose history it was")
+        TestRunner:assertEqual(ui:top()._initial_place.ratio, 0.7, "where the reader had been in it")
+        -- the same from More… and, over a list, from the menu of a held row
+        features.xray_entry_buttons = { "chat" }
+        h.b:_dismissDetail(ui:top())
+        h.b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        ui:tap("More…", ui:top())
+        ui:tap("History through checkpoints…", ui:top())
+        ui:tap("◀ Earlier (10%)", ui:top())
+        card = tap(1)
+        card.opts.on_full(card.hit)
+        ui:tap("← Tamsin Vael", ui:top())
+        h.b:_dismissDetail(ui:top())
+        local held = listWith(h.b, "Tamsin Vael")
+        local windows = #ui.stack
+        ui:tap("History through checkpoints…", h.b:_showEntryMenu(held))
+        ui:tap("◀ Earlier (10%)", ui:top())
+        card = tap(1)
+        card.opts.on_full(card.hit)
+        TestRunner:assertEqual(#ui.stack, windows + 1, "his page over the list")
+        TestRunner:assertEqual(ui:top().text:match("^Gil Rook"), "Gil Rook")
     end)
 end)
 

@@ -4326,16 +4326,20 @@ end
 --- own first name it is, else nobody. A connection does not decide here: of
 --- two people with one first name the page's entry is as often connected with
 --- the other one (measured: docs/xray_panel_plan.md).
+--- A name carried from an earlier book is found where no entry of this X-Ray
+--- has it: what two share is the entry's.
 --- @param data table Parsed X-Ray data
 --- @param text string the whole page as text: only the entries it names are
 ---   looked for in its lines
 --- @param opts table|nil { own = the entry the page is about: never found, nor
 ---   is another entry in one of its names; linked = { [entry] = true }, the
----   entries it is connected with }
+---   entries it is connected with; carried = true: the names carried from
+---   earlier books too }
 --- @return function|nil find(line) → array of { s, e (its bytes in the line),
----   item, category_key, category_label, name = as written there }, in order;
----   to be asked for the page's lines from first to last. nil when the page
----   names no other entry
+---   item, category_key, category_label, name = as written there; a carried
+---   name's also has searchLedger's stub, stub_idx and source_title }, in
+---   order; to be asked for the page's lines from first to last. nil when the
+---   page names no other entry
 function XrayParser.nameFinder(data, text, opts)
     local own = opts and opts.own
     local linked = opts and opts.linked or {}
@@ -4347,42 +4351,57 @@ function XrayParser.nameFinder(data, text, opts)
     local categories = XrayParser.getCategories(data)
     local named, capitals, others = {}, false, false
     local bearers = {} -- (words of the page: who has it as first or last name)
-    for _idx, cat in ipairs(categories) do
-        if not TEXT_MATCH_EXCLUDED[cat.key] then
-            local people = not german and (cat.key == "characters" or cat.key == "key_figures")
-            local function entryOf(item, set)
-                return { item = item, set = set, category_key = cat.key, category_label = cat.label }
+    local function look(item, key, label, stub_idx)
+        local set = not TEXT_MATCH_EXCLUDED[key] and XrayParser.matchTermSet(item)
+        if not set then return end
+        local who = { item = item, set = set, category_key = key, category_label = label, stub_idx = stub_idx }
+        for _idx, form in ipairs(set.all) do
+            if hay:find(form, 1, true) then
+                named[#named + 1] = who
+                capitals = capitals or set.caps ~= nil
+                others = others or item ~= own
+                break
             end
-            for _idx2, item in ipairs(cat.items) do
-                local set = XrayParser.matchTermSet(item)
-                for _idx3, form in ipairs(set and set.all or {}) do
-                    if hay:find(form, 1, true) then
-                        named[#named + 1] = entryOf(item, set)
-                        capitals = capitals or set.caps ~= nil
-                        others = others or item ~= own
-                        break
-                    end
-                end
-                for form, short in pairs(people and set and shortNames(item, set, cat.key == "characters") or {}) do
-                    if words[form] or form:find("%p") and hay:find(form, 1, true) then
-                        bearers[form] = bearers[form] or {}
-                        table.insert(bearers[form], { who = entryOf(item, set), short = short })
-                    end
-                end
+        end
+        if german or key ~= "characters" and key ~= "key_figures" then return end
+        for form, short in pairs(shortNames(item, set, key == "characters")) do
+            if words[form] or form:find("%p") and hay:find(form, 1, true) then
+                bearers[form] = bearers[form] or {}
+                table.insert(bearers[form], { who = who, short = short })
             end
         end
     end
+    for _idx, cat in ipairs(categories) do
+        for _idx2, item in ipairs(cat.items) do look(item, cat.key, cat.label) end
+    end
+    for i, stub in ipairs(opts and opts.carried and ensure_array(data[XrayParser.DORMANT_KEY]) or {}) do
+        if type(stub) == "table" then
+            local key = type(stub.category) == "string" and stub.category or "characters"
+            look(stub, key, XrayParser.categoryLabel(data, key), i)
+        end
+    end
 
+    -- Of those who share a name the ones it can mean: nobody when one is the
+    -- page's own entry, and the carried only among themselves
+    local function heirs(list)
+        local entries = {}
+        for _idx, o in ipairs(list) do
+            if o.who.item == own then return {} end
+            if not o.who.stub_idx then entries[#entries + 1] = o end
+        end
+        return #entries > 0 and entries or list
+    end
     -- Whom a first or last name alone means (nil: no telling, or an entry
     -- lists it and the names above decide)
     local function bearerOf(form, list)
+        list = heirs(list)
+        if #list == 0 then return nil end
         local first
         for _idx, b in ipairs(list) do
-            if b.who.item == own then return nil end
             if b.short.first then first = first == nil and b or false end
         end
         for _idx, who in ipairs(named) do
-            if who.set.source[form] then return nil end
+            if who.set.source[form] and (list[1].who.stub_idx or not who.stub_idx) then return nil end
         end
         if #list == 1 then return not list[1].short.doubt and list[1] or nil end
         return first or nil
@@ -4433,11 +4452,12 @@ function XrayParser.nameFinder(data, text, opts)
 
     -- Which of the entries that share a mention it means (nil: no telling)
     local function meant(sharing, mention)
+        sharing = heirs(sharing)
+        if sharing[1] and sharing[1].alone then return sharing[1] end
         local keys = XrayParser.exactQueryKeys(mention)
         local by_name, near
         for _idx, o in ipairs(sharing) do
             local item = o.who.item
-            if item == own then return nil end
             if XrayParser.exactHandleHit(getItemSearchName(item), keys) then
                 by_name = by_name == nil and o or false
             end
@@ -4484,11 +4504,14 @@ function XrayParser.nameFinder(data, text, opts)
             if f and s > taken then
                 local first, last = pieces[f].at, pieces[l].at + #pieces[l].text - 1
                 local name = line:sub(first, last)
-                local o = sharing[1].alone and sharing[1] or meant(sharing, name)
+                local o = meant(sharing, name)
                 if o and not done[o.who.item] then
-                    done[o.who.item] = true
-                    out[#out + 1] = { s = first, e = last, name = name, item = o.who.item,
-                        category_key = o.who.category_key, category_label = o.who.category_label }
+                    local who = o.who
+                    done[who.item] = true
+                    out[#out + 1] = { s = first, e = last, name = name, item = who.item,
+                        category_key = who.category_key, category_label = who.category_label,
+                        stub = who.stub_idx and who.item, stub_idx = who.stub_idx,
+                        source_title = who.stub_idx and who.item.source }
                 end
             end
             taken = math.max(taken, e)
