@@ -19,6 +19,7 @@ XrayAuto.THRESHOLD = 0.05        -- min progress delta before an update is worth
 XrayAuto.MAX_DELTA = 0.25        -- cap: bigger gaps stay manual (the popup shows size/cost)
 XrayAuto.RATE_LIMIT_S = 15 * 60  -- min seconds between background attempts
 XrayAuto.JUMP_GUARD_PAGES = 5    -- quiz pattern: a TOC jump moves many pages, a turn 1-3
+XrayAuto.SETTLE_TURNS = 5        -- page turns in a row after a jump until the reader reads there (followPage)
 XrayAuto.SCHEDULE_DELAY_S = 3    -- defer the fire off the page-turn tick
 XrayAuto.CATCHUP_DELAY_S = 30    -- session-start catch-up delay (update-checker pattern)
 -- (The flight WATCHDOG was retired 2026-08-05, maintainer: a kill is lossy —
@@ -137,7 +138,7 @@ end
 -- (Round 21, unified checkpoint engine — plan item 23: the old shouldFire
 -- threshold/cap gate matrix is RETIRED with the to-position auto-update path.
 -- The scheduler's rule is now the one-ahead invariant, checked in
--- main.lua:_xrayAutoOnPageUpdate against in-memory state; the jump guard,
+-- main.lua:_xrayAutoOnPageUpdate against in-memory state; the place read (followPage),
 -- cooldown, and in-flight gates survive as the pieces below.)
 
 --- Cooldown gate for the auto scheduler (stamped at SCHEDULE time via
@@ -865,8 +866,8 @@ end
 
 --- B282 (2026-09-06): true when a built rung sits BETWEEN the live coverage
 --- and the rung the reader is crossing — the reader swung past built content
---- (a page-by-page flip far ahead; a TOC jump never reaches the fire, the
---- page-delta guard at the trigger catches it). Crossing the very NEXT rung
+--- with no jump seen (a book that opened far past its X-Ray; a jump itself
+--- waits for its page turns, followPage). Crossing the very NEXT rung
 --- after live is reading, whatever the spacing: the max-gap dial (25%) used
 --- to refuse it for good on a spacing above the dial, since it compares the
 --- reader against the installed coverage and that distance IS the spacing.
@@ -1055,6 +1056,9 @@ function XrayAuto.beginLadderBuild(file, rungs, labels, opts)
   if last_ladder_stop and last_ladder_stop.file == file then
     last_ladder_stop = nil
   end
+  -- Started by the reader after a jump: the checkpoint made for this page is
+  -- for a page they read
+  if not ladder_build.silent then XrayAuto.readsHere(file) end
   changed()
 end
 
@@ -1153,6 +1157,79 @@ function XrayAuto.setAwaitingNetwork(on)
     ladder_build.awaiting_network = on or nil
     changed()
   end
+end
+
+-- Where the reader reads, and where they only look (B917). A jump (the contents, a link, a
+-- search hit, a slider) may be a look ahead. What comes along by itself as the reader reads (a
+-- built checkpoint, the next automatic build, an imported guide's next chapter) goes by the place
+-- they read at: after a jump that is the page they jumped from, until SETTLE_TURNS pages were
+-- turned forward in a row at the new place. Kept per book for this run of the app, so that a
+-- book closed in the middle of a look opens in it again.
+local places = {}  -- [file] = { page, total, from = the page jumped from (nil = reading), turns }
+
+--- A page came on screen: taken into the book's place. Arithmetic, nothing is read from disk.
+--- @param document table KOReader document
+--- @param pageno number the page on screen
+--- @param opened boolean|nil true from the book's open: a book not seen before starts here (the
+---   page events on the way there say nothing)
+--- @return boolean arrived true on the one page turn that ends a look: the reader reads here now
+function XrayAuto.followPage(document, pageno, opened)
+  local file = document and document.file
+  local total = document and document.info and tonumber(document.info.number_of_pages) or 0
+  if not file or type(pageno) ~= "number" or total <= 0 then return false end
+  local at = places[file]
+  if not at then
+    if opened then places[file] = { page = pageno, total = total } end
+    return false
+  end
+  local was = at.page
+  at.page = pageno
+  if at.total ~= total then
+    -- laid out anew (a font, the screen turned): the same text has another page number
+    if at.from then at.from = math.max(1, math.floor(at.from * total / at.total + 0.5)) end
+    at.total = total
+    return false
+  end
+  if pageno == was then return false end
+  -- a page turn: a few pages at most, or the next page in reading order (notes hidden between
+  -- two chapters are passed over)
+  local turned = math.abs(pageno - was) <= XrayAuto.JUMP_GUARD_PAGES
+    or (document.getNextPage and document:getNextPage(was) == pageno)
+    or (document.getPrevPage and document:getPrevPage(was) == pageno)
+  if not at.from then
+    if not turned then at.from, at.turns = was, 0 end
+    return false
+  end
+  if math.abs(pageno - at.from) <= XrayAuto.JUMP_GUARD_PAGES then
+    at.from = nil -- back where they read
+    return false
+  end
+  at.turns = turned and pageno > was and at.turns + 1 or 0
+  if at.turns < XrayAuto.SETTLE_TURNS then return false end
+  at.from = nil
+  return true
+end
+
+--- The page the reader jumped from while they only look at another place; nil while the page on
+--- screen is where they read.
+--- @return number|nil raw page
+function XrayAuto.jumpedFrom(file)
+  local at = file and places[file]
+  return at and at.from or nil
+end
+
+--- The page on screen is taken for a look from `page` on, though no jump was seen: a book that
+--- opened far past what its X-Ray covers. It counts once pages are turned there, as after a jump.
+function XrayAuto.lookFrom(file, page)
+  local at = file and places[file]
+  if at and not at.from and type(page) == "number" then at.from, at.turns = page, 0 end
+end
+
+--- The reader's own word that they read where they are: a build they start on this page, a guide
+--- they bring in or ask for up to this page, a checkpoint they install from here.
+function XrayAuto.readsHere(file)
+  local at = file and places[file]
+  if at then at.from = nil end
 end
 
 -- Round 22 (D3): an explicit user cancel must mean something distinct from

@@ -1160,7 +1160,7 @@ local SettingsSchema = {
                             text = _("Notify on Background Activity"),
                             path = "features.xray_auto_notify",
                             default = false,
-                            help_text = _("Show a brief notification when a background X-Ray update or create starts and completes, and when a checkpoint is silently swapped in. Off = fully silent (the X-Ray popup always shows the current coverage)."),
+                            help_text = _("Show a brief notification when a background X-Ray update or create starts and completes, and when a checkpoint is silently swapped in. Off = silent, except for one line when the X-Ray follows you to another place in the book after a jump (the X-Ray popup always shows the current coverage)."),
                             separator = true,
                         },
                         {

@@ -220,7 +220,7 @@ end
 
 TestRunner:test("no raw page fraction in the page-turn gates, snapping or the marks' pick", function()
     local main = read("main.lua")
-    local body = main:match("function AskGPT:_xrayAutoOnPageUpdate%(pageno%)(.-)\nend\n")
+    local body = main:match("function AskGPT:_xrayAutoOnPageUpdate%(pageno, arrived%)(.-)\nend\n")
     TestRunner:assertTrue(body, "page-turn gates found")
     TestRunner:assertTrue(not body:find("pageno / total", 1, true), "gates on flowFraction")
     local snap = main:match("function AskGPT:_ladderChapterBoundaries%(%)(.-)\nend\n")

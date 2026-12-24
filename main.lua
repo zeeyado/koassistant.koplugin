@@ -497,6 +497,11 @@ function AskGPT:init()
     self._quiz_chapter_indices = nil
     self._quiz_level = nil
     self._quiz_setting = nil
+    -- where the reader reads from here on (a jump is a look until pages are turned there; B917)
+    if self.ui and self.ui.document then
+      require("koassistant.xray.xray_auto").followPage(self.ui.document,
+        require("koassistant.request.context_extractor").currentPage(self.ui), true)
+    end
     -- X-Ray background auto-update: load the per-book pre-filter state, then a
     -- session-start catch-up pass (update-checker delay pattern; obeys ALL gates
     -- including the delta cap — it serves only modest cross-session gaps, plan §8.3)
@@ -510,11 +515,7 @@ function AskGPT:init()
       UIManager:scheduleIn(XrayAuto.CATCHUP_DELAY_S, function()
         if not (self.ui and self.ui.document and self.ui.document.file == xa_file) then return end
         local ok, cur = pcall(function() return self.ui.document:getCurrentPage() end)
-        if ok and type(cur) == "number" then
-          local st = self._xray_auto_state
-          if st then st.prev_page = cur end  -- same page → the jump guard passes
-          self:_xrayAutoOnPageUpdate(cur)
-        end
+        if ok and type(cur) == "number" then self:_xrayAutoOnPageUpdate(cur) end
       end)
     elseif self._xray_auto_state and self._xray_auto_state.rung_progress then
       -- 50(f): posture pass on open for ladder books without auto — settings
@@ -15840,10 +15841,12 @@ end
 -- (xray_background_plan.md §3 wiring note).
 function AskGPT:onPageUpdate(pageno)
   self._page_turned_to = pageno
+  -- where the reader reads and where they only look; `arrived` = this turn ended a look (B917)
+  local arrived = require("koassistant.xray.xray_auto").followPage(self.ui and self.ui.document, pageno)
   self:_quizOnPageUpdate(pageno)
-  self:_xrayAutoOnPageUpdate(pageno)
+  self:_xrayAutoOnPageUpdate(pageno, arrived)
   -- an imported story guide follows the reader by its own chapter ends (B840)
-  require("koassistant.xray.story_guide_import").onPage(self, pageno)
+  require("koassistant.xray.story_guide_import").onPage(self, pageno, arrived)
   -- a selection kept marked for an answer does not outlive its page (the net
   -- under a run that ended where nothing took the mark off; a no-op otherwise)
   require("koassistant.ui.selection_mark").onPage(pageno)
@@ -15935,12 +15938,11 @@ end
 --- between — that can cost at most a wasted schedule, never a wrong request (the
 --- fire re-verifies everything from disk).
 function AskGPT:_refreshXrayAutoState()
-  local prev = self._xray_auto_state
   self._xray_auto_state = nil
   local file = self.ui and self.ui.document and self.ui.document.file
   if not file then return end
   local features = self.settings:readSetting("features") or {}
-  local state = { prev_page = prev and prev.prev_page }
+  local state = {}
   -- §7 P1 tri-state: per-book "on" (bundles create) / "off" / follow-global
   local auto_on, create_allowed = require("koassistant.books.book_settings")
       .resolveXrayAuto(self.ui.doc_settings, features)
@@ -16019,13 +16021,23 @@ function AskGPT:_refreshXrayAutoState()
   self._xray_auto_state = state
 end
 
---- Cheap per-page pre-filter (zero disk). Tracks prev_page for the jump guard even
---- when the gates fail.
-function AskGPT:_xrayAutoOnPageUpdate(pageno)
+--- How far the reader has read (0..1), for what comes along by itself: the page on screen, or
+--- the page they jumped from while they only look at another place (XrayAuto.followPage; B917).
+--- @return number|nil
+function AskGPT:_readingPlace()
+  local ContextExtractor = require("koassistant.request.context_extractor")
+  local document = self.ui.document
+  local from = require("koassistant.xray.xray_auto").jumpedFrom(document.file)
+  if from then return ContextExtractor.flowFraction(document, from) end
+  local progress = ContextExtractor:new(self.ui):getReadingProgress()
+  return progress and tonumber(progress.decimal)
+end
+
+--- Cheap per-page pre-filter (zero disk).
+--- @param arrived boolean|nil true = this page turn ended a look after a jump (followPage)
+function AskGPT:_xrayAutoOnPageUpdate(pageno, arrived)
   local state = self._xray_auto_state
   if not state then return end
-  local prev_page = state.prev_page
-  state.prev_page = pageno
   if not self.ui or not self.ui.document then return end
   local doc_info = self.ui.document.info
   -- Flowing documents only in v1: a PDF range extraction is a synchronous per-page
@@ -16035,18 +16047,19 @@ function AskGPT:_xrayAutoOnPageUpdate(pageno)
   if not total or total <= 0 then return end
   -- The position the installs and fires read (B335: page / total ran ahead
   -- of it in a book with hidden flows, so every turn scheduled a fire that
-  -- then declined)
-  local pos = require("koassistant.request.context_extractor").flowFraction(self.ui.document, pageno)
+  -- then declined): where the reader reads, not a place they only look at
+  local from = require("koassistant.xray.xray_auto").jumpedFrom(self.ui.document.file)
+  local pos = require("koassistant.request.context_extractor").flowFraction(self.ui.document, from or pageno)
 
   -- Ladder promotion pre-filter (§6 slice 1, decision 11: unconditional — no
   -- opt-in, no consent, no rate limit; the fire is a local file swap). Pure
   -- arithmetic: fire only when the position has crossed a rung that is ahead of
-  -- the live cache. Same jump guard as the API path — a TOC peek ahead must not
-  -- promote spoilers into the live X-Ray. 50(f): under the FULL posture the
-  -- pick is position-independent (newest built rung installs), so the trigger
-  -- is simply "a built rung is ahead of the live entry" and the jump guard is
-  -- moot; under TRACK a posture-promoted live AHEAD of the reader additionally
-  -- triggers the revert (the fire demotes back to the position rung).
+  -- the live cache. A look ahead does not move the position, so it promotes no
+  -- spoilers into the live X-Ray. 50(f): under the FULL posture the pick is
+  -- position-independent (newest built rung installs), so the trigger is simply
+  -- "a built rung is ahead of the live entry"; under TRACK a posture-promoted
+  -- live AHEAD of the reader additionally triggers the revert (the fire demotes
+  -- back to the position rung).
   if state.rung_progress and state.live_progress and not self._xray_ladder_promo_pending then
     local XrayAuto = require("koassistant.xray.xray_auto")
     -- chainBusy, not ladderBuild: a build parked for the network (onSuspend)
@@ -16064,11 +16077,11 @@ function AskGPT:_xrayAutoOnPageUpdate(pageno)
             break
           end
         end
-      elseif prev_page and math.abs(pageno - prev_page) <= XrayAuto.JUMP_GUARD_PAGES then
+      else
         for _idx, rp in ipairs(state.rung_progress) do
           if rp > state.live_progress + XrayAuto.LADDER_TOLERANCE
               and rp <= pos + XrayAuto.PROMOTE_TOLERANCE then
-            self:_scheduleXrayLadderPromotion()
+            self:_scheduleXrayLadderPromotion(arrived)
             break
           end
         end
@@ -16114,10 +16127,9 @@ function AskGPT:_xrayAutoOnPageUpdate(pageno)
     end
   end
   if ahead then return end
-  -- Jump guard: no prev_page (first turn after open/refresh) or a big hop is
-  -- not sequential reading — never chase a TOC peek with background builds
-  if not prev_page or math.abs(pageno - prev_page) > XrayAuto.JUMP_GUARD_PAGES then
-    if state.debug then logger.dbg("KOAssistant: automatic X-Ray declined: page jump") end
+  -- never chase a look at another place with background builds
+  if from then
+    if state.debug then logger.dbg("KOAssistant: automatic X-Ray declined: a look after a jump") end
     return
   end
   if XrayAuto.isInFlight() then return end
@@ -16246,6 +16258,7 @@ function AskGPT:_fireXrayAutoCheckpoints(opts)
   if opts and opts.explicit then
     XrayAuto.clearAutoSuppression(file)
     XrayAuto.clearScheduled()
+    XrayAuto.readsHere(file)
   elseif XrayAuto.isAutoSuppressed(file) then
     return
   end
@@ -16293,9 +16306,7 @@ function AskGPT:_fireXrayAutoCheckpoints(opts)
 
   local ActionCache = require("koassistant.artifacts.action_cache")
   local XrayParser = require("koassistant.xray.xray_parser")
-  local ContextExtractor = require("koassistant.request.context_extractor")
-  local progress = ContextExtractor:new(self.ui):getReadingProgress()
-  local decimal = progress and tonumber(progress.decimal)
+  local decimal = self:_readingPlace()
   if not decimal then return end
   -- Round 22 (T2): the decision core is pure — see XrayAuto.planAutoWork.
   -- has_any counts only NON-intro artifacts (D1: an intro-only book, e.g. a
@@ -16592,10 +16603,11 @@ function AskGPT:_xrayPosture()
 end
 
 --- Defer a promotion off the page-turn tick (same pattern as the API fire).
---- Page-turn promotions are CAPPED (a big position swing is more likely a peek
---- than reading — see the cap note in the fire); manual and post-build calls
---- are not.
-function AskGPT:_scheduleXrayLadderPromotion()
+--- Page-turn promotions are CAPPED (a big position swing nobody turned pages
+--- for — see the cap note in the fire); manual and post-build calls are not.
+--- @param after_jump boolean|nil true = the page turn that ended a look after a
+---   jump: the reader reads there now, however far it is, and is told
+function AskGPT:_scheduleXrayLadderPromotion(after_jump)
   -- A book that shows an imported story guide (B840) has no checkpoint to
   -- install: its guide is brought to the reader's place and settings at once
   -- (whoever calls this just changed a setting that decides what is shown)
@@ -16608,7 +16620,7 @@ function AskGPT:_scheduleXrayLadderPromotion()
   local self_ref = self
   local fire = function()
     self_ref._xray_ladder_promo_pending = nil
-    self_ref:_fireXrayLadderPromotion({ capped = true })
+    self_ref:_fireXrayLadderPromotion({ capped = true, after_jump = after_jump or nil })
   end
   self._xray_ladder_promo_pending = fire
   UIManager:scheduleIn(require("koassistant.xray.xray_auto").SCHEDULE_DELAY_S, fire)
@@ -16618,11 +16630,14 @@ end
 --- flow-aware position), then a pure pick. COPY semantics — the rung stays in
 --- the ladder for re-readers.
 --- @param opts table|nil { manual = true } → always notify and report back;
----   { capped = true } (page-turn path) → refuse position swings above the
----   max-gap dial: the jump guard only suppresses the jump TURN itself, so the
----   next ordinary turn at a peeked-ahead location would otherwise promote
----   far-ahead spoilers. Manual taps and the post-build install are
----   user-affirmed positions — uncapped. { mid_build = true } (rung completion
+---   { capped = true } (page-turn path) → a position swing above the max-gap
+---   dial over a built rung counts as a look (a book that opened far past its
+---   X-Ray): the install waits until pages are turned there, as after a jump.
+---   { after_jump = true } → that wait is over: no cap, and a notice.
+---   Manual taps and the post-build install are user-affirmed positions —
+---   uncapped. Every fire goes by the place the reader reads at
+---   (_readingPlace; a manual one makes it the page on screen).
+---   { mid_build = true } (rung completion
 ---   callback, round 19) → allowed while the chain is active: called between
 ---   rungs, never concurrent with a flight, so a finished rung at-or-below the
 ---   reader installs immediately instead of at chain end.
@@ -16643,6 +16658,9 @@ function AskGPT:_fireXrayLadderPromotion(opts)
     local manual = opts and opts.manual or nil
     return StoryGuideImport.follow(self, { capped = not manual, manual = manual }) == true
   end
+  if opts and opts.manual then XrayAuto.readsHere(file) end
+  -- they left again before the install came: not yet
+  if opts and opts.after_jump and XrayAuto.jumpedFrom(file) then return false end
   local ladder = ActionCache.getXrayLadder(file)
   if #ladder == 0 then return false end
   -- a story guide's one rung is its own to install, at its chapter's end exactly
@@ -16657,9 +16675,7 @@ function AskGPT:_fireXrayLadderPromotion(opts)
     self:_refreshXrayAutoState()
     return false
   end
-  local ContextExtractor = require("koassistant.request.context_extractor")
-  local progress = ContextExtractor:new(self.ui):getReadingProgress()
-  local decimal = progress and tonumber(progress.decimal)
+  local decimal = self:_readingPlace()
   if not decimal then return false end
   local features = self.settings:readSetting("features") or {}
   local live_p = live and tonumber(live.progress_decimal) or 0
@@ -16676,10 +16692,11 @@ function AskGPT:_fireXrayLadderPromotion(opts)
   -- the dial compares reader vs installed coverage, and on a spacing above
   -- the dial that distance IS the spacing, so the crossing was refused for
   -- good (forever with automatic off, until the next build with it on).
-  if opts and opts.capped and (posture ~= "full" or hold)
+  if opts and opts.capped and not opts.after_jump and (posture ~= "full" or hold)
       and decimal - live_p > XrayAuto.dialsFromFeatures(features).max_gap
       and XrayAuto.skippedBuiltRung(ladder, live_p, decimal) then
-    logger.dbg("KOAssistant: ladder promotion declined - position swing above the max-gap dial")
+    logger.dbg("KOAssistant: ladder promotion waits - position swing above the max-gap dial")
+    XrayAuto.lookFrom(file, require("koassistant.request.context_extractor").rawPageAt(self.ui.document, live_p) or 1)
     return false
   end
   -- 50(f) revert: a FULL-posture promotion may have installed a version ahead
@@ -16744,16 +16761,17 @@ function AskGPT:_fireXrayLadderPromotion(opts)
     self._file_dialog_row_cache = { file = nil, rows = nil }
     logger.info("KOAssistant: X-Ray ladder rung promoted to", tostring(rung.progress_decimal),
       rung.intro and "(intro)" or ((opts and opts.manual) and "(manual)" or "(auto)"))
-    if (opts and opts.manual) or posture_ahead or features.xray_auto_notify == true then
+    local after_jump = opts and opts.after_jump and not posture_ahead
+    if (opts and opts.manual) or posture_ahead or after_jump or features.xray_auto_notify == true then
       -- An ahead install always notifies: it changes what the live X-Ray may
-      -- reveal, so it must never happen silently (the suffix names why)
+      -- reveal, so it must never happen silently (the suffix names why). One
+      -- after a jump too: whoever goes back finds the X-Ray further on.
+      local pct = math.floor((tonumber(rung.progress_decimal) or 0) * 100 + 0.5)
       UIManager:show(Notification:new{
         text = rung.intro and _("Introductory X-Ray is ready (spoiler-free).")
-          or (posture_ahead
-            and T(_("X-Ray updated to %1% (newest checkpoint; spoiler protection is off)"),
-              math.floor((tonumber(rung.progress_decimal) or 0) * 100 + 0.5))
-            or T(_("X-Ray updated to %1% (checkpoint)"),
-              math.floor((tonumber(rung.progress_decimal) or 0) * 100 + 0.5))),
+          or (posture_ahead and T(_("X-Ray updated to %1% (newest checkpoint; spoiler protection is off)"), pct)
+            or (after_jump and T(_("X-Ray moved with you to %1%."), pct)
+              or T(_("X-Ray updated to %1% (checkpoint)"), pct))),
       })
     end
     -- Filing 08-17 §14 decided trigger: the dedup pair-check runs when rung

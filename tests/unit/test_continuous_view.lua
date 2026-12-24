@@ -40,10 +40,14 @@ h:close()
 -- The plugin with its page handlers out of main.lua and a note of who was told what
 local function plugin()
     local told = {}
+    -- the page is the first number each of them is handed (the plugin itself, or nothing, before it)
     local function tell(who)
         return function(...)
-            local n = select("#", ...)
-            told[#told + 1] = who .. " " .. tostring((select(n, ...)))
+            for i = 1, select("#", ...) do
+                local v = (select(i, ...))
+                if type(v) == "number" then told[#told + 1] = who .. " " .. v return end
+            end
+            told[#told + 1] = who .. " no page"
         end
     end
     local modules = {

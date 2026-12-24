@@ -550,6 +550,10 @@ do
     S.check(has("Create X-Ray…") and has("Import a story guide…"), "and the X-Ray button offers both again")
     S.closeAll()
 
+    -- the reader goes back to the end of the second chapter and reads on there (a jump back is a
+    -- look too: five pages turned in a row make it the place they read at)
+    for page = pages[2] - 5, pages[2] do goTo(page) end
+
     -- With spoiler protection off for the book, the import says the whole guide and shows it
     local lfs = require("libs/libkoreader-lfs")
     local ActionCache = require("koassistant.artifacts.action_cache")

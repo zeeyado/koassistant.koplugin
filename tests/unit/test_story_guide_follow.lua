@@ -70,6 +70,7 @@ local StoryGuide = require("koassistant.xray.story_guide")
 local ActionCache = require("koassistant.artifacts.action_cache")
 local Import = require("koassistant.xray.story_guide_import")
 local XrayParser = require("koassistant.xray.xray_parser")
+local XrayAuto = require("koassistant.xray.xray_auto")
 local Doc = require("paged_text_doc")
 
 local function readFile(name)
@@ -480,6 +481,12 @@ end)
 
 -- ------------------------------------------------------------------ the page turn itself
 
+-- a page comes on screen, as main.lua hands it on: the reader's place first, then the guide
+local function show(plugin, doc, page)
+    doc.page = page
+    Import.onPage(plugin, page, XrayAuto.followPage(doc, page))
+end
+
 TestRunner:test("a page turn does arithmetic alone, and defers the work when a chapter's end is passed", function()
     -- small pages, so that a chapter is many of them
     local cuts = Doc.cuts(TEXT, { 0, partStart(2), partStart(3), partStart(4), partStart(5) }, 30)
@@ -489,29 +496,60 @@ TestRunner:test("a page turn does arithmetic alone, and defers the work when a c
         end
     end
     local plugin, doc = import(first(2), { cuts = cuts })
+    XrayAuto.followPage(doc, first(2), true)
     scheduled = {}
     local texts = doc.calls.texts
-    Import.onPage(plugin, first(2) + 1)
-    TestRunner:assertEqual(#scheduled, 0, "a page inside the chapter: nothing")
-    Import.onPage(plugin, first(3) - 1)
-    TestRunner:assertEqual(#scheduled, 0, "its last page: nothing")
-    Import.onPage(plugin, first(3))
+    for page = first(2) + 1, first(3) - 1 do show(plugin, doc, page) end
+    TestRunner:assertEqual(#scheduled, 0, "the pages inside the chapter, its last one too: nothing")
+    show(plugin, doc, first(3))
     TestRunner:assertEqual(#scheduled, 1, "the page the next chapter opens: the step is put off the page turn")
-    Import.onPage(plugin, first(3) + 1)
+    show(plugin, doc, first(3) + 1)
     TestRunner:assertEqual(#scheduled, 1, "once: not again while it waits")
     TestRunner:assertEqual(doc.calls.texts, texts, "no text of the book was read meanwhile")
-    doc.page = first(3) + 1
     scheduled[1].fn()
     TestRunner:assertEqual(Import.record(BOOK).shown, 1, "the deferred step showed the chapter's view")
-    scheduled = {}
-    TestRunner:assertTrue(first(5) - (first(3) + 1) > 5, "the next step is a jump of many pages (" .. (first(5) - first(3) - 1) .. ")")
-    Import.onPage(plugin, first(5))
-    TestRunner:assertEqual(#scheduled, 0, "which is not a page turn: nothing")
-    Import.onPage(plugin, first(5) + 1)
-    TestRunner:assertEqual(#scheduled, 1, "the next page turn there asks")
-    doc.page = first(5) + 1
+end)
+
+-- B917: a jump may be a look ahead. The guide stays with the page the reader jumped from until
+-- five pages were turned in a row at the new place; then it follows, however far, and says so.
+TestRunner:test("a look ahead leaves the guide where it is; five page turns in a row there bring it along, with a notice", function()
+    local cuts = Doc.cuts(TEXT, { 0, partStart(2), partStart(3), partStart(4), partStart(5) }, 30)
+    local function first(n)
+        for page, bytes in ipairs(cuts) do
+            if bytes == partStart(n) then return page end
+        end
+    end
+    local plugin, doc = import(first(3), { cuts = cuts, features = { xray_auto_max_gap = 10 } })
+    XrayAuto.followPage(doc, first(3), true)
+    TestRunner:assertEqual(Import.record(BOOK).shown, 1, "the first chapter is finished")
+    TestRunner:assertTrue(first(5) - first(3) > 5, "the next step is a jump of many pages (" .. (first(5) - first(3)) .. ")")
+    scheduled, notices = {}, {}
+    show(plugin, doc, first(5))
+    for i = 1, 4 do show(plugin, doc, first(5) + i) end
+    TestRunner:assertEqual(#scheduled, 0, "a jump over a chapter and four page turns there: nothing")
+    Import.settle(plugin)
+    TestRunner:assertEqual(Import.record(BOOK).shown, 1, "a tap on a name there: the guide stays with the page jumped from")
+    TestRunner:assertEqual(Import.record(BOOK).ahead, 4, "and its rung is the chapter on screen, for who is met there")
+    -- back, and on from there: the guide goes on as if nothing had been
+    show(plugin, doc, first(3))
+    for page = first(3) + 1, first(4) do show(plugin, doc, page) end
+    TestRunner:assertEqual(#scheduled, 1, "back where they read, the chapter's end passed there is followed")
     scheduled[1].fn()
-    TestRunner:assertEqual(Import.record(BOOK).shown, 1, "and the jump over chapters is not followed")
+    TestRunner:assertEqual(Import.record(BOOK).shown, 2, "one chapter on")
+    TestRunner:assertEqual(#notices, 0, "without a word, as on every page turn")
+    -- the same jump from the first chapter, and read on there
+    plugin, doc = import(first(2), { cuts = cuts, features = { xray_auto_max_gap = 10 } })
+    XrayAuto.followPage(doc, first(2))
+    XrayAuto.readsHere(BOOK)
+    scheduled, notices = {}, {}
+    show(plugin, doc, first(5))
+    for i = 1, 4 do show(plugin, doc, first(5) + i) end
+    TestRunner:assertEqual(#scheduled, 0, "four page turns: not yet")
+    show(plugin, doc, first(5) + 5)
+    TestRunner:assertEqual(#scheduled, 1, "the fifth in a row: they read here")
+    scheduled[1].fn()
+    TestRunner:assertEqual(Import.record(BOOK).shown, 3, "followed over three chapters, more than the dial's share of the book")
+    TestRunner:assertEqual(notices[1], "Story guide: now through Three: The Ferryman.", "and told")
 end)
 
 TestRunner:test("a book's open brings its guide to the reader's place; a book without a guide costs one look", function()

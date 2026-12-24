@@ -95,9 +95,11 @@ for _i, view in ipairs({ "page", "scroll" }) do
     end
 
     -- ── The checkpoint ──────────────────────────────────────────────────────
-    ui.rolling:onGotoPage(starts[3])
-    S.settle()
-    S.closeAll()
+    -- (read to, page by page: a jump there would be a look until five pages were turned; B917)
+    readOn(ui, 60, function()
+        S.closeAll()
+        return doc:getCurrentPage() >= starts[3]
+    end)
     local seen = {}
     readOn(ui, 12, function()
         local q = question()

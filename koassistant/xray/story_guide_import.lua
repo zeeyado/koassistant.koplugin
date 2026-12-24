@@ -226,8 +226,8 @@ end
 --- @param s table { mode = "follow" | "rough" | "all", shown (a chapter's number, 0 = before the
 ---   first end, "all", nil = nothing shown yet), count (the guide's chapters), passed (the last
 ---   chapter finished by the reader's page), whole (protection is off for this book, it is
----   finished, or it is read for research), capped (a page turn or the book's open: a jump
----   over chapters is not followed), manual (the reader asked: to the page exactly, back too),
+---   finished, or it is read for research), capped (a page turn or the book's open: a place far
+---   past what is shown is not followed), manual (the reader asked: to the page exactly, back too),
 ---   shares (shares[i] = how far into the book chapter i ends), max_gap }
 --- @return number|string|nil the chapter to show up to, "all", or nil = leave it as it is
 --- @return string|nil why it is left ("jump": the reader is several chapters past what is shown)
@@ -416,9 +416,11 @@ end
 --- finished, the whole guide where spoiler protection is off for the book, and the rung for the
 --- chapter being read. Nothing is asked of any model.
 --- @param plugin table the plugin instance of the reader
---- @param opts table|nil { capped = true } a page turn or the book's open: a jump over chapters
----   is not followed; { manual = true } the reader asked: to the page exactly, back too, and
----   told; { quiet = true } no notice (the caller says it)
+--- @param opts table|nil { capped = true } a page turn or the book's open: by the place the reader
+---   reads at, not one they only look at (XrayAuto.followPage), and a place far past what is
+---   shown is not followed before pages were turned there; { after_jump = true } they were:
+---   followed however far, and told; { manual = true } the reader asked: to the page exactly,
+---   back too, and told; { quiet = true } no notice (the caller says it)
 --- @return boolean changed
 --- @return string|nil why not ("none": no guide here, "settling": the pages are being laid out,
 ---   "missing": the guide's file is gone, "jump", "own": the book shows an X-Ray of its own)
@@ -438,7 +440,12 @@ function Import.follow(plugin, opts)
     -- whole follows no setting)
     open.whole, open.by_settings = whole, record.mode ~= "all"
 
-    local pages, passed = nil, 0
+    local XrayAuto = require("koassistant.xray.xray_auto")
+    if not opts.capped then XrayAuto.readsHere(file) end
+    -- they left again before the step came: not yet
+    if opts.after_jump and XrayAuto.jumpedFrom(file) then return false, "jump" end
+
+    local pages, passed, here = nil, 0, 0
     if not everything then
         local stale
         pages, stale = pagesFor(ui, record)
@@ -455,18 +462,26 @@ function Import.follow(plugin, opts)
             if not pages then return false, "settling" end
         end
         local page = (ui.getCurrentPage and ui:getCurrentPage()) or document:getCurrentPage()
-        passed = Import.lastPassed(pages, tonumber(page) or 1)
+        here = Import.lastPassed(pages, tonumber(page) or 1)
+        local from = opts.capped and XrayAuto.jumpedFrom(file)
+        passed = from and Import.lastPassed(pages, from) or here
     end
 
     local features = plugin.settings and plugin.settings:readSetting("features") or {}
     local want, why = Import.wanted({
         mode = record.mode, shown = record.shown, count = count, passed = passed, whole = whole,
-        capped = opts.capped, manual = opts.manual, shares = shares(record),
-        max_gap = require("koassistant.xray.xray_auto").dialsFromFeatures(features).max_gap,
+        capped = opts.capped and not opts.after_jump, manual = opts.manual, shares = shares(record),
+        max_gap = XrayAuto.dialsFromFeatures(features).max_gap,
     })
-    -- the rung: the chapter the reader is in now, whatever is shown
+    if why == "jump" and pages[record.shown + 1] then
+        -- the book opened far past what its guide shows: that place counts as a look until
+        -- pages are turned there, as after a jump
+        XrayAuto.lookFrom(file, math.max(1, pages[record.shown + 1] - 1))
+        passed = record.shown
+    end
+    -- the rung: the chapter on screen now, whatever is shown
     local ahead
-    if not everything and passed < count then ahead = passed + 1 end
+    if not everything and here < count then ahead = here + 1 end
     local shown_after = want ~= nil and want or record.shown
     if ahead and ahead == shown_after then ahead = nil end
 
@@ -498,7 +513,7 @@ function Import.follow(plugin, opts)
     local reveals = whole and want == "all"
     local returns = was == "all" and want ~= nil and want ~= "all"
     if want ~= nil and not opts.quiet
-            and (opts.manual or features.xray_auto_notify == true or reveals or returns) then
+            and (opts.manual or opts.after_jump or features.xray_auto_notify == true or reveals or returns) then
         -- one line of an e-reader's screen each (a notice is cut at the screen's edge: about
         -- sixty characters); the guide's menu and its page say the rest
         local text
@@ -624,9 +639,8 @@ end
 
 --- A page was turned. Arithmetic on what is in memory; the work, when a chapter's end was
 --- passed, is deferred off the page turn.
-function Import.onPage(plugin, pageno)
-    local prev = open.prev_page
-    open.prev_page = pageno
+--- @param arrived boolean|nil true = this page turn ended a look after a jump (XrayAuto.followPage)
+function Import.onPage(plugin, pageno, arrived)
     if open.pending or not Import.active(plugin) then return end
     local document = plugin.ui.document
     local total = document.info and document.info.number_of_pages
@@ -641,9 +655,10 @@ function Import.onPage(plugin, pageno)
         schedule(plugin, { capped = true }, OPEN_DELAY_S)
         return
     end
-    if open.next_page and pageno >= open.next_page and prev
-            and math.abs(pageno - prev) <= require("koassistant.xray.xray_auto").JUMP_GUARD_PAGES then
-        schedule(plugin, { capped = true })
+    -- the page the reader reads at: a look at another place passes no chapter's end
+    local page = require("koassistant.xray.xray_auto").jumpedFrom(document.file) or pageno
+    if open.next_page and page >= open.next_page then
+        schedule(plugin, { capped = true, after_jump = arrived or nil })
     end
 end
 
