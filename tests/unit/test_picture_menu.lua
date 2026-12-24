@@ -3,6 +3,8 @@ A picture of the page as what an action or a message is about (B085): from the
 pick to what is sent, with the dialogs recorded.
 
 - the words a picture goes by
+- which picture goes out for a word: itself, or the lines it stands in, by the
+  reader's settings for the text around a selection
 - the question before a picture goes to a model that reads none, its ways out,
   and where a run, a Send and a reply would go
 - the reader's setting for the text around what they tap, for a picture: the
@@ -138,9 +140,22 @@ local function reset(features)
     rec.stack, rec.shown = {}, {}
 end
 
-local function picture(kind, page)
-    return assert(Pictures.add{ data = "\137PNG" .. tostring(kind) .. tostring(page), mime = "image/png",
-        w = 640, h = 480, kind = kind or "area", page = page == nil and "12" or page or nil })
+local function picture(kind, page, more)
+    local p = { data = "\137PNG" .. tostring(kind) .. tostring(page), mime = "image/png",
+        w = 640, h = 480, kind = kind or "area", page = page == nil and "12" or page or nil }
+    for k, v in pairs(more or {}) do p[k] = v end
+    return assert(Pictures.add(p))
+end
+-- A picked word (or what `more` says), whose lines can be had: `asked` = how many
+-- above and below, in turn
+local function wordPicked(more)
+    local asked, what = {}, { unit = "word", words = 1 }
+    for k, v in pairs(more or {}) do what[k] = v or nil end
+    local record = picture("area", "12", what)
+    return record, function(above, below)
+        asked[#asked + 1] = above .. "/" .. tostring(below)
+        return picture("area", "12", { unit = what.unit, words = what.words, lines = 1, data = "\137PNG lines " .. #asked })
+    end, asked
 end
 local function titleOf(w) return w and (w.title or w.text) or "" end
 local function has(text, piece, msg)
@@ -149,6 +164,8 @@ end
 local function hasNot(text, piece, msg)
     TestRunner:assertTrue(tostring(text):find(piece, 1, true) == nil, (msg or "should not be there") .. ": " .. piece .. " IN " .. tostring(text))
 end
+
+local explain = Actions.getById("explain")
 
 -- (names of models the plugin's own table answers for)
 TestRunner:assertEqual(ModelConstraints.readsPictures("anthropic", "claude-opus-5-6"), true)
@@ -170,11 +187,32 @@ TestRunner:test("a picture is called what was picked, with the page as the reade
     for _idx, kind in ipairs({ "area", "page", "item" }) do hasNot(words(kind, nil), "%1") hasNot(words(kind, nil), "nil") end
 end)
 
+TestRunner:test("one thing on a page goes by its own name: a word, a line, a paragraph, a formula, a figure", function()
+    local function words(r)
+        r.kind, r.page = "area", r.page or "7"
+        return PictureMenu.name(r) .. " | " .. PictureMenu.label(r) .. " | " .. PictureMenu.amount({ r })
+    end
+    local what = " | a picture of what you picked on page 7"
+    TestRunner:assertEqual(words{ unit = "word", words = 1 }, "Word on page 7 | Picture: a word on page 7" .. what)
+    TestRunner:assertEqual(words{ words = 3 }, "Words on page 7 | Picture: some words on page 7" .. what)
+    TestRunner:assertEqual(words{ unit = "line", words = 9 }, "Line on page 7 | Picture: a line on page 7" .. what)
+    TestRunner:assertEqual(words{ unit = "paragraph", words = 60 }, "Paragraph on page 7 | Picture: a paragraph on page 7" .. what)
+    TestRunner:assertEqual(words{ unit = "formula" }, "Formula on page 7 | Picture: a formula on page 7" .. what)
+    TestRunner:assertEqual(words{ unit = "figure" }, "Figure on page 7 | Picture: a figure on page 7" .. what)
+    TestRunner:assertEqual(words{ words = 40 }, "Part of page 7 | Picture: part of page 7 | a picture of the part of page 7 you framed", "a passage")
+    TestRunner:assertEqual(PictureMenu.amount({ { kind = "area", unit = "word", words = 1, lines = 1, page = "7" } }),
+        "a picture of what you picked on page 7, with the lines around it", "the question says so when they go too")
+    TestRunner:assertEqual(PictureMenu.name({ kind = "area", unit = "word", words = 1 }), "Part of a page", "without a page's number")
+end)
+
 TestRunner:test("what a picture shows is said of a page and of a part, not of a picture of the book", function()
     has(PictureMenu.shows({ { kind = "page" } }), "everything on the page")
     has(PictureMenu.shows({ { kind = "area" } }), "everything in that part of the page")
     has(PictureMenu.shows({ { kind = "area" }, { kind = "page" } }), "everything on the page", "the wider one speaks for both")
     TestRunner:assertEqual(PictureMenu.shows({ { kind = "item" } }), nil)
+    TestRunner:assertEqual(PictureMenu.shows({ { kind = "area", unit = "word", words = 1 } }), nil, "nor of a word")
+    TestRunner:assertEqual(PictureMenu.shows({ { kind = "area", unit = "formula" } }), nil, "nor of a formula")
+    has(PictureMenu.shows({ { kind = "area", unit = "figure" } }), "everything in that part of the page")
     has(PictureMenu.amount({ { kind = "item" }, { kind = "area" } }), "2 pictures")
 end)
 
@@ -185,6 +223,86 @@ TestRunner:test("a picture counts for the text it was handed over with, and for 
     TestRunner:assertEqual(Pictures.passage(f, "words selected in the answer"), nil)
     TestRunner:assertEqual(Pictures.passage(f, nil), nil)
     TestRunner:assertEqual(Pictures.passage({}, "Picture: part of page 12"), nil)
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [a word, or the lines it stands in]")
+
+-- How many lines above and below go for `action` with these settings ("itself": the
+-- word alone goes)
+local function linesOf(action, features, more, values)
+    book_values = { [BOOK] = values }
+    local record, around, asked = wordPicked(more)
+    local entry = { label = "a word", record = record, around = around, path = BOOK }
+    local goes = PictureMenu.sent(entry, action, features, ui)
+    book_values = {}
+    if goes == record then
+        TestRunner:assertEqual(#asked, 0)
+        return "itself"
+    end
+    TestRunner:assertEqual(goes.lines, 1)
+    return table.concat(asked, " ")
+end
+
+TestRunner:test("the lines go where the text around a selection would, and as many as the settings say", function()
+    TestRunner:assertEqual(linesOf(explain, {}), "2/2", "a sentence, as shipped")
+    TestRunner:assertEqual(linesOf(explain, { highlight_context_mode = "none" }), "itself")
+    TestRunner:assertEqual(linesOf(explain, { highlight_context_mode = "paragraph" }), "8/8")
+    TestRunner:assertEqual(linesOf(explain, { highlight_context_mode = "characters", highlight_context_chars = 240 }), "5/5")
+    TestRunner:assertEqual(linesOf(explain, { highlight_context_mode = "characters", highlight_context_chars = 5000 }), "8/8", "eight at most")
+    TestRunner:assertEqual(linesOf(explain, {}, nil, { koassistant_book_highlight_context = "none" }), "itself", "the book's own")
+    TestRunner:assertEqual(linesOf(explain, { _highlight_context_active = "none" }), "itself", "the run's own")
+    -- an action that wants none, and Translate, whose own switch decides
+    TestRunner:assertEqual(linesOf({ id = "x", context = "highlight", prompt = "p", use_surrounding_context = false }, {}), "itself")
+    local translate = Actions.getById("translate")
+    TestRunner:assertEqual(linesOf(translate, {}), "itself")
+    TestRunner:assertEqual(linesOf(translate, { translate_use_context = true }), "2/2")
+end)
+
+TestRunner:test("a dictionary goes by its own setting, and by its window's Ctx button", function()
+    local dictionary = Actions.getById("dictionary")
+    TestRunner:assertEqual(linesOf(dictionary, {}), "2/2")
+    TestRunner:assertEqual(linesOf(dictionary, { highlight_context_mode = "none" }), "2/2", "the other setting says nothing here")
+    TestRunner:assertEqual(linesOf(dictionary, { dictionary_context_mode = "none" }), "itself")
+    TestRunner:assertEqual(linesOf(dictionary, { dictionary_context_mode = "paragraph" }), "8/8")
+    TestRunner:assertEqual(linesOf(dictionary, {}, nil, { koassistant_book_dictionary_context = "none" }), "itself", "the book's own")
+    TestRunner:assertEqual(linesOf(dictionary, { _dictionary_context_explicit = true, dictionary_context_mode = "none" }, nil,
+        { koassistant_book_dictionary_context = "sentence" }), "itself", "Ctx: OFF over the book's")
+    TestRunner:assertEqual(linesOf(dictionary, { _dictionary_context_explicit = true, dictionary_context_mode = "sentence" }, nil,
+        { koassistant_book_dictionary_context = "none" }), "2/2", "and Ctx: ON")
+end)
+
+TestRunner:test("Spoiler Protection holds for the lines after it as for the text after a selection", function()
+    TestRunner:assertEqual(linesOf(explain, { spoiler_context_limit = "selection" }), "2/nil", "nothing after the word")
+    TestRunner:assertEqual(linesOf(explain, { spoiler_context_limit = "sentence" }), "2/1")
+    TestRunner:assertEqual(linesOf(explain, { spoiler_context_limit = "off" }), "2/2")
+    TestRunner:assertEqual(linesOf(explain, { spoiler_context_limit = "selection", spoiler_free_chat = false }), "2/2", "off for all books")
+    TestRunner:assertEqual(linesOf(explain, { spoiler_context_limit = "selection", _spoiler_free_active = false }), "2/2", "off for this chat")
+    TestRunner:assertEqual(linesOf(explain, { highlight_context_direction = "before", spoiler_free_chat = false }), "2/nil", "text before it alone")
+end)
+
+TestRunner:test("a typed message goes by the settings and the chat's own Ctx picks", function()
+    TestRunner:assertEqual(linesOf(nil, {}), "2/2")
+    TestRunner:assertEqual(linesOf(nil, { _session_highlight_context = "none" }), "itself")
+    TestRunner:assertEqual(linesOf(nil, { _session_highlight_context = "characters", _session_ctx_chars = 150 }), "3/3")
+    TestRunner:assertEqual(linesOf(explain, { _session_highlight_context = "none" }), "2/2", "(an action's button reads what the window hands on)")
+end)
+
+TestRunner:test("the picture of the lines is made once, and again when this session has let go of it", function()
+    local record, around, asked = wordPicked()
+    local entry = { label = "a word", record = record, around = around, path = BOOK }
+    local first = PictureMenu.sent(entry, explain, {}, ui)
+    TestRunner:assertEqual(PictureMenu.sent(entry, explain, {}, ui), first)
+    TestRunner:assertEqual(#asked, 1)
+    PictureMenu.sent(entry, explain, { highlight_context_mode = "paragraph" }, ui)
+    TestRunner:assertEqual(table.concat(asked, " "), "2/2 8/8", "one for each setting")
+    Pictures.drop(first)
+    TestRunner:assertTrue(PictureMenu.sent(entry, explain, {}, ui) ~= first)
+    TestRunner:assertEqual(#asked, 3)
+    -- a page that is gone, a word with nothing around it, a figure
+    entry = { label = "a word", record = record, around = function() return nil end, path = BOOK }
+    TestRunner:assertEqual(PictureMenu.sent(entry, explain, {}, ui), record)
+    TestRunner:assertEqual(PictureMenu.sent({ record = record }, explain, {}, ui), record)
 end)
 
 --------------------------------------------------------------------------------
@@ -243,8 +361,6 @@ TestRunner:test("Choose another model lists those that read pictures, over the q
     TestRunner:assertEqual(table.concat(got, ","), "pick anthropic/claude-opus-5-6")
     TestRunner:assertEqual(#rec.stack, 0)
 end)
-
-local explain = Actions.getById("explain")
 
 TestRunner:test("where a run goes is asked as the dispatch asks it", function()
     reset()
@@ -471,6 +587,80 @@ TestRunner:test("the picture goes with the message that speaks of it, once", fun
     has(msg.content, Pictures.STAND_IN, "the prompt speaks of it")
     hasNot(msg.content, "Picture: part of page 12", "not by the reader's name for it")
     hasNot(msg.content, "Selected text", "and no text is claimed")
+end)
+
+-- The one message with pictures of what was sent, and everything that was said
+local function withPicture()
+    local found, all = nil, {}
+    for _i, m in ipairs(sent_messages) do
+        all[#all + 1] = m.content
+        if m.pictures then
+            TestRunner:assertEqual(found, nil, "one message carries pictures")
+            found = m
+        end
+    end
+    return found, table.concat(all, "\n")
+end
+local function onWord(more, what)
+    local record, around, asked = wordPicked(what)
+    local f = { _picture_notice_seen = true, _picture = { label = PictureMenu.label(record), record = record, around = around,
+        page = 14, path = BOOK } }
+    for k, v in pairs(more or {}) do f[k] = v end
+    return f, record, asked
+end
+
+TestRunner:test("a word goes in its lines, one picture, and the prompt speaks of the word in the box", function()
+    reset({ _picture_notice_seen = true })
+    local f, record, asked = onWord()
+    run(explain, f)
+    TestRunner:assertEqual(sent, 1)
+    local msg, all = withPicture()
+    TestRunner:assertEqual(#msg.pictures .. " " .. msg.pictures[1].lines .. " " .. table.concat(asked, " "), "1 1 2/2")
+    TestRunner:assertTrue(msg.pictures[1].id ~= record.id)
+    has(msg.content, "The lines it stands in are attached as a picture, with a box drawn around it, and the word in the box is the passage")
+    has(msg.content, "[the word in the box in the attached picture]")
+    hasNot(all, "Picture: a word on page 12", "not by the reader's name for it")
+    -- by the reader's setting the word alone
+    f, record = onWord({ highlight_context_mode = "none" })
+    run(explain, f)
+    msg = withPicture()
+    TestRunner:assertEqual(msg.pictures[1].id, record.id)
+    has(msg.content, "[the word in the attached picture]")
+    hasNot(msg.content, "box")
+end)
+
+TestRunner:test("a dictionary on a word: its headword and its context stand for what the picture shows; Ctx: OFF sends the word alone", function()
+    reset({ _picture_notice_seen = true })
+    for _i, id in ipairs({ "dictionary", "quick_define" }) do
+        local f, record = onWord()
+        run(Actions.getById(id), f)
+        TestRunner:assertEqual(sent, 1, id)
+        local msg, all = withPicture()
+        TestRunner:assertEqual(msg.pictures[1].lines, 1, id)
+        has(all, "**[that word, as it is printed]**", id .. ": the headword is the model's to read")
+        has(all, Pictures.LINES, id .. ": its sentence is in the picture")
+        hasNot(all, "Picture: a word on page 12", id)
+        -- the window's own button
+        f, record = onWord({ _dictionary_context_explicit = true, dictionary_context_mode = "none" })
+        run(Actions.getById(id), f)
+        msg, all = withPicture()
+        TestRunner:assertEqual(msg.pictures[1].id, record.id, id .. ", Ctx: OFF")
+        hasNot(all, Pictures.LINES, id)
+        has(all, "[the word in the attached picture]")
+    end
+end)
+
+TestRunner:test("on Ask the question names what goes: the word, or the lines it stands in too", function()
+    reset({ nearby_text_sharing = "ask" })
+    run(explain, (onWord({ nearby_text_sharing = "ask" })))
+    TestRunner:assertEqual(sent, 0)
+    has(titleOf(rec:top()), "a picture of what you picked on page 12, with the lines around it")
+    hasNot(titleOf(rec:top()), "everything")
+    rec:tap("Cancel")
+    run(explain, (onWord({ nearby_text_sharing = "ask", highlight_context_mode = "none" })))
+    has(titleOf(rec:top()), "a picture of what you picked on page 12")
+    hasNot(titleOf(rec:top()), "the lines around it")
+    rec:tap("Cancel")
 end)
 
 TestRunner:test("nothing around a selection is sent with a picture", function()
@@ -974,6 +1164,14 @@ TestRunner:test("Read as Text is on this menu alone, and an action that cannot t
     for _i, id in ipairs({ "translate", "explain", "quick_explain", "read_as_text" }) do
         TestRunner:assertTrue(ActionService.takesPicture(Actions.getById(id)), id)
     end
+    -- what looks a word up can, where the picture is of a word or a few
+    for _i, case in ipairs({ { 1, true }, { 5, true }, { 6, false } }) do
+        for _k, id in ipairs({ "dictionary", "quick_define", "deep", "wiki" }) do
+            local a = Actions.getById(id)
+            if a then TestRunner:assertEqual(ActionService.takesPicture(a, { words = case[1] }), case[2], id .. " on " .. case[1]) end
+        end
+    end
+    TestRunner:assertFalse(ActionService.takesPicture({ id = "x", context = "highlight", local_handler = "wikipedia" }, { words = 1 }))
 end)
 
 TestRunner:test("the menu's list is the highlight menu's, then Read as Text", function()
@@ -984,10 +1182,194 @@ TestRunner:test("the menu's list is the highlight menu's, then Read as Text", fu
     end
     function service:getAction(_ctx, id) local a = Actions.getById(id) a.enabled = true return a end
     plugin.action_service = service
-    local ids = {}
-    for _i, a in ipairs(PictureMenu.actions(plugin)) do ids[#ids + 1] = a.id end
-    TestRunner:assertEqual(table.concat(ids, ","), "translate,explain,read_as_text")
+    local function ids(record)
+        local list = {}
+        for _i, a in ipairs(PictureMenu.actions(plugin, record)) do list[#list + 1] = a.id end
+        return table.concat(list, ",")
+    end
+    TestRunner:assertEqual(ids(picture()), "translate,explain,read_as_text")
+    TestRunner:assertEqual(ids({ unit = "word", words = 1 }), "translate,dictionary,explain,read_as_text", "a word can be looked up")
     TestRunner:assertEqual(service.asked, "true " .. BOOK)
+end)
+
+-- The picture menu over a picking screen that counts what is done to it
+local function menuOn(actions, record, what)
+    reset({ _picture_notice_seen = true })
+    plugin.action_service = {
+        getHighlightMenuActionObjects = function() return actions end,
+        getAction = function(_s, _ctx, id) local a = Actions.getById(id) if a then a.enabled = true end return a end,
+    }
+    local picker = { closed = 0, chosen = {} }
+    function picker:close() self.closed = self.closed + 1 end
+    function picker:choose(choice) self.chosen[#self.chosen + 1] = choice end
+    local bb = { freed = 0 }
+    function bb:free() self.freed = self.freed + 1 end
+    local pick = { record = record, bb = bb, page = 14, what = what }
+    PictureMenu.show(plugin, pick, picker)
+    return picker, bb, pick
+end
+local function wordChoices()
+    local list = { { unit = "word" }, { unit = "line" }, { unit = "paragraph" }, { unit = "figure" } }
+    for _i, choice in ipairs(list) do choice.choices = list end
+    return list
+end
+
+TestRunner:test("the menu of a word: what else the tap can mean, the actions, KOReader's dictionary, and the door to the list", function()
+    local choices = wordChoices()
+    local record = wordPicked()
+    local picker, bb = menuOn({ explain, Actions.getById("dictionary"), Actions.getById("xray_lookup") }, record, choices[1])
+    TestRunner:assertEqual(titleOf(rec:top()), "Word on page 12")
+    local rows = {}
+    for i, row in ipairs(rec:top().buttons) do
+        local texts = {}
+        for k, b in ipairs(row) do texts[k] = b.text end
+        rows[i] = table.concat(texts, " | ")
+    end
+    TestRunner:assertEqual(rows[1], "● Word | ○ Line | ○ Paragraph | ○ Figure")
+    TestRunner:assertEqual(rows[#rows - 2], "Open KOReader's dictionary")
+    TestRunner:assertEqual(rows[#rows - 1], "", "a double line")
+    TestRunner:assertEqual(rows[#rows], "Choose and Sort Actions…")
+    local all = table.concat(rows, " | ")
+    for _i, name in ipairs({ "Explain", "Dictionary", "Look up in X-Ray", "Read as Text", "Chat/Action" }) do has(all, name) end
+    -- the one that is picked stays, another one takes its place
+    rec:tap("● Word")
+    TestRunner:assertEqual(#rec.stack .. " " .. #picker.chosen .. " " .. bb.freed, "1 0 0")
+    rec:tap("○ Paragraph")
+    TestRunner:assertEqual(#rec.stack .. " " .. #picker.chosen .. " " .. bb.freed, "0 1 1")
+    TestRunner:assertEqual(picker.chosen[1], choices[3])
+    TestRunner:assertFalse(Pictures.has(record), "the word's picture is gone")
+    TestRunner:assertEqual(picker.closed .. " " .. tostring(picker.over), "0 nil", "the page stays")
+end)
+
+TestRunner:test("a formula: the sign that was touched can be taken instead; it is no word for a dictionary", function()
+    local list = { { unit = "word" }, { unit = "formula" } }
+    for _i, choice in ipairs(list) do choice.choices = list end
+    menuOn({ explain, Actions.getById("dictionary"), Actions.getById("xray_lookup") }, picture("area", "12", { unit = "formula" }), list[2])
+    TestRunner:assertEqual(titleOf(rec:top()), "Formula on page 12")
+    local all = table.concat(rec:texts(), " | ")
+    has(all, "○ Word | ● Formula")
+    hasNot(all, "ictionary")
+    has(all, "Explain")
+end)
+
+TestRunner:test("a passage has no other meaning and no dictionary", function()
+    menuOn({ explain, Actions.getById("dictionary"), Actions.getById("xray_lookup") }, picture("area", "12", { words = 30 }), { words = 30 })
+    local all = table.concat(rec:texts(), " | ")
+    hasNot(all, "●")
+    hasNot(all, "ictionary")
+    hasNot(all, "X-Ray")
+    has(all, "Explain")
+end)
+
+TestRunner:test("a tap outside, and a turned screen, close the menu and let go of the picture", function()
+    for _i, how in ipairs({ "outside", "turned" }) do
+        local record = picture()
+        local picker, bb = menuOn({ explain }, record)
+        if how == "outside" then rec:tapOutside() else picker.over() end
+        TestRunner:assertEqual(#rec.stack .. " " .. bb.freed .. " " .. picker.closed .. " " .. tostring(picker.over), "0 1 0 nil", how)
+        TestRunner:assertFalse(Pictures.has(record), how)
+    end
+end)
+
+TestRunner:test("Choose and Sort Actions… opens the highlight menu's list; closing it brings the menu back with what the list says now", function()
+    -- (the list is a full page of KOReader's: here only that it opens, and closes)
+    local manager
+    standIn("koassistant.ui.prompts_manager", { new = function(_class, p)
+        manager = { plugin = p }
+        function manager:showHighlightMenuManager(on_close)
+            self.on_close, self.highlight_menu_manager = on_close, { list = true }
+            require("ui/uimanager"):show(self.highlight_menu_manager)
+        end
+        return manager
+    end })
+    local actions, record = { explain }, picture()
+    local picker, bb = menuOn(actions, record)
+    rec:tap("Choose and Sort Actions…")
+    TestRunner:assertTrue(rec:top().list, "the list")
+    TestRunner:assertEqual(#rec.stack .. " " .. bb.freed .. " " .. picker.closed, "1 0 0", "the pick is kept")
+    actions[2] = Actions.getById("translate")
+    rec.stack = {}
+    manager.on_close()
+    has(table.concat(rec:texts(), " | "), "Translate", "the menu again, with the new row")
+    TestRunner:assertTrue(Pictures.has(record))
+    -- the screen is turned while the list is open, opened anew by its Reset: it goes,
+    -- and the pick with it
+    rec:tap("Choose and Sort Actions…")
+    rec.stack = {}
+    manager:showHighlightMenuManager(manager.on_close)
+    picker.over()
+    TestRunner:assertEqual(#rec.stack .. " " .. bb.freed, "0 1")
+    TestRunner:assertFalse(Pictures.has(record))
+end)
+
+TestRunner:test("KOReader's dictionary and the X-Ray get the word as text: one small request reads it", function()
+    local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+    local saved = { Dialogs.executeActionForResult, Dialogs.executeDirectAction, ChatGPTViewer.lookupNative, plugin._checkRequirements,
+        Dialogs.showRequestError }
+    local reading, looked, direct, said
+    Dialogs.executeActionForResult = function(action, label, _ui, config, _plugin, _book, on_result, asks)
+        reading = { action = action, label = label, picture = config.features._picture, on_result = on_result, asks = asks }
+    end
+    Dialogs.executeDirectAction = function(_ui, action, text, config) direct = { action.id, text, config.features._picture } end
+    Dialogs.showRequestError = function(text) said = text end
+    ChatGPTViewer.lookupNative = function(word) looked = word end
+    plugin._checkRequirements = function() return false end
+    local ok, err = pcall(function()
+        local record = wordPicked()
+        local picker = menuOn({ explain }, record, { unit = "word" })
+        rec:tap("Open KOReader's dictionary")
+        TestRunner:assertEqual(picker.closed, 1)
+        TestRunner:assertEqual(reading.action.text, "Open KOReader's dictionary", "the question names what was tapped")
+        TestRunner:assertTrue(reading.asks and reading.picture.record == record and Pictures.has(record))
+        TestRunner:assertEqual(reading.action.use_surrounding_context, nil, "its lines go as for any action")
+        TestRunner:assertEqual(Actions.getById("read_as_text").use_surrounding_context, false, "Read as Text itself keeps to what was picked")
+        reading.on_result(" **horn**\n")
+        TestRunner:assertEqual(looked, "horn")
+        -- what cannot be read is said, and nothing is looked up
+        looked = nil
+        for _i, bad in ipairs({ "[?]", "  ", string.rep("a word ", 30) }) do
+            rec.shown = {}
+            reading.on_result(bad)
+            has(titleOf(rec.shown[1]), "could not be read")
+        end
+        rec.shown = {}
+        reading.on_result(nil, "Request cancelled by user.")
+        TestRunner:assertEqual(#rec.shown .. " " .. tostring(said), "0 nil", "the reader stopped it")
+        reading.on_result(nil, "no credit")
+        has(said, "no credit")
+        TestRunner:assertEqual(looked, nil)
+        -- the X-Ray's lookup
+        menuOn({ Actions.getById("xray_lookup") }, (wordPicked()), { unit = "word" })
+        for _r, row in ipairs(rec:top().buttons) do
+            for _b, b in ipairs(row) do if (b.text or ""):find("X%-Ray") then b.callback() break end end
+        end
+        reading.on_result("Mara")
+        TestRunner:assertEqual(direct[1] .. " " .. direct[2] .. " " .. tostring(direct[3]), "xray_lookup Mara nil")
+    end)
+    Dialogs.executeActionForResult, Dialogs.executeDirectAction, ChatGPTViewer.lookupNative, plugin._checkRequirements,
+        Dialogs.showRequestError = saved[1], saved[2], saved[3], saved[4], saved[5]
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a tap while attaching shows what it means first; a frame the reader drew is attached at once", function()
+    local opened, done = nil, 0
+    PagePicker.show = function(_ui, o) opened = o return { close = function() end } end
+    reset({})
+    PictureMenu.attach(plugin, { features = stored, provider = "openai", ui = ui, done = function() done = done + 1 end })
+    local choices, closed, chosen = wordChoices(), 0, nil
+    local picker = { close = function() closed = closed + 1 end, choose = function(_self, choice) chosen = choice end }
+    opened.on_pick({ record = wordPicked(), what = choices[1] }, picker)
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "), "● Word | ○ Line | ○ Paragraph | ○ Figure | Attach")
+    TestRunner:assertEqual(done .. " " .. closed, "0 0")
+    rec:tap("○ Figure")
+    TestRunner:assertEqual(chosen, choices[4])
+    opened.on_pick({ record = picture("area", "12", { unit = "figure" }), what = choices[4] }, picker)
+    rec:tap("Attach")
+    TestRunner:assertEqual(done .. " " .. closed .. " " .. #rec.stack, "1 1 0")
+    TestRunner:assertEqual(Attachments.labels(), "Picture: a figure on page 12")
+    opened.on_pick({ record = picture("area", "12"), what = { frame = {} } }, picker)
+    TestRunner:assertEqual(done .. " " .. closed .. " " .. #rec.shown, "2 2 2", "no menu")
+    TestRunner:assertEqual(Attachments.count(), 2)
 end)
 
 TestRunner:test("an action on the menu and Chat/Action run on the picture, with the page it is on", function()

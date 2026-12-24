@@ -1,8 +1,8 @@
 --[[--
 What follows a pick on the page (B085; Select from Page, page_picker.lua): the
-words a picture goes by, the menu under it, the run it starts, the question
-before a picture goes to a model that reads none, and a chat's pictures shown
-again.
+words a picture goes by, which picture goes out (`sent`), the menu under it, the
+run it starts, the question before a picture goes to a model that reads none, and
+a chat's pictures shown again.
 
 A run about a picture is an ordinary run of a highlight action. The action gets
 a short text in place of the passage ("Picture: part of page 12": what the
@@ -26,12 +26,36 @@ local PictureMenu = {}
 -- The words
 --------------------------------------------------------------------------------
 
+-- What a part of a page is called that is one thing: its name above the menu, and as
+-- a label. nil for a frame around anything else.
+local function named(record)
+    local page = record.page
+    local unit = page and (record.unit or Pictures.isFewWords(record) and "words")
+    if unit == "word" then
+        return T(_("Word on page %1"), page), T(_("Picture: a word on page %1"), page)
+    elseif unit == "words" then
+        return T(_("Words on page %1"), page), T(_("Picture: some words on page %1"), page)
+    elseif unit == "line" then
+        return T(_("Line on page %1"), page), T(_("Picture: a line on page %1"), page)
+    elseif unit == "paragraph" then
+        return T(_("Paragraph on page %1"), page), T(_("Picture: a paragraph on page %1"), page)
+    elseif unit == "formula" then
+        return T(_("Formula on page %1"), page), T(_("Picture: a formula on page %1"), page)
+    elseif unit == "figure" then
+        return T(_("Figure on page %1"), page), T(_("Picture: a figure on page %1"), page)
+    end
+    return nil
+end
+
 --- What a picture is called above its menu.
 --- @param record table  pictures.lua's (kind = "area"|"page"|"item", page = the
 ---   page's number as the reader knows it, or nil)
 function PictureMenu.name(record)
     local page = record.page
-    if record.kind == "item" then
+    local name = named(record)
+    if name then
+        return name
+    elseif record.kind == "item" then
         return page and T(_("Picture on page %1"), page) or _("A picture")
     elseif record.kind == "page" then
         return page and T(_("Page %1"), page) or _("A page")
@@ -43,7 +67,10 @@ end
 --- window's first line, the chat's title, an attachment's row.
 function PictureMenu.label(record)
     local page = record.page
-    if record.kind == "item" then
+    local _name, label = named(record)
+    if label then
+        return label
+    elseif record.kind == "item" then
         return page and T(_("Picture on page %1"), page) or _("Picture from the book")
     elseif record.kind == "page" then
         return page and T(_("Picture: page %1"), page) or _("Picture: a page")
@@ -56,7 +83,12 @@ function PictureMenu.amount(records)
     if #records > 1 then return T(_("%1 pictures of the book"), #records) end
     local record = records[1]
     local page = record.page
-    if record.kind == "item" then
+    if record.lines then
+        return page and T(_("a picture of what you picked on page %1, with the lines around it"), page)
+            or _("a picture of what you picked, with the lines around it")
+    elseif named(record) then
+        return T(_("a picture of what you picked on page %1"), page)
+    elseif record.kind == "item" then
         return page and T(_("the picture you picked on page %1"), page) or _("the picture you picked")
     elseif record.kind == "page" then
         return page and T(_("a picture of page %1"), page) or _("a picture of the page")
@@ -66,13 +98,13 @@ function PictureMenu.amount(records)
 end
 
 --- What a reader may not think of: a picture of a page holds everything on it.
---- nil for a picture of the book itself.
+--- nil for a picture of the book itself, and for a word, lines or a formula.
 function PictureMenu.shows(records)
     local part = false
     for _idx, record in ipairs(records) do
         if record.kind == "page" then
             return _("A picture shows everything on the page: its words, its drawings, and what is written on it.")
-        elseif record.kind ~= "item" then
+        elseif record.kind ~= "item" and not record.words and record.unit ~= "formula" then
             part = true
         end
     end
@@ -130,10 +162,74 @@ function PictureMenu.askModel(plugin, spec)
     return true
 end
 
+--------------------------------------------------------------------------------
+-- Which picture goes out
+--------------------------------------------------------------------------------
+
+-- The most lines that go along on one side of what was picked, those that do for a
+-- sentence, and how many characters a line holds, about
+local MOST, SENTENCE, LINE = 8, 2, 50
+
+-- How many lines above and below a word (a line, a passage) go with it: what the run
+-- would get of the text around a selection, by the same settings, counted in lines.
+-- @return number|nil above  nil: none at all
+-- @return number|nil below  nil: nothing that stands after it
+local function linesFor(action, features, path, ui)
+    local BookSettings = require("koassistant.books.book_settings")
+    local ds = path and require("koassistant.storage.doc_settings").resolve(path, ui) or nil
+    local prompt = action and action.prompt or ""
+    local mode, characters
+    if prompt:find("{context_section}", 1, true) or prompt:find("{context}", 1, true) then
+        -- (a dictionary's: the setting of its own, or its window's Ctx button)
+        mode = features._dictionary_context_explicit and features.dictionary_context_mode
+            or BookSettings.resolveDictionaryContext(ds, features)
+        characters = features.dictionary_context_chars
+    else
+        mode = require("koassistant.prompts.actions").effectiveSurroundingContextMode(action, features,
+            features._highlight_context_active or not action and features._session_highlight_context
+                or BookSettings.resolveHighlightContext(ds, features))
+        characters = action and action.context_chars or features._session_ctx_chars or features.highlight_context_chars
+    end
+    if not mode or mode == "none" then return nil end
+    local lines = SENTENCE
+    if mode == "paragraph" then
+        lines = MOST
+    elseif mode == "characters" then
+        lines = math.max(1, math.min(MOST, math.ceil((tonumber(characters) or 100) / LINE)))
+    end
+    local protected = features._spoiler_free_active
+    if protected == nil then protected = BookSettings.resolveSpoilerFree(ds, features) end
+    local limit = require("koassistant.ui.dialogs").contextAfterLimit(features, protected and true or false)
+    if limit == "none" then return lines, nil end
+    return lines, limit == "sentence" and 1 or lines
+end
+
+--- The picture that goes out for what was picked: itself, or, where the run would get
+--- the text around a selection too, the lines it stands in with a box around it. ONE
+--- picture either way: a word is read right far more often in its lines than cut out
+--- of them, and two pictures cost twice (docs/vision_plan.md 16.5). It is made once
+--- for the pick and kept with it.
+--- @param entry table  features._picture (Pictures.passage)
+--- @param action table|nil  nil = a message the reader typed
+--- @param features table  the run's
+--- @return table record
+function PictureMenu.sent(entry, action, features, ui)
+    if not entry.around then return entry.record end
+    local above, below = linesFor(action, features, entry.path, ui)
+    if not above then return entry.record end
+    local key = above .. "/" .. tostring(below)
+    entry.lines = entry.lines or {}
+    if not Pictures.has(entry.lines[key]) then
+        entry.lines[key] = entry.around(above, below) or entry.record
+    end
+    return entry.lines[key]
+end
+
 -- The picture that is the passage and the attached ones, as one list; `path` =
 -- the book they are of (all of them the book on the screen)
-local function collect(entry, attached)
-    local records = { entry and entry.record }
+local function collect(entry, attached, action, features, ui)
+    local passage = entry and PictureMenu.sent(entry, action, features, ui)
+    local records = { passage }
     local path = entry and entry.path
     if attached then
         local Attachments = require("koassistant.request.attachments")
@@ -145,26 +241,27 @@ local function collect(entry, attached)
         end
     end
     if #records == 0 then return nil end
-    return { entry = entry, passage = entry and entry.record, records = records, path = path }
+    return { entry = entry, passage = passage, records = records, path = path }
 end
 
 --- The pictures of a run: its passage, when a picture was picked for it, and
 --- the attached ones, when the action takes attachments.
 --- @param text string|nil  what the run was handed as its passage
 --- @param features table  the run's
---- @return table|nil { entry = features._picture|nil, passage = its record|nil,
----   records = all of them, path = the book they are of }, nil without any
-function PictureMenu.ofRun(action, text, features)
+--- @return table|nil { entry = features._picture|nil, passage = the record that goes
+---   out for it (`sent`)|nil, records = all of them, path = the book they are of },
+---   nil without any
+function PictureMenu.ofRun(action, text, features, ui)
     return collect(Pictures.passage(features, text), features._attachments_active
-        and not require("koassistant.request.attachments").skippedBy(action))
+        and not require("koassistant.request.attachments").skippedBy(action), action, features, ui)
 end
 
 --- The pictures of a message the reader typed: the one the input window is
 --- about, and the attached ones.
 --- @param text string|nil  the window's passage (nil: a reply)
 --- @return table|nil  as ofRun's
-function PictureMenu.ofMessage(text, features)
-    return collect(Pictures.passage(features, text), true)
+function PictureMenu.ofMessage(text, features, ui)
+    return collect(Pictures.passage(features, text), true, nil, features, ui)
 end
 
 --- Where a run or a typed message goes (Dialogs.runTarget): the provider, and
@@ -354,7 +451,7 @@ local function runConfig(plugin, pick)
     local config = require("koassistant.ui.chatgptviewer").selectionRunConfig(plugin)
     local features = config.features
     features._picture = { label = PictureMenu.label(pick.record), record = pick.record, page = pick.page,
-        place = pick.place, path = openBook(plugin.ui) }
+        place = pick.place, around = pick.around, path = openBook(plugin.ui) }
     -- (no chat's chips: this run starts a chat of its own)
     features._session_model, features._session_reasoning, features._session_quick_answer = nil, nil, nil
     features.compact_view, features.dictionary_view, features.minimal_buttons = nil, nil, nil
@@ -381,20 +478,74 @@ function PictureMenu.chat(plugin, pick)
     end)
 end
 
+-- What the model wrote for a word, as the word alone, or nil
+local function asWord(answer)
+    local word = answer:gsub("[*`]", ""):gsub("%s+", " "):match("^ ?(.-) ?$")
+    if word == "" or #word > 120 or word:find("[?]", 1, true) then return nil end
+    return word
+end
+
+-- The picked word as text, for what looks words up and cannot see (KOReader's
+-- dictionary, the X-Ray): one small request reads it, Read as Text's own on the word
+-- in its lines. It asks what a run asks; a cancel ends there.
+-- @param name string  what the reader tapped (the question names it)
+-- @param done function(word)
+local function readWord(plugin, pick, name, done)
+    require("ui/network/manager"):runWhenConnected(function()
+        local action = {}
+        for k, v in pairs(require("koassistant.prompts.actions").getById("read_as_text")) do action[k] = v end
+        action.text, action.waiting = name, _("Reading the word…")
+        -- (read right more often with the lines around it: they go as for any action)
+        action.use_surrounding_context = nil
+        local config, label = runConfig(plugin, pick)
+        if plugin:_checkRequirements(action) then return end
+        local Dialogs = require("koassistant.ui.dialogs")
+        Dialogs.executeActionForResult(action, label, plugin.ui, config, plugin, nil, function(answer, err)
+            local word = answer and asWord(answer)
+            if word then
+                done(word)
+            elseif answer then
+                UIManager:show(require("ui/widget/infomessage"):new{ text = _("The word could not be read."), timeout = 4 })
+            elseif not tostring(err):find(_("Request cancelled by user."), 1, true) then
+                Dialogs.showRequestError(_("Error: ") .. tostring(err))
+            end
+        end, true)
+    end)
+end
+
+--- KOReader's own dictionary for a picked word.
+function PictureMenu.dictionary(plugin, name, pick)
+    readWord(plugin, pick, name, function(word)
+        require("koassistant.ui.chatgptviewer").lookupNative(word, plugin.ui)
+    end)
+end
+
+--- An action that looks the word up here and asks no model: the X-Ray's.
+function PictureMenu.lookUp(plugin, action, pick)
+    readWord(plugin, pick, action.text, function(word)
+        require("koassistant.ui.dialogs").executeDirectAction(plugin.ui, action, word,
+            require("koassistant.ui.chatgptviewer").selectionRunConfig(plugin), plugin)
+    end)
+end
+
 --------------------------------------------------------------------------------
 -- The menu
 --------------------------------------------------------------------------------
 
 --- The menu's actions: what the reader keeps in the highlight menu, in its
---- order, as far as it can run on a picture, then Read as Text.
+--- order, as far as it can run on this picture, then Read as Text.
+--- @param record table  the pick's: a word or a few can be looked up too
 --- @return table { action, ... }
-function PictureMenu.actions(plugin)
+function PictureMenu.actions(plugin, record)
     local ActionService = require("koassistant.prompts.action_service")
     local service = plugin.action_service
     local list = {}
     local file = openBook(plugin.ui)
     for _idx, action in ipairs(service:getHighlightMenuActionObjects(file ~= nil, file)) do
-        if ActionService.takesPicture(action) then list[#list + 1] = action end
+        if ActionService.takesPicture(action, record)
+                or action.local_handler == "xray_lookup" and Pictures.isFewWords(record) then
+            list[#list + 1] = action
+        end
     end
     local read = service:getAction("highlight", "read_as_text")
     if read and read.enabled then list[#list + 1] = read end
@@ -402,16 +553,16 @@ function PictureMenu.actions(plugin)
 end
 
 -- The picture itself above the buttons, as wide as the menu lets it be and no
--- higher than a fifth of the screen. (Not on a KOReader older than 2025.10,
--- whose menu takes no picture.)
-local function addPicture(dialog, bb)
+-- higher than a fifth of the screen (a word, a line: than two rows of print would be).
+-- (Not on a KOReader older than 2025.10, whose menu takes no picture.)
+local function addPicture(dialog, bb, one_line)
     if not (bb and dialog.addWidget and dialog.getAddedWidgetAvailableWidth) then return end
     local Geom = require("ui/geometry")
     local Size = require("ui/size")
     local border = Size.border.thin
     local width = dialog:getAddedWidgetAvailableWidth() - 2 * border
     local w, h = bb:getWidth(), bb:getHeight()
-    local scale = math.min(width / w, math.floor(require("device").screen:getHeight() * 0.19) / h)
+    local scale = math.min(width / w, math.floor(require("device").screen:getHeight() * (one_line and 0.07 or 0.19)) / h)
     local tw, th = math.max(1, math.floor(w * scale)), math.max(1, math.floor(h * scale))
     dialog:addWidget(require("ui/widget/container/centercontainer"):new{
         dimen = Geom:new{ w = width + 2 * border, h = th + 2 * border },
@@ -424,13 +575,23 @@ local function addPicture(dialog, bb)
     })
 end
 
---- The menu on a pick. Closing it goes back to the frame on the page; an action
---- closes both.
---- @param pick table  PageCapture.take's: { record, bb, page }
---- @param picker table  the picking screen, open underneath
-function PictureMenu.show(plugin, pick, picker)
-    local ActionService = require("koassistant.prompts.action_service")
-    local features = plugin.settings:readSetting("features") or {}
+-- What a tap can mean, as the menu's buttons say it
+local function unitName(unit)
+    if unit == "word" then return _("Word") end
+    if unit == "line" then return _("Line") end
+    if unit == "paragraph" then return _("Paragraph") end
+    if unit == "formula" then return _("Formula") end
+    return _("Figure")
+end
+
+-- The menu under a pick: the picture, what else the tap can mean (one of them takes
+-- the place of this pick), and `rows` of the caller's. Closing it goes back to the
+-- frame on the page.
+-- @param rows function(menu) -> rows of buttons. menu.use(fn, ...) closes the menu and
+--   the picking screen and calls fn; menu.leave(show) closes the menu for a screen of
+--   its own, the pick kept: show(back) returns what closes that screen, back() brings
+--   the menu again
+local function menuOn(pick, picker, rows)
     local record, bb = pick.record, pick.bb
     local dialog
     -- the menu is gone: so is the copy of the picture it showed, and the
@@ -439,38 +600,44 @@ function PictureMenu.show(plugin, pick, picker)
         picker.over = nil
         if bb then
             bb:free()
-            bb = nil
+            bb, pick.bb = nil, nil
         end
         if not used then Pictures.drop(record) end
     end
-    local function use(fn, ...)
+    local function close(used)
         UIManager:close(dialog)
-        gone(true)
+        gone(used)
+    end
+    local menu = {}
+    function menu.use(fn, ...)
+        close(true)
         picker:close()
-        fn(plugin, ...)
+        fn(...)
+    end
+    function menu.leave(show)
+        UIManager:close(dialog)
+        local closeIt = show(function() menuOn(pick, picker, rows) end)
+        picker.over = function()
+            closeIt()
+            gone(false)
+        end
     end
 
-    -- (what the marks on the buttons say, read once per menu)
-    local marks = ActionService.tapIndicatorOpts(plugin, features)
-    local flat = {}
-    for _idx, action in ipairs(PictureMenu.actions(plugin)) do
-        local function run(variant) use(PictureMenu.run, action, pick, variant) end
-        flat[#flat + 1] = {
-            text = ActionService.getActionDisplayText(action, features, marks),
-            callback = function() run(nil) end,
-            hold_callback = function()
-                require("koassistant.ui.action_hold").show(plugin, action, {
-                    -- (Read as Text is on this menu alone, whatever the
-                    -- highlight menu holds)
-                    surface = not action.picture_only and "highlight" or nil,
-                    picture = true, run = run,
-                })
-            end,
-        }
-    end
-    flat[#flat + 1] = { text = _("Chat/Action"), callback = function() use(PictureMenu.chat, pick) end }
     local buttons = {}
-    for i = 1, #flat, 2 do buttons[#buttons + 1] = { flat[i], flat[i + 1] } end
+    local choices = pick.what and pick.what.choices or {}
+    if #choices > 1 then
+        local row = {}
+        for i, choice in ipairs(choices) do
+            local this = choice == pick.what
+            row[i] = { text = (this and "● " or "○ ") .. unitName(choice.unit), callback = function()
+                if this then return end
+                close(false)
+                picker:choose(choice)
+            end }
+        end
+        buttons[1] = row
+    end
+    for _idx, row in ipairs(rows(menu)) do buttons[#buttons + 1] = row end
 
     dialog = require("ui/widget/buttondialog"):new{
         title = PictureMenu.name(record),
@@ -478,14 +645,66 @@ function PictureMenu.show(plugin, pick, picker)
         buttons = buttons,
         tap_close_callback = function() gone(false) end,
     }
-    addPicture(dialog, bb)
+    addPicture(dialog, bb, record.unit == "word" or record.unit == "line" or record.unit == "formula" or Pictures.isFewWords(record))
     -- (the screen underneath closes it when the device is turned)
-    picker.over = function()
-        UIManager:close(dialog)
-        gone(false)
-    end
+    picker.over = function() close(false) end
     UIManager:show(dialog)
     return dialog
+end
+
+--- The menu on a pick: the actions, a chat, and the door to the list they come from.
+--- @param pick table  PageCapture.take's, with `what` = what was picked
+--- @param picker table  the picking screen, open underneath
+function PictureMenu.show(plugin, pick, picker)
+    local ActionService = require("koassistant.prompts.action_service")
+    local record = pick.record
+    return menuOn(pick, picker, function(menu)
+        local features = plugin.settings:readSetting("features") or {}
+        -- (what the marks on the buttons say, read once per menu)
+        local marks = ActionService.tapIndicatorOpts(plugin, features)
+        local flat = {}
+        for _idx, action in ipairs(PictureMenu.actions(plugin, record)) do
+            local function run(variant)
+                if action.local_handler then
+                    menu.use(PictureMenu.lookUp, plugin, action, pick)
+                else
+                    menu.use(PictureMenu.run, plugin, action, pick, variant)
+                end
+            end
+            flat[#flat + 1] = {
+                text = ActionService.getActionDisplayText(action, features, marks),
+                callback = function() run(nil) end,
+                hold_callback = function()
+                    require("koassistant.ui.action_hold").show(plugin, action, {
+                        -- (Read as Text is on this menu alone, whatever the
+                        -- highlight menu holds)
+                        surface = not action.picture_only and "highlight" or nil,
+                        picture = true, run = run,
+                    })
+                end,
+            }
+        end
+        flat[#flat + 1] = { text = _("Chat/Action"), callback = function() menu.use(PictureMenu.chat, plugin, pick) end }
+        local rows = {}
+        for i = 1, #flat, 2 do rows[#rows + 1] = { flat[i], flat[i + 1] } end
+        if Pictures.isFewWords(record) then
+            local name = _("Open KOReader's dictionary")
+            rows[#rows + 1] = { { text = name, callback = function()
+                menu.use(PictureMenu.dictionary, plugin, name, pick)
+            end } }
+        end
+        -- (under the double line: what changes this menu, not what runs)
+        rows[#rows + 1] = {}
+        rows[#rows + 1] = { { text = _("Choose and Sort Actions…"), callback = function()
+            menu.leave(function(back)
+                local manager = require("koassistant.ui.prompts_manager"):new(plugin)
+                manager:showHighlightMenuManager(back)
+                -- (Reset to defaults opens it anew: the one that is open now)
+                return function() UIManager:close(manager.highlight_menu_manager) end
+            end)
+        end } }
+        return rows
+    end)
 end
 
 --------------------------------------------------------------------------------
@@ -548,14 +767,24 @@ function PictureMenu.attach(plugin, opts)
             return
         end
     end
+    local function add(pick)
+        local Attachments = require("koassistant.request.attachments")
+        Attachments.add(Attachments.makePicture(pick.record, PictureMenu.label(pick.record), path), opts.list)
+        opts.done()
+    end
     local picker = require("koassistant.ui.page_picker").show(opts.ui, {
         on_cancel = opts.done,
         on_pick = function(pick, picker)
+            if #(pick.what and pick.what.choices or {}) > 1 then
+                -- a tap, which can mean more than one thing: shown first
+                menuOn(pick, picker, function(menu)
+                    return { { { text = _("Attach"), callback = function() menu.use(add, pick) end } } }
+                end)
+                return
+            end
             if pick.bb then pick.bb:free() end
             picker:close()
-            local Attachments = require("koassistant.request.attachments")
-            Attachments.add(Attachments.makePicture(pick.record, PictureMenu.label(pick.record), path), opts.list)
-            opts.done()
+            add(pick)
         end,
     })
     if not picker then opts.done() end

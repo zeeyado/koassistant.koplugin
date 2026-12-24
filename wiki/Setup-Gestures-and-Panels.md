@@ -165,7 +165,7 @@ You can also give single actions their own gestures for instant one-tap access:
 - **KOAssistant: Book Chat/Action:** start a chat about the current book or run a book action
 - **KOAssistant: Book Hub:** the book's own page, with all its artifacts, chats, notebook, group and book settings
 - **KOAssistant: Translate Page:** translate the text on the visible page; see [Dictionary and Translation](Dictionary-and-Translation)
-- **KOAssistant: Select from Page:** mark a diagram, a table or any part of the page and ask about a picture of it; see [Select from Page](Select-from-Page)
+- **KOAssistant: Select from Page:** tap a word, a diagram or a table, or mark any part of the page, and run an action on a picture of it; see [Select from Page](Select-from-Page)
 
 **General** (available in both the file browser's and the reader's gesture settings):
 

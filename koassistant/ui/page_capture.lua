@@ -10,11 +10,21 @@ night mode does not turn it over.
 
 Two kinds of page:
 
-  - fixed (PDF, DjVu, comic): the page of the file. A touch finds a chart, a
-    table, a drawing or the block of text under it (page_ink.lua). A picture
-    file opened as a book is one too; a touch finds nothing on it.
+  - fixed (PDF, DjVu, comic): the page of the file. A touch finds the word under
+    it, with its line and its paragraph (page_words.lua), and a chart, a table or
+    a drawing (page_ink.lua). A picture file opened as a book is one too; a touch
+    finds nothing on it.
   - flowing (EPUB and its kind): the page as the screen shows it. A touch finds
-    a picture of the book, which is then taken from the file as it is.
+    a picture of the book, which is then taken from the file as it is, or the
+    word, the line and the paragraph.
+
+What is picked is a table: { frame = the part of the page (page_frame.lua), unit =
+"word", "line", "paragraph", "formula", "figure" or nil (a frame drawn by hand), words
+= how many it holds when it is nothing but words, out = the frames in it that hold
+somebody else's words, around = function(above, below) -> the lines it stands in, as
+another such table: with the unit and the words of what was picked, mark = where in
+them it stands (PageWords.around) and lines = how many boxes that is }, or
+{ item = a picture of the book }.
 
 A picture that is ready is handed to `Pictures.add`, which keeps its bytes for
 this session. KOReader's encoders write files only: the bytes pass through one
@@ -30,6 +40,7 @@ local Screen = require("device").screen
 local logger = require("koassistant.core.logger")
 local Frame = require("koassistant.ui.page_frame")
 local PageInk = require("koassistant.ui.page_ink")
+local PageWords = require("koassistant.ui.page_words")
 local Pictures = require("koassistant.request.pictures")
 
 local PageCapture = {}
@@ -128,6 +139,221 @@ local function resized(bb, zoom)
     if zoom == 1 then return bb end
     return require("ui/renderimage"):scaleBlitBuffer(bb,
         math.max(1, math.floor(bb:getWidth() * zoom + 0.5)), math.max(1, math.floor(bb:getHeight() * zoom + 0.5)))
+end
+
+-- Somebody else's words in a picture (`out`) go under the paper beside them, and
+-- what the picture is about (`mark`) gets a line around it, red where the picture
+-- has colours. Both are frames of the page; the picture shows `frame` of it.
+local function markUp(bb, frame, out, mark)
+    local w, h = bb:getWidth(), bb:getHeight()
+    local by_x, by_y = w / (frame.x1 - frame.x0), h / (frame.y1 - frame.y0)
+    local function onPicture(f)
+        local x0, y0 = math.max(0, math.floor((f.x0 - frame.x0) * by_x)), math.max(0, math.floor((f.y0 - frame.y0) * by_y))
+        local x1, y1 = math.min(w, math.ceil((f.x1 - frame.x0) * by_x)), math.min(h, math.ceil((f.y1 - frame.y0) * by_y))
+        return x0, y0, x1 - x0, y1 - y0
+    end
+    -- (an older KOReader paints greys alone)
+    local function fill(x, y, fw, fh, color)
+        if bb.paintRectRGB32 then
+            bb:paintRectRGB32(x, y, fw, fh, color)
+        else
+            bb:paintRect(x, y, fw, fh, color:getColor8())
+        end
+    end
+    for _idx, f in ipairs(out or {}) do
+        local x, y, fw, fh = onPicture(f)
+        if fw > 0 and fh > 0 then
+            -- the paper there: the lightest corner
+            local paper, light
+            for _i, at in ipairs({ { x, y }, { x + fw - 1, y }, { x, y + fh - 1 }, { x + fw - 1, y + fh - 1 } }) do
+                local pixel = bb:getPixel(at[1], at[2])
+                local shade = pixel:getColor8().a
+                if not light or shade > light then paper, light = pixel:getColorRGB32(), shade end
+            end
+            fill(x, y, fw, fh, paper)
+        end
+    end
+    for _idx, f in ipairs(mark or {}) do
+        local x, y, fw, fh = onPicture(f)
+        local thick = math.max(2, math.floor(fh * 0.05 + 0.5))
+        local red = Blitbuffer.ColorRGB32(0xD8, 0, 0, 0xFF)
+        fill(x, y, fw, thick, red)
+        fill(x, y + fh - thick, fw, thick, red)
+        fill(x, y, thick, fh, red)
+        fill(x + fw - thick, y, thick, fh, red)
+    end
+    return bb
+end
+
+--------------------------------------------------------------------------------
+-- What stands on a page
+--------------------------------------------------------------------------------
+
+-- How long the longer side of the picture is that is looked at, and of the larger
+-- one for small print at most
+local INK_SIDE, MOST_SIDE = 800, 2000
+
+-- A page as page_ink.lua and page_words.lua read it, or nil. How dark a pixel is
+-- counts from the paper's own shade, the one most of the page has: a scan is not
+-- white.
+-- @param side number|nil  how long its longer side is (a flowing page has one
+--   size, the screen's)
+local function inkOf(view, side)
+    local grey
+    local ok, ink = pcall(function()
+        grey = view:grey(side)
+        local w, h = grey:getWidth(), grey:getHeight()
+        local rows, shades, paper = {}, {}, nil
+        for y = 0, h - 1 do rows[y] = grey:getPixelP(0, y) end
+        for y = 0, h - 1, 5 do
+            for x = 0, w - 1, 5 do
+                local shade = rows[y][x].a
+                shades[shade] = (shades[shade] or 0) + 1
+                if not paper or shades[shade] > shades[paper] then paper = shade end
+            end
+        end
+        return {
+            w = w, h = h, buffer = grey,        -- (the rows point into it)
+            at = function(x, y) return math.max(0, paper - rows[y][x].a) end,
+        }
+    end)
+    if ok then return ink end
+    if grey then grey:free() end
+    logger.dbg("KOAssistant: the page was not looked at:", ink)
+    return nil
+end
+
+-- The picture that is looked at, drawn once for all touches on this page
+local function smallInk(view)
+    if view.ink == nil then view.ink = inkOf(view, INK_SIDE) or false end
+    return view.ink or nil
+end
+
+-- The page's lines and words, read once, or nil. Small print is read in a larger
+-- picture of the page, which goes again.
+local function wordsOf(view)
+    if view.words ~= nil then return view.words or nil end
+    view.words = false
+    local ink = smallInk(view)
+    if not ink then return nil end
+    -- (Arabic is known by its letters; Hebrew looks like any other script)
+    local language = view.ui.doc_props and view.ui.doc_props.language
+    local rtl = type(language) == "string" and require("ui/language"):isLanguageRTL(language:lower():match("^%a+")) or nil
+    local larger
+    local ok, page, letter = pcall(PageWords.read, ink, { rtl = rtl, least = view.fixed and PageWords.LEAST or nil })
+    if ok and not page and letter then
+        larger = inkOf(view, math.min(MOST_SIDE, INK_SIDE * PageWords.LETTER / letter))
+        ok, page = pcall(PageWords.read, larger or ink, { rtl = rtl })
+        if larger then larger.buffer:free() end
+    end
+    if ok then
+        view.words = page
+    else
+        logger.dbg("KOAssistant: the page's words were not read:", page)
+    end
+    return view.words or nil
+end
+
+-- What a pick is, and the lines around it
+local function called(pick, unit, words, around)
+    pick.unit, pick.words = unit, words
+    pick.around = function(above, below)
+        local lines = around(above, below)
+        if not lines then return nil end
+        lines.unit, lines.words, lines.lines = unit, words, #lines.mark
+        return lines
+    end
+    return pick
+end
+
+-- Some words of a page, picked
+local function asWords(pick, page, words, unit)
+    return called(pick, unit, #words, function(above, below) return PageWords.around(page, words, above, below) end)
+end
+
+local function pickOf(page, words, unit)
+    return asWords(PageWords.part(page, words), page, words, unit)
+end
+
+-- What a tap can mean, from the smallest: the word there, its line, its paragraph
+-- (or the formula it is part of), and the drawing there. One that would be the same
+-- as the one before it is left out.
+-- @param frame table|nil  what page_ink.lua found
+-- @param drawn boolean  that is a drawing, not a block of text
+-- @param comic boolean
+-- @return table|nil  the one it means most likely, with `choices` = all of them
+local function meant(view, x, y, frame, drawn, comic)
+    local page = wordsOf(view)
+    local word = page and PageWords.at(page, x, y)
+    local choices = {}
+    local formula, signs
+    if page then formula, signs = PageWords.formula(page, x, y) end
+    -- (tall brackets and the bars of fractions can look like a drawing)
+    if formula and drawn and Frame.overlap(frame, formula.frame) < 0.7 then formula = nil end
+    if formula then frame, drawn = nil, false end
+    if word and not (formula and #signs == 1) then choices[1] = pickOf(page, { word }, "word") end
+    if formula then
+        choices[#choices + 1] = called(formula, "formula", nil, function(above, below)
+            return PageWords.aroundFormula(page, formula.frame, above, below)
+        end)
+    elseif word then
+        local line, all = word.line, PageWords.paragraph(word.line)
+        if #line.words > 1 then choices[#choices + 1] = pickOf(page, line.words, "line") end
+        if #all > #line.words then choices[#choices + 1] = pickOf(page, all, "paragraph") end
+    end
+    if frame and (drawn or not word) then
+        choices[#choices + 1] = { frame = frame, unit = drawn and "figure" or nil }
+    end
+    -- A word of a sentence is itself. A sign of a formula, a label, or a number in a
+    -- table, is more likely touched for the whole: unless that is most of the page.
+    local whole = formula or drawn and (comic or not word or Frame.share(frame) <= 0.5 and not PageWords.running(word))
+    for _idx, choice in ipairs(choices) do choice.choices = choices end
+    return choices[whole and #choices or 1]
+end
+
+-- The word at a place, or nil; `reach` = how far beside its line it may be, in letters
+local function wordAt(view, x, y, reach)
+    local page = wordsOf(view)
+    return page and PageWords.at(page, x, y, reach)
+end
+
+-- The words from one to another, as they are read
+local function between(view, a, b)
+    local page = wordsOf(view)
+    local words = PageWords.between(page, a, b)
+    return pickOf(page, words, #words == 1 and "word" or nil)
+end
+
+-- What a touch will need is worked out beforehand, a step at a time.
+-- @return boolean  whether there is more to do
+local function ahead(view)
+    if not view.finds then return false end
+    if view.ink == nil then
+        smallInk(view)
+        return true
+    end
+    wordsOf(view)
+    return false
+end
+
+-- A frame drawn by hand, as something to pick: its sides go to the words'
+local function fitted(view, frame)
+    local page = wordsOf(view)
+    if not page then return { frame = frame } end
+    local pick, words = PageWords.fit(page, frame)
+    if #words > 0 and not pick.drawn then asWords(pick, page, words, #words == 1 and "word" or nil) end
+    return pick
+end
+
+-- What was worked out for the touches goes; the view itself stays usable
+local function forget(view)
+    if view.ink then view.ink.buffer:free() end
+    view.ink, view.words = nil, nil
+end
+
+-- What both kinds of page can do
+local function withWords(kind)
+    kind.wordAt, kind.between, kind.fitted, kind.ahead, kind.free = wordAt, between, fitted, ahead, forget
 end
 
 --------------------------------------------------------------------------------
@@ -229,6 +455,7 @@ end
 
 local Fixed = {}
 Fixed.__index = Fixed
+withWords(Fixed)
 
 function Fixed:draw(max_w, max_h, window)
     local doc = self.doc
@@ -265,42 +492,22 @@ local function wholeBlock(block, at)
     return Frame.between(x0, block.y0, x1, block.y1)
 end
 
--- A small picture of the page as page_ink.lua reads it, or nil. How dark a pixel
--- is counts from the paper's own shade, the one most of the page has: a scan is
--- not white.
-local INK_SIDE = 800
-local function inkOf(self)
-    local grey
-    local ok, ink = pcall(function()
-        local zoom = INK_SIDE / math.max(self.w, self.h)
-        local w, h = math.floor(self.w * zoom), math.floor(self.h * zoom)
-        local drawn = render(self.doc, self.page, { x = 0, y = 0, w = w, h = h }, zoom)
-        grey = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
-        grey:blitFrom(drawn, 0, 0, 0, 0, w, h)
-        drawn:free()
-        local rows, shades, paper = {}, {}, nil
-        for y = 0, h - 1 do rows[y] = grey:getPixelP(0, y) end
-        for y = 0, h - 1, 5 do
-            for x = 0, w - 1, 5 do
-                local shade = rows[y][x].a
-                shades[shade] = (shades[shade] or 0) + 1
-                if not paper or shades[shade] > shades[paper] then paper = shade end
-            end
-        end
-        return {
-            w = w, h = h, buffer = grey,        -- (the rows point into it)
-            at = function(x, y) return math.max(0, paper - rows[y][x].a) end,
-        }
-    end)
-    if ok then return ink end
-    if grey then grey:free() end
-    logger.dbg("KOAssistant: the page was not looked at:", ink)
-    return nil
+-- The page in grey, its longer side so long
+function Fixed:grey(side)
+    local zoom = side / math.max(self.w, self.h)
+    local w, h = math.floor(self.w * zoom), math.floor(self.h * zoom)
+    local drawn = render(self.doc, self.page, { x = 0, y = 0, w = w, h = h }, zoom)
+    local grey = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+    grey:blitFrom(drawn, 0, 0, 0, 0, w, h)
+    drawn:free()
+    return grey
 end
 
---- What a touch at x, y (0 to 1) finds: a chart, a table or a drawing, or the
---- block of text under it (page_ink.lua says which). Never the page as a whole.
---- @return table|nil { frame = frame }
+--- What a touch at x, y (0 to 1) finds: the word there, or a chart, a table or a
+--- drawing (page_ink.lua), or the block of text where no word could be read. Never
+--- the page as a whole.
+--- @return table|nil  something to pick (the head of this file), with `choices` =
+---   all that was found there, itself among them
 function Fixed:find(x, y)
     local function asked(name, ...)
         local fn = self.doc[name]
@@ -328,20 +535,18 @@ function Fixed:find(x, y)
         end
         return nil
     end
-    -- (drawn once for all touches on this page)
-    self.ink = self.ink or inkOf(self)
+    if self.doc.is_pic then return nil end
     -- KOReader's switch for the panels of a comic, on for the usual comic files
     local highlight = self.ui.highlight
-    local frame
-    if self.ink then
-        frame = PageInk.find(x, y, self.ink, {
-            panel = panel, block = textBlock,
-            comic = highlight and highlight.panel_zoom_enabled or (self.doc.file or ""):lower():find("%.cb%w$") ~= nil,
-        })
+    local comic = highlight and highlight.panel_zoom_enabled or (self.doc.file or ""):lower():find("%.cb%w$") ~= nil
+    local ink = smallInk(self)
+    local frame, drawn
+    if ink then
+        frame, drawn = PageInk.find(x, y, ink, { panel = panel, block = textBlock, comic = comic })
     else
-        frame = panel or textBlock()
+        frame, drawn = panel or textBlock(), panel ~= nil
     end
-    return frame and { frame = roomy(self, frame) } or nil
+    return meant(self, x, y, frame and roomy(self, frame), drawn, comic)
 end
 
 --- Where what was picked stands in the book, for an answer shown beside it
@@ -352,31 +557,45 @@ function Fixed:place(what)
     return { page = self.page, rect = Frame.onPage(what.frame, self.w, self.h) }
 end
 
+-- Frames as a chat keeps them, with no more figures than a picture can show
+local function short(frames)
+    if not (frames and frames[1]) then return nil end
+    local list = {}
+    local function part(v) return math.floor(v * 100000 + 0.5) / 100000 end
+    for i, f in ipairs(frames) do list[i] = { x0 = part(f.x0), y0 = part(f.y0), x1 = part(f.x1), y1 = part(f.y1) } end
+    return list
+end
+
+--- Whether the page a pick was made on can still be drawn as it was: its book is
+--- open.
+function Fixed:isThere()
+    return self.ui.document == self.doc
+end
+
 --- What a chat remembers of the pick, for `again`: the page and the frame on it,
---- and how many pages the file has (another number: it is another file by now).
-function Fixed:remembered(frame)
+--- what in it is out and what is marked, and how many pages the file has (another
+--- number: it is another file by now).
+function Fixed:remembered(what)
+    local frame = what.frame
     return { page = self.page, of = self.doc:getPageCount(),
-        x0 = frame.x0, y0 = frame.y0, x1 = frame.x1, y1 = frame.y1 }
+        x0 = frame.x0, y0 = frame.y0, x1 = frame.x1, y1 = frame.y1, out = short(what.out), mark = short(what.mark) }
 end
 
---- What was worked out for the touches goes; the view itself stays usable.
-function Fixed:free()
-    if self.ink then self.ink.buffer:free() end
-    self.ink = nil
-end
-
-function Fixed:part(frame)
-    local doc = self.doc
-    local on_page = Frame.onPage(frame, self.w, self.h)
-    local zoom = PageCapture.fit(on_page.w, on_page.h, (doc.is_djvu or doc.is_pic) and 1 or PageCapture.MAX_ZOOM)
+--- The picture of what was picked, as large as it goes out.
+--- @param what table  { frame, out, mark } (the head of this file)
+function Fixed:part(what)
+    local doc, frame = self.doc, what.frame
+    local zoom = PageCapture.fit((frame.x1 - frame.x0) * self.w, (frame.y1 - frame.y0) * self.h,
+        (doc.is_djvu or doc.is_pic) and 1 or PageCapture.MAX_ZOOM)
     if doc.is_pic then
-        local ok, bb = pcall(cutFromPicture, doc, self.page, on_page)
+        local ok, bb = pcall(cutFromPicture, doc, self.page, Frame.onPage(frame, self.w, self.h))
         if ok then return resized(bb, zoom) end
         logger.warn("KOAssistant: the picture was not read:", bb)
         return nil
     end
     local rect = Frame.onPage(frame, self.w * zoom, self.h * zoom)
-    return inColour(doc, function() return render(doc, self.page, rect, zoom) end)
+    local bb = inColour(doc, function() return render(doc, self.page, rect, zoom) end)
+    return bb and markUp(bb, frame, what.out, what.mark)
 end
 
 --------------------------------------------------------------------------------
@@ -385,6 +604,7 @@ end
 
 local Flowing = {}
 Flowing.__index = Flowing
+withWords(Flowing)
 
 function Flowing:draw(max_w, max_h, window)
     local full_h = self.h + self.header
@@ -427,10 +647,21 @@ local function rectOfPicture(engine, x, y)
     return ok and rect or nil
 end
 
+-- The page in grey, without crengine's own line at its top
+function Flowing:grey()
+    local full = Blitbuffer.new(self.w, self.h + self.header, Blitbuffer.TYPE_BB8)
+    local ok, err = pcall(self.doc._document.drawCurrentPage, self.doc._document, full, false, false, self.doc._smooth_scaling, false)
+    if ok and self.header == 0 then return full end
+    local grey = ok and Blitbuffer.new(self.w, self.h, Blitbuffer.TYPE_BB8)
+    if grey then grey:blitFrom(full, 0, 0, 0, self.header, self.w, self.h) end
+    full:free()
+    return grey or error(err, 0)
+end
+
 --- What a touch at x, y (0 to 1) finds: a picture of the book, whole and as the
---- file has it.
+--- file has it, or a word.
 --- @return table|nil { item = buffer, raw = the file's bytes when it is a JPEG,
----   rect = where it stands on the screen, or nil }
+---   rect = where it stands on the screen, or nil }, or as Fixed:find
 function Flowing:find(x, y)
     local ok, bb, raw = redFirst(function()
         local px, py = x * self.w, self.header + y * self.h
@@ -459,11 +690,9 @@ function Flowing:find(x, y)
         logger.warn("KOAssistant: the picture under the finger was not read:", bb)
         return nil
     end
-    if not bb then return nil end
+    if not bb then return meant(self, x, y) end
     return { item = bb, raw = raw, rect = rectOfPicture(self.doc._document, x * self.w, self.header + y * self.h) }
 end
-
-function Flowing:free() end
 
 -- (where the lines of a flowing page stand is the screen's and the font's:
 -- there is nothing to remember)
@@ -481,7 +710,13 @@ function Flowing:place(what)
         screen_w = Screen:getWidth(), screen_h = Screen:getHeight() } or nil
 end
 
-function Flowing:part(frame)
+-- (its lines stand where they stood while the same piece of the book is shown)
+function Flowing:isThere(place)
+    return self.ui.document == self.doc and place ~= nil and self.doc:getCurrentPos() == place.pos
+        and Screen:getWidth() == place.screen_w and Screen:getHeight() == place.screen_h
+end
+
+function Flowing:part(what)
     local full_h = self.h + self.header
     -- drawn once more, in colour and without what belongs to the screen
     -- (turned over for night mode, dots for an e-ink screen)
@@ -494,11 +729,11 @@ function Flowing:part(frame)
         bb:free()
         return nil
     end
-    local rect = Frame.onPage(frame, self.w, self.h)
+    local rect = Frame.onPage(what.frame, self.w, self.h)
     local out = Blitbuffer.new(rect.w, rect.h, Blitbuffer.TYPE_BBRGB24)
     out:blitFrom(bb, 0, 0, rect.x, self.header + rect.y, rect.w, rect.h)
     bb:free()
-    return resized(out, PageCapture.fit(rect.w, rect.h, 1))
+    return markUp(resized(out, PageCapture.fit(rect.w, rect.h, 1)), what.frame, what.out, what.mark)
 end
 
 --------------------------------------------------------------------------------
@@ -544,10 +779,14 @@ end
 --- @param page number|nil  one of `pages(ui)`; nil = the first
 --- @return table|nil view  { w, h = its size in its own measure, number = what
 ---   the reader knows it by, fixed = whether it is a page of the file, finds =
----   what a touch may find: "part" (it is framed), "picture" (it is taken), nil
----   (nothing) } with draw(max_w, max_h, window) = the page, or the part of it
----   that a frame names, drawn to fit (the caller frees it), find(x, y) = what a touch finds, part(frame) = the picture of a
----   part, free() = to be called when nothing more is touched on it
+---   what a touch may find: "part" (a word, a drawing), "picture" (a word, a
+---   picture of the book), nil (nothing) } with draw(max_w, max_h, window) = the
+---   page, or the part of it that a frame names, drawn to fit (the caller frees
+---   it), find(x, y) = what a touch finds, wordAt(x, y) = the word there,
+---   between(word, other) = all from one to the other, fitted(frame) = a frame
+---   drawn by hand with its sides at the words', ahead() = one step of the work a
+---   first touch would wait for, part(what) = the picture of a pick, free() = to be
+---   called when nothing more is touched on it
 function PageCapture.open(ui, page)
     page = page or PageCapture.pages(ui)[1]
     if not page then return nil end
@@ -591,11 +830,15 @@ end
 
 --- The picture of what was picked, ready to go with a message.
 --- @param view table  from `open`
---- @param what table  { frame = frame } or what `find` gave ({ item, raw })
+--- @param what table  something to pick (the head of this file): what `find` or
+---   `fitted` gave, or { frame = frame }
 --- @return table|nil pick  { record = what a message carries (pictures.lua),
 ---   bb = the picture as it goes out (the caller frees it), page = the
 ---   document's own number of the page it is on, place = where on that page it
----   stands (SelectionMark.boxes reads it; nil for a whole page) }
+---   stands (SelectionMark.boxes reads it; nil for a whole page), around =
+---   function(above, below) -> the record of a picture of the lines it stands in,
+---   with a box around it (nil for what is no words; the function gives nil where
+---   nothing more stands around it, and once the page is gone) }
 --- @return string|nil err  "draw" (no picture), or `Pictures.add`'s
 function PageCapture.take(view, what)
     local bb, data, mime, kind
@@ -610,7 +853,7 @@ function PageCapture.take(view, what)
         end
     else
         kind = Frame.share(what.frame) > 0.98 and "page" or "area"
-        bb = view:part(what.frame)
+        bb = view:part(what)
         if not bb then return nil, "draw" end
         bb = onPaper(bb)
     end
@@ -621,14 +864,23 @@ function PageCapture.take(view, what)
     end
     local record, err = Pictures.add{
         data = data, mime = mime, w = bb:getWidth(), h = bb:getHeight(), kind = kind, page = view.number,
-        book = view.doc.file, at = what.frame and view:remembered(what.frame),
+        unit = what.unit, words = what.words, lines = what.lines,
+        book = view.doc.file, at = what.frame and view:remembered(what),
     }
     if not record then
         bb:free()
         return nil, err
     end
     logger.dbg("KOAssistant: a picture of", kind, record.w .. "x" .. record.h, mime, record.size, "bytes")
-    return { record = record, bb = bb, page = view.page, place = kind ~= "page" and view:place(what) or nil }
+    local place = kind ~= "page" and view:place(what) or nil
+    return { record = record, bb = bb, page = view.page, place = place,
+        around = what.around and function(above, below)
+            local lines = view:isThere(place) and what.around(above, below)
+            local pick = lines and PageCapture.take(view, lines)
+            if not pick then return nil end
+            pick.bb:free()
+            return pick.record
+        end or nil }
 end
 
 --- A picture of a page of a file, drawn again from what a chat remembers of it
@@ -648,7 +900,7 @@ function PageCapture.again(at, path, ui)
     local bb
     if doc and not doc.is_locked and doc:getPageCount() == at.of then
         local view = PageCapture.open({ document = doc, paging = true }, at.page)
-        bb = view and view:part(at)
+        bb = view and view:part({ frame = at, out = at.out, mark = at.mark })
         bb = bb and onPaper(bb)
     end
     if opened then opened:close() end

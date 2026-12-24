@@ -167,6 +167,14 @@ TestRunner:test("what a frame holds and how much of the page it covers", functio
     TestRunner:assertTrue(near(Frame.share(Frame.whole()), 1))
 end)
 
+TestRunner:test("how much of a frame lies in another one", function()
+    local a = { x0 = 0.2, y0 = 0.2, x1 = 0.6, y1 = 0.4 }
+    TestRunner:assertTrue(near(Frame.overlap(a, Frame.whole()), 1))
+    TestRunner:assertTrue(near(Frame.overlap(a, { x0 = 0.4, y0 = 0.1, x1 = 0.9, y1 = 0.3 }), 0.25))
+    TestRunner:assertTrue(near(Frame.overlap(a, { x0 = 0.6, y0 = 0.1, x1 = 0.9, y1 = 0.3 }), 0))
+    TestRunner:assertTrue(near(Frame.overlap({ x0 = 0.3, y0 = 0.3, x1 = 0.3, y1 = 0.3 }, a), 0), "a point has nothing to share")
+end)
+
 TestRunner:test("the crosses of a reader with keys stop at the page's edge and at each other", function()
     local f = Frame.whole()
     f = Frame.step(f, "tl", 0.1, 0.2, 0.05, 0.05)

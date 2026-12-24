@@ -432,7 +432,8 @@ end
 -- What a touch means
 --------------------------------------------------------------------------------
 
---- The frame of what a place on a page is in, or nil. The first of:
+--- The frame of what a place on a page is in, or nil, and whether that is a drawing
+--- (a figure, a table, a box) and not a block of text. The first of:
 ---   1. the thing KOReader's search for a border finds, or the whole of the
 ---      drawing that is a part of;
 ---   2. a box, a chart on two axes, a table between lines;
@@ -448,7 +449,7 @@ function PageInk.find(x, y, ink, asked)
     if asked.panel then
         local open = not asked.comic and not sidesOn(boxOf(asked.panel, ink), ink)
         return open and wholeDrawing(asked.panel, ink, math.min(MOST, 2 * Frame.share(asked.panel)))
-            or PageInk.withLabels(asked.panel, ink)
+            or PageInk.withLabels(asked.panel, ink), true
     end
     -- what lines mark at a place (a chart's grid is no table: its axes are asked
     -- first; two sides of a comic's panel are no axes)
@@ -470,7 +471,7 @@ function PageInk.find(x, y, ink, asked)
         return frame and wholeDrawing(frame, ink)
     end
     local frame = marked(x, y)
-    if frame then return frame end
+    if frame then return frame, true end
     local block = asked.block()
     -- a line or two of print, or nothing: it may belong to a drawing beside it
     local long = math.max(ink.w, ink.h)
@@ -484,7 +485,7 @@ function PageInk.find(x, y, ink, asked)
                     local at_x, at_y = x + dx * far / ink.w, y + dy * far / ink.h
                     if at_x > 0 and at_x < 1 and at_y > 0 and at_y < 1 then
                         frame = at(at_x, at_y)
-                        if frame and Frame.contains(frame, x, y) then return frame end
+                        if frame and Frame.contains(frame, x, y) then return frame, true end
                     end
                 end
             end
@@ -492,10 +493,11 @@ function PageInk.find(x, y, ink, asked)
     end
     if block then
         local _border, cuts = sidesOn(boxOf(block, ink), ink)
-        return cuts and not asked.comic and wholeDrawing(block, ink) or block
+        frame = cuts and not asked.comic and wholeDrawing(block, ink) or nil
+        return frame or block, frame ~= nil
     end
     frame = PageInk.standing(x, y, ink)
-    return frame and PageInk.withLabels(frame, ink)
+    return frame and PageInk.withLabels(frame, ink), frame ~= nil and drawing(boxOf(frame, ink), ink)
 end
 
 return PageInk

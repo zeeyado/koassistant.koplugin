@@ -1253,13 +1253,13 @@ function ActionService.fitsSelectionMenu(action)
 end
 
 --- Whether an action of the highlight menu can run on a picture of the page
---- (B085) as it runs on a selection. Left out: the dictionary family (about one
---- word, with a window and settings of its own) and the AI Wiki (kept under
---- the words it is about).
-function ActionService.takesPicture(action)
-    return ActionService.fitsSelectionMenu(action)
-        and not action.compact_view and not action.dictionary_view
-        and action.id ~= "wiki"
+--- (B085) as it runs on a selection. The dictionary family and the AI Wiki are
+--- about a word or a term: on a picture of just that.
+--- @param record table|nil  the picture's (pictures.lua)
+function ActionService.takesPicture(action, record)
+    if not ActionService.fitsSelectionMenu(action) then return false end
+    if not (action.compact_view or action.dictionary_view or action.id == "wiki") then return true end
+    return require("koassistant.request.pictures").isFewWords(record)
 end
 
 -- The menu's action ids in their order, and what the list follows: "popup"

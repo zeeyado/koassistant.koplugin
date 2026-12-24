@@ -45,6 +45,9 @@ Pictures.UNREAD = "[A picture was attached here. It was left out: this model doe
 Pictures.WORDLESS = "[Picture]"
 -- What a prompt says where it quotes the passage, when a picture is the passage.
 Pictures.STAND_IN = "[the attached picture]"
+-- A picture of so many words and nothing else is about those words: a dictionary
+-- can take it (a term, a phrasal verb).
+Pictures.FEW = 5
 
 local FORMATS = { ["image/png"] = "png", ["image/jpeg"] = "jpeg" }
 
@@ -77,6 +80,9 @@ end
 --- Keep a picture for this session.
 --- @param p table { data = the file's bytes, mime = "image/png"|"image/jpeg",
 ---        w, h = pixels, kind = "page"|"area"|"item" (what was picked), page = number|nil,
+---        unit = "word"|"line"|"paragraph"|"formula"|"figure"|nil (what part of the
+---        page), words = how many were picked, when nothing else was, lines = how many
+---        boxes stand around what was picked, in a picture of the lines it stands in,
 ---        book = the path of the book it is of, at = the place its file can draw it
 ---        from again (page_capture.lua's), nil where it cannot }
 --- @return table|nil record  what a message carries for it
@@ -92,7 +98,7 @@ function Pictures.add(p)
     return {
         id = id, mime = p.mime, size = #p.data,
         w = tonumber(p.w), h = tonumber(p.h),
-        kind = p.kind, page = p.page, at = p.at,
+        kind = p.kind, unit = p.unit, words = p.words, lines = p.lines, page = p.page, at = p.at,
     }
 end
 
@@ -172,13 +178,15 @@ end
 --- ("Picture: part of page 12": what the window, the chat's title and an export
 --- show) and `features._picture` = { label = that text, record = the picture,
 --- page = the document's own number of the page it is on, place = where on it
---- the picture stands (for an answer shown beside it), target = { provider,
---- model }|nil (the model the reader picked for it) } on the run's own config.
+--- the picture stands (for an answer shown beside it), around = function(above,
+--- below) -> the record of a picture of the lines it stands in (page_capture.lua),
+--- target = { provider, model }|nil (the model the reader picked for it) } on the
+--- run's own config. Which of the two pictures goes out: PictureMenu.sent.
 --- The picture counts for that text alone: a config copied for a run on other
 --- words (a selection in the answer) carries none.
 --- @param features table|nil
 --- @param text string|nil  what the run was handed as its passage
---- @return table|nil the entry (`record`, `page`, `place`, `target`)
+--- @return table|nil the entry (`record`, `page`, `place`, `around`, `target`)
 function Pictures.passage(features, text)
     local p = type(features) == "table" and features._picture
     if type(p) ~= "table" or type(p.record) ~= "table" then return nil end
@@ -191,10 +199,55 @@ local PICKED = {
     page = "a whole page",
     area = "a part of a page",
     item = "a picture on a page",
+    word = "a word", line = "a line", paragraph = "a paragraph", formula = "a formula",
+    words = "a few words", passage = "a passage",
 }
 
+--- Whether what was picked is a word or a few, and nothing else.
+function Pictures.isFewWords(record)
+    local words = type(record) == "table" and tonumber(record.words) or nil
+    return words ~= nil and words <= Pictures.FEW
+end
+
 function Pictures.what(record)
-    return PICKED[type(record) == "table" and record.kind or ""] or "a picture"
+    if type(record) ~= "table" then return "a picture" end
+    return PICKED[record.unit or ""] or Pictures.isFewWords(record) and PICKED.words
+        or record.words and PICKED.passage or PICKED[record.kind or ""] or "a picture"
+end
+
+-- What stands in the box, in a picture of the lines around it ("the word in the box";
+-- a passage of several lines has a box around each), and its name
+local function inBox(record)
+    local name = record.unit == "word" and "word" or Pictures.isFewWords(record) and "words"
+        or (record.unit == "line" or record.unit == "formula") and record.unit or "passage"
+    return "the " .. name .. (record.lines > 1 and " in the boxes" or " in the box"), name
+end
+
+--- What a prompt says in place of the passage, and in place of a headword it asks
+--- for in bold (nil where what was picked is no word).
+function Pictures.standIn(record)
+    local few, one = Pictures.isFewWords(record), record.words == 1
+    local stand_in = Pictures.STAND_IN
+    if record.lines then
+        stand_in = "[" .. inBox(record) .. " in the attached picture]"
+    elseif few then
+        stand_in = one and "[the word in the attached picture]" or "[the words in the attached picture]"
+    end
+    if not few then return stand_in, nil end
+    return stand_in, one and "[that word, as it is printed]" or "[those words, as they are printed]"
+end
+
+--- And in place of the text around a word, where the picture shows its lines.
+Pictures.LINES = "[the lines in the attached picture]"
+
+--- The word a picture shows, as the answer writes it: a dictionary answer begins
+--- with its headword in bold. nil where it does not, or for a picture of more.
+function Pictures.headword(record, answer)
+    if not Pictures.isFewWords(record) or type(answer) ~= "string" then return nil end
+    local word = answer:match("^[%s#]*%*%*([^*\n]+)%*%*")
+    word = word and word:gsub("^[%s%p]+", ""):gsub("[%s%p]+$", ""):gsub("\216\140$", "")
+    if not word or word == "" or #word > 120 then return nil end
+    return word
 end
 
 local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas. "
@@ -202,10 +255,22 @@ local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas
 
 --- The line that tells the model what the picture is, when it is the passage.
 --- (No page number, and nothing about where in the message it stands: the
---- providers put it before the text or after it.)
+--- providers put it before the text or after it. The words for a picked word in its
+--- lines are the ones that were measured: docs/vision_plan.md 16.5.)
 function Pictures.passageNote(record)
-    return "The reader picked " .. Pictures.what(record) .. " of the book they are reading. "
-        .. "It is attached as a picture, and that picture is the passage this request speaks of. " .. READ_IT
+    local note = "The reader picked " .. Pictures.what(record) .. " of the book they are reading. "
+    if record.lines then
+        local box, name = inBox(record)
+        local many = name == "words"
+        note = note .. "The lines " .. (many and "they stand in" or name == "formula" and "it stands between" or "it stands in")
+            .. " are attached as a picture, with a box drawn around "
+            .. (record.lines > 1 and "each line of " or "") .. (many and "them" or "it") .. ", and "
+            .. (name == "passage" and box:gsub("passage", "text") or box)
+            .. (many and " are" or " is") .. " the passage this request speaks of. "
+    else
+        note = note .. "It is attached as a picture, and that picture is the passage this request speaks of. "
+    end
+    return note .. READ_IT
 end
 
 --- The same for a picture attached beside a message or an action.

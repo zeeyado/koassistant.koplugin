@@ -5112,10 +5112,10 @@ local VISION = {
     page_tout_most = 8000,
 }
 
--- One picture and a question to one model, through its provider's own handler,
+-- Pictures and a question to one model, through its provider's own handler,
 -- reasoning at its lowest. Whether the model reads pictures is what is asked,
 -- so the plugin's own answer is set aside while the request is built.
-local function askPicture(provider, model, key, ask, record, max_tokens)
+local function askPicture(provider, model, key, ask, records, max_tokens)
     local hok, Handler = pcall(require, "koassistant.api." .. provider)
     if not hok or type(Handler) ~= "table" or type(Handler.buildRequestBody) ~= "function" then
         return { verdict = "error", err = "no request builder" }
@@ -5126,7 +5126,7 @@ local function askPicture(provider, model, key, ask, record, max_tokens)
     api_params.max_tokens = max_tokens
     ModelOverrides._setUserForTests({ capabilities = { [provider] = { pictures = { [model] = true } } } })
     local bok, built = pcall(Handler.buildRequestBody, Handler,
-        { { role = "user", content = ask, pictures = { record } } },
+        { { role = "user", content = ask, pictures = records } },
         { provider = provider, model = model, api_key = key, system = { text = "Answer briefly." },
           api_params = api_params, conversation_id = "koa-model-audit", enable_web_search = false,
           features = { enable_streaming = false, enable_web_search = false } })
@@ -5166,7 +5166,7 @@ local function visionWords(provider, models, key)
         local word, number = VisionProbe.newWord()
         local png, w, h = VisionProbe.draw(word .. " " .. number)
         local record = assert(Pictures.add({ data = png, mime = "image/png", w = w, h = h, kind = "area" }))
-        local r = askPicture(provider, model, key, VISION.ask, record, VISION.tout_most)
+        local r = askPicture(provider, model, key, VISION.ask, { record }, VISION.tout_most)
         Pictures.drop(record)
         local seen, exact = VisionProbe.seen(r.answer, word, number)
         local verdict = r.verdict or ModelAudit.visionVerdict(r.code, r.err, r.answer, seen, provider, model, r.plan)
@@ -5187,27 +5187,33 @@ local function visionWords(provider, models, key)
 end
 
 -- The pages: every picture of a folder to one model. Returns the rows.
+-- (A picture may name a second file, `also`, which goes in the same message.)
 local function visionPages(provider, model, key, folder, cases)
     local rows = {}
     for _i, case in ipairs(cases) do
         for _j, picture in ipairs(case.pictures) do
-            local handle = assert(io.open(folder .. "/" .. picture.file, "rb"))
-            local data = handle:read("*a")
-            handle:close()
-            local w, h = ModelAudit.imageDimensions(data)
-            local record, why = Pictures.add({ data = data, w = w, h = h, kind = "page",
-                mime = data:sub(1, 2) == "\255\216" and "image/jpeg" or "image/png" })
-            if not record then error(picture.file .. ": " .. tostring(why), 0) end
-            local r = askPicture(provider, model, key, case.ask, record, VISION.page_tout_most)
-            Pictures.drop(record)
+            local records, bytes = {}, 0
+            for _k, file in ipairs({ picture.file, picture.also }) do
+                local handle = assert(io.open(folder .. "/" .. file, "rb"))
+                local data = handle:read("*a")
+                handle:close()
+                local pw, ph = ModelAudit.imageDimensions(data)
+                local record, why = Pictures.add({ data = data, w = pw, h = ph, kind = "page",
+                    mime = data:sub(1, 2) == "\255\216" and "image/jpeg" or "image/png" })
+                if not record then error(file .. ": " .. tostring(why), 0) end
+                records[#records + 1], bytes = record, bytes + #data
+            end
+            local w, h = records[1].w, records[1].h
+            local r = askPicture(provider, model, key, case.ask, records, case.most or VISION.page_tout_most)
+            for _k, record in ipairs(records) do Pictures.drop(record) end
             local right, note = VisionProbe.judge(case, r.answer)
             if not r.answer then note = "HTTP " .. tostring(r.code) .. ": " .. ModelAudit.redact(r.err, 160) end
             printf("  %s%5.1f%%%s %-12s %-28s %-18s %-10s %4d KB in %-5d out %-5d %5.1f s  %s",
                 right > 0.98 and C.green or right > 0.9 and C.yellow or C.red, right * 100, C.off,
-                provider, model, case.id, picture.size, math.floor(#data / 1000 + 0.5), r.tin or 0, r.tout or 0,
+                provider, model, case.id, picture.size, math.floor(bytes / 1000 + 0.5), r.tin or 0, r.tout or 0,
                 r.secs or 0, note)
             rows[#rows + 1] = { provider = provider, model = model, case = case.id, size = picture.size, right = right,
-                note = note, w = w, h = h, bytes = #data, answer = r.answer, code = r.code, err = r.err,
+                note = note, w = w, h = h, bytes = bytes, answer = r.answer, code = r.code, err = r.err,
                 tin = r.tin, tout = r.tout, secs = r.secs }
         end
     end
@@ -5399,10 +5405,14 @@ local function runVision(providers, apikeys, opts)
             end
             for _j, case in ipairs(cases) do
                 for _k, picture in ipairs(case.pictures) do
-                    local tokens = Pictures.tokens(picture)
+                    local tokens, least = Pictures.tokens(picture), 1500
+                    if picture.also then
+                        tokens = tokens + Pictures.tokens({ w = picture.also_w, h = picture.also_h })
+                        least = 2 * least
+                    end
                     jobs[#jobs + 1] = { provider = m.provider, model = m.model, tin = 100 + tokens,
-                        tin_most = 200 + math.max(1500, math.floor(tokens * 1.6)),
-                        tout = case.tokens or 300, tout_most = VISION.page_tout_most }
+                        tin_most = 200 + math.max(least, math.floor(tokens * 1.6)),
+                        tout = case.tokens or 300, tout_most = case.most or VISION.page_tout_most }
                 end
             end
         end

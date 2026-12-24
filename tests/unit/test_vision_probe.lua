@@ -155,6 +155,8 @@ TestRunner:test("a page's text: line ends, quotes, Markdown and the order of mar
     right, note = VisionProbe.judge(arabic, "\216\179\216\177")
     TestRunner:assertEqual(string.format("%.1f", right), "0.4", "the marks missing")
     TestRunner:assertEqual(note, "60.0% of the letters wrong, 0.0% without the marks", "and that they alone are wrong")
+    right, note = VisionProbe.judge({ expect = "x \\leftarrow h(t)" }, "x \\leftarrow h\\left(t\\right)")
+    TestRunner:assertEqual(right, 1, "a formula's brackets in either writing: " .. note)
 end)
 
 TestRunner:test("facts: each one present in any of its spellings", function()
@@ -343,13 +345,15 @@ TestRunner:test("the pages: every picture of the folder, judged", function()
     local cases = {
         { id = "table", ask = "Which week has the most boats?", facts = { "third", "64" },
             pictures = { { size = "small", file = "a.png" }, { size = "large", file = "b.png" } } },
+        { id = "both", ask = "What do they show?", facts = { "week" }, most = 700,
+            pictures = { { size = "two", file = "a.png", also = "b.png" } } },
     }
     local ok, err = pcall(withProvider, function(_body, n)
         return 200, { content = { { type = "text", text = n == 1 and "The third week, with 64." or "The first week." } },
             usage = { input_tokens = 500, output_tokens = 20 }, stop_reason = "end_turn" }
     end, function(sent)
         local rows = ModelAudit._visionPages("anthropic", "claude-haiku-5-5", "key", dir, cases)
-        TestRunner:assertEqual(#rows, 2, "a row for each picture")
+        TestRunner:assertEqual(#rows, 3, "a row for each picture")
         TestRunner:assertEqual(rows[1].size, "small", "in the folder's order")
         TestRunner:assertEqual(rows[1].right, 1, "every fact")
         TestRunner:assertEqual(rows[2].size, "large", "in the folder's order")
@@ -357,6 +361,13 @@ TestRunner:test("the pages: every picture of the folder, judged", function()
         TestRunner:assertEqual(rows[2].note, "lacks third; 64", "which")
         TestRunner:assertEqual(sent[1].body.messages[1].content[1].type, "image", "Anthropic's own shape")
         TestRunner:assertEqual(sent[1].body.messages[1].content[2].text, cases[1].ask, "and the question")
+        -- a second file goes in the same message, and a case can bound its answer
+        local both = sent[3].body.messages[1].content
+        TestRunner:assertEqual(both[1].type .. " " .. both[2].type .. " " .. both[3].text, "image image " .. cases[2].ask,
+            "two pictures, then the question")
+        TestRunner:assertEqual(rows[3].bytes, rows[1].bytes + rows[2].bytes, "both counted")
+        TestRunner:assertEqual(sent[3].body.max_tokens, 700, "the case's own answer size")
+        TestRunner:assertTrue(sent[1].body.max_tokens > 700, "the others keep the run's")
     end)
     os.remove(dir .. "/a.png")
     os.remove(dir .. "/b.png")

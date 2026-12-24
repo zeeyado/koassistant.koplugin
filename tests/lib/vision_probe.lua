@@ -203,12 +203,14 @@ local SAME = {
 
 --- A text as two readers of the same page would agree on it: one space between
 --- words, straight quotes and dashes, a word cut at a line's end put together,
---- no Markdown marks, Arabic marks in one order.
+--- no Markdown marks, no \left and \right before a formula's brackets, Arabic
+--- marks in one order.
 --- @param text string
 --- @param bare boolean|nil  true = without the Arabic marks
 --- @return string
 function VisionProbe.fold(text, bare)
     text = text:gsub("<sup>(.-)</sup>", "%1"):gsub("```%w*", ""):gsub("[%*#`_]", "")
+    text = text:gsub("\\left%f[%A]", ""):gsub("\\right%f[%A]", "")
     text = text:gsub("(%a)%-%s*\n%s*(%l)", "%1%2")
     local out, marks = {}, {}
     local function settle()

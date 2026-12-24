@@ -2384,7 +2384,7 @@ function ChatGPTViewer:init()
     text = _("Wiki"),
     id = "lookup_wikipedia",
     callback = function()
-      local word = self.original_highlighted_text
+      local word = self:aboutWord()
       if word and word ~= "" then
         local ReaderUI = require("apps/reader/readerui")
         local reader_ui = ReaderUI.instance
@@ -2430,6 +2430,7 @@ function ChatGPTViewer:init()
     table.insert(minimal_button_row1, {
       text = _("+Vocab"),
       id = "vocab_add",
+      enabled = self:aboutWord() ~= nil,
       callback = function()
         local added, word = self:addToVocabulary()
         if added then
@@ -2581,7 +2582,7 @@ function ChatGPTViewer:init()
 
   -- KOReader's own dictionary for the same word, one row under the actions
   -- (the reader's installed dictionaries, whatever the bypass is set to)
-  local native_row = ChatGPTViewer.nativeDictionaryRow(self.original_highlighted_text,
+  local native_row = ChatGPTViewer.nativeDictionaryRow(self:aboutWord(),
     self.configuration and self.configuration.features,
     self._ui or (self.configuration and self.configuration._rerun_ui), self.selection_data)
 
@@ -4870,6 +4871,22 @@ function ChatGPTViewer.lookupNative(word, ui, selection)
   return true
 end
 
+--- The word this answer is about, as text: what was selected. A word picked as a
+--- picture (Select from Page, B085) goes by a label that is no word: there it is the
+--- headword the answer begins with, or nil.
+function ChatGPTViewer:aboutWord()
+  local text = self.original_highlighted_text
+  local Pictures = require("koassistant.request.pictures")
+  local picked = Pictures.passage(self.configuration and self.configuration.features, text)
+  if not picked then return text end
+  local history = self.original_history or self._message_history
+  local messages = history and history:getMessages() or {}
+  for _i, msg in ipairs(messages) do
+    if msg.role == "assistant" then return Pictures.headword(picked.record, msg.content) end
+  end
+  return nil
+end
+
 --- The word this answer is about, added to KOReader's Vocabulary builder by
 --- hand: the +Vocab button of the dictionary windows and the row of the minimal
 --- popup's mark (B827). The builder is handed the word alone and reads the
@@ -4880,7 +4897,7 @@ end
 --- with its sentence (B582).
 --- @return boolean added, string the word as stored, or "unavailable" (no builder)
 function ChatGPTViewer:addToVocabulary()
-  local word = self.original_highlighted_text
+  local word = self:aboutWord()
   if type(word) ~= "string" or word == "" then return false end
   local reader_ui = require("apps/reader/readerui").instance
   -- The builder is a plugin: with it disabled nothing takes the event.
@@ -4920,7 +4937,7 @@ function ChatGPTViewer:vocabularyRow()
   local features = self.configuration and self.configuration.features or {}
   if self:noteKind() ~= "dictionary" then return nil end
   if features.vocab_word_auto_added or self._vocab_word_added then return nil end
-  if not ChatGPTViewer.countsAsWord(self.original_highlighted_text, features) then return nil end
+  if not ChatGPTViewer.countsAsWord(self:aboutWord(), features) then return nil end
   local reader_ui = require("apps/reader/readerui").instance
   if not (reader_ui and reader_ui.vocabbuilder) then return nil end
   return {

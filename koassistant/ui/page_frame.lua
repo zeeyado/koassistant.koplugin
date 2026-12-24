@@ -158,6 +158,14 @@ function Frame.share(frame)
     return math.max(0, frame.x1 - frame.x0) * math.max(0, frame.y1 - frame.y0)
 end
 
+--- How much of a frame lies in another one, 0 to 1.
+function Frame.overlap(frame, other)
+    local w = math.min(frame.x1, other.x1) - math.max(frame.x0, other.x0)
+    local h = math.min(frame.y1, other.y1) - math.max(frame.y0, other.y0)
+    local whole = Frame.share(frame)
+    return w > 0 and h > 0 and whole > 0 and w * h / whole or 0
+end
+
 --- One of the two corners a reader with keys moves ("tl", then "br"), one step
 --- on. The corner never passes the other: at least min_w by min_h stays between.
 function Frame.step(frame, name, dx, dy, min_w, min_h)

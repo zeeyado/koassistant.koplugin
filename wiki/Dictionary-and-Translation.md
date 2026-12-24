@@ -11,6 +11,8 @@ When you select a word in a document, KOReader normally shows its dictionary pop
 1. **AI buttons in the dictionary popup:** tap **Dictionary (KOA)** or another KOAssistant button in KOReader's dictionary popup ([below](#the-dictionary-popup-actions)).
 2. **Dictionary bypass:** skip KOReader's dictionary and go straight to your chosen KOAssistant dictionary action ([Dictionary bypass](#dictionary-bypass)).
 
+A word you cannot select, on a scanned page or in a PDF whose text comes out as the wrong letters, can be looked up too: open [Select from Page](Select-from-Page) and tap the word. **Dictionary**, **Quick Define** and KOReader's own dictionary are in the menu that opens.
+
 > **Tip:** for the best results, duplicate a built-in dictionary action and tailor it to your language pair, give it a light model (for example Haiku) for speed, and make it your bypass action for one-tap lookups. See [Custom dictionary actions](#custom-dictionary-actions).
 
 - **No AI buttons in KOReader's dictionary popup:** turn off **Settings → Menus & Buttons → Show AI buttons**.

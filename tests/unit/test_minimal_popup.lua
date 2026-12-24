@@ -819,6 +819,7 @@ local function keepingViewer(calls, needs)
         markdown_font_size = 20,
         answerWidget = function(_self, _text, w, h) return htmlWidget(needs or 100)(w, h) end,
         canKeepNote = function() return calls.can ~= false end,
+        aboutWord = function(self) return self.original_highlighted_text end,
         saveToNote = function(_self, pick, opts)
             calls[#calls + 1] = { what = pick and "pick" or "save", opts = opts }
             if not pick and opts.on_saved then opts.on_saved({ created = true, text = "x" }) end

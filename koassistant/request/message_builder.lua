@@ -604,7 +604,11 @@ function MessageBuilder.build(params)
         -- A picture is the passage (B085, data.picture = its record): the prompt
         -- names it where it quotes the words, without the quote marks. What the
         -- picture is stands in the [Context] block (data.request_prefix)
-        local stand_in = require("koassistant.request.pictures").STAND_IN
+        local stand_in, headword = require("koassistant.request.pictures").standIn(data.picture)
+        -- (a dictionary's prompt shows with it, in bold, how its answer begins)
+        if headword then
+            user_prompt = replace_placeholder(user_prompt, "**{highlighted_text}**", "**" .. headword .. "**")
+        end
         user_prompt = replace_placeholder(user_prompt, '"{highlighted_text}"', stand_in)
         user_prompt = replace_placeholder(user_prompt, "{highlighted_text}", stand_in)
     elseif data.highlighted_text then

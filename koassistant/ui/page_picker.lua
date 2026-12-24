@@ -1,15 +1,19 @@
 --[[--
 Select from Page (B085): the screen on which a reader picks what a model is to
-look at. The whole page is shown once more, a drag across it draws a frame, a
-tap frames the thing under the finger, and in an EPUB a tap on a picture takes
-that picture itself.
+look at. The whole page is shown once more. A tap takes what is under the finger:
+a word, a drawing, in an EPUB a picture of the book itself. A long press takes the
+word whatever it stands in, and with the finger kept down everything up to another
+word, as on KOReader's own page. A drag draws a frame, whose sides go to the
+words' own when the finger is lifted; a button then takes it.
 
     PagePicker.show(ui, { on_pick = function(pick, picker) ... end })
 
 `pick` is what PageCapture.take gives: { record = what a message carries for the
-picture, bb = the picture (whoever takes the pick frees it) }. The screen stays
-open under whatever `on_pick` shows, so that a reader who closes that is back at
-the frame; `picker:close()` ends it.
+picture, bb = the picture (whoever takes the pick frees it) }, with `what` = the
+thing that was picked (the head of page_capture.lua). After a tap `what.choices`
+holds everything the tap can mean; `picker:choose(one of them)` takes that one in
+its place. The screen stays open under whatever `on_pick` shows, so that a reader
+who closes that is back at the frame; `picker:close()` ends it.
 
 The page is drawn here and not shown by KOReader's own view, so the screen can
 open on top of any window (the input window, a chat) without closing it and
@@ -69,6 +73,7 @@ local PagePicker = InputContainer:extend{
     ui = nil,
     page = nil,           -- a page to start on (a fixed document); nil = the one in view
     frame = nil,          -- a frame to start with
+    picked = nil,         -- what stands in it, where that is more than a part of the page (page_capture.lua's head)
     window = nil,         -- a zoomed view: the part of the page it shows (a frame); nil = the whole page
     times = nil,          -- and how much larger than on the whole page
     on_pick = nil,
@@ -96,7 +101,7 @@ local STEP, MOST, FILL = 2.5, 6, 2 / 3
 --- (PageCapture.open).
 function PagePicker.helpText(state, finds)
     if state == "guessed" then
-        return _("Framed what you tapped. Drag a corner or a side to change it, or drag across something else.")
+        return _("This is what you picked. Drag a corner or a side to change it, or pick something else.")
     elseif state == "drawn" then
         return _("Drag a corner or a side to change the frame, its middle to move it, or drag beside it for a new one.")
     elseif state == "nothing" then
@@ -106,9 +111,9 @@ function PagePicker.helpText(state, finds)
     elseif state == "key_br" then
         return _("Now the lower right corner. The middle key uses what is inside.")
     elseif finds == "part" then
-        return _("Drag across what you want. A tap on a picture or a table frames it.")
+        return _("Tap a word, a picture or a table, or drag across what you want.")
     elseif finds == "picture" then
-        return _("Drag across what you want. A tap on a picture takes that picture.")
+        return _("Tap a word or a picture, or drag across what you want.")
     end
     return _("Drag across what you want.")
 end
@@ -204,7 +209,7 @@ function PagePicker:layOut()
             break
         end
     end
-    row[#row + 1] = { text = _("Whole page"), id = "whole", callback = function() self:take(Frame.whole()) end }
+    row[#row + 1] = { text = _("Whole page"), id = "whole", callback = function() self:take({ frame = Frame.whole() }) end }
     row[#row + 1] = { text = self.window and _("Zoom out") or _("Zoom in"), id = "zoom",
         enabled_func = function() return self.window ~= nil or self.frame ~= nil end,
         callback = function()
@@ -212,7 +217,7 @@ function PagePicker:layOut()
         end }
     row[#row + 1] = { text = _("Cancel"), id = "close", callback = function() self:onClose() end }
     row[#row + 1] = { text = _("Use this area"), id = "use", enabled_func = function() return self.frame ~= nil end,
-        callback = function() self:take(self.frame) end }
+        callback = function() self:take(self.picked or { frame = self.frame }) end }
     local bar_width = sw - 2 * Size.padding.default
     fitLabels(row, bar_width)
     self.bar = ButtonTable:new{ width = bar_width, buttons = { row }, zero_sep = true, show_parent = self }
@@ -316,15 +321,29 @@ function PagePicker:paintPage(bb)
     local line = Size.border.thin
     bb:paintBorder(r.x - line, r.y - line, r.w + 2 * line, r.h + 2 * line, line, Blitbuffer.COLOR_DARK_GRAY)
     if not self.frame then return end
+    if self.drag and self.drag_from and self.drag_from.word then
+        -- from word to word: its lines in grey, as KOReader shows a selection
+        -- (an older KOReader turns a selection over)
+        local grey = bb.darkenRect and "darkenRect" or "invertRect"
+        for _idx, box in ipairs(self.picked.boxes) do
+            local b = self:onScreen(box)
+            drawIn(r, bb, grey, b.x, b.y, b.w, b.h, 0.25)
+        end
+        return
+    end
     local f = self:onScreen(self.frame)
     if not self.drag then
-        -- what stays out is faded (not while the finger moves: one more thing
-        -- for a slow screen to draw)
+        -- what stays out is faded, beside the frame and in it (not while the
+        -- finger moves: one more thing for a slow screen to draw)
         local by = 0.62
         drawIn(r, bb, "lightenRect", r.x, r.y, r.w, f.y - r.y, by)
         drawIn(r, bb, "lightenRect", r.x, f.y + f.h, r.w, r.y + r.h - f.y - f.h, by)
         drawIn(r, bb, "lightenRect", r.x, f.y, f.x - r.x, f.h, by)
         drawIn(r, bb, "lightenRect", f.x + f.w, f.y, r.x + r.w - f.x - f.w, f.h, by)
+        for _idx, out in ipairs(self.picked and self.picked.out or {}) do
+            local o = self:onScreen(out)
+            drawIn(r, bb, "lightenRect", o.x, o.y, o.w, o.h, by)
+        end
     end
     -- a black line with a white one on each side: seen on paper and on a photograph
     local thick = Size.border.thick
@@ -341,12 +360,16 @@ function PagePicker:paintPage(bb)
         self:paintCross(bb, f)
     elseif not self.drag then
         local k = knob()
+        -- (a frame as small as a word: its points stand beside it, not on it)
+        local aside = math.min(f.w, f.h) < 6 * k and k or 0
         for _idx, name in ipairs(Frame.POINTS) do
             local corner = #name == 2
             -- the middles of short sides would touch the corners
             local wide = name == "t" or name == "b"
             if corner or (wide and f.w or f.h) > 8 * k then
                 local x, y = self:toScreen(Frame.point(self.frame, name))
+                x = x + (name:find("l", 1, true) and -aside or name:find("r", 1, true) and aside or 0)
+                y = y + (name:find("t", 1, true) and -aside or name:find("b", 1, true) and aside or 0)
                 drawIn(self.area, bb, "paintRect", x - k - line, y - k - line, 2 * (k + line), 2 * (k + line), Blitbuffer.COLOR_WHITE)
                 drawIn(self.area, bb, "paintRect", x - k, y - k, 2 * k, 2 * k, Blitbuffer.COLOR_BLACK)
             end
@@ -481,9 +504,17 @@ function PagePicker:onPage(pos)
     return (win and win.x0 or 0) + (pos.x - r.x) / w, (win and win.y0 or 0) + (pos.y - r.y) / h
 end
 
-function PagePicker:setFrame(frame, state)
-    local w, h = self:pageSize()
-    self.frame = Frame.atLeast(frame, smallest() / w, smallest() / h)
+-- @param picked table|nil  what stands in it (page_capture.lua's head)
+function PagePicker:setFrame(frame, state, picked)
+    if picked and picked.words then
+        -- (as small as the words are)
+        frame = picked.frame
+    else
+        local w, h = self:pageSize()
+        frame = Frame.atLeast(frame, smallest() / w, smallest() / h)
+        if picked then picked.frame = frame end
+    end
+    self.frame, self.picked = frame, picked
     self.drawn = state == "drawn"
     self:changed(state)
 end
@@ -494,17 +525,17 @@ function PagePicker:movePoint(name, x, y)
     self:keepInView(x, y)
 end
 
---- A tap: beside one of the frame's points it moves that point there; anywhere
---- else it frames (or takes) the thing under the finger. Where there is no thing
---- it moves the nearest point of a frame the reader drew, and leaves a guessed
---- one as it is.
-function PagePicker:touch(pos)
+--- A tap takes what is under the finger. A frame the reader drew is theirs,
+--- though: beside one of its points the tap moves that point there, and so it does
+--- where there is nothing to take.
+--- @param word boolean|nil  a long press: the word, whatever it stands in
+function PagePicker:touch(pos, word)
     local r = self.page_rect
     if not r or pos.x < r.x or pos.y < r.y or pos.x > r.x + r.w or pos.y > r.y + r.h then return end
     local x, y = self:onPage(pos)
     self.touched = { x = x, y = y }
     local name, distance
-    if self.frame then
+    if self.frame and self.drawn then
         local w, h = self:pageSize()
         if Frame.grab(self.frame, x, y, w, h, reach()) ~= "in" then
             -- (a tap in the middle of a frame is about what is in it, however
@@ -514,20 +545,25 @@ function PagePicker:touch(pos)
         end
     end
     local found = self.view:find(x, y)
-    if found and found.item then
-        return self:taken(PageCapture.take(self.view, found))
-    elseif found and found.frame then
-        self:setFrame(found.frame, "guessed")
+    if not found then
+        if name then return self:movePoint(name, x, y) end
+        return self:changed("nothing")
+    end
+    if word and found.choices and found.choices[1].unit == "word" then found = found.choices[1] end
+    self:choose(found)
+end
+
+--- What a tap found, or another of its `choices`, is framed and taken.
+function PagePicker:choose(found)
+    if found.frame then
+        self:setFrame(found.frame, "guessed", found)
         local win, f = self.window, self.frame
         if win and (f.x0 < win.x0 or f.y0 < win.y0 or f.x1 > win.x1 or f.y1 > win.y1) then
             -- it reaches past the zoomed view: all of it is shown
             self:zoomTo(math.min(self.times, self:timesFor(f)), (f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2)
         end
-        return
-    elseif name and self.drawn then
-        return self:movePoint(name, x, y)
     end
-    self:changed("nothing")
+    self:take(found)
 end
 
 function PagePicker:onPageTap(_arg, ges)
@@ -539,16 +575,19 @@ end
 -- middle the frame as a whole, from beside it, or without one, it draws a new
 -- frame. What a tap framed is a guess, though, and can be a whole block of text:
 -- a drag in its middle draws a smaller one.
-function PagePicker:startDrag(pos)
+-- @param rested boolean|nil  the finger rested before it moved: on a word it goes
+--   from that one to another, unless it holds a frame the reader drew
+function PagePicker:startDrag(pos, rested)
     if not self.page_rect or not self.area:contains(pos) then return end
     local x, y = self:onPage(pos)
-    local drag = { x = x, y = y, pos = Geom:new{ x = pos.x, y = pos.y, w = 0, h = 0 }, frame = self.frame }
+    local drag = { x = x, y = y, pos = Geom:new{ x = pos.x, y = pos.y, w = 0, h = 0 }, frame = self.frame, picked = self.picked }
     if self.frame then
         local w, h = self:pageSize()
         local name = Frame.grab(self.frame, x, y, w, h, reach())
         if name ~= "in" or self.drawn then drag.name = name end
         if name and name ~= "in" then drag.px, drag.py = Frame.point(self.frame, name) end
     end
+    if rested and not (drag.name and self.drawn) then drag.word = self.view:wordAt(x, y) end
     self.drag_from = drag
 end
 
@@ -558,7 +597,12 @@ end
 function PagePicker:dragTo(pos)
     local drag = self.drag_from
     local x, y = self:onPage(pos)
-    if drag.name == "in" then
+    if drag.word then
+        -- (beside a line's end it is still about that line)
+        drag.last = self.view:wordAt(x, y, 6) or drag.last or drag.word
+        self.picked = self.view:between(drag.word, drag.last)
+        self.frame = self.picked.frame
+    elseif drag.name == "in" then
         self.frame = Frame.shift(drag.frame, x - drag.x, y - drag.y)
     elseif drag.name then
         x, y = drag.px + x - drag.x, drag.py + y - drag.y
@@ -577,10 +621,11 @@ end
 -- The frame while the finger moves: its lines alone, a few times a second on an
 -- e-ink screen (KOReader's own pace for a selection), and only the part of the
 -- screen that changed
-function PagePicker:dragging(start, pos)
+-- @param at_once boolean|nil  before the finger has moved
+function PagePicker:dragging(start, pos, at_once)
     if not self.drag_from then self:startDrag(start) end
     if not self.drag_from then return end
-    if not self.drag and self:isTap(pos) then return end
+    if not self.drag and self:isTap(pos) and not at_once then return end
     local now = time.now()
     if self.drag and now - self.drag < time.s(1 / (Screen.low_pan_rate and 5 or 30)) then return end
     local before = self.drag and self.frame or nil
@@ -609,22 +654,34 @@ function PagePicker:undoDrag()
     local moved, drag = self.drag, self.drag_from
     self:dropDrag()
     if not moved then return end
-    self.frame = drag.frame
+    self.frame, self.picked = drag.frame, drag.picked
     self:changed()
 end
 
 -- The finger is up: the frame stands, or it was a tap after all
 function PagePicker:endDrag(start, pos)
     if not self.drag_from and start then self:startDrag(start) end
-    if not self.drag_from then return end
+    local drag = self.drag_from
+    if not drag then return end
     if not self.drag and self:isTap(pos) then
         self:dropDrag()
         return self:touch(pos)
     end
     local x, y = self:dragTo(pos)
     self:dropDrag()
+    if drag.word then
+        -- on one word alone: all that a touch there can mean is offered
+        if drag.last == drag.word then
+            self.frame, self.picked = drag.frame, drag.picked
+            return self:touch(drag.pos, true)
+        end
+        self.touched = { x = x, y = y }
+        return self:choose(self.picked)
+    end
     self.touched = { x = x, y = y }
-    self:setFrame(self.frame, "drawn")
+    -- (a new frame goes to the words' sides; one the reader moves stays where the
+    -- finger left it)
+    self:setFrame(self.frame, "drawn", not drag.name and self.view:fitted(self.frame) or nil)
     self:keepInView(x, y)
 end
 
@@ -652,7 +709,9 @@ PagePicker.onDragBent = PagePicker.onDragFast
 -- A finger that rests before it moves
 function PagePicker:onHoldStart(_arg, ges)
     self:dropDrag()
-    self:startDrag(ges.pos)
+    self:startDrag(ges.pos, true)
+    -- (the word shows while the finger rests, as on KOReader's own page)
+    if self.drag_from and self.drag_from.word then self:dragging(ges.pos, ges.pos, true) end
     return true
 end
 
@@ -726,7 +785,7 @@ end
 function PagePicker:onCrossNext()
     if not self.page_rect then return true end
     if self.cross == "br" then
-        self:take(self.frame)
+        self:take(Frame.share(self.frame) > 0.98 and { frame = self.frame } or self.view:fitted(self.frame))
     else
         self.cross = "br"
         self:changed("key_br")
@@ -739,13 +798,13 @@ end
 -- The pick, and the end
 --------------------------------------------------------------------------------
 
-function PagePicker:take(frame)
-    if not (self.view and frame) then return end
-    self:taken(PageCapture.take(self.view, { frame = frame }))
-end
-
-function PagePicker:taken(pick, err)
+--- The picture of something is made and handed on.
+--- @param what table  something to pick (page_capture.lua's head)
+function PagePicker:take(what)
+    if not self.view then return end
+    local pick, err = PageCapture.take(self.view, what)
     if pick then
+        pick.what = what
         self.on_pick(pick, self)
         return
     end
@@ -759,17 +818,28 @@ end
 function PagePicker:turnTo(page)
     if self.view then self.view:free() end
     self.view = PageCapture.open(self.ui, page)
-    self.window, self.times = nil, nil
+    self.window, self.times, self.picked = nil, nil, nil
     self.frame = self.cross and Frame.whole() or nil
     self.state = self.cross and "key_tl" or "empty"
     if self.cross then self.cross = "tl" end
     self:layOut()
     UIManager:setDirty(self, "flashui", self.dimen)
+    self:lookAhead()
+end
+
+-- The page is looked at while the reader does: on a slow device that takes a
+-- second or two, which the first tap would wait for
+function PagePicker:lookAhead()
+    UIManager:scheduleIn(0.3, function()
+        if self.closed or not self.view then return end
+        if self.drag_from or self.view:ahead() then self:lookAhead() end
+    end)
 end
 
 function PagePicker:onShow()
     -- a page with pictures: a clean refresh, as a turned page gets
     UIManager:setDirty(self, function() return "flashui", self.dimen end)
+    self:lookAhead()
     return true
 end
 
@@ -822,7 +892,7 @@ function PagePicker:onScreenResize()
         self.window, self.times = nil, nil
         if not fixed then
             -- another screen holds another piece of a flowing book
-            self.frame = self.cross and Frame.whole() or nil
+            self.frame, self.picked = self.cross and Frame.whole() or nil, nil
             self.state = self.cross and "key_tl" or "empty"
             if self.cross then self.cross = "tl" end
         end

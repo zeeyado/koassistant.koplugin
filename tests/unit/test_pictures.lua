@@ -111,6 +111,79 @@ TestRunner:test("a record says what the picture is and holds none of its data", 
     Pictures.drop(record)  -- twice is fine
 end)
 
+-- What a model is told of a pick (B1038, B1040). The words for a word in its lines are
+-- the ones that were measured (docs/vision_plan.md 16.5): they are pinned whole.
+local function pickedRecord(o)
+    o.id, o.kind = "x", o.kind or "area"
+    return o
+end
+
+TestRunner:test("a word in its lines: what stands in for it, and the note, as they were measured", function()
+    local r = pickedRecord{ unit = "word", words = 1, lines = 1 }
+    local stand_in, headword = Pictures.standIn(r)
+    TestRunner:assertEqual(stand_in, "[the word in the box in the attached picture]")
+    TestRunner:assertEqual(headword, "[that word, as it is printed]")
+    TestRunner:assertEqual(Pictures.passageNote(r), "The reader picked a word of the book they are reading. "
+        .. "The lines it stands in are attached as a picture, with a box drawn around it, and the word in the box is "
+        .. "the passage this request speaks of. Read it as it is drawn: its words, tables, figures and formulas. "
+        .. "If something in it cannot be read, say so and do not guess.")
+    TestRunner:assertEqual(Pictures.LINES, "[the lines in the attached picture]")
+end)
+
+TestRunner:test("each other pick by its name, with a box, with several, and with none", function()
+    local function said(o)
+        local r = pickedRecord(o)
+        local stand_in, headword = Pictures.standIn(r)
+        local note = Pictures.passageNote(r)
+        return stand_in .. " | " .. tostring(headword) .. " | " .. note:match("^The reader picked (.-) of the book")
+            .. " | " .. note:match("reading%. (.-) this request speaks of%.")
+    end
+    for _idx, case in ipairs({
+        { { unit = "word", words = 1 }, "[the word in the attached picture] | [that word, as it is printed] | a word"
+            .. " | It is attached as a picture, and that picture is the passage" },
+        { { words = 3 }, "[the words in the attached picture] | [those words, as they are printed] | a few words"
+            .. " | It is attached as a picture, and that picture is the passage" },
+        { { words = 3, lines = 1 }, "[the words in the box in the attached picture] | [those words, as they are printed] | a few words"
+            .. " | The lines they stand in are attached as a picture, with a box drawn around them, and the words in the box are the passage" },
+        { { words = 4, lines = 2 }, "[the words in the boxes in the attached picture] | [those words, as they are printed] | a few words"
+            .. " | The lines they stand in are attached as a picture, with a box drawn around each line of them, and the words in the boxes are the passage" },
+        { { unit = "line", words = 9, lines = 1 }, "[the line in the box in the attached picture] | nil | a line"
+            .. " | The lines it stands in are attached as a picture, with a box drawn around it, and the line in the box is the passage" },
+        { { words = 20, lines = 3 }, "[the passage in the boxes in the attached picture] | nil | a passage"
+            .. " | The lines it stands in are attached as a picture, with a box drawn around each line of it, and the text in the boxes is the passage" },
+        { { unit = "paragraph", words = 60 }, "[the attached picture] | nil | a paragraph"
+            .. " | It is attached as a picture, and that picture is the passage" },
+        { { unit = "formula" }, "[the attached picture] | nil | a formula"
+            .. " | It is attached as a picture, and that picture is the passage" },
+        { { unit = "formula", lines = 1 }, "[the formula in the box in the attached picture] | nil | a formula"
+            .. " | The lines it stands between are attached as a picture, with a box drawn around it, and the formula in the box is the passage" },
+        { { unit = "figure" }, "[the attached picture] | nil | a part of a page"
+            .. " | It is attached as a picture, and that picture is the passage" },
+        { { kind = "page" }, "[the attached picture] | nil | a whole page"
+            .. " | It is attached as a picture, and that picture is the passage" },
+    }) do
+        TestRunner:assertEqual(said(case[1]), case[2])
+    end
+    TestRunner:assertEqual(Pictures.what(nil), "a picture")
+    TestRunner:assertFalse(Pictures.isFewWords(nil))
+    TestRunner:assertFalse(Pictures.isFewWords({ kind = "area" }), "a frame around anything")
+    TestRunner:assertTrue(Pictures.isFewWords({ words = Pictures.FEW }))
+    TestRunner:assertFalse(Pictures.isFewWords({ words = Pictures.FEW + 1 }))
+end)
+
+TestRunner:test("the word a picture shows, as a dictionary's answer writes it", function()
+    local word, passage = { words = 1 }, { words = 30 }
+    TestRunner:assertEqual(Pictures.headword(word, "**horn** /hɔːn/, noun"), "horn")
+    TestRunner:assertEqual(Pictures.headword(word, "\n## **\226\128\156horn\226\128\157**\nnoun"), "\226\128\156horn\226\128\157")
+    TestRunner:assertEqual(Pictures.headword(word, "**horn,** noun"), "horn")
+    TestRunner:assertEqual(Pictures.headword(word, "**الشِّبَاكِ** اسم"), "الشِّبَاكِ", "with its marks")
+    TestRunner:assertEqual(Pictures.headword(word, "The word is **horn**."), nil, "an answer that begins otherwise")
+    TestRunner:assertEqual(Pictures.headword(word, "**" .. string.rep("x", 200) .. "**"), nil, "a sentence in bold")
+    TestRunner:assertEqual(Pictures.headword(word, "**...**"), nil)
+    TestRunner:assertEqual(Pictures.headword(word, nil), nil)
+    TestRunner:assertEqual(Pictures.headword(passage, "**horn** noun"), nil, "a picture of more than a few words")
+end)
+
 TestRunner:test("what is no picture is refused", function()
     local r, err = Pictures.add({ data = "", mime = "image/png" })
     TestRunner:assertEqual(r, nil, "no data")

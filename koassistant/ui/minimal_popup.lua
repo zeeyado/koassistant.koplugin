@@ -1876,7 +1876,7 @@ function MinimalPopup.showForResponse(opts)
                     -- dictionary for the word this answer is about (the popup
                     -- stays under KOReader's window)
                     local native = viewer.nativeDictionaryRow and viewer.nativeDictionaryRow(
-                        viewer.original_highlighted_text,
+                        viewer:aboutWord(),
                         viewer.configuration and viewer.configuration.features, opts.ui, opts.selection_data)
                     if native then extra[#extra + 1] = native end
                     -- another: the word into KOReader's Vocabulary builder,

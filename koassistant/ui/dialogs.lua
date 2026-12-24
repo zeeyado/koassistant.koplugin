@@ -4158,7 +4158,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             -- (B085). A model that reads none is told of before anything is
             -- asked about them, and the one picked for them takes the run
             local PictureMenu = require("koassistant.ui.picture_menu")
-            local pictures = PictureMenu.ofRun(prompt, highlightedText, cf)
+            local pictures = PictureMenu.ofRun(prompt, highlightedText, cf, ui)
             if pictures then
                 cf._run_variant = PictureMenu.variant(cf, pictures, cf._run_variant)
                 if PictureMenu.askForRun(plugin, prompt, config, pictures, { variant = cf._run_variant, ui = ui,
@@ -4245,6 +4245,11 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                 else
                     tf.enable_streaming = nil
                 end
+            end
+            -- A small request whose answer nobody watches (a picked word read as
+            -- text, picture_menu.lua): what is waited for, in the screen's corner
+            if prompt.waiting then
+                tf.loading_message, tf._corner_notice, tf.enable_streaming = prompt.waiting, true, false
             end
         end
     end
@@ -4680,7 +4685,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         selection_label = (xray_prefix and not window_chat) and "From the X-Ray entry:" or nil,
         -- The picture that is the passage (B085): the builder says so where a
         -- prompt quotes the passage, and the note says what was picked
-        picture = picture and picture.record or nil,
+        picture = picture and require("koassistant.ui.picture_menu").sent(picture, prompt, config.features, ui) or nil,
         -- Background auto-update marker (read by the abort/guard/pre-send checks)
         _background_request = background_request or nil,
         -- Auto-create marker (§5 decision 1): permits the fresh path in the §4 abort
@@ -4704,7 +4709,12 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     }
     message_data._merge_payload = merge_payload
     if message_data.picture then
-        message_data.request_prefix = require("koassistant.request.pictures").passageNote(message_data.picture)
+        local Pictures = require("koassistant.request.pictures")
+        message_data.request_prefix = Pictures.passageNote(message_data.picture)
+        -- (the text around it is in the picture or goes nowhere: what a window's
+        -- re-run brought along, and its Ctx button reads, says the same)
+        message_data.context = message_data.picture.lines and Pictures.LINES or ""
+        temp_config.features.dictionary_context = message_data.context
     end
     logger.dbg("KOAssistant: message_data.book_metadata=", message_data.book_metadata and "present" or "nil")
 
@@ -7719,13 +7729,14 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
     config.features = config.features or {}
     config.features._source_mode = "smart_retrieval"
     local Pictures = require("koassistant.request.pictures")
-    local picture = Pictures.passage(config.features, highlighted_text)
+    local picked = Pictures.passage(config.features, highlighted_text)
+    local picture = picked and require("koassistant.ui.picture_menu").sent(picked, action, config.features, ui_instance)
     BookToolRunner.gatherForAction({
         -- What the action asks, not its name alone (B992)
         question = BookToolRunner.actionTask({ text = action.text or action_id, prompt = action.prompt }),
-        passage = picture and Pictures.passageNote(picture.record) or highlighted_text,
-        passage_page = picture and picture.page or nil,
-        pictures = picture and { picture.record } or nil,
+        passage = picture and Pictures.passageNote(picture) or highlighted_text,
+        passage_page = picked and picked.page or nil,
+        pictures = picture and { picture } or nil,
         query_fn = queryChatGPT,
         config = config,
         ui = ui_instance,
@@ -7784,7 +7795,7 @@ end
 local function pictureModelFirst(spec, again)
     local PictureMenu = require("koassistant.ui.picture_menu")
     local features = spec.config.features
-    local pictures = PictureMenu.ofRun(spec.action, spec.text, features)
+    local pictures = PictureMenu.ofRun(spec.action, spec.text, features, spec.ui)
     if not pictures then return false, spec.run_variant end
     local variant = PictureMenu.variant(features, pictures, spec.run_variant)
     return PictureMenu.askForRun(spec.plugin, spec.action, spec.config, pictures, { variant = variant, ui = spec.ui,
@@ -10515,10 +10526,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         }
                         UIManager:show(dialog)
                     end
-                -- (a picture of the page has no text around it: the book's
-                -- text alone, B085)
-                if feats.is_book_context
-                        or require("koassistant.request.pictures").passage(feats, highlighted_text) then
+                -- (a picture of a word or a passage has its lines around it, one of
+                -- anything else on the page nothing: the book's text alone, B085)
+                local on_page = require("koassistant.request.pictures").passage(feats, highlighted_text)
+                if feats.is_book_context or on_page and not on_page.around then
                     -- Book facet: pick a text range to attach to the sent message.
                     -- Label is a COUNT like the Attach chip (maintainer 2026-08-17):
                     -- the chip is too small for content names — tap shows the detail.
@@ -10890,7 +10901,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- attached ones (B085): a model that reads none is told
                     -- of first, then their line joins this question
                     local pictures = require("koassistant.ui.picture_menu").ofMessage(
-                        highlighted_text, configuration.features)
+                        highlighted_text, configuration.features, ui_instance)
                     if pictures and require("koassistant.ui.picture_menu").askForSend(plugin, configuration, send_rv,
                             function(variant)
                                 configuration.features._send_run_variant = variant
@@ -11241,10 +11252,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- line that says so in place of the selected text
                         local picture = require("koassistant.request.pictures").passage(
                             configuration.features, highlighted_text)
-                        passage_picture = picture and picture.record
+                        passage_picture = picture and require("koassistant.ui.picture_menu").sent(
+                            picture, nil, configuration.features, ui_instance)
                         if picture then sent_kinds.nearby_text = true end
                         table.insert(parts, picture
-                            and require("koassistant.request.pictures").passageNote(picture.record) or "Selected text:")
+                            and require("koassistant.request.pictures").passageNote(passage_picture) or "Selected text:")
                         -- An X-Ray chat's "Your highlights" block was judged when its
                         -- entry page was built: judge it again for the provider this
                         -- Send goes to (B396 d). Inline requires (60-upvalue cap).
@@ -11705,7 +11717,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- The hint alone when there is nothing to send yet.
         send_button.hold_callback = function()
             local hint
-            local pictures = require("koassistant.ui.picture_menu").ofMessage(highlighted_text, configuration.features)
+            local pictures = require("koassistant.ui.picture_menu").ofMessage(highlighted_text, configuration.features, ui_instance)
             if pictures and pictures.passage then
                 hint = _("Send your typed message (or the picture) as a freeform chat to the AI, without using any action template.")
             elseif highlighted_text then
@@ -11798,16 +11810,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         return true
     end
 
-    -- On a picture of the page (B085): the actions that can run on one, and no
-    -- text around it for them to take
-    local on_picture = require("koassistant.request.pictures").passage(avail_features, highlighted_text) ~= nil
+    -- On a picture of the page (B085): the actions that can run on that one
+    local on_picture = require("koassistant.request.pictures").passage(avail_features, highlighted_text)
 
     for _idx, custom_prompt_type in ipairs(prompt_keys) do
         local prompt = prompts[custom_prompt_type]
         if prompt and prompt.text then
             -- Skip actions with excluded flags (e.g., from X-Ray browser "Chat about this")
             local exclude_flags = exclude_action_flags
-            local excluded = on_picture and not ActionServiceModule.takesPicture(prompt)
+            local excluded = on_picture and not ActionServiceModule.takesPicture(prompt, on_picture.record)
             if exclude_flags then
                 for _idx2, flag in ipairs(exclude_flags) do
                     if prompt[flag] then excluded = true; break end
@@ -11828,7 +11839,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end,
                     hold_callback = function()
                         require("koassistant.ui.action_hold").show(plugin, prompt, {
-                            surface = "input", ctx = input_context, picture = on_picture or nil,
+                            surface = "input", ctx = input_context, picture = on_picture and true or nil,
                             on_change = refreshInputDialog,
                             -- Run once with… (B345), on top of this dialog's chips
                             run = available and function(variant, label)
@@ -11869,7 +11880,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     local action = action_service:getAction(nil, id)
                     if action and action.enabled then
                         -- Apply exclude_action_flags filter
-                        local excluded = on_picture and not ActionServiceModule.takesPicture(action)
+                        local excluded = on_picture and not ActionServiceModule.takesPicture(action, on_picture.record)
                         if exclude_action_flags then
                             for _idx3, flag in ipairs(exclude_action_flags) do
                                 if action[flag] then excluded = true; break end
@@ -11906,7 +11917,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end,
                     hold_callback = function()
                         require("koassistant.ui.action_hold").show(plugin, action, {
-                            surface = "input", ctx = input_context, picture = on_picture or nil,
+                            surface = "input", ctx = input_context, picture = on_picture and true or nil,
                             on_change = refreshInputDialog,
                             -- Run once with… (B345), on top of this dialog's chips
                             run = available and function(variant, label)
@@ -14997,7 +15008,11 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     require("koassistant.ui.background_tasks").markOnlyShows(onComplete)
 
     -- Wiki artifact: intercept wiki action to cache as artifact (like X-Ray browser does)
-    if action.id == "wiki" and highlighted_text and highlighted_text ~= "" and document_path then
+    -- (kept under the words it is about: a word picked as a picture has none yet, and
+    -- its answer opens as any other)
+    if action.id == "wiki" and highlighted_text and highlighted_text ~= "" and document_path
+            and not require("koassistant.request.pictures").passage(
+                configuration and configuration.features, highlighted_text) then
         local ActionCache = require("koassistant.artifacts.action_cache")
         local wiki_category = "highlight"
         -- Normalize: trim whitespace, truncate long selections for cache key
@@ -15366,7 +15381,8 @@ end
 --- @param on_result function Callback: on_result(result_text, metadata) or on_result(nil, error_string);
 ---   metadata.config = the config the request ran on, metadata.cut = why the
 ---   text is not a whole answer, which nobody saves (see headlessResult)
-executeActionForResult = function(action, highlighted_text, ui, configuration, plugin, book_metadata, on_result)
+--- @param asks boolean|nil the reader's own tap starts it: the dispatch asks its questions
+executeActionForResult = function(action, highlighted_text, ui, configuration, plugin, book_metadata, on_result, asks)
     -- Headless one-shot execution has no session chip: clear any spoiler session
     -- residue a prior chat's Send left on this (possibly shared) config, so the §3
     -- resolution falls through to research/book/global. The X-Ray browser's wiki
@@ -15376,7 +15392,7 @@ executeActionForResult = function(action, highlighted_text, ui, configuration, p
         configuration.features._spoiler_free_active = nil
         -- A headless run has no moment for the data question (B395): its
         -- start asked, or checked a standing value (XrayMerge.consentOk)
-        configuration.features._data_no_question = true
+        configuration.features._data_no_question = not asks or nil
     end
     handlePredefinedPrompt(action, highlighted_text, ui, configuration, nil, plugin, nil, function(history, temp_config_or_error)
         on_result(headlessResult(history, temp_config_or_error, action))

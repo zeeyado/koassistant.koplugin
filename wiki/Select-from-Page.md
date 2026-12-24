@@ -1,10 +1,10 @@
 # Select from Page
 
-Some things on a page are not text you can select: a diagram, a table that is a picture, a formula, a map, a page of a scanned book. **Select from Page** shows you the page, you mark what you mean, and the AI gets a picture of it. Then you run an action on it or ask your own question, as you do with a passage you highlight.
+Some things on a page are not text you can select: a diagram, a table that is a picture, a formula, a map, a word on a page of a scanned book. **Select from Page** shows you the page, you tap or mark what you mean, and the AI gets a picture of it. Then you run an action on it, look it up or ask your own question, as you do with a passage you highlight.
 
 It works in every kind of book KOReader opens: PDF, DjVu, comics, picture files, and EPUB and its relatives. The model has to be one that reads pictures, and most chat models do ([below](#models-that-read-pictures)). Making a picture from a passage is another feature: [Image Generation](Image-Generation).
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/select-from-page.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/select-from-page.gif" width="360" alt="Select from Page is tapped in the Quick Actions panel, a finger draws a frame around a chart, Use this area is tapped, and a menu with Translate, Explain, Summarize and other actions opens under the picture of the chart"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/select-from-page.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/select-from-page.gif" width="360" alt="Select from Page is tapped in the Quick Actions panel, a finger taps a chart, and a menu with Translate, Explain, Summarize and other actions opens under the picture of the chart; then a finger taps a single word, and the menu for that word opens, with the dictionaries in it"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 ## Opening it
@@ -17,14 +17,18 @@ It works in every kind of book KOReader opens: PDF, DjVu, comics, picture files,
 
 ## Marking what you want
 
-The whole page is shown, whatever part of it you were reading and at whatever zoom, without your highlights and without KOReader's status bar.
+The whole page is shown, whatever part of it you were reading and at whatever zoom, without your highlights and without KOReader's status bar. KOAssistant finds the words, the formulas and the drawings by looking at the page. So a tap works on a scan too, and in a PDF whose text cannot be selected or comes out as the wrong letters.
 
-- **Drag across it** to draw a frame.
-- **Tap it** and KOAssistant frames it for you: a chart with its numbers and the names of its axes, a table that has a border or lines across it, a drawing, or the paragraph under your finger. When that is too much or too little, change the frame. A formula or one line of a page is often quicker to frame by a drag.
-- **Change the frame:** drag one of its corners or sides, drag its middle to move all of it, or tap beside a corner to move the corner there. To frame something else, drag across that.
-- **Small things:** **Zoom in** brings what you framed nearer, so that a single word, a cell of a table or one line of a formula is easy to frame exactly. A page of a PDF, a scan or a comic is drawn sharp from its file; an EPUB's is enlarged as it stands on the screen. The view goes along when you drag a corner to its edge. **Zoom out** shows the whole page again, with your frame on it. Two fingers do the same (apart to come nearer, together to go back), and so do the page-turn keys.
+- **Tap a word,** and the menu opens on it. The buttons at the top of the menu take more instead: its **Line**, its **Paragraph**, or the **Figure** it belongs to.
+- **Tap a chart, a table, a drawing or a formula,** and the menu opens on all of it: a chart with its numbers and the names of its axes, a table that has a border or lines across it, a formula that stands on a line of its own. **Word** then takes only the word or the sign under your finger.
+- **Hold a word and move your finger** to another one for everything from the first word to the last, as you select text in a book. The menu opens when you lift your finger.
+- **Drag across the page** to draw a frame around anything else, then tap **Use this area**. When you lift your finger, the sides of the frame go to the edges of the words, so that no word is cut in two.
+- **Change what is framed:** tap outside the menu to close it. The frame is still there: drag one of its corners or sides, drag its middle to move all of it, or tap beside a corner to move the corner there. For something else, tap that or drag across it.
+- **Small things:** **Zoom in** brings what you framed nearer, so that a cell of a table or a part of a drawing is easy to frame exactly. A page of a PDF, a scan or a comic is drawn sharp from its file; an EPUB's is enlarged as it stands on the screen. The view goes along when you drag a corner to its edge. **Zoom out** shows the whole page again, with your frame on it. Two fingers do the same (apart to come nearer, together to go back), and so do the page-turn keys.
 - **In an EPUB** a tap on a picture takes the picture itself, as the book's file has it, larger than you see it on the page.
-- **Use this area** goes on with what is in the frame, **Whole page** with everything on the page, and **Cancel** closes it.
+- **Whole page** goes on with everything on the page, and **Cancel** closes it.
+
+In very small print and in handwriting the words are not always told apart, and a formula or a drawing is not always seen as one thing. Then draw a frame around it.
 
 When a PDF scrolls and two pages are on the screen, a button with the other page's number shows that one instead. On a reader with keys and no touch screen, move the upper left corner with the arrow keys, press the middle key, move the lower right corner and press it again. The page-turn keys zoom there too, and the corner then moves in smaller steps.
 
@@ -32,16 +36,19 @@ When a PDF scrolls and two pages are on the screen, a button with the other page
 
 A menu opens on what you picked, with the picture above it (on KOReader 2025.10 and later):
 
-- **Your highlight actions,** the ones you keep in the highlight menu and in your order: Translate, Explain, Summarize and the rest. The dictionary actions, AI Wiki, Look up in X-Ray and Generate Image are left out, since they work on words. A long press opens the same menu as elsewhere ([the action hold menu](Actions-and-Menus#the-action-hold-menu)); the models it offers are those that read pictures. A whole page you translate opens the translate window, as Translate Page does.
+- **What you mean,** after a tap: a row with **Word**, **Line**, **Paragraph**, **Formula** and **Figure**, as far as there is one. Tap another, and the menu is about that.
+- **Your highlight actions,** the ones you keep in the highlight menu and in your order: Translate, Explain, Summarize and the rest. **Dictionary**, **Quick Define**, **AI Wiki** and **Look up in X-Ray** are there when you picked a word or a few (up to five). **Generate Image** is left out, since it draws from text. A long press opens the same menu as elsewhere ([the action hold menu](Actions-and-Menus#the-action-hold-menu)); the models it offers are those that read pictures. A whole page you translate opens the translate window, as Translate Page does.
+- **Open KOReader's dictionary,** for a word or a few: your model reads the word from the picture (one short request), then KOReader's own dictionary opens on it.
 - **Read as Text** writes out the words in the picture as they are printed: paragraphs, headings, a table as a table, a formula as a formula. It translates and corrects nothing, and writes `[?]` for what cannot be read. Copy the text from the answer, or put it in your notebook with the **Notebook** button. Like every reading of a picture it can misread a word, so check names and numbers.
-- **Chat/Action** opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on the picture: type your own question, or run any other highlight action. There is no text around a picture to send along, so the dialog has the **Scope** chip in place of **Ctx**.
+- **Chat/Action** opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on the picture: type your own question, or run any other highlight action. On a word, a passage or a formula the dialog has the **Ctx** chip, as it has on text you select ([what goes along](#what-is-sent)). Around anything else there is no text to send along, and the **Scope** chip stands in its place.
 - **Your own highlight actions** are in the menu too, when you keep them in the highlight menu. Where their prompt says `{highlighted_text}`, the AI is given the picture.
+- **Choose and Sort Actions…** opens the list of the highlight menu, where you add, remove and move actions. The two menus share that list, and closing it brings you back.
 
 Closing the menu brings you back to the frame. The answer opens where that action's answers open: one that comes in the [Minimal Popup](Chat-Windows#minimal-popup) stands beside the part of the page you picked, with a line around that part while you wait and read. In a chat window, a line above the answer says what it is about ("Picture: part of page 12"): tap it, or **More… → Show Picture**, to see the picture again. You can reply and go on asking: the picture goes along with your replies. **Save to Note** is grayed out, because there is no highlight to keep the note on.
 
 ## A picture in a chat
 
-In any chat while a book is on the screen, tap the **Attach** chip and then **Select from Page…**. Mark what you want as above, and it is attached to your next message, beside whatever else you attach. It works in the input dialog and in a reply, so you can ask about a passage and add the figure it refers to, or attach a second figure to go with the first. What you have typed stays in the box.
+In any chat while a book is on the screen, tap the **Attach** chip and then **Select from Page…**. Mark what you want as above: after a tap, choose what you mean and tap **Attach**. It goes with your next message, beside whatever else you attach. It works in the input dialog and in a reply, so you can ask about a passage and add the figure it refers to, or attach a second figure to go with the first. What you have typed stays in the box.
 
 A picture goes with your typed messages and with the actions that take attachments ([Session controls](Contexts-and-Chat#session-controls-chips)). It can also go with a picture you have drawn: attach a page with a map or a portrait, type what you want and tap **Generate Image** ([Image Generation](Image-Generation#with-something-attached)).
 
@@ -71,7 +78,8 @@ A whole page counts for about as much as a few pages of text, a part of a page f
 
 ## What is sent
 
-- **The picture, and nothing around it.** Everything in the frame is in the picture: words, drawings, and what is written or printed on the page. Your highlights, notes and the status bar are not. The first time you send one, a notice says so.
+- **The picture.** Everything in the frame is in it: words, drawings, and what is written or printed on the page. Your highlights, notes and the status bar are not. The first time you send one, a notice says so. When you picked words, other words that stand in the same frame are covered.
+- **The lines around it,** when you picked a word, a passage or a formula: they are in the same picture, with a box drawn around what you picked, so that the AI knows what it means there (and reads it more reliably). The settings for the text around a selection decide how many lines, if any: [Surrounding Context](Contexts-and-Chat#surrounding-context), the dictionary's [Context Mode](Dictionary-and-Translation#context-mode), and for Translate its **Include Surrounding Context** switch, which is off until you turn it on. Spoiler protection limits the lines after it in the same way.
 - **The colors of the file,** also on a gray screen, so that the lines of a chart can be told apart.
 - **What goes with every request about a passage** goes here too: the book's title and author, your domain and behavior ([What Gets Sent](Privacy-and-Data#what-gets-sent)).
 

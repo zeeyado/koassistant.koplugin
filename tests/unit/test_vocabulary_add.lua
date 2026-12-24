@@ -166,6 +166,38 @@ TestRunner:test("the row of the minimal popup's mark: a dictionary answer about 
     end)
 end)
 
+-- A word picked on the page as a picture (Select from Page, B1040): what the run was
+-- handed is a label, never a word
+TestRunner:test("a word picked as a picture is the one the answer begins with", function()
+    local ui, seen = reader()
+    with(ui, function()
+        local label = "Picture: a word on page 12"
+        local function picked(answer, words)
+            local messages = { { role = "user", content = "the request" }, answer and { role = "assistant", content = answer } or nil }
+            return window({ original_highlighted_text = label,
+                configuration = { features = { minimal_buttons = true,
+                    _picture = { label = label, record = { id = "x", unit = "word", words = words or 1 } } } },
+                original_history = { getMessages = function() return messages end } })
+        end
+        TestRunner:assertEqual(window():aboutWord(), "lantern,", "a selected word is itself")
+        local w = picked("**horn** /hɔːn/, noun: the hard stuff of an animal's horn")
+        TestRunner:assertEqual(w:aboutWord(), "horn")
+        TestRunner:assertTrue(w:vocabularyRow() ~= nil, "the row is there")
+        TestRunner:assertEqual(w:addToVocabulary(), true)
+        TestRunner:assertEqual(seen[1].word .. " " .. seen[1].selection, "horn none", "no place in the book's text: no sentence")
+        for name, other in pairs({ ["no answer yet"] = picked(nil), ["no headword"] = picked("I cannot read it."),
+                ["a passage"] = picked("**horn** is one of its words", 40) }) do
+            TestRunner:assertEqual(other:aboutWord(), nil, name)
+            TestRunner:assertEqual(other:vocabularyRow(), nil, name)
+            TestRunner:assertEqual(other:addToVocabulary(), false, name .. ": the label is never added")
+        end
+        TestRunner:assertEqual(#seen, 1)
+        -- words selected in that answer are words again
+        w.original_highlighted_text = "animal"
+        TestRunner:assertEqual(w:aboutWord(), "animal")
+    end)
+end)
+
 TestRunner:test("the wiring: one add for both doors", function()
     local viewer = read("koassistant/ui/chatgptviewer.lua")
     local _a, sends = viewer:gsub('Event:new%("WordLookedUp"', "")

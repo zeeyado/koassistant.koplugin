@@ -6129,7 +6129,8 @@ function PromptsManager:_refreshHighlightMenu(bold_id)
         T(_("Highlight Menu (%1 enabled)"), menu_count), menu_items, -1)
 end
 
-function PromptsManager:showHighlightMenuManager()
+--- @param on_close function|nil  the screen it was opened from comes back
+function PromptsManager:showHighlightMenuManager(on_close)
     if not self.plugin.action_service then
         UIManager:show(InfoMessage:new{ text = _("Action service not available.") })
         return
@@ -6154,7 +6155,7 @@ function PromptsManager:showHighlightMenuManager()
                     self_ref:_confirmAndReset(
                         _("Reset highlight menu actions to defaults?\n\nThis restores the default ordering and selection.\n\nYour actions (custom and built-in) are preserved."),
                         function() self_ref.plugin:resetHighlightMenuActions() end,
-                        from, function() self_ref:showHighlightMenuManager() end)
+                        from, function() self_ref:showHighlightMenuManager(on_close) end)
                 end }})
             self_ref:_showAnchoredMenu(self_ref.highlight_menu_manager, buttons)
         end,
@@ -6163,6 +6164,7 @@ function PromptsManager:showHighlightMenuManager()
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
+        close_callback = on_close,
         onMenuHold = function(_menu_widget, menu_item)
             if menu_item and menu_item.action then
                 if menu_item.in_menu then
@@ -6203,6 +6205,7 @@ function PromptsManager:showHighlightMenuManager()
             end
         end,
     }
+    self.highlight_menu_manager.onMenuSelect = _sortingMenuOnSelect
     UIManager:show(self.highlight_menu_manager)
 end
 

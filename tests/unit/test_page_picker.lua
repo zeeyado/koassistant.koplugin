@@ -3,13 +3,16 @@ Select from Page (B085): the picture a page gives (koassistant/ui/page_capture.l
 and the screen on which a reader picks it (koassistant/ui/page_picker.lua), with
 stand-ins for KOReader's drawing. What only a screen shows is a scenario's.
 
-- how large a part is drawn, which page is meant, what a touch finds
+- how large a part is drawn, which page is meant, what a touch finds: a word with
+  its line and paragraph, a drawing (how words are read: test_page_words.lua)
 - the picture that goes out: its format and size, the page as the file has it on
-  every KOReader the plugin runs on, nothing left behind on disk
+  every KOReader the plugin runs on, nothing left behind on disk; somebody else's
+  words in it, and the lines around a word with a box around it
 - what a chat remembers of it, and the same picture drawn again from the file
 - a frame around KOReader's selection
-- a finger: a drag, a fast one, one that is a tap after all, the frame's points,
-  its sides and its middle
+- a finger: a tap that takes at once, a long press that goes from word to word, a
+  drag whose frame goes to whole words, a fast one, the frame's points, its sides
+  and its middle
 - a zoomed view: the button, two fingers, the page keys; the view goes along
 - a reader with keys; a turned screen; how the screen ends
 - one name at every door
@@ -81,7 +84,8 @@ standIn("ui/geometry", Geom)
 -- A buffer that remembers what was done with it. `encoded` = what KOReader's
 -- encoders write for it: the sizes decide the format a picture goes out in.
 local BB = { TYPE_BB4 = 0, TYPE_BB8 = 1, TYPE_BB8A = 2, TYPE_BBRGB24 = 4, TYPE_BBRGB32 = 5,
-    COLOR_WHITE = "white", COLOR_BLACK = "black", COLOR_DARK_GRAY = "grey" }
+    COLOR_WHITE = "white", COLOR_BLACK = "black", COLOR_DARK_GRAY = "grey",
+    ColorRGB32 = function(r, g, b) return { r = r, g = g, b = b, getColor8 = function() return "a grey for " .. r .. "," .. g .. "," .. b end } end }
 local encoded = { png = 5000, jpg = 3000 }
 local alive = 0          -- buffers made and not freed
 local Buffer = {}
@@ -98,11 +102,18 @@ function Buffer:free()
     self.freed = true
     alive = alive - 1
 end
-for _idx, name in ipairs({ "fill", "blitFrom", "pmulalphablitFrom", "alphablitFrom", "paintBorder", "paintRect", "invertRect", "lightenRect" }) do
+for _idx, name in ipairs({ "fill", "blitFrom", "pmulalphablitFrom", "alphablitFrom", "paintBorder", "paintRect", "paintRectRGB32", "invertRect", "lightenRect", "darkenRect" }) do
     Buffer[name] = function(self, ...)
         assert(not self.freed, "a freed buffer drawn on")
         self.did[#self.did + 1] = { name, ... }
     end
+end
+-- (a shade that gets lighter to the right and further down)
+function Buffer:getPixel(x, y)
+    assert(not self.freed and x >= 0 and y >= 0 and x < self.w and y < self.h, "a pixel outside")
+    local shade = 100 + (x + y) / (self.w + self.h) * 100
+    local function grey() return { a = shade } end
+    return { getColor8 = grey, getColorRGB32 = function() return { at = x .. "," .. y, getColor8 = grey } end }
 end
 -- (KOReader's own are C code that ends the whole app on a pair of buffers it
 -- does not know: blitbuffer.c, BB_pmulalpha_blit_from and BB_alpha_blit_from)
@@ -210,12 +221,13 @@ os.remove(DIR)
 assert(os.execute("mkdir -p '" .. DIR .. "'"))
 standIn("datastorage", { getDataDir = function() return DIR end })
 
--- KOReader's document: what the page is, and the last page drawn
-local drawn
+-- KOReader's document: what the page is, and the last page drawn (all of them: how large)
+local drawn, drawings = nil, {}
 local renderer = { newer = true, whole = false }
 local Document = { renderPage = function(doc, page, rect, zoom, rotation, gamma, last)
     drawn = { doc = doc, page = page, rect = rect, zoom = zoom, rotation = rotation, gamma = gamma, last = last, colour = doc.render_color,
         blue_first = mupdf.bgr }
+    drawings[#drawings + 1] = rect.w .. "x" .. rect.h
     if renderer.fails then error("no memory") end
     -- (a KOReader that knows no part of a page draws all of it)
     local bb = renderer.whole and BB.new(math.ceil(600 * zoom), math.ceil(800 * zoom), BB.TYPE_BBRGB32)
@@ -229,10 +241,14 @@ standIn("document/document", setmetatable({}, { __index = function(_t, key)
     return Document[key]
 end }))
 
+local rtl_books = { he = true, ar = true }
+standIn("ui/language", { isLanguageRTL = function(_self, code) return rtl_books[code] or false end })
+
 local Frame = require("koassistant.ui.page_frame")
 local Pictures = require("koassistant.request.pictures")
 local PageCapture = require("koassistant.ui.page_capture")
 local PagePicker = require("koassistant.ui.page_picker")
+local PrintPage = require("print_page")
 
 --- A reader on a fixed document of 600 by 800 points
 local function pdf(more)
@@ -256,6 +272,37 @@ local function epub(more)
     end }
     for k, v in pairs(more or {}) do doc[k] = v end
     return { document = doc, view = { view_mode = "page", visible_area = { w = 1000, h = 1400 } } }
+end
+-- What stands on the page when it is looked at: ink(x, y) = how dark a pixel is
+-- there, on paper that is not white. nil = a page that cannot be looked at
+local function looksLike(ink)
+    Buffer.getPixelP = ink and function(self, _x, y)
+        assert(not self.freed and self.kind == BB.TYPE_BB8, "read from a grey picture of ours")
+        return setmetatable({}, { __index = function(_t, x) return { a = 225 - ink(x, y) } end })
+    end or nil
+end
+-- A page of print, 600 by 800: lines 1 to 4 and 5 to 7 are two paragraphs, 8 is a
+-- word alone, 9 the label under a plot (KOReader's finder of panels gives `plot`),
+-- 10 a line alone
+local plot = { x = 120, y = 440, w = 240, h = 160 }
+local function printed()
+    local page = PrintPage.new(600, 800)
+    local lines = { { 3, 5, 2, 7, 4, 6, 5, 4 }, { 4, 6, 3, 5, 2, 8, 3, 6, 4 }, { 5, 2, 7, 3, 6, 4, 4, 5, 3 }, { 6, 3, 4 } }
+    local rows = page:paragraph(60, 60, lines, { indent = 24 })
+    for _idx, row in ipairs(page:paragraph(60, 172, { lines[1], lines[2], { 3, 5, 4 } }, { indent = 24 })) do rows[#rows + 1] = row end
+    rows[8] = page:line(200, 330, { 6 })
+    page:border(plot.x, plot.y, plot.x + plot.w, plot.y + plot.h)
+    rows[9] = page:line(200, 612, { 4, 3 })
+    rows[10] = page:line(200, 740, { 4, 3 })
+    looksLike(page.at)
+    return rows
+end
+-- The middle of what was drawn there, 0 to 1
+local function middle(b, h) return (b.l + b.r) / 2 / 600, (b.t + b.b) / 2 / (h or 800) end
+-- Whether a frame stands around a box, closely
+local function closely(f, b)
+    local left, top, right, bottom = b.l - f.x0 * 600, b.t - f.y0 * 800, f.x1 * 600 - b.r - 1, f.y1 * 800 - b.b - 1
+    return left >= 0 and left <= 9 and top >= 0 and top <= 9 and right >= 0 and right <= 9 and bottom >= 0 and bottom <= 9
 end
 local function round(f) return string.format("%.3f %.3f %.3f %.3f", f.x0, f.y0, f.x1, f.y1) end
 local function files()
@@ -331,36 +378,250 @@ TestRunner:test("a tap frames the thing with a border, else the block under it, 
 end)
 
 TestRunner:test("a chart's labels go with it, a small plot is found: read from a small picture, drawn once a page and freed", function()
-    -- the page as KOReader draws it for the look, 600 by 800 on paper that is not white
-    local ink, looked = nil, 0
-    Buffer.getPixelP = function(self, _x, y)
-        assert(not self.freed and self.kind == BB.TYPE_BB8, "read from a grey picture of ours")
-        if y == 0 then looked = looked + 1 end
-        return setmetatable({}, { __index = function(_t, x) return { a = ink(x, y) and 30 or 225 } end })
-    end
+    -- the page as KOReader draws it for the look, 600 by 800
     local before = alive
     -- a plot KOReader finds, and numbers beside it
-    ink = function(x, y) return x >= 100 and x <= 112 and (y >= 170 and y <= 175 or y >= 330 and y <= 335) end
+    looksLike(function(x, y) return x >= 100 and x <= 112 and (y >= 170 and y <= 175 or y >= 330 and y <= 335) and 195 or 0 end)
     local ui = pdf{ getPanelFromPage = function() return { x = 120, y = 160, w = 240, h = 240 } end }
     local view = PageCapture.open(ui)
+    drawings = {}
     TestRunner:assertEqual(round(view:find(0.5, 0.4).frame), "0.159 0.194 0.608 0.506")
     TestRunner:assertEqual(round(view:find(0.4, 0.3).frame), "0.159 0.194 0.608 0.506")
-    TestRunner:assertEqual(drawn.rect.w .. "x" .. drawn.rect.h .. " of page " .. drawn.page, "600x800 of page 7")
-    TestRunner:assertEqual(looked, 1, "once for all touches")
+    -- (its numbers are 6 pixels high: too small for the spaces between words, so
+    -- those are looked for in a picture twice as large)
+    TestRunner:assertEqual(table.concat(drawings, " ") .. " of page " .. drawn.page, "600x800 1200x1600 of page 7", "once for all touches")
+    TestRunner:assertEqual(alive, before + 1, "the larger one is gone again")
     view:free()
     TestRunner:assertEqual(alive, before, "nothing of it is left")
     -- one it does not find: its box alone, 200 by 70
-    ink = function(x, y) return x >= 120 and x <= 320 and y >= 300 and y <= 370 and (x == 120 or x == 320 or y == 300 or y == 370) end
+    looksLike(function(x, y) return x >= 120 and x <= 320 and y >= 300 and y <= 370 and (x == 120 or x == 320 or y == 300 or y == 370) and 195 or 0 end)
     ui = pdf{ getPageBlock = function() return { x0 = 0, y0 = 0.3, x1 = 0.5, y1 = 0.35 } end }
     view = PageCapture.open(ui)
+    drawings = {}
     TestRunner:assertEqual(round(view:find(0.4, 0.42).frame), "0.192 0.369 0.543 0.470")
     view:free()
     view:free()
-    TestRunner:assertEqual(looked, 2)
+    TestRunner:assertEqual(table.concat(drawings, " "), "600x800")
     TestRunner:assertEqual(alive, before)
-    Buffer.getPixelP = nil
+    looksLike(nil)
     TestRunner:assertEqual(round(PageCapture.open(ui):find(0.4, 0.33).frame), "0.000 0.294 0.508 0.356", "a page that cannot be looked at")
     TestRunner:assertEqual(alive, before)
+end)
+
+local function kinds(found)
+    local list = {}
+    for i, choice in ipairs(found.choices) do list[i] = tostring(choice.unit) .. (choice == found and "*" or "") end
+    return table.concat(list, " ")
+end
+
+TestRunner:test("a tap on a word finds it, and offers its line and its paragraph", function()
+    local before = alive
+    local rows = printed()
+    local view = PageCapture.open(pdf())
+    drawings = {}
+    local found = view:find(middle(rows[2][3]))
+    TestRunner:assertEqual(kinds(found), "word* line paragraph")
+    TestRunner:assertTrue(closely(found.frame, rows[2][3]), round(found.frame))
+    TestRunner:assertEqual(found.words .. " " .. found.choices[2].words .. " " .. found.choices[3].words, "1 9 " .. 8 + 9 + 9 + 3)
+    TestRunner:assertTrue(found.choices[2].choices == found.choices, "each of them knows the others")
+    -- what would be the same as the one before is left out
+    TestRunner:assertEqual(kinds(view:find(middle(rows[8][1]))), "word*", "a word alone in its line")
+    TestRunner:assertEqual(kinds(view:find(middle(rows[10][1]))), "word* line", "a line that is its paragraph")
+    TestRunner:assertEqual(view:find(0.9, 0.82), nil, "nothing there")
+    TestRunner:assertEqual(table.concat(drawings, " "), "600x800", "the page is looked at once")
+    view:free()
+    TestRunner:assertEqual(alive, before)
+    looksLike(nil)
+end)
+
+TestRunner:test("a word of a sentence is itself, a label is more likely the drawing it belongs to", function()
+    local rows = printed()
+    local ui = pdf{ getPanelFromPage = function() return plot end }
+    local view = PageCapture.open(ui)
+    -- (the label stands under the plot, whose labels go with it)
+    local found = view:find(middle(rows[9][1]))
+    TestRunner:assertEqual(kinds(found), "word line figure*")
+    TestRunner:assertTrue(found.frame.y0 * 800 < plot.y and found.frame.y1 * 800 > rows[9][1].b, round(found.frame))
+    TestRunner:assertEqual(kinds(view:find(0.4, 0.65)), "figure*", "in the plot there is no word")
+    -- a table all over the page, and running text in it
+    ui.document.getPanelFromPage = function() return { x = 40, y = 40, w = 520, h = 400 } end
+    view = PageCapture.open(ui)
+    TestRunner:assertEqual(kinds(view:find(middle(rows[2][3]))), "word* line paragraph figure")
+    -- a comic's panel is what a tap means there, whatever is written in it
+    ui.highlight = { panel_zoom_enabled = true }
+    view = PageCapture.open(ui)
+    TestRunner:assertEqual(kinds(view:find(middle(rows[2][3]))), "word line paragraph figure*")
+    looksLike(nil)
+end)
+
+TestRunner:test("a sign of a formula is most likely touched for all of it, and its lines go along with a box around it", function()
+    local before = alive
+    local page = PrintPage.new(600, 800)
+    local text = page:paragraph(60, 60, { { 3, 5, 2, 7, 4, 6, 5, 4 }, { 4, 6, 3, 5, 2, 8, 3, 6, 4 }, { 6, 3, 4 } }, { indent = 24 })
+    local left = page:line(200, 193, { 2 })[1]
+    page:equals(224, 193)
+    local over = page:line(254, 178, { 3, 2 })
+    page:fill(248, 199, 308, 200)
+    page:line(266, 206, { 3 })
+    page:paragraph(60, 250, { { 4, 6, 3, 5, 2, 8, 3, 6, 4 }, { 5, 2, 7, 3, 6, 4, 4, 5, 3 }, { 3, 5, 4 } })
+    looksLike(page.at)
+    local ui = pdf()
+    local view = PageCapture.open(ui)
+    for _idx, at in ipairs({ left, over[1], over[2] }) do
+        local found = view:find(middle(at))
+        TestRunner:assertEqual(kinds(found), "word formula*")
+        TestRunner:assertEqual(found.words, nil, "it is no words: no dictionary takes it")
+        local f = found.frame
+        TestRunner:assertTrue(f.x0 * 600 < 200 and f.x1 * 600 > 308 and f.y0 * 800 < over[2].t and f.y1 * 800 > 217, round(f))
+    end
+    TestRunner:assertEqual(kinds(view:find(middle(text[2][3]))), "word* line paragraph")
+    local pick = PageCapture.take(view, view:find(middle(left)))
+    pick.bb:free()
+    TestRunner:assertEqual(tostring(pick.record.unit) .. " " .. tostring(pick.record.words) .. " " .. tostring(pick.record.lines), "formula nil nil")
+    local lines = pick.around(2, 2)
+    TestRunner:assertEqual(lines.unit .. " " .. tostring(lines.words) .. " " .. lines.lines, "formula nil 1")
+    TestRunner:assertTrue(lines.id ~= pick.record.id and lines.w / lines.h < pick.record.w / pick.record.h, lines.w .. "x" .. lines.h)
+    -- in a drawing it is one of the drawing's labels
+    ui.document.getPanelFromPage = function() return { x = 150, y = 150, w = 250, h = 90 } end
+    TestRunner:assertEqual(kinds(view:find(middle(left))):match("figure%*"), "figure*")
+    -- tall brackets, or the bars of its fractions, look drawn: what covers them is the formula
+    ui.document.getPanelFromPage = function() return { x = 196, y = 174, w = 118, h = 48 } end
+    TestRunner:assertEqual(kinds(view:find(middle(left))), "word formula*")
+    TestRunner:assertEqual(kinds(view:find(278 / 600, 199.5 / 800)):match("formula%*"), "formula*", "a finger on the bar of the fraction")
+    view:free()
+    TestRunner:assertEqual(alive, before, "nothing of it is left")
+    looksLike(nil)
+end)
+
+TestRunner:test("where no word can be read the block of text is found, as KOReader finds it", function()
+    looksLike(function() return 0 end)
+    local view = PageCapture.open(pdf{ getPageBlock = function() return { x0 = 0.1, y0 = 0.2, x1 = 0.9, y1 = 0.6 } end })
+    local found = view:find(0.5, 0.4)
+    TestRunner:assertEqual(kinds(found) .. " " .. round(found.frame), "nil* 0.092 0.194 0.908 0.606")
+    TestRunner:assertEqual(found.words, nil)
+    looksLike(nil)
+end)
+
+TestRunner:test("small print is read in a larger picture of the page, which is gone again", function()
+    -- letters of 6 pixels on a page 800 high
+    local small = PrintPage.new(600, 800)
+    for y = 100, 300, 14 do
+        for x = 60, 500, 4 do if x % 7 > 1 then small:fill(x, y, x + 1, y + 5) end end
+    end
+    local asked = {}
+    local PageWords = require("koassistant.ui.page_words")
+    local read = PageWords.read
+    PageWords.read = function(ink, opts)
+        asked[#asked + 1] = ink.w .. "x" .. ink.h .. " least " .. tostring(opts.least)
+        return read(ink, opts)
+    end
+    looksLike(small.at)
+    local before = alive
+    local view = PageCapture.open(pdf())
+    drawings = {}
+    view:find(0.5, 0.2)
+    view:find(0.5, 0.3)
+    TestRunner:assertEqual(table.concat(drawings, " "), "600x800 1200x1600")
+    TestRunner:assertEqual(table.concat(asked, ", "), "600x800 least 11, 1200x1600 least nil")
+    TestRunner:assertEqual(alive, before + 1)
+    view:free()
+    TestRunner:assertEqual(alive, before)
+    -- a page that cannot be read costs no second try, and is no reason to fail
+    PageWords.read = function() asked = asked + 1 error("a strange page") end
+    asked = 0
+    view = PageCapture.open(pdf{ getPageBlock = function() return { x0 = 0.1, y0 = 0.1, x1 = 0.9, y1 = 0.4 } end })
+    local found, word = view:find(0.5, 0.2), view:wordAt(0.5, 0.2)
+    local fitted = view:fitted({ x0 = 0.1, y0 = 0.2, x1 = 0.4, y1 = 0.3 })
+    PageWords.read = read
+    TestRunner:assertEqual(kinds(found) .. " " .. round(found.frame), "nil* 0.092 0.094 0.908 0.406", "the block, as KOReader finds it")
+    TestRunner:assertEqual(word, nil)
+    TestRunner:assertEqual(asked, 1)
+    TestRunner:assertEqual(round(fitted.frame), "0.100 0.200 0.400 0.300")
+    view:free()
+    looksLike(nil)
+end)
+
+TestRunner:test("a book in a script read from the right says so: Hebrew letters stand alone like any other", function()
+    local PageWords = require("koassistant.ui.page_words")
+    local read, said = PageWords.read, nil
+    PageWords.read = function(ink, opts) said = tostring(opts.rtl) return read(ink, opts) end
+    printed()
+    for language, want in pairs({ he = "true", ["he-IL"] = "true", HE = "true", en = "nil", [""] = "nil" }) do
+        local ui = pdf()
+        ui.doc_props = { language = language ~= "" and language or nil }
+        PageCapture.open(ui):wordAt(0.5, 0.2)
+        TestRunner:assertEqual(said, want, language)
+    end
+    PageWords.read = read
+    looksLike(nil)
+end)
+
+TestRunner:test("from one word to another, and a frame drawn by hand goes to whole words", function()
+    local rows = printed()
+    local view = PageCapture.open(pdf())
+    local a, b = view:wordAt(middle(rows[2][8])), view:wordAt(middle(rows[3][2]))
+    local pick = view:between(a, b)
+    TestRunner:assertEqual(tostring(pick.unit) .. " " .. pick.words .. " " .. #pick.boxes, "nil 4 2")
+    TestRunner:assertEqual(view:between(a, a).unit, "word")
+    -- from the middle of 2.2 to the middle of 2.4
+    local x0, y0 = middle(rows[2][2])
+    local x1 = middle(rows[2][4])
+    pick = view:fitted({ x0 = x0 - 0.01, y0 = y0 - 0.01, x1 = x1 + 0.01, y1 = y0 + 0.01 })
+    TestRunner:assertEqual(pick.words .. " " .. tostring(pick.unit), "3 nil")
+    pick = view:fitted({ x0 = x0 - 0.02, y0 = y0 - 0.01, x1 = x0 + 0.02, y1 = y0 + 0.01 })
+    TestRunner:assertEqual(pick.words .. " " .. pick.unit, "1 word")
+    TestRunner:assertTrue(closely(pick.frame, rows[2][2]), round(pick.frame))
+    -- a frame around the plot is no mere words, whatever is written under it
+    pick = view:fitted({ x0 = 0.18, y0 = 0.53, x1 = 0.62, y1 = 0.79 })
+    TestRunner:assertEqual(tostring(pick.words) .. " " .. tostring(pick.around), "nil nil")
+    looksLike(nil)
+end)
+
+TestRunner:test("what a first touch would wait for is worked out before it, a step at a time", function()
+    printed()
+    local view = PageCapture.open(pdf())
+    drawings = {}
+    TestRunner:assertTrue(view:ahead(), "the picture that is looked at")
+    TestRunner:assertEqual(#drawings, 1)
+    TestRunner:assertFalse(view:ahead(), "and its words: nothing more to do")
+    local PageWords = require("koassistant.ui.page_words")
+    local read = PageWords.read
+    PageWords.read = function() error("read again") end
+    local word = view:wordAt(0.2, 0.082)
+    PageWords.read = read
+    TestRunner:assertTrue(word ~= nil)
+    TestRunner:assertEqual(#drawings, 1)
+    -- a picture opened as a book has nothing to find
+    local picture_file = pdf()
+    picture_file.document.is_pic = true
+    TestRunner:assertFalse(PageCapture.open(picture_file):ahead())
+    TestRunner:assertEqual(#drawings, 1)
+    view:free()
+    looksLike(nil)
+end)
+
+TestRunner:test("the words of a flowing book are read as the screen shows them, under KOReader's line", function()
+    local before = alive
+    local page = PrintPage.new(1000, 1360)
+    local rows = page:paragraph(60, 200, { { 4, 6, 3, 5, 2, 8 }, { 5, 2, 7, 3, 6, 4 }, { 3, 4 } })
+    looksLike(page.at)
+    local ui = epub()
+    ui.document._document.getImageDataFromPosition = function() return nil end
+    local view = PageCapture.open(ui)
+    local b = rows[2][3]
+    local found = view:find((b.l + b.r) / 2000, (b.t + b.b) / 2 / 1360)
+    TestRunner:assertEqual(kinds(found), "word* line paragraph")
+    TestRunner:assertTrue(math.abs(found.boxes[1].x0 * 1000 - b.l) < 1.1 and math.abs(found.boxes[1].y0 * 1360 - b.t) < 1.1, round(found.boxes[1]))
+    local cut = ui.document.last
+    TestRunner:assertEqual(cut.w .. "x" .. cut.h, "1000x1400", "drawn with the line")
+    view:free()
+    TestRunner:assertEqual(alive, before)
+    -- drawn by a page that fails: no words, and nothing leaks
+    ui.document._document.drawCurrentPage = function() error("no page") end
+    view = PageCapture.open(ui)
+    TestRunner:assertEqual(view:find(0.5, 0.5), nil)
+    TestRunner:assertEqual(alive, before)
+    looksLike(nil)
 end)
 
 TestRunner:test("a comic's panel is KOReader's: by its switch for panels, or by the kind of file", function()
@@ -540,6 +801,117 @@ TestRunner:test("a part of a picture file is cut from the picture: KOReader's en
     ui.document._document.openPage = function() error("no more frames") end
     local none, err = PageCapture.take(view, { frame = Frame.whole() })
     TestRunner:assertEqual(tostring(none) .. " " .. err, "nil draw")
+end)
+
+-- What was painted on a picture: { x, y, w, h, color }, .. by the name of the call
+local function painted(bb, name)
+    local list = {}
+    for _idx, d in ipairs(bb.did) do if d[1] == name then list[#list + 1] = { d[2], d[3], d[4], d[5], color = d[6] } end end
+    return list
+end
+
+TestRunner:test("a word goes out large enough for every model, and says that it is one", function()
+    local rows = printed()
+    local view = PageCapture.open(pdf())
+    local pick = PageCapture.take(view, view:find(middle(rows[2][4])))
+    local r = pick.record
+    TestRunner:assertEqual(r.kind .. " " .. r.unit .. " " .. r.words .. " " .. tostring(r.lines), "area word 1 nil")
+    TestRunner:assertTrue(r.h >= PageCapture.SMALLEST and r.w > r.h, r.w .. "x" .. r.h)
+    TestRunner:assertEqual(pick.place.page, 7)
+    pick.bb:free()
+    pick = PageCapture.take(view, { frame = { x0 = 0.2, y0 = 0.55, x1 = 0.6, y1 = 0.75 }, unit = "figure" })
+    TestRunner:assertEqual(pick.record.unit .. " " .. tostring(pick.record.words) .. " " .. tostring(pick.around), "figure nil nil")
+    pick.bb:free()
+    looksLike(nil)
+end)
+
+TestRunner:test("somebody else's words in a picture go under the paper beside them", function()
+    local rows = printed()
+    local view = PageCapture.open(pdf())
+    -- a passage from a line's end to the next one's second word: most of both lines is not in it
+    local what = view:between(view:wordAt(middle(rows[2][8])), view:wordAt(middle(rows[3][2])))
+    local pick = PageCapture.take(view, what)
+    local over = painted(pick.bb, "paintRectRGB32")
+    TestRunner:assertTrue(#what.out >= 12, #what.out .. " words are out")
+    TestRunner:assertEqual(#over, #what.out)
+    for _idx, o in ipairs(over) do
+        TestRunner:assertTrue(o[1] >= 0 and o[2] >= 0 and o[1] + o[3] <= pick.bb.w and o[2] + o[4] <= pick.bb.h, "inside the picture")
+        TestRunner:assertEqual(o.color.at, (o[1] + o[3] - 1) .. "," .. (o[2] + o[4] - 1), "its lightest corner is the paper")
+    end
+    TestRunner:assertEqual(#painted(pick.bb, "paintRect"), 0)
+    pick.bb:free()
+    -- a KOReader from before 2024.11 paints greys alone
+    local paint = Buffer.paintRectRGB32
+    Buffer.paintRectRGB32 = nil
+    pick = PageCapture.take(view, what)
+    Buffer.paintRectRGB32 = paint
+    over = painted(pick.bb, "paintRect")
+    TestRunner:assertEqual(#over .. " " .. type(over[1].color.a), #what.out .. " number")
+    pick.bb:free()
+    looksLike(nil)
+end)
+
+TestRunner:test("a word's lines are a picture of their own, with a box around the word", function()
+    local before = alive
+    local rows = printed()
+    local ui = pdf()
+    local view = PageCapture.open(ui)
+    local paint, red = Buffer.paintRectRGB32, {}
+    Buffer.paintRectRGB32 = function(self, x, y, w, h, color)
+        if color.r then red[#red + 1] = { x, y, w, h, bb = self } end
+        return paint(self, x, y, w, h, color)
+    end
+    local pick = PageCapture.take(view, view:find(middle(rows[2][4])))
+    pick.bb:free()
+    TestRunner:assertEqual(#red, 0, "the word alone has none")
+    local lines = pick.around(1, 1)
+    TestRunner:assertEqual(lines.unit .. " " .. lines.words .. " " .. lines.lines .. " " .. lines.kind, "word 1 1 area")
+    TestRunner:assertTrue(lines.id ~= pick.record.id and lines.h > pick.record.h and lines.w > 4 * pick.record.w, lines.w .. "x" .. lines.h)
+    TestRunner:assertEqual(#red, 4, "its four sides")
+    for _idx, side in ipairs(red) do
+        TestRunner:assertTrue(side[1] > 0 and side[2] > 0 and side[1] + side[3] < lines.w and side[2] + side[4] < lines.h, table.concat(side, " "))
+        TestRunner:assertTrue(math.min(side[3], side[4]) >= 2, "seen on a small screen too")
+    end
+    -- a passage over two lines: a box for each
+    red = {}
+    pick = PageCapture.take(view, view:between(view:wordAt(middle(rows[2][8])), view:wordAt(middle(rows[3][2]))))
+    pick.bb:free()
+    lines = pick.around(1, 1)
+    TestRunner:assertEqual(#red .. " " .. lines.lines .. " " .. lines.words, "8 2 4")
+    -- a word with nothing around it, and a page that is gone
+    pick = PageCapture.take(view, view:find(middle(rows[8][1])))
+    pick.bb:free()
+    TestRunner:assertEqual(pick.around(2, 2), nil)
+    pick = PageCapture.take(view, view:find(middle(rows[2][4])))
+    pick.bb:free()
+    ui.document = pdf().document
+    TestRunner:assertEqual(pick.around(1, 1), nil, "another book is open by now")
+    Buffer.paintRectRGB32 = paint
+    view:free()
+    TestRunner:assertEqual(alive, before, "nothing of it is left")
+    looksLike(nil)
+end)
+
+TestRunner:test("the lines around a word of a flowing book can be had while the same piece of it is on the screen", function()
+    local page = PrintPage.new(1000, 1360)
+    local rows = page:paragraph(60, 200, { { 4, 6, 3, 5, 2, 8 }, { 5, 2, 7, 3, 6, 4 }, { 3, 4 } })
+    looksLike(page.at)
+    local ui = epub()
+    ui.document._document.getImageDataFromPosition = function() return nil end
+    local b, pos = rows[2][3], 5000
+    ui.document.getCurrentPos = function() return pos end
+    local view = PageCapture.open(ui)
+    local pick = PageCapture.take(view, view:find((b.l + b.r) / 2000, (b.t + b.b) / 2 / 1360))
+    pick.bb:free()
+    TestRunner:assertEqual(pick.around(1, 1).unit, "word")
+    pos = 6000
+    TestRunner:assertEqual(pick.around(1, 1), nil, "the reader has turned the page")
+    pos = 5000
+    screen.w = 1200
+    TestRunner:assertEqual(pick.around(1, 1), nil, "or the screen")
+    screen.w = 1000
+    TestRunner:assertTrue(pick.around(1, 1) ~= nil)
+    looksLike(nil)
 end)
 
 TestRunner:test("the whole page says so, by a hair too", function()
@@ -782,6 +1154,39 @@ TestRunner:test("the same picture is drawn again: from the open book, or from it
     TestRunner:assertEqual(alive, before, "nothing of it is left")
 end)
 
+TestRunner:test("what was painted over, and the box around a word, are remembered and drawn again", function()
+    local rows = printed()
+    local ui = pdf()
+    local view = PageCapture.open(ui)
+    local what = view:between(view:wordAt(middle(rows[2][8])), view:wordAt(middle(rows[3][2])))
+    local pick = PageCapture.take(view, what)
+    pick.bb:free()
+    local lines = pick.around(1, 1)
+    TestRunner:assertEqual(#pick.record.at.out .. " " .. tostring(pick.record.at.mark), #what.out .. " nil")
+    TestRunner:assertEqual(#lines.at.mark, 2)
+    for _idx, f in ipairs({ pick.record.at.out[1], lines.at.mark[2] }) do
+        for _k, key in ipairs({ "x0", "y0", "x1", "y1" }) do
+            TestRunner:assertTrue(#tostring(f[key]) <= 7, "no more figures than a picture can show: " .. f[key])
+        end
+    end
+    local paint, over, red = Buffer.paintRectRGB32, 0, 0
+    Buffer.paintRectRGB32 = function(self, x, y, w, h, color)
+        if color.r then red = red + 1 else over = over + 1 end
+        return paint(self, x, y, w, h, color)
+    end
+    TestRunner:assertTrue(PageCapture.again(remembered(pick.record), "/b/paper.pdf", ui) ~= nil)
+    TestRunner:assertEqual(over .. " " .. red, #what.out .. " 0")
+    over = 0
+    TestRunner:assertTrue(PageCapture.again(remembered(lines), "/b/paper.pdf", ui) ~= nil)
+    TestRunner:assertEqual(red, 8)
+    Buffer.paintRectRGB32 = paint
+    -- (a chat from before there were any)
+    pick = PageCapture.take(view, { frame = { x0 = 0.1, y0 = 0.25, x1 = 0.6, y1 = 0.5 } })
+    TestRunner:assertEqual(tostring(pick.record.at.out) .. " " .. tostring(pick.record.at.mark), "nil nil")
+    pick.bb:free()
+    looksLike(nil)
+end)
+
 TestRunner:test("nothing is drawn from a file that is gone, locked, or another one by now", function()
     local answer, closed = nil, 0
     standIn("libs/libkoreader-lfs", { attributes = function(path) return path ~= "/b/gone.pdf" and "file" or nil end })
@@ -855,8 +1260,8 @@ TestRunner:test("it opens on the page, whole and centred, with nothing framed", 
 end)
 
 TestRunner:test("the line above the page promises only what a tap finds there", function()
-    TestRunner:assertEqual(PagePicker.helpText("empty", "part"), "Drag across what you want. A tap on a picture or a table frames it.")
-    TestRunner:assertEqual(PagePicker.helpText("empty", "picture"), "Drag across what you want. A tap on a picture takes that picture.")
+    TestRunner:assertEqual(PagePicker.helpText("empty", "part"), "Tap a word, a picture or a table, or drag across what you want.")
+    TestRunner:assertEqual(PagePicker.helpText("empty", "picture"), "Tap a word or a picture, or drag across what you want.")
     TestRunner:assertEqual(PagePicker.helpText("empty", nil), "Drag across what you want.")
     -- a page of the file, a flowing one, a picture opened as a book
     TestRunner:assertEqual(PageCapture.open(pdf()).finds, "part")
@@ -967,6 +1372,209 @@ TestRunner:test("a tap: what is there, else the nearest point of a frame the rea
     p:onPageTap(nil, { pos = Geom:new{ x = x, y = y } })
     TestRunner:assertEqual(p.frame, before, "a tap beside the page is none")
     p:close()
+end)
+
+local function drawnOn(p, name)
+    local target, list = BB.new(1000, 1400), {}
+    p:paintPage(target)
+    for _idx, d in ipairs(target.did) do if d[1] == name then list[#list + 1] = d end end
+    return list
+end
+
+TestRunner:test("a tap on a word takes it at once; its line can be taken in its place", function()
+    local rows = printed()
+    local p = open(pdf())
+    p:onPageTap(nil, { pos = at(p, middle(rows[2][3])) })
+    TestRunner:assertEqual(#picks .. " " .. picks[1].record.unit .. " " .. picks[1].record.words, "1 word 1")
+    TestRunner:assertTrue(closely(p.frame, rows[2][3]) and p.frame == p.picked.frame, "framed as small as it is: " .. round(p.frame))
+    TestRunner:assertEqual(p.state, "guessed")
+    TestRunner:assertEqual(shown[1], p, "the screen stays open under what follows")
+    p:choose(picks[1].what.choices[2])
+    TestRunner:assertEqual(#picks .. " " .. picks[2].record.unit .. " " .. picks[2].record.words, "2 line 9")
+    TestRunner:assertEqual(p.frame, p.picked.frame)
+    button(p, "Use this area").callback()
+    TestRunner:assertEqual(picks[3].record.unit, "line", "the button takes what is framed, as what it is")
+    p:close()
+    looksLike(nil)
+end)
+
+TestRunner:test("the frame of a small thing leaves it to be seen: its points stand beside it, what is out is faded", function()
+    local rows = printed()
+    screen.w, screen.h = 600, 800
+    local p = open(pdf())
+    p:onPageTap(nil, { pos = at(p, middle(rows[2][3])) })
+    local f = p:onScreen(p.frame)
+    TestRunner:assertTrue(f.w < 42 and f.h < 42, "no larger than three of its points")
+    local points = 0
+    for _idx, d in ipairs(drawnOn(p, "paintRect")) do
+        if d[4] == 14 and d[5] == 14 then
+            points = points + 1
+            TestRunner:assertTrue(d[2] + 14 <= f.x or d[2] >= f.x + f.w or d[3] + 14 <= f.y or d[3] >= f.y + f.h, table.concat({ d[2], d[3] }, " "))
+        end
+    end
+    TestRunner:assertEqual(points, 4, "its corners alone")
+    -- a passage: the words beside it in its lines are faded too
+    p:choose(p.view:between(p.view:wordAt(middle(rows[2][8])), p.view:wordAt(middle(rows[3][2]))))
+    TestRunner:assertEqual(#drawnOn(p, "lightenRect"), 4 + #p.picked.out)
+    p:close()
+    screen.w, screen.h = 1000, 1400
+    looksLike(nil)
+end)
+
+TestRunner:test("a long press shows the word under the finger and takes it when the finger is up", function()
+    local rows = printed()
+    local ui = pdf{ getPanelFromPage = function() return plot end }
+    local p = open(ui)
+    p:onHoldStart(nil, { pos = at(p, middle(rows[2][3])) })
+    TestRunner:assertEqual(#picks .. " " .. #drawnOn(p, "darkenRect") .. " " .. #drawnOn(p, "paintRect"), "0 1 0", "grey, without a frame")
+    p:onHoldEnd(nil, { pos = at(p, middle(rows[2][3])) })
+    TestRunner:assertEqual(#picks .. " " .. picks[1].record.unit .. " " .. #picks[1].what.choices, "1 word 3", "with all that a tap there can mean")
+    TestRunner:assertEqual(#drawnOn(p, "darkenRect"), 0)
+    -- a word of a drawing: a tap means the drawing, a long press the word
+    p:onPageTap(nil, { pos = at(p, middle(rows[9][1])) })
+    TestRunner:assertEqual(picks[2].record.unit, "figure")
+    p:onHoldStart(nil, { pos = at(p, middle(rows[9][1])) })
+    p:onHoldEnd(nil, { pos = at(p, middle(rows[9][1])) })
+    TestRunner:assertEqual(picks[3].record.unit .. " " .. #picks[3].what.choices, "word 3")
+    p:close()
+    -- KOReader before 2024.11 turns a selection over
+    local darken = Buffer.darkenRect
+    Buffer.darkenRect = nil
+    p = open(ui)
+    p:onHoldStart(nil, { pos = at(p, middle(rows[2][3])) })
+    TestRunner:assertEqual(#drawnOn(p, "invertRect"), 1)
+    Buffer.darkenRect = darken
+    p:close()
+    looksLike(nil)
+end)
+
+TestRunner:test("a long press goes from word to word while the finger stays down, forwards and back", function()
+    local rows = printed()
+    local p = open(pdf())
+    local from = at(p, middle(rows[2][6]))
+    p:onHoldStart(nil, { pos = from })
+    local function to(b)
+        now = now + 1
+        p:onHoldMove(nil, { pos = at(p, middle(b)), start_pos = from })
+        return p.picked.words .. " in " .. #drawnOn(p, "darkenRect")
+    end
+    TestRunner:assertEqual(to(rows[2][8]), "3 in 1")
+    TestRunner:assertEqual(to(rows[3][2]), "6 in 2", "into the next line")
+    TestRunner:assertEqual(to(rows[2][5]), "2 in 1", "and back over the first word")
+    -- in the white beside a line it is still about that line
+    now = now + 1
+    local end_of = rows[4][3]
+    p:onHoldMove(nil, { pos = at(p, (end_of.r + 60) / 600, (end_of.t + end_of.b) / 2 / 800), start_pos = from })
+    TestRunner:assertEqual(p.picked.words, 4 + 9 + 3)
+    -- in a picture on the way it stays at the last word
+    now = now + 1
+    p:onHoldMove(nil, { pos = at(p, 0.4, 0.65), start_pos = from })
+    TestRunner:assertEqual(p.picked.words, 16)
+    p:onHoldEnd(nil, { pos = at(p, middle(rows[3][2])) })
+    TestRunner:assertEqual(#picks .. " " .. tostring(picks[1].record.unit) .. " " .. picks[1].record.words, "1 nil 6")
+    TestRunner:assertEqual(picks[1].what.choices, nil, "from here to there: nothing to choose")
+    -- back on the word it began with: that word, with its choices
+    p:onHoldStart(nil, { pos = from })
+    to(rows[2][8])
+    p:onHoldEnd(nil, { pos = from })
+    TestRunner:assertEqual(#picks .. " " .. picks[2].record.unit .. " " .. #picks[2].what.choices, "2 word 3")
+    p:close()
+    looksLike(nil)
+end)
+
+TestRunner:test("a long press beside the words draws, and in a frame the reader drew it moves that frame", function()
+    local rows = printed()
+    local p = open(pdf())
+    p:onHoldStart(nil, { pos = at(p, 0.15, 0.65) })
+    TestRunner:assertEqual(p.drag, nil, "nothing is shown yet")
+    now = now + 1
+    p:onHoldMove(nil, { pos = at(p, 0.5, 0.7), start_pos = at(p, 0.15, 0.65) })
+    p:onHoldEnd(nil, { pos = at(p, 0.65, 0.79) })
+    near(p.frame, { 0.15, 0.65, 0.65, 0.79 }, "a frame, around the lower part of the plot and its label")
+    TestRunner:assertEqual(#picks .. " " .. p.state, "0 drawn")
+    -- in its middle stands a word of the label
+    local x, y = middle(rows[9][1])
+    p:onHoldStart(nil, { pos = at(p, x, y - 0.03) })
+    now = now + 1
+    p:onHoldMove(nil, { pos = at(p, x, y - 0.13), start_pos = at(p, x, y - 0.03) })
+    p:onHoldEnd(nil, { pos = at(p, x, y - 0.13) })
+    near(p.frame, { 0.15, 0.55, 0.65, 0.69 }, "it went along")
+    TestRunner:assertEqual(#picks, 0)
+    -- a long press alone, in its middle on a word: about that word
+    drag(p, at(p, 0.05, 0.05), at(p, 0.9, 0.2))
+    p:onHoldStart(nil, { pos = at(p, middle(rows[2][5])) })
+    p:onHoldEnd(nil, { pos = at(p, middle(rows[2][5])) })
+    TestRunner:assertEqual(#picks .. " " .. picks[1].record.unit, "1 word")
+    p:close()
+    looksLike(nil)
+end)
+
+TestRunner:test("a drawn frame goes to whole words when the finger is up; one the reader moves stays where it is put", function()
+    local rows = printed()
+    local p = open(pdf())
+    -- through the middle of 2.2 and just past the middle of 3.5
+    local x0, y0 = middle(rows[2][2])
+    local x1, y1 = middle(rows[3][5])
+    drag(p, at(p, x0 - 0.01, y0 - 0.008), at(p, x1 + 0.01, y1 + 0.008))
+    TestRunner:assertEqual(p.state .. " " .. #picks, "drawn 0", "it waits for the button")
+    TestRunner:assertTrue(p.picked.words >= 6 and #p.picked.boxes == 2, p.picked.words .. " words")
+    TestRunner:assertTrue(p.frame.x0 * 600 < rows[2][2].l and p.frame.x0 * 600 > rows[2][1].r - 4, "its side stands before a word: " .. round(p.frame))
+    button(p, "Use this area").callback()
+    TestRunner:assertEqual(picks[1].record.words, p.picked.words)
+    TestRunner:assertEqual(picks[1].record.unit, nil)
+    -- its left side, moved into the middle of a word
+    local f = p.frame
+    drag(p, at(p, f.x0, (f.y0 + f.y1) / 2), at(p, x0, (f.y0 + f.y1) / 2))
+    TestRunner:assertTrue(math.abs(p.frame.x0 - x0) < 0.003, round(p.frame))
+    TestRunner:assertEqual(p.picked, nil)
+    button(p, "Use this area").callback()
+    TestRunner:assertEqual(tostring(picks[2].record.unit) .. " " .. tostring(picks[2].record.words) .. " " .. #painted(picks[2].bb, "paintRectRGB32"), "nil nil 0",
+        "a part of the page as it is")
+    p:close()
+    looksLike(nil)
+end)
+
+TestRunner:test("a tap in the middle of a drawn frame is about what is there, on one of its points it moves that point", function()
+    local rows = printed()
+    local p = open(pdf())
+    drag(p, at(p, 0.05, 0.05), at(p, 0.9, 0.38))
+    p:onPageTap(nil, { pos = at(p, middle(rows[2][3])) })
+    TestRunner:assertEqual(#picks .. " " .. picks[1].record.unit, "1 word")
+    drag(p, at(p, 0.05, 0.05), at(p, 0.9, 0.38))
+    local before = p.frame
+    -- (a word stands there too)
+    p:onPageTap(nil, { pos = at(p, before.x0 + 0.02, before.y0 + 0.015) })
+    TestRunner:assertEqual(#picks, 1)
+    near(p.frame, { before.x0 + 0.02, before.y0 + 0.015, before.x1, before.y1 }, "the corner")
+    p:close()
+    looksLike(nil)
+end)
+
+TestRunner:test("the page is looked at while the reader does, not while a finger is down and not once the screen is closed", function()
+    printed()
+    local p = open(pdf())
+    drawings = {}
+    p:onShow()
+    TestRunner:assertEqual(#later .. " " .. #drawings, "1 0")
+    local function next_step() table.remove(later, 1)() end
+    p:onDragMove(nil, { pos = at(p, 0.3, 0.3), start_pos = at(p, 0.2, 0.2) })
+    next_step()
+    TestRunner:assertEqual(#later .. " " .. #drawings, "1 0", "later: the finger comes first")
+    p:onDragEnd(nil, { pos = at(p, 0.3, 0.3) })
+    drawings = {}
+    p.view:free()
+    next_step()
+    TestRunner:assertEqual(#later .. " " .. #drawings, "1 1", "the picture of the page")
+    next_step()
+    TestRunner:assertEqual(#later .. " " .. #drawings, "0 1", "then its words, and that is all")
+    p:close()
+    p = open(pdf())
+    p:onShow()
+    drawings = {}
+    p:close()
+    next_step()
+    TestRunner:assertEqual(#later .. " " .. #drawings, "0 0")
+    looksLike(nil)
 end)
 
 TestRunner:test("a tap on a picture of a flowing book takes it at once", function()
@@ -1339,6 +1947,24 @@ TestRunner:test("with keys and no touch: one corner, then the other, then the pi
     p:onClose()
     TestRunner:assertEqual(cancelled, 1)
     touch, keys, dpad = true, false, false
+end)
+
+TestRunner:test("with keys the frame goes to whole words too, unless it is all of the page", function()
+    touch, keys, dpad = false, true, true
+    local rows = printed()
+    local p = open(pdf())
+    press(p, "Press")
+    press(p, "Press")
+    TestRunner:assertEqual(picks[1].record.kind .. " " .. tostring(picks[1].record.words), "page nil")
+    p:onClose()
+    p = open(pdf(), { frame = { x0 = middle(rows[2][2]) - 0.01, y0 = rows[2][2].t / 800, x1 = rows[2][5].r / 600, y1 = rows[2][2].b / 800 } })
+    TestRunner:assertEqual(p.state, "key_tl")
+    press(p, "Press")
+    press(p, "Press")
+    TestRunner:assertEqual(picks[1].record.kind .. " " .. picks[1].record.words, "area 4")
+    p:onClose()
+    touch, keys, dpad = true, false, false
+    looksLike(nil)
 end)
 
 TestRunner:test("with keys and a touch screen the keys work the buttons, as in every window of KOReader's", function()
