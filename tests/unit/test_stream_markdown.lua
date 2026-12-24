@@ -98,6 +98,7 @@ package.loaded["koassistant.ui.chatgptviewer"] = {
     -- the whole conversion, for a text the pieces gave up on
     markdownHtml = function(text) whole_texts[#whole_texts + 1] = text; return "<pre>" .. text .. "</pre>" end,
     viewerCSS = function() return "" end,
+    thinkingHtml = RealViewer.thinkingHtml,   -- the look of a model's thinking, pure
     extractCarryAnchor = function(s) return s:match("^(%S+%s+%S+%s+%S+)") end,
     dictionaryPlainText = RealViewer.dictionaryPlainText,   -- the window's own rule, pure
 }
@@ -420,6 +421,62 @@ TestRunner:test("convert: the finished part is converted once, the tail again ea
     TestRunner:assertEqual(kept.text, "Fine.\n\n")
 end)
 
+TestRunner:test("convert: what stands under the words is drawn apart from them (B903)", function()
+    rendered_texts, whole_texts = {}, {}
+    local kept = { text = "", html = "" }
+    local opts = { features = {}, text_align = "auto" }
+    local answer = "One.\n\nTwo **bo"
+    local function draw(under)
+        local plain = require("koassistant.request.stream_activity").plain(answer, under)
+        return SM.convert(kept, plain, opts, { answer = answer, under = under })
+    end
+    local search = { kind = "search", head = "Searching <the web>:", text = "• a_b *c*\nFound: x & y" }
+    local thinking = { kind = "thinking", head = "Thinking:", text = "It *is*.\n\nThe tail **op" }
+    TestRunner:assertEqual(draw({ search, thinking, { kind = "waiting", head = "Thinking ..", text = "Why <so>." } }),
+        "<p>One.\n\n</p><p>Two **bo**</p>"
+        .. '<p class="koa-doing">Searching &lt;the web&gt;:</p>\n<p class="koa-lines">• a_b *c*\nFound: x &amp; y</p>'
+        .. '\n<p class="koa-doing">Thinking:</p><div class="koa-thinking" style="margin-left:1em"><p>It *is*.\n\n</p><p>The tail **op**</p></div>'
+        .. "\n<p>Thinking ..</p>\n<p>Why &lt;so&gt;.</p>",
+        "the answer's own blocks; the plugin's lines as words, never Markdown; the thinking converted, its open mark closed")
+    TestRunner:assertEqual(kept.text, "One.\n\n", "the answer's finished part is kept as before")
+    TestRunner:assertEqual(kept.thinking.text, "It *is*.\n\n", "and the thinking's in a place of its own")
+    -- more thinking: neither finished part is converted again
+    rendered_texts = {}
+    thinking.text = "It *is*.\n\nThe tail **open** now."
+    draw({ thinking })
+    TestRunner:assertEqual(table.concat(rendered_texts, "|"), "Two **bo**|The tail **open** now.", "the two tails alone")
+    -- the next words take it all away, and the answer goes on from its kept part
+    answer = "One.\n\nTwo **bold**.\n\nThree"
+    rendered_texts = {}
+    TestRunner:assertEqual(draw({}), "<p>One.\n\n</p><p>Two **bold**.\n\n</p><p>Three</p>", "the answer alone")
+    TestRunner:assertEqual(#rendered_texts, 2, "its first part not again")
+    TestRunner:assertEqual(#whole_texts, 0, "and never all of it")
+end)
+
+TestRunner:test("a text of thinking that the library fails on stands there as words", function()
+    local kept = { text = "", html = "" }
+    failing_piece = "breaks"
+    local html = SM.convert(kept, "", { features = {} }, { answer = "One", under = {
+        { kind = "thinking", head = "Thinking:", text = "This breaks <it>." } } })
+    failing_piece = nil
+    TestRunner:assertTrue(html:find("<p>One</p>", 1, true) == 1, "the answer is as it was: " .. html)
+    TestRunner:assertTrue(html:find("<p>This breaks &lt;it&gt;.</p></div>", 1, true) ~= nil, html)
+end)
+
+TestRunner:test("the look of thinking: one style for the streaming window and Show Reasoning's, set in on the side its lines begin", function()
+    local look = RealViewer.thinkingHtml
+    TestRunner:assertEqual(look("<p>a</p>", "a"), '<div class="koa-thinking"><p>a</p></div>', "a window of its own")
+    TestRunner:assertEqual(look("<p>a</p>", "a", true), '<div class="koa-thinking" style="margin-left:1em"><p>a</p></div>')
+    TestRunner:assertEqual(look("<p>x</p>", "\217\130\216\167\217\132 \216\167\217\132\217\136\217\132\216\175", true),
+        '<div class="koa-thinking" style="margin-right:1em"><p>x</p></div>', "right to left")
+    local css = RealViewer.viewerCSS("auto", {}, "<p>a</p>")
+    for _idx, rule in ipairs({ "p%.koa%-doing {%s+font%-weight: bold;", "p%.koa%-lines {.-white%-space: pre%-line;",
+            "div%.koa%-thinking {%s+font%-style: italic;%s+color: #222;",
+            "div%.koa%-thinking p, div%.koa%-thinking li {%s+white%-space: pre%-line;" }) do
+        TestRunner:assertTrue(css:find(rule) ~= nil, "in the style sheet: " .. rule)
+    end
+end)
+
 TestRunner:test("the pieces give the whole conversion's HTML through the real pipeline (where the app is installed)", function()
     local md_path = "/Applications/KOReader.app/Contents/koreader/frontend/apps/filemanager/lib/md.lua"
     local probe = io.open(md_path, "r")
@@ -611,7 +668,7 @@ TestRunner:test("the stream handler: the Markdown view where the plain widget's 
     f:close()
     TestRunner:assertTrue(src:find("inputtext_class = markdown_stream and StreamMarkdown or StreamText", 1, true) ~= nil, "the class by setting")
     TestRunner:assertTrue(src:find("if iw and iw.markdown_stream then return iw:capturePosition() end", 1, true) ~= nil, "the capture")
-    TestRunner:assertTrue(src:find("iw.follow = auto_scroll_active\n                    iw.waiting = pause.frame\n                    iw:setText(display)", 1, true) ~= nil, "the tick")
+    TestRunner:assertTrue(src:find("iw.follow = auto_scroll_active\n                    iw.waiting = parts and parts.waiting\n                    iw:setText(display, parts)", 1, true) ~= nil, "the tick")
     TestRunner:assertTrue(src:find("if stw and stw.htmlbox_widget then return stw.htmlbox_widget.page_number end", 1, true) ~= nil, "the hooks' position")
     TestRunner:assertTrue(src:find("not hidden_streaming or false", 1, true) ~= nil, "never for a hidden stream")
     local g = assert(io.open(PLUGIN_DIR .. "/koassistant/request/gpt_query.lua", "r"))

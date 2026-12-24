@@ -2110,6 +2110,89 @@ TestRunner:test("liveSpoilerLine: substitutes the live position when stats allow
     TestRunner:assertEqual(line:find("{reading_progress}", 1, true), nil, "placeholder resolved")
 end)
 
+-- hidesThinking (B903): whether the streaming window keeps a model's thinking off
+-- the screen. The rule is the one that stops a request's notes at the reader's
+-- place; a chat about a saved result and a request of no book show it.
+TestRunner:test("hidesThinking: a request that keeps to the reader's place in a book, and no other", function()
+    local BookSettings = require("koassistant.books.book_settings")
+    local function book(values)
+        return { readSetting = function(_self, key) return values and values[key] end }
+    end
+    local function reading(values) return { document = { file = "/tmp/x.epub" }, doc_settings = book(values) } end
+    local cases = {
+        { "a book chat, nothing set", { is_book_context = true }, reading(), true },
+        { "a highlight's action", {}, reading(), true },
+        { "protection off for this chat", { is_book_context = true, _spoiler_free_active = false }, reading(), false },
+        { "on for this chat, off for all books", { _spoiler_free_active = true, spoiler_free_chat = false }, reading(), true },
+        { "off for all books", { spoiler_free_chat = false }, reading(), false },
+        { "off for this book", {}, reading({ [BookSettings.KEY_SPOILER_FREE] = false }), false },
+        { "a finished book", {}, reading({ summary = { status = "complete" } }), false },
+        { "a general chat with a book open", { is_general_context = true }, reading(), false },
+        { "a library run about its first book",
+            { is_library_context = true, book_metadata = { file = "/tmp/x.epub" } }, reading(), false },
+        { "a chat about a saved result", { is_book_context = true, _spoiler_live = false }, reading(), false },
+        { "words selected in a general chat's window", { _xray_entry_book = false }, reading(), false },
+        { "no book at all", {}, nil, false },
+        { "an analysis of the whole book", { _complete_analysis = true }, reading(), false },
+    }
+    for _i, case in ipairs(cases) do
+        TestRunner:assertEqual(BookToolRunner.hidesThinking({ features = case[2] }, case[3]), case[4], case[1])
+    end
+    TestRunner:assertEqual(BookToolRunner.hidesThinking(nil, nil), false, "no settings at all")
+    -- a scope the reader agreed to past their place: asked, never used up here
+    local features = { _spoiler_live = true, _spoiler_scope_consent = true }
+    TestRunner:assertEqual(BookToolRunner.hidesThinking({ features = features }, reading()), false, "a scope past the place")
+    TestRunner:assertEqual(features._spoiler_scope_consent, true, "the consent is the spoiler line's to take")
+end)
+
+TestRunner:test("hidesThinking: a request about another book follows that book, not the open one", function()
+    local saved = package.loaded["koassistant.storage.doc_settings"]
+    local asked
+    package.loaded["koassistant.storage.doc_settings"] = setmetatable({ resolve = function(file)
+        asked = file
+        return { readSetting = function(_self, key) return key == "summary" and { status = "complete" } or nil end }
+    end }, { __index = saved })
+    local ui = { document = { file = "/tmp/x.epub" }, doc_settings = { readSetting = function() return nil end } }
+    local ok, open, other = pcall(function()
+        return BookToolRunner.hidesThinking({ features = {} }, ui),
+            BookToolRunner.hidesThinking({ features = { _xray_entry_book = "/tmp/y.epub" } }, ui)
+    end)
+    package.loaded["koassistant.storage.doc_settings"] = saved
+    TestRunner:assertTrue(ok, tostring(open))
+    TestRunner:assertEqual(open, true, "the open book is protected")
+    TestRunner:assertEqual(asked, "/tmp/y.epub", "the other book's own settings are read")
+    TestRunner:assertEqual(other, false, "and it is finished")
+end)
+
+TestRunner:test("queryWith tells the streaming window on the copy that is sent, in every round of a search too", function()
+    local ui = makeUi()
+    ui.document.file = "/tmp/x.epub"
+    ui.doc_settings = { readSetting = function() return nil end }
+    local sent
+    local function direct(_messages, cfg, callback) sent = cfg; callback(true, "fine") end
+    local ask = { { role = "user", content = "Who is Alice?" } }
+    local cfg = { provider = "perplexity", model = "m", features = { is_book_context = true } }
+    BookToolRunner.queryWith(direct, ask, cfg, function() end, nil, ui)
+    TestRunner:assertEqual(sent._hide_thinking, true, "a protected book")
+    TestRunner:assertEqual(cfg._hide_thinking, nil, "the chat's own settings are left alone: its next reply asks anew")
+    TestRunner:assertEqual(sent.features, cfg.features, "and shared but for that")
+    TestRunner:assertEqual(sent.model, "m")
+    cfg.features._spoiler_free_active = false
+    BookToolRunner.queryWith(direct, ask, cfg, function() end, nil, ui)
+    TestRunner:assertEqual(sent, cfg, "protection off: nothing to tell, no copy")
+
+    -- the text search: its rounds and the answer's own request
+    local rounds = {}
+    local function searching(_messages, round_cfg, callback)
+        rounds[#rounds + 1] = round_cfg._hide_thinking or false
+        if #rounds == 1 then callback(true, searchCallAnswer("Alice")) else callback(true, "Alice saw a rabbit.") end
+    end
+    local gather = gatherConfig({ _tools_active = true, enable_book_text_extraction = true, _spoiler_free_active = true })
+    BookToolRunner.queryWith(searching, ask, gather, function() end, nil, ui)
+    TestRunner:assertTrue(#rounds >= 2, "a search and the answer: " .. #rounds)
+    for i, hides in ipairs(rounds) do TestRunner:assertEqual(hides, true, "round " .. i) end
+end)
+
 -- B416: on the Claude 5.5 family a replayed thinking block is valid only while the system
 -- prompt, the tools and every earlier message are unchanged (a 400 on accounts created from
 -- 2026-08-31). The interactive final pass used to swap the system instructions.

@@ -1203,6 +1203,8 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             -- still announced itself as quiz generation on the device
             hidden_streaming_label = config.features and config.features.hidden_streaming_label,
             hidden_streaming_note = config.features and config.features.hidden_streaming_note,
+            -- The model's thinking stays off the screen (BookToolRunner.hidesThinking)
+            hide_thinking = config._hide_thinking == true,
             -- The action's name for the window title (buildUnifiedRequestConfig
             -- sets it; a freeform question has none)
             request_title = config.features and config.features.loading_action_name,

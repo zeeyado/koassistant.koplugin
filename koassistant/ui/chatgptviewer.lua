@@ -1303,6 +1303,30 @@ p {
     margin: 0.5em 0;
 }
 
+/* What a model does while no words of its answer come, in the streaming
+   window (koassistant/request/stream_activity.lua): a heading, and under it,
+   set in, its searches or its thinking; and the window of Show Reasoning.
+   Thinking is italic and almost black, never a grey that is hard to read on
+   e-ink, and keeps its single line breaks, which Markdown would join. */
+p.koa-doing {
+    font-weight: bold;
+    margin: 0.5em 0 0.2em 0;
+}
+
+p.koa-lines {
+    margin: 0.2em 0 0.5em 1em;
+    white-space: pre-line;
+}
+
+div.koa-thinking {
+    font-style: italic;
+    color: #222;
+}
+
+div.koa-thinking p, div.koa-thinking li {
+    white-space: pre-line;
+}
+
 /* display math ($$ / \[ \]) rendered by koassistant_math.lua */
 p.koa-math {
     text-align: center;
@@ -1450,6 +1474,10 @@ local ChatGPTViewer = InputContainer:extend {
   -- `arg` to on_delete. Used by X-Ray to ask about its archived versions.
   delete_options = nil,
   delete_title = nil,
+
+  -- The text is a model's thinking (Show Reasoning): drawn as the streaming
+  -- window draws it, so that it is not taken for an answer (thinkingHtml)
+  thinking = false,
 
   -- Artifact viewer context (simple_view only)
   -- _info_text: pre-built multi-line string for Info popup (model, date, source, etc.)
@@ -1601,6 +1629,7 @@ function ChatGPTViewer:_markdownHtml(text)
     carry_occurrence = self._stream_carry_occurrence,
   })
   self._reply_break = reply_break
+  if self.thinking then return ChatGPTViewer.thinkingHtml(html_body, text) end
   return html_body
 end
 
@@ -1685,11 +1714,13 @@ function ChatGPTViewer:_plainWidget(display_text, width, height, dialog, font_si
   -- (a page of the plugin's own follows Font Size in this view too)
   local page = not dialog and self.full_page or nil
   if page then font_size = self.markdown_font_size end
+  local face = font_size and Font:getFace("x_smallinfofont", font_size) or self.text_face
+  if self.thinking then face = Font:getFace("NotoSans-Italic.ttf", face.orig_size) or face end
   local widget = ScrollTextWidget:new {
     text = display_text,
     -- `font_size`: another window's own size for this text (the minimal
     -- popup's); the view's face at that size
-    face = font_size and Font:getFace("x_smallinfofont", font_size) or self.text_face,
+    face = face,
     fgcolor = self.fgcolor,
     line_height = 0.2,  -- Denser than default 0.3 to match markdown view
     width = width,
@@ -7146,9 +7177,9 @@ end
 -- MD/TXT toggle for free. With no artifact callbacks the buttons stay minimal:
 -- Row 1 = Copy / Export / scroll, Row 2 = MD/TXT / Close.
 -- @param render_mode string|nil "markdown" forces markdown ON (Sources -- so the
---   [title](url) links stay tappable); "plain" forces it OFF (Reasoning -- preserves
---   its line breaks, matching the old plain-text viewer); nil follows the global
---   text-mode. Either way the user can still toggle MD/TXT in-viewer.
+--   [title](url) links stay tappable); "thinking" = a model's thinking, in the
+--   reader's View Mode and the look of its own; nil follows the global text-mode.
+--   Either way the user can still toggle MD/TXT in-viewer.
 function ChatGPTViewer:showToolTextViewer(title, text, export_basename, render_mode)
   -- Shallow-copy the config so forcing a mode never mutates the parent viewer's
   -- shared configuration (CLAUDE.md config-copy rule).
@@ -7159,8 +7190,6 @@ function ChatGPTViewer:showToolTextViewer(title, text, export_basename, render_m
   for k, v in pairs(parent_config.features or {}) do sub_config.features[k] = v end
   if render_mode == "markdown" then
     sub_config.features.render_markdown = true
-  elseif render_mode == "plain" then
-    sub_config.features.render_markdown = false
   end
   -- This window is a saved result's, whatever window it was opened from: a
   -- dictionary or translate window's flags gave it that window's rows
@@ -7179,6 +7208,7 @@ function ChatGPTViewer:showToolTextViewer(title, text, export_basename, render_m
     _plugin = self._plugin,
     configuration = sub_config,
     simple_view = true,
+    thinking = render_mode == "thinking",
     on_export = function()
       local PathChooser = require("ui/widget/pathchooser")
       local Export = require("koassistant.chat.export")
@@ -7224,12 +7254,15 @@ function ChatGPTViewer:showReasoningViewer()
     return
   end
 
-  -- Build the content to display
+  -- Build the content to display (a heading over each only where there are
+  -- several, as Show Sources has it)
   local content_parts = {}
   local has_viewable_content = false
 
-  for idx, entry in ipairs(entries) do
-    table.insert(content_parts, string.format("--- Response #%d ---\n", entry.msg_num))
+  for _idx, entry in ipairs(entries) do
+    if #entries > 1 then
+      table.insert(content_parts, string.format("## Response #%d\n\n", entry.msg_num))
+    end
 
     if entry.requested_only then
       -- OpenAI: reasoning was requested but not exposed
@@ -7249,9 +7282,7 @@ function ChatGPTViewer:showReasoningViewer()
 
   local title = has_viewable_content and _("AI Reasoning") or _("Reasoning Status")
 
-  -- Plain mode: reasoning traces can carry meaningful single line breaks that markdown
-  -- would collapse (the old TextViewer was always plain); user can still toggle to MD.
-  self:showToolTextViewer(title, table.concat(content_parts), _("reasoning"), "plain")
+  self:showToolTextViewer(title, table.concat(content_parts), _("reasoning"), "thinking")
 end
 
 -- Check if there's any response provenance (web sources / book lookups) to view
@@ -7888,7 +7919,7 @@ function ChatGPTViewer:showViewerSettings()
   if not self.simple_view and not as_buttons then
     table.insert(buttons, {
       {
-        text = _("Show Reasoning"),
+        text = require("koassistant.ui.window_buttons").menuText({ id = "show_reasoning" }, self),
         enabled_func = function()
           return self:hasReasoningContent()
         end,
@@ -8346,6 +8377,16 @@ function ChatGPTViewer.markdownBlocks(text, opts)
 end
 function ChatGPTViewer.markdownFinish(html_body, opts)
   return (finishHtml(standInViewer(opts), html_body, {}))
+end
+-- A model's thinking (the blocks of its Markdown, and its text) in the look
+-- that tells it from an answer; `set_in` = under a heading, a little to the
+-- side its lines begin on
+function ChatGPTViewer.thinkingHtml(blocks, text, set_in)
+  local style = ""
+  if set_in then
+    style = Bidi.mainDirection(text) == "rtl" and ' style="margin-right:1em"' or ' style="margin-left:1em"'
+  end
+  return '<div class="koa-thinking"' .. style .. ">" .. blocks .. "</div>"
 end
 -- Returns the style sheet and the folder its fonts are read from: a window
 -- built on this style sheet passes the folder as html_resource_directory

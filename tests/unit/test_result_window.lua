@@ -163,6 +163,35 @@ TestRunner:test("in a menu the Info button reads About this result…, the view 
         "the button's own words, as the caller worded them")
 end)
 
+TestRunner:test("Show Reasoning says that it may hold spoilers where the thinking stayed off the screen (B903)", function()
+    local ui = { document = { file = "/tmp/x.epub" }, doc_settings = { readSetting = function() return nil end } }
+    local function row(features) return WindowButtons.menuText({ id = "show_reasoning" }, { configuration = { features = features }, _ui = ui }) end
+    TestRunner:assertEqual(row({ is_book_context = true }), "Show Reasoning (may contain spoilers)", "a chat about a protected book")
+    TestRunner:assertEqual(row({ is_book_context = true, _spoiler_free_active = false }), "Show Reasoning", "protection off for the chat")
+    TestRunner:assertEqual(row({ is_general_context = true }), "Show Reasoning", "a general chat")
+    -- the gear of a window that has no More… reads the same words
+    TestRunner:assertTrue(viewer_src:find('menuText({ id = "show_reasoning" }, self)', 1, true) ~= nil, "the gear's row")
+end)
+
+TestRunner:test("the reasoning window: the text as the streaming window draws it, a heading over each only where there are several", function()
+    local function open(entries)
+        local got
+        ChatGPTViewer.showReasoningViewer({
+            original_history = { getReasoningEntries = function() return entries end },
+            showToolTextViewer = function(_self, title, text, base, mode) got = { title = title, text = text, base = base, mode = mode } end,
+        })
+        return got
+    end
+    local one = open({ { msg_num = 1, has_content = true, reasoning = "It *is*.\nSo." } })
+    TestRunner:assertEqual(one.text, "It *is*.\nSo.\n\n", "one: the reasoning alone")
+    TestRunner:assertEqual(one.title, "AI Reasoning")
+    TestRunner:assertEqual(one.mode, "thinking", "in the look of thinking")
+    local two = open({ { msg_num = 1, has_content = true, reasoning = "First." }, { msg_num = 3, has_content = true, reasoning = "Third." } })
+    TestRunner:assertEqual(two.text, "## Response #1\n\nFirst.\n\n## Response #3\n\nThird.\n\n")
+    TestRunner:assertTrue(open({ { msg_num = 1, requested_only = true, effort = "high" } }).title == "Reasoning Status",
+        "a provider that keeps it to itself")
+end)
+
 print("")
 print("  [Every kind is built the same way]")
 

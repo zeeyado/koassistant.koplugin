@@ -586,6 +586,28 @@ function BookToolRunner.pickedLanguageConfig(cfg)
     return copy
 end
 
+--- Whether the model's thinking stays off the screen while the answer is on its
+--- way (B903): for a request that keeps to the reader's place in a book. Its
+--- prompt keeps the answer to that place; what a model asks itself on the way
+--- ("should I say who did it?") nothing keeps there. A chat about a saved result
+--- (`_spoiler_live` false) is not kept to the place, nor is a request of no book.
+--- @param cfg table the request's config
+--- @param ui table|nil
+--- @return boolean
+function BookToolRunner.hidesThinking(cfg, ui)
+    local features = type(cfg) == "table" and cfg.features or {}
+    if features._spoiler_live == false then return false end
+    local file = BookSettings.requestBook(features, ui)
+    if not file then return false end
+    local ds
+    if ui and ui.document and ui.document.file == file then
+        ds = ui.doc_settings
+    else
+        ds = require("koassistant.storage.doc_settings").resolve(file, ui)
+    end
+    return BookSettings.notesStopAtPlace(ds, features, { session = features._spoiler_free_active })
+end
+
 local function summarizeToolCall(call, result)
     local name = call and call.name or "tool"
     result = result or {}
@@ -1122,6 +1144,8 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
         end
         return callback(success, answer, err, ...)
     end
+    -- (asked before the line below uses up a consent to read past the place)
+    local hides_thinking = BookToolRunner.hidesThinking(cfg, ui)
     -- Live spoiler line: decorate a COPY per attempt — the ⚡ retry recursion above
     -- re-enters with the caller's original array, so every attempt carries exactly
     -- one line, current as of that send. The shown copy of the first question
@@ -1138,6 +1162,14 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
     send_messages = BookToolRunner.decoratePickedLanguage(send_messages,
         cfg and cfg.features and cfg.features._session_language, first_line)
     local send_cfg = BookToolRunner.pickedLanguageConfig(cfg)
+    -- told to the streaming window on the copy that is sent, this send's alone
+    if hides_thinking then
+        if send_cfg == cfg then
+            send_cfg = {}
+            for k, v in pairs(cfg) do send_cfg[k] = v end
+        end
+        send_cfg._hide_thinking = true
+    end
     if BookToolRunner.shouldUse(send_cfg, ui) then
         return BookToolRunner.run({
             query_fn = query_fn,

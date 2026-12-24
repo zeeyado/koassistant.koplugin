@@ -1235,6 +1235,162 @@ TestRunner:test("a search that starts after real prose keeps it behind the marke
 end)
 
 -- ------------------------------------------------------------------
+-- What the model does while no words come (B903): its thinking and its searches
+-- stand under the words so far, apart from them, and go with the next words.
+-- The pieces themselves: test_stream_activity.lua; the events are Anthropic's.
+-- ------------------------------------------------------------------
+TestRunner:suite("the model's thinking and its searches, apart from the answer (B903)")
+
+local function searched(query)
+    return 'data: {"type":"content_block_start","index":7,"content_block":{"type":"server_tool_use","name":"web_search","input":{}}}\n\n'
+        .. 'data: {"type":"content_block_delta","index":7,"delta":{"type":"input_json_delta","partial_json":"{\\"query\\": \\"'
+        .. query .. '\\"}"}}\n\n'
+        .. 'data: {"type":"content_block_stop","index":7}\n\n'
+end
+local THINKS_AROUND_A_SEARCH = function()
+    return { { text = OPENED .. counted(nil, "I look it up."), delay = 0 }, { text = searched("clock tower"), delay = 6 },
+        { text = counted(nil, "Two sources agree."), delay = 6 }, { text = said("The clock is slow."), delay = 6 },
+        { text = CLOSED, delay = 1 } }
+end
+
+--- One replay: the texts its window showed, with the face each was drawn in.
+--- `during(text, dialog)` hears each text as it is shown.
+local function replay(segments, extra, during)
+    local shown, faces = {}, {}
+    local saved_set = InputTextStub.setText
+    InputTextStub.setText = function(iw, text)
+        shown[#shown + 1], faces[#faces + 1] = text, iw.face or false
+        if during then during(text, last_dialog) end
+    end
+    local ok, content, err, _polls, _done, reasoning = runStream(segments, extra)
+    InputTextStub.setText = saved_set
+    return { ok = ok, content = content, err = err, reasoning = reasoning, shown = shown, faces = faces }
+end
+local function showedExactly(r, text)
+    for i, t in ipairs(r.shown) do if t == text then return i end end
+    return nil
+end
+
+TestRunner:test("thinking, a search, thinking again, the answer: each in its place, none of it in the answer", function()
+    local r = replay(THINKS_AROUND_A_SEARCH())
+    local all = table.concat(r.shown, " | ")
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    local first = showedExactly(r, "Thinking:\nI look it up.")
+    local search = showedExactly(r, "Searching the web:\n• clock tower\n\nThinking:\nI look it up.")
+    local again = showedExactly(r, "Searching the web:\n• clock tower\n\nThinking:\nTwo sources agree.")
+    local words = showedExactly(r, "The clock is slow.")
+    TestRunner:assertTrue(first and search and again and words, "the four of them: " .. all)
+    TestRunner:assertTrue(first < search and search < again and again < words, "in this order: " .. all)
+    TestRunner:assertEqual(r.content, "The clock is slow.", "the answer as sent")
+    TestRunner:assertEqual(r.reasoning, "I look it up.\n\nTwo sources agree.", "both stretches for Show Reasoning, a line between")
+end)
+
+TestRunner:test("the plain view is italic while thinking is all there is, and only then", function()
+    local segments = THINKS_AROUND_A_SEARCH()
+    table.insert(segments, 5, { text = counted(nil, "One more look."), delay = 6 })
+    local r = replay(segments)
+    local face = {}
+    for i, text in ipairs(r.shown) do face[text] = r.faces[i] end
+    local thinking = face["Thinking:\nI look it up."]
+    TestRunner:assertTrue(thinking and thinking ~= face["The clock is slow."], "its own face")
+    TestRunner:assertTrue(face["The clock is slow.\n\nThinking:\nOne more look."] == face["The clock is slow."],
+        "one face serves the whole text there: under words it is the words'")
+end)
+
+TestRunner:test("thinking after the first words takes the reader nowhere: nothing is wiped once words are there", function()
+    local r = replay({ { text = OPENED .. said("First words."), delay = 0 }, { text = counted(nil, "One more look."), delay = 6 },
+        { text = said(" More words."), delay = 6 }, { text = CLOSED, delay = 1 } })
+    TestRunner:assertTrue(showedExactly(r, "First words.\n\nThinking:\nOne more look.") ~= nil,
+        "under the words: " .. table.concat(r.shown, " | "))
+    TestRunner:assertEqual(r.content, "First words. More words.")
+    local from = showedExactly(r, "First words.")
+    for i = from, #r.shown do
+        TestRunner:assertTrue(r.shown[i]:find("First words.", 1, true) == 1, "shown " .. i .. ": " .. r.shown[i])
+    end
+end)
+
+TestRunner:test("under spoiler protection the window says that the model thinks and why, never what", function()
+    local r = replay(THINKS_AROUND_A_SEARCH(), { hide_thinking = true })
+    local all = table.concat(r.shown, " | ")
+    TestRunner:assertTrue(r.ok, "stream completed: " .. tostring(r.err))
+    TestRunner:assertTrue(not all:find("look it up", 1, true) and not all:find("sources agree", 1, true), "none of it: " .. all)
+    TestRunner:assertTrue(showedExactly(r, "Thinking .") ~= nil, "a line of its own at once: " .. all)
+    TestRunner:assertTrue(all:find("Thinking %.+\n\nSpoiler protection is on: the thinking stays hidden%. |") ~= nil,
+        "then why (no word of a tap on a reader without a touch screen): " .. all)
+    TestRunner:assertTrue(all:find("• clock tower\n\nThinking %.+") ~= nil, "under the search's lines too: " .. all)
+    TestRunner:assertEqual(r.content, "The clock is slow.")
+    TestRunner:assertEqual(r.reasoning, "I look it up.\n\nTwo sources agree.", "Show Reasoning has it afterwards")
+end)
+
+TestRunner:test("a model that states a count of its thinking shows that count there", function()
+    local r = replay({ { text = OPENED .. counted(1200, "It was the brother."), delay = 0 },
+        { text = said("The clock is slow."), delay = 8 }, { text = CLOSED, delay = 1 } }, { hide_thinking = true })
+    local all = table.concat(r.shown, " | ")
+    TestRunner:assertTrue(all:find("Thinking: about 1,200 tokens so far %.+\n\nSpoiler protection is on") ~= nil, all)
+    TestRunner:assertTrue(not all:find("brother", 1, true), "and no word of it: " .. all)
+end)
+
+TestRunner:test("a tap on those words shows the thinking, for this request; a tap beside them turns the page as ever", function()
+    local device = package.loaded["device"]
+    local saved_touch, saved_widget = device.isTouchDevice, InputTextStub.text_widget
+    device.isTouchDevice = function() return true end
+    local passed_on = 0
+    -- the plain widget as KOReader builds it, as far as the tap reads it: two
+    -- lines of words and a line of padding, twenty high, from 100 down
+    local inner = { dimen = { x = 0, y = 100, w = 500, h = 400 },
+        text_widget = { line_height_px = 20, charlist = { "a", "b", "\n", "\n" },
+            vertical_string_list = { { offset = 1 }, { offset = 2 }, { offset = 3 }, { offset = 4 } } },
+        onTapScrollText = function() passed_on = passed_on + 1; return "KOReader's" end }
+    InputTextStub.text_widget = inner
+    local taps = {}
+    local ok, err = pcall(function()
+        local r = replay(THINKS_AROUND_A_SEARCH(), { hide_thinking = true }, function(text)
+            local noted = text:find("Tap here to show it.", 1, true) ~= nil
+            if not noted and #taps == 0 then
+                -- before the note there is nothing to tap
+                TestRunner:assertEqual(inner:onTapScrollText(nil, { pos = { x = 10, y = 110 } }), "KOReader's", "no note yet")
+            elseif noted and #taps == 0 then
+                taps[1] = inner:onTapScrollText(nil, { pos = { x = 10, y = 400 } })
+                taps[2] = inner:onTapScrollText(nil, { pos = { x = 10, y = 130 } })
+            end
+        end)
+        TestRunner:assertEqual(taps[1], "KOReader's", "far below the words")
+        TestRunner:assertEqual(taps[2], true, "on them")
+        local all = table.concat(r.shown, " | ")
+        TestRunner:assertTrue(showedExactly(r, "Thinking:\nI look it up.") ~= nil, "shown at once: " .. all)
+        TestRunner:assertTrue(showedExactly(r, "Searching the web:\n• clock tower\n\nThinking:\nTwo sources agree.") ~= nil,
+            "and the next stretch too: " .. all)
+    end)
+    device.isTouchDevice, InputTextStub.text_widget = saved_touch, saved_widget
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("no tap is offered once words are there: a page turn must not show it", function()
+    local device = package.loaded["device"]
+    local saved_touch = device.isTouchDevice
+    device.isTouchDevice = function() return true end
+    local ok, r = pcall(replay, { { text = OPENED .. said("First words."), delay = 0 },
+        { text = counted(nil, "It was the brother."), delay = 6 }, { text = said(" More words."), delay = 8 },
+        { text = CLOSED, delay = 1 } }, { hide_thinking = true })
+    device.isTouchDevice = saved_touch
+    TestRunner:assertTrue(ok, tostring(r))
+    local all = table.concat(r.shown, " | ")
+    TestRunner:assertTrue(all:find("First words%.\n\nThinking %.+ |") ~= nil, "the line alone: " .. all)
+    TestRunner:assertTrue(not all:find("Tap here", 1, true) and not all:find("brother", 1, true), all)
+end)
+
+TestRunner:test("a stream whose output is hidden shows the thinking under its line, not under protection", function()
+    local r = replay(THINKS_AROUND_A_SEARCH(), { hidden_streaming = true })
+    local all = table.concat(r.shown, " | ")
+    TestRunner:assertTrue(all:find("\n\nThinking:\nI look it up.", 1, true) ~= nil, "as before, under a heading: " .. all)
+    TestRunner:assertTrue(not all:find("The clock is slow", 1, true), "the output itself never: " .. all)
+    r = replay(THINKS_AROUND_A_SEARCH(), { hidden_streaming = true, hide_thinking = true })
+    all = table.concat(r.shown, " | ")
+    TestRunner:assertTrue(not all:find("Thinking", 1, true) and not all:find("look it up", 1, true), "none of it: " .. all)
+    TestRunner:assertEqual(r.reasoning, "I look it up.\n\nTwo sources agree.", "Show Reasoning has it")
+end)
+
+-- ------------------------------------------------------------------
 -- An answer that breaks off (B193). On the transport every device uses the
 -- fetch child writes the pieces as they come and, when the connection breaks,
 -- its status line after them. That line was read as a refused request: every

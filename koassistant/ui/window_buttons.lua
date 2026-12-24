@@ -428,7 +428,14 @@ local MENU_WORDS = {
     top = function() return "\u{21F1} " .. _("First page") end,
     bottom = function() return "\u{21F2} " .. _("Last page") end,
     show_picture = function() return _("Show Picture") end,
-    show_reasoning = function() return _("Show Reasoning") end,
+    -- (a model asks itself what it must not give away, and no protection
+    -- keeps that text to the reader's place: said before it is opened)
+    show_reasoning = function(window)
+        if require("koassistant.tools.book_tool_runner").hidesThinking(window.configuration, window._ui) then
+            return _("Show Reasoning (may contain spoilers)")
+        end
+        return _("Show Reasoning")
+    end,
     show_sources = function() return _("Show Sources") end,
     info_cache = function() return _("About this result…") end,
     copy_definition = function() return _("Copy the definition") end,

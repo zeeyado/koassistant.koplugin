@@ -1,6 +1,6 @@
 # Spoiler Protection
 
-Spoiler protection keeps the AI from revealing what lies beyond your current reading position when you chat about a book. It is on by default, and one posture drives both the chat layer and the X-Ray layer: what the AI is told, how far Text Search may read, which of your highlights and notes go along, which X-Ray checkpoint is installed, and how far a text scope may reach.
+Spoiler protection keeps the AI from revealing what lies beyond your current reading position when you chat about a book. It is on by default, and one posture drives both the chat layer and the X-Ray layer: what the AI is told, how far Text Search may read, which of your highlights and notes go along, whether you see a model's thinking, which X-Ray checkpoint is installed, and how far a text scope may reach.
 
 ## How it works
 
@@ -44,6 +44,12 @@ For a chat, the first of these that applies decides: the chip, then Research Mod
 ## With Text Search
 
 When the AI searches what you are reading ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)), protection bounds the search in code, not only in words: on, it can read only up to your current page, so the AI cannot read ahead; off, it can read the whole document. The same bound decides how much text **Settings → Advanced → Text Search → Read Short Texts Whole** may send.
+
+## The model's thinking
+
+A model that reasons writes its thoughts down before it answers, and nothing keeps those to your page: it can ask itself "should I mention who did it?" and name the person, on its way to an answer that gives nothing away. While protection is on, the window in which an answer arrives therefore says only "Thinking ...", with a line under it that says why. Tap that line to see the thinking of this one answer all the same. Once the answer is there, the thinking is under **More… → Show Reasoning (may contain spoilers)**, on every device.
+
+This holds for every request about the book, also for the actions that carry no reminder (Translate, the dictionary, Recap). With protection off, in a general or a library chat, and in a chat about a saved result, the thinking shows as it arrives ([Chat Windows](Chat-Windows#streaming)).
 
 ## Your highlights and notes
 

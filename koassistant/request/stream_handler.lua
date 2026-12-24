@@ -5,6 +5,7 @@ local _ = require("koassistant.core.gettext")
 local InputText = require("ui/widget/inputtext")
 local InputDialog = require("ui/widget/inputdialog")
 local StreamMarkdown = require("koassistant.request.stream_markdown")
+local StreamActivity = require("koassistant.request.stream_activity")
 local Waiting = require("koassistant.ui.waiting")
 local UIManager = require("ui/uimanager")
 local Font = require("ui/font")
@@ -748,8 +749,9 @@ function StreamHandler:showStreamDialog(backgroundQueryFunc, provider_name, mode
     local first_content_received = false
     -- A stream that pauses after its first words shows the waiting dots after
     -- its text until words come again (B709, #126; display only, the answer
-    -- is never touched): what the pause tick saw last (n chunks, the web
-    -- status), its quiet ticks, the frame shown, its stop. It also holds
+    -- is never touched): what the pause tick saw last (n chunks of the answer,
+    -- the activity's rev), its quiet ticks, the frame shown and the note under
+    -- it, its stop. It also holds
     -- `ended`: the provider has said the answer is finished (endsAnswer)
     local pause = { quiet = 0 }
 
@@ -765,37 +767,13 @@ function StreamHandler:showStreamDialog(backgroundQueryFunc, provider_name, mode
     local stream_error = nil  -- set by SSE/NDJSON error events, and by the status line of a connection that
                               -- broke in the middle of the answer; finishStream owns the single report
     local completed = false
-    local in_reasoning_phase = false  -- Track if we're currently showing reasoning
-    local in_web_search_phase = false  -- Track if web search tool is executing
-    local web_search_status = nil  -- Display-only "Searching the web…" line, rendered as a
-                                   -- suffix by scheduleUIUpdate; never enters result_buffer
-    local web_found_status = nil   -- Display-only "Found: <domains>" line, refreshed from
-                                   -- web_prov.sources as they harvest; cleared with the phase
-    local web_query_block_idx = nil  -- Anthropic server_tool_use block streaming the query
-    local web_query_parts = nil      -- Accumulated input_json_delta fragments for it
-    -- Accumulated search queries this phase (2026-07-22): providers can issue many
-    -- searches per question (OpenAI especially, uncapped) -- show them piling up instead
-    -- of a single line that flashes and replaces itself. web_current_query is the
-    -- in-progress Anthropic query (streams incrementally), committed to web_queries on
-    -- content_block_stop; OpenAI queries arrive complete and append directly.
-    local web_queries = {}
-    local web_current_query = nil
-    local function rebuildWebSearchStatus()
-        local emoji = settings and settings.enable_emoji_icons
-        local lines, seen = {}, {}
-        for _idx, q in ipairs(web_queries) do
-            if not seen[q] then seen[q] = true; table.insert(lines, "• " .. q) end
-        end
-        if type(web_current_query) == "string" and web_current_query ~= "" and not seen[web_current_query] then
-            table.insert(lines, "• " .. web_current_query)
-        end
-        if #lines > 0 then
-            web_search_status = Constants.getEmojiText("🔍", _("Searching the web:"), emoji)
-                .. "\n" .. table.concat(lines, "\n")
-        else
-            web_search_status = Constants.getEmojiText("🔍", _("Searching the web..."), emoji)
-        end
-    end
+    -- What the model does while no words of the answer come, its thinking and
+    -- its searches: shown under the words so far, gone with the next ones,
+    -- never part of the answer (koassistant/request/stream_activity.lua)
+    local activity = StreamActivity.new({
+        emoji = settings and settings.enable_emoji_icons,
+        hidden = settings and settings.hide_thinking,
+    })
     local web_search_used = false  -- Track if web search was ever used during this stream
     local segment_start_idx = 1  -- First result_buffer index of the current prose segment
     local perplexity_citations = nil  -- Capture Perplexity citations from SSE events
@@ -1438,12 +1416,12 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- raw snippet is enough — the viewer extracts a render-safe anchor from it
     -- (this display is raw source text; the viewer may render markdown).
     -- Skipped while following (they're at the tail — the normal landing is
-    -- right), before any content, in hidden streams, and during reasoning
-    -- (that transcript isn't part of the final answer text).
+    -- right), in hidden streams, and before the answer's first words (the
+    -- model's thinking isn't part of the final answer text).
     local keep_read_position = settings and settings.stream_keep_read_position ~= false
     captureReadPosition = function()
         if not keep_read_position or auto_scroll_active then return nil end
-        if not first_content_received or hidden_streaming or in_reasoning_phase then return nil end
+        if #result_buffer == 0 or hidden_streaming then return nil end
         local iw = streamDialog and streamDialog._input_widget
         -- The Markdown view reads its page's first words (the viewer lands on
         -- the page holding them, counting occurrences the same way)
@@ -1498,7 +1476,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- B2 (spoiler_posture_plan): the hidden display is a STABLE header (label +
     -- animated dots + note) with the reasoning transcript below it while reasoning
     -- streams (round 26: reasoning is let through -- it is not the output the
-    -- hiding protects). Every writer composes this same shape, so repaints differ
+    -- hiding protects; under spoiler protection it stays away too, B903, until
+    -- Show). Every writer composes this same shape, so repaints differ
     -- only in the dots frame and newly arrived reasoning -- no more
     -- placeholder/transcript alternation. The dots frame is owned by the 0.4s
     -- animation timer ALONE; chunk-driven repaints reuse the current frame, so
@@ -1506,10 +1485,32 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     local hidden_frame = "."
     local function hiddenDisplay()
         local text = hiddenPlaceholder(hidden_frame)
-        if in_reasoning_phase and #reasoning_buffer > 0 then
-            text = text .. "\n\n" .. table.concat(reasoning_buffer)
-        end
+        local thoughts = activity:thoughts()
+        if thoughts then text = text .. "\n\n" .. _("Thinking:") .. "\n" .. thoughts end
         return text
+    end
+    -- What the window shows now, as plain text; for the Markdown view also as
+    -- its parts (the answer's words, the pieces under them, the waiting line
+    -- alone). The waiting line of a pause stands there unless something came
+    -- since the pause tick looked; a stretch of thinking that stays off the
+    -- screen has its line at once.
+    local function composeDisplay()
+        if hidden_streaming and not hidden_output_visible then return hiddenDisplay() end
+        local waiting = pause.frame
+        if waiting and (#result_buffer ~= pause.n or activity.rev ~= pause.rev) then waiting = nil end
+        if not waiting and activity:withheld() then
+            waiting = self.waitingLine(pause.thought, ".", true)
+        end
+        local parts = { answer = table.concat(result_buffer), waiting = waiting }
+        parts.under = activity:pieces(waiting, waiting and pause.note or nil)
+        return StreamActivity.plain(parts.answer, parts.under), parts
+    end
+    -- The plain view draws its whole text in one face: italic while a model's
+    -- thinking is all there is, so that nobody takes it for the answer
+    local plain_face = Font:getFace("infofont", font_size)
+    local thinking_face = Font:getFace("NotoSans-Italic.ttf", font_size) or plain_face
+    local function plainFace(parts)
+        return parts and parts.answer == "" and activity:thoughts() and thinking_face or plain_face
     end
     -- Phase-transition blank (reasoning->answer, web->answer, first content):
     -- swaps the visible buffer in normal mode. In hidden mode the header must
@@ -1553,43 +1554,16 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                     -- restores from these before re-initing with padding
                     keep_charpos, keep_top = iw.charpos, iw.top_line_num
                 end
-                local display
-                if hidden_streaming and not hidden_output_visible then
-                    -- Stable header with the reasoning transcript below it (B2,
-                    -- composed in hiddenDisplay); the dots frame is not advanced
-                    -- here -- the animation timer owns the cadence.
-                    display = hiddenDisplay()
-                else
-                    -- During a web search, base the display on the answer so far rather
-                    -- than the reasoning transcript — a search right after thinking shows
-                    -- the clean status line, not reasoning with a status stuck to it
-                    display = (in_reasoning_phase and not in_web_search_phase)
-                        and table.concat(reasoning_buffer) or table.concat(result_buffer)
-                    if in_web_search_phase and web_search_status then
-                        -- Keep the search status visible across throttled repaints
-                        -- (display-only suffix; result_buffer is never touched). The
-                        -- "Found: <domains>" line hangs under the query line.
-                        local status_suffix = web_search_status
-                        if web_found_status then
-                            status_suffix = status_suffix .. "\n" .. web_found_status
-                        end
-                        display = #display > 0 and (display .. "\n\n" .. status_suffix)
-                            or status_suffix
-                    end
-                    -- The pause dots, unless words came since the pause tick looked
-                    if pause.frame and #result_buffer + #reasoning_buffer == pause.n
-                            and web_search_status == pause.status then
-                        display = #display > 0 and (display .. "\n\n" .. pause.frame) or pause.frame
-                    end
-                end
+                local display, parts = composeDisplay()
                 if iw.markdown_stream then
                     -- The rendered view decides when to re-render (line ends, a
                     -- floor between renders) and shows the last page while
                     -- following, the reader's page otherwise
                     iw.follow = auto_scroll_active
-                    iw.waiting = pause.frame
-                    iw:setText(display)
+                    iw.waiting = parts and parts.waiting
+                    iw:setText(display, parts)
                 else
+                    iw.face = plainFace(parts)
                     iw:setText(display, true)
 
                     if not (hidden_streaming and not hidden_output_visible) then
@@ -1608,6 +1582,40 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         end
         ui_update_task = tick
         UIManager:scheduleIn(display_interval_sec, tick)
+    end
+
+    -- A piece of the model's thinking: all of it is kept for Show Reasoning (a
+    -- blank line between two stretches), the newest stretch is shown
+    local function takeThinking(piece)
+        piece = require("koassistant.request.scope_resolver").joinSurrogates(piece)
+        if activity:think(piece) and #reasoning_buffer > 0 then table.insert(reasoning_buffer, "\n\n") end
+        table.insert(reasoning_buffer, piece)
+        if not first_content_received then
+            first_content_received = true
+            stopWaitingAnimation()
+            clearStreamDisplay()
+            if auto_scroll_active then page_top_line = 1 end
+        end
+        scheduleUIUpdate()
+    end
+
+    -- Words of the answer: what the model did until now goes from under them
+    local function takeWords(piece)
+        if activity:words() then
+            -- (the first words of all start the window over, at its top; words
+            -- after others leave the reader where they are)
+            if #result_buffer == 0 then clearStreamDisplay() end
+            if auto_scroll_active then page_top_line = 1 end
+        end
+        table.insert(result_buffer, require("koassistant.request.scope_resolver").joinSurrogates(piece))
+        has_streamed_content = true
+        if not first_content_received then
+            first_content_received = true
+            stopWaitingAnimation()
+            clearStreamDisplay()
+            if auto_scroll_active then page_top_line = 1 end
+        end
+        scheduleUIUpdate()
     end
 
     -- Functions to toggle auto-scroll (forward declarations)
@@ -1640,20 +1648,14 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         if iw and iw.markdown_stream then
             -- The rendered view: the latest text, then its last page
             iw.follow = true
-            iw:setText(in_reasoning_phase and table.concat(reasoning_buffer) or table.concat(result_buffer))
+            iw:setText(composeDisplay())
             iw:jumpToEnd()
         elseif iw then
             if page_scroll then
-                -- Page-based: jump to the last page of content. Compose the
-                -- hidden shape when a hidden stream's output is concealed —
-                -- painting the raw buffers here flashed the concealed output
-                -- (quiz answers) until the next throttled repaint re-hid it.
-                local display
-                if hidden_streaming and not hidden_output_visible then
-                    display = hiddenDisplay()
-                else
-                    display = in_reasoning_phase and table.concat(reasoning_buffer) or table.concat(result_buffer)
-                end
+                -- Page-based: jump to the last page of content, composed as
+                -- every repaint is (the raw buffers painted here flashed a
+                -- hidden stream's output until the next repaint hid it again)
+                local display = composeDisplay()
                 iw:setText(display, true)
                 local stw = iw.text_widget
                 local inner = stw and stw.text_widget
@@ -1733,18 +1735,15 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             koa_words = { _("Show"), _("Hide") },
             callback = function()
                 hidden_output_visible = not hidden_output_visible
+                -- (Show shows all there is, the model's thinking too)
+                activity:hide(not hidden_output_visible and settings.hide_thinking)
                 WindowButtons.relabel(streamDialog.button_table, "hidden_toggle",
                     hidden_output_visible and _("Hide") or _("Show"))
                 UIManager:setDirty(streamDialog, "ui")
                 -- Force immediate display update
                 if streamDialog and streamDialog._input_widget then
                     local iw = streamDialog._input_widget
-                    local display
-                    if hidden_output_visible then
-                        display = in_reasoning_phase and table.concat(reasoning_buffer) or table.concat(result_buffer)
-                    else
-                        display = hiddenDisplay()
-                    end
+                    local display = composeDisplay()
                     iw:setText(display, true)
                     if hidden_output_visible and auto_scroll_active then
                         iw:scrollToBottom()
@@ -1939,6 +1938,21 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                 end
             end
 
+            -- Thinking kept off the screen: a tap on the words that say so
+            -- shows it, for this request; any other tap is KOReader's
+            local orig_onTap = inner.onTapScrollText
+            if orig_onTap then
+                inner.onTapScrollText = function(self_w, arg, ges)
+                    if pause.note and activity:withheld() and StreamHandler._onWords(self_w, ges) then
+                        pause.note = nil
+                        activity:hide(false)
+                        scheduleUIUpdate()
+                        return true
+                    end
+                    return orig_onTap(self_w, arg, ges)
+                end
+            end
+
             -- Hook onScrollUp to catch the page-up key: a key press arrives
             -- here first, and ScrollTextWidget.onScrollUp() only calls
             -- scrollText() when virtual_line_num > 1, so on page 1 the
@@ -2024,21 +2038,28 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         if bar and bar.setTitle then
             bar:setTitle(stream_title .. " " .. title_dots.getNextFrame())
         end
-        local n = #result_buffer + #reasoning_buffer
-        if n ~= pause.n or web_search_status ~= pause.status then
-            pause.n, pause.status, pause.quiet = n, web_search_status, 0
+        -- Thinking that stays off the screen: its line moves from the first of
+        -- it on, and after a moment it says why nothing is there to read
+        local withheld = activity:withheld()
+        pause.hid = withheld and (pause.hid or 0) + 1 or 0
+        if #result_buffer ~= pause.n or activity.rev ~= pause.rev then
+            pause.n, pause.rev, pause.quiet = #result_buffer, activity.rev, 0
             pause.thought_before = pause.thought
-            if pause.frame then
-                pause.frame = nil
-                scheduleUIUpdate()
+            if not withheld then
+                if pause.frame then
+                    pause.frame, pause.note = nil, nil
+                    scheduleUIUpdate()
+                end
+                return
             end
-            return
         end
         pause.quiet = pause.quiet + 1
-        if pause.quiet >= StreamHandler.PAUSE_TICKS then
+        if withheld or pause.quiet >= StreamHandler.PAUSE_TICKS then
             -- (a model that thinks again after its first words: its count so far)
-            pause.frame = self.waitingLine(pause.thought ~= pause.thought_before and pause.thought or nil,
-                pause.dots.getNextFrame())
+            pause.frame = self.waitingLine((withheld or pause.thought ~= pause.thought_before) and pause.thought or nil,
+                pause.dots.getNextFrame(), withheld)
+            pause.note = pause.hid >= StreamHandler.PAUSE_TICKS and #result_buffer == 0
+                and StreamHandler.withheldNote() or nil
             scheduleUIUpdate()
         end
     end)
@@ -2348,72 +2369,20 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                             local prev_source_count = #web_prov.sources
                             harvestWebSources(event, web_prov)
                             if #web_prov.sources ~= prev_source_count then
-                                web_found_status = webSourcesFoundLine(web_prov, settings and settings.enable_emoji_icons)
-                                if in_web_search_phase then scheduleUIUpdate() end
+                                activity:sites(webSourcesFoundLine(web_prov, settings and settings.enable_emoji_icons))
+                                if activity.searching then scheduleUIUpdate() end
                             end
 
-                            -- Anthropic streams the search query as input_json_delta
-                            -- fragments on the server_tool_use block: accumulate them and
-                            -- upgrade the generic status line to show the live query.
-                            -- Display-only; other providers never emit these events.
-                            if event.type == "content_block_start" and event.content_block
-                                    and event.content_block.type == "server_tool_use"
-                                    and event.content_block.name == "web_search" then
-                                web_query_block_idx = event.index
-                                web_query_parts = {}
-                            elseif web_query_block_idx and event.index == web_query_block_idx then
-                                if event.type == "content_block_delta" and event.delta
-                                        and event.delta.type == "input_json_delta"
-                                        and type(event.delta.partial_json) == "string" then
-                                    table.insert(web_query_parts, event.delta.partial_json)
-                                    -- Tolerant extract: matches once the closing quote of the
-                                    -- query value has streamed in; show it as the in-progress
-                                    -- query (committed to the accumulated list on block-stop)
-                                    local query = table.concat(web_query_parts):match('"query"%s*:%s*"(.-)"%s*[,}]')
-                                    if query and #query > 0 then
-                                        web_current_query = query
-                                        rebuildWebSearchStatus()
-                                        if in_web_search_phase then scheduleUIUpdate() end
-                                    end
-                                elseif event.type == "content_block_stop" then
-                                    -- Commit the finished query to the accumulated list
-                                    if type(web_current_query) == "string" and web_current_query ~= "" then
-                                        table.insert(web_queries, web_current_query)
-                                        web_current_query = nil
-                                        rebuildWebSearchStatus()
-                                    end
-                                    web_query_block_idx = nil
-                                    web_query_parts = nil
-                                end
+                            -- What is searched for, as each provider names it: the
+                            -- lines under the search's heading (display-only)
+                            if activity:readQueries(event) and activity.searching then
+                                scheduleUIUpdate()
                             end
 
-                            -- OpenAI Responses: the completed web_search_call item carries
-                            -- its query — append it to the accumulated list (display-only)
-                            if event.type == "response.output_item.done"
-                                    and type(event.item) == "table"
-                                    and event.item.type == "web_search_call"
-                                    and type(event.item.action) == "table"
-                                    and type(event.item.action.query) == "string"
-                                    and event.item.action.query ~= "" then
-                                table.insert(web_queries, event.item.action.query)
-                                rebuildWebSearchStatus()
-                                if in_web_search_phase then scheduleUIUpdate() end
-                            end
-
-                            -- Perplexity Agent API: its queries arrive complete on their own
-                            -- event (display-only), and each finished search_results item
+                            -- Perplexity Agent API: each finished search_results item
                             -- holds the ids its inline citations point at (footnotes at the
                             -- end; kept on web_prov, not a new local: closure upvalue cap)
-                            if event.type == "response.reasoning.search_queries"
-                                    and type(event.queries) == "table" then
-                                for _idx, q in ipairs(event.queries) do
-                                    if type(q) == "string" and q ~= "" then
-                                        table.insert(web_queries, q)
-                                    end
-                                end
-                                rebuildWebSearchStatus()
-                                if in_web_search_phase then scheduleUIUpdate() end
-                            elseif event.type == "response.output_item.done"
+                            if event.type == "response.output_item.done"
                                     and type(event.item) == "table"
                                     and event.item.type == "search_results"
                                     and type(event.item.results) == "table" then
@@ -2424,40 +2393,9 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 if #event.item.results > 0 then web_search_used = true end
                             end
 
-                            -- Handle reasoning content (displayed with header, saved separately)
+                            -- Handle reasoning content (shown apart, saved separately)
                             if type(reasoning) == "string" and #reasoning > 0 then
-                                table.insert(reasoning_buffer, require("koassistant.request.scope_resolver").joinSurrogates(reasoning))
-
-                                -- Update UI with reasoning
-                                if not first_content_received then
-                                    first_content_received = true
-                                    stopWaitingAnimation()
-                                    in_reasoning_phase = true
-                                    clearStreamDisplay()
-                                    if auto_scroll_active then page_top_line = 1 end
-                                end
-
-                                scheduleUIUpdate()
-                            end
-
-                            -- DeepSeek: a search's queries arrive complete with its
-                            -- call_started event: append them to the accumulated
-                            -- list (display-only, as above)
-                            do
-                                local ds_choice = type(event.choices) == "table" and event.choices[1]
-                                local ds_event = type(ds_choice) == "table" and ds_choice.server_tool_event
-                                if type(ds_event) == "table" and ds_event.type == "call_started"
-                                        and type(ds_event.call) == "table"
-                                        and type(ds_event.call.action) == "table"
-                                        and type(ds_event.call.action.queries) == "table" then
-                                    for _idx, q in ipairs(ds_event.call.action.queries) do
-                                        if type(q) == "string" and q ~= "" then
-                                            table.insert(web_queries, q)
-                                        end
-                                    end
-                                    rebuildWebSearchStatus()
-                                    if in_web_search_phase then scheduleUIUpdate() end
-                                end
+                                takeThinking(reasoning)
                             end
 
                             -- Handle regular content
@@ -2474,55 +2412,23 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                     -- sends its citations with the closing chunk).
                                     web_search_used = true
                                 elseif content == "__WEB_SEARCH_START__" then
-                                    if not in_web_search_phase then
+                                    if not activity.searching then
                                         -- Close the current prose segment: substantive
                                         -- pre-search text is kept behind an inline marker,
                                         -- short filler dropped (see closeWebSearchSegment)
                                         segment_start_idx = closeWebSearchSegment(result_buffer, segment_start_idx)
                                     end
-                                    in_web_search_phase = true
+                                    -- Shown under the words so far, never part of them;
+                                    -- the heading appears the moment a search starts
+                                    activity:search()
                                     web_search_used = true
                                     if not first_content_received then
                                         first_content_received = true
                                         stopWaitingAnimation()
                                     end
-                                    -- Display-only status, rendered as a suffix by scheduleUIUpdate
-                                    -- so throttled repaints keep it visible (never enters
-                                    -- result_buffer). Shows the accumulated query list (the
-                                    -- provider handlers above append each search); this just
-                                    -- ensures the header appears the moment a search starts.
-                                    rebuildWebSearchStatus()
                                     scheduleUIUpdate()
                                 else
-                                    -- If transitioning from web search or reasoning to answer, clear display
-                                    if in_web_search_phase then
-                                        in_web_search_phase = false
-                                        web_search_status = nil
-                                        web_found_status = nil
-                                        web_queries = {}
-                                        web_current_query = nil
-                                        clearStreamDisplay()
-                                        if auto_scroll_active then page_top_line = 1 end
-                                    end
-                                    if in_reasoning_phase then
-                                        in_reasoning_phase = false
-                                        -- Clear the reasoning display and show answer
-                                        clearStreamDisplay()
-                                        if auto_scroll_active then page_top_line = 1 end
-                                    end
-
-                                    table.insert(result_buffer, require("koassistant.request.scope_resolver").joinSurrogates(content))
-                                    has_streamed_content = true
-
-                                    -- Update UI
-                                    if not first_content_received then
-                                        first_content_received = true
-                                        stopWaitingAnimation()
-                                        clearStreamDisplay()
-                                        if auto_scroll_active then page_top_line = 1 end
-                                    end
-
-                                    scheduleUIUpdate()
+                                    takeWords(content)
                                 end
                             end
 
@@ -2629,40 +2535,11 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                     web_search_used = true
                                 end
 
-                                -- Handle reasoning content (same logic as SSE handling)
                                 if type(reasoning) == "string" and #reasoning > 0 then
-                                    table.insert(reasoning_buffer, require("koassistant.request.scope_resolver").joinSurrogates(reasoning))
-
-                                    if not first_content_received then
-                                        first_content_received = true
-                                        stopWaitingAnimation()
-                                        in_reasoning_phase = true
-                                        clearStreamDisplay()
-                                        if auto_scroll_active then page_top_line = 1 end
-                                    end
-
-                                    scheduleUIUpdate()
+                                    takeThinking(reasoning)
                                 end
-
-                                -- Handle regular content
                                 if type(content) == "string" and #content > 0 then
-                                    if in_reasoning_phase then
-                                        in_reasoning_phase = false
-                                        clearStreamDisplay()
-                                        if auto_scroll_active then page_top_line = 1 end
-                                    end
-
-                                    table.insert(result_buffer, require("koassistant.request.scope_resolver").joinSurrogates(content))
-                                    has_streamed_content = true
-
-                                    if not first_content_received then
-                                        first_content_received = true
-                                        stopWaitingAnimation()
-                                        clearStreamDisplay()
-                                        if auto_scroll_active then page_top_line = 1 end
-                                    end
-
-                                    scheduleUIUpdate()
+                                    takeWords(content)
                                 end
                             end
                         else
@@ -2893,12 +2770,42 @@ end
 --- far where it says so. The count stands first, so only the dots move at each step.
 --- @param tokens number|nil
 --- @param frame string: the waiting dots as they stand
+--- @param thinking boolean|nil: the model thinks, and the window does not show what
 --- @return string
-function StreamHandler.waitingLine(tokens, frame)
-    if not tokens then return frame end
+function StreamHandler.waitingLine(tokens, frame, thinking)
+    if not tokens then return thinking and _("Thinking") .. " " .. frame or frame end
     local digits = string.format("%d", tokens)
     local grouped = digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
     return T(_("Thinking: about %1 tokens so far"), grouped) .. " " .. frame
+end
+
+--- Under the waiting line of a model whose thinking stays off the screen: why,
+--- and how to see it (a reader without a touch screen has Show Reasoning, once
+--- the answer is there).
+function StreamHandler.withheldNote()
+    if Device.isTouchDevice and not Device:isTouchDevice() then
+        return _("Spoiler protection is on: the thinking stays hidden.")
+    end
+    return _("Spoiler protection is on: the thinking stays hidden. Tap here to show it.")
+end
+
+--- Whether a touch is on the words a stream window's text widget shows, or just
+--- under them: the window is mostly empty while a model thinks, and a tap out
+--- there is not meant for the words.
+function StreamHandler._onWords(widget, ges)
+    local height
+    local box, plain = widget.htmlbox_widget, widget.text_widget
+    if box then
+        height = box.getSinglePageHeight and box:getSinglePageHeight()
+    elseif plain then
+        -- (the lines a page is padded with are no words)
+        local lines, chars = plain.vertical_string_list or {}, plain.charlist or {}
+        local last = #lines
+        while last > 0 and (chars[lines[last].offset] or "\n") == "\n" do last = last - 1 end
+        height = last * (plain.line_height_px or 0)
+    end
+    if not (height and ges and ges.pos and widget.dimen) then return false end
+    return ges.pos.y <= widget.dimen.y + height + Screen:scaleBySize(20)
 end
 
 --- Extract content from SSE event based on provider format

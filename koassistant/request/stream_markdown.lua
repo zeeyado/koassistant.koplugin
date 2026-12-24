@@ -56,7 +56,11 @@ Pagination is stable top-down (probed 2026-10-28), so a paused reader keeps
 their page while the tail grows; following shows the last page. The reader's
 spot for the completion viewer is the first line of their page, read from the
 page's text (capturePosition; CJK segments joined without spaces, as the text
-has none). Settings: features.stream_markdown, on by default (since
+has none). What the model does while no words come (its thinking, its searches:
+koassistant/request/stream_activity.lua) comes as parts of its own beside the
+text (setText) and is drawn apart from the answer: a bold heading, its words
+set in, a model's thinking in italics (underHtml; the rules are in the
+viewer's style sheet). Settings: features.stream_markdown, on by default (since
 2026-11-15, the maintainer after the Kobo round: "it workes very well, clean
 and crisp"); which requests stream into this view is `applies` (an answer
 that is prose, a window that will show it as Markdown; never a hidden
@@ -486,37 +490,75 @@ local function mathPass(features)
     end
 end
 
---- The text as HTML, the finished part of the answer converted once: `kept`
---- = { text = the part of the answer already converted (it ends at a safeCut),
---- html = its blocks, off = true once a piece failed to convert alone }.
---- Each call converts what came since the last cut, and the tail after the
---- newest cut with its open marks healed; the passes that read the whole
---- document run on the joined blocks. Another text than the kept one (the
---- reasoning shown before the answer, a cleared window) starts over. The
---- same HTML as ChatGPTViewer.markdownHtml(healTail(text)) gives.
-function StreamMarkdown.convert(kept, text, opts)
+-- A text as the Markdown library's blocks, its finished part converted once:
+-- `kept` = { text = the part already converted (it ends at a safeCut), html =
+-- its blocks, off = true once a piece failed to convert alone }. Each call
+-- converts what came since the last cut, and the tail after the newest cut
+-- with its open marks healed. Another text than the kept one (a new stretch
+-- of thinking, a cleared window) starts over. nil once a piece failed.
+local function blocksOf(kept, text, opts)
+    if kept.off then return nil end
     local Viewer = require("koassistant.ui.chatgptviewer")
-    if not kept.off then
-        if kept.text ~= "" and text:sub(1, #kept.text) ~= kept.text then
-            kept.text, kept.html, kept.rejected = "", "", nil
-        end
-        kept.rejected = kept.rejected or {}
-        local cut = StreamMarkdown.safeCut(text, #kept.text + 1,
-            { math = mathPass(opts and opts.features), rejected = kept.rejected })
-        if cut then
-            local html = Viewer.markdownBlocks(text:sub(#kept.text + 1, cut - 1), opts)
-            if html then
-                kept.text, kept.html, kept.rejected = text:sub(1, cut - 1), kept.html .. html, nil
-            else
-                kept.off = true
-            end
-        end
-        if not kept.off then
-            local tail = Viewer.markdownBlocks(StreamMarkdown.healTail(text:sub(#kept.text + 1)), opts)
-            if tail then return Viewer.markdownFinish(kept.html .. tail, opts) end
+    if kept.text ~= "" and text:sub(1, #kept.text) ~= kept.text then
+        kept.text, kept.html, kept.rejected = "", "", nil
+    end
+    kept.rejected = kept.rejected or {}
+    local cut = StreamMarkdown.safeCut(text, #kept.text + 1,
+        { math = mathPass(opts and opts.features), rejected = kept.rejected })
+    if cut then
+        local html = Viewer.markdownBlocks(text:sub(#kept.text + 1, cut - 1), opts)
+        if html then
+            kept.text, kept.html, kept.rejected = text:sub(1, cut - 1), kept.html .. html, nil
+        else
+            kept.off = true
         end
     end
-    return Viewer.markdownHtml(StreamMarkdown.healTail(text), opts)
+    local tail = not kept.off and Viewer.markdownBlocks(StreamMarkdown.healTail(text:sub(#kept.text + 1)), opts)
+    return tail and kept.html .. tail or nil
+end
+
+local function escaped(text)
+    return (text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+-- What stands under the answer's words (StreamActivity:pieces) as HTML: the
+-- queries, the sites and the plugin's own lines are words, never Markdown; a
+-- model's thinking is Markdown, in the look of its own that Show Reasoning's
+-- window has too (Viewer.thinkingHtml)
+local function underHtml(kept, under, opts)
+    local Viewer = require("koassistant.ui.chatgptviewer")
+    local out = {}
+    for _idx, piece in ipairs(under) do
+        if piece.kind == "thinking" then
+            kept.thinking = kept.thinking or { text = "", html = "" }
+            out[#out + 1] = '<p class="koa-doing">' .. escaped(piece.head) .. "</p>"
+                .. Viewer.thinkingHtml(blocksOf(kept.thinking, piece.text, opts)
+                    or "<p>" .. escaped(piece.text) .. "</p>", piece.text, true)
+        elseif piece.kind == "search" then
+            out[#out + 1] = '<p class="koa-doing">' .. escaped(piece.head) .. "</p>"
+            if piece.text ~= "" then
+                out[#out + 1] = '<p class="koa-lines">' .. escaped(piece.text) .. "</p>"
+            end
+        else
+            out[#out + 1] = "<p>" .. escaped(piece.head) .. "</p>"
+            if piece.text ~= "" then out[#out + 1] = "<p>" .. escaped(piece.text) .. "</p>" end
+        end
+    end
+    return table.concat(out, "\n")
+end
+
+--- The text as HTML: its blocks (blocksOf), then the passes that read the
+--- whole document. The same HTML as ChatGPTViewer.markdownHtml(healTail(text))
+--- gives. `parts` = { answer = the answer's words, under = the pieces that
+--- stand under them }: `text` is then the two as plain text, which is what is
+--- drawn when a piece of the answer fails to convert alone.
+function StreamMarkdown.convert(kept, text, opts, parts)
+    local Viewer = require("koassistant.ui.chatgptviewer")
+    local under = parts and parts.under and #parts.under > 0 and parts.under or nil
+    local html = blocksOf(kept, under and parts.answer or text, opts)
+    if not html then return Viewer.markdownHtml(StreamMarkdown.healTail(text), opts) end
+    if under then html = html .. underHtml(kept, under, opts) end
+    return Viewer.markdownFinish(html, opts)
 end
 
 -- The text as HTML for a drawing: the kept conversion, the raw text when the
@@ -525,7 +567,7 @@ function StreamMarkdown:_html(text)
     local opts = self:_opts()
     self.kept = self.kept or { text = "", html = "" }
     local ok, html = pcall(StreamMarkdown.convert, self.kept, text,
-        { features = opts.features, text_align = opts.text_align })
+        { features = opts.features, text_align = opts.text_align }, self.parts)
     if not ok or type(html) ~= "string" then
         logger.warn("KOAssistant: Markdown stream render failed:", tostring(html))
         self.kept.off = true
@@ -669,8 +711,11 @@ function StreamMarkdown:_schedulePending(seconds)
     UIManager:scheduleIn(seconds, task)
 end
 
-function StreamMarkdown:setText(text)
+--- @param text string all of it as plain text
+--- @param parts table|nil what of it is the answer (convert); none: all
+function StreamMarkdown:setText(text, parts)
     self.text = text or ""
+    self.parts = type(parts) == "table" and parts or nil
     local due, left = StreamMarkdown.renderDue(self, self.text, StreamMarkdown._now())
     if due then
         self:_draw()
