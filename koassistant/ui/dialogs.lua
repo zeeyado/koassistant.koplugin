@@ -2407,7 +2407,7 @@ local function createSaveDialog(document_path, history, chat_history_manager, is
                                     active_viewer._saved_label = button_text
                                     local save_button = active_viewer.button_table:getButtonById("save_chat")
                                     if save_button then
-                                        save_button:setText(button_text, save_button.width)
+                                        active_viewer:_relabelButton("save_chat", button_text)
                                         save_button:disable()
                                         UIManager:setDirty(active_viewer, function()
                                             return "ui", save_button.dimen
@@ -3334,7 +3334,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     viewer._saved_label = button_text
                     local save_button = viewer.button_table and viewer.button_table:getButtonById("save_chat")
                     if save_button then
-                        save_button:setText(button_text, save_button.width)
+                        viewer:_relabelButton("save_chat", button_text)
                         save_button:disable()
                         UIManager:setDirty(viewer, function()
                             return "ui", save_button.dimen

@@ -904,7 +904,15 @@ function MessageHistory:createResultText(highlightedText, config)
             -- (a question names what was attached to it; where nothing was
             -- typed the names stand above the answer)
             local attached = attachedPictures(self.messages, i)
-            if msg.role ~= self.ROLES.USER then prefix, attached = attached .. prefix, "" end
+            if msg.role ~= self.ROLES.USER then
+                -- An answer that is the first thing in the window has no label:
+                -- there is nothing to tell it apart from (an action run with
+                -- nothing typed whose passage is not quoted, a long one; an
+                -- action on a whole book). The label stood at the top of the
+                -- page such a window opens on
+                if #result == 0 and attached == "" then prefix = "" end
+                prefix, attached = attached .. prefix, ""
+            end
             table.insert(result, prefix .. attached .. msg.content .. "\n\n")
         end
     end

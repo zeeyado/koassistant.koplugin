@@ -3,10 +3,12 @@ A window's own row of buttons (B744): which of a window's buttons stand on its
 row, in the reader's order, and which are rows of its More… menu.
 
 A window hands over every button it has, each a ButtonTable entry with an
-`id`. The reader's picks go on the row, as many as fit at a readable size; the
-rest are rows of More…, which hangs from its own button. One list per kind of
-window (LISTS), ticked and ordered on the list managers' screen
-(prompts_manager.lua, showWindowButtonsManager).
+`id`. The reader's picks go on the row, as many as fit at a readable size. What
+a reader does with the answer and is not on the row is a row of More…, which
+hangs from its own button; how the window shows its text (IN_GEAR) and the
+list of buttons itself are rows of the window's gear, with the other settings.
+One list per kind of window (LISTS), ticked and ordered on the list managers'
+screen (prompts_manager.lua, showWindowButtonsManager).
 
 The lists and what goes where are pure (the top of this file); the widgets
 are required where they are used.
@@ -23,13 +25,20 @@ local WindowButtons = {}
 --- The id of the button that opens the menu of everything not on the row
 WindowButtons.MORE = "more"
 
+--- The buttons that say how the window shows its text: settings of it, so the
+--- gear has them (WindowButtons.gearRows), on the row or not, and More… never.
+local GEAR = { "toggle_markdown", "toggle_highlight", "toggle_quote" }
+WindowButtons.IN_GEAR = {}
+for _idx, id in ipairs(GEAR) do WindowButtons.IN_GEAR[id] = true end
+
 --- One list per kind of window.
 ---   key          the setting that holds the reader's row (features.<key>:
 ---                a list of ids; anything else = as shipped)
 ---   ids          every button such a window can have, in the order More…
 ---                shows the ones that are not on the row; "" starts a new
 ---                group there (a double line)
----   shipped      the row as shipped, and `shipped_two` with Button Rows: Two
+---   shipped      the row as shipped, and `shipped_two` with Button Rows: Two;
+---                a list without that one has one row whatever the setting says
 --- A window shows the buttons it has: an id it lacks takes no place.
 WindowButtons.LISTS = {
     -- The chat window
@@ -42,7 +51,9 @@ WindowButtons.LISTS = {
             "", "toggle_markdown", "toggle_highlight", "top", "bottom",
             "", "close", "more",
         },
-        shipped = { "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook", "more", "close" },
+        shipped = {
+            "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook", "top", "bottom", "more", "close",
+        },
         shipped_two = {
             "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook", "pin_star", "tag_chat",
             "toggle_markdown", "toggle_highlight", "top", "bottom", "more", "close",
@@ -61,7 +72,10 @@ WindowButtons.LISTS = {
             "", "toggle_markdown", "top", "bottom",
             "", "close", "more",
         },
-        shipped = { "launch_chat", "copy_cache", "regenerate_cache", "edit_notebook", "open_reader", "more", "close" },
+        shipped = {
+            "launch_chat", "copy_cache", "regenerate_cache", "edit_notebook", "open_reader", "top", "bottom",
+            "more", "close",
+        },
         shipped_two = {
             "launch_chat", "copy_cache", "regenerate_cache", "edit_notebook", "open_reader", "export_cache",
             "artifacts", "toggle_markdown", "info_cache", "delete_cache", "more", "close",
@@ -77,13 +91,18 @@ WindowButtons.LISTS = {
             "", "toggle_markdown", "top", "bottom",
             "", "close", "more",
         },
-        shipped = { "expand_view", "copy_chat", "save_to_note", "toggle_quote", "more", "close" },
+        shipped = {
+            "expand_view", "copy_chat", "save_to_note", "toggle_quote", "top", "bottom", "more", "close",
+        },
         shipped_two = {
             "expand_view", "copy_chat", "save_to_note", "toggle_quote", "change_language", "toggle_markdown",
             "more", "close",
         },
     },
 }
+
+--- The lists in the order the menus show them
+WindowButtons.ORDER = { "chat", "result", "translate" }
 
 --- A list's name, as its manager's title and its Settings row say it
 -- @param name string a key of LISTS
@@ -109,8 +128,10 @@ end
 --- How many rows a window's buttons may take (Settings: Menus & Buttons,
 --- Button Rows): one as shipped, two for a reader who set it
 -- @param features table|nil the reader's settings
+-- @param name string|nil a key of LISTS: one that knows no second row has one
 -- @return number 1 or 2
-function WindowButtons.rowCount(features)
+function WindowButtons.rowCount(features, name)
+    if name and not WindowButtons.LISTS[name].shipped_two then return 1 end
     return type(features) == "table" and tonumber(features.window_button_rows) == 2 and 2 or 1
 end
 
@@ -122,7 +143,7 @@ end
 -- @return table ids A list of its own
 function WindowButtons.picked(name, features)
     local list = WindowButtons.LISTS[name]
-    local shipped = WindowButtons.rowCount(features) == 2 and list.shipped_two or list.shipped
+    local shipped = WindowButtons.rowCount(features, name) == 2 and list.shipped_two or list.shipped
     local ids = Constants.pickedButtons(WindowButtons.listIds(name), shipped,
         type(features) == "table" and features[list.key] or nil)
     for _idx, id in ipairs(ids) do
@@ -144,54 +165,84 @@ end
 --- reader's order. A row before the last takes its even share of what is
 --- left (two rows of twelve buttons are six and six), fewer when that many
 --- have no room; on the last row, what does not fit goes under More… from
---- the row's end, More… and Close staying where they are.
+--- the row's end, More… and Close staying where they are. A window with
+--- nothing left for More… has no button for it, and one button left stands
+--- in its place, where it has the room: no menu of a single row. What an
+--- answer came with changes nothing here, so a row stays as it is under the
+--- finger.
 -- @param picked table the reader's ids in order (WindowButtons.picked)
 -- @param has table { [id] = true } the buttons this window has
 -- @param rows number how many rows the buttons may take
 -- @param fits function(ids) -> whether one row holds these buttons with every label readable
+-- @param signs table|nil { [id] = true } the buttons that show a sign alone:
+--   the last to give way, since an arrow under More… frees next to nothing
 -- @return table the rows, each a list of ids
 -- @return table { [id] = true } the ids on a row
-function WindowButtons.layout(picked, has, rows, fits)
-    local rest = {}
-    for _idx, id in ipairs(picked) do
-        if id == WindowButtons.MORE or has[id] then rest[#rest + 1] = id end
-    end
-    if not holds(rest, WindowButtons.MORE) then rest[#rest + 1] = WindowButtons.MORE end
+function WindowButtons.layout(picked, has, rows, fits, signs)
+    signs = signs or {}
     rows = math.max(1, rows or 1)
-    local out, on_row = {}, {}
-    for r = 1, rows do
-        if #rest == 0 then break end
-        local row, left = {}, {}
-        if r < rows then
-            for i = 1, math.ceil(#rest / (rows - r + 1)) do row[i] = rest[i] end
-            while #row > 1 and not fits(row) do table.remove(row) end
-            for i = #row + 1, #rest do left[#left + 1] = rest[i] end
-        else
-            for i, id in ipairs(rest) do row[i] = id end
-            while #row > 1 and not fits(row) do
-                local drop
-                for i = #row, 1, -1 do
-                    if row[i] ~= WindowButtons.MORE and row[i] ~= "close" then
-                        drop = i
-                        break
-                    end
-                end
-                -- (only More… and Close left and still too wide: Close goes,
-                -- the X in the corner closes)
-                if not drop then
-                    for i = #row, 1, -1 do
-                        if row[i] ~= WindowButtons.MORE then
-                            drop = i
-                            break
-                        end
-                    end
-                end
-                table.remove(row, drop or #row)
+    -- `last` = what stands at More…'s place: itself, another button, or nothing
+    local function place(last)
+        local rest = {}
+        for _idx, id in ipairs(picked) do
+            if id == WindowButtons.MORE then
+                rest[#rest + 1] = last
+            elseif has[id] then
+                rest[#rest + 1] = id
             end
         end
-        rest = left
-        out[#out + 1] = row
-        for _idx, id in ipairs(row) do on_row[id] = true end
+        if last and not holds(rest, last) then rest[#rest + 1] = last end
+        local out, on_row = {}, {}
+        for r = 1, rows do
+            if #rest == 0 then break end
+            local row, left = {}, {}
+            if r < rows then
+                for i = 1, math.ceil(#rest / (rows - r + 1)) do row[i] = rest[i] end
+                while #row > 1 and not fits(row) do table.remove(row) end
+                for i = #row + 1, #rest do left[#left + 1] = rest[i] end
+            else
+                for i, id in ipairs(rest) do row[i] = id end
+                while #row > 1 and not fits(row) do
+                    local drop
+                    for i = #row, 1, -1 do
+                        if row[i] ~= WindowButtons.MORE and row[i] ~= "close" then
+                            if not signs[row[i]] then
+                                drop = i
+                                break
+                            end
+                            drop = drop or i
+                        end
+                    end
+                    -- (only More… and Close left and still too wide: Close
+                    -- goes, the X in the corner closes)
+                    if not drop then
+                        for i = #row, 1, -1 do
+                            if row[i] ~= WindowButtons.MORE then
+                                drop = i
+                                break
+                            end
+                        end
+                    end
+                    table.remove(row, drop or #row)
+                end
+            end
+            rest = left
+            out[#out + 1] = row
+            for _idx, id in ipairs(row) do on_row[id] = true end
+        end
+        -- the buttons that are left for More…
+        local left = {}
+        for id in pairs(has) do
+            if id ~= WindowButtons.MORE and not on_row[id] and not WindowButtons.IN_GEAR[id] then
+                left[#left + 1] = id
+            end
+        end
+        return out, on_row, left
+    end
+    local out, on_row, left = place(WindowButtons.MORE)
+    if #left < 2 then
+        local out2, on_row2, left2 = place(left[1])
+        if #left2 == 0 then return out2, on_row2 end
     end
     return out, on_row
 end
@@ -214,13 +265,13 @@ function WindowButtons.words(id)
     if id == "show_picture" then return _("Show Picture"), _("what you picked on the page") end
     if id == "show_reasoning" then return _("Show Reasoning"), _("the model's thinking") end
     if id == "show_sources" then return _("Show Sources"), _("web sources, lookups in the text") end
-    if id == "toggle_markdown" then return "MD ON / TXT ON", _("Markdown or plain text") end
-    if id == "toggle_highlight" then return _("Hide Quote"), _("the selected words") end
+    if id == "toggle_markdown" then return "MD ON / TXT ON", _("Markdown or plain, also in the gear") end
+    if id == "toggle_highlight" then return _("Hide Quote"), _("the selected words, also in the gear") end
     if id == "top" then return "\u{21F1}", _("first page") end
     if id == "bottom" then return "\u{21F2}", _("last page") end
     if id == "launch_chat" then return _("→ Chat"), _("ask about this result") end
     if id == "expand_view" then return _("→ Chat") .. " / " .. _("With AI"), _("With AI after Google Translate") end
-    if id == "toggle_quote" then return _("Show Original"), _("the words you translated") end
+    if id == "toggle_quote" then return _("Show Original"), _("what you translated, also in the gear") end
     if id == "change_language" then return _("Language"), _("translate into another one") end
     if id == "regenerate_cache" then return _("Regenerate"), _("or Update: make it again") end
     if id == "edit_notebook" then return _("Edit"), _("a notebook") end
@@ -233,8 +284,107 @@ function WindowButtons.words(id)
     return tostring(id), ""
 end
 
--- A button's words as a row of More…, where they are not the button's own:
--- a row has room for words where the button has a mark
+-- A button's label
+local function labelOf(def)
+    if def.text_func then return def.text_func() or "" end
+    return def.text or ""
+end
+
+-- The labels a button changes between while its window stands (Autosaved
+-- after a save, the view after its switch): it gets the room of the longest
+local STATES = {
+    save_chat = function() return { _("Save"), _("Saved"), _("Autosaved") } end,
+    toggle_markdown = function() return { "MD ON", "TXT ON" } end,
+    toggle_highlight = function() return { _("Show Quote"), _("Hide Quote") } end,
+    toggle_quote = function() return { _("Show Original"), _("Hide Original") } end,
+    vocab_add = function() return { _("+Vocab"), _("Added") } end,
+}
+
+-- Every label a button shows while its window stands: an entry of a row that
+-- is no list's names its own in `koa_words`
+local function labelsOf(def)
+    if def.koa_words then return def.koa_words end
+    if def.id and STATES[def.id] then return STATES[def.id]() end
+    return { labelOf(def) }
+end
+
+--- A button's icon, for a reader who has icons in place of words (Settings:
+--- Menus & Buttons, Icons on Window Buttons): glyphs of the symbols font every
+--- KOReader ships and draws its own interface with, so nothing is installed
+--- for them. The pencil is KOReader's own mark for a note. A button that is
+--- not here keeps its words: MD ON, which is a state, and → Chat, whose arrow
+--- is its sign.
+WindowButtons.ICONS = {
+    ask_another_question = "\u{F112}",
+    copy_chat = "\u{F0C5}", copy_cache = "\u{F0C5}",
+    save_to_note = "\u{F040}", save_to_notebook = "\u{F02D}",
+    pin_star = "\u{F08D}", tag_chat = "\u{F02B}", save_chat = "\u{F0C7}",
+    export_chat = "\u{F08E}", export_cache = "\u{F08E}",
+    show_picture = "\u{F03E}", show_reasoning = "\u{F0EB}", show_sources = "\u{F0C1}",
+    toggle_highlight = "\u{F10D}", toggle_quote = "\u{F10D}", change_language = "\u{F1AB}",
+    regenerate_cache = "\u{F021}", edit_notebook = "\u{F044}", open_reader = "\u{F02D}",
+    artifacts = "\u{F03A}", group_hub = "\u{F07C}", open_book = "\u{F02D}",
+    delete_cache = "\u{F014}", info_cache = "\u{F05A}",
+    more = "\u{F141}", close = "\u{F00D}",
+    -- the waiting and the streaming window's own (request/stream_handler.lua)
+    stop = "\u{F04D}", background = "\u{F017}", quick_retry = "\u{F0E7}",
+}
+
+-- The buttons that keep their words beside the icon: a window's first one
+local ICON_AND_WORDS = { ask_another_question = true, stop = true }
+
+--- Whether the buttons of our windows show icons in place of words
+-- @param features table|nil the reader's settings
+-- @return boolean
+function WindowButtons.icons(features)
+    return type(features) == "table" and features.window_button_icons == true
+end
+
+--- A button as its row shows it: itself, or for a reader with icons a copy
+--- of it that shows its icon. `koa_icon` names the icon of an entry whose id
+--- is another button's (KOReader runs the button named "close" for the Back
+--- key, which is Stop in a window that waits). In a row of icons no button is
+--- narrower than the others.
+-- @param def table a ButtonTable entry
+-- @param icons boolean WindowButtons.icons
+-- @return table
+function WindowButtons.drawn(def, icons)
+    if not icons then return def end
+    local copy = {}
+    for k, v in pairs(def) do copy[k] = v end
+    copy.koa_sign = nil
+    local name = def.koa_icon or def.id
+    local icon = WindowButtons.ICONS[name]
+    if icon then
+        copy.text = ICON_AND_WORDS[name] and (icon .. " " .. labelOf(def)) or icon
+        copy.text_func, copy.koa_words = nil, { copy.text }
+    end
+    return copy
+end
+
+--- Whether a window's row shows a button as an icon alone: its words then
+--- have nowhere to change
+-- @param window table a window whose rows WindowButtons.rows built
+-- @param id string the button's id
+-- @return boolean
+function WindowButtons.showsIcon(window, id)
+    local state = window._row_buttons
+    return state ~= nil and state.icons and WindowButtons.ICONS[id] ~= nil and not ICON_AND_WORDS[id]
+end
+
+--- A button's name with its icon in front, for a list: where the row shows
+--- icons, More… and the list that picks the row say which is which
+-- @param id string
+-- @param words string
+-- @param icons boolean WindowButtons.icons
+-- @return string
+function WindowButtons.withIcon(id, words, icons)
+    local icon = icons and WindowButtons.ICONS[id]
+    return icon and (icon .. "  " .. words) or words
+end
+
+-- A button's words as a row of a menu (More…, the gear), where they are not
+-- the button's own: a row has room for words where the button has a mark
 local MENU_WORDS = {
     pin_star = function() return _("Pin") .. " / \u{2605}" end,
     tag_chat = function() return "# " .. _("Tags") end,
@@ -249,85 +399,156 @@ local MENU_WORDS = {
     info_cache = function() return _("About this result…") end,
 }
 
--- A button's label as its row shows it
-local function labelOf(def)
-    if def.text_func then return def.text_func() or "" end
-    return def.text or ""
-end
-
---- A button's words as a row of More…
+--- A button's words as a row of a menu
 function WindowButtons.menuText(def, window)
     local words = MENU_WORDS[def.id]
     if words then return words(window) end
     return labelOf(def)
 end
 
--- The share of a label's full size below which a row holds too many buttons.
--- KOReader draws a label that is too wide for its button smaller, and on two
--- lines once it is small enough for two and can break between words: a row
--- of six on an e-reader's screen shows both ("Save to Note" on two lines,
--- "Notebook" a little smaller), a row of seven draws "Notebook" at three
--- quarters, a row of nine at half.
-WindowButtons.MIN_LABEL = 0.8
+-- ── How a row looks ─────────────────────────────────────────────────────────
 
--- What a row of these labels at this width answered (a chat window is built
--- again at every reply)
-local fit_memo, fit_memo_size = {}, 0
+--- The words on a window's row. KOReader's buttons have 20, bold: on a window
+--- of ours they stood heavier than the answer above them, and six filled the
+--- row. All words of a row have one size, the smaller of these two only where
+--- the reader's language needs it.
+WindowButtons.FONT_SIZE = 16
+WindowButtons.LEAST_FONT_SIZE = 14
 
---- Whether one row of a ButtonTable `width` wide holds these buttons with
---- every label readable: measured on the buttons KOReader builds, never
---- estimated. No label may be drawn below MIN_LABEL of its full size. One
---- that KOReader broke over two lines is at the size it gives two lines (a
---- little smaller on some screens) and counts as readable there; below that
---- size a word of it had no room on a line, and a label cut off on its
---- second line does not read at all.
--- @param defs table the buttons (ButtonTable entries)
--- @param width number the table's width
--- @return boolean
-function WindowButtons.fits(defs, width)
-    if #defs <= 1 then return true end
-    local key = { tostring(width) }
-    for i, def in ipairs(defs) do key[i + 1] = labelOf(def) end
-    key = table.concat(key, "\n")
-    if fit_memo[key] ~= nil then return fit_memo[key] end
-    local Button = require("ui/widget/button")
-    local Size = require("ui/size")
-    -- (ButtonTable's own arithmetic and the paddings it gives a centred button)
-    local each = math.floor((width - Size.line.medium * (#defs - 1)) / #defs)
-    local ok = true
-    for _idx, def in ipairs(defs) do
-        local button = Button:new{
-            text = labelOf(def),
-            width = each,
-            bordersize = 0,
-            margin = 0,
-            padding = Size.padding.buttontable,
-            padding_h = Size.padding.button,
-            text_font_bold = false,
-        }
-        local label = button.label_widget
-        local size = button.did_truncation_tweaks and label and label.face and tonumber(label.face.orig_size)
-        if size then
-            local least = WindowButtons.MIN_LABEL * button.text_font_size
-            -- (KOReader's two-line form: a text box, whatever number of lines it came to)
-            if label.height_overflow_show_ellipsis then
-                if label.line_with_ellipsis then ok = false end
-                -- the size KOReader first tries two lines at: what fits twice
-                -- in the height it gave the label
-                local room = button.label_container and button.label_container.dimen
-                local two = room and room.h
-                    and require("ui/widget/textboxwidget"):getFontSizeToFitHeight(room.h, 2, 0)
-                if two and two < least then least = two end
-            end
-            if size < least then ok = false end
+--- The size of a row of icons, about that of the title bar's own
+WindowButtons.ICON_SIZE = 20
+
+--- What a finger needs across, for a button that shows a sign alone (an
+--- arrow): about seven millimetres (unscaled)
+WindowButtons.FINGER = 46
+
+--- The widths of a row's buttons. A sign alone takes what a finger needs and
+--- no more. The buttons with words share the rest evenly, and one whose words
+--- need more than an even share gets what they need. A row of signs alone is
+--- shared evenly.
+-- @param needs table what each button's label needs across, with its air
+-- @param signs table { [i] = true } the buttons that show a sign alone
+-- @param available number the row's width for its buttons
+-- @param finger number what a sign alone gets at least
+-- @return table|nil the widths, `available` in all; nil where the labels have no room
+function WindowButtons.widths(needs, signs, available, finger)
+    local widths, free, left = {}, {}, available
+    for i, need in ipairs(needs) do
+        if signs[i] then
+            widths[i] = math.max(need, finger)
+            left = left - widths[i]
+        else
+            free[#free + 1] = i
         end
-        if button.free then button:free() end
-        if not ok then break end
     end
-    if fit_memo_size > 300 then fit_memo, fit_memo_size = {}, 0 end
-    fit_memo[key] = ok
-    fit_memo_size = fit_memo_size + 1
-    return ok
+    if #free == 0 then
+        left = available
+        for i in ipairs(needs) do free[i], widths[i] = i, nil end
+    end
+    repeat
+        local grew = false
+        local share = left / #free
+        for at = #free, 1, -1 do
+            local i = free[at]
+            if needs[i] > share then
+                widths[i] = needs[i]
+                left = left - needs[i]
+                table.remove(free, at)
+                grew = true
+            end
+        end
+    until not grew or #free == 0
+    if #free == 0 then return nil end
+    -- (whole pixels, the odd ones to the first of them: the row is exactly
+    -- as wide as its window's)
+    local share = math.floor(left / #free)
+    for at, i in ipairs(free) do
+        widths[i] = share + (at <= left - share * #free and 1 or 0)
+    end
+    return widths
+end
+
+-- What a label needs across at a size, as KOReader's button draws it, with
+-- the air beside it: measured once per label and size (a chat window is built
+-- again at every reply). Nil where nothing can be measured.
+local need_memo, need_memo_size = {}, 0
+local function needOf(text, size)
+    local key = size .. "\n" .. text
+    if need_memo[key] then return need_memo[key] end
+    local ok, need = pcall(function()
+        local Size = require("ui/size")
+        local button = require("ui/widget/button"):new{
+            text = text, bordersize = 0, margin = 0,
+            padding = Size.padding.buttontable, padding_h = Size.padding.default,
+            text_font_size = size, text_font_bold = false,
+        }
+        local w = button:getSize().w
+        if button.free then button:free() end
+        return w
+    end)
+    if not (ok and type(need) == "number" and need > 0) then return nil end
+    if need_memo_size > 600 then need_memo, need_memo_size = {}, 0 end
+    need_memo[key] = need
+    need_memo_size = need_memo_size + 1
+    return need
+end
+
+--- How one row of buttons is drawn at this width: the size of its words, the
+--- largest one at which every label stands on one line, and each button's
+--- width. An entry that shows a sign alone has `koa_sign`.
+-- @param defs table the buttons (ButtonTable entries, as WindowButtons.drawn gives them)
+-- @param width number the table's width
+-- @param icons boolean WindowButtons.icons: the row starts at the icons' size
+-- @return number|nil the size; nil where the labels have no room at any
+-- @return table|nil the widths (nil with a size: they could not be measured)
+function WindowButtons.fit(defs, width, icons)
+    local Size = require("ui/size")
+    local available = width - Size.line.medium * (#defs - 1)
+    local finger = require("device").screen:scaleBySize(WindowButtons.FINGER)
+    for size = icons and WindowButtons.ICON_SIZE or WindowButtons.FONT_SIZE, WindowButtons.LEAST_FONT_SIZE, -1 do
+        local needs, signs = {}, {}
+        for i, def in ipairs(defs) do
+            for _idx, word in ipairs(labelsOf(def)) do
+                local need = needOf(word, size)
+                -- (nothing to measure with: the look of a row must never cost
+                -- the window; KOReader shares the row evenly then)
+                if not need then return size end
+                needs[i] = math.max(needs[i] or 0, need)
+            end
+            signs[i] = def.koa_sign
+        end
+        local widths = WindowButtons.widths(needs, signs, available, finger)
+        if widths then return size, widths end
+    end
+    return nil
+end
+
+--- Gives a window's rows of buttons their look, in place: one size of words
+--- for all of them, not bold, each button its width. A row whose labels fit
+--- at no size is left to KOReader, which draws each as small as it must, and
+--- so is a row of an entry's names (`koa_own_fit` on its first button): a long
+--- one makes no other row small.
+-- @param rows table rows of ButtonTable entries (as WindowButtons.drawn gives them)
+-- @param width number the table's width
+-- @param icons boolean WindowButtons.icons
+-- @return table rows
+function WindowButtons.dress(rows, width, icons)
+    local size, widths = icons and WindowButtons.ICON_SIZE or WindowButtons.FONT_SIZE, {}
+    for r, row in ipairs(rows) do
+        if #row > 0 and not row[1].koa_own_fit then
+            local fits
+            fits, widths[r] = WindowButtons.fit(row, width, icons)
+            size = math.min(size, fits or size)
+        end
+    end
+    for r, row in ipairs(rows) do
+        for i, def in ipairs(row) do
+            def.font_size = size
+            def.font_bold = false
+            def.width = widths[r] and widths[r][i] or nil
+        end
+    end
+    return rows
 end
 
 -- The reader's settings as they are now: a window's own copy may be from
@@ -347,16 +568,37 @@ end
 local seen = {}
 
 -- What goes where for a kind of window with the settings as they are, its
--- labels and its row's width
+-- labels ({ [id] = { koa_words, koa_sign } }) and its row's width
 local function laidOut(name, features, labels, width)
-    local has = {}
-    for id in pairs(labels) do has[id] = true end
+    local has, signs = {}, {}
+    for id, label in pairs(labels) do has[id], signs[id] = true, label.koa_sign end
     return WindowButtons.layout(WindowButtons.picked(name, features), has,
-        WindowButtons.rowCount(features), function(row_ids)
+        WindowButtons.rowCount(features, name), function(row_ids)
+            if #row_ids <= 1 then return true end
             local row_defs = {}
-            for i, id in ipairs(row_ids) do row_defs[i] = { text = labels[id] } end
-            return WindowButtons.fits(row_defs, width)
-        end)
+            for i, id in ipairs(row_ids) do row_defs[i] = labels[id] end
+            return WindowButtons.fit(row_defs, width, WindowButtons.icons(features)) ~= nil
+        end, signs)
+end
+
+-- The buttons More… has a row for now, in the list's order with "" where a
+-- group begins: not on the row, not the gear's, and with something to show for
+-- this answer (Show Reasoning only where there is reasoning)
+local function menuIds(window)
+    local state = window._row_buttons
+    local out, new_group = {}, false
+    for _idx, id in ipairs(WindowButtons.LISTS[state.name].ids) do
+        local def = state.defs[id]
+        if id == "" then
+            new_group = true
+        elseif def and id ~= WindowButtons.MORE and not state.on_row[id] and not WindowButtons.IN_GEAR[id]
+                and not (def.menu_when and not def.menu_when()) then
+            if new_group and #out > 0 then out[#out + 1] = "" end
+            new_group = false
+            out[#out + 1] = id
+        end
+    end
+    return out
 end
 
 --- A window's rows for its ButtonTable: the reader's picks of the buttons it
@@ -375,21 +617,28 @@ function WindowButtons.rows(window, name, defs)
     by_id[WindowButtons.MORE] = {
         text = _("More…"),
         id = WindowButtons.MORE,
+        -- (greyed when all it could hold has nothing to show for this answer)
+        enabled_func = function() return #menuIds(window) > 0 end,
         callback = function() WindowButtons.showMore(window) end,
         -- a long press: the list itself, as a button's long press is its setting
         hold_callback = function() WindowButtons.arrange(window) end,
     }
-    for id, def in pairs(by_id) do labels[id] = labelOf(def) end
+    local features = settingsOf(window)
+    local icons, drawn = WindowButtons.icons(features), {}
+    for id, def in pairs(by_id) do
+        drawn[id] = WindowButtons.drawn(def, icons)
+        labels[id] = { koa_words = labelsOf(drawn[id]), koa_sign = drawn[id].koa_sign }
+    end
     local width = window.width - 2 * window.button_padding
     seen[name] = { width = width, labels = labels }
-    local ids, on_row = laidOut(name, settingsOf(window), labels, width)
+    local ids, on_row = laidOut(name, features, labels, width)
     local rows = {}
     for r, row_ids in ipairs(ids) do
         rows[r] = {}
-        for i, id in ipairs(row_ids) do rows[r][i] = by_id[id] end
+        for i, id in ipairs(row_ids) do rows[r][i] = drawn[id] end
     end
-    window._row_buttons = { name = name, defs = by_id, on_row = on_row }
-    return rows
+    window._row_buttons = { name = name, defs = by_id, on_row = on_row, icons = icons }
+    return WindowButtons.dress(rows, width, icons)
 end
 
 --- Which buttons a window of this kind shows on its row with these settings:
@@ -410,29 +659,86 @@ function WindowButtons.onRow(name, features)
 end
 
 --- Where a menu opened by one of a window's buttons hangs: from that button
---- when it is on the row, from More… when it is a row of More…. For a
---- ButtonDialog's `anchor`; nil for a window with no button table (the menu
---- then stands in the middle).
+--- when it is on the row, from More… when it is a row of More…, from the gear
+--- when it is a row of the gear's. For a ButtonDialog's `anchor`; nil for a
+--- window with no button table (the menu then stands in the middle).
 -- @param window table
 -- @param id string the button's id (several: the first one found)
 function WindowButtons.anchor(window, ...)
     if not window.button_table then return nil end
     local ids = { ... }
-    ids[#ids + 1] = WindowButtons.MORE
     return function()
         local bt = window.button_table
         for _idx, id in ipairs(ids) do
             local button = bt and bt:getButtonById(id)
             if button then return button.dimen, true end
         end
+        local more = bt and not WindowButtons.IN_GEAR[ids[1]] and bt:getButtonById(WindowButtons.MORE)
+        if more then return more.dimen, true end
+        return WindowButtons.gearAnchor(window)()
     end
 end
 
---- More…: the window's buttons that are not on its row, in the list's
---- groups, then, under a double line, the list itself. A row closes the menu
---- first, then does what its button does; a long press on it is its
---- button's. A button with nothing to show for this answer (Show Reasoning
---- with no reasoning) has no row.
+-- One of a window's buttons as a row of a menu: it closes the menu first,
+-- then does what the button does; a long press on it is the button's
+local function menuRow(window, id, def, close)
+    local enabled = def.enabled
+    if def.enabled_func then enabled = def.enabled_func() and true or false end
+    return {
+        text = WindowButtons.withIcon(id, WindowButtons.menuText(def, window), window._row_buttons.icons),
+        enabled = enabled,
+        callback = function()
+            close()
+            def.callback()
+        end,
+        -- (not the bottom row's "hold to close everything": that belongs to
+        -- a button's place, and a row of a menu has none)
+        hold_callback = def.hold_callback and def.hold_callback ~= window.default_hold_callback
+            and function()
+                close()
+                def.hold_callback()
+            end or nil,
+    }
+end
+
+--- The gear's rows for a window whose row is the reader's: how it shows its
+--- text (IN_GEAR, whether or not the row has them too), and the list of its
+--- buttons.
+-- @param window table a window whose rows WindowButtons.rows built
+-- @param close function closes the gear's menu
+-- @return table rows of ButtonDialog entries: how the text shows
+-- @return table|nil the row that opens the list, under the list's own name; nil
+--   in a window that knows no settings
+function WindowButtons.gearRows(window, close)
+    local state = window._row_buttons
+    if not state then return {} end
+    local rows = {}
+    for _idx, id in ipairs(GEAR) do
+        if state.defs[id] then rows[#rows + 1] = { menuRow(window, id, state.defs[id], close) } end
+    end
+    if not (window._plugin and window._plugin.settings) then return rows end
+    return rows, { {
+        text = T(_("%1…"), WindowButtons.listName(state.name)),
+        callback = function()
+            close()
+            WindowButtons.arrange(window)
+        end,
+    } }
+end
+
+--- Where a menu opened from a window's gear hangs, for a ButtonDialog's
+--- `anchor`
+-- @param window table
+function WindowButtons.gearAnchor(window)
+    return function()
+        local gear = window._titlebar and window._titlebar.left_button
+        if gear and gear.image then return gear.image.dimen, true end
+    end
+end
+
+--- More…: what a reader does with the answer and has no button on the row
+--- for, in the list's groups. A button with nothing to show for this answer
+--- (Show Reasoning with no reasoning) has no row.
 -- @param window table a window whose rows WindowButtons.rows built
 -- @return table|nil the menu
 function WindowButtons.showMore(window)
@@ -448,45 +754,13 @@ function WindowButtons.showMore(window)
         UIManager:close(menu)
         forget()
     end
-    local rows, new_group = {}, false
-    for _idx, id in ipairs(WindowButtons.LISTS[state.name].ids) do
-        local def = state.defs[id]
-        if id == "" then
-            new_group = true
-        elseif def and id ~= WindowButtons.MORE and not state.on_row[id]
-                and not (def.menu_when and not def.menu_when()) then
-            if new_group and #rows > 0 then rows[#rows + 1] = {} end
-            new_group = false
-            local enabled = def.enabled
-            if def.enabled_func then enabled = def.enabled_func() and true or false end
-            rows[#rows + 1] = { {
-                text = WindowButtons.menuText(def, window),
-                align = "left",
-                enabled = enabled,
-                callback = function()
-                    close()
-                    def.callback()
-                end,
-                -- (not the bottom row's "hold to close everything": that
-                -- belongs to a button's place, and a row of a menu has none)
-                hold_callback = def.hold_callback and def.hold_callback ~= window.default_hold_callback
-                    and function()
-                        close()
-                        def.hold_callback()
-                    end or nil,
-            } }
+    local rows = {}
+    for i, id in ipairs(menuIds(window)) do
+        rows[i] = {}
+        if id ~= "" then
+            rows[i][1] = menuRow(window, id, state.defs[id], close)
+            rows[i][1].align = "left"
         end
-    end
-    if window._plugin and window._plugin.settings then
-        if #rows > 0 then rows[#rows + 1] = {} end
-        rows[#rows + 1] = { {
-            text = _("Buttons in this window…"),
-            align = "left",
-            callback = function()
-                close()
-                WindowButtons.arrange(window)
-            end,
-        } }
     end
     if #rows == 0 then return nil end
     menu = ButtonDialog:new{
@@ -523,14 +797,15 @@ function WindowButtons.arrange(window)
     local function now()
         local features = plugin.settings:readSetting("features") or {}
         return table.concat(WindowButtons.picked(state.name, features), ",")
-            .. "|" .. WindowButtons.rowCount(features)
+            .. "|" .. WindowButtons.rowCount(features, state.name) .. "|" .. tostring(WindowButtons.icons(features))
     end
     local before = now()
     require("koassistant.ui.prompts_manager"):new(plugin):showWindowButtonsManager(state.name, function()
         if now() == before then return end
         local UIManager = require("ui/uimanager")
         if not UIManager:isWidgetShown(window) then return end
-        -- (our own windows under this one with it: Button Rows is theirs too)
+        -- (our own windows under this one with it: Button Rows and Button
+        -- Icons are theirs too)
         if not (window._rebuildWithThoseBelow and window:_rebuildWithThoseBelow()) then
             UIManager:show(require("ui/widget/notification"):new{
                 text = _("The buttons change from the next window."),

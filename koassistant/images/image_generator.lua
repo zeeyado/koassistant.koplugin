@@ -3943,7 +3943,7 @@ function ImageGenerator._run(st)
             return
         end
         status = StreamHandler.showToolStatusDialog({
-            settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size },
+            settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size, features = features },
             title = opts.entry and _("Illustrating") or _("Generating image"),
             initial_text = statusText(),
             on_stop = cancelRequest,
@@ -4679,7 +4679,7 @@ function ImageGenerator.askLook(spec)
             end
         end
         status = require("koassistant.request.stream_handler").showToolStatusDialog({
-            settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size },
+            settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size, features = features },
             title = _("Look in pictures"),
             initial_text = statusText(),
             on_stop = function()

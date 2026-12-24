@@ -18,6 +18,12 @@ local ffiutil = require("ffi/util")
 local T = require("ffi/util").template
 local UIConstants = require("koassistant.ui.constants")
 local Constants = require("koassistant.core.constants")
+local WindowButtons = require("koassistant.ui.window_buttons")
+
+-- The button that lets the view follow the text as it arrives, by its state
+local function autoWords(on)
+    return on and _("Auto ↓ ON") or _("Auto ↓ OFF")
+end
 
 --- Extract a clean API error message from a raw/partial response buffer.
 --- Handles object {"error":{...}} and array [{"error":{...}}] shapes (any provider),
@@ -526,78 +532,36 @@ local function ownRows(rows)
     return out
 end
 
---- One size for the words of a row (B930), the arithmetic: KOReader gives a
---- row's buttons equal shares, and a word wider than its share is drawn
---- smaller, one size at a time, then on two lines. A button whose word is
---- wider than its share gets what the word needs with a little air, and the
---- others share the rest equally, as before.
---- needs[i] = what button i's word needs; others = how many buttons the row
---- gets besides (the scroll arrows the dialog adds), each needing other_need;
---- available = the row's width for its buttons; air = the room a widened
---- button gets beside its word.
---- @return table|nil { [i] = width } for the widened buttons; nil where equal
----   shares fit every word already, and where the words do not fit the row
----   even so (KOReader then fits each word as it always did)
-function StreamHandler.rowWidths(needs, others, other_need, available, air)
-    local count = #needs + others
-    local wide, wide_count, taken = {}, 0, 0
-    local share
-    repeat
-        local grew = false
-        share = math.floor((available - taken) / (count - wide_count))
-        for i, need in ipairs(needs) do
-            if not wide[i] and need > share then
-                wide[i] = need + air
-                wide_count, taken, grew = wide_count + 1, taken + need + air, true
+--- The row of a waiting or a streaming window, with the look of every row of
+--- our windows (window_buttons.lua: one size of words, not bold, the arrows
+--- narrow, icons for a reader who has them): `row` in place, as the
+--- InputDialog is handed it. KOReader's dialog adds its two scroll arrows to
+--- that row as it is built, in its own look: what comes back is given to the
+--- dialog as its `_addScrollButtons`, which has KOReader add them, then gives
+--- them the room and the size they were counted with here.
+--- row = the window's one row; an entry whose words change while the window
+--- stands names every word it shows in `koa_words`. dialog_width = the
+--- InputDialog's width. features = the reader's settings.
+--- @return function the dialog's `_addScrollButtons`
+local function dressRow(row, dialog_width, features)
+    local icons = WindowButtons.icons(features)
+    for i, entry in ipairs(row) do row[i] = WindowButtons.drawn(entry, icons) end
+    local arrows = { up = { text = "△", koa_sign = not icons }, down = { text = "▽", koa_sign = not icons } }
+    local whole = {}
+    for i, entry in ipairs(row) do whole[i] = entry end
+    whole[#whole + 1], whole[#whole + 2] = arrows.up, arrows.down
+    -- (the dialog's button table is the dialog's width less its button
+    -- padding on each side)
+    WindowButtons.dress({ whole }, dialog_width - 2 * Size.padding.default, icons)
+    return function(dialog, nav_bar)
+        InputDialog._addScrollButtons(dialog, nav_bar)
+        for _idx, entry in ipairs(dialog.buttons and dialog.buttons[1] or {}) do
+            local look = arrows[entry.id]
+            if look then
+                entry.font_size, entry.font_bold, entry.width = look.font_size, look.font_bold, look.width
             end
         end
-    until not grew or count == wide_count
-    if wide_count == 0 or count == wide_count or share < other_need then return nil end
-    return wide
-end
-
--- What a word needs as a button of a dialog's row: KOReader's own button,
--- built as its button table builds one, with no width set. Nil where it
--- cannot be measured: the look of a row must never cost the window.
-local function wordWidth(text)
-    local ok, width = pcall(function()
-        local button = require("ui/widget/button"):new{
-            text = text, bordersize = 0, margin = 0,
-            padding = Size.padding.buttontable, padding_h = Size.padding.button,
-        }
-        local w = button:getSize().w
-        if button.free then button:free() end
-        return w
-    end)
-    return ok and type(width) == "number" and width > 0 and width or nil
-end
-
---- One size for the words of a window's button row (rowWidths): sets `width`
---- on the entries whose words are wider than an equal share. With five
---- buttons on an e-reader's screen "Stop" stood at full size beside a smaller
---- "Background" and a two-line "Autoscroll OFF ↓".
---- row = the window's first row as the InputDialog is handed it, before the
---- dialog adds its two scroll arrows (counted here); an entry whose word
---- changes while the window stands names every word it shows in `koa_words`.
---- dialog_width = the InputDialog's width.
-local function evenRow(row, dialog_width)
-    local needs = {}
-    for i, entry in ipairs(row) do
-        local need = 0
-        for _idx, word in ipairs(entry.koa_words or { entry.text }) do
-            local w = wordWidth(word)
-            if not w then return end
-            need = math.max(need, w)
-        end
-        needs[i] = need
     end
-    local up, down = wordWidth("△"), wordWidth("▽")
-    if not (up and down) then return end
-    -- (the dialog's button table is the dialog's width less its button
-    -- padding on each side, with a line between two buttons)
-    local available = dialog_width - 2 * Size.padding.default - Size.line.medium * (#row + 1)
-    local wide = StreamHandler.rowWidths(needs, 2, math.max(up, down), available, 2 * Size.padding.default)
-    for i, width in pairs(wide or {}) do row[i].width = width end
 end
 
 --- A stream window in the chat window's frame (B696): `build(text_height)`
@@ -633,7 +597,7 @@ StreamHandler._buildInChatFrame = buildInChatFrame   -- for tests
 --- look as the streaming dialog, but with externally-pushed text (no subprocess of its
 --- own). The tool runner updates it per lookup round, closes it, and the phase-2 streamed
 --- request then opens the real stream dialog in the same place.
---- @param opts table: { settings = {large_stream_dialog, response_font_size, enable_emoji_icons},
+--- @param opts table: { settings = {large_stream_dialog, response_font_size, enable_emoji_icons, features},
 ---                      initial_text = string, on_stop = function, on_skip = function,
 ---                      on_quick = function,
 ---                      on_background = function, background_kind = string,
@@ -674,6 +638,7 @@ function StreamHandler.showToolStatusDialog(opts)
             text = opts.stop_text or _("Stop"),
             -- InputDialog runs the button named "close" for the Back key
             id = opts.on_hide and "stop" or "close",
+            koa_icon = "stop",
             callback = stop,
         },
     }
@@ -701,6 +666,7 @@ function StreamHandler.showToolStatusDialog(opts)
     if opts.on_quick then
         table.insert(button_row, {
             text = settings.enable_emoji_icons and "\u{26A1}" or _("Quick"),
+            koa_sign = settings.enable_emoji_icons and true or nil,
             id = "quick_retry",
             callback = function()
                 UIManager:show(require("ui/widget/infomessage"):new{
@@ -711,9 +677,10 @@ function StreamHandler.showToolStatusDialog(opts)
             end,
         })
     end
-    evenRow(button_row, width)
+    local add_arrows = dressRow(button_row, width, settings.features)
     dialog = buildInChatFrame(function(text_height)
         return InputDialog:new{
+            _addScrollButtons = add_arrows,
             title = opts.title or _("AI is responding"),
             inputtext_class = StreamText,
             input_face = Font:getFace("infofont", font_size),
@@ -1439,8 +1406,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- scroll. Without this, the paused tick's unpadded setText re-init hits
     -- TextBoxWidget's no-blank-at-end clamp (scrollViewToCharPos,
     -- max_empty_lines = 0) and yanks the frozen view up by however much of the
-    -- page was still blank — "pressing Autoscroll OFF moves you up almost a
-    -- whole page" (2026-08-15 device round). The reader's page stays put; text
+    -- page was still blank: turning the follow off moved the reader up almost a
+    -- whole page (2026-08-15 device round). The reader's page stays put; text
     -- keeps filling it, and once real content passes the page end the padding
     -- condition stops applying by itself.
     local function holdPageScroll(iw, display, keep_charpos, keep_top)
@@ -1660,9 +1627,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             -- Update button to show current state (OFF)
             local btn = streamDialog.button_table:getButtonById("scroll_control")
             if btn then
-                btn:setText(_("Autoscroll OFF ↓"), btn.width)
+                WindowButtons.relabel(streamDialog.button_table, "scroll_control", autoWords(false))
                 btn.callback = turnOnAutoScroll
-                UIManager:setDirty(streamDialog, "ui")
             end
         end
     end
@@ -1711,26 +1677,28 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         -- Update button to show current state (ON)
         local btn = streamDialog.button_table:getButtonById("scroll_control")
         if btn then
-            btn:setText(_("Autoscroll ON ↓"), btn.width)
+            WindowButtons.relabel(streamDialog.button_table, "scroll_control", autoWords(true))
             btn.callback = turnOffAutoScroll
-            UIManager:setDirty(streamDialog, "ui")
         end
+        -- (the text moved with it)
+        UIManager:setDirty(streamDialog, "ui")
     end
 
-    -- Build buttons - always include Autoscroll toggle
+    -- The buttons, the one that follows the text always among them
     local dialog_buttons = {
         {
             {
                 text = _("Stop"),
                 id = "close",
+                koa_icon = "stop",
                 callback = _closeStreamDialog,
             },
             {
                 -- Button shows current state, click toggles
-                text = auto_scroll and _("Autoscroll ON ↓") or _("Autoscroll OFF ↓"),
+                text = autoWords(auto_scroll),
                 id = "scroll_control",
                 callback = auto_scroll and turnOffAutoScroll or turnOnAutoScroll,
-                koa_words = { _("Autoscroll ON ↓"), _("Autoscroll OFF ↓") },   -- (evenRow)
+                koa_words = { autoWords(true), autoWords(false) },
             },
         }
     }
@@ -1743,6 +1711,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     if settings and settings.quick_retry_available then
         table.insert(dialog_buttons[1], {
             text = settings.enable_emoji_icons and "\u{26A1}" or _("Quick"),
+            koa_sign = settings.enable_emoji_icons and true or nil,
             id = "quick_retry",
             enabled = not settings.quick_already_active,
             callback = function()
@@ -1761,14 +1730,12 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         table.insert(dialog_buttons[1], 2, {
             text = _("Show"),
             id = "hidden_toggle",
-            koa_words = { _("Show"), _("Hide") },   -- (evenRow)
+            koa_words = { _("Show"), _("Hide") },
             callback = function()
                 hidden_output_visible = not hidden_output_visible
-                local btn = streamDialog.button_table:getButtonById("hidden_toggle")
-                if btn then
-                    btn:setText(hidden_output_visible and _("Hide") or _("Show"), btn.width)
-                    UIManager:setDirty(streamDialog, "ui")
-                end
+                WindowButtons.relabel(streamDialog.button_table, "hidden_toggle",
+                    hidden_output_visible and _("Hide") or _("Show"))
+                UIManager:setDirty(streamDialog, "ui")
                 -- Force immediate display update
                 if streamDialog and streamDialog._input_widget then
                     local iw = streamDialog._input_widget
@@ -1836,9 +1803,10 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
     -- The window in the chat window's frame, its title bar as that window's
     -- and with the close button (buildInChatFrame)
-    evenRow(dialog_buttons[1], width)
+    local add_arrows = dressRow(dialog_buttons[1], width, settings and settings.features)
     streamDialog = buildInChatFrame(function(text_height)
         return InputDialog:new{
+            _addScrollButtons = add_arrows,
             title = stream_title,
             inputtext_class = markdown_stream and StreamMarkdown or StreamText,
             input_face = Font:getFace("infofont", font_size),
@@ -1878,7 +1846,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
     -- Hook into scroll callbacks to auto-pause when user scrolls.
     -- Installed UNCONDITIONALLY (not only when the setting starts ON): the
-    -- Autoscroll button can turn following on mid-stream, and without the hooks
+    -- button Auto ↓ can turn following on mid-stream, and without the hooks
     -- that state fought the reader — every repaint yanked the view back to the
     -- tail with no way to pause by scrolling. turnOffAutoScroll no-ops while
     -- following is already off, so the hooks are inert until it matters.

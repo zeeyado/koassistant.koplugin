@@ -508,6 +508,36 @@ local function runCreateResultTextTests()
         TestRunner:assertContains(quoted("ends with a break\n"), 'Highlighted text: "ends with a break\n"', "the highlight's own end is left alone")
     end)
 
+    -- The label tells an answer from what stands above it. On an answer that is
+    -- the first thing in the window it stood alone at the top of the page the
+    -- window opens on
+    TestRunner:test("an answer that is the first thing in its window has no label", function()
+        local LABEL = "◉ KOAssistant:"
+        local function actionRun()
+            local h = MessageHistory:new()
+            h:addUserMessage("[Context]\nthe passage", true)
+            h:addAssistantMessage("## The answer")
+            return h
+        end
+        TestRunner:assertEqual(actionRun():createResultText(nil, emptyConfig()):sub(1, 13), "## The answer", "an action on a whole book")
+        TestRunner:assertEqual(actionRun():createResultText("a passage", { features = { hide_highlighted_text = true } }):sub(1, 13),
+            "## The answer", "an action on a passage that is not quoted")
+        TestRunner:assertContains(actionRun():createResultText("a passage", emptyConfig()), LABEL .. "\n\n## The answer", "under the quote it has one")
+        -- a line about how the answer was made stands above it
+        local used = actionRun()
+        used.used_cache = true
+        used.cached_progress = "30%"
+        TestRunner:assertContains(used:createResultText(nil, emptyConfig()), LABEL, "under a line of ours it has one")
+        -- a chat goes on: the reply after a question has its label, the first answer still none
+        local chat = actionRun()
+        chat:addUserMessage("And then?")
+        chat:addAssistantMessage("The second answer")
+        local text = chat:createResultText(nil, emptyConfig())
+        TestRunner:assertEqual(text:sub(1, 13), "## The answer")
+        TestRunner:assertEqual(select(2, text:gsub(LABEL, "")), 1, "one label in all")
+        TestRunner:assertContains(text, LABEL .. "\n\nThe second answer")
+    end)
+
     TestRunner:test("dictionary excerpt stands in for the quote, hidden with it", function()
         local h = MessageHistory:new()
         h.source_excerpt = "She found the **derelict** ship"

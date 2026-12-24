@@ -114,11 +114,11 @@ function ChatHistoryDialog:showDocumentMenuOptions(ui, chat_history_manager, con
     end
 
     -- Uniform browser carousel (maintainer 2026-08-13): same three rows in the
-    -- same order in every browser hamburger, the grayed "● " row = current;
+    -- same order in every browser hamburger, the grayed row = current;
     -- second group = chat history's own views; the empty {} rows are
     -- ButtonTable's double-rule group breaks; " →" = leaves this view
     local buttons = {
-        {{ text = "● " .. _("Chat History"), align = "left", enabled = false,
+        {{ text = _("Chat History"), align = "left", enabled = false,
            callback = function() end }},
         {{ text = _("Notebooks") .. " →", align = "left", callback = function()
             local mc = navClose()
@@ -191,7 +191,7 @@ function ChatHistoryDialog:showDomainBrowserMenuOptions(ui, chat_history_manager
         return menu_to_close
     end
 
-    -- Uniform browser carousel + chat-views group; current view = grayed "● "
+    -- Uniform browser carousel + chat-views group; current view = grayed, no arrow
     -- (Chat History → returns to the main list)
     local buttons = {
         {{ text = _("Chat History") .. " →", align = "left", callback = function()
@@ -210,7 +210,7 @@ function ChatHistoryDialog:showDomainBrowserMenuOptions(ui, chat_history_manager
             if ui.koassistant then ui.koassistant:showArtifactBrowser() end
         end }},
         {},
-        {{ text = "● " .. _("View by Domain"), align = "left", enabled = false,
+        {{ text = _("View by Domain"), align = "left", enabled = false,
            callback = function() end }},
         {{ text = _("View by Tag") .. " →", align = "left", callback = function()
             local mc = navClose()
@@ -247,7 +247,7 @@ function ChatHistoryDialog:showTagBrowserMenuOptions(ui, chat_history_manager, c
         return menu_to_close
     end
 
-    -- Uniform browser carousel + chat-views group; current view = grayed "● "
+    -- Uniform browser carousel + chat-views group; current view = grayed, no arrow
     -- (Chat History → returns to the main list)
     local buttons = {
         {{ text = _("Chat History") .. " →", align = "left", callback = function()
@@ -271,7 +271,7 @@ function ChatHistoryDialog:showTagBrowserMenuOptions(ui, chat_history_manager, c
             safeClose(mc)
             self_ref:showChatsByDomainBrowser(ui, chat_history_manager, config)
         end }},
-        {{ text = "● " .. _("View by Tag"), align = "left", enabled = false,
+        {{ text = _("View by Tag"), align = "left", enabled = false,
            callback = function() end }},
     }
 

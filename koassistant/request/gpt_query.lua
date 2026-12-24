@@ -380,6 +380,7 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
                     large_stream_dialog = false,
                     response_font_size = f.markdown_font_size,
                     enable_emoji_icons = f.enable_emoji_icons == true,
+                    features = f,
                 },
                 title = f.loading_action_name,
                 initial_text = statusText(),

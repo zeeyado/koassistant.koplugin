@@ -391,9 +391,9 @@ local function applyCarryPageBreak(html_body, carry_anchor, carry_occurrence)
   -- than long English ones, so the capture side now counts the anchor's
   -- ordinal BEFORE the reader's line and this walks to THAT occurrence
   -- (fewer hits than counted keeps the last one found — best effort; no
-  -- ordinal = 1 = the old first-after-marker rule). Marker-less bodies
-  -- (streamed artifact text) keep the last-occurrence rule: no marker to
-  -- scope by, and last still beats first across older turns.
+  -- ordinal = 1 = the old first-after-marker rule). A body with no marker is
+  -- one answer whole (a streamed artifact's text, a first answer with nothing
+  -- above it, MessageHistory:createResultText): counted from its start.
   local marker = "<p>◉ KOAssistant:</p>"
   local mpos, msearch = nil, 1
   while true do
@@ -403,16 +403,14 @@ local function applyCarryPageBreak(html_body, carry_anchor, carry_occurrence)
     msearch = s + 1
   end
   local anchor_pos
-  if mpos then
-    local remaining = tonumber(carry_occurrence) or 1
-    local from = mpos + #marker
-    while remaining > 0 do
-      local s = html_body:find(carry_anchor, from, true)
-      if not s then break end
-      anchor_pos = s
-      remaining = remaining - 1
-      from = s + 1
-    end
+  local remaining = tonumber(carry_occurrence) or 1
+  local from = mpos and mpos + #marker or 1
+  while remaining > 0 do
+    local s = html_body:find(carry_anchor, from, true)
+    if not s then break end
+    anchor_pos = s
+    remaining = remaining - 1
+    from = s + 1
   end
   if not anchor_pos then
     local search_start = 1
@@ -575,8 +573,9 @@ local function applyExchangePageBreaks(html_body, configuration, carry_anchor, c
   --    of every release up to v0.24.1 (the break BEFORE the label, so the
   --    label and its reply start the new page together, and none after a
   --    short prefix, where the reply belongs under its question).
-  -- 2. Nothing before the label (an action run with nothing typed): no
-  --    break, or a page would hold the label alone.
+  -- 2. Nothing before the label: no break, or a page would hold the label
+  --    alone (an answer that is the first thing in its window has no label,
+  --    MessageHistory:createResultText; an empty line may stand above one).
   -- 3. Where the window lands, the break rides the label's own paragraph.
   --    As an empty spacer block after it, the block spilled onto a page of
   --    its own whenever the label was a page's last line, and the window
@@ -2044,8 +2043,7 @@ function ChatGPTViewer:init()
   -- Tag to the end of row 1, the web toggle removed (it lives in the reply chip row).
   local first_row = {
     {
-      text = Constants.getEmojiText("↩️", _("Reply"), enable_emoji),
-      font_bold = true,  -- primary action
+      text = _("Reply"),
       id = "ask_another_question",
       callback = function()
         self:askAnotherQuestion()
@@ -2198,6 +2196,7 @@ function ChatGPTViewer:init()
       {
         text = "⇱",
         id = "top",
+        koa_sign = true,
         callback = function() self:scrollToEdge(false) end,
         hold_callback = self.default_hold_callback,
         allow_hold_when_disabled = true,
@@ -2205,6 +2204,7 @@ function ChatGPTViewer:init()
       {
         text = "⇲",
         id = "bottom",
+        koa_sign = true,
         callback = function() self:scrollToEdge(true) end,
         hold_callback = self.default_hold_callback,
         allow_hold_when_disabled = true,
@@ -2440,7 +2440,7 @@ function ChatGPTViewer:init()
           })
           local button = self.button_table and self.button_table.button_by_id and self.button_table.button_by_id["vocab_add"]
           if button then
-            button:setText(_("Added"), button.width)
+            require("koassistant.ui.window_buttons").relabel(self.button_table, "vocab_add", _("Added"))
             button:disable()
             UIManager:setDirty(self, function()
               return "ui", button.dimen
@@ -2919,12 +2919,14 @@ function ChatGPTViewer:init()
   table.insert(simple_view_row1, {
     text = "⇱",
     id = "top",
+    koa_sign = true,
     callback = function() self:scrollToEdge(false) end,
     hold_callback = self.default_hold_callback,
   })
   table.insert(simple_view_row1, {
     text = "⇲",
     id = "bottom",
+    koa_sign = true,
     callback = function() self:scrollToEdge(true) end,
     hold_callback = self.default_hold_callback,
   })
@@ -3216,11 +3218,12 @@ function ChatGPTViewer:init()
       end
     end
   end
-  -- Non-bold buttons for lighter visual feel
-  for _ri, btn_row in ipairs(buttons) do
-    for _bi, btn in ipairs(btn_row) do
-      btn.font_bold = false
-    end
+  -- Every row of buttons in our windows has one look (window_buttons.lua): the
+  -- rows of a list have it already, the dictionary windows' two and a page's
+  -- own (an X-Ray entry's) get it here
+  local WindowButtons = require("koassistant.ui.window_buttons")
+  if not self._row_buttons then
+    WindowButtons.dress(buttons, self.width - 2 * self.button_padding, false)
   end
   self.button_table = ButtonTable:new {
     width = self.width - 2 * self.button_padding,
@@ -4183,30 +4186,28 @@ function ChatGPTViewer:landOnStreamPosition()
       -- duplicated sentence landed the reader on the second copy). Scope to
       -- the newest reply: its marker's last page bounds the anchor from
       -- below — take the FIRST match from there (the reply is generated
-      -- linearly, the reader's spot is the earliest occurrence). No marker
-      -- (streamed artifact text): keep the last match, which still beats
-      -- first across older turns.
+      -- linearly, the reader's spot is the earliest occurrence). No marker:
+      -- the text is one answer whole (a streamed artifact, a first answer
+      -- with nothing above it), counted from its first page.
       -- (the anchor's per-page matches, read before the marker search
       -- replaces the index)
       local index = box._search_index
       local mfound = box:findText("◉ KOAssistant:")
       local mlist = box._match_page_list
-      local marker_page = mfound and mlist and #mlist > 0 and mlist[#mlist] or nil
-      if marker_page then
-        -- The occurrence the stream window counted (the reader's copy of a
-        -- phrase that repeats inside the reply, the one the carry break was
-        -- placed at): walk the pages from the marker's, summing each page's
-        -- matches, until it is reached; past the count, the last page that
-        -- holds the anchor (the sweep of 2026-11-06)
-        local want = tonumber(self._stream_carry_occurrence) or 1
-        local seen = 0
-        for i = 1, #pages do
-          if pages[i] >= marker_page then
-            target = pages[i]
-            local on_page = index and index[pages[i]]
-            seen = seen + ((type(on_page) == "table" and #on_page > 0) and #on_page or 1)
-            if seen >= want then break end
-          end
+      local marker_page = mfound and mlist and #mlist > 0 and mlist[#mlist] or 1
+      -- The occurrence the stream window counted (the reader's copy of a
+      -- phrase that repeats inside the reply, the one the carry break was
+      -- placed at): walk the pages from the marker's, summing each page's
+      -- matches, until it is reached; past the count, the last page that
+      -- holds the anchor (the sweep of 2026-11-06)
+      local want = tonumber(self._stream_carry_occurrence) or 1
+      local seen = 0
+      for i = 1, #pages do
+        if pages[i] >= marker_page then
+          target = pages[i]
+          local on_page = index and index[pages[i]]
+          seen = seen + ((type(on_page) == "table" and #on_page > 0) and #on_page or 1)
+          if seen >= want then break end
         end
       end
     end
@@ -4232,11 +4233,11 @@ function ChatGPTViewer:landOnStreamPosition()
     -- run of plain words, the same in both. The anchor came from the
     -- newest reply, so search FROM its marker: first occurrence after it is
     -- the reader's spot — bare "last occurrence" mis-landed when the phrase
-    -- repeated inside the reply itself (device 2026-08-13). Marker-less text
-    -- (streamed artifacts) keeps the last-occurrence rule. Then top-align
-    -- the line — the same line-precise recipe as the marker landing.
+    -- repeated inside the reply itself (device 2026-08-13). A text with no
+    -- marker is one answer whole: from its start. Then top-align the line —
+    -- the same line-precise recipe as the marker landing.
     local shown = shownPlainText(self)
-    local marker_byte
+    local marker_byte = 1
     do
       local msearch = 1
       while true do
@@ -4246,18 +4247,16 @@ function ChatGPTViewer:landOnStreamPosition()
         msearch = s + 1
       end
     end
+    -- the occurrence the stream window counted, from the label; past the
+    -- count, the last copy found (the sweep of 2026-11-06)
     local last_byte
-    if marker_byte then
-      -- the occurrence the stream window counted, from the label; past the
-      -- count, the last copy found (the sweep of 2026-11-06)
-      local want = tonumber(self._stream_carry_occurrence) or 1
-      local from = marker_byte
-      for _n = 1, want do
-        local s = shown:find(anchor, from, true)
-        if not s then break end
-        last_byte = s
-        from = s + 1
-      end
+    local want = tonumber(self._stream_carry_occurrence) or 1
+    local from = marker_byte
+    for _n = 1, want do
+      local s = shown:find(anchor, from, true)
+      if not s then break end
+      last_byte = s
+      from = s + 1
     end
     if not last_byte then
       local search_start = 1
@@ -7802,18 +7801,21 @@ function ChatGPTViewer:showViewerSettings()
   }
   for _idx, row in ipairs(display_rows) do table.insert(buttons, row) end
 
-  -- Window Size is the global setting (Display Settings), surfaced here as a
-  -- shortcut because this is where you notice you want the room. It sits BELOW
-  -- Reset to Defaults deliberately: Reset covers the rendering controls above
-  -- it, not this. The empty row renders as ButtonTable's double rule, the same
-  -- group break the action-manager carousel uses.
-  -- Skipped on compact_view, which the setting does not govern, and on a full
-  -- page, which has the whole screen.
+  -- This window, in a group of its own (an empty row renders as ButtonTable's
+  -- double rule) below Reset to Defaults, which covers the rendering controls
+  -- above it, not these.
+  -- Its view and its quote come first (this chat's alone; buttons of its row
+  -- too, for who wants them there), then Window Size, the global setting
+  -- (Display Settings), surfaced here as a shortcut because this is where you
+  -- notice you want the room: skipped on compact_view, which the setting does
+  -- not govern, and on a full page, which has the whole screen.
   -- Show Excerpt (dictionary windows) is the Dictionary Settings toggle,
-  -- surfaced here for the same reason, in the same group.
-  local shortcut_rows = false
+  -- surfaced here for the same reason. Last, which buttons the window's row
+  -- has: its list, as the gear of the window where a reader types has Toolbar
+  -- Buttons…
+  local own_rows, buttons_door = require("koassistant.ui.window_buttons").gearRows(self, close)
   if not self.compact_view and not page then
-    table.insert(buttons, {
+    table.insert(own_rows, {
       {
         text = _("Window Size") .. ": " .. getWindowSizeDisplayName(),
         callback = function()
@@ -7822,12 +7824,11 @@ function ChatGPTViewer:showViewerSettings()
         end,
       },
     })
-    shortcut_rows = true
   end
   if self.compact_view or self.dictionary_view then
     local excerpt_on = self.configuration and self.configuration.features
       and self.configuration.features.dictionary_show_excerpt == true
-    table.insert(buttons, {
+    table.insert(own_rows, {
       {
         text = T(_("Show Excerpt: %1"), excerpt_on and _("On") or _("Off")),
         callback = function()
@@ -7836,11 +7837,13 @@ function ChatGPTViewer:showViewerSettings()
         end,
       },
     })
-    shortcut_rows = true
   end
-  if shortcut_rows then
+  if buttons_door then table.insert(own_rows, buttons_door) end
+  if #own_rows > 0 then
     table.insert(buttons, {})
+    for _idx, row in ipairs(own_rows) do table.insert(buttons, row) end
   end
+  if not page then table.insert(buttons, {}) end
 
   -- Export on the gear is for chat-style views only: it exports the CONVERSATION
   -- (showExportDialog needs chat history). Artifact (simple_view) viewers have no
@@ -8052,27 +8055,21 @@ function ChatGPTViewer:chooseRunLanguage(set)
   UIManager:show(dialog)
 end
 
--- Anchor helper (slice (e) note A): returns a ButtonDialog `anchor` function pointing
--- at a button in the viewer's button row by id, so the popup opens next to its
--- triggering button. Returns nil when the button row is absent (dialog then centers);
--- the returned function tolerates a not-yet-laid-out button (nil dimen -> centers too).
+-- Where a menu opened by one of this window's buttons hangs, for a
+-- ButtonDialog's `anchor`: from the button, from More… for one that is a row of
+-- it, from the gear for one that is a row of the gear's (WindowButtons.anchor).
 function ChatGPTViewer:_anchorToButton(button_id)
-  if not self.button_table then return nil end
-  return function()
-    -- (a button the reader keeps under More…: its menu hangs from More…; a
-    -- window without either has it as a row of its gear's menu: the gear)
-    local btn = self.button_table:getButtonById(button_id)
-      or self.button_table:getButtonById("more")
-      or self._titlebar and self._titlebar.left_button and self._titlebar.left_button.image
-    return btn and btn.dimen, true
-  end
+  return require("koassistant.ui.window_buttons").anchor(self, button_id)
 end
 
 -- A button's words after what it does changed (MD ON / TXT ON, Hide / Show
 -- Quote; WindowButtons.relabel). One that is under More… has nothing to
--- change: its row is made when that menu opens.
+-- change: its row is made when that menu opens. One that shows its icon
+-- keeps it.
 function ChatGPTViewer:_relabelButton(button_id, text)
-  require("koassistant.ui.window_buttons").relabel(self.button_table, button_id, text)
+  local WindowButtons = require("koassistant.ui.window_buttons")
+  if WindowButtons.showsIcon(self, button_id) then return end
+  WindowButtons.relabel(self.button_table, button_id, text)
 end
 
 -- Quote-visibility quick settings (recon 2g, 2026-08-17): the Show/Hide Quote

@@ -37,7 +37,7 @@ The window title names the artifact and the book, with how far into the book the
 
 ### The artifact window
 
-Its buttons stand in one row: **→ Chat**, **Copy**, then **Update**, **Redo** or **Regenerate** (where the artifact can be made again), **More…** and **Close**. A notebook has **Edit** and **Open in Reader** in their place. **More…** holds the rest, as far as the artifact has them:
+Its buttons stand in one row: **→ Chat**, **Copy**, then **Update**, **Redo** or **Regenerate** (where the artifact can be made again), the arrows **⇱** and **⇲** to its first and its last page, **More…** and **Close**. A notebook has **Edit** and **Open in Reader** where an artifact has Regenerate. **More…** holds the rest, as far as the artifact has them (where that is a single button, such as a notebook's **Export**, the button itself stands there):
 
 | Row of More… | What it does |
 |---|---|
@@ -47,11 +47,10 @@ Its buttons stand in one row: **→ Chat**, **Copy**, then **Update**, **Redo** 
 | **Open Doc** | Opens the book. Offered when no book is open |
 | **Delete** | Deletes the artifact |
 | **About this result…** | How it was made (below) |
-| **View: Markdown** / **View: Plain Text** | Switches this window between Markdown and Plain Text |
-| **⇱ First page**, **⇲ Last page** | Jumps to the top or the end |
-| **Buttons in this window…** | The list that picks the row |
 
-**The row is yours.** **More… → Buttons in this window…**, a long-press on **More…**, or **Settings → Menus & Buttons → Artifact Window Buttons** opens the list of every button an artifact window can have: tap one to put it on the row or to take it off, long-press one on the row to move it. It works as the chat window's list does ([Your own row](Chat-Windows#your-own-row)) and is one for every kind of artifact, notebooks included: a button shows where the artifact has it.
+How the window looks is in [its gear menu](Chat-Windows#the-gear-menu): the text size, **View: Markdown** or **Plain Text**, the window's size and the list of its buttons.
+
+**The row is yours.** The gear menu's **Artifact Window Buttons…**, a long-press on **More…**, or **Settings → Menus & Buttons → Artifact Window Buttons** opens the list of every button an artifact window can have: tap one to put it on the row or to take it off, long-press one on the row to move it. It works as the chat window's list does ([Your own row](Chat-Windows#your-own-row)) and is one for every kind of artifact, notebooks included: a button shows where the artifact has it.
 
 **→ Chat** opens a reply box over the artifact (its gear has your model and Quick Settings, as the input dialog's has); your question starts a chat with the artifact as context, the AI told it is a previously generated artifact and not the book's text, saved as a regular book chat with Reply, Save and Export. When what the artifact was built from is still on Ask ([Privacy and Data](Privacy-and-Data#where-it-is-asked)), the question comes when you tap Send, over the box: **Cancel** leaves your words and the artifact's window as they were. X-Ray opens in its browser and Quiz in the quiz window; every other artifact opens in the text window; an old markdown X-Ray falls back to the text window. Position-relevant artifacts (X-Ray (Simple), Recap, Analyze Notes, Reading Guide) show **Update to X%** once you have read on and **Redo** before that; position-irrelevant ones (Summary, Analysis, About, Key Arguments, Counterarguments and the rest) show **Regenerate**, which opens the scope and source popup for an action that has one. With no book open, only About, X-Ray (Simple) and Analyze Notes can regenerate; for the others, open the book first (**More… → Open Doc**).
 

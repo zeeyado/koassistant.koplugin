@@ -115,7 +115,7 @@ S.shot("following")
 local w2 = run("paused", function(widget)
     local dialog = widget.parent
     local btn = dialog.button_table:getButtonById("scroll_control")
-    if btn then btn.callback() end   -- Autoscroll OFF
+    if btn then btn.callback() end   -- Auto ↓ OFF
     widget.scroll_w:scrollToRatio(0)
 end)
 S.check(w2 and w2:pageCount() > 1, "paused: more than one page")
@@ -158,7 +158,7 @@ local w3 = run("steps up before a held drawing", nil, {
 })
 StreamMarkdown.FLOOR = floor
 S.check(step.pressed == true, "a drawing was held back when the answer stopped arriving, past the first page")
-S.check(step.pressed and step.first == step.before and step.button == "Autoscroll OFF ↓",
+S.check(step.pressed and step.first == step.before and step.button == "Auto ↓ OFF",
     "the first step up only stops the following: the page stays (page " .. tostring(step.before) .. " to "
     .. tostring(step.first) .. ", " .. tostring(step.button) .. ")")
 S.check(step.pressed and step.after == step.before - 1,

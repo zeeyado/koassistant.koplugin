@@ -5,7 +5,7 @@ Markdown pipeline (bold, headings, lists, the fonts of every script, emoji),
 instead of plain text swapped for the rendered view at the end.
 
 It stands in for InputText inside the stream handler's InputDialog
-(inputtext_class), so the dialog's chrome (the title bar, Stop, Autoscroll,
+(inputtext_class), so the dialog's chrome (the title bar, Stop, Auto ↓,
 Quick, the scroll buttons) and the handler's cadence stay as they are; it
 answers the subset of InputText's interface the dialog and the handler call,
 and the handler branches on `markdown_stream` where it reads the plain

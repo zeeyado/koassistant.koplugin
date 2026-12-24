@@ -1839,7 +1839,9 @@ TestRunner:test("another book's entry: a name in it opens that book's entry over
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("More…: what the page does not show, then the page's settings; a change draws the page again", function()
+TestRunner:test("More…: what the page does not show; the page's settings are in its gear, and a change draws it again", function()
+    local panels = {}
+    plugin.showFeaturePanel = function(_self, id, opts) panels[#panels + 1] = { id = id, opts = opts } end
     local h = connectionsHarness()
     local saved_pm = package.loaded["koassistant.ui.prompts_manager"]
     local closed_list
@@ -1847,8 +1849,6 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
         TestRunner:assertTrue(p == plugin, "the list is the plugin's")
         return { showEntryButtonsManager = function(_self, on_close) closed_list = on_close end }
     end }
-    local panels = {}
-    plugin.showFeaturePanel = function(_self, id, opts) panels[#panels + 1] = { id = id, opts = opts } end
     local ok, err = pcall(function()
         local b = h.b
         ui:tap("More…", h.page)
@@ -1869,18 +1869,20 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
             for _j, button in ipairs(row) do TestRunner:assertEqual(button.align, "left", button.text) end
         end
         TestRunner:assertEqual(table.concat(ui:texts(more), " | "),
-            "AI Wiki | Illustrate… | Edit this entry: | Names and matching… | Look in pictures… | Merge with another entry…"
-            .. " | Buttons on this page… | Entry Page Connections: One Button ▾",
+            "AI Wiki | Illustrate… | Edit this entry: | Names and matching… | Look in pictures… | Merge with another entry…",
             "no row for what the page shows as a button, and no Cancel: a tap outside closes it")
-        local line
-        for i, row in ipairs(more.buttons) do
-            if #row == 0 then line = i end
-        end
-        TestRunner:assertTrue(line ~= nil and more.buttons[line + 1][1].text == "Buttons on this page…",
-            "the settings stand under a double line")
+        ui:tapOutside()
+        -- the gear: the X-Ray's settings, the list of the page's buttons, how it offers its connections
+        local closed = 0
+        local function close() closed = closed + 1 end
+        local gear = h.page.full_page.gear_rows(close)
+        local names = {}
+        for i, row in ipairs(gear) do names[i] = row[1].text end
+        TestRunner:assertEqual(table.concat(names, " | "),
+            "X-Ray Settings… | Entry Page Buttons… | Entry Page Connections: One Button ▾")
         -- the list of buttons, closed with nothing changed: the page stays
-        ui:tap("Buttons on this page…", more)
-        TestRunner:assertTrue(not UIManager:isWidgetShown(more), "the menu closed first")
+        gear[2][1].callback()
+        TestRunner:assertEqual(closed, 1, "the menu closed first")
         TestRunner:assertTrue(type(closed_list) == "function", "the list is opened")
         closed_list()
         TestRunner:assertTrue(ui:top() == h.page, "nothing changed: the same page")
@@ -1896,12 +1898,10 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
         ui:tap("More…", page)
         TestRunner:assertEqual(ui:texts()[1], "Chapter Appearances", "what left the page is a row of More…")
         ui:tapOutside()
-        -- the X-Ray's panel, for this book, is in the page's gear
-        local closed = 0
-        local gear = page.full_page.gear_rows(function() closed = closed + 1 end)
-        TestRunner:assertEqual(gear[1][1].text, "X-Ray Settings…")
+        -- the X-Ray's panel, for this book
+        gear = page.full_page.gear_rows(close)
         gear[1][1].callback()
-        TestRunner:assertEqual(closed, 1, "the gear's menu closed first")
+        TestRunner:assertEqual(closed, 2, "the gear's menu closed first")
         TestRunner:assertEqual(panels[1].id, "xray_settings_menu")
         TestRunner:assertEqual(panels[1].opts.file, b.metadata.book_file)
         panels[1].opts.on_close()
@@ -1930,6 +1930,7 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
 end)
 
 TestRunner:test("More… has what fits the page: where things stand has no names, an event a title (B1043)", function()
+    plugin.showFeaturePanel = function() end
     local h = connectionsHarness()
     run(h, function()
         local b = h.b
@@ -1963,14 +1964,17 @@ TestRunner:test("More… has what fits the page: where things stand has no names
             features.xray_entry_buttons = { "connections" }
             local page = open("current_state", b.xray_data.current_state, "Current State")
             TestRunner:assertEqual(#page.buttons_table, 1, "no place is kept for connections either")
-            TestRunner:assertEqual(moreRows(page), "Chat about this | Buttons on this page…")
+            TestRunner:assertEqual(moreRows(page), "Chat about this")
+            local gear = page.full_page.gear_rows(function() end)
+            TestRunner:assertEqual(#gear, 2, "its gear: the X-Ray's settings, the page's buttons")
+            TestRunner:assertEqual(gear[2][1].text, "Entry Page Buttons…")
             b:_dismissDetail(page)
             -- an event: its title can be changed, and that is all
             features.xray_entry_buttons = {}
             local event = b.xray_data.timeline[1]
             page = open("timeline", event)
-            TestRunner:assertEqual(moreRows(page), "Chat about this | Illustrate… | Edit this entry: | Rename…"
-                .. " | Buttons on this page… | Entry Page Connections: One Button ▾")
+            TestRunner:assertEqual(moreRows(page), "Chat about this | Illustrate… | Edit this entry: | Rename…")
+            TestRunner:assertEqual(#page.full_page.gear_rows(function() end), 3, "and how it offers its connections")
             ui:tap("More…", page)
             ui:tap("Rename…", ui:top())
             TestRunner:assertEqual(ui:top().title, 'Rename "' .. event.event .. '"')
@@ -1980,7 +1984,7 @@ TestRunner:test("More… has what fits the page: where things stand has no names
             -- once it was renamed the names screen has the way back
             event.aliases = { "As it was called" }
             page = open("timeline", event)
-            TestRunner:assertTrue(moreRows(page):find("| Names… |", 1, true) ~= nil, moreRows(page))
+            TestRunner:assertTrue(moreRows(page):find("| Names…$") ~= nil, moreRows(page))
             event.aliases = nil
             b:_dismissDetail(page)
             -- an argument is an entry (it can be joined and known elsewhere), but
@@ -1990,12 +1994,12 @@ TestRunner:test("More… has what fits the page: where things stand has no names
                 arguments = { argument }, terminology = {}, argument_development = {} }
             page = open("arguments", argument)
             TestRunner:assertEqual(moreRows(page), "Chat about this | Illustrate… | → Group | Edit this entry: | Rename…"
-                .. " | Merge with another entry… | Link with a group member's entry…"
-                .. " | Buttons on this page… | Entry Page Connections: One Button ▾")
+                .. " | Merge with another entry… | Link with a group member's entry…")
         end)
         plugin._inBookGroup = saved_group
         if not ok then error(err, 0) end
     end)
+    plugin.showFeaturePanel = nil
 end)
 
 TestRunner:test("a chat about where things stand names it, not an entry called Unknown (B1043)", function()
@@ -2028,35 +2032,6 @@ TestRunner:test("a chat about where things stand names it, not an entry called U
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("a row whose longest label does not fit: every button of the page's own rows in one smaller size", function()
-    local h = connectionsHarness()
-    run(h, function()
-        local b = h.b
-        -- as it is (800 dots wide): every label fits, nothing is set
-        for _idx, button in ipairs(h.page.buttons_table[1]) do
-            TestRunner:assertEqual(button.font_size, nil, button.text)
-        end
-        -- half as wide, four buttons: 99 dots a button, "Connections (3)" is 120 at a button's own size
-        b:_dismissDetail(h.page)
-        local screen = require("device").screen
-        local saved_width = screen.getWidth
-        screen.getWidth = function() return 400 end
-        ActionCache.getXrayLadderCount = function() return 2 end
-        local ok, err = pcall(function() b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav) end)
-        ActionCache.getXrayLadderCount = function() return 0 end
-        screen.getWidth = saved_width
-        if not ok then error(err, 0) end
-        local rows = ui:top().buttons_table
-        TestRunner:assertEqual(pageRows(ui:top())[1], "Connections (3) | Appearances | History | Chat about this")
-        for _idx, button in ipairs(rows[1]) do
-            TestRunner:assertEqual(button.font_size, 16, button.text .. ": the size at which the longest label fits (15 letters, 96 dots)")
-        end
-        for _idx, button in ipairs(rows[#rows]) do
-            TestRunner:assertEqual(button.font_size, nil, "the fixed row keeps a button's own size: " .. tostring(button.text))
-        end
-    end)
-end)
-
 TestRunner:test("more than four buttons make even rows; name buttons for a reader who asked for them", function()
     local h = connectionsHarness({ xray_entry_buttons = { "connections", "appearances", "chat", "wiki", "highlights" } })
     run(h, function()
@@ -2075,6 +2050,11 @@ TestRunner:test("more than four buttons make even rows; name buttons for a reade
         rows = pageRows(page)
         TestRunner:assertEqual(rows[2], "Gil Rook | All connections (3)…", table.concat(rows, " / "))
         TestRunner:assertEqual(rows[3], "← Cast | ◀ | ▶ | More…")
+        -- (the window gives its rows one size of words, window_buttons.lua: a
+        -- long name in this row makes no other row small)
+        for i, row in ipairs(page.buttons_table) do
+            TestRunner:assertEqual(row[1].koa_own_fit, i == 2 and true or nil, "row " .. i)
+        end
         ui:tap("All connections (3)…", page)
         TestRunner:assertEqual(ui:top()[1].title, "Tamsin Vael: connections (3)", "the same popup")
         UIManager:close(ui:top())

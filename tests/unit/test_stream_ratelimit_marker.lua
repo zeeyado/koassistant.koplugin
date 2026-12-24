@@ -1615,86 +1615,92 @@ TestRunner:test("an answer that already reached its end is not thrown away by a 
     BackgroundTasks._reset()
 end)
 
--- One size for the words of a row (B930). The numbers are the words' widths in
--- KOReader's button font on an e-reader's screen (1072 pixels wide), read in
--- the app: Stop 89, Background 227, Autoscroll OFF ↓ 315, Show 105, an arrow 44.
-TestRunner:test("a row's widths: a word wider than its equal share gets its room, the others share the rest", function()
-    local widths = StreamHandler.rowWidths
-    -- Stop | Background | Autoscroll OFF ↓ and the two arrows, in 984 pixels:
-    -- equal shares are 196, and KOReader drew the two long words smaller
-    local w = widths({ 89, 227, 315 }, 2, 44, 984, 20)
-    TestRunner:assertEqual(w[1], nil, "Stop keeps a share")
-    TestRunner:assertEqual(tostring(w[2]) .. "," .. tostring(w[3]), "247,335", "the two long words: their width and a little air")
-    TestRunner:assertTrue(math.floor((984 - 247 - 335) / 3) >= 89, "and what is left holds Stop and the arrows at full size")
-    -- a quiz's row has Show too
-    w = widths({ 89, 227, 105, 315 }, 2, 44, 982, 20)
-    TestRunner:assertEqual(tostring(w[1]) .. "," .. tostring(w[2]) .. "," .. tostring(w[3]) .. "," .. tostring(w[4]),
-        "nil,247,125,335", "the same two, and Show: the share they leave (100) is narrower than its word")
-    TestRunner:assertTrue(math.floor((982 - 247 - 125 - 335) / 3) >= 89, "Stop and the arrows still at full size")
-    -- a row whose words all fit their equal shares is KOReader's own
-    TestRunner:assertEqual(widths({ 89, 227 }, 2, 44, 986, 20), nil, "Stop | Background and the arrows: nothing to do")
-    TestRunner:assertEqual(widths({ 89 }, 2, 44, 300, 20), nil, "a short row")
-    -- a word that fits the first share and not the share the wide ones leave
-    w = widths({ 150, 400, 190 }, 2, 44, 984, 20)
-    TestRunner:assertEqual(tostring(w[1]) .. "," .. tostring(w[2]) .. "," .. tostring(w[3]), "170,420,210",
-        "is widened too, as long as the arrows keep their room")
-    -- words that do not fit the row: nothing is set, KOReader fits each as before
-    TestRunner:assertEqual(widths({ 300, 400, 500 }, 2, 44, 984, 20), nil, "too wide for the row")
-    TestRunner:assertEqual(widths({ 89, 227, 315 }, 2, 44, 600, 20), nil, "a narrow screen: the arrows would be squeezed")
-    TestRunner:assertEqual(widths({ 500, 600 }, 0, 0, 984, 20), nil, "and a row of wide words alone")
-end)
-
-TestRunner:test("both waiting windows give their row its widths before the window is built, by every word a button shows", function()
-    local saved_button = package.loaded["ui/widget/button"]
-    local Size = require("ui/size")
-    -- KOReader's button, as far as its width is asked: a long word, the rest short
-    local measured = {}
-    package.loaded["ui/widget/button"] = { new = function(_self, o)
-        measured[#measured + 1] = o.text
-        local w = 20
-        if o.text == "Background" then w = 5000 end
-        if o.text == "Autoscroll OFF ↓" then w = 90 end
-        if o.text == "Autoscroll ON ↓" then w = 60 end
-        return { getSize = function() return { w = w } end }
+-- A waiting and a streaming window's row has the look of every row of our
+-- windows (window_buttons.lua; test_window_buttons.lua has the rule itself):
+-- one size of words, not bold, the two arrows KOReader's dialog adds a
+-- finger wide. `fn(row, arrows)` runs with a button that can be measured: a
+-- label is half its size wide a letter
+local function withMeasuredRow(fn)
+    local BUTTON = "ui/widget/button"
+    local saved_button, saved_arrows = package.loaded[BUTTON], rawget(InputDialogStub, "_addScrollButtons")
+    package.loaded[BUTTON] = { new = function(_class, o)
+        o.getSize = function() return { w = math.ceil(#o.text * o.text_font_size / 2) } end
+        return o
     end }
-    local ok, err = pcall(function()
-        -- no room for a word of 5000: nothing is set
+    -- KOReader's own (inputdialog.lua): into the first row the dialog was handed
+    InputDialogStub._addScrollButtons = function(self)
+        local row = self.buttons[1]
+        row[#row + 1] = { text = "△", id = "up" }
+        row[#row + 1] = { text = "▽", id = "down" }
+    end
+    local ok, err = pcall(fn)
+    package.loaded[BUTTON], InputDialogStub._addScrollButtons = saved_button, saved_arrows
+    if not ok then error(err, 0) end
+end
+
+-- What the dialog's row looks like once KOReader has added its arrows
+local function rowOf(dialog)
+    dialog:_addScrollButtons(false)
+    local out, total = {}, 0
+    for _idx, b in ipairs(dialog.buttons[1]) do
+        out[#out + 1] = b.text .. " " .. tostring(b.font_size) .. (b.font_bold == false and "" or " bold")
+        total = total + (b.width or 0)
+    end
+    local Size = require("ui/size")
+    return table.concat(out, " | "), total + Size.line.medium * (#dialog.buttons[1] - 1),
+        dialog.width - 2 * Size.padding.default
+end
+
+TestRunner:test("a waiting window's row: one size of words, the arrows narrow, as wide as its window", function()
+    withMeasuredRow(function()
         StreamHandler.showToolStatusDialog({ settings = { large_stream_dialog = false },
             on_stop = function() end, on_background = function() end, background_kind = "picture" })
-        for _idx, b in ipairs(last_dialog.buttons[1]) do
-            TestRunner:assertEqual(b.width, nil, "a row that cannot be helped is left to KOReader")
-        end
-        TestRunner:assertTrue(table.concat(measured, "|"):find("Stop|Background|△|▽", 1, true) ~= nil,
-            "the row's words and the two arrows the dialog adds are measured")
-        -- a stream's row: the Autoscroll button by the wider of its two words
-        local UIConstants = require("koassistant.ui.constants")
-        local width = UIConstants.CHAT_WIDTH({ compact = true })
-        local share = math.floor((width - 2 * Size.padding.default - Size.line.medium * 3) / 4)
-        package.loaded["ui/widget/button"] = { new = function(_self, o)
-            local w = 20
-            if o.text == "Autoscroll OFF ↓" then w = share + 30 end
-            if o.text == "Autoscroll ON ↓" then w = share - 30 end
-            return { getSize = function() return { w = w } end }
-        end }
+        local row, width, room = rowOf(last_dialog)
+        TestRunner:assertEqual(row, "Stop 16 | Background 16 | △ 16 | ▽ 16")
+        TestRunner:assertEqual(width, room, "nothing left over, nothing too wide")
+        local buttons = last_dialog.buttons[1]
+        TestRunner:assertEqual(buttons[3].width .. " " .. buttons[4].width, "46 46", "a finger's width, no more")
+        TestRunner:assertTrue(math.abs(buttons[1].width - buttons[2].width) <= 1, "the words share the rest evenly")
+        TestRunner:assertEqual(buttons[1].id .. " " .. buttons[2].id, "close background")
+    end)
+end)
+
+TestRunner:test("a streaming window's row: the button that follows the text has the room of both its labels", function()
+    withMeasuredRow(function()
         local run = startStream(SSE_BODY, { large_stream_dialog = false, stream_auto_scroll = true })
-        TestRunner:assertEqual(run.button("scroll_control").text, "Autoscroll ON ↓", "the window starts on the shorter word")
-        TestRunner:assertEqual(run.button("scroll_control").width, share + 30 + 2 * Size.padding.default,
-            "and its button has the room of the longer one, which a tap shows")
-        TestRunner:assertEqual(run.button("close").width, nil, "Stop keeps a share")
+        local row, width, room = rowOf(run.dialog)
+        TestRunner:assertEqual(row, "Stop 16 | Auto ↓ ON 16 | △ 16 | ▽ 16", "it starts on the shorter one")
+        TestRunner:assertEqual(width, room)
+        TestRunner:assertEqual(table.concat(run.button("scroll_control").koa_words, " / "), "Auto ↓ ON / Auto ↓ OFF")
         run.drain()
     end)
-    package.loaded["ui/widget/button"] = saved_button
-    if not ok then error(err, 0) end
     -- with no button to measure with (this suite's stand-ins) a window is built as before
     local plain = startStream(SSE_BODY)
-    TestRunner:assertEqual(plain.button("scroll_control").width, nil, "no measure, no widths, and the window stands")
+    TestRunner:assertEqual(plain.button("scroll_control").text, "Auto ↓ OFF", "off as shipped")
     plain.drain()
     local root = debug.getinfo(1, "S").source:match("@?(.*)"):match("(.+)/tests/unit/[^/]+$") or "."
     local f = assert(io.open(root .. "/koassistant/request/stream_handler.lua", "r"))
     local src = f:read("*a")
     f:close()
-    local _a, called = src:gsub("\n    evenRow%([%w_%[%]]+, width%)\n    %w+ = buildInChatFrame%(", "")
+    local _a, called = src:gsub("\n    local add_arrows = dressRow%([^\n]+%)\n    %w+ = buildInChatFrame%(", "")
     TestRunner:assertEqual(called, 2, "each window's row, right before its build")
+end)
+
+TestRunner:test("Button Icons in a waiting and a streaming window: Stop keeps its word, no button is narrower", function()
+    withMeasuredRow(function()
+        local ICONS = require("koassistant.ui.window_buttons").ICONS
+        local features = { window_button_icons = true }
+        StreamHandler.showToolStatusDialog({ settings = { large_stream_dialog = false, features = features },
+            on_stop = function() end, on_background = function() end, background_kind = "picture" })
+        TestRunner:assertEqual((rowOf(last_dialog)), ICONS.stop .. " Stop 20 | " .. ICONS.background .. " 20 | △ 20 | ▽ 20")
+        local buttons = last_dialog.buttons[1]
+        TestRunner:assertTrue(math.abs(buttons[2].width - buttons[3].width) <= 1, "even shares")
+        TestRunner:assertEqual(buttons[1].id, "close", "Stop is still what the Back key runs")
+        local run = startStream(SSE_BODY, { large_stream_dialog = false, features = features })
+        TestRunner:assertEqual((rowOf(run.dialog)), ICONS.stop .. " Stop 20 | Auto ↓ OFF 20 | △ 20 | ▽ 20",
+            "a state is said in words")
+        run.drain()
+    end)
 end)
 
 package.loaded["koassistant.ui.background_tasks"] = nil

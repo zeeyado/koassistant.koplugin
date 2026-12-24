@@ -62,49 +62,6 @@ local CONNECTION_BUTTONS_DEFAULT = 9
 -- A row of an entry page's own buttons holds this many at most
 local ENTRY_BUTTONS_PER_ROW = 4
 
---- One text size for rows of buttons. KOReader makes each button's text
---- smaller alone until it fits its button, so a row whose longest label does
---- not fit shows mixed sizes (four buttons on a six-inch screen do); here
---- every button of the rows takes the size at which the longest label fits.
---- The sums are ButtonTable's and Button's own, and KOReader's fit stays the
---- net under them. Asked again for a turned screen, with the new width.
--- @param rows list of rows of button specs; `font_size` is set on each when
---   the texts need it, and taken off when they do not
--- @param table_width the width of the table the rows go into
-local function evenButtonTexts(rows, table_width)
-    local Font = require("ui/font")
-    local Size = require("ui/size")
-    local TextWidget = require("ui/widget/textwidget")
-    -- (Button's own size; below the smallest KOReader's two lines read better)
-    local BUTTON_SIZE, SMALLEST = 20, 14
-    for size = BUTTON_SIZE, SMALLEST, -1 do
-        local face = Font:getFace("cfont", size)
-        local fits = true
-        for _idx, row in ipairs(rows) do
-            local room = math.floor((table_width - Size.line.medium * (#row - 1)) / #row) - 2 * Size.padding.button
-            for _idx2, button in ipairs(row) do
-                -- (the page's window draws its buttons in the regular weight)
-                local probe = TextWidget:new{ text = button.text, face = face, bold = false }
-                local width = probe:getSize().w
-                probe:free()
-                if width > room then
-                    fits = false
-                    break
-                end
-            end
-            if not fits then break end
-        end
-        if fits or size == SMALLEST then
-            for _idx, row in ipairs(rows) do
-                for _idx2, button in ipairs(row) do
-                    button.font_size = size < BUTTON_SIZE and size or nil
-                end
-            end
-            return
-        end
-    end
-end
-
 --- Truncate `secondary` (UTF-8 safe) so it fits beside `name` in a menu row.
 --- @param name string The row's subject (measured, never truncated here —
 ---   the Menu widget elides it if the remainder is still too small)
@@ -3844,8 +3801,6 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     for _idx, id in ipairs(picked_ids) do menu_ctx.only[id] = true end
     -- The ids the page shows as buttons: its More… leaves their rows out
     local shown = {}
-    -- The reader's own rows, their texts in one size
-    local own_rows = {}
     do
         local by_id = {}
         for _idx, menu_row in ipairs(self:_entryMenuRows(menu_ctx)) do
@@ -3874,12 +3829,11 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         for _idx, button in ipairs(picked) do
             line[#line + 1] = button
             if #line == per_line then
-                own_rows[#own_rows + 1] = line
+                table.insert(buttons_rows, line)
                 line = {}
             end
         end
-        if #line > 0 then own_rows[#own_rows + 1] = line end
-        for _idx, own_row in ipairs(own_rows) do table.insert(buttons_rows, own_row) end
+        if #line > 0 then table.insert(buttons_rows, line) end
     end
 
     -- The connections as name buttons too, for a reader who asked for them
@@ -3900,6 +3854,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             local captured_idx = conn_idx
             table.insert(conn_row, {
                 text = entry.button_text,
+                koa_own_fit = true,  -- (a long name is drawn small alone)
                 callback = function()
                     leaveFor(entry, {
                         entries = conn_entries, index = captured_idx,
@@ -3936,10 +3891,10 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         end
     end
 
-    -- More…: the rows of the entry's menu the page does not show as buttons,
-    -- then the page's own settings (which are in the page's gear too: no
-    -- button for those alone). An entry always has a row there, its names;
-    -- what has none to change is asked.
+    -- More…: the rows of the entry's menu the page does not show as buttons.
+    -- (Which buttons the page shows is a setting: a row of its gear.) An
+    -- entry always has a row there, its names; what has none to change is
+    -- asked.
     local function hasMenuRows()
         if menu_ctx.can_edit_terms then return true end
         local ctx = {}
@@ -3964,17 +3919,41 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     -- The fixed row, last
     table.insert(buttons_rows, row)
 
+    -- Which buttons the page shows and how it offers its connections: rows of
+    -- its gear, as a window's own list of buttons is. The page is drawn again
+    -- when one of them, or the X-Ray's settings, changed what it shows.
+    local redraw = self:_redrawIfChanged(item, category_key, title, source, nav_context)
+    local function gearRows(close)
+        local plugin = self_ref.metadata.plugin
+        local rows = { { {
+            text = _("Entry Page Buttons…"),
+            callback = function()
+                close()
+                require("koassistant.ui.prompts_manager"):new(plugin):showEntryButtonsManager(redraw)
+            end,
+        } } }
+        -- (where things stand has no connections)
+        local dial = not isStatus(category_key)
+            and require("koassistant.ui.quick_panel").row(plugin, "xray_entry_connections")
+        if dial then
+            rows[2] = { {
+                text = dial.text,
+                callback = function()
+                    close()
+                    dial.pick(redraw, require("koassistant.ui.window_buttons").gearAnchor(viewer))
+                end,
+            } }
+        end
+        return rows
+    end
+
     local list = nav_context and (nav_context.entries or nav_context.items)
     self:_showPage{
         title = XrayBrowser.pageTitle(nav_context and (nav_context.label or nav_context.category_label)
             or XrayParser.categoryLabel(self.xray_data, category_key),
             nav_context and nav_context.index, list and #list),
         blocks = blocks,
-        buttons = function()
-            -- (the table's width is the window's, less its padding)
-            evenButtonTexts(own_rows, Screen:getWidth() - 2 * require("ui/size").padding.default)
-            return buttons_rows
-        end,
+        buttons = buttons_rows,
         prev = navigatePrev, next = navigateNext,
         place = place,
         -- The names of other entries in the page's text lead to them
@@ -3982,7 +3961,8 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         on_name = function(name, box)
             self_ref:_openName(name, box, leaveFor)
         end,
-        after_settings = self:_redrawIfChanged(item, category_key, title, source, nav_context),
+        after_settings = redraw,
+        gear_rows = gearRows,
         -- the entry this page shows: a chat about words selected here is a
         -- chat about this entry (its text, built from what the X-Ray was
         -- built from)
@@ -4869,12 +4849,10 @@ function XrayBrowser:_entryMenuRows(ctx)
 end
 
 --- More… on an entry's page, hanging from its button: the rows of the
---- entry's menu the page does not show as buttons (`view_payload.shown`) and,
---- under a double line, which buttons the page shows and how it offers its
---- connections (the settings themselves are in the page's gear: _showPage).
---- The page is drawn again when one of them changed what it shows. A tap
---- outside closes it. (The menu of a long press on a list row stays in the
---- middle: _showEntryMenu.)
+--- entry's menu the page does not show as buttons (`view_payload.shown`).
+--- Which buttons the page shows and how it offers its connections are rows of
+--- the page's gear. A tap outside closes it. (The menu of a long press on a
+--- list row stays in the middle: _showEntryMenu.)
 function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, nav_context, viewer, can_edit_terms, view_payload)
     local ButtonDialog = require("ui/widget/buttondialog")
     local self_ref = self
@@ -4892,30 +4870,6 @@ function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, n
         on_page = true,
         close = close,
     })
-    local plugin = self.metadata.plugin
-    if plugin and plugin.settings and viewer then
-        local redraw = self:_redrawIfChanged(item, category_key, title, source, nav_context)
-        if #buttons > 0 then table.insert(buttons, {}) end
-        table.insert(buttons, {{
-            text = _("Buttons on this page…"),
-            callback = function()
-                close()
-                require("koassistant.ui.prompts_manager"):new(plugin):showEntryButtonsManager(redraw)
-            end,
-        }})
-        -- (where things stand has no connections)
-        local dial = not isStatus(category_key)
-            and require("koassistant.ui.quick_panel").row(plugin, "xray_entry_connections")
-        if dial then
-            table.insert(buttons, {{
-                text = dial.text,
-                callback = function()
-                    close()
-                    dial.pick(redraw)
-                end,
-            }})
-        end
-    end
     if #buttons == 0 then return end
     for _idx, button_row in ipairs(buttons) do
         for _idx2, button in ipairs(button_row) do button.align = "left" end

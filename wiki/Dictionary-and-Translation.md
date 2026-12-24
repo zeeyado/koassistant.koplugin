@@ -173,14 +173,15 @@ Every translation action (Translate from the highlight menu, the highlight bypas
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-both.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-both.gif" width="360" alt="A German sentence is translated in the small popup, and a tap on the popup opens the translate window with the sentence and its translation"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-One row of buttons sits under the translation: **→ Chat**, **Copy**, **Save to Note**, **Show Original**, **More…** and **Close**. **More…** opens a menu with every button that is not on the row. Which buttons stand on the row, and in which order, is yours to pick: see below the table.
+One row of buttons sits under the translation: **→ Chat**, **Copy**, **Save to Note**, **Show Original**, the arrows **⇱** and **⇲**, **More…** and **Close**. **More…** opens a menu with what else you can do with the translation. Which buttons stand on the row, and in which order, is yours to pick: see below the table.
 
 | Button | Does |
 |---|---|
 | **→ Chat** | Opens the full chat window with every option (continue the conversation, save and the rest). After a Google translation this button reads **With AI** and translates the same text again with your AI model ([Translate with Google instead of AI](#translate-with-google-instead-of-ai)) |
 | **Copy** | Copies what **Copy Content** names (the translation only, by default). Long-press to choose for this time, or for good under **Always: …** ([This time, or always](Chat-Windows#this-time-or-always)) |
 | **Save to Note** | Saves the translation at once as a note on your highlight and closes the translate window; a short notice says it is saved. A passage that is already highlighted keeps its one highlight and gets the note. Long-press to choose the note's content for this time or for good, or pick **Edit before saving…** for KOReader's note editor. Grayed out when the text did not come from a highlight (Translate Page) |
-| **Show Original** / **Hide Original** | Shows or hides the text you translated |
+| **Show Original** / **Hide Original** | Shows or hides the text you translated. A row of the gear menu too |
+| **⇱**, **⇲** | To the start or the end of a long translation |
 | **Close** | Closes the window. Long-press to close everything down to the page |
 
 Under **More…** as shipped:
@@ -191,11 +192,10 @@ Under **More…** as shipped:
 | **Export** | Writes the translation to a file ([Copy and export](Chat-Windows#copy-and-export)) |
 | **Show Picture** | What you picked on the page, when the translation is of a picture ([Select from Page](Select-from-Page)) |
 | **Show Reasoning**, **Show Sources** | The model's thinking, and the web sources it used, once there are any ([Chat Windows](Chat-Windows#show-sources-and-show-reasoning)) |
-| **View: Markdown** / **View: Plain Text** | Switches between the two |
-| **First page**, **Last page** | Jump to the start or the end of a long translation |
-| **Buttons in this window…** | The list that picks the row |
 
-**The row is yours.** **More… → Buttons in this window…**, a long-press on **More…**, or **Settings → Menus & Buttons → Translate Window Buttons** opens the list: tap a button to put it on the row or to take it off, long-press one on the row to move it. If you translate the same passage into several languages, put **Language** on the row. It works as the chat window's list does ([Your own row](Chat-Windows#your-own-row)).
+The switch between Markdown and Plain Text is in the window's [gear menu](Chat-Windows#the-gear-menu).
+
+**The row is yours.** The gear menu's **Translate Window Buttons…**, a long-press on **More…**, or **Settings → Menus & Buttons → Translate Window Buttons** opens the list: tap a button to put it on the row or to take it off, long-press one on the row to move it. If you translate the same passage into several languages, put **Language** on the row, in place of a button you use less. It works as the chat window's list does ([Your own row](Chat-Windows#your-own-row)).
 
 In the Markdown view every line of the original and of the translation is its own paragraph, so the paragraphs of a page or of a longer selection stay apart (KOReader hands them over one line break apart, and a translation usually keeps those breaks). A PDF or DjVu page is the exception: its text comes as the page's printed lines, so Translate Page shows them joined. Lists, tables, headings and code in a translation are shown as in any chat window.
 

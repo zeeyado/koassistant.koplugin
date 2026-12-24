@@ -331,7 +331,8 @@ TestRunner:test("the menu: Reset to defaults asks, then puts the shipped buttons
     local first = pm.entry_buttons_menu
     TestRunner:assertEqual(first.title, "Entry Page Buttons (1 on the page)")
     first.onLeftButtonTap()
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Reset to defaults")
+    -- (with the rows that lead to the other lists of buttons: test_window_buttons.lua)
+    TestRunner:assertTrue(ui:has("Window Buttons →") and ui:has("Reset to defaults"), table.concat(ui:texts(), " | "))
     TestRunner:assertEqual(type(ui:top().anchor), "function", "the menu hangs from its icon")
     ui:tap("Reset to defaults")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")

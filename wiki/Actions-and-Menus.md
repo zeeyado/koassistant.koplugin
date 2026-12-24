@@ -50,7 +50,7 @@ Below them sit the placement buttons: **+ Highlight Menu**, **+ Dict. Popup**, *
 ### The footer and the menu button
 
 - **Restore Defaults**, at the bottom, resets everything about actions ([Resetting actions and menus](#resetting-actions-and-menus)). **Import** and **Export** are not available yet.
-- The **☰** button at the top left jumps to the other action lists (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, QA Panel Actions, QA Panel Utilities, QS Panel Items, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with **Reset to defaults** for that list.
+- The **☰** button at the top left jumps to the other lists of what stands where (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, Toolbar Buttons, Window Buttons, QA Panel Actions, QA Panel Utilities, QS Panel Items, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with the list you are in greyed out and **Reset to defaults** for that list.
 
 ### Input dialog actions
 
@@ -432,10 +432,11 @@ To give KOAssistant's panels and actions a gesture, use **Settings → Gestures*
 
 ### Window buttons
 
-- **Chat Window Buttons**: which buttons stand on the row under an answer in the chat window, and in which order. A list like the action lists: tap a button to tick it, hold a ticked one to move it, and the ☰ icon holds **Reset to defaults**. What is not ticked is a row of the window's **More…** menu. See [Chat Windows](Chat-Windows#your-own-row).
+- **Chat Window Buttons**: which buttons stand on the row under an answer in the chat window, and in which order. A list like the action lists: tap a button to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. What is not ticked is a row of the window's **More…** menu. The list is also in the window's gear menu. See [Chat Windows](Chat-Windows#your-own-row).
 - **Artifact Window Buttons**: the same for artifact windows: summaries, recaps, pinned answers, AI Wiki entries, an X-Ray's Full View, notebooks. One list for all of them; a button shows where the artifact has it. See [Artifacts and Caching](Artifacts-and-Caching#the-artifact-window).
 - **Translate Window Buttons**: the same for the window a translation opens in. See [Dictionary and Translation](Dictionary-and-Translation#the-translate-window).
 - **Button Rows** (One): one row with every other button under More…, or two rows, in the chat window, in artifact windows and in the translate window.
+- **Button Icons** (off): icons in place of words on the buttons of those windows and of the one an answer arrives in. They are KOReader's own icons, so nothing has to be installed.
 
 **Restarts:** adding an action to the gesture menu and **Register gesture actions** need a KOReader restart, since they are registered when the plugin starts. Binding a gesture in **Settings → Gestures** does not while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
 

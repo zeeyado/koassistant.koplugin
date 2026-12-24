@@ -107,7 +107,7 @@ TestRunner:test("as shipped: every chip and Send ticked and numbered, what each 
     local menu = menuOf(pm)
     TestRunner:assertEqual(menu.title, "Toolbar Buttons (8 shown)")
     TestRunner:assertEqual(#menu.item_table, 8 + 2, "a line of help, the buttons, a closing line: one page of an e-reader")
-    TestRunner:assertEqual(menu.item_table[1].text, "✓ = shown | Tap = toggle | Hold = move")
+    TestRunner:assertEqual(menu.item_table[1].text, "✓ = shown | Tap = toggle | Hold = move | ☰ = navigate")
     TestRunner:assertEqual(menu.item_table[10].text, "The Reply box has the same order, Send on the same side")
     TestRunner:assertEqual(listRows(pm), "✓ [1] Domain / ✓ [2] Web search / ✓ [3] Text search / ✓ [4] Quick controls"
         .. " / ✓ [5] Scope & context / ✓ [6] Attach / ✓ [7] Spoiler protection / ✓ [8] Send")

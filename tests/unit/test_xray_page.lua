@@ -684,8 +684,17 @@ TestRunner:test("the gear: the page's settings, Quick Settings, then how its tex
     TestRunner:assertTrue(tapped and closed == 1, "the menu closes, then the panel opens")
     -- a saved result's gear is as it was
     local result = rowsOf(window(copy()))
-    has(result, "Quick Settings | = | Font Size: 20 | Alignment: Auto | Reset to Defaults | Window Size: ")
-    has(result, "Show Debug")
+    has(result, "Quick Settings | = | Font Size: 20 | Alignment: Auto | Reset to Defaults | = | Window Size: ")
+    has(result, " | = | Show Debug")
+    -- a window with a row of the reader's own: how it shows its text and the list of its buttons, with its size
+    local with_row = window(copy())
+    with_row._plugin = { settings = {} }
+    with_row._row_buttons = { name = "result", on_row = { toggle_markdown = true }, defs = {
+        toggle_markdown = { id = "toggle_markdown", text = "MD ON", callback = function() end } } }
+    with_row.render_markdown = true
+    local texts = rowsOf(with_row)
+    has(texts, "Reset to Defaults | = | View: Markdown | Window Size: ")
+    has(texts, " | Artifact Window Buttons… | = | Show Debug")
 end)
 
 TestRunner:test("the mouse wheel scrolls every chat window (a computer); a finger's lift is the window's, as before", function()

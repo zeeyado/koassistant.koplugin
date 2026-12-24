@@ -10,13 +10,13 @@ Every answer opens in a window where you read it, reply, copy or save it, and ch
 - **Minimal Popup**: a small popup for short answers, with no button row ([below](#minimal-popup)).
 - **An X-Ray's pages** (an entry, Current State, an entry's History): they fill the screen and have buttons of their own, and their text is drawn as in a chat window, with the same gear: [Entry pages](Using-X-Ray#entry-pages).
 
-The chat, dictionary, translate and artifact windows share the gear menu, the switch between Markdown and Plain Text (**MD ON / TXT ON**; in the chat, translate and artifact windows it is **More… → View** unless you put the button on the row), the long-press on **Close** and text selection. All of them but the compact dictionary popup follow the window size setting.
+The chat, dictionary, translate and artifact windows share the gear menu, the switch between Markdown and Plain Text (the **MD ON / TXT ON** button of a dictionary window; **View** in the gear menu of the other three, which can have the button on their row too), the long-press on **Close** and text selection. All of them but the compact dictionary popup follow the window size setting.
 
 ## The chat window
 
-The title bar has the gear icon on the left ([the gear menu](#the-gear-menu)) and **×** on the right. One row of buttons sits under the answer: **Reply**, **Copy**, **Save to Note**, **Notebook**, **More…** and **Close**. **More…** opens a menu with every other button of the window. Which buttons stand on the row, and in which order, is yours to choose ([Your own row](#your-own-row)).
+The title bar has the gear icon on the left ([the gear menu](#the-gear-menu)) and **×** on the right. One row of buttons sits under the answer: **Reply**, **Copy**, **Save to Note**, **Notebook**, the arrows **⇱** and **⇲**, **More…** and **Close**. **More…** opens a menu with whatever else you can do with the answer; how the window looks, and which buttons it has, is in its gear menu. Which buttons stand on the row, and in which order, is yours to choose ([Your own row](#your-own-row)).
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/chat-window.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/chat-window.png" width="360" alt="The chat window with a finished answer and one row of buttons: Reply, Copy, Save to Note, Notebook, More… and Close"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/chat-window.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/chat-window.png" width="360" alt="The chat window with a finished answer and one row of buttons: Reply, Copy, Save to Note, Notebook, an arrow to the first page and one to the last, More… and Close"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 | Button | Tap | Long-press |
@@ -25,7 +25,8 @@ The title bar has the gear icon on the left ([the gear menu](#the-gear-menu)) an
 | **Copy** | Copies the chat in the form set by **Settings → Chat & Export Settings → Content Format → Copy Content** | What to copy this time, or always ([below](#this-time-or-always)) |
 | **Save to Note** | Saves the answer at once as a KOReader note attached to your highlight. Highlight chats only; see [Contexts and Chat](Contexts-and-Chat#save-to-note) | What to put in the note this time, or always ([below](#this-time-or-always)); **Edit before saving…** opens the note editor first |
 | **Notebook** | **Add Chat to Notebook**, **Add (choose format)...**, and once the book has a notebook, **View Notebook** and **Edit Notebook**; then what is added from now on, and **Notebook Settings…** ([below](#this-time-or-always)). Grayed out in general and library chats | Same as tap |
-| **More…** | A menu that hangs from the button: every button that is not on the row (the next table) and, last, **Buttons in this window…** | The list that picks the row ([Your own row](#your-own-row)) |
+| **⇱**, **⇲** | To the first page, to the last page | Closes everything |
+| **More…** | A menu that hangs from the button: what else you can do with the answer (the next table) | The list that picks the row ([Your own row](#your-own-row)) |
 | **Close** | Closes the window | Closes everything |
 
 Under **More…** as shipped:
@@ -38,11 +39,8 @@ Under **More…** as shipped:
 | **Export** | Writes the chat to a file ([Copy and export](#copy-and-export)) | What to export this time, or always ([below](#this-time-or-always)) |
 | **Show Picture** | The picture this chat is about, or the ones you attached, on the whole screen ([Select from Page](Select-from-Page#the-picture-in-a-saved-chat)). The row is there only when the chat has one | |
 | **Show Reasoning**, **Show Sources** | The model's reasoning, and the web sources and lookups in the text ([Show Sources and Show Reasoning](#show-sources-and-show-reasoning)). Each row is there only when the chat has something to show | |
-| **View: Markdown** / **View: Plain Text** | Switches this chat between Markdown and Plain Text ([view modes](#markdown-and-plain-text)) | The **Display** menu: the default view mode and other display options |
-| **Hide Quote** / **Show Quote** | Hides or shows your highlighted text in this chat. Grayed out when there is none | The quote defaults for new chats ([Quotes](#quotes)) |
-| **⇱ First page**, **⇲ Last page** | Jumps to the top or the end | |
 
-A menu that one of these buttons opens (the Pin and Star rows, what to copy, the Notebook rows) hangs from its button, or from **More…** while the button is under it. On the row the same buttons have short labels: **Pin / ★** (📌 / ⭐ with emoji icons), **#** (🏷️ #), **MD ON** / **TXT ON**, **⇱**, **⇲**, **Picture**, **Reasoning** and **Sources** (the last three grayed out while the chat has nothing to show).
+A menu that one of these buttons opens (the Pin and Star rows, what to copy, the Notebook rows) hangs from its button, or from **More…** while the button is under it. On the row the same buttons have short labels: **Pin / ★** (📌 / ⭐ with emoji icons), **#** (🏷️ #), **Picture**, **Reasoning** and **Sources** (the last three grayed out while the chat has nothing to show).
 
 ### This time, or always
 
@@ -57,17 +55,18 @@ The menu of **Notebook** ends the same way: **Content Format** (what **Add Chat 
 
 ### Your own row
 
-**More… → Buttons in this window…**, a long-press on **More…**, or **Settings → Menus & Buttons → Chat Window Buttons** opens the list of every button the chat window has. Tap a button to put it on the row or to take it off; long-press one that is on the row to move it. What is not ticked is a row of **More…**.
+The gear menu's **Chat Window Buttons…**, a long-press on **More…**, or **Settings → Menus & Buttons → Chat Window Buttons** opens the list of every button the chat window has. Tap a button to put it on the row or to take it off; long-press one that is on the row to move it. What is not ticked is a row of **More…**. The view switch (**MD ON** / **TXT ON**) and **Hide Quote** can stand on the row as well; they are rows of the gear menu whether they do or not.
 
-- **How many fit:** the row holds as many buttons as fit at a size you can read: six on most e-readers, more on a wide screen. A ticked button that has no room says so in the list ("no room: under More…") and stays under More… until you take another button off the row.
-- **More… and Close:** More… cannot be taken off, since it holds every other button, but you can move it. Close can be taken off: the **×** in the corner closes the window too.
+- **How many fit:** the row holds as many buttons as fit at a size you can read: about ten on most e-readers, more on a wide screen. An arrow takes less room than a button with words. A ticked button that has no room says so in the list ("no room: under More…") and stays under More… until you take another button off the row.
+- **More… and Close:** More… cannot be taken off, since it holds what is not on the row, but you can move it. Where it would hold a single button, that button stands in its place. Close can be taken off: the **×** in the corner closes the window too.
 - **Button Rows**, at the foot of the list and under **Settings → Menus & Buttons**: **One** (as shipped) or **Two**. With Two, and a list you have not arranged yourself, the window has the two rows of earlier versions: Reply, Copy, Save to Note, Notebook, Pin / ★ and #, then MD ON, Hide Quote, ⇱, ⇲, More… and Close.
-- **Reset to defaults** is in the list's ☰ menu. The setup is one for all chats, and a change made from a chat window shows in that window as soon as the list closes.
-- **Artifact windows** and the **translate window** each have a list of their own that works the same way: **Artifact Window Buttons** ([the artifact window](Artifacts-and-Caching#the-artifact-window)) and **Translate Window Buttons** ([the translate window](Dictionary-and-Translation#the-translate-window)). **Button Rows** counts for all three.
+- **Button Icons**, beside Button Rows (off as shipped): icons in place of words, in these windows and in the one an answer arrives in. The buttons are equally wide then, whatever your language. **Reply** keeps its word beside the icon, and a button that has no icon (MD ON, → Chat) keeps its words. More… and the list show each icon beside its name.
+- **Reset to defaults** is in the list's ☰ menu, which also leads to the other lists of actions and buttons. The setup is one for all chats, and a change made from a chat window shows in that window as soon as the list closes.
+- **Artifact windows** and the **translate window** each have a list of their own that works the same way: **Artifact Window Buttons** ([the artifact window](Artifacts-and-Caching#the-artifact-window)) and **Translate Window Buttons** ([the translate window](Dictionary-and-Translation#the-translate-window)). **Button Rows** and **Button Icons** count for all three.
 
 Saving, tags, pinning and starring are explained on [Conversations, Notebooks and Export](Conversations-Notebooks-and-Export).
 
-**Hold to close everything:** a long press on **Close** or on the title bar's X in any KOAssistant window (in the chat window also on **Save**, **⇱** and **⇲** while they stand on the row) closes that window, any dictionary windows under it, and the highlight menu, taking you straight back to the page in one gesture.
+**Hold to close everything:** a long press on **Close** or on the title bar's X in any KOAssistant window (in the chat window also on **⇱** and **⇲**, and on **Save** while it stands on the row) closes that window, any dictionary windows under it, and the highlight menu, taking you straight back to the page in one gesture.
 
 **Other ways to close a window:** **×** in the title bar, a tap outside the window, the Back key, or any multiswipe.
 
@@ -89,8 +88,11 @@ Tap the gear icon in the title bar:
 - **Font Size**: 12 to 32 (default 20). It sizes the Markdown view (Plain Text uses a fixed size), the text of the streaming window, and an X-Ray's pages in both views.
 - **Alignment** (Markdown view; Plain Text starts every paragraph at its own side): cycles **Auto → Left → Justify → Right**. Auto, the default, follows each paragraph's own direction (left for LTR, right for RTL) instead of forcing one side, so RTL answers align right; Left and Right put every paragraph on that side, right-to-left ones included.
 - **Reset to Defaults**: font size 20 and Auto alignment.
+- **View: Markdown** / **View: Plain Text**: switches this window between the two ([view modes](#markdown-and-plain-text)). Long-press it for the **Display** menu: the default view mode and other display options. In a dictionary window it is a button.
+- **Hide Quote** / **Show Quote**: hides or shows your highlighted text in this chat; grayed out when there is none. Long-press it for the quote defaults of new chats ([Quotes](#quotes)). In the translate window the row is **Show Original** / **Hide Original**.
 - **Window Size**: Standard or Expanded, the same setting as Display Settings ([Window size and rotation](#window-size-and-rotation)). Not offered on compact dictionary popups.
 - **Show Excerpt** (dictionary windows only): the same setting as **Settings → Dictionary Settings → Show Excerpt**; see [Dictionary and Translation](Dictionary-and-Translation).
+- **Chat Window Buttons…**, **Artifact Window Buttons…** or **Translate Window Buttons…**: the list that picks this window's row of buttons ([Your own row](#your-own-row)). Not in dictionary windows, whose rows are fixed.
 - **Export**, **Show Reasoning** and **Show Sources**, in dictionary windows: see [Copy and export](#copy-and-export) and [Show Sources and Show Reasoning](#show-sources-and-show-reasoning). The chat window and the translate window have the three as buttons, under **More…** as shipped.
 - **Show Debug** / **Hide Debug**: shows what was sent to the AI in this window and its replies only; the **Settings → Advanced → Show Debug in Chat** setting stays as it is. See [Advanced Configuration and Development](Advanced-Configuration-and-Development).
 
@@ -130,7 +132,7 @@ The draft is cleared when you send the message or start a new chat. Closing the 
 
 ## Streaming
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png" width="360" alt="An answer while it arrives: the title says AI is responding, and under the text stand Stop, Background, Autoscroll, the lightning button and two arrows"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png" width="360" alt="An answer while it arrives: the title says AI is responding, and under the text stand Stop, Background, Auto ↓ OFF, the lightning button and two arrows"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 With streaming on (the default), responses appear in real time as the AI generates them. It works with all providers that support streaming. The window's title names the action being run, or reads "AI is responding" for a question you typed. From the first words until the answer is complete, dots move after the title: with the page standing still under your eyes, they are the sign that the rest is still arriving.
@@ -139,14 +141,14 @@ With streaming on (the default), responses appear in real time as the AI generat
 
 - **Stop** cancels the request.
 - **Background**: the window closes, the answer goes on arriving behind the page, and you are told when it is ready ([Background tasks](#background-tasks)). A reply's window takes its chat's window with it. A dictionary window has no such button, and while the AI searches the text first ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)) it comes with the answer itself.
-- **Autoscroll OFF ↓** / **Autoscroll ON ↓**: the button says what the window does now. Tap it to make the window follow the arriving text for this response, or to stop it.
+- **Auto ↓ OFF** / **Auto ↓ ON** (auto-scroll): the button says what the window does now. Tap it to make the window follow the arriving text for this response, or to stop it.
 - **⚡** (**Quick** without emoji icons): drops this answer and asks again with your Quick Answer preset's speed settings (by default reasoning, web search and Text Search off), and the chat's replies stay quick. It is shown for questions you type and for actions that accept Quick Answer, not for X-Ray and other artifact actions, and is grayed out when the request already runs quick.
 - **△** / **▽** scroll the text.
 
 **How the text moves:**
 
 - **From the first page** (default): the answer fills the first page and stays there while the rest arrives, so you read at your own pace. Turn the pages as you read (a swipe, the page buttons or keys, the scroll controls) and the page you are on stays put. The scroll bar and **▽** show that there is more below.
-- **Auto-scroll** (off by default: **Auto-scroll Streaming** in the settings below, or the window's Autoscroll button for one response): the window follows new text as it appears. It pauses when you swipe, use page buttons, or tap the scroll controls: the first step up stops the page where it is (the next one scrolls back), a step down pauses it only when the view actually moves, and dragging pauses it where you let go. Tap Autoscroll to follow again. An X-Ray build is always followed: its text is data nobody reads, and the movement shows that the build is running.
+- **Auto-scroll** (off by default: **Auto-scroll Streaming** in the settings below, or the window's **Auto ↓** button for one response): the window follows new text as it appears. It pauses when you swipe, use page buttons, or tap the scroll controls: the first step up stops the page where it is (the next one scrolls back), a step down pauses it only when the view actually moves, and dragging pauses it where you let go. Tap **Auto ↓ OFF** to follow again. An X-Ray build is always followed: its text is data nobody reads, and the movement shows that the build is running.
 - **Page-based scroll** (default): in the plain text view, while the window follows, text fills the current page top-down, then advances to a blank page when full, minimizing full-screen e-ink refreshes. Turn it off for continuous bottom-scrolling.
 - **Keep your place** (default): when the answer is complete, the finished chat opens on the page you are on (in Markdown the page holding your line; in Plain Text your line starts the view). If you never left the first page, it opens on the reply's first page.
 - **Markdown while streaming** (default): the answer is shown rendered as it streams, bold, headings, lists and every script in its own face, instead of plain text swapped for the rendered view at the end. It is drawn at the plain view's pace (the Display Refresh Interval below) where the device keeps up, and less often on a slow device or as the answer grows, since each time the whole answer is laid out again. A phrase is bold from its first letter, a link shows its words while its address arrives, and a table grows one whole row at a time. With Auto-scroll on it shows the last page, and a pause keeps your page while the rest arrives. When the answer is complete, the chat window takes the stream window's place in the same frame and with the text at the same place, so the first page you are reading does not move. It applies to an answer that will be shown in Markdown: a chat you switched with MD ON, else your View Mode, and in a dictionary window your Text Mode for Dictionary. An X-Ray build streams as plain text, since its answer is data, and hidden streams such as quizzes are never rendered: tap **Show** and their text arrives as plain text. The rendered window pages like a chat window (a swipe, a tap on the page's left or right half, the arrow buttons or page keys); dragging does not scroll it. Turn it off under **Settings → Chat & Export Settings → Streaming → Markdown While Streaming**: the window then streams plain text and the rendered view appears when the answer is complete.
@@ -279,8 +281,8 @@ KOAssistant offers two view modes for displaying AI responses.
 
 **How to switch:**
 
-- **This chat**: **More… → View: Markdown** (the row then reads **View: Plain Text**); in a dictionary window, and in any window whose row has it, the **MD ON / TXT ON** button. The window stays at the text you were reading, and the choice stays with the chat: replies, closing it and reopening it keep it.
-- **Your default**: **Settings → Display Settings → Rendering → View Mode**, or long-press the switch (the button, or its row under More…) and tap **Default view mode**. Every chat you have not switched follows it.
+- **This chat**: the gear menu's **View: Markdown** (the row then reads **View: Plain Text**); in a dictionary window, and in any window whose row has it, the **MD ON / TXT ON** button. The window stays at the text you were reading, and the choice stays with the chat: replies, closing it and reopening it keep it.
+- **Your default**: **Settings → Display Settings → Rendering → View Mode**, or long-press the switch (the button, or its row in the gear menu) and tap **Default view mode**. Every chat you have not switched follows it.
 
 Long-pressing the switch opens the **Display** menu: **Default view mode**, **Latest reply on new page**, **Font Size**, **Alignment** and **Strip markdown in text mode**, the same settings as in the gear menu and Display Settings.
 
@@ -301,14 +303,14 @@ The languages themselves are set on [Languages](Languages).
 
 **Where a chat opens** (also under **Settings → Display Settings → Rendering**):
 
-- **Latest Reply on New Page** (on): opens the newest reply on a fresh page. Your question, the usage line (reasoning, web search, Text Search) and the KOAssistant label stay on the page before, and the page you land on starts with the reply's first line, the first answer of a chat included (step back one page for the question). A chat that opens at the top instead (Open Chats at Latest Exchange off, the Chat button of a dictionary or translate window) keeps the label with its reply: after a long question the two start a fresh page together, after a short one the reply stays under it. Markdown chats get a real page break (older exchanges stay compact; the break moves forward with each reply and never touches saves or exports); Plain Text chats align the view so the reply's first line starts the screen. Chat window only.
+- **Latest Reply on New Page** (on): opens the newest reply on a fresh page. Your question, the usage line (reasoning, web search, Text Search) and the KOAssistant label stay on the page before, and the page you land on starts with the reply's first line, the first answer of a chat included (step back one page for the question). An answer with nothing above it, such as an action's, has no label: the window starts with the answer. A chat that opens at the top instead (Open Chats at Latest Exchange off, the Chat button of a dictionary or translate window) keeps the label with its reply: after a long question the two start a fresh page together, after a short one the reply stays under it. Markdown chats get a real page break (older exchanges stay compact; the break moves forward with each reply and never touches saves or exports); Plain Text chats align the view so the reply's first line starts the screen. Chat window only.
 - **Open Chats at Latest Exchange** (on): when you open a saved chat, it jumps to the newest reply instead of the top. Replies always land on the newest reply regardless. Independent of Latest Reply on New Page, which changes the page layout rather than the starting point.
 
 ## Quotes
 
 In a highlight chat the window shows the text you highlighted above the conversation. A highlight of several paragraphs is quoted with its paragraphs apart.
 
-- **More… → Hide Quote** (then **Show Quote**) hides or shows it in this chat (useful for long selections).
+- The gear menu's **Hide Quote** (then **Show Quote**) hides or shows it in this chat (useful for long selections). It can be a button of the row too ([Your own row](#your-own-row)).
 - Long-press it for **Quote display (new chats)**: **Hide quotes by default**, and **Auto-hide long quotes** (used only while the first is off).
 - The same defaults live under **Settings → Display Settings → Highlights**: **Hide Highlighted Text** (off), **Hide Long Highlights** (on) and **Long Highlight Threshold** (default 280), the length above which a quote counts as long.
 - The translate window has its own **Show Original** / **Hide Original** button; see [Dictionary and Translation](Dictionary-and-Translation).
@@ -420,7 +422,7 @@ The sources persist with the chat. Pre-search prose is preserved behind an inlin
 
 **Show Reasoning** (under **More…** in the chat window and the translate window once the chat has reasoning; in a dictionary window a row of the gear menu, grayed out until then) opens **AI Reasoning**: the model's reasoning for each response, in Plain Text to keep its line breaks. OpenAI does not expose reasoning content, so its entries only say that reasoning was requested (and at what effort). Chats from older versions may say reasoning was used but its content was not captured.
 
-Both windows support text selection and have an artifact window's row: **Copy**, **More…** (**Export**, a `.txt` file in a folder you pick, and the switch between Markdown and Plain Text) and **Close**. How reasoning, web search and Text Search work is on [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
+Both windows support text selection and have an artifact window's row: **Copy**, **⇱**, **⇲**, **Export** (a `.txt` file in a folder you pick) and **Close**; the switch between Markdown and Plain Text is in their gear menu. How reasoning, web search and Text Search work is on [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
 
 ## Copy and export
 

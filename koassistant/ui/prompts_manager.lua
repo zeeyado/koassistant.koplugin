@@ -5980,22 +5980,30 @@ function PromptsManager:_showAnchoredMenu(menu_widget, buttons)
     UIManager:show(self._anchored_menu)
 end
 
--- Smooth cross-navigation: close anchored menu + current window, open target in nextTick
-function PromptsManager:_navigateToManager(from_field, show_fn)
+-- Smooth cross-navigation: close anchored menu + current window, open target in nextTick.
+-- A list of buttons opened from one of our windows has something to do when
+-- the reader leaves the lists (`koa_leave`: the window shows its new row): the
+-- next list of buttons takes it along (`hands_on`), any other list ends it here
+function PromptsManager:_navigateToManager(from_field, show_fn, hands_on)
     if self._anchored_menu then UIManager:close(self._anchored_menu) end
     local menu_to_close = self[from_field]
     self[from_field] = nil
     UIManager:nextTick(function()
         if menu_to_close then UIManager:close(menu_to_close) end
-        show_fn()
+        local leave = menu_to_close and menu_to_close.koa_leave
+        if leave and not hands_on then
+            leave()
+            leave = nil
+        end
+        show_fn(leave)
     end)
 end
 
 -- Build a single navigation button row for an anchored menu
-function PromptsManager:_makeNavButton(text, from_field, show_fn)
+function PromptsManager:_makeNavButton(text, from_field, show_fn, hands_on)
     return {
         { text = text, align = "left", callback = function()
-            self:_navigateToManager(from_field, show_fn)
+            self:_navigateToManager(from_field, show_fn, hands_on)
         end },
     }
 end
@@ -6009,24 +6017,28 @@ end
 function PromptsManager:_managerNavButtons(from)
     local self_ref = self
     -- Grouped by surface family (maintainer picks 2026-08-13): the action
-    -- library | reader popups | the panels (QA Panel Actions IS the QA panel's
-    -- action list, so it sits beside its utilities) | file browser. The empty
-    -- {} rows render as ButtonTable's double-rule group breaks; " →" marks
-    -- navigate-away rows. The CURRENT manager stays visible as a grayed
-    -- "● " row in its place — every hamburger shows the identical carousel,
-    -- so row positions are memorizable and the dot says "you are here". A
-    -- trailing {} separates the carousel from the view-local rows (Reset
-    -- etc.) that every call site appends.
+    -- library | reader popups | our own windows (what the input window offers,
+    -- its toolbar, the buttons under an answer) | the panels (QA Panel Actions
+    -- IS the QA panel's action list, so it sits beside its utilities) | file
+    -- browser. The empty {} rows render as ButtonTable's double-rule group
+    -- breaks; " →" marks navigate-away rows. The CURRENT manager stays in its
+    -- place, greyed and without the arrow — every hamburger shows the
+    -- identical carousel, so row positions are memorizable. A trailing {}
+    -- separates the carousel from the view-local rows (Reset etc.) that every
+    -- call site appends.
     local destinations = {
         { group = 1, field = "prompts_menu", label = _("Manage Actions"), show = function() self_ref:showPromptsMenu() end },
         { group = 2, field = "highlight_menu_manager", label = _("Highlight Menu"), show = function() self_ref:showHighlightMenuManager() end },
         { group = 2, field = "dictionary_popup_menu", label = _("Dictionary Popup"), show = function() self_ref:showDictionaryPopupManager() end },
         { group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function() self_ref:showSelectionMenuManager() end },
-        { group = 2, field = "input_actions_menu", label = _("Input Dialog Actions"), chooser = true },
-        { group = 3, field = "quick_actions_menu", label = _("QA Panel Actions"), show = function() self_ref:showQuickActionsManager() end },
-        { group = 3, field = "qa_utilities_menu", label = _("QA Panel Utilities"), show = function() self_ref:showQaUtilitiesManager() end },
-        { group = 3, field = "qs_items_menu", label = _("QS Panel Items"), show = function() self_ref:showQsItemsManager() end },
-        { group = 4, field = "file_browser_menu", label = _("File Browser Items"), show = function() self_ref:showFileBrowserActionsManager() end },
+        { group = 3, label = _("Input Dialog Actions"), choose = function() self_ref:showInputActionsChooser({ anchor_field = from }) end },
+        { group = 3, field = "toolbar_buttons_menu", label = _("Toolbar Buttons"), hands_on = true,
+          show = function(leave) self_ref:showToolbarButtonsManager(leave) end },
+        { group = 3, label = _("Window Buttons"), choose = function() self_ref:showWindowButtonsChooser({ anchor_field = from }) end },
+        { group = 4, field = "quick_actions_menu", label = _("QA Panel Actions"), show = function() self_ref:showQuickActionsManager() end },
+        { group = 4, field = "qa_utilities_menu", label = _("QA Panel Utilities"), show = function() self_ref:showQaUtilitiesManager() end },
+        { group = 4, field = "qs_items_menu", label = _("QS Panel Items"), show = function() self_ref:showQsItemsManager() end },
+        { group = 5, field = "file_browser_menu", label = _("File Browser Items"), show = function() self_ref:showFileBrowserActionsManager() end },
     }
     local buttons = {}
     local last_group
@@ -6035,29 +6047,25 @@ function PromptsManager:_managerNavButtons(from)
             table.insert(buttons, {})
         end
         last_group = dest.group
-        if dest.chooser then
-            -- Input Dialog Actions is a five-context FAMILY, not one manager
-            -- (rounds 2+3 2026-08-17): from EVERY carousel — its own managers'
-            -- included — the row opens the context chooser as a submenu
-            -- anchored at the current manager's hamburger, and navigation
-            -- happens only once a context is picked (tap-outside leaves the
-            -- host manager open; the old path closed the host first and left
-            -- a centered chooser floating over nothing). Inside an input
-            -- manager the row keeps the you-are-here dot but stays selectable.
-            local chooser_text = (dest.field == from)
-                and ("● " .. dest.label .. " →") or (dest.label .. " →")
+        if dest.choose then
+            -- Input Dialog Actions and Window Buttons are FAMILIES, not one
+            -- manager (rounds 2+3 2026-08-17): from EVERY carousel — their own
+            -- managers' included — the row opens the family's chooser as a
+            -- submenu anchored at the current manager's hamburger, and
+            -- navigation happens only once one is picked (tap-outside leaves
+            -- the host manager open; the old path closed the host first and
+            -- left a centered chooser floating over nothing). The chooser
+            -- greys the one that is open.
             table.insert(buttons, {
-                { text = chooser_text, align = "left", callback = function()
-                    self_ref:showInputActionsChooser({ anchor_field = from })
-                end },
+                { text = dest.label .. " →", align = "left", callback = dest.choose },
             })
         elseif dest.field == from then
             table.insert(buttons, {
-                { text = "● " .. dest.label, align = "left", enabled = false,
+                { text = dest.label, align = "left", enabled = false,
                   callback = function() end },
             })
         else
-            table.insert(buttons, self:_makeNavButton(dest.label .. " →", from, dest.show))
+            table.insert(buttons, self:_makeNavButton(dest.label .. " →", from, dest.show, dest.hands_on))
         end
     end
     table.insert(buttons, {})
@@ -7043,7 +7051,9 @@ end
 --   dials()      the list's own settings, as rows under the buttons:
 --                { { text = ..., hint = ..., callback = function() end } };
 --                a tap runs the callback, then the list is drawn again
--- Not one of the action menus, so its ☰ has no carousel.
+--   carousel     true = its ☰ has the rows that lead to the other lists of
+--                what stands where (_managerNavButtons)
+--   list         for that menu: which of several lists on one field this is
 
 -- The ticked ids after a tap on one button's row: a ticked button leaves
 -- the list, any other becomes its last, or the last before the buttons that
@@ -7150,12 +7160,12 @@ function PromptsManager:showButtonListManager(spec, on_close_callback)
         title = spec.title(ticked),
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
-            self_ref:_showAnchoredMenu(self_ref[spec.field], {
-                {{ text = _("Reset to defaults"), align = "left", callback = function()
-                    self_ref:_confirmAndReset(spec.reset_text, spec.reset, spec.field,
-                        function() self_ref:showButtonListManager(spec, on_close_callback) end)
-                end }},
-            })
+            local rows = spec.carousel and self_ref:_managerNavButtons(spec.field) or {}
+            table.insert(rows, {{ text = _("Reset to defaults"), align = "left", callback = function()
+                self_ref:_confirmAndReset(spec.reset_text, spec.reset, spec.field,
+                    function() self_ref:showButtonListManager(spec, on_close_callback) end)
+            end }})
+            self_ref:_showAnchoredMenu(self_ref[spec.field], rows)
         end,
         item_table = menu_items,
         onScreenResize = FullPage.onScreenResize,
@@ -7190,6 +7200,8 @@ function PromptsManager:showButtonListManager(spec, on_close_callback)
             options(menu_item.button_id)
         end,
         close_callback = on_close_callback,
+        koa_leave = on_close_callback,
+        koa_list = spec.list,
     }
     self[spec.field].onMenuSelect = _sortingMenuOnSelect
     UIManager:show(self[spec.field])
@@ -7229,8 +7241,9 @@ function PromptsManager:showEntryButtonsManager(on_close_callback)
     local self_ref = self
     self:showButtonListManager({
         field = "entry_buttons_menu",
+        carousel = true,
         title = function(n) return T(_("Entry Page Buttons (%1 on the page)"), n) end,
-        help = _("✓ = on the page | Tap = toggle | Hold = move"),
+        help = _("✓ = on the page | Tap = toggle | Hold = move | ☰ = navigate"),
         foot = _("What is not ticked is under More… on the page"),
         all = function() return Constants.XRAY_ENTRY_BUTTON_IDS end,
         ids = function()
@@ -7245,15 +7258,16 @@ end
 
 -- The buttons on a window's row (B744; koassistant/ui/window_buttons.lua):
 -- the reader's picks stand on the row, as many as fit, and the rest are rows
--- of the window's More…. The list's own dial is Button Rows, one setting
--- for every such window.
+-- of the window's More…. The list's own dials are Button Rows and Button
+-- Icons, one setting each for every such window.
 -- @param list_name string a key of WindowButtons.LISTS
 function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
     local WindowButtons = require("koassistant.ui.window_buttons")
     local list = WindowButtons.LISTS[list_name]
     local self_ref = self
     local function features() return self_ref.plugin.settings:readSetting("features") or {} end
-    local function two() return WindowButtons.rowCount(features()) == 2 end
+    local function two() return WindowButtons.rowCount(features(), list_name) == 2 end
+    local function icons() return WindowButtons.icons(features()) end
     -- The ticked buttons, and which of them a window shows on its row now:
     -- measured on the last such window (nil before one was built), so that a
     -- pick with no room says so on its line. `had` = the buttons that window
@@ -7269,6 +7283,8 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
     end
     self:showButtonListManager({
         field = "window_buttons_menu",
+        list = list_name,
+        carousel = true,
         title = function(n)
             if not shown then return T(_("%1 (%2 ticked)"), WindowButtons.listName(list_name), n) end
             local on_row = 0
@@ -7279,8 +7295,8 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
                 WindowButtons.listName(list_name), on_row)
         end,
         help = function()
-            return two() and _("✓ = on the rows | Tap = toggle | Hold = move")
-                or _("✓ = on the row | Tap = toggle | Hold = move")
+            return two() and _("✓ = on the rows | Tap = toggle | Hold = move | ☰ = navigate")
+                or _("✓ = on the row | Tap = toggle | Hold = move | ☰ = navigate")
         end,
         foot = _("What is not ticked, or does not fit, is under More…"),
         all = function() return WindowButtons.listIds(list_name) end,
@@ -7288,8 +7304,10 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
         save = function(ids) self_ref:_saveFeature(list.key, ids) end,
         words = function(id)
             local name, what = WindowButtons.words(id)
-            if shown and ticked[id] and had[id] and not shown[id] then what = _("no room: under More…") end
-            return name, what
+            if shown and ticked[id] and had[id] and not shown[id] then
+                what = WindowButtons.IN_GEAR[id] and _("no room: in the gear") or _("no room: under More…")
+            end
+            return WindowButtons.withIcon(id, name, icons()), what
         end,
         locked = { [WindowButtons.MORE] = _("More… stays: it holds every button that is not on the row.") },
         tail = { [WindowButtons.MORE] = true, close = true },
@@ -7298,13 +7316,62 @@ function PromptsManager:showWindowButtonsManager(list_name, on_close_callback)
         -- (false, not the shipped list: as shipped follows Button Rows)
         reset = function() self_ref:_saveFeature(list.key, false) end,
         dials = function()
-            return { {
-                text = T(_("Button Rows: %1"), two() and _("Two") or _("One")),
+            local out = {}
+            if list.shipped_two then
+                out[1] = {
+                    text = T(_("Button Rows: %1"), two() and _("Two") or _("One")),
+                    hint = _("tap to change"),
+                    callback = function() self_ref:_saveFeature("window_button_rows", two() and 1 or 2) end,
+                }
+            end
+            out[#out + 1] = {
+                text = T(_("Button Icons: %1"), icons() and _("On") or _("Off")),
                 hint = _("tap to change"),
-                callback = function() self_ref:_saveFeature("window_button_rows", two() and 1 or 2) end,
-            } }
+                callback = function() self_ref:_saveFeature("window_button_icons", not icons()) end,
+            }
+            return out
         end,
     }, on_close_callback)
+end
+
+-- Which window's buttons, for the carousel: the lists above, and the X-Ray
+-- entry page's. A submenu of the list it was opened from, whose own row is
+-- greyed.
+-- @param opts table { anchor_field = the list that is open }
+function PromptsManager:showWindowButtonsChooser(opts)
+    local WindowButtons = require("koassistant.ui.window_buttons")
+    local self_ref = self
+    local from = opts.anchor_field
+    local host = self[from]
+    local open_now = from == "entry_buttons_menu" and "entry" or from == "window_buttons_menu" and host.koa_list
+    if self._anchored_menu then
+        UIManager:close(self._anchored_menu)
+        self._anchored_menu = nil
+    end
+    local chooser
+    local rows = {}
+    local function row(name, label, show)
+        rows[#rows + 1] = { {
+            text = label,
+            align = "left",
+            enabled = name ~= open_now,
+            callback = function()
+                UIManager:close(chooser)
+                self_ref:_navigateToManager(from, show, true)
+            end,
+        } }
+    end
+    for _idx, name in ipairs(WindowButtons.ORDER) do
+        row(name, WindowButtons.listName(name), function(leave) self_ref:showWindowButtonsManager(name, leave) end)
+    end
+    row("entry", _("Entry Page Buttons"), function(leave) self_ref:showEntryButtonsManager(leave) end)
+    chooser = ButtonDialog:new{
+        title = _("Window buttons for..."),
+        buttons = rows,
+        shrink_unneeded_width = true,
+        anchor = function() return host.title_bar.left_button.image.dimen, true end,
+    }
+    UIManager:show(chooser)
 end
 
 -- A toolbar button's name, and what it is for
@@ -7331,8 +7398,9 @@ function PromptsManager:showToolbarButtonsManager(on_close_callback, not_here)
     local function features() return self_ref.plugin.settings:readSetting("features") or {} end
     self:showButtonListManager({
         field = "toolbar_buttons_menu",
+        carousel = true,
         title = function(n) return T(_("Toolbar Buttons (%1 shown)"), n) end,
-        help = _("✓ = shown | Tap = toggle | Hold = move"),
+        help = _("✓ = shown | Tap = toggle | Hold = move | ☰ = navigate"),
         foot = _("The Reply box has the same order, Send on the same side"),
         all = Constants.toolbarIds,
         ids = function()
@@ -7690,7 +7758,7 @@ local INPUT_CONTEXT_ORDER = { "book", "book_filebrowser", "highlight", "xray_cha
 -- context's manager. With opts.anchor_field (rounds 2+3: EVERY carousel
 -- caller passes its own manager field) it behaves as a submenu of that
 -- manager: anchored at its hamburger, host left open until a pick, current
--- context dotted when the host IS an input manager, and the pick swaps
+-- context greyed when the host IS an input manager, and the pick swaps
 -- managers via _navigateToManager. Without opts (the Settings action row)
 -- it shows centered — there is no manager to anchor to there.
 function PromptsManager:showInputActionsChooser(opts)
@@ -7707,7 +7775,7 @@ function PromptsManager:showInputActionsChooser(opts)
     for _idx, ctx_name in ipairs(INPUT_CONTEXT_ORDER) do
         if ctx_name == current_ctx then
             table.insert(rows, {{
-                text = "● " .. INPUT_CONTEXT_TITLES[ctx_name],
+                text = INPUT_CONTEXT_TITLES[ctx_name],
                 align = "left", enabled = false,
                 callback = function() end,
             }})

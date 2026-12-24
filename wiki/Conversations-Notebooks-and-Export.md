@@ -92,7 +92,7 @@ Changing the location offers to move every existing notebook (Custom folder asks
 - **From the chat window:** the Notebook button's View or Edit.
 - **Outside KOReader:** the `.md` file opens in any Markdown editor or in Obsidian.
 
-Tapping a notebook in the browser offers **View**, **Edit**, **Open Book** and **Delete Notebook**; a notebook whose book is not on this device offers **View** and **Delete Notebook**. View opens it in [an artifact window](Artifacts-and-Caching#the-artifact-window) with → Chat, Copy, **Edit** (the text editor), **Open in Reader** (KOReader's full reader, with Markdown rendering and page navigation) and, under **More…**, Export (a copy of the file, into a folder you pick) and the switch between Markdown and Plain Text. **Settings → Notebook Settings → Viewer Mode** makes KOReader's reader the default viewer instead.
+Tapping a notebook in the browser offers **View**, **Edit**, **Open Book** and **Delete Notebook**; a notebook whose book is not on this device offers **View** and **Delete Notebook**. View opens it in [an artifact window](Artifacts-and-Caching#the-artifact-window) with → Chat, Copy, **Edit** (the text editor), **Open in Reader** (KOReader's full reader, with Markdown rendering and page navigation), the arrows to the first and the last page, and Export (a copy of the file, into a folder you pick); the switch between Markdown and Plain Text is in its gear menu. **Settings → Notebook Settings → Viewer Mode** makes KOReader's reader the default viewer instead.
 
 Notebooks are cumulative (new entries append), portable (plain `.md`), migrated with their front matter added or stripped when the location changes, and, in the central and custom folders, relinked on their own: a book that lost its settings and is added again finds its existing notebook by the generated file name, while another book of the same name that is still where the notebook's front matter recorded it keeps its own.
 
@@ -128,7 +128,7 @@ Chats sit in three places: **book chats** next to the book, in the `.sdr` folder
 
 ## Related
 
-- [Chat Windows](Chat-Windows): the Reply, Save and Notebook buttons, and Export in the gear menu.
+- [Chat Windows](Chat-Windows): the Reply, Notebook and Save buttons, and Export under More….
 - [Artifacts and Caching](Artifacts-and-Caching): pinned responses beside the generated artifacts.
 - [Privacy and Data](Privacy-and-Data): whether a notebook may be sent to the AI.
 - [Backups and Updates](Backups-and-Updates): backing chats up, the data indexes.

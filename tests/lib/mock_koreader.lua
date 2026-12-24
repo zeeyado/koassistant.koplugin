@@ -210,6 +210,7 @@ package.loaded["device"] = {
     screen = {
         getWidth = function() return 800 end,
         getHeight = function() return 600 end,
+        scaleBySize = function(_self, size) return size end,
     },
     isTouchDevice = function() return false end,
     hasKeys = function() return false end,

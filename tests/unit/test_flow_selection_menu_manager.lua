@@ -391,7 +391,7 @@ TestRunner:test("the menu icon: every manager and this one's place, then Reset t
     pm:showSelectionMenuManager()
     pm.selection_menu_manager.onLeftButtonTap()
     local texts = table.concat(ui:texts(), " | ")
-    TestRunner:assertTrue(texts:find("Dictionary Popup → | ● Selection Menu | Input Dialog Actions →", 1, true) ~= nil, texts)
+    TestRunner:assertTrue(texts:find("Dictionary Popup → | Selection Menu | Input Dialog Actions →", 1, true) ~= nil, texts)
     TestRunner:assertTrue(texts:find("Reset to defaults", 1, true) ~= nil, texts)
     ui:tap("Reset to defaults")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")

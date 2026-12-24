@@ -6636,7 +6636,7 @@ end
 
 -- The buttons on the chat window's row (B744; features.chat_window_buttons,
 -- read through WindowButtons.picked): which ones, in which order. The same
--- list as More… → Buttons in this window…, on the list managers' screen.
+-- list as the chat window's gear opens, on the list managers' screen.
 function AskGPT:showChatWindowButtons(touchmenu_instance)
   local prompts_manager = PromptsManager:new(self)
   prompts_manager:showWindowButtonsManager("chat", function()
@@ -17842,7 +17842,7 @@ function AskGPT:_showXrayBuildWindow()
     if handle then handle.close() end
   end
   handle = require("koassistant.request.stream_handler").showToolStatusDialog({
-    settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size },
+    settings = { large_stream_dialog = false, response_font_size = features.markdown_font_size, features = features },
     title = _("Building the X-Ray"),
     initial_text = text(),
     -- Short: the row also holds the window's two scroll buttons, and KOReader

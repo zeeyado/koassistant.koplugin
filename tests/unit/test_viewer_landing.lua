@@ -257,6 +257,33 @@ TestRunner:test("plain text: the landing takes the occurrence the stream window 
     TestRunner:assertEqual(land(5), c2 + 1, "past the count: the last copy found")
 end)
 
+TestRunner:test("no label in the text: one answer whole, its copies counted from its start", function()
+    local anchor = "one two three four five six"
+    -- plain text: the line the reader was at
+    local text = "Intro " .. anchor .. " seven.\nMiddle filler text here.\nLater " .. anchor .. " eight.\nEnd."
+    local first = text:find(anchor, 1, true)
+    local second = text:find(anchor, first + 1, true)
+    local function land(occ)
+        local got
+        local v = setmetatable({ text = text, render_markdown = false, _stream_carry_anchor = anchor, _stream_carry_occurrence = occ,
+            scroll_text_w = { moveCursorToCharPos = function(_self, pos) got = pos end } }, { __index = ChatGPTViewer })
+        TestRunner:assertTrue(v:landOnStreamPosition(), "landed")
+        return got
+    end
+    TestRunner:assertEqual(land(1), first, "the first copy")
+    TestRunner:assertEqual(land(2), second, "the second copy")
+    TestRunner:assertEqual(land(5), second, "past the count: the last copy found")
+    -- Markdown: the page break the window is built with
+    local above = "<p>" .. ("words the reader has read already. "):rep(4) .. "</p>"
+    local body = above .. "<p>Intro. " .. anchor .. " seven.</p><p>Middle.</p><p>Later. " .. anchor .. " eight.</p>"
+    local at_first = breaks(body, ON, anchor, 1, true)
+    TestRunner:assertTrue(at_first:find("Intro. </p>" .. SPACER .. "<p>" .. anchor .. " seven", 1, true) ~= nil,
+        "the first copy starts a page: " .. at_first:sub(#above))
+    local at_second = breaks(body, ON, anchor, 2, true)
+    TestRunner:assertTrue(at_second:find("Later. </p>" .. SPACER .. "<p>" .. anchor .. " eight", 1, true) ~= nil
+        and count(at_second, SPACER) == 1, "the second copy, and it alone: " .. at_second:sub(#above))
+end)
+
 TestRunner:test("Markdown: the pages from the marker's are walked by their match counts", function()
     local anchor = "one two three four five six"
     local function land(occ, per_page)

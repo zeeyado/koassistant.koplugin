@@ -198,6 +198,8 @@ end
 ---     in it (koassistant/ui/window_chat.lua),
 ---   after_settings = function: called when the X-Ray Settings panel, opened
 ---     from the page's gear, closes,
+---   gear_rows = function(close): this page's own settings, rows of its gear's
+---     menu under that one (`close` closes the menu), or nil,
 ---   prev, next = where a page key or a tap goes at the text's ends,
 ---   names = function(text): the finder of the names in the page's text that
 ---     lead somewhere (XrayParser.nameFinder's), or nil,
@@ -223,7 +225,7 @@ function XrayPage.show(opts)
     end
     if plugin and plugin.settings and plugin.showFeaturePanel then
         page.gear_rows = function(close)
-            return { { {
+            local rows = { { {
                 text = _("X-Ray Settings…"),
                 callback = function()
                     close()
@@ -232,6 +234,8 @@ function XrayPage.show(opts)
                     })
                 end,
             } } }
+            for _idx, row in ipairs(opts.gear_rows and opts.gear_rows(close) or {}) do rows[#rows + 1] = row end
+            return rows
         end
     end
     local function open(state)

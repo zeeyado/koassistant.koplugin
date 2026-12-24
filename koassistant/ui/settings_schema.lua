@@ -622,7 +622,7 @@ local SettingsSchema = {
                             path = "features.stream_auto_scroll",
                             default = false,
                             depends_on = { id = "enable_streaming", value = true },
-                            help_text = _("Off: a response fills the first page and stays there while the rest arrives. You turn the pages as you read, and the finished chat opens on the page you are on. On: the window follows the arriving text, and a step up stops it for that response. Either way, the Autoscroll button in the streaming window switches it for one response. A result that is data (an X-Ray being built) is always followed."),
+                            help_text = _("Off: a response fills the first page and stays there while the rest arrives. You turn the pages as you read, and the finished chat opens on the page you are on. On: the window follows the arriving text, and a step up stops it for that response. Either way, the button \"Auto ↓\" in the streaming window switches it for one response. A result that is data (an X-Ray being built) is always followed."),
                         },
                         {
                             id = "stream_keep_read_position",
@@ -1498,7 +1498,7 @@ local SettingsSchema = {
                             end,
                             callback = "showXrayEntryButtons",
                             keep_menu_open = true,
-                            help_text = _("The buttons on an X-Ray entry's page: tick the ones you want on the page and move them into your order. As shipped: Connections, Appearances, History and Chat about this. What is not ticked stays under More… on the page. A button with nothing for an entry is greyed out there. One setup for all books. Also under More… on an entry's page (Buttons on this page…)."),
+                            help_text = _("The buttons on an X-Ray entry's page: tick the ones you want on the page and move them into your order. As shipped: Connections, Appearances, History and Chat about this. What is not ticked stays under More… on the page. A button with nothing for an entry is greyed out there. One setup for all books. Also in the gear menu of an entry's page."),
                         },
                         {
                             id = "xray_entry_connections",
@@ -1514,7 +1514,7 @@ local SettingsSchema = {
                                 { value = "button", text = _("One button that opens their list") },
                                 { value = "names", text = _("Also a button for each, by name") },
                             },
-                            help_text = _("How an X-Ray entry's page offers the entries it is connected to. One button: Connections opens their list in a popup, each with what ties the two. Name buttons: the page also draws a button for each connected entry, as many as Connection Buttons per Entry allows. Also under More… on an entry's page."),
+                            help_text = _("How an X-Ray entry's page offers the entries it is connected to. One button: Connections opens their list in a popup, each with what ties the two. Name buttons: the page also draws a button for each connected entry, as many as Connection Buttons per Entry allows. Also in the gear menu of an entry's page."),
                         },
                         {
                             id = "xray_connection_buttons",
@@ -3350,7 +3350,7 @@ local SettingsSchema = {
                     end,
                     callback = "showChatWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. As shipped: Reply, Copy, Save to Note, Notebook, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window. More… itself stays. One setup for all chats. Also under More… in a chat window (Buttons in this window…), and a long press on More… opens it."),
+                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. As shipped: Reply, Copy, Save to Note, Notebook, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window. How the window shows its text (Markdown or plain, with or without the quote) is in its gear menu, on the row or not. One setup for all chats. This list is also in that gear menu, and a long press on More… opens it."),
                 },
                 {
                     id = "result_window_buttons",
@@ -3362,7 +3362,7 @@ local SettingsSchema = {
                     end,
                     callback = "showArtifactWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. As shipped: → Chat, Copy, Regenerate (or Update), More… and Close; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. One setup for every kind of saved result. Also under More… in such a window (Buttons in this window…), and a long press on More… opens it."),
+                    help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. As shipped: → Chat, Copy, Regenerate (or Update), the arrows to the first and the last page, More… and Close; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. Markdown or plain text is in its gear menu, on the row or not. One setup for every kind of saved result. This list is also in that gear menu, and a long press on More… opens it."),
                 },
                 {
                     id = "translate_window_buttons",
@@ -3374,7 +3374,7 @@ local SettingsSchema = {
                     end,
                     callback = "showTranslateWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Also under More… there (Buttons in this window…), and a long press on More… opens it. The Minimal Popup has no buttons: a tap inside it opens this window."),
+                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. The Minimal Popup has no buttons: a tap inside it opens this window."),
                 },
                 {
                     id = "window_button_rows",
@@ -3391,6 +3391,14 @@ local SettingsSchema = {
                         { value = 2, text = _("Two rows") },
                     },
                     help_text = _("How many rows of buttons the chat window, a saved result's window and the translate window have. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold most of what they held before, with More… for the rest. Also at the foot of the three lists above."),
+                },
+                {
+                    id = "window_button_icons",
+                    type = "toggle",
+                    text = _("Button Icons"),
+                    path = "features.window_button_icons",
+                    default = false,
+                    help_text = _("Icons in place of words on the buttons of the chat window, a saved result, a translation and the window an answer arrives in. The buttons are equally wide then, whatever your language; Reply, → Chat, Stop and MD ON keep their words. More… in a window and the three lists above show each icon beside its name. The icons are KOReader's own: there is nothing to install. Also at the foot of the three lists above."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is
