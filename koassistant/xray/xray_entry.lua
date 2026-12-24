@@ -326,8 +326,9 @@ end
 --- @param item table The entry
 --- @param cat string|nil Its category key
 --- @return table { id, at, opening, description, lines = { { at, text } },
----   ties = the ids beside its tie strings, fits = false when the text is
----   not the one the private part describes (then it is the description, whole) }
+---   before = the text up to those lines, ties = the ids beside its tie
+---   strings, fits = false when the text is not the one the private part
+---   describes (then it is the description, whole) }
 function XrayEntry.parts(item, cat)
     local text = type(item) == "table" and item[textField(item, cat)] or ""
     if type(text) ~= "string" then text = "" end
@@ -353,7 +354,7 @@ function XrayEntry.parts(item, cat)
     end
     if pos <= #text then return whole end
     return { id = p.id, at = p.at, ties = p.ties, opening = opening, description = description,
-        lines = lines, fits = true }
+        before = text:sub(1, p.t), lines = lines, fits = true }
 end
 
 --- The entry's text as running prose, without the positions of its later

@@ -14753,7 +14753,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
               -- without this line the install reads as "checkpoints keep
               -- installing as I reach them"
               title = spoiler_confirm
-                and T(_("Install the checkpoint from %1? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray popup can switch back to it."),
+                and T(_("Install the checkpoint from %1? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray's menu can switch back to it."),
                   label, math.floor(place * 100 + 0.5))
                 or generic_title,
               buttons = {
@@ -16773,7 +16773,7 @@ function AskGPT:_installAheadXrayRung(opts)
     -- it. Said in those words (B870; the maintainer, 2026-12-08, of "Free
     -- checkpoint swaps pause until you read past it": "who is supposed to
     -- understand this").
-    text = T(_("Install the checkpoint to %1%? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray popup can switch back to it."),
+    text = T(_("Install the checkpoint to %1%? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray's menu can switch back to it."),
       math.floor(p * 100 + 0.5), math.floor(decimal * 100 + 0.5)),
     ok_text = _("Install"),
     ok_callback = doInstall,
@@ -18160,9 +18160,10 @@ function AskGPT:_cancelXrayLadderBuild()
   XrayAuto.endLadderBuild()
   -- Short toast (Notification renders ONE line — long text truncates); the
   -- popup's "Resume automatic building (paused)…" / Resume rows are the way
-  -- back in, and reopening the book clears the pause. It names that way back
-  -- only where the popup will hold one (B896): the paused row while automatic
-  -- building is on for the book, else the Resume row (a checkpoint built)
+  -- back in, and reopening the book clears the pause; the X-Ray's own ☰ menu
+  -- has the same rows ("the X-Ray's menu" is either). It names that way back
+  -- only where there is one (B896): the paused row while automatic building is
+  -- on for the book, else the Resume row (a checkpoint built)
   local way_back = false
   if build and build.file and self.ui and self.ui.document and self.ui.document.file == build.file
       and self.ui.doc_settings and not (self.ui.document.info and self.ui.document.info.has_pages) then
@@ -18176,7 +18177,7 @@ function AskGPT:_cancelXrayLadderBuild()
         stop = XrayAuto.lastLadderStop(build.file) })
   end
   UIManager:show(Notification:new{
-    text = way_back and _("Build cancelled: resume from the X-Ray popup.")
+    text = way_back and _("Build cancelled. Resume from the X-Ray's menu.")
       or build and build.single_step and _("X-Ray generation cancelled.")
       or _("Checkpoint build cancelled."),
   })

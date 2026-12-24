@@ -7,6 +7,7 @@
 --     block its direction only where it carries no attribute), an entry's
 --     words as written and never read as Markdown
 --   * the page as text, for Plain Text and for a chat about words selected
+--   * the news of later updates: their place in the book is a label (B987)
 --   * one block for each other book of the group, never two
 --   * the names of other entries in its running text are links: which entry a
 --     name means (or none, when there is no telling), a person's first or last
@@ -96,6 +97,30 @@ TestRunner:test("an entry: the name the heading, its role and other names quiet,
     eq(XrayPage.text(blocks), "Mira Fenn (Ferryman)\n\nAlso known as: the Ferryman, Fenn\n\n"
         .. "Rows by night.\n\nSince the flood she takes *no* fares & asks <nothing>.\n\n"
         .. "In other books of the group:\nVolume One: Kept the light.")
+end)
+
+TestRunner:test("what later updates brought: each line's place in the book is a label, as bold as any other", function()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local X = XrayEntry.open(XrayEntry.begin({ type = "fiction", characters = { { name = "Mira Fenn", role = "Ferryman",
+            identity = "She keeps the ferry.", description = "She rows by night." }, { name = "Osric" } },
+        lexicon = { { term = "The sweep", identity = "A long oar.", definition = "30%: of its length is under water." } } }, 10))
+    local mira, osric, sweep = X.entries[1], X.entries[2], X.entries[3]
+    mira.lines = { { at = 45, text = "She sells <half> the boat." }, { at = 50, text = "Her father dies." } }
+    osric.lines = { { at = 20, text = "He crosses the river." } }
+    sweep.lines = { { at = 45, text = "It breaks." } }
+    local data = XrayEntry.close(X)
+    local blocks = blocksOf(data.characters[1], "characters")
+    eq(XrayPage.html(blocks), "<h1>Mira Fenn</h1><h6>Ferryman</h6><p>She keeps the ferry. She rows by night.</p>"
+        .. "<p><b>45%:</b> She sells &lt;half&gt; the boat.</p><p><b>50%:</b> Her father dies.</p>")
+    -- the text says what it always said, for Plain Text and for a chat
+    local text = "Mira Fenn (Ferryman)\n\nShe keeps the ferry. She rows by night.\n\n45%: She sells <half> the boat.\n\n50%: Her father dies."
+    eq(XrayPage.text(blocks), text)
+    eq((XrayParser.formatItemDetail(data.characters[1], "characters"):gsub("%s+$", "")), text)
+    -- an entry that has nothing but news
+    eq(XrayPage.html(blocksOf(data.characters[2], "characters")), "<h1>Osric</h1><p><b>20%:</b> He crosses the river.</p>")
+    -- a percent the text itself opens a sentence with is no place in the book
+    eq(XrayPage.html(blocksOf(data.lexicon[1], "lexicon")), "<h1>The sweep</h1>"
+        .. "<p>A long oar. 30%: of its length is under water.</p><p><b>45%:</b> It breaks.</p>")
 end)
 
 TestRunner:test("where things stand: a heading and a list for each label, without its colon", function()

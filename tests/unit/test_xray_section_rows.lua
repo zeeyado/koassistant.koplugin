@@ -9,6 +9,7 @@
 --     that reaches past it
 --   * stateLines: where the reader is and what comes next (a checkpoint built,
 --     one being built: B362), and the last background update that failed
+-- B987: one version, one row; and what the question before a delete counts.
 --
 -- Run: lua tests/unit/test_xray_section_rows.lua  (or lua tests/run_tests.lua --unit)
 
@@ -62,6 +63,7 @@ patch("findMatchingSections", function(file, doc)
     return file == FILE and store.here or {}
 end)
 patch("reconvertPageSummary", function(data) return data.pages end)
+patch("getXrayCache", function(file) return file == FILE and store.live or nil end)
 
 -- The plugin as the builders see it
 local function plugin(o)
@@ -308,6 +310,67 @@ end)
 
 print("")
 print("  [one builder, every place]")
+
+print("")
+print("  [one version, one row; what a delete takes (B987)]")
+
+case("the finished whole-book version has one row, and a checkpoint before it has its own", function()
+    local p = plugin()
+    function p:_installAheadXrayRung() self.log[#self.log + 1] = "installs the next one" end
+    local function ahead(...)
+        store.ladder = {}
+        for i, at in ipairs({ ... }) do store.ladder[i] = { progress_decimal = at, timestamp = i, result = "{}" } end
+        local rows = XrayRows.versionRows({ plugin = p, file = FILE, entry = { progress_decimal = 0.3, result = "{}" },
+            current_progress = { decimal = 0.3, formatted = "30%" } })
+        local out = {}
+        for _idx, name in ipairs({ "switch_complete", "install_ahead" }) do
+            if rows[name] then out[#out + 1] = rows[name][1].text end
+        end
+        TestRunner:assertEqual(rows.next_ahead, ({ ... })[2], "what waits is said as before")
+        return table.concat(out, " | ")
+    end
+    TestRunner:assertEqual(ahead(0.3, 1), "Switch to complete version (100%), instant")
+    TestRunner:assertEqual(ahead(0.3, 0.6, 1),
+        "Switch to complete version (100%), instant | Install checkpoint to 60% (ahead), instant")
+    TestRunner:assertEqual(ahead(0.3, 0.6), "Install checkpoint to 60% (ahead), instant")
+end)
+
+case("the question before a delete: one reads as one, and the installed version is no checkpoint of its own", function()
+    local function kept(n) store.ring = {} for i = 1, n do store.ring[i] = { timestamp = 100 + i } end end
+    local function prepared(n)
+        store.ladder = {}
+        for i = 1, n do store.ladder[i] = { progress_decimal = i / 10, timestamp = i } end
+    end
+    local function said_of(what) return (what.title:gsub("%s+", " ")) end
+    store.live = { progress_decimal = 0.1, timestamp = 1, result = "{}" }
+    -- built in one request: the one version kept for a build that goes on is it
+    prepared(1)
+    TestRunner:assertTrue(XrayRows.deleteChoice(FILE) == nil, "nothing else goes with it: the plain question")
+    prepared(2)
+    TestRunner:assertEqual(said_of(XrayRows.deleteChoice(FILE)),
+        "Delete this X-Ray? Its checkpoint is deleted with it. This cannot be undone.")
+    prepared(4)
+    TestRunner:assertEqual(said_of(XrayRows.deleteChoice(FILE)),
+        "Delete this X-Ray? Its 3 checkpoints are deleted with it. This cannot be undone.")
+    -- an X-Ray that is none of them (a story guide, an older one put back)
+    store.live = { progress_decimal = 0.1, timestamp = 77, result = "{}" }
+    TestRunner:assertEqual(XrayRows.deleteChoice(FILE).n_prep, 4)
+    store.live = { progress_decimal = 0.1, timestamp = 1, result = "{}" }
+    kept(1) prepared(1)
+    local choice = XrayRows.deleteChoice(FILE)
+    TestRunner:assertEqual(said_of(choice), "Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its "
+        .. "saved version reachable under \"Archived X-Ray Versions\" in View Artifacts.")
+    TestRunner:assertEqual(choice.keep_text .. " | " .. choice.drop_text,
+        "Archive X-Ray (keep 1 version) | Delete X-Ray and 1 version")
+    kept(2) prepared(2)
+    choice = XrayRows.deleteChoice(FILE)
+    TestRunner:assertTrue(choice.title:find("keeps its 2 saved versions reachable", 1, true) ~= nil
+        and choice.title:find("\nIts prepared checkpoint is deleted either way.", 1, true) ~= nil, choice.title)
+    TestRunner:assertEqual(choice.keep_text .. " | " .. choice.drop_text,
+        "Archive X-Ray (keep 2 versions) | Delete X-Ray and 2 versions")
+    prepared(4)
+    TestRunner:assertTrue(XrayRows.deleteChoice(FILE).title:find("\nIts 3 prepared checkpoints are deleted either way.", 1, true) ~= nil)
+end)
 
 local function source(name)
     local f = assert(io.open(plugin_dir .. "/" .. name, "r"))

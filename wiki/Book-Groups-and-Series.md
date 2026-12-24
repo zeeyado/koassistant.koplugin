@@ -102,7 +102,7 @@ Carried entries are what the other books of a group know that this book has not 
 - In a series, a book's list comes from the nearest earlier book with an X-Ray, and that book's own carried list comes along with it, so one book passes on everything before it. In a project it comes from every other book with an X-Ray.
 - A book holds a carried list once it has its own main X-Ray. A book whose text is set to Never contributes nothing; a book on Ask is carried too, since carrying sends nothing (see [Privacy and Data](Privacy-and-Data)).
 - An entry this book already has gets what the other book says about it attached as a line naming that book, also at no cost. "Already has" means an entry of the same kind (a person as a person, a place as a place): the earlier book's character "the Warden" is carried even when this book has the term "Warden".
-- A book's timeline (or argument development) and its Current State are never carried: they belong to that book.
+- A book's timeline (or key developments) and its Current State are never carried: they belong to that book.
 - When the earlier books name one character differently (a short name in one volume, the full name in the next), the list still shows one row, with the other volume's description as a "From earlier books" line. When two books carry the same entry, each book's text is kept as that book's line.
 - Japanese names that a model wrote with "_" or "-" in place of "・" are read as one name, so one character does not become two entries.
 - An update request lists only the carried names its new text mentions, and an AI merge request only those the other X-Ray mentions, so a long carried list does not make every request bigger.

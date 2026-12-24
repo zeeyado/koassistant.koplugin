@@ -338,7 +338,9 @@ function XrayRows.versionRows(ctx)
     -- only). Deliberate spoiler-side pick, so only where promotion would NOT
     -- install it by itself anyway (track posture, or full pinned by the hold);
     -- never during a build/flight (the card blocks that too — race/clobber).
-    if next_ahead and (posture ~= "full" or hold)
+    -- The finished whole-book version is the row above's: one version, one row.
+    if next_ahead and not (out.switch_complete and next_ahead >= 0.995)
+        and (posture ~= "full" or hold)
         and not ladder_building and not in_flight_here
         and plugin._installAheadXrayRung
         and entry.source_mode ~= "ai_knowledge" then
@@ -666,27 +668,36 @@ end
 ---   { two_way = true, title, keep_text, drop_text, n_arch, n_prep } when the
 ---   ring has entries (round 28: the reader picks whether archives survive);
 ---   { two_way = false, title, n_prep } when only prepared checkpoints exist
----   (they die with the X-Ray either way — resurrection guard)
+---   (they die with the X-Ray either way — resurrection guard). The installed
+---   version, kept among the checkpoints too, is none of n_prep: it is the
+---   X-Ray the question is about
 function XrayRows.deleteChoice(file)
     if not file then return nil end
     local ActionCache = require("koassistant.artifacts.action_cache")
     local n_arch = ActionCache.getXrayCheckpointCount(file)
     local n_prep = ActionCache.getXrayLadderCount(file)
+    if n_prep > 0 and ActionCache.isXrayLadderRung(file, ActionCache.getXrayCache(file)) then n_prep = n_prep - 1 end
+    -- (as many forms as there are numbers: one, several)
+    local function counted(n, one, several) return n == 1 and one or T(several, n) end
     if n_arch > 0 then
         -- P5 (maintainer 2026-08-16): delete-keeping-versions IS archiving, so
         -- name it that. The entry row stays "Delete X-Ray" (it is still the
         -- delete entry); the choice inside offers Archive vs full delete.
-        local title = T(_("Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its %1 saved versions reachable under \"Archived X-Ray Versions\" in View Artifacts."), n_arch)
+        local title = counted(n_arch,
+            _("Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its saved version reachable under \"Archived X-Ray Versions\" in View Artifacts."),
+            _("Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its %1 saved versions reachable under \"Archived X-Ray Versions\" in View Artifacts."))
         if n_prep > 0 then
-            title = title .. "\n" .. T(_("Its %1 prepared checkpoints are deleted either way."), n_prep)
+            title = title .. "\n" .. counted(n_prep, _("Its prepared checkpoint is deleted either way."),
+                _("Its %1 prepared checkpoints are deleted either way."))
         end
         return { two_way = true, title = title, n_arch = n_arch, n_prep = n_prep,
-            keep_text = T(_("Archive X-Ray (keep %1 versions)"), n_arch),
-            drop_text = T(_("Delete X-Ray and %1 versions"), n_arch) }
+            keep_text = counted(n_arch, _("Archive X-Ray (keep 1 version)"), _("Archive X-Ray (keep %1 versions)")),
+            drop_text = counted(n_arch, _("Delete X-Ray and 1 version"), _("Delete X-Ray and %1 versions")) }
     end
     if n_prep > 0 then
         return { two_way = false, n_arch = 0, n_prep = n_prep,
-            title = T(_("Delete this X-Ray? Its %1 checkpoints are deleted with it. This cannot be undone."), n_prep) }
+            title = counted(n_prep, _("Delete this X-Ray? Its checkpoint is deleted with it. This cannot be undone."),
+                _("Delete this X-Ray? Its %1 checkpoints are deleted with it. This cannot be undone.")) }
     end
     return nil
 end

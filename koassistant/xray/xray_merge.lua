@@ -2569,7 +2569,7 @@ function XrayMerge.startFlow(opts)
     end
     if #sections == 0 then
         UIManager:show(InfoMessage:new{
-            text = _("No section X-Rays to merge. Generate some first (X-Ray popup → Generate Section X-Ray)."),
+            text = _("No section X-Rays to merge. Generate some first (Generate Section X-Ray… in the X-Ray's menu)."),
             timeout = 3,
         })
         return

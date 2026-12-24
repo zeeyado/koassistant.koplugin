@@ -2189,7 +2189,7 @@ TestRunner:test("B896: the Resume row is offered at once after a cancel, in both
   -- The cancel's notice names the popup's Resume only where the popup will hold one
   local cancel = main:match("function AskGPT:_cancelXrayLadderBuild%(%)(.-)\nend\n")
   TestRunner:assertTrue(cancel, "the cancel found")
-  TestRunner:assertTrue(cancel:find('text = way_back and _("Build cancelled: resume from the X-Ray popup.")', 1, true),
+  TestRunner:assertTrue(cancel:find('text = way_back and _("Build cancelled. Resume from the X-Ray\'s menu.")', 1, true),
     "the way back is named only when there is one")
 end)
 

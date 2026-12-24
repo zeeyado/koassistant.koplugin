@@ -1418,7 +1418,7 @@ function XrayParser.getCategories(data)
             { key = "core_concepts",        label = _("Core Concepts"),        items = data.core_concepts or {} },
             { key = "arguments",            label = _("Arguments"),            items = data.arguments or {} },
             { key = "terminology",          label = _("Terminology"),          items = data.terminology or {} },
-            { key = "argument_development", label = _("Argument Development"), items = data.argument_development or {} },
+            { key = "argument_development", label = _("Key Developments"),     items = data.argument_development or {} },
         }
         -- Complete X-Ray uses conclusion; incremental uses current_position
         if data.conclusion then
@@ -1755,6 +1755,18 @@ function XrayParser.itemDetail(item, category_key, opts)
     local function addText(text)
         if text and text ~= "" then add({ kind = "text", text = text }, text) end
     end
+    -- (the entry's own text: the news later updates brought stand in it as lines
+    -- that open with their place in the book, "45%: ..."; to a page that place is
+    -- a label. A percent the text itself begins with is none: XrayEntry.parts)
+    local function addOwnText(text, last)
+        if not text or text == "" then return end
+        local p = XrayEntry.parts(item, category_key)
+        add({ kind = "text", text = #p.lines > 0 and p.before or text }, text, last)
+        if #p.lines > 0 and p.before == "" then pieces[#pieces] = nil end
+        for _idx, line in ipairs(p.lines) do
+            pieces[#pieces + 1] = { kind = "labelled", label = line.at .. "%:", text = line.text }
+        end
+    end
     local function addLabelled(label, text, last)
         if text and text ~= "" then
             add({ kind = "labelled", label = label, text = text }, label .. " " .. text, last)
@@ -1784,7 +1796,7 @@ function XrayParser.itemDetail(item, category_key, opts)
             add({ kind = "quiet", text = line }, line)
         end
 
-        addText(item.description)
+        addOwnText(item.description)
 
         local connections = not omit_connections and ensure_array(item.connections)
         if connections and #connections > 0 then addNames(_("Connections:"), connections) end
@@ -1794,7 +1806,7 @@ function XrayParser.itemDetail(item, category_key, opts)
         or category_key == "methodology" or category_key == "figures_data" then
         local name = item.name or _("Unknown")
         add({ kind = "name", text = name, line = name }, name)
-        addText(item.description)
+        addOwnText(item.description)
         addLabelled(_("Details:"), item.details)
         addLabelled(_("Significance:"), item.significance or item.importance)
         local refs = not omit_connections and ensure_array(item.references)
@@ -1803,7 +1815,7 @@ function XrayParser.itemDetail(item, category_key, opts)
     elseif category_key == "themes" or category_key == "arguments" or category_key == "findings" then
         local name = item.name or _("Unknown")
         add({ kind = "name", text = name, line = name }, name)
-        addText(item.description)
+        addOwnText(item.description)
         addLabelled(_("Evidence:"), item.evidence)
         addLabelled(_("Significance:"), item.significance)
         local refs = not omit_connections and ensure_array(item.references)
@@ -1812,9 +1824,7 @@ function XrayParser.itemDetail(item, category_key, opts)
     elseif category_key == "lexicon" or category_key == "terminology" or category_key == "technical_terms" then
         local name = item.term or _("Unknown")
         add({ kind = "name", text = name, line = name }, name)
-        if item.definition and item.definition ~= "" then
-            add({ kind = "text", text = item.definition }, item.definition, true)
-        end
+        addOwnText(item.definition, true)
 
     elseif category_key == "timeline" or category_key == "argument_development" then
         local event = item.event or _("Unknown")
