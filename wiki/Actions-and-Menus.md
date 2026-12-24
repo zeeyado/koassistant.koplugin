@@ -71,6 +71,7 @@ Long-press an action button in the highlight menu, the dictionary popup, the Qui
 - Up to three model buttons: your favorite models first, then the models you picked lately through **More models…** (newest first), then your provider's fast model while a spot is free. A model whose provider has no API key, or the model a plain tap would use anyway, is left out.
 - **No reasoning**, when the action would reason, its model can turn reasoning off, and the action doesn't set reasoning itself.
 - **With web search** or **Without web search**, when the model can search and the action doesn't decide that itself.
+- **Open the X-Ray popup…**, for X-Ray alone, where a tap opens the X-Ray itself ([The X-Ray popup](Using-X-Ray#the-x-ray-popup)): the popup with its update, version and section rows. It stands just above the double line.
 - **More models…**: any model you have a key for. It opens on the models of the provider a tap would use, with **Other provider…** at the top and your favorites after it. A model you pick there joins your recent picks (the five latest are kept).
 
 Only the buttons that would change something appear. With emoji icons on, they carry the chips' icons (⚡ Quick, 🤖 models, 🧠 reasoning, 🌐 web) and 🔒 for the book info. In an input dialog they run on top of that dialog's chips.

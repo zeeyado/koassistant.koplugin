@@ -19,6 +19,13 @@ row and tapping it). Callers pass the live entry their surface renders plus
 surface glue: `pre` closes the surface chrome, `retire` retires the host
 view before an operation replaces its data (nil when the host closed
 already, as in the action popup).
+
+Since then every other row the two surfaces share came here the same way: a
+build that runs or waits (buildRows), the Section X-Rays group (sectionRows),
+Link and merge… (linkMergeRows), and where the reader is and what comes next
+(stateLines). What the popup has the browser's menu has too: a tap on X-Ray
+can open the X-Ray itself, and then the menu is the only one of the two a
+reader meets.
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -99,8 +106,10 @@ end
 ---   pre                fn: close the surface chrome (dialog / options popup)
 ---   retire             fn|nil: retire the host view before data-replacing ops
 ---   align              "left" on list-style surfaces
---- @return table { update, instant, switch_complete, switch_back,
----   install_ahead, all_versions, promotable, next_ahead } — each row a ButtonDialog row
+--- @return table { update, instant, earlier, switch_complete, switch_back,
+---   install_ahead, all_versions } — each a ButtonDialog row; and the facts
+---   stateLines words: promotable, next_ahead, follows (the X-Ray follows the
+---   reader's place: spoiler protection, or the book's own pick)
 function XrayRows.versionRows(ctx)
     local out = {}
     local plugin, file, entry = ctx.plugin, ctx.file, ctx.entry
@@ -149,6 +158,7 @@ function XrayRows.versionRows(ctx)
         end
     end
     out.promotable, out.next_ahead = promotable, next_ahead
+    out.follows = posture ~= "full" or hold
 
     local function row(text, callback)
         return {{ text = text, align = ctx.align, callback = callback }}
@@ -257,6 +267,36 @@ function XrayRows.versionRows(ctx)
             end)
     end
 
+    -- The version at the reader's place, to look at, where the X-Ray they have
+    -- reaches past it (a re-read; xray_ecosystem_plan.md W5): it installs
+    -- nothing. The row says how far that version reaches and no more: where
+    -- it stands among the others is the versions list's.
+    if cur and XrayRows.coverageOf(entry) > cur.decimal + 0.01 then
+        local versions = {}
+        for _idx, cp in ipairs(ActionCache.getXrayCheckpoints(file)) do versions[#versions + 1] = cp end
+        for _idx, rung in ipairs(ladder_rungs) do versions[#versions + 1] = rung end
+        local near = versions[ActionCache.nearestCheckpointIndex(versions, cur.decimal) or 0]
+        if near then
+            local reach = near.intro and _("Introduction")
+                or (tonumber(near.progress_decimal)
+                    and (math.floor(tonumber(near.progress_decimal) * 100 + 0.5) .. "%"))
+                or "…"
+            out.earlier = row(T(_("View earlier version (%1)"), reach), function()
+                pre()
+                if retire then retire() end
+                plugin:showCacheViewer({
+                    name = _("X-Ray Version"),
+                    key = "_xray_cache",
+                    data = near,
+                    file = file,
+                    book_title = list_opts and list_opts.book_title,
+                    book_author = list_opts and list_opts.book_author,
+                    checkpoint = true,
+                })
+            end)
+        end
+    end
+
     -- Free switch to a finished 1.0 rung — never over a complete cache or a
     -- foreign lineage
     local ladder_highest = ActionCache.highestXrayLadderProgress(ladder_rungs)
@@ -324,6 +364,154 @@ function XrayRows.versionRows(ctx)
     end
 
     return out
+end
+
+--- Where the reader is and what comes next, in words: the lines under the
+--- X-Ray popup's title, and the end of Info in the browser's ☰ menu. The
+--- lines describe FINISHED checkpoints waiting on disk, or the one being
+--- built (B362), never what would start a build (round 24).
+--- ctx: plugin, file, entry, current_progress as for versionRows; rows = what
+--- versionRows gave for them
+--- @return table lines (none, one or two)
+function XrayRows.stateLines(ctx)
+    local lines = {}
+    local plugin, entry, cur = ctx.plugin, ctx.entry, ctx.current_progress
+    local rows = ctx.rows or {}
+    local doc = plugin and plugin.ui and plugin.ui.document
+    if not (doc and entry and doc.file == ctx.file) then return lines end
+    local XrayAuto = require("koassistant.xray.xray_auto")
+    local covered = tonumber(entry.progress_decimal) or 0
+    if cur and not entry.full_document and covered < 0.995 then
+        local function pct(place) return math.floor((tonumber(place) or 0) * 100 + 0.5) end
+        local line
+        if rows.promotable then
+            line = T(_("You're at %1. A checkpoint at %2% is ready to install now, free."),
+                cur.formatted, pct(rows.promotable.progress_decimal))
+        elseif rows.next_ahead then
+            -- With no following an uninstalled checkpoint ahead is on its way
+            -- (promotion installs it on the next turn): it never waits for
+            -- the reader
+            line = rows.follows
+                and T(_("You're at %1. The next checkpoint (%2%) is already built and installs when you reach it."),
+                    cur.formatted, pct(rows.next_ahead))
+                or T(_("You're at %1. The next checkpoint (%2%) is built and installs on the next page turn."),
+                    cur.formatted, pct(rows.next_ahead))
+        else
+            local build = XrayAuto.ladderBuild()
+            local step = build and not build.awaiting_network and not build.one_shot
+                and rows.follows and XrayAuto.currentLadderStep()
+            local target = step and not step.intro and tonumber(step.target)
+            line = (target and target > (cur.decimal or 0) + 0.005 and target > covered + 0.005)
+                and T(_("You're at %1. The next checkpoint (%2%) is being built and installs when you reach it."),
+                    cur.formatted, pct(target))
+                or T(_("You're at %1."), cur.formatted)
+        end
+        lines[1] = line
+    end
+    -- The last background update that failed (this session's), with its reason
+    -- in the words a stopped build has
+    local failed = XrayAuto.lastFailure(ctx.file)
+    if failed then
+        local why = plugin:_xrayStopReasonLabel(XrayAuto.classifyStopReason(failed))
+        lines[#lines + 1] = why and T(_("Last auto-update failed (%1)"), why)
+            or _("Last auto-update failed")
+    end
+    return lines
+end
+
+--- The "Section X-Rays" group (each the X-Ray of one part of the book), for
+--- the X-Ray popup, with and without an X-Ray of the whole book, and the X-Ray
+--- browser's ☰ menu: ONE copy of the rows, their order, labels and taps (the
+--- popup spelled them twice, and the browser's menu had none of them). First
+--- the sections the reader is in, then the list of them all, then the two ways
+--- to build one, for the open book with a table of contents.
+--- ctx:
+---   plugin (required)  AskGPT instance
+---   file               the book (nil: no rows)
+---   action             the X-Ray action (fetched from the registry when absent)
+---   opts               { book_title, book_author, run_variant, from_window }:
+---                      whose sections these are, and what a build started here
+---                      takes along
+---   list_opts          opts of the list of all sections (default: opts); its
+---                      close_browser closes the host view once a section opens
+---   merge              true = the AI merge of two or more sections belongs
+---                      here: a book with no X-Ray of its own has no "Link and
+---                      merge…" group
+---   pre                fn: close the surface chrome
+---   retire             fn|nil: the host view goes before another X-Ray opens
+---                      over it, and before a build is started from it
+---   back               fn|nil: where Back in a picker leads
+---   align              "left" on list-style surfaces
+--- @return table rows ButtonDialog rows, in display order
+--- @return string label the group's own row
+--- @return string title the title of the group's dialog
+function XrayRows.sectionRows(ctx)
+    local rows = {}
+    local title = _("Section X-Rays")
+    local plugin, file = ctx.plugin, ctx.file
+    if not (plugin and file) then return rows, _("Section X-Rays…"), title end
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local opts = ctx.opts or {}
+    local pre = ctx.pre or function() end
+    local function add(text, callback)
+        rows[#rows + 1] = {{ text = text, align = ctx.align, callback = function()
+            pre()
+            callback()
+        end }}
+    end
+    local function retire() if ctx.retire then ctx.retire() end end
+
+    local doc = plugin.ui and plugin.ui.document
+    if doc and doc.file ~= file then doc = nil end
+    if doc then
+        local relative = require("koassistant.core.constants").formatRelativeTime
+        for _idx, sec in ipairs(ActionCache.findMatchingSections(file, doc)) do
+            local detail = {}
+            local pages = ActionCache.reconvertPageSummary(sec.data, doc)
+            if pages and pages ~= "" then detail[#detail + 1] = pages end
+            local age = relative(sec.data.timestamp)
+            if age ~= "" then detail[#detail + 1] = age end
+            add(T(_("View \"%1\""), sec.label)
+                .. (#detail > 0 and " (" .. table.concat(detail, ", ") .. ")" or ""), function()
+                retire()
+                plugin:showCacheViewer({
+                    name = T(_("Section X-Ray: %1"), sec.label),
+                    key = sec.key,
+                    data = sec.data,
+                    file = file,
+                    book_title = opts.book_title,
+                    book_author = opts.book_author,
+                })
+            end)
+        end
+    end
+    local count = ActionCache.getSectionXrayCount(file)
+    if count > 0 then
+        add(T(_("View Section X-Rays (%1)"), count), function()
+            plugin:_showSectionXrayList(ctx.list_opts or ctx.opts)
+        end)
+    end
+    if doc and plugin.ui.toc and plugin.ui.toc.toc and #plugin.ui.toc.toc > 0 then
+        local function action()
+            return ctx.action or (plugin.action_service and plugin.action_service:getAction("book", "xray"))
+        end
+        add(_("Generate Section X-Ray…"), function()
+            retire()
+            plugin:_showSectionPicker(action(), {
+                run_variant = opts.run_variant, from_window = opts.from_window, on_cancel = ctx.back,
+            })
+        end)
+        add(_("Generate for a section range…"), function()
+            retire()
+            plugin:_showSectionRangePicker(action(), opts.run_variant, ctx.back, opts.from_window)
+        end)
+    end
+    if ctx.merge and count >= 2 then
+        add(T(_("AI merge section X-Rays (%1)…"), count), function()
+            plugin:_startSectionXrayMergeFlow(file, ctx.opts)
+        end)
+    end
+    return rows, count > 0 and T(_("Section X-Rays (%1)…"), count) or _("Section X-Rays…"), title
 end
 
 --- The rows of a build that runs or waits, for a surface that shows ONE

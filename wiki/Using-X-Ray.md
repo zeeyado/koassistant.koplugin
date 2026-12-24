@@ -34,7 +34,7 @@ The rest of this page is about X-Ray.
 
 ### The X-Ray popup
 
-Tapping X-Ray always opens its popup, whatever the coverage. Without an X-Ray it offers **Create X-Ray…**. With one, it leads with **View X-Ray** and puts the rest below:
+Tapping X-Ray opens its popup, whatever the coverage. Without an X-Ray it offers **Create X-Ray…**. With one, it leads with **View X-Ray** and puts the rest below:
 
 | Row | What it does |
 |---|---|
@@ -52,6 +52,8 @@ Tapping X-Ray always opens its popup, whatever the coverage. Without an X-Ray it
 
 Rows with nothing to offer are left out, and a group holding a single row shows that row directly. While a build or a background update runs, its progress row (tap to cancel) takes the update row's place, and a checkpoint build has **Show build progress…** under it, which brings the build's window back. The title adds your position and what is waiting ("You're at 34%. The next checkpoint (40%) is already built and installs when you reach it."), and "Last auto-update failed" with the reason after a background update failed. The popup redraws itself while it is open.
 
+**Straight to the X-Ray.** To have a tap open the X-Ray itself, set **X-Ray Button Opens** to **The X-Ray** in the [X-Ray Settings panel](#the-x-ray-settings-panel). It holds for the Quick Actions panel, the button in an input dialog and a gesture. The popup's rows are then in the opened X-Ray's [☰ menu](#the-browser-menu), and a long press on the button offers **Open the X-Ray popup…**. A book with no X-Ray still gets the popup, where you create one.
+
 Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…** (for the open book, once turned on in Settings → Advanced: [Story guides from BookOrbit](#story-guides-from-bookorbit)), the Section X-Rays group, a Versions group when archived versions or checkpoints exist, and **X-Ray Settings…**.
 
 ### The X-Ray Settings panel
@@ -61,6 +63,7 @@ Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…
 - **Automatic X-Ray: …** for this book ([Automatic X-Ray](#automatic-x-ray): Follow global, On or Off; shown for an open EPUB or other flowing book).
 - **Spoiler protection: …** for this book.
 - **X-Ray updates: …** for this book: which built version the X-Ray shows as checkpoints are built, **Newest first** or **Follow my position** ([Checkpoints](#checkpoints)). While spoiler protection is on the row reads **Follow my position (protected)**: protection decides, and your own pick is kept for when it is off. Left out for a PDF or other page-based book, which builds no checkpoints.
+- **X-Ray Button Opens: …**, for all books: what a tap on X-Ray opens once the book has one, **The Popup** (as shipped) or **The X-Ray** itself ([The X-Ray popup](#the-x-ray-popup)).
 - **Entry Lists: …** and **Chapter Appearances Rows: …**: how the browser's lists look, for all books.
 - **Marking & lookup…**: this book's [marking and lookup settings](#marking-and-lookup-settings).
 - **This Book's X-Ray…**: Book Settings → X-Ray (the same rows and the rest: checkpoint spacing, how far to build, what a new X-Ray contains).
@@ -289,15 +292,17 @@ The X-Ray browser's ☰ menu holds:
 - The popup's update and version rows: **Update X-Ray (to N%)**, **Update to N%, instant**, **Switch to complete version (100%), instant**, **Switch back to your position (N%), instant**, **Install checkpoint to N% (ahead), instant** (see [Checkpoints](#checkpoints)).
 - While something is built, the popup's rows for it, first in the menu: the progress row of a checkpoint build or of a background update (tap to cancel), and **Show build progress…** under a checkpoint build's. After a build that stopped: **Resume building checkpoints (from N%)…** or **Resume automatic building (paused: …)…** (see [When a build stops](#when-a-build-stops)). A cancel leaves the browser open; Resume closes it, as **Extend…** and **Rebuild…** do, and the build goes on behind the page.
 - **Extend…** and **Rebuild…** (or **Rebuild X-Ray…**), except while a checkpoint build runs.
+- **Section X-Rays (N)…**: the popup's group for [section X-Rays](#section-x-rays): the section you are reading in, the list of all of them, and making a new one. A section opened from here takes this X-Ray's place.
+- **View earlier version (N%)**, when the X-Ray is ahead of your position, as on a re-read (see [Version history](#version-history)).
 - **Delete X-Ray** (see [Version history](#version-history) for what happens to archived versions).
 - **All versions (N)…**.
 - **Link and merge…**: the same group as in the X-Ray popup, here whether or not the book is in a group.
 - **→ Group**, in a book group: the group's books; tap one to switch to its X-Ray, at the same entry when it has one.
-- **Info**: model, progress, date, type, what it was built with (the preset, or Custom with its categories, depth and Current State), source, whether reasoning or web search was used, merges and the books background came from, how many checkpoints exist and which one is installed.
+- **Info**: model, progress, date, type, what it was built with (the preset, or Custom with its categories, depth and Current State), source, whether reasoning or web search was used, merges and the books background came from, how many checkpoints exist and which one is installed. For the open book it ends with what the popup's title says: your position, the checkpoint that comes next, and a background update that failed.
 - **Open Book**, when the X-Ray was opened from the file browser.
 - Under a double line, the settings. **Carried entries: …**, when the book has carried entries: whether they also show inside the categories. **Entry Lists: …**, on a category's page (Cast, World, Ideas and the others): how the lists show their entries; the page is drawn again at once in the look you pick. **X-Ray Settings…**: the [X-Ray Settings panel](#the-x-ray-settings-panel). **Quick Settings**, last: the [panel](Setup-Gestures-and-Panels#quick-settings), over the browser.
 
-For a book that is not open (its X-Ray opened from the Book Hub, the file browser or View Artifacts) the rows that need the book's text or your place in it are left out: the update rows, the rows of a build, **Extend…** and **Rebuild…**. **Switch to complete version (100%), instant** and **All versions (N)…** are offered there too.
+For a book that is not open (its X-Ray opened from the Book Hub, the file browser or View Artifacts) the rows that need the book's text or your place in it are left out: the update rows, the rows of a build, **Extend…** and **Rebuild…**. **Switch to complete version (100%), instant**, **All versions (N)…** and the section X-Rays the book has are offered there too.
 
 A version you are viewing gets **Install or delete this version…** (**Install or delete this checkpoint…** for a checkpoint) and **Other versions…** instead. A section X-Ray's menu has **Delete Section X-Ray** and **Info**.
 
@@ -472,7 +477,7 @@ Every update or rebuild archives the version it replaces, so an X-Ray is never s
 - Tap a version for **View** (read-only, in the full X-Ray browser titled "X-Ray Version"), **Install as current X-Ray (free)** (your current version stays in the list; it takes the archive slot the installed version frees, so installing never grows the archive) or **Delete**. While [spoiler protection](Spoiler-Protection#with-x-ray) is on, a version ahead of your position asks before it opens (unless the X-Ray you have already reaches as far) and before it is installed. Once one is installed, free checkpoint swaps pause until you have read that far, and the popup offers the switch back.
 - Archived versions also appear as **Previous X-Ray Versions (N)** on every View Artifacts surface (Quick Actions, the file browser's long-press, the input dialog's View Artifacts button, the Artifact Browser, and chat and artifact windows; the Book Hub leaves them to the X-Ray itself), right under the X-Ray row, titled **Archived X-Ray Versions (N)** when no live X-Ray remains.
 
-**Re-reading.** If you jump back in a book so that your live X-Ray covers more than you have re-read, the X-Ray popup offers **View earlier version (N%)**: the nearest archived version or checkpoint at or below your current position. The versions list marks it "(latest before your position)". This handles the one case where a live X-Ray ahead of you could spoil a re-read.
+**Re-reading.** If you jump back in a book so that your live X-Ray covers more than you have re-read, the X-Ray popup and the browser's ☰ menu offer **View earlier version (N%)**: the nearest archived version or checkpoint at or below your current position. The versions list marks it "(latest before your position)". This handles the one case where a live X-Ray ahead of you could spoil a re-read.
 
 **How many are kept.** Settings → Reading & Library → X-Ray → X-Ray Versions to Keep (default 5, range 0-20). The versions covering the least of the book are dropped first, the oldest first among equals. 0 stops archiving new versions; versions already archived stay until you delete them or the X-Ray itself. A version you replace by installing another one is always kept, whatever the number. Checkpoints are stored separately and never trimmed by this.
 
@@ -484,7 +489,7 @@ Section X-Rays are focused X-Rays of one chapter, part or section, chosen from t
 
 **Creating one:**
 
-1. In the X-Ray popup, open **Section X-Rays…** → **Generate Section X-Ray…**.
+1. In the X-Ray popup, or in the ☰ menu of the book's X-Ray, open **Section X-Rays…** → **Generate Section X-Ray…**.
 2. Pick the section in the table of contents tree.
 3. Name it if you like (**Section X-Ray Name**; the name defaults to the table of contents title, 80 characters at most) and tap **Generate**. A name already in use offers to replace that section X-Ray.
 4. Only the text of that page range is sent. The result is a complete X-Ray, built with the book's X-Ray categories, depth, type and Current State setting, as a new X-Ray would be (Book Settings → X-Ray, or the defaults in Settings).
@@ -493,8 +498,8 @@ Section X-Rays are focused X-Rays of one chapter, part or section, chosen from t
 
 **Opening them:**
 
-- X-Ray popup → **Section X-Rays (N)…** → **View Section X-Rays (N)**: every section with its pages and age. Tap one to open it in the X-Ray browser; hold one to delete it.
-- While you read inside a section's pages, **View "Name" (pp X–Y, age)** appears in the popup's group for quick access.
+- X-Ray popup, or the ☰ menu of the book's X-Ray → **Section X-Rays (N)…** → **View Section X-Rays (N)**: every section with its pages and age. Tap one to open it in the X-Ray browser; hold one to delete it.
+- While you read inside a section's pages, **View "Name" (pp X–Y, age)** appears in the same group for quick access.
 - Every View Artifacts surface (Quick Actions, the file browser, the Artifact Browser) has a **View Section X-Rays (N)** group.
 
 **How they differ from the main X-Ray:**

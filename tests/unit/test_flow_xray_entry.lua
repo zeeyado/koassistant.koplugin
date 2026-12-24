@@ -3549,6 +3549,110 @@ TestRunner:test("a closed book's menu offers the free switch to the complete ver
 end)
 
 print("")
+print("  [What the X-Ray popup has, in the browser's menu too (B1048)]")
+
+TestRunner:test("the open book's menu has the Section X-Rays, the version at the reader's place and, in Info, what comes next", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local ContextExtractor = require("koassistant.request.context_extractor")
+    local kept = {}
+    for name, fn in pairs({
+        getXrayCache = function() return { result = "{}", progress_decimal = 0.6 } end,
+        getXrayLadder = function() return { { progress_decimal = 0.3 }, { progress_decimal = 0.6 } } end,
+        getXrayCheckpoints = function() return {} end,
+        getXrayLadderCount = function() return 2 end,
+        getXrayCheckpointCount = function() return 0 end,
+        getSectionXrayCount = function() return 2 end,
+        findMatchingSections = function()
+            return { { label = "Part Two", key = "section_xray:2", data = { result = "{}" } } }
+        end,
+        reconvertPageSummary = function() return "pp 40–80" end,
+    }) do
+        kept[name] = ActionCache[name]
+        ActionCache[name] = fn
+    end
+    local kept_new = ContextExtractor.new
+    ContextExtractor.new = function()
+        return { getReadingProgress = function() return { decimal = 0.4, formatted = "40%" } end }
+    end
+    -- (a book in pages: no build of it runs or waits)
+    plugin.ui = { document = { file = file, info = { has_pages = true } }, doc_settings = {},
+        toc = { toc = { { title = "One" } } } }
+    local calls, had = {}, {}
+    for name, fn in pairs({
+        _xrayPosture = function() return "track" end,
+        showCacheViewer = function(_self, info) calls[#calls + 1] = info end,
+        _showSectionXrayList = function(_self, opts) calls[#calls + 1] = opts end,
+        _showSectionPicker = function(_self, _action, opts) calls[#calls + 1] = opts end,
+        _showLiveXray = function(_self, book_file, opts) calls[#calls + 1] = { live = book_file, title = opts.book_title } end,
+    }) do
+        had[name] = plugin[name]
+        plugin[name] = fn
+    end
+    local function menuOf(scope)
+        local b = browser(data, file)
+        b.ui = plugin.ui
+        b.scope = scope
+        b.on_update = function() end
+        ui.stack = {}
+        UIManager:show(b.menu)
+        b:showOptions()
+        return b, table.concat(ui:texts(ui:top()), " | ")
+    end
+    local GROUP = "Section X-Rays (2)…"
+    local ok, err = pcall(function()
+        local b, texts = menuOf()
+        TestRunner:assertTrue(ui:has(GROUP) and ui:has("View earlier version (30%)"), texts)
+        -- one row in the menu, its rows in the menu's place, and Back
+        ui:tap(GROUP)
+        TestRunner:assertEqual(table.concat(ui:texts(ui:top()), " | "), "View \"Part Two\" (pp 40–80)"
+            .. " | View Section X-Rays (2) | Generate Section X-Ray… | Generate for a section range… | Back")
+        ui:tap("Back")
+        TestRunner:assertTrue(ui:has(GROUP), "the menu again")
+        -- the list leaves the X-Ray under it until a section is picked there
+        ui:tap(GROUP)
+        ui:tap("View Section X-Rays (2)")
+        TestRunner:assertEqual(ui:top(), b.menu, "the X-Ray is still there")
+        TestRunner:assertEqual(calls[1].file, file)
+        calls[1].close_browser()
+        calls[1].close_browser()
+        TestRunner:assertEqual(ui:top(), nil, "a pick there closes it, once")
+        -- a section the reader is in opens in the X-Ray's place
+        b = menuOf()
+        ui:tap(GROUP)
+        ui:tap("View \"Part Two\" (pp 40–80)")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu))
+        TestRunner:assertEqual(calls[2].key, "section_xray:2")
+        -- a new one: the picker, whose Cancel comes back to this X-Ray
+        b = menuOf()
+        ui:tap(GROUP)
+        ui:tap("Generate Section X-Ray…")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu))
+        calls[3].on_cancel()
+        TestRunner:assertEqual(calls[4].live, file)
+        -- the version at the reader's place, to look at
+        b = menuOf()
+        ui:tap("View earlier version (30%)")
+        TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu))
+        TestRunner:assertEqual(calls[5].checkpoint, true)
+        TestRunner:assertEqual(calls[5].data.progress_decimal, 0.3)
+        -- Info ends with where the reader is
+        menuOf()
+        ui:tap("Info")
+        TestRunner:assertTrue(tostring(ui:top().text):find("\n\nYou're at 40%.", 1, true) ~= nil, tostring(ui:top().text))
+        -- a section's own view has none of it
+        local _b, in_section = menuOf({ label = "Part Two", cache_key = "section_xray:2" })
+        TestRunner:assertTrue(in_section:find("Section X-Rays", 1, true) == nil
+            and in_section:find("earlier version", 1, true) == nil, in_section)
+    end)
+    for name, fn in pairs(kept) do ActionCache[name] = fn end
+    for _idx, name in ipairs({ "_xrayPosture", "showCacheViewer", "_showSectionXrayList", "_showSectionPicker",
+        "_showLiveXray" }) do plugin[name] = had[name] end
+    ContextExtractor.new = kept_new
+    plugin.ui = nil
+    if not ok then error(err, 0) end
+end)
+
+print("")
 print("  [The browser's menu while a build runs or waits (B758)]")
 
 TestRunner:test("the open book's menu shows a running build with its cancel, and no form row beside it", function()

@@ -408,7 +408,8 @@ end
 --- @param plugin table The AskGPT instance (action_service, settings)
 --- @param action table The action held
 --- @param opts table { surface = string|nil, ctx = input context|nil, on_change = function(now_on)|nil,
----   run = function(variant, label)|nil (the surface runs the action once with a run option),
+---   run = function(variant, label, popup)|nil (the surface runs the action once with a run option;
+---   popup = true, with no option: the X-Ray's popup, where a tap opens the X-Ray itself),
 ---   rows = { { text, callback }, ... }|nil (rows of a button's own, above the double line),
 ---   session = { quick, web }|nil (input dialog chips), book_file = string|nil (file-browser row),
 ---   picture = true on the menu of a picture of the page (B085) }
@@ -453,6 +454,14 @@ function ActionHold.show(plugin, action, opts)
             end
         end
         if #row > 0 then table.insert(buttons, row) end
+    end
+    -- Where a tap opens the book's X-Ray itself (Settings, X-Ray, X-Ray
+    -- Button Opens), its popup stays one long press away
+    if opts.run and action.cache_as_xray and plugin._xrayTapOpens and plugin:_xrayTapOpens() then
+        table.insert(buttons, { { text = _("Open the X-Ray popup…"), callback = function()
+            UIManager:close(dialog)
+            opts.run(nil, nil, true)
+        end } })
     end
     for _idx, spec in ipairs(opts.rows or {}) do
         local own = spec

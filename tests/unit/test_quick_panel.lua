@@ -130,10 +130,11 @@ TestRunner:test("the X-Ray's panel: the caller's top rows stand first; one Setti
         }
     end })
     TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
-        "Automatic X-Ray: Off / Spoiler protection: On / == / Entry Lists: Roomy ▾ / Chapter Appearances Rows: Compact ▾"
-            .. " / == / Marking & lookup… / == / All Settings… + Close")
+        "Automatic X-Ray: Off / Spoiler protection: On / == / X-Ray Button Opens: The Popup ▾ / Entry Lists: Roomy ▾"
+            .. " / Chapter Appearances Rows: Compact ▾ / == / Marking & lookup… / == / All Settings… + Close")
     -- a panel with no top row starts with its first group, as before
-    TestRunner:assertEqual(rowTexts(QuickPanel.show(plugin(), "xray_settings_menu"))[1], "Entry Lists: Roomy ▾")
+    TestRunner:assertEqual(rowTexts(QuickPanel.show(plugin(), "xray_settings_menu"))[1],
+        "X-Ray Button Opens: The Popup ▾")
     -- a page's own setting in that page's menu: the Settings row's words and its list
     local row = QuickPanel.row(p, "xray_entry_lists")
     TestRunner:assertEqual(row.text, "Entry Lists: Roomy ▾")
@@ -261,8 +262,9 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
         -- (the saved answers' switch is on the Settings screen alone: set once, and
         -- the popup's long-press screen is nearly a screen tall with its actions)
         minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size",
-        -- (the X-Ray's panel: how the browser's lists look; the book's own rows are the caller's)
-        xray_settings_menu = "xray_entry_lists xray_appearances_rows",
+        -- (the X-Ray's panel: what its button opens and how the browser's lists look; the book's
+        -- own rows are the caller's)
+        xray_settings_menu = "xray_button_opens xray_entry_lists xray_appearances_rows",
     }
     for screen_id, ids in pairs(want) do
         local p = plugin()

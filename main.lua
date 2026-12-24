@@ -9587,9 +9587,14 @@ function AskGPT:showCacheActionPopup(action, action_id, on_update, opts)
   local ActionCache = require("koassistant.artifacts.action_cache")
   local cached = ActionCache.get(file, action_id)
 
-  -- X-Ray actions: always route to scope popup (handles no-cache and cached scenarios)
+  -- X-Ray actions: the X-Ray itself where a tap opens it, else the scope
+  -- popup (handles no-cache and cached scenarios)
   if action.cache_as_xray then
-    self:_showXrayScopePopup(action, action_id, on_update, cached, opts)
+    if self:_xrayTapOpens(cached or false, opts) then
+      self:viewCachedAction(action, action_id, cached, opts)
+    else
+      self:_showXrayScopePopup(action, action_id, on_update, cached, opts)
+    end
     return
   end
 
@@ -11260,6 +11265,28 @@ function AskGPT:_scheduleLiveRedraw(delay)
   UIManager:scheduleIn(delay or 0.5, self._live_redraw)
 end
 
+--- Whether a tap on X-Ray opens the book's X-Ray itself (Settings, X-Ray,
+--- X-Ray Button Opens) and not its popup. The popup stays for a book with no
+--- X-Ray, for one kept as plain text (its window has no menu to rebuild it
+--- from), for a run option from the long press (its run starts in the popup)
+--- and for whoever asks for it (opts.popup: the long press's own row, the
+--- popup drawn again).
+--- @param cached table|false|nil the book's X-Ray as the action's cache holds
+---   it (false: the book has none); left out, the open book's is read
+--- @param opts table|nil showCacheActionPopup's
+--- @return boolean
+function AskGPT:_xrayTapOpens(cached, opts)
+  if opts and (opts.popup or opts.run_variant) then return false end
+  if (self.settings:readSetting("features") or {}).xray_button_opens ~= "xray" then return false end
+  local ActionCache = require("koassistant.artifacts.action_cache")
+  if cached == nil and self.ui and self.ui.document then
+    cached = ActionCache.get(self.ui.document.file, "xray")
+  end
+  if not (cached and cached.result) then return false end
+  return ActionCache.isStoryGuide(cached)
+    or require("koassistant.xray.xray_parser").isJSON(cached.result)
+end
+
 --- Show X-Ray scope popup: choose between partial (to reading position) or full-document X-Ray.
 --- Handles two cases: no cache (generate options), cached (view/update/redo/sections).
 --- @param action table: The action definition
@@ -11357,84 +11384,14 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         function() UIManager:close(dialog) end)
       if sg_row then table.insert(buttons, sg_row) end
     end
-    local nc_sec_rows, nc_ver_rows = {}, {}
-    local nc_sx_count = 0
-    if sx_file then
-      local doc = self.ui and self.ui.document
-      if doc and doc.file ~= sx_file then doc = nil end
-      if doc then
-        local in_range = ActionCache.findMatchingSections(sx_file, doc)
-        for _idx, sec in ipairs(in_range) do
-          local page_info = ActionCache.reconvertPageSummary(sec.data, doc)
-          local sec_parts = {}
-          if page_info and page_info ~= "" then
-            table.insert(sec_parts, page_info)
-          end
-          local sec_rel = formatRelativeTime(sec.data.timestamp)
-          if sec_rel ~= "" then
-            table.insert(sec_parts, sec_rel)
-          end
-          local sec_detail = #sec_parts > 0 and " (" .. table.concat(sec_parts, ", ") .. ")" or ""
-          local captured_sec = sec
-          table.insert(nc_sec_rows, {{
-            text = T(_("View \"%1\""), sec.label) .. sec_detail,
-            callback = function()
-              UIManager:close(dialog)
-              self_ref:viewCachedAction(action, action_id, captured_sec.data, {
-                section_key = captured_sec.key,
-                section_label = captured_sec.label,
-              })
-            end,
-          }})
-        end
-      end
-      nc_sx_count = ActionCache.getSectionXrayCount(sx_file)
-      if nc_sx_count > 0 then
-        table.insert(nc_sec_rows, {{
-          text = T(_("View Section X-Rays (%1)"), nc_sx_count),
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:_showSectionXrayList(opts)
-          end,
-        }})
-      end
-      -- "Generate Section X-Ray..." only when book is open and has TOC
-      if self.ui and self.ui.toc and self.ui.toc.toc and #self.ui.toc.toc > 0 then
-        table.insert(nc_sec_rows, {{
-          text = _("Generate Section X-Ray…"),
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:_showSectionPicker(action, {
-              run_variant = opts and opts.run_variant or nil,
-              from_window = opts and opts.from_window or nil,
-              on_cancel = function()
-                self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
-              end,
-            })
-          end,
-        }})
-        table.insert(nc_sec_rows, {{
-          text = _("Generate for a section range…"),
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:_showSectionRangePicker(action, opts and opts.run_variant, function()
-              self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
-            end, opts and opts.from_window)
-          end,
-        }})
-      end
-      -- A2: two or more section X-Rays can merge into a combined span even
-      -- with no main X-Ray — the flow's picker handles scope and consent
-      if nc_sx_count >= 2 then
-        table.insert(nc_sec_rows, {{
-          text = T(_("AI merge section X-Rays (%1)…"), nc_sx_count),
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:_startSectionXrayMergeFlow(sx_file, opts)
-          end,
-        }})
-      end
-    end
+    local nc_ver_rows = {}
+    local nc_sec_rows, nc_sec_label, nc_sec_title = require("koassistant.xray.xray_rows").sectionRows({
+      plugin = self, file = sx_file, action = action, opts = opts, merge = true,
+      pre = function() UIManager:close(dialog) end,
+      back = function()
+        self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
+      end,
+    })
     -- Version ladder from nothing (§6 slice 1): build the full rung set up front —
     -- reading then promotes rungs in for free, and every position has a
     -- spoiler-correct version. Flowing docs only, like the background machinery.
@@ -11525,9 +11482,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       end
     end
     -- P6 group rows (only non-empty groups render)
-    addGroupRow(nc_sec_rows,
-      nc_sx_count > 0 and T(_("Section X-Rays (%1)…"), nc_sx_count) or _("Section X-Rays…"),
-      _("Section X-Rays"))
+    addGroupRow(nc_sec_rows, nc_sec_label, nc_sec_title)
     addGroupRow(nc_ver_rows, _("Versions…"), _("Versions"))
     -- (this book's Automatic X-Ray is a row of the X-Ray Settings panel, the
     -- row below; the posture line stays here: it is the X-Ray's state)
@@ -11625,19 +11580,13 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         or (self.ui and self.ui.document and self.ui.document.file)
     local doc = self.ui and self.ui.document
     if doc and doc.file ~= sx_file then doc = nil end
-    local cp_ring = sx_file and ActionCache.getXrayCheckpoints(sx_file) or {}
-    -- Version ladder (§6 slice 1): rungs join the ring everywhere versions are
-    -- surfaced (nearest-version pick, count, browse list)
-    local ladder_rungs = sx_file and ActionCache.getXrayLadder(sx_file) or {}
-    local versions_all = cp_ring
-    if #ladder_rungs > 0 then
-      versions_all = {}
-      for _idx, cp in ipairs(cp_ring) do versions_all[#versions_all + 1] = cp end
-      for _idx, rung in ipairs(ladder_rungs) do versions_all[#versions_all + 1] = rung end
-    end
     -- P6 grouping: secondary rows collect here, one "<label>…" row each below
-    local c_sec_rows, c_ver_rows = {}, {}
+    local c_ver_rows = {}
     local c_sx_count = sx_file and ActionCache.getSectionXrayCount(sx_file) or 0
+    -- How many versions there are (archived ones and checkpoints; header
+    -- counts, no version is read for it)
+    local n_versions = sx_file and (ActionCache.getXrayCheckpointCount(sx_file)
+      + ActionCache.getXrayLadderCount(sx_file)) or 0
 
     table.insert(buttons, {{
       text = T(_("View %1"), action_name .. view_detail),
@@ -11646,76 +11595,13 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         self_ref:viewCachedAction(action, action_id, cached_entry)
       end,
     }})
-    -- Re-reader shortcut: when the live X-Ray is ahead of the reading position,
-    -- offer the newest archived version that stays at-or-below it directly
-    -- (spoiler-safe view — xray_ecosystem_plan.md W5)
-    if #versions_all > 0 and doc and current_progress
-        and (cached_entry.full_document
-          or (cached_entry.progress_decimal or 0) > current_progress.decimal + 0.01) then
-      local near_idx = ActionCache.nearestCheckpointIndex(versions_all, current_progress.decimal)
-      if near_idx then
-        local near_cp = versions_all[near_idx]
-        -- Short label here (percent only) — the full "end of <chapter> · 2d ago"
-        -- form eats the row; orientation detail lives in the Versions list
-        local near_short = near_cp.intro and _("Introduction")
-          or (tonumber(near_cp.progress_decimal)
-            and (math.floor(tonumber(near_cp.progress_decimal) * 100 + 0.5) .. "%"))
-          or "…"
-        table.insert(buttons, {{
-          text = T(_("View earlier version (%1)"), near_short),
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:showCacheViewer({
-              name = _("X-Ray Version"),
-              key = "_xray_cache",
-              data = near_cp,
-              file = sx_file,
-              book_title = opts and opts.book_title,
-              book_author = opts and opts.book_author,
-              checkpoint = true,
-            })
-          end,
-        }})
-      end
-    end
-    if sx_file and doc then
-      local in_range = ActionCache.findMatchingSections(sx_file, doc)
-      for _idx, sec in ipairs(in_range) do
-        local page_info = ActionCache.reconvertPageSummary(sec.data, doc)
-        local sec_parts = {}
-        if page_info and page_info ~= "" then
-          table.insert(sec_parts, page_info)
-        end
-        local sec_rel = formatRelativeTime(sec.data.timestamp)
-        if sec_rel ~= "" then
-          table.insert(sec_parts, sec_rel)
-        end
-        local sec_detail = #sec_parts > 0 and " (" .. table.concat(sec_parts, ", ") .. ")" or ""
-        local captured_sec = sec
-        table.insert(c_sec_rows, {{
-          text = T(_("View \"%1\""), sec.label) .. sec_detail,
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:viewCachedAction(action, action_id, captured_sec.data, {
-              section_key = captured_sec.key,
-              section_label = captured_sec.label,
-            })
-          end,
-        }})
-      end
-    end
     local XrayAuto = require("koassistant.xray.xray_auto")
     local ladder_building = XrayAuto.ladderBuild()
-    -- 50(f) posture + promotion hold: the state header wording below needs
-    -- them; the version rows themselves come from the SHARED builder (A2 —
+    -- 50(f) posture: the hint line below needs it; the version rows
+    -- themselves come from the SHARED builder (A2 —
     -- koassistant/xray/xray_rows.lua, one set of gates/labels/confirms with the
-    -- browser hamburger), which re-derives both for its own gating
+    -- browser hamburger), which re-derives it for its own gating
     local xr_posture = self:_xrayPosture()
-    local xr_hold = false
-    if xr_posture == "full" and doc and self.ui.document.file == sx_file
-        and self.ui.doc_settings then
-      xr_hold = require("koassistant.books.book_settings").xrayPromotionHold(self.ui.doc_settings)
-    end
     local vr = require("koassistant.xray.xray_rows").versionRows({
       plugin = self, file = sx_file, entry = cached_entry,
       current_progress = current_progress,
@@ -11724,7 +11610,9 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       list_opts = opts,
       pre = function() UIManager:close(dialog) end,
     })
-    local promotable, next_ahead = vr.promotable, vr.next_ahead
+    -- Re-reader shortcut: the X-Ray reaches past the reader, the version at
+    -- their place stands right under View
+    if vr.earlier then table.insert(buttons, vr.earlier) end
     -- The rows of a build that runs or waits, and of the single update on its
     -- way, come from the SHARED builder too (xray_rows.lua buildRows; the
     -- browser's ☰ menu places the same rows). File-scoped (device round 1 T8):
@@ -11819,41 +11707,15 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         }})
       end
     end
-    -- Section X-Rays: list existing + new
+    -- Section X-Rays: the ones the reader is in, the list, new ones
+    local c_sec_rows, c_sec_label, c_sec_title = require("koassistant.xray.xray_rows").sectionRows({
+      plugin = self, file = sx_file, action = action, opts = opts,
+      pre = function() UIManager:close(dialog) end,
+      back = function()
+        self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
+      end,
+    })
     if sx_file then
-      if c_sx_count > 0 then
-        table.insert(c_sec_rows, {{
-          text = T(_("View Section X-Rays (%1)"), c_sx_count),
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:_showSectionXrayList(opts)
-          end,
-        }})
-      end
-      if self.ui and self.ui.toc and self.ui.toc.toc and #self.ui.toc.toc > 0 then
-        table.insert(c_sec_rows, {{
-          text = _("Generate Section X-Ray…"),
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:_showSectionPicker(action, {
-              run_variant = opts and opts.run_variant or nil,
-              from_window = opts and opts.from_window or nil,
-              on_cancel = function()
-                self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
-              end,
-            })
-          end,
-        }})
-        table.insert(c_sec_rows, {{
-          text = _("Generate for a section range…"),
-          callback = function()
-            UIManager:close(dialog)
-            self_ref:_showSectionRangePicker(action, opts and opts.run_variant, function()
-              self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)
-            end, opts and opts.from_window)
-          end,
-        }})
-      end
       -- Archived pre-overwrite versions + ladder rungs (#73 browsable
       -- history) — the shared builder's row ("All", not "Previous": rungs
       -- ahead of the reader are FUTURE versions)
@@ -11862,11 +11724,9 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       end
     end
     -- P6 group rows (only non-empty groups render)
-    addGroupRow(c_sec_rows,
-      c_sx_count > 0 and T(_("Section X-Rays (%1)…"), c_sx_count) or _("Section X-Rays…"),
-      _("Section X-Rays"))
+    addGroupRow(c_sec_rows, c_sec_label, c_sec_title)
     addGroupRow(c_ver_rows,
-      #versions_all > 0 and T(_("Versions (%1)…"), #versions_all) or _("Versions…"),
+      n_versions > 0 and T(_("Versions (%1)…"), n_versions) or _("Versions…"),
       _("Versions"))
     -- "Link and merge…" (B401): the carried list, the AI merges (another
     -- book, the series or the project, section X-Rays) and the duplicate
@@ -11969,54 +11829,15 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
     }})
 
     -- State header (round 12, scope/source design standard): line 1 = coverage
-    -- (view detail), line 2 = the reader's position + the one fact no row shows
-    -- (where the next prepared version lands / that a free one is ready).
+    -- (view detail), then the reader's position with the one fact no row shows
+    -- (where the next prepared version lands, that a free one is ready), and
+    -- the last background update that failed
     local popup_title = action_name .. view_detail
-    if current_progress and not cached_entry.full_document
-        and (cached_entry.progress_decimal or 0) < 0.995 then
-      -- Round 24 (maintainer): both lines describe FINISHED checkpoints
-      -- waiting on disk, never a build trigger — say so plainly
-      local pos_line
-      if promotable then
-        pos_line = T(_("You're at %1. A checkpoint at %2% is ready to install now, free."),
-          current_progress.formatted,
-          math.floor((tonumber(promotable.progress_decimal) or 0) * 100 + 0.5))
-      elseif next_ahead then
-        -- Full posture: an uninstalled ahead rung is a transient (promotion
-        -- installs it on the next turn) — never claim it waits for the reader
-        pos_line = (xr_posture == "full" and not xr_hold)
-          and T(_("You're at %1. The next checkpoint (%2%) is built and installs on the next page turn."),
-            current_progress.formatted, math.floor(next_ahead * 100 + 0.5))
-          or T(_("You're at %1. The next checkpoint (%2%) is already built and installs when you reach it."),
-            current_progress.formatted, math.floor(next_ahead * 100 + 0.5))
-      elseif ladder_building and not ladder_building.awaiting_network
-          and not ladder_building.one_shot
-          and not (xr_posture == "full" and not xr_hold) then
-        -- B362: the next checkpoint is still being built (readers look right
-        -- after an introduction lands): name it and when it installs
-        local bs = XrayAuto.currentLadderStep()
-        local bt = bs and not bs.intro and tonumber(bs.target)
-        pos_line = (bt and bt > (current_progress.decimal or 0) + 0.005
-            and bt > (tonumber(cached_entry.progress_decimal) or 0) + 0.005)
-          and T(_("You're at %1. The next checkpoint (%2%) is being built and installs when you reach it."),
-            current_progress.formatted, math.floor(bt * 100 + 0.5))
-          or T(_("You're at %1."), current_progress.formatted)
-      else
-        pos_line = T(_("You're at %1."), current_progress.formatted)
-      end
-      popup_title = popup_title .. "\n" .. pos_line
-    end
-    -- "Last auto-update failed" trace line (session-scoped, silent-failure
-    -- surfacing). Audit B2b: the message is already stored, so name the reason
-    -- with the same classifier the ladder stop uses instead of a fixed string
-    -- ("request too large" is the one a #106 reader needs).
-    local last_fail = doc and doc.file and XrayAuto.lastFailure(doc.file)
-    if last_fail then
-      local fail_kind = XrayAuto.classifyStopReason(last_fail)
-      local fail_why = self:_xrayStopReasonLabel(fail_kind)
-      popup_title = popup_title .. "\n" .. (fail_why
-        and T(_("Last auto-update failed (%1)"), fail_why)
-        or _("Last auto-update failed"))
+    for _idx, line in ipairs(require("koassistant.xray.xray_rows").stateLines({
+      plugin = self, file = sx_file, entry = cached_entry,
+      current_progress = current_progress, rows = vr,
+    })) do
+      popup_title = popup_title .. "\n" .. line
     end
     dialog = ButtonDialog:new{
       title = popup_title,
@@ -12029,7 +11850,10 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
   -- (fresh cache read on redraw; no book and no file = nothing to show)
   self:_trackLiveWindow(dialog, function()
     if (self_ref.ui and self_ref.ui.document) or (opts and opts.file) then
-      self_ref:showCacheActionPopup(action, action_id, on_update, opts)
+      -- (this popup again, whatever a tap on X-Ray opens)
+      local again = { popup = true }
+      for k, v in pairs(opts or {}) do again[k] = v end
+      self_ref:showCacheActionPopup(action, action_id, on_update, again)
     end
   end)
 end
@@ -14305,6 +14129,8 @@ function AskGPT:_showSectionXrayList(opts)
       text = sec.label .. detail,
       callback = function()
         UIManager:close(section_dialog)
+        -- (the X-Ray the list was opened from: this section opens in its place)
+        if opts and opts.close_browser then opts.close_browser() end
         self_ref:showCacheViewer({
           name = T(_("Section X-Ray: %1"), sec.label),
           key = sec.key,
@@ -18759,7 +18585,8 @@ end
 --- @param action_id string: The action ID from Actions.book
 --- @param run_variant table|nil a run option from the hold menu (B345)
 --- @param run_label string|nil its label, for the notice on popup entries
-function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
+--- @param popup boolean|nil the X-Ray's popup, also where a tap opens the X-Ray itself
+function AskGPT:executeBookLevelAction(action_id, run_variant, run_label, popup)
   -- Check if we have a document open
   if not self.ui or not self.ui.document then
     UIManager:show(InfoMessage:new{
@@ -19022,7 +18849,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label)
     local self_ref = self
     self:showCacheActionPopup(action, action_id, function()
       self_ref:_executeBookLevelActionDirect(action, action_id, rv_opts)
-    end, rv_opts)
+    end, popup and { popup = true, run_variant = run_variant } or rv_opts)
     return
   end
 
@@ -20998,9 +20825,9 @@ function AskGPT:onKOAssistantQuickActions()
               self_ref:onKOAssistantQuickActions()
             end,
             -- Run once with… (B345)
-            run = function(variant, label)
+            run = function(variant, label, popup)
               UIManager:close(dialog)
-              self_ref:executeBookLevelAction(action_id, variant, label)
+              self_ref:executeBookLevelAction(action_id, variant, label, popup)
             end,
           })
         end,

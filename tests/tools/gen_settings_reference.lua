@@ -118,6 +118,7 @@ Gen.DYNAMIC_LABELS = {
     xray_card_style = "Card Style: Footnote Panel / Floating Popup",
     xray_marking_density = "Marking Density: All Occurrences / Once per Page / After 10 Unseen Pages / After 25 Unseen Pages / First Appearance Only",
     xray_marking_families = "Mark: All Entities / People Only / People & Places",
+    xray_button_opens = "X-Ray Button Opens: The Popup / The X-Ray",
     xray_entry_lists = "Entry Lists: Roomy / Two Lines / Compact / Names Only",
     xray_entry_buttons = "Entry Page Buttons: 4",
     toolbar_buttons = "Toolbar Buttons: 8",

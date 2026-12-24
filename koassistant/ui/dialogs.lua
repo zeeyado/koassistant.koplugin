@@ -8657,7 +8657,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     -- Handles: getInputText, close dialog, _checkRequirements, showCacheActionPopup,
     -- cache viewer redirect, and handlePredefinedPrompt with full onPromptComplete.
     -- run_variant / run_label: a run option from the action's hold menu (B345)
-    local function executeInputAction(action, action_id, run_variant, run_label)
+    -- popup: the X-Ray's popup, also where a tap opens the X-Ray itself
+    local function executeInputAction(action, action_id, run_variant, run_label, popup)
         -- Pre-flight checks run BEFORE closing dialog so it stays open on failure
 
         -- Pre-flight: block when declared requirements are unmet
@@ -9163,7 +9164,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- The popup's own rows (the X-Ray form's, Focus on a section…,
             -- Analyze Notes' complete ones) read the run option (B345) and
             -- this window's part of the run from here
-            local cache_opts = { run_variant = run_variant, from_window = from_window }
+            local cache_opts = { run_variant = run_variant, from_window = from_window, popup = popup }
             -- The dialog's own book: a highlight dialog's shared book_metadata
             -- can name an earlier book, and the popup now prefers opts.file (B387)
             if document_path then
@@ -11856,8 +11857,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             surface = "input", ctx = input_context, picture = on_picture and true or nil,
                             on_change = refreshInputDialog,
                             -- Run once with… (B345), on top of this dialog's chips
-                            run = available and function(variant, label)
-                                executeInputAction(prompt, custom_prompt_type, variant, label)
+                            run = available and function(variant, label, popup)
+                                executeInputAction(prompt, custom_prompt_type, variant, label, popup)
                             end or nil,
                             session = {
                                 quick = configuration.features._session_quick_answer == true,
@@ -11934,8 +11935,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             surface = "input", ctx = input_context, picture = on_picture and true or nil,
                             on_change = refreshInputDialog,
                             -- Run once with… (B345), on top of this dialog's chips
-                            run = available and function(variant, label)
-                                executeInputAction(action, action.id, variant, label)
+                            run = available and function(variant, label, popup)
+                                executeInputAction(action, action.id, variant, label, popup)
                             end or nil,
                             session = {
                                 quick = configuration.features._session_quick_answer == true,

@@ -200,13 +200,20 @@ TestRunner:test("every section picker in main.lua carries on_cancel; the name in
         end
         pos = a + 1  -- a picker opened inside another's on_select is scanned too
     end
-    TestRunner:assertTrue(n >= 11, "the pickers were found (" .. n .. ")")
+    TestRunner:assertTrue(n >= 9, "the pickers were found (" .. n .. ")")
     TestRunner:assertTrue(#missing == 0, "pickers without a way back at lines " .. table.concat(missing, ", "))
     TestRunner:assertTrue(not src:find("_showSectionPicker(action,\n", 1, true), "no picker opened with a bare option table")
-    -- the range picker's first pick takes the popup's reopen; the X-Ray popup passes it
+    -- the X-Ray's own two pickers are rows of the shared Section X-Rays group
+    -- (test_xray_section_rows.lua taps them): both forms of the popup hand it
+    -- the way back to the popup, the browser's menu the way back to the X-Ray
     TestRunner:assertTrue(src:find("function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel, from_window)", 1, true) ~= nil)
-    local _s, ranges = src:gsub("self_ref:_showSectionRangePicker%(action, opts and opts%.run_variant, function%(%)\n%s*self_ref:_showXrayScopePopup%(action, action_id, on_update, cached_entry, opts%)\n%s*end, opts and opts%.from_window%)", "")
-    TestRunner:assertTrue(ranges == 2, "the X-Ray popup's two range rows, got " .. ranges)
+    local _s, groups = src:gsub("sectionRows%(%b{}%)", function(call)
+        TestRunner:assertTrue(call:find("back = function()\n        self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)", 1, true) ~= nil,
+            "the popup's own way back")
+    end)
+    TestRunner:assertTrue(groups == 2, "both forms of the X-Ray popup, got " .. groups)
+    TestRunner:assertTrue(read("koassistant/xray/xray_browser.lua"):match("sectionRows(%b())"):find("_showLiveXray(book.file, book)", 1, true) ~= nil,
+        "the browser's menu comes back to the X-Ray it closed")
     -- both name inputs run the way back from their Cancel
     TestRunner:assertTrue(src:find("if opts and opts.on_cancel then opts.on_cancel() end", 1, true) ~= nil, "the section name input")
     TestRunner:assertTrue(src:find("function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel, from_window)", 1, true) ~= nil, "the section X-Ray name input")

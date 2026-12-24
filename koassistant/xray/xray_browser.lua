@@ -9341,6 +9341,36 @@ function XrayBrowser:showOptions()
         end
     end
 
+    -- Rows behind ONE row: the same dropdown in the menu's place, with Back
+    -- (the rows' own closeOptions() closes it; a tap outside closes it and
+    -- leaves the browser, like the menu itself)
+    local function addGroup(group_rows, label)
+        if #group_rows == 0 then return end
+        table.insert(buttons, {{
+            text = label, align = "left",
+            callback = function()
+                closeOptions()
+                local rows = {}
+                for _idx, r in ipairs(group_rows) do rows[#rows + 1] = r end
+                rows[#rows + 1] = {{
+                    text = _("Back"), align = "left",
+                    callback = function()
+                        closeOptions()
+                        self_ref:showOptions()
+                    end,
+                }}
+                self_ref.options_dialog = ButtonDialog:new{
+                    buttons = rows,
+                    shrink_unneeded_width = true,
+                    anchor = function()
+                        return self_ref.menu.title_bar.left_button.image.dimen, true
+                    end,
+                }
+                UIManager:show(self_ref.options_dialog)
+            end,
+        }})
+    end
+
     -- An imported story guide's view (B840) has its own few rows, the ones
     -- the X-Ray button's popup has: no update, rebuild, version, merge or
     -- delete row is for a guide (no model built it, none may write over it),
@@ -9379,7 +9409,18 @@ function XrayBrowser:showOptions()
     -- to its window, the single background update's cancel row, the paused
     -- automatic build's way back and Resume, as the X-Ray popup places them
     local br = {}
+    -- The Section X-Rays group (sectionRows), and the popup's lines on where
+    -- the reader is and what comes next (stateLines), for Info
+    local sec_rows, sec_label = {}, nil
+    local state_lines = {}
     local vr_browser_closed = false
+    -- This browser closed once, by a list that opens another X-Ray over it
+    local function closeBrowser()
+        if not vr_browser_closed and self_ref.menu then
+            vr_browser_closed = true
+            UIManager:close(self_ref.menu)
+        end
+    end
     if not self.scope and not self.metadata.checkpoint
         and self.metadata.plugin and self.metadata.book_file then
         local VrCache = require("koassistant.artifacts.action_cache")
@@ -9424,19 +9465,36 @@ function XrayBrowser:showOptions()
                     book_title = self.metadata.title,
                     book_author = self.metadata.book_author,
                     reopen_live = true,
-                    close_browser = function()
-                        if not vr_browser_closed and self_ref.menu then
-                            vr_browser_closed = true
-                            UIManager:close(self_ref.menu)
-                        end
-                    end },
+                    close_browser = closeBrowser },
                 pre = closeOptions,
                 retire = function()
                     -- The operation replaces the data this browser renders
                     if self_ref.menu then UIManager:close(self_ref.menu) end
                 end,
             })
+            state_lines = require("koassistant.xray.xray_rows").stateLines({
+                plugin = self.metadata.plugin, file = self.metadata.book_file,
+                entry = live, current_progress = cur, rows = vr,
+            })
         end
+        local book = { file = self.metadata.book_file,
+            book_title = self.metadata.title, book_author = self.metadata.book_author }
+        sec_rows, sec_label = require("koassistant.xray.xray_rows").sectionRows({
+            plugin = self.metadata.plugin,
+            file = self.metadata.book_file,
+            opts = book,
+            -- (the list leaves this browser standing until a section opens)
+            list_opts = { file = book.file, book_title = book.book_title,
+                book_author = book.book_author, close_browser = closeBrowser },
+            align = "left",
+            pre = closeOptions,
+            retire = function()
+                if self_ref.menu then UIManager:close(self_ref.menu) end
+            end,
+            back = function()
+                self_ref.metadata.plugin:_showLiveXray(book.file, book)
+            end,
+        })
     end
     -- What runs now stands first, in the Update row's place (the shared
     -- builder gives no Update row beside a build or an update on its way)
@@ -9508,6 +9566,18 @@ function XrayBrowser:showOptions()
         end
     end
 
+    -- Section X-Rays: the ones the reader is in, their list, new ones (the
+    -- group the popup has, after the same rows; one row stands by itself)
+    if #sec_rows == 1 then
+        table.insert(buttons, sec_rows[1])
+    else
+        addGroup(sec_rows, sec_label)
+    end
+
+    -- The version at the reader's place, for an X-Ray that reaches past it
+    if vr and vr.earlier then
+        table.insert(buttons, vr.earlier)
+    end
     -- Free exit from ahead-mode (round 8 popup parity; A2: the shared builder
     -- also brings the 50(f) posture gate this row previously lacked here)
     if vr and vr.switch_back then
@@ -9596,36 +9666,8 @@ function XrayBrowser:showOptions()
     -- further down.
     if not self.scope and not self.metadata.checkpoint
         and self.metadata.plugin and self.metadata.book_file then
-        local XrayRows = require("koassistant.xray.xray_rows")
-        local lm_rows = self:_mergeGroupRows(closeOptions)
-        if #lm_rows > 0 then
-            table.insert(buttons, {{
-                text = XrayRows.linkMergeLabel(), align = "left",
-                callback = function()
-                    closeOptions()
-                    local rows = {}
-                    for _idx, r in ipairs(lm_rows) do rows[#rows + 1] = r end
-                    rows[#rows + 1] = {{
-                        text = _("Back"), align = "left",
-                        callback = function()
-                            closeOptions()
-                            self_ref:showOptions()
-                        end,
-                    }}
-                    -- The same anchored dropdown, in the menu's place: the
-                    -- rows' own closeOptions() closes it. A tap outside
-                    -- closes it and leaves the browser, like the menu itself.
-                    self_ref.options_dialog = ButtonDialog:new{
-                        buttons = rows,
-                        shrink_unneeded_width = true,
-                        anchor = function()
-                            return self_ref.menu.title_bar.left_button.image.dimen, true
-                        end,
-                    }
-                    UIManager:show(self_ref.options_dialog)
-                end,
-            }})
-        end
+        addGroup(self:_mergeGroupRows(closeOptions),
+            require("koassistant.xray.xray_rows").linkMergeLabel())
         -- Book group row (item 46): one popup of the group's members — tap a
         -- volume to switch to ITS live X-Ray (grayed when it has none).
         -- Checked LAZILY here (not threaded through browser metadata): every
@@ -9835,6 +9877,10 @@ function XrayBrowser:showOptions()
             end
         end
     end
+
+    -- Where the reader is, what comes next, and a background update that failed
+    if #state_lines > 0 then table.insert(info_parts, "") end
+    for _idx, line in ipairs(state_lines) do table.insert(info_parts, line) end
 
     if #info_parts > 0 then
         table.insert(buttons, {{
