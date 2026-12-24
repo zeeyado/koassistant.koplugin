@@ -441,7 +441,7 @@ An action run on words you selected in a window is given what it is given for a 
 **Show Sources** (under **More…** in the chat window and the translate window once the chat used web search or Text Search; in a dictionary window a row of the gear menu, grayed out until then) opens **Sources & Lookups**, which lists for each response:
 
 - the **web search queries** the AI ran and the **web sources** it consulted, page titles linked to their URLs (tap one for the link dialog). Gemini's Google redirect links show as titles only. When a provider reports no sources, the viewer says so ("Web search was used, but this provider/response did not report sources.").
-- the **lookups in the text** the AI made ("Lookups in the text: 3"), with the pages where each search hit.
+- the **lookups in the text** the AI made ("Lookups in the text: 3"), a line for each: what it looked for, in how many places that stands and on which pages, and the pages it read.
 
 The sources persist with the chat. Pre-search prose is preserved behind an inline *[Searched the web]* marker rather than being discarded.
 

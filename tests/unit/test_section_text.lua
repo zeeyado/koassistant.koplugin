@@ -5,6 +5,8 @@
 -- its text begins at its own heading and ends before the next one (ScopeResolver.section tells
 -- where they stand, ContextExtractor:getPageRangeText cuts there).
 --
+-- A search kept to a section reads that same text (B1071): the last two groups.
+--
 -- How a heading is found on a printed page is test_fixed_page; which part a pick means is
 -- test_section_ends, test_chip_scope and test_chapter_presets.
 --
@@ -245,6 +247,177 @@ TestRunner:test("a heading that is not printed on its page: the page whole, as b
         end
     end
     TestRunner:assertTrue(tried > 1, "headings in the middle of a page: " .. tried)
+end)
+
+print("\n  [A search kept to a section reads that same text (B1071)]")
+
+local BookTools = require("koassistant.tools.book_tools")
+
+local function toolsOf(doc, toc, part, place)
+    return BookTools:new({ document = doc, view = { state = { page = 1 } }, toc = { toc = toc } }, {
+        enable_book_text_extraction = true, reading_scope = "part",
+        read_floor = part.start_page, read_ceiling = part.end_page,
+        read_starts_at = part.starts_at, read_ends_at = part.ends_at, read_place = place })
+end
+-- What the tools read, one page after the other
+local function pagesOf(tools)
+    local out = {}
+    for page = tools:getReadFloor(), tools:getReadCeiling() do out[#out + 1] = tools:getPageText(page) end
+    return out
+end
+-- The headings a section has under it, its own first
+local function headingsOf(i)
+    local out = { STORY[i][2] }
+    for j = i + 1, #STORY do
+        if STORY[j][1] <= STORY[i][1] then break end
+        out[#out + 1] = STORY[j][2]
+    end
+    return table.concat(out, ", ")
+end
+local function outlineOf(tools)
+    local out = {}
+    for _idx, entry in ipairs(tools:getOutline().entries) do out[#out + 1] = entry.title end
+    return table.concat(out, ", ")
+end
+
+TestRunner:test("page by page it is the section, in every layout, and each line is on its own page", function()
+    local after = 0
+    for size = 20, 200, 15 do
+        local doc, toc = book(size)
+        local function top(page)
+            local xp = page <= doc.info.number_of_pages and doc:getPageXPointer(page)
+            return xp and tonumber(xp:match("%d+")) or #TEXT
+        end
+        for i = 1, #STORY do
+            local part = section(doc, toc, i)
+            local tools = toolsOf(doc, toc, part)
+            local what = STORY[i][2] .. " at " .. size
+            local pages = pagesOf(tools)
+            TestRunner:assertEqual(table.concat(pages), own(i), what)
+            for k, text in ipairs(pages) do
+                local page = part.start_page + k - 1
+                TestRunner:assertTrue(TEXT:sub(top(page) + 1, top(page + 1)):find(text, 1, true) ~= nil, what .. ": page " .. page)
+            end
+            TestRunner:assertEqual(tools:getPagesText(tools:getReadFloor(), tools:getReadCeiling()), own(i), what .. ", in one piece")
+            TestRunner:assertEqual(outlineOf(tools), headingsOf(i), what .. ": its contents")
+            if tools:getReadCeiling() > part.end_page then after = after + 1 end
+        end
+    end
+    TestRunner:assertTrue(after > 10, "sections whose last lines stand on the next heading's page: " .. after)
+end)
+
+TestRunner:test("a word of a neighbour on the same page is not found, the section's last lines are", function()
+    local doc, toc = book(120)
+    -- "The third" shares its first page with "The second" and its last lines' page with "Three"
+    local part = section(doc, toc, 5)
+    TestRunner:assertEqual(toc[4].page, toc[5].page, "the one before begins on its first page")
+    TestRunner:assertEqual(toc[6].page, part.end_page + 1, "the one after it under its last lines")
+    local tools = toolsOf(doc, toc, part)
+    local function places(query) return tools:searchBook({ query = query }).queries[1].total_hits end
+    TestRunner:assertEqual(places("laughed"), 0, "above its heading")
+    TestRunner:assertEqual(places("morning"), 0, "under the next one")
+    TestRunner:assertEqual(places("little to say"), 1)
+    local text = tools:readAround({ page = part.start_page, before_pages = 2, after_pages = 4 }).text
+    TestRunner:assertEqual(text, own(5):gsub("%s+$", ""), "a reading of all its pages")
+    -- by its pages alone it was the neighbours' lines too
+    local by_pages = toolsOf(doc, toc, { start_page = part.start_page, end_page = part.end_page })
+    TestRunner:assertEqual(by_pages:searchBook({ query = "laughed" }).queries[1].total_hits, 1, "a part picked by page numbers is those pages")
+end)
+
+TestRunner:test("from one section to another, and from one on to the reader's page", function()
+    for size = 20, 200, 15 do
+        local doc, toc = book(size)
+        for a = 1, #STORY do
+            for b = a, #STORY do
+                local span = ScopeResolver.span(section(doc, toc, a), section(doc, toc, b))
+                local tools = toolsOf(doc, toc, span)
+                TestRunner:assertEqual(table.concat(pagesOf(tools)), reads(doc, span), STORY[a][2] .. " to " .. STORY[b][2] .. " at " .. size)
+            end
+        end
+        local from = section(doc, toc, 2)
+        from.end_page, from.ends_at = math.min(from.start_page + 1, doc.info.number_of_pages), nil
+        TestRunner:assertEqual(table.concat(pagesOf(toolsOf(doc, toc, from))), reads(doc, from), "to a page, at " .. size)
+    end
+end)
+
+TestRunner:test("the lines on a page the reader has not reached stay out of the search too", function()
+    local doc, toc = book(60)
+    local two = section(doc, toc, 2)
+    local held = toolsOf(doc, toc, two, two.end_page)
+    TestRunner:assertEqual(held:getReadCeiling(), two.end_page, "the reader one page before it")
+    TestRunner:assertEqual(table.concat(pagesOf(held)), reads(doc, two, two.end_page))
+    TestRunner:assertEqual(table.concat(pagesOf(toolsOf(doc, toc, two, two.end_page + 1))), own(2), "the reader on it")
+end)
+
+TestRunner:test("how much a page holds is asked of whole pages", function()
+    local doc, toc = book(180)
+    local part = section(doc, toc, 4)   -- "The second. She laughed.": two lines of one page
+    TestRunner:assertEqual(part.start_page, part.end_page)
+    TestRunner:assertEqual(toolsOf(doc, toc, part):pageChars(), 200)
+end)
+
+TestRunner:test("a page-based book: the same, and a heading that is not printed cuts nothing", function()
+    local doc, toc = printed()
+    for i = 1, #STORY do
+        local part = section(doc, toc, i)
+        local tools = toolsOf(doc, toc, part)
+        TestRunner:assertEqual(flat(table.concat(pagesOf(tools), "\n")), flat(reads(doc, part)), STORY[i][2])
+        TestRunner:assertEqual(outlineOf(tools), headingsOf(i), STORY[i][2] .. ": its contents")
+    end
+    toc[6].title = "Chapter the unnamed"
+    local part = section(doc, toc, 5)
+    local tools = toolsOf(doc, toc, part)
+    TestRunner:assertEqual(tools:getReadCeiling(), part.end_page, "none of the page after it")
+    TestRunner:assertEqual(flat(table.concat(pagesOf(tools), "\n")), flat(reads(doc, part)))
+end)
+
+TestRunner:test("the pick itself: what a section's search is told, finds and answers from", function()
+    local BookToolRunner = require("koassistant.tools.book_tool_runner")
+    local doc, toc = book(120)
+    doc.file = "/books/a story.epub"
+    local part = section(doc, toc, 5)
+    local function gather(features, query)
+        local first, bundle, info
+        features.is_book_context, features._tool_reading_scope = true, part
+        BookToolRunner.gatherForAction({
+            question = "Task: Explain",
+            query_fn = function(messages, _config, callback)
+                local calls = first and { { name = "done", args = {} } } or { { name = "search_book", args = { query = query } } }
+                if not first then
+                    first = {}
+                    for _idx, message in ipairs(messages) do first[#first + 1] = tostring(message.content) end
+                    first = table.concat(first, "\n")
+                end
+                callback(true, { _tool_calls = true, calls = calls, raw_assistant_turn = { role = "model", parts = {} } })
+            end,
+            config = { provider = "gemini", features = features },
+            ui = { document = doc, view = { state = { page = 1 } }, toc = { toc = toc },
+                doc_settings = { readSetting = function() end } },
+            on_complete = function(b, i) bundle, info = b, i end,
+        })
+        return first, bundle, info
+    end
+    local first, bundle, info = gather({ tool_whole_text = false, spoiler_free_chat = false }, "laughed")
+    TestRunner:assertTrue(first:find("- Two > The third (pp. ", 1, true) ~= nil, first)
+    TestRunner:assertEqual(first:find("The second", 1, true), nil, "the section before it is not listed")
+    TestRunner:assertTrue(bundle:find("0 total hit(s)", 1, true) ~= nil, bundle)
+    TestRunner:assertEqual(info.trace[1], 'Looked for "laughed" (not found)')
+    -- a section short enough goes whole: its own text, no more
+    first, bundle, info = gather({ tool_whole_text = "medium", spoiler_free_chat = false }, "laughed")
+    TestRunner:assertEqual(first, nil, "no lookups")
+    TestRunner:assertEqual(info.whole_text, true)
+    TestRunner:assertTrue(bundle:find("[The part of the text the reader chose, in full]\n\nThe third. Of the third", 1, true) == 1, bundle)
+    TestRunner:assertEqual(bundle:find("laughed", 1, true) or bundle:find("In the morning", 1, true), nil, bundle)
+    -- its last lines stand on the next heading's page: with spoiler protection on, only once the
+    -- reader is there, as when the text itself is sent
+    local function last_lines(page, consent)
+        doc.page = page
+        local _first, text = gather({ tool_whole_text = "medium", spoiler_free_chat = true, _spoiler_scope_consent = consent })
+        return text:find("at once and stayed.", 1, true) ~= nil
+    end
+    TestRunner:assertEqual(last_lines(part.end_page), false, "the reader one page before them")
+    TestRunner:assertEqual(last_lines(part.end_page + 1), true, "on that page")
+    TestRunner:assertEqual(last_lines(1, true), true, "a yes to the unread part")
 end)
 
 print("\n  [Whoever makes a part out of a section hands its headings on]")

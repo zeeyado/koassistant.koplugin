@@ -458,9 +458,11 @@ function BookTools:new(ui, settings)
     instance.settings = settings or {}
     -- "current" = clamp all reads/searches to the current reading position (spoiler-safe);
     -- "full" = the whole document is readable (research/non-fiction/finished books);
-    -- "part" = the pages the reader picked for this run and no others (B148):
+    -- "part" = the part the reader picked for this run and nothing else (B148): the pages
     -- settings.read_floor to settings.read_ceiling, a section, a range of sections, or from
-    -- a section to the reader's place.
+    -- a section to the reader's place. settings.read_starts_at and settings.read_ends_at = the
+    -- headings it stands between (ScopeResolver.section), settings.read_place = the reader's
+    -- page for a run that keeps to it (extract, partEnd).
     instance.reading_scope = instance.settings.reading_scope or "current"
     instance.extractor = ContextExtractor:new(ui, instance.settings)
     instance.sentence_cache = {}   -- page -> sentences (split once, reused by every query)
@@ -509,9 +511,27 @@ function BookTools:getReadCeiling()
     -- (an X-Ray checkpoint's target, B337b; the part the reader picked)
     local fixed = tonumber(self.settings.read_ceiling)
     if fixed and fixed >= 1 then
-        return math.min(math.floor(fixed), math.max(1, self:getTotalPages()))
+        return self:partEnd(math.min(math.floor(fixed), math.max(1, self:getTotalPages())))
     end
     return self:getCurrentPage() or self:getTotalPages()
+end
+
+--- The page a picked part ends on. Its pages are whole ones, and the next heading can stand in
+--- the middle of the page after them: the lines above it there are the part's last ones (not
+--- while that page is still ahead of a reader the run keeps to).
+--- @param last number the last of its whole pages
+function BookTools:partEnd(last)
+    local upto = self.settings.read_ends_at
+    if self.reading_scope ~= "part" or not upto or upto.page ~= last + 1 then return last end
+    if not self.part_end then
+        local function read(ends_at)
+            return #squeeze(self.extractor:getPageRangeText(last, last,
+                { max_chars = 40000, ends_at = ends_at, place = self.settings.read_place }).text)
+        end
+        local ok, more = pcall(function() return read(upto) > read(nil) end)
+        self.part_end = ok and more and upto.page or last
+    end
+    return self.part_end
 end
 
 --- First page the tools may read/search: the book's, or the start of the part the reader
@@ -573,11 +593,25 @@ function BookTools:getSentences(page)
     return sentences
 end
 
+--- Pages of what may be read: THE one way to the extractor. A part the reader picked begins at
+--- its own heading and ends before the next one, wherever on a page the two stand: what its
+--- neighbours have on those pages is neither searched nor read (B1071).
+function BookTools:extract(first, last, max_chars)
+    local part = self.reading_scope == "part" and self.settings or {}
+    return self.extractor:getPageRangeText(first, last, {
+        max_chars = max_chars,
+        starts_at = part.read_starts_at,
+        -- (the page before the last one would read on to a heading that stands there)
+        ends_at = last >= (self:getReadCeiling() or 0) and part.read_ends_at or nil,
+        place = part.read_place,
+    })
+end
+
 --- The text of a run of neighbouring pages as the book has it: read in one piece, since a
 --- page may end inside a word. (A page of a PDF ends with a whole word.)
 function BookTools:getPagesText(first, last)
     local ok, result = pcall(function()
-        return self.extractor:getPageRangeText(first, last, { max_chars = 20000 * (last - first + 1) })
+        return self:extract(first, last, 20000 * (last - first + 1))
     end)
     return ok and result and result.text or ""
 end
@@ -816,7 +850,11 @@ function BookTools:pageChars()
     local last = self:getReadCeiling() or 0
     if last < 1 then return nil end
     local first = math.max(self:getReadFloor(), last - 2)
-    local _text, chars = squeeze(self:getPagesText(first, last)):gsub("[^\128-\191]", "")
+    -- (whole pages: a part can have a few lines of one)
+    local ok, whole = pcall(function()
+        return self.extractor:getPageRangeText(first, last, { max_chars = 20000 * (last - first + 1) }).text
+    end)
+    local _text, chars = squeeze(ok and whole or ""):gsub("[^\128-\191]", "")
     local per_page = math.floor(chars / (last - first + 1) / 100 + 0.5) * 100
     return per_page > 0 and per_page or nil
 end
@@ -843,7 +881,7 @@ function BookTools:getPageText(page, max_chars)
     -- Not cached: the only caller is getSentences, whose sentence cache holds this text
     -- already (a whole-book session on a large book is memory-bound, plan 9.7).
     local ok, result = pcall(function()
-        return self.extractor:getPageRangeText(page, page, { max_chars = max_chars or 20000 })
+        return self:extract(page, page, max_chars or 20000)
     end)
     local text = ok and result and result.text or ""
     if text == "" then
@@ -870,9 +908,7 @@ function BookTools:getRangeText(start_page, end_page, max_chars)
     start_page = clamp(start_page, self:getReadFloor(), current_page)
     end_page = clamp(end_page, start_page, current_page)
 
-    local result = self.extractor:getPageRangeText(start_page, end_page, {
-        max_chars = max_chars or MAX_READ_CHARS,
-    })
+    local result = self:extract(start_page, end_page, max_chars or MAX_READ_CHARS)
     if not result then return "", false end
     return result.text or "", result.truncated == true
 end
@@ -1435,6 +1471,13 @@ function BookTools:collectTocEntries()
     local total_pages = self:getTotalPages()
     local part = self.reading_scope == "part"
     local floor = self:getReadFloor()
+    -- A part shares its first and its last page with its neighbours: there an entry's place in
+    -- the contents tells whether it belongs to the part
+    local from = part and self.settings.read_starts_at
+    local upto = part and self.settings.read_ends_at
+    local function beside(i)
+        return from and from.index and i < from.index or upto and upto.index and i >= upto.index
+    end
     local outside = 0
     local toc, hidden_count = self:getEffectiveToc()
     local items = {}
@@ -1448,7 +1491,7 @@ function BookTools:collectTocEntries()
             local depth = entry.depth or 1
             for d = depth, MAX_TOC_PATH_DEPTH do ancestors[d] = nil end
             ancestors[depth] = entry.title or ""
-            if part and start_page and (start_page > current_page or start_page < floor) then
+            if part and start_page and (start_page > current_page or start_page < floor or beside(i)) then
                 outside = outside + 1
             elseif start_page and start_page > current_page then
                 past_position = past_position + 1

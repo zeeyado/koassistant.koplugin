@@ -500,7 +500,7 @@ local function readWord(plugin, pick, name, done)
                 done(word)
             elseif answer then
                 UIManager:show(require("ui/widget/infomessage"):new{ text = _("The word could not be read."), timeout = 4 })
-            elseif not tostring(err):find(_("Request cancelled by user."), 1, true) then
+            elseif not require("koassistant.core.constants").isUserCancel(err) then
                 Dialogs.showRequestError(_("Error: ") .. tostring(err))
             end
         end, true)

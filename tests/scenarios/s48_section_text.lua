@@ -12,7 +12,9 @@ with the same words), and each request read for the lines it carries:
   3. Two sections of one page: each has its own saved answer and its own summary.
   4. A passage's action, and the quiz at a chapter's end.
   5. The Scope chip of a chat, with spoiler protection off and on.
-  6. The EPUB in a larger font: the saved sections are where they were, and their text is the same.
+  6. Search the text, kept to a section: what it finds, reads and lists is that section's; its
+     window says each lookup in plain words (B1070, B1071).
+  7. The EPUB in a larger font: the saved sections are where they were, and their text is the same.
 
 Which part a pick means, and the cut itself line by line: tests/unit/test_section_ends.lua,
 test_section_text.lua, test_fixed_page.lua.
@@ -340,10 +342,124 @@ local function passageDoor(what)
     S.tap({ "^Explain in Context" })
     S.tap("Pick section…")
     pick("2.1 People")
-    S.tap({ "Send the text" }) -- (the popup opens on the search, which reads a part's pages whole)
+    S.tap({ "Send the text" }) -- (the popup opens on the search: the next door)
     local got = run(function() S.tap("Run") end)
     S.check(got:find("People 1-2", 1, true) ~= nil and not got:find("Method", 1, true) and not got:find("Tools", 1, true),
         what .. ", a passage with one section beside it: " .. got)
+    S.closeAll()
+end
+
+-- 6. The search. The model is this script: what it asks for in each round; the round after the
+-- last one it is held at, for a look at the window
+local Runner = require("koassistant.tools.book_tool_runner")
+local gather, rounds, held, asked = Runner.gatherForAction, {}, nil, nil
+Runner.gatherForAction = function(params)
+    local n = 0
+    params.query_fn = function(messages, _config, callback)
+        n = n + 1
+        if n == 1 then asked = messages end
+        if rounds[n] then
+            callback(true, { _tool_calls = true, calls = rounds[n],
+                raw_assistant_turn = { role = "assistant", content = {} } })
+        else
+            held = callback
+        end
+    end
+    return gather(params)
+end
+local function searchDoor(what)
+    -- a passage of the last page, whatever it is
+    local function popup(title)
+        goTo(lastPage())
+        if S.ui.document.info.has_pages then
+            local page = S.ui.view.state.page
+            local line = S.ui.document:getTextBoxes(page)[3]
+            local function at(word)
+                local r = S.ui.view:pageToScreenTransform(page, Geom:new{ x = word.x0, y = word.y0,
+                    w = word.x1 - word.x0, h = word.y1 - word.y0 })
+                return { pos = Geom:new{ x = math.floor(r.x + r.w / 2), y = math.floor(r.y + r.h / 2), w = 0, h = 0 } }
+            end
+            S.ui.highlight:onHold(nil, at(line[1]))
+            S.ui.highlight:onHoldPan(nil, at(line[#line]))
+            S.settle()
+            S.ui.highlight:onHoldRelease()
+            S.settle()
+        else
+            W.select(0, 6)
+            W.highlightMenu()
+        end
+        S.tap({ "^Chat/Action" })
+        S.tap({ "^Explain in Context" })
+        S.tap("Pick section…")
+        pick(title)
+        sent, held, asked = {}, nil, nil
+        S.tap("Run")
+    end
+    -- the words the report's lines in a text begin with: "People", "Method, People"
+    local function whose(text)
+        local out, seen = {}, {}
+        for word in tostring(text):gmatch("(%u%l+) line %d+: the keeper") do
+            if not seen[word] then
+                seen[word] = true
+                out[#out + 1] = word
+            end
+        end
+        return #out > 0 and table.concat(out, ", ") or "nothing"
+    end
+    -- the passage itself stands in the request too: what the search brought is the rest
+    local function found()
+        local text = sent[1] or ""
+        local from = text:find("search_book:", 1, true) or text:find("[The part of the text", 1, true)
+        return from and text:sub(from) or ""
+    end
+
+    W.features({ tool_whole_text = "off" })
+    for _i, case in ipairs({ -- (two words: a heading and the running head have the first one alone)
+        { "2.1 People", "People", 2, { "Method line", "People line", "Tools line" } },
+        -- (the PDF's running head says "Results" and goes on into the line under it: one place)
+        { "2.3 Steps", "Steps", 12, { "Tools line", "Steps line", "Results line" }, what == "PDF" and "1 place, p. " },
+    }) do
+        local title, word, count, queries = case[1], case[2], case[3], case[4]
+        rounds = {
+            { { id = "a", name = "search_book", args = { queries = queries, max_hits = 40 } }, { id = "b", name = "toc", args = {} } },
+            { { id = "c", name = "read_around", args = { page = pageOf(title), before_pages = 4, after_pages = 4 } } },
+        }
+        popup(title)
+        S.check(S.waitFor(function() return held ~= nil end, 20), what .. ", the search in " .. title .. ": two rounds")
+        -- its window: a bullet for each lookup, in plain words
+        local box = nameBox()
+        local window = box and box:getInputText() or list()
+        local want = string.format('Looked for "%s" (not found), "%s" (%d places, p. ', queries[1], queries[2], count)
+        S.check(window:find(want, 1, true) ~= nil
+            and window:find('"' .. queries[3] .. '" (' .. (case[5] or "not found)"), 1, true) ~= nil,
+            what .. ", its window: " .. window:gsub("%s+", " "))
+        S.check(window:find("Looked at the table of contents", 1, true) ~= nil and window:find("• Read page", 1, true) ~= nil,
+            what .. ": and the two other lookups")
+        S.check(not window:find("search_book", 1, true) and not window:find("read_around", 1, true) and not window:find("toc:", 1, true),
+            what .. ": no code words")
+        if _i == 2 then S.shot("search_window_" .. what:gsub("%W", "")) end
+        held(true, { _tool_calls = true, calls = { { id = "d", name = "done", args = {} } },
+            raw_assistant_turn = { role = "assistant", content = {} } })
+        S.waitFor(function() return #sent > 0 end, 10)
+        local text = found()
+        S.check(whose(text) == word, what .. ", the search in " .. title .. " brought lines of: " .. whose(text))
+        S.check(text:find(word .. " line " .. count .. ":", 1, true) ~= nil, what .. ": its last line among them")
+        local neighbours = title == "2.1 People" and { "2.2 Tools", "2.3 Steps" } or { "2.2 Tools", "3 Results" }
+        S.check(text:find(title .. " (pp. ", 1, true) ~= nil and not text:find(neighbours[1] .. " (pp. ", 1, true)
+            and not text:find(neighbours[2] .. " (pp. ", 1, true), what .. ": the contents name that section alone")
+        waiting(false, nil, "stopped")
+        S.settle()
+        S.closeAll()
+    end
+
+    -- as shipped a text this short goes whole: the section's own, no lookups
+    W.features({ tool_whole_text = "medium" })
+    rounds = {}
+    popup("2.1 People")
+    S.waitFor(function() return #sent > 0 end, 10)
+    S.check(asked == nil and holds(found()) == "People 1-2", what .. ", read whole instead of searched: " .. holds(found()))
+    waiting(false, nil, "stopped")
+    S.settle()
     S.closeAll()
 end
 
@@ -361,6 +477,7 @@ setUp(pdf)
 S.check(pageOf("2 Method") == pageOf("2.2 Tools") and pageOf("2.3 Steps") < pageOf("3 Results"), "(three headings on one page)")
 doors("PDF")
 passageDoor("PDF")
+searchDoor("PDF")
 chatDoors("PDF")
 
 setUp(epub)
@@ -375,9 +492,10 @@ do
     S.check(mid >= 3, "(headings in the middle of a page: " .. mid .. " of " .. #S.ui.toc.toc .. ")")
 end
 doors("EPUB")
+searchDoor("EPUB")
 chatDoors("EPUB")
 
--- 6. Another font size: the saved sections, and the same text
+-- 7. Another font size: the saved sections, and the same text
 do
     local tools
     for _i, sec in ipairs(ActionCache.getSections(epub, ActionCache.SECTION_PREFIXES.discussion_questions)) do
@@ -395,5 +513,6 @@ do
         require("koassistant.request.scope_resolver").section(S.ui.toc.toc, 4, lastPage()),
         { exact = true, contents = ContextExtractor.contents(S.ui) }) ~= nil, "and is known as that section's")
 end
+searchDoor("EPUB, larger")
 chatDoors("EPUB, larger")
 S.finish()

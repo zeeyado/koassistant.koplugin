@@ -182,12 +182,9 @@ local function showRequestError(err_text, retry_fn, timeout, drop_offer)
         return
     end
     -- A cancel the reader asked for is no failure to act on: it keeps the short
-    -- toast. Cancels arrive as this wording, translated or (the stream's) English,
-    -- sometimes behind "Error: " or followed by the recovery hint.
+    -- toast.
     local msg = { text = err_text }
-    if type(err_text) == "string"
-            and (err_text:find(_("Request cancelled by user."), 1, true)
-                or err_text:find("Request cancelled by user.", 1, true)) then
+    if Constants.isUserCancel(err_text) then
         msg.timeout = timeout or 3
         local prefix = _("Error: ")
         if err_text:sub(1, #prefix) == prefix then msg.text = err_text:sub(#prefix + 1) end
@@ -3808,12 +3805,8 @@ end
 -- how that result is opened again, and which run is a chat's (the rest of a
 -- chat is background_chat.lua's).
 
--- A reader's own cancel, as it arrives: translated, or the stream's English
-local function isUserCancel(err)
-    return type(err) == "string"
-        and (err:find(_("Request cancelled by user."), 1, true) ~= nil
-            or err:find("Request cancelled by user.", 1, true) ~= nil)
-end
+-- A reader's own cancel
+local function isUserCancel(err) return Constants.isUserCancel(err) end
 
 -- The place a run saves its answer at, as Background tasks names it: the kind
 -- ("xray" for the book's own X-Ray, "artifact" for every other saved answer),
@@ -11423,7 +11416,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             -- the gear recovery so the typed input is obviously recoverable
                             -- rather than gone (maintainer 2026-07-21: show on cancel too).
                             -- Reuses this message = maximally discoverable (no separate toast).
-                            local is_cancel = err == _("Request cancelled by user.")
+                            local is_cancel = Constants.isUserCancel(err)
                             local err_text = is_cancel and (err or "")
                                 or (_("Error: ") .. (err or "Unknown error"))
                             local recoverable = plugin and plugin._last_input
@@ -14740,9 +14733,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 require("koassistant.ui.selection_mark").clear()
             end
             local error_msg = temp_config_or_error or "Unknown error"
-            local cancelled = type(error_msg) == "string"
-                and (error_msg:find(_("Request cancelled by user."), 1, true)
-                    or error_msg:find("Request cancelled by user.", 1, true))
+            local cancelled = Constants.isUserCancel(error_msg)
             if machine_direct and not cancelled then
                 -- Google could not be reached, refused, or has no such
                 -- language: the way on is the AI model, one tap away

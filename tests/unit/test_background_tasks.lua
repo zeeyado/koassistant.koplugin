@@ -1587,6 +1587,7 @@ local function runnerLines()
         'local UIManager = require("ui/uimanager")',
         'local InfoMessage = require("ui/widget/infomessage")',
         'local ScopeResolver = require("koassistant.request.scope_resolver")',
+        'local Constants = require("koassistant.core.constants")',
         src:sub(from, to),
         'return { offerBackground = offerBackground, sameResultOnItsWay = sameResultOnItsWay,',
         '    savedResultPlace = savedResultPlace, notSavedReason = notSavedReason, runIsAway = runIsAway }',

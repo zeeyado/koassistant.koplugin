@@ -1,6 +1,7 @@
 local BookTools = require("koassistant.tools.book_tools")
 local BookSettings = require("koassistant.books.book_settings")
 local ConfigHelper = require("koassistant.core.config_helper")
+local Constants = require("koassistant.core.constants")
 local DebugUtils = require("koassistant.core.debug_utils")
 local ModelConstraints = require("koassistant.request.model_constraints")
 local ScopeResolver = require("koassistant.request.scope_resolver")
@@ -379,8 +380,10 @@ local function buildToolConfig(config, mode, reading_scope)
     return tool_config
 end
 
--- `part` = { start_page, end_page } for the reading scope "part".
-local function buildToolSettings(features, reading_scope, part)
+-- `part` = the part picked for the reading scope "part": { start_page, end_page, starts_at,
+-- ends_at = the headings it stands between (ScopeResolver.section) }; `place` = the reader's
+-- page for a run that keeps to it.
+local function buildToolSettings(features, reading_scope, part, place)
     features = features or {}
     return {
         -- Consent is enforced upstream in BookToolRunner.shouldUse (requires
@@ -393,6 +396,9 @@ local function buildToolSettings(features, reading_scope, part)
         reading_scope = reading_scope,
         read_floor = part and part.start_page or nil,
         read_ceiling = part and part.end_page or nil,
+        read_starts_at = part and part.starts_at or nil,
+        read_ends_at = part and part.ends_at or nil,
+        read_place = place,
     }
 end
 
@@ -586,17 +592,8 @@ function BookToolRunner.pickedLanguageConfig(cfg)
     return copy
 end
 
---- Whether the model's thinking stays off the screen while the answer is on its
---- way (B903): for a request that keeps to the reader's place in a book. Its
---- prompt keeps the answer to that place; what a model asks itself on the way
---- ("should I say who did it?") nothing keeps there. A chat about a saved result
---- (`_spoiler_live` false) is not kept to the place, nor is a request of no book.
---- @param cfg table the request's config
---- @param ui table|nil
---- @return boolean
-function BookToolRunner.hidesThinking(cfg, ui)
-    local features = type(cfg) == "table" and cfg.features or {}
-    if features._spoiler_live == false then return false end
+-- Whether a request of these features keeps to the reader's place in its book (B917).
+local function keepsToPlace(features, ui)
     local file = BookSettings.requestBook(features, ui)
     if not file then return false end
     local ds
@@ -608,66 +605,77 @@ function BookToolRunner.hidesThinking(cfg, ui)
     return BookSettings.notesStopAtPlace(ds, features, { session = features._spoiler_free_active })
 end
 
+--- Whether the model's thinking stays off the screen while the answer is on its
+--- way (B903): for a request that keeps to the reader's place in a book. Its
+--- prompt keeps the answer to that place; what a model asks itself on the way
+--- ("should I say who did it?") nothing keeps there. A chat about a saved result
+--- (`_spoiler_live` false) is not kept to the place, nor is a request of no book.
+--- @param cfg table the request's config
+--- @param ui table|nil
+--- @return boolean
+function BookToolRunner.hidesThinking(cfg, ui)
+    local features = type(cfg) == "table" and cfg.features or {}
+    if features._spoiler_live == false then return false end
+    return keepsToPlace(features, ui)
+end
+
+-- "37", "36–38"
+local function pageSpan(first, last)
+    if last == nil or last == first then return tostring(first) end
+    return tostring(first) .. "–" .. tostring(last)
+end
+
+-- One lookup in the reader's words: a line of the window that shows the search, of Sources &
+-- Lookups, and of the record a saved chat keeps. (What the model reads is formatToolResultText's.)
+local LINE_QUERIES, LINE_PAGES = 4, 6
 local function summarizeToolCall(call, result)
     local name = call and call.name or "tool"
     result = result or {}
+    -- (never as a search that found nothing)
+    if result.ok == false then return _("A lookup failed") end
     if name == "search_book" then
-        local query_count = result.query_count or (result.queries and #result.queries) or 0
-        local terms = {}
-        if result.queries then
-            for i, block in ipairs(result.queries) do
-                if i > 4 then
-                    table.insert(terms, "...")
-                    break
-                end
-                -- The pages with hits (first six), so Sources & Lookups shows where the
-                -- model's evidence came from even when it never read around a hit.
-                local pages = {}
-                for p, entry in ipairs(block.page_summary or {}) do
-                    if p > 6 then
-                        table.insert(pages, "...")
-                        break
-                    end
-                    table.insert(pages, tostring(entry.page))
-                end
-                local where = #pages > 0 and (" on pp. " .. table.concat(pages, ", ")) or ""
-                table.insert(terms, string.format("%q(%d%s)", block.query or "", block.total_hits or 0, where))
+        local found = {}
+        for i, block in ipairs(result.queries or {}) do
+            if i > LINE_QUERIES then
+                found[i] = "…"
+                break
             end
+            -- The first pages it stands on, so that Sources & Lookups shows where the answer
+            -- comes from also when nothing was read around them
+            local pages = {}
+            for p, entry in ipairs(block.page_summary or {}) do
+                pages[p] = p > LINE_PAGES and "…" or tostring(entry.page)
+                if p > LINE_PAGES then break end
+            end
+            local count = tonumber(block.total_hits) or 0
+            local where = _("not found")
+            if block.error then
+                where = _("could not be searched")
+            elseif count == 1 then
+                where = T(_("1 place, p. %1"), table.concat(pages, ", "))
+            elseif count > 1 then
+                where = T(_("%1 places, p. %2"), count, table.concat(pages, ", "))
+            end
+            found[i] = string.format('"%s" (%s)', block.query or "", where)
         end
-        local suffix = #terms > 0 and (" [" .. table.concat(terms, ", ") .. "]") or ""
-        return string.format("search_book: %d quer%s, %d hit(s)%s",
-            query_count,
-            query_count == 1 and "y" or "ies",
-            result.total_hits or 0,
-            suffix)
+        return T(_("Looked for %1"), table.concat(found, ", "))
     elseif name == "read_around" then
-        if result.results then
-            local ranges = {}
-            for i, item in ipairs(result.results) do
-                if i > 4 then break end
-                local range = item.range or {}
-                table.insert(ranges, string.format("%s-%s",
-                    tostring(range.start_page or "?"),
-                    tostring(range.end_page or "?")))
+        local spans, seen = {}, {}
+        for _i, item in ipairs(result.results or { result }) do
+            local range = item.range
+            local span = range and pageSpan(range.start_page, range.end_page)
+            if span and not seen[span] then
+                seen[span] = true
+                spans[#spans + 1] = span
             end
-            return string.format("read_around: %d target(s), pp. %s",
-                result.target_count or #result.results,
-                table.concat(ranges, ", "))
-        else
-            local range = result.range or {}
-            return string.format("read_around: pp. %s-%s", tostring(range.start_page or "?"), tostring(range.end_page or "?"))
         end
+        local list = table.concat(spans, ", ")
+        return T(tonumber(list) and _("Read page %1") or _("Read pages %1"), list)
     elseif name == "toc" then
-        local args = type(call.args) == "table" and call.args or {}
-        local filters = {}
-        if type(args.title_contains) == "string" and args.title_contains ~= "" then
-            table.insert(filters, string.format("title contains %q", args.title_contains))
-        end
-        if tonumber(args.max_depth) then
-            table.insert(filters, string.format("depth <= %d", tonumber(args.max_depth)))
-        end
-        return string.format("toc: %d entries%s", result.entry_count or 0,
-            #filters > 0 and (" (" .. table.concat(filters, ", ") .. ")") or "")
+        local title = type(call.args) == "table" and call.args.title_contains
+        if type(title) ~= "string" or not title:find("%S") then return _("Looked at the table of contents") end
+        return T((tonumber(result.entry_count) or 0) > 0 and _('Looked in the table of contents for "%1"')
+            or _('Looked in the table of contents for "%1" (not found)'), title)
     end
     return name
 end
@@ -1318,9 +1326,14 @@ local function wholeTextBlock(whole)
         .. "\n\n[End of the readable text] " .. wholeTextRangeLine(whole)
 end
 
+-- The same for a text that went in full, no lookups (summarizeToolCall's kind of line)
 local function wholeTextTraceLine(whole)
-    return string.format("read the readable text in full: pp. %d-%d of %d (%d chars)",
-        whole.start_page or 1, whole.end_page, whole.total_pages or whole.end_page, whole.chars)
+    local pages = pageSpan(whole.start_page or 1, whole.end_page)
+    if whole.reading_scope == "part" then return T(_("Read all of the part you picked (p. %1)"), pages) end
+    if whole.reading_scope ~= "full" and whole.end_page < (whole.total_pages or 0) then
+        return T(_("Read the whole text up to your page (p. %1)"), pages)
+    end
+    return _("Read the whole text")
 end
 
 -- Execute a turn's tool calls in order, then opts.on_done(executed, saw_done). search_book
@@ -1453,9 +1466,6 @@ function BookToolRunner.run(params)
 
     local function updateStatus()
         if not status_handle then return end
-        -- Header + counter are translated; the per-lookup trace lines below are raw
-        -- summarizeToolCall output (tool names + numbers — treated as technical content,
-        -- same exemption as debug strings).
         local counter = tool_calls == 1 and _("1 lookup so far")
             or T(_("%1 lookups so far"), tool_calls)
         local lines = { _("Searching the text…"), counter, "" }
@@ -1930,7 +1940,11 @@ function BookToolRunner.gatherForAction(params)
         scope_override = nil
     end
     local reading_scope = scope_override or resolveReadingScope(config, params.ui)
-    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, part))
+    -- (the last lines of a section on the next heading's page are left out while that page is
+    -- ahead of a reader the run keeps to, as when the section's text is sent)
+    local place = part and part.ends_at and keepsToPlace(features, params.ui)
+        and require("koassistant.request.context_extractor").lastPageOnScreen(params.ui) or nil
+    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, part, place))
     local budget = budgetFor(features)
     local messages
     local trace = {}
@@ -1994,8 +2008,8 @@ function BookToolRunner.gatherForAction(params)
     local run_up = params.passage and tools:readUpTo(params.passage, RUN_UP_CHARS, params.passage_page) or nil
     if run_up then
         run_up_text = formatToolResultText("read_around", run_up)
-        table.insert(trace, string.format("read before the first lookup: pp. %d-%d, what leads up to the passage",
-            run_up.range.start_page, run_up.range.end_page))
+        table.insert(trace, T(_("Read what comes before the passage (p. %1)"),
+            pageSpan(run_up.range.start_page, run_up.range.end_page)))
     end
     messages = { { role = "user", content = gatherMessage(params.question or "", params.passage, run_up),
         pictures = params.pictures } }
@@ -2028,7 +2042,8 @@ function BookToolRunner.gatherForAction(params)
             -- comes at once, and hands over what was found itself (as in run()).
             if completed or BookToolRunner._skip_gather then return end
             if not success then
-                return finish(nil, BookToolRunner._cancelled
+                -- (without streaming a round's own waiting message stops it, on a tap)
+                return finish(nil, (BookToolRunner._cancelled or Constants.isUserCancel(err))
                     and { cancelled = true } or { error = err })
             end
             if type(answer) ~= "table" or answer._tool_calls ~= true then

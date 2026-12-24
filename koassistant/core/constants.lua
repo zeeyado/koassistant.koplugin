@@ -23,6 +23,16 @@ local Constants = {}
 -- net S3). Never user-visible.
 Constants.QUICK_RETRY_SENTINEL = "__koassistant_quick_retry__"
 
+--- Whether an error is the reader's own cancel. It arrives as these words, translated or (the
+--- stream's) in English, sometimes behind "Error: " or with a hint after it.
+--- @param err any
+--- @return boolean
+function Constants.isUserCancel(err)
+    return type(err) == "string"
+        and (err:find(_("Request cancelled by user."), 1, true) ~= nil
+            or err:find("Request cancelled by user.", 1, true) ~= nil)
+end
+
 -- Context types (used in actions, message building, dialogs)
 -- These are the four standard contexts for AI interactions
 Constants.CONTEXTS = {

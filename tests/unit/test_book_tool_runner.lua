@@ -865,10 +865,66 @@ TestRunner:test("gather: tool notes ride the phase-2 context block as lookup lim
         result = { notes = { "Showing 12 of 42 hits for \"x\" (highest scoring first, at most 2 per page); total_hits is the exact count." } } } } } }), nil, "no trailer for routine notes")
 end)
 
-TestRunner:test("summarizeToolCall: a toc line shows the filters that produced it", function()
-    local line = BookToolRunner._summarizeToolCall({ name = "toc", args = { title_contains = "four archetypes", max_depth = 2 } }, { entry_count = 0 })
-    TestRunner:assertEqual(line, 'toc: 0 entries (title contains "four archetypes", depth <= 2)', "filters shown")
-    TestRunner:assertEqual(BookToolRunner._summarizeToolCall({ name = "toc" }, { entry_count = 3 }), "toc: 3 entries", "plain when unfiltered")
+TestRunner:test("summarizeToolCall: every lookup in the reader's words (B1070)", function()
+    local function line(name, result, args)
+        result.ok = result.ok ~= false
+        return BookToolRunner._summarizeToolCall({ name = name, args = args }, result)
+    end
+    local function block(query, total, ...)
+        local pages = {}
+        for _idx, page in ipairs({ ... }) do pages[#pages + 1] = { page = page, count = 1 } end
+        return { query = query, total_hits = total, page_summary = pages }
+    end
+    local function searched(...) return line("search_book", { query_count = select("#", ...), queries = { ... } }) end
+    TestRunner:assertEqual(searched(block("toll ledger", 62, 13, 14, 15, 21, 22, 30, 31, 32)),
+        'Looked for "toll ledger" (62 places, p. 13, 14, 15, 21, 22, 30, …)', "the first six pages")
+    TestRunner:assertEqual(searched(block("bridge", 2, 9)), 'Looked for "bridge" (2 places, p. 9)')
+    TestRunner:assertEqual(searched(block("bridge", 1, 9), block("ferry", 0)),
+        'Looked for "bridge" (1 place, p. 9), "ferry" (not found)', "one lookup for two things is one line")
+    TestRunner:assertEqual(searched(block("a", 0), block("b", 0), block("c", 0), block("d", 0), block("e", 0)),
+        'Looked for "a" (not found), "b" (not found), "c" (not found), "d" (not found), …')
+    TestRunner:assertEqual(searched({ query = "the of", error = "Every word of this query is very common." }),
+        'Looked for "the of" (could not be searched)', "never as a word the text does not have")
+    TestRunner:assertEqual(searched(block("50% of it", 1, 2)), 'Looked for "50% of it" (1 place, p. 2)')
+
+    local function range(a, b) return { range = { start_page = a, end_page = b } } end
+    TestRunner:assertEqual(line("read_around", range(37, 37)), "Read page 37", "one page is no range")
+    TestRunner:assertEqual(line("read_around", range(36, 38)), "Read pages 36–38")
+    TestRunner:assertEqual(line("read_around", { results = { range(36, 38), range(52, 52), range(36, 38) } }),
+        "Read pages 36–38, 52", "two passages of the same pages are read once")
+
+    TestRunner:assertEqual(line("toc", { entry_count = 3 }), "Looked at the table of contents")
+    TestRunner:assertEqual(line("toc", { entry_count = 3 }, { title_contains = " ", max_depth = 2 }), "Looked at the table of contents")
+    TestRunner:assertEqual(line("toc", { entry_count = 1 }, { title_contains = "four archetypes" }),
+        'Looked in the table of contents for "four archetypes"')
+    TestRunner:assertEqual(line("toc", { entry_count = 0 }, { title_contains = "four archetypes" }),
+        'Looked in the table of contents for "four archetypes" (not found)')
+    for _idx, name in ipairs({ "search_book", "read_around", "toc", "made_up" }) do
+        TestRunner:assertEqual(line(name, { ok = false, error = "search failed: attempt to index a nil value" }), "A lookup failed", name)
+    end
+end)
+
+TestRunner:test("the window of a search and Sources & Lookups show no code words (B1070)", function()
+    -- a real search, reading and contents list through the tools, as the window gets them
+    local BookTools = require("koassistant.tools.book_tools")
+    local ui = makeUi()
+    ui.toc = { toc = { { title = "The Letter", page = 1, depth = 1 }, { title = "The Path", page = 2, depth = 1 } } }
+    local tools = BookTools:new(ui, { enable_book_text_extraction = true, reading_scope = "full" })
+    local lines = {}
+    for _idx, call in ipairs({
+        { name = "search_book", args = { queries = { "Daisy", "lighthouse" } } },
+        { name = "read_around", args = { pages = { 1, 2 }, before_pages = 0, after_pages = 0 } },
+        { name = "read_around", args = {} },
+        { name = "toc", args = { title_contains = "path" } },
+    }) do
+        lines[#lines + 1] = BookToolRunner._summarizeToolCall(call, tools:execute(call.name, call.args))
+    end
+    TestRunner:assertEqual(table.concat(lines, "\n"), table.concat({
+        'Looked for "Daisy" (1 place, p. 1), "lighthouse" (not found)',
+        "Read pages 1, 2",
+        "A lookup failed",
+        'Looked in the table of contents for "path"',
+    }, "\n"))
 end)
 
 TestRunner:test("gather: prose response in gather phase is accepted as the answer", function()
@@ -1066,7 +1122,7 @@ TestRunner:test("gather: a readable text that fits is sent whole, no rounds", fu
     TestRunner:assertTrue(type(final.provenance) == "table" and type(final.provenance.book_tools) == "table", "book provenance present")
     TestRunner:assertEqual(final.provenance.book_tools.lookups, 0, "zero lookups")
     TestRunner:assertEqual(final.provenance.book_tools.whole_text, true, "flagged as whole text")
-    TestRunner:assertTrue(final.provenance.book_tools.trace[1]:find("read the readable text in full: pp. 1-1 of 2", 1, true) ~= nil, "trace line")
+    TestRunner:assertEqual(final.provenance.book_tools.trace[1], "Read the whole text up to your page (p. 1)", "its line")
 
     -- Full reach: the range line says so and both pages ride.
     calls = 0
@@ -1075,8 +1131,9 @@ TestRunner:test("gather: a readable text that fits is sent whole, no rounds", fu
         messages = { { role = "user", content = "hi" } },
         config = gatherConfig({ tool_whole_text = true, spoiler_free_chat = false }),
         ui = makeUi(),
-        on_complete = function() end,
+        on_complete = function(_success, _answer, _err, _reasoning, provenance) final.provenance = provenance end,
     })
+    TestRunner:assertEqual(final.provenance.book_tools.trace[1], "Read the whole text")
     for _i, m in ipairs(seen_messages) do
         if type(m.content) == "string" and m.content:find("[The book's readable text, in full]", 1, true) then
             TestRunner:assertTrue(m.content:find("Pages 1-2, the whole book.", 1, true) ~= nil, "whole-book range line")
@@ -1758,7 +1815,7 @@ TestRunner:test("gatherForAction: a part that fits is returned whole, however lo
     TestRunner:assertTrue(bundle:find("[The part of the text the reader chose, in full]\n\nThe garden is dark.\n\nA lantern burns.", 1, true) ~= nil, bundle)
     TestRunner:assertTrue(bundle:find("Pages 2-3 of 6, the part the reader chose for this task; the rest of the text is not given here.", 1, true) ~= nil, bundle)
     TestRunner:assertEqual(bundle:find("The book's readable text", 1, true), nil, "it is not called the book's text")
-    TestRunner:assertTrue(info.trace[1]:find("pp. 2-3 of 6", 1, true) ~= nil, info.trace[1])
+    TestRunner:assertEqual(info.trace[1], "Read all of the part you picked (p. 2–3)")
     TestRunner:assertTrue(not (read[1] or read[4] or read[5] or read[6]), "no page beside the part is read")
     -- the whole of that text does not fit, and a part of it that does not fit either is searched
     gather("full")
@@ -1882,7 +1939,7 @@ TestRunner:test("gatherForAction: what leads up to the passage goes ahead of the
     local hit = bundle:find("Daisy was mentioned in a letter.", 1, true)
     TestRunner:assertTrue(hit ~= nil and hit < #bundle - #text, "after what the lookups found")
     TestRunner:assertEqual(info.tool_calls, 1, "it is no lookup")
-    TestRunner:assertTrue(info.trace[1]:find("read before the first lookup: pp. 1-2", 1, true) == 1, "and stands in the trace")
+    TestRunner:assertEqual(info.trace[1], "Read what comes before the passage (p. 1–2)", "and has its line")
 end)
 
 TestRunner:test("gatherForAction: a picture is the passage: it goes with every round, its page's text leads up to it (B085)", function()
@@ -1998,6 +2055,30 @@ TestRunner:test("gatherForAction: Skip during a round goes on with what was foun
     local stopped = press("on_stop")
     TestRunner:assertEqual(stopped.bundle, nil, "Stop: nothing")
     TestRunner:assertEqual(stopped.info.cancelled, true, "Stop: said as the reader's own cancel")
+end)
+
+-- Without streaming there is no such window: each round has a waiting message of its own, and a
+-- tap on it stops the round (gpt_query). That was reported as a failed search.
+TestRunner:test("gatherForAction: a tap on a round's waiting message is the reader's cancel, no failure", function()
+    local function gather(err)
+        local got
+        BookToolRunner.gatherForAction({
+            question = "q",
+            query_fn = function(_messages, _config, callback) callback(false, nil, err) end,
+            config = { provider = "gemini",
+                features = { is_book_context = true, tool_whole_text = false, enable_streaming = false } },
+            ui = makeUi(),
+            on_complete = function(bundle, info) got = { bundle = bundle, info = info } end,
+        })
+        return got
+    end
+    local stopped = gather("Request cancelled by user.")
+    TestRunner:assertEqual(stopped.bundle, nil)
+    TestRunner:assertEqual(stopped.info.cancelled, true, "the caller says nothing, as for Stop")
+    TestRunner:assertEqual(stopped.info.error, nil)
+    local failed = gather("HTTP 500: the server had an error")
+    TestRunner:assertEqual(failed.info.cancelled, nil, "a failure stays one")
+    TestRunner:assertEqual(failed.info.error, "HTTP 500: the server had an error")
 end)
 
 TestRunner:test("gatherForAction: budget caps the loop and delivers what was gathered", function()

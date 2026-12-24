@@ -1170,6 +1170,7 @@ TestRunner:test("a run sent to the background, then the next run in its window: 
             'local UIManager = require("ui/uimanager")',
             'local InfoMessage = require("ui/widget/infomessage")',
             'local ScopeResolver = require("koassistant.request.scope_resolver")',
+            'local Constants = require("koassistant.core.constants")',
             src:sub(from, to),
             'return { offerBackground = offerBackground, sameResultOnItsWay = sameResultOnItsWay }',
         }, "\n")))()
@@ -1353,6 +1354,7 @@ TestRunner:test("a second start of a result that is on its way, refused before t
         local start, offerBackground = chunkIn(table.concat({
             'local UIManager = require("ui/uimanager")',
             'local InfoMessage = require("ui/widget/infomessage")',
+            'local Constants = require("koassistant.core.constants")',
             top("local function getPromptContext(config)"),
             top("local function runBookFile(context, features, ui)"),
             src:sub(list + 1, drop_end + 4),

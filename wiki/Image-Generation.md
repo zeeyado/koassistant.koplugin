@@ -55,7 +55,7 @@ A scene you remember, a room, what somebody wore: the AI can look it up in the b
 - **Who is in it:** **X-Ray entries** reads **from the text**. The people and things of the book's X-Ray that stand in those pages come along, five at most, so they look as the X-Ray describes them, or with [the look you kept](#a-persons-look-in-every-picture). Once you change that list yourself, nobody is added to it.
 - **It reads up to your page** while [spoiler protection](Spoiler-Protection) is on (the window's **Spoiler** chip decides), and the whole book with it off.
 - **When the book does not tell of it,** nothing is made up and nothing is drawn. You can **Change the words…** or **Draw from your words**. A picture that is your own idea (a fox in the snow, somebody of the book at a fair) is drawn all the same. An AI decides which of the two it is, and a small model can get it wrong.
-- **While it searches,** a small window says so. **Stop** ends it, **Skip lookups** draws from what was found by then. With **Generate in background** that window stays until the search is done, and the rest is made behind the page.
+- **While it searches,** a small window shows what it looks for and which pages it reads. **Stop** ends it, **Skip lookups** draws from what was found by then. With **Generate in background** that window stays until the search is done, and the rest is made behind the page.
 
 **Search the text** starts as the window's **Text** chip stands, so it is off unless you turned [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) on. It is that same search with the same settings: how much the AI looks up, and up to what length a text is read whole instead. It takes a few text requests more.
 

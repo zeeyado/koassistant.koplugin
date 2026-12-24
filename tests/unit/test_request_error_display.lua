@@ -41,6 +41,9 @@ local dialogs_src = source("koassistant/ui/dialogs.lua")
 
 local body = dialogs_src:match("(local function showRequestError%(.-\nend\n)\n%-%- Helper function to determine prompt context")
 assert(body, "showRequestError: not found in the source")
+-- The one reader of a reader's own cancel, with the same stand-in for gettext
+local cancel_body = source("koassistant/core/constants.lua"):match("(function Constants%.isUserCancel%(err%).-\nend\n)")
+assert(cancel_body, "Constants.isUserCancel: not found in the source")
 
 --- A fresh showRequestError over stub widgets. `translate` stands in for gettext.
 -- Returns the function and the list of widgets it showed.
@@ -57,11 +60,14 @@ local function build(translate)
         isRateLimitError = function(t) return type(t) == "string" and t:find("rate limit", 1, true) ~= nil end,
         isOverloadError = function(t) return type(t) == "string" and t:find("overloaded", 1, true) ~= nil end,
     }
+    translate = translate or function(s) return s end
+    local Constants = {}
+    assert(load("local Constants, _ = ...\n" .. cancel_body, "isUserCancel"))(Constants, translate)
     local chunk = assert(load(
-        "local ModelConstraints, UIManager, ButtonDialog, InfoMessage, _, ERROR_DIALOG_MAX_CHARS = ...\n"
+        "local ModelConstraints, UIManager, ButtonDialog, InfoMessage, _, ERROR_DIALOG_MAX_CHARS, Constants = ...\n"
             .. body .. "\nreturn showRequestError",
         "showRequestError"))
-    return chunk(MC, UI, BD, IM, translate or function(s) return s end, 400), shown
+    return chunk(MC, UI, BD, IM, translate, 400, Constants), shown
 end
 
 local retry = function() end
