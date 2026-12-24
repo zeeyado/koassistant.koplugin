@@ -146,13 +146,14 @@ TestRunner:test("the chips line: what an action follows, always does and never d
         "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search.")
     TestRunner:assertEqual(line("quick_explain"),
         "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search.")
-    -- an action that can search the text follows Text Search's button (its
-    -- source popup opens with the search picked while that is on); until
-    -- 2026-12-21 the line said "Never: Tools" for it (B915's first label)
+    -- an action that can search the text asks in its own source popup, whatever
+    -- Text Search's button says: the button is in none of the lists for it
+    -- ("Follows" would be wrong, and "Never: Text Search" would say that it
+    -- cannot search)
     TestRunner:assertEqual(line("explain_in_context"),
-        "Follows: your domain, Text Search, Quick, Attach, Spoiler Protection. Never: Web, Ctx.")
+        "Follows: your domain, Quick, Attach, Spoiler Protection. Never: Web, Ctx.")
     TestRunner:assertEqual(line("analyze_in_context"),
-        "Follows: your domain, Text Search, Attach, Spoiler Protection. Never: Web, Quick, Ctx.")
+        "Follows: your domain, Attach, Spoiler Protection. Never: Web, Quick, Ctx.")
     -- (a book action flagged for it has no source row for the search: never)
     TestRunner:assertEqual(ActionHold.followsLine({ id = "bk", context = "book", prompt = "About {title}",
         smart_retrieval = true }, {}), "Follows: your domain, Web, Attach, Spoiler Protection. Never: Text Search, Quick.")

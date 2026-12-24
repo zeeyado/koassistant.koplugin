@@ -179,15 +179,16 @@ TestRunner:test("one screen, right after Web Search, that begins with what the s
 end)
 
 -- What a chat does with the search off is not the search's to say: the text can go along by the
--- Scope chip, by something attached, or with an action that is sent it. "It answers without the
--- text" was wrong, and "a question you type" left out the actions that follow the button
+-- Scope chip, by something attached, or with an action that is sent it ("It answers without the
+-- text" was wrong). The two actions that can search ask the reader themselves: the text says so
 TestRunner:test("the switch says what it is, what goes out, where it works, what it needs, and nothing of Off", function()
     local switch = Schema:getItemById("enable_book_tools")
     TestRunner:assertEqual(switch.path, "features.enable_book_tools", "the stored key is the old one")
     TestRunner:assertEqual(switch.default, false, "off as shipped")
     TestRunner:assertEqual(switch.help_text:sub(1, #LINE), LINE, "it begins with the one sentence")
     for _idx, words in ipairs({ "Only those parts are sent", "a chat about the open book",
-        "(Explain in Context, Analyze in Context)", "The Text button changes one chat, Book Settings one book",
+        "Explain in Context and Analyze in Context ask you when they start, whether this is on or off",
+        "The Text button changes one chat, Book Settings one book",
         "a model that can use tools", "your permission to send the book's text", "it reads up to your place" }) do
         TestRunner:assertTrue(switch.help_text:find(words, 1, true) ~= nil, words)
     end

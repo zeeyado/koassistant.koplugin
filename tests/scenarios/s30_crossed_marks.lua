@@ -125,10 +125,12 @@ openWindow()
 says("the marks off: names alone, with web search on", { ["Explain"] = "", ["Connect"] = "", ["Fact Check"] = "" })
 S.check(#Font.fallbacks == own_fonts, "and KOReader's fonts are as they were")
 
+-- (its source popup offers the book's text and a search of it: both marks)
+local EITHER = MARKS.book_text .. MARKS.book_search
 W.features({ enable_data_access_indicators = true, enable_web_search = false })
 openWindow()
 says("the marks on, every chip off: nothing is crossed out", {
-    ["Explain"] = "", ["Connect"] = "", ["Fact Check"] = MARKS.web, ["Explain in Context"] = MARKS.book_text })
+    ["Explain"] = "", ["Connect"] = "", ["Fact Check"] = MARKS.web, ["Explain in Context"] = EITHER })
 S.check(#Font.fallbacks == own_fonts, "and the font is still not needed")
 S.shot("window_chips_off")
 
@@ -137,13 +139,12 @@ S.shot("window_chips_off")
 S.tap({ "^🌐 OFF" })
 says("the Web chip on: who searches, and no mark on who does not", {
     ["ELI5"] = "", ["Elaborate"] = "", ["Explain"] = "", ["Summarize"] = "", ["Translate"] = "",
-    ["Explain in Context"] = MARKS.book_text,
+    ["Explain in Context"] = EITHER,
     ["Connect"] = MARKS.web, ["Fact Check"] = MARKS.web, ["AI Wiki"] = MARKS.web, ["Counterpoint"] = MARKS.web })
 S.shot("window_web_on")
 S.tap({ "^🔍 OFF" })
-says("Text on too: who can search the book", {
-    ["Explain"] = "", ["Connect"] = MARKS.web, ["Fact Check"] = MARKS.web,
-    ["Explain in Context"] = MARKS.book_search })
+says("Text on too, which is for what is typed: no mark changes", {
+    ["Explain"] = "", ["Connect"] = MARKS.web, ["Fact Check"] = MARKS.web, ["Explain in Context"] = EITHER })
 S.shot("window_web_and_text_on")
 S.tap({ "^⚡ OFF" })
 says("and Quick: who takes the preset, which turns the search of the book off", {
@@ -260,9 +261,9 @@ do
         S.closeAll()
     end
     places["the bypass picker"] = gather(rows(S.plugin:buildHighlightBypassActionMenu()))
-    S.check(menu["Explain in Context"] == MARKS.book_search and menu["Connect"] == MARKS.web
+    S.check(menu["Explain in Context"] == EITHER and menu["Connect"] == MARKS.web
         and menu["Fact Check"] == MARKS.web and menu["Summarize"] == "",
-        "the highlight menu, Web and Text on for all books: a search of the book, the web, the web, nothing")
+        "the highlight menu, Web and Text on for all books: the text or a search of it, the web, the web, nothing")
     for place, there in pairs(places) do
         local wrong = {}
         for name, marks_there in pairs(menu) do

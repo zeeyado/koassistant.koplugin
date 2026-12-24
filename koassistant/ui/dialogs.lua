@@ -1276,8 +1276,6 @@ end
 --- @param opts table|nil { provider = the provider the run goes to,
 ---   session = the chat's Spoiler chip for this run (nil = none),
 ---   config = the run's configuration (asks for `search`),
----   tools = the chat's Tools chip for this run (false = off: the text; nil =
----   a door without the chip, where the search needs no switch, B479),
 ---   quick_on = Quick is on for this run (its preset can turn the search off) }
 --- @return table|nil { source = "full_text" | nil (no text goes), scope =
 ---   { start_page, end_page, to_place = true } | nil (the whole text),
@@ -1327,10 +1325,12 @@ local function defaultSource(action, features, ui, opts)
     end
     -- The search in place of the text: a passage's action that offers it,
     -- where a run can search (the model, the open book, the text not on
-    -- Never: on Ask the run asks first), unless the chat's Tools chip is off
-    -- or the Quick preset turns the book tools off for this run
+    -- Never: on Ask the run asks first), unless the Quick preset turns the
+    -- search off for this run. No Text Search switch has a say (B479), a
+    -- chat's Text button included: that is for what is typed there, and an
+    -- action's source is a pick of its own
     local search
-    if opts.config and not on_book and opts.tools ~= false
+    if opts.config and not on_book
             and ActionServiceModule.offersBookSearch(action)
             and BookToolRunner.smartRetrievalAllowed(opts.config, ui, { offer = true }) == true
             and not quickToolsOff(action, features, opts.quick_on == true) then
@@ -7965,15 +7965,14 @@ end
 --- opens with it picked, at every door, and a run with the popup skipped takes
 --- it (runDefaultSource).
 --- @param spec table  runWithSource's (its action, config, ui, run_variant, from_window)
---- @param opts table|nil { session = the chat's Spoiler chip for this run,
----   tools = the chat's Text chip (nil = a door without it) }
+--- @param opts table|nil { session = the chat's Spoiler chip for this run }
 --- @return table|nil  defaultSource's answer
 local function sourceForRun(spec, opts)
     opts = opts or {}
     local target = runTarget(spec.action, spec.config, spec)
     return defaultSource(spec.action, target.features, spec.ui, {
         provider = target.provider, config = target.config,
-        session = opts.session, tools = opts.tools, quick_on = target.quick,
+        session = opts.session, quick_on = target.quick,
     })
 end
 
@@ -9010,12 +9009,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- The scope and source popup as this window opens it (its three call
         -- sites below). What it opens with picked is THE default's answer
         -- (sourceForRun, B974), and this window's part of that default is
-        -- its chips (Text, Quick and Spoiler) and the model picked in it.
+        -- its chips (Quick and Spoiler) and the model picked in it.
         local function showSourcePopup(is_hl)
             local default = is_hl and require("koassistant.ui.dialogs").sourceForRun({
                 action = action, config = configuration, ui = ui_instance,
                 run_variant = run_variant, from_window = from_window,
-            }, { session = session_spoiler_free, tools = session_book_tools == true }) or nil
+            }, { session = session_spoiler_free }) or nil
             plugin:_showUnifiedActionPopup(action, action_id, {
                 for_highlight = is_hl or nil,
                 search_default = default ~= nil and default.search == true,
@@ -9244,7 +9243,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- skipped for this action (its own checkbox), or nothing to
                 -- pick: what the popup would have opened with
                 require("koassistant.ui.dialogs").runDefaultSource(sourceSpec(), {
-                    tools = session_book_tools == true,
                     session = configuration.features._spoiler_free_active,
                 })
                 return
@@ -9895,11 +9893,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- The marks' state for this window's buttons (ActionService
         -- .getActionDisplayText): what a tap here runs with, read from the
         -- chips. Web: the SESSION Web chip (which nil-flag actions follow).
-        -- The book: a tap on a smart-retrieval action opens the source popup,
-        -- which opens with Smart retrieval picked while the Tools chip is on
-        -- (and the session could run tools) and with the book's text
-        -- otherwise: the button shows that pick, the search's mark or the
-        -- text's, never both.
+        -- The book: a tap on an action that can search it opens the source
+        -- popup, which offers the text and the search: the button shows both.
+        -- The Text chip has no say, there or here: it is for what is typed.
         local can_search = ConfigHelper:supportsWebSearch(configuration) == true
         local indicator_opts = {
             -- (and only where this provider can search: where the Web chip
@@ -9918,17 +9914,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 configuration.features._session_quick_answer == true,
                 configuration.features),
             quick_on = configuration.features._session_quick_answer == true,
-            -- What a run started here takes when nobody picks otherwise
-            -- (defaultSource's `search`, the place's half): the search where
-            -- a run can search (a tool-capable model, the open book, the
-            -- book's text not Never: on Ask the run asks first; B479) AND the
-            -- Tools chip is on (`tools` at showSourcePopup and at a run with
-            -- the popup skipped). The action's half is the marks' own
-            -- (ActionService.offersBookSearch). Until 2026-12-21 the mark
-            -- showed chip on or off, in parentheses, beside the text's mark:
-            -- it said "can", never what the tap would do.
-            book_search = session_book_tools == true
-                and BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,
+            -- Whether a run started here can search the book (defaultSource's
+            -- `search`, the place's half): a tool-capable model, the open
+            -- book, the book's text not Never (on Ask the run asks first;
+            -- B479). The action's half is the marks' own
+            -- (ActionService.offersBookSearch).
+            book_search = BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,
             -- the kinds Privacy & Data holds back (Never) for this window's
             -- book and the provider its sends go to (a pending model pick
             -- included, as the Send's own consent check reads it); a library

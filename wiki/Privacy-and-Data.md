@@ -133,12 +133,13 @@ Attaching your notebook with the Attach chip in a chat follows the notebook's va
 
 ### Seeing What an Action Uses
 
-If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of an input dialog and the action manager. An action has the same marks in all of them. Only an input dialog's own **Web**, **Text** and **Quick** chips change them, for that dialog.
+If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of an input dialog and the action manager. An action has the same marks in all of them. Only an input dialog's own **Web** and **Quick** chips change them, for that dialog.
 
-How the action gets the book (one of the two at most):
+How the action gets the book:
 
 - 📄 it sends the book's text, or a saved summary, analysis or X-Ray made from it
-- 🔍 it searches the text: the AI looks up the passages it needs instead of getting the whole text (a text short enough is read whole, see [Text Search](Reasoning-Web-Search-and-Text-Search#text-search)). The button of Explain in Context or Analyze in Context shows it wherever its source popup opens with **Search the text** picked: at a button you tap directly, with a model that can use tools, the book open and its text not set to Never (on Ask the run asks first, then searches); in an input dialog, while the Text chip is on as well. Everywhere else the action shows 📄
+- 🔍 it searches the text: the AI looks up the passages it needs instead of getting the whole text (a text short enough is read whole, see [Text Search](Reasoning-Web-Search-and-Text-Search#text-search))
+- 📄🔍 both can be picked, and the action asks you when it starts: Explain in Context and Analyze in Context, in an open book and with a model that can use tools (with one that cannot, 📄 alone). With **Skip the source popup** on there is nothing to pick: the action searches, and shows 🔍 alone
 
 What it reads of yours:
 
@@ -151,7 +152,7 @@ What it reads of yours:
 How it answers:
 
 - 🌐 it can search the web: the action always does, or it follows your web search setting and that is on (the book's own value, else the default for all books; in an input dialog, its Web chip). It shows only with a provider and model that can search
-- ⚡ it takes the Quick preset and a tap here runs with it: in an input dialog while its ⚡ chip is on, everywhere else while Quick Answer On by Default is on (for this book or for all books). What the preset turns off for it, web search or the search of the text, then has no mark
+- ⚡ it takes the Quick preset and a tap here runs with it: in an input dialog while its ⚡ chip is on, everywhere else while Quick Answer On by Default is on (for this book or for all books). What the preset turns off for it, web search or the search of the text, then has no mark (Explain in Context shows 📄⚡)
 
 What a tap does not use has no mark. That includes a kind of data set to **Never** (for this book or for all books) when the action can do without it: with the book's text on Never, Recap shows no 📄 and works from what the AI knows about the book. On **Ask** the mark stays, and the run asks first.
 

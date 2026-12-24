@@ -114,23 +114,32 @@ TestRunner:test("local-handler actions never carry a web badge (B340)", function
     TestRunner:eq(img, "Generate Image")
 end)
 
--- The book: ONE mark. Until 2026-12-21 an action that can search the book
--- showed the text's mark always and the search's in parentheses beside it
--- whenever a search was possible, whichever of the two a tap would use (the
--- maintainer that day: "they show text extraction permanently, then book
--- tools in a parenthesis, and they get picked in the pop up anyway?").
-TestRunner:test("the book: the search's mark where a tap searches, else the text's, never both", function()
+-- The book: both marks where the tap's popup offers both ways, else the one a
+-- tap takes (the maintainer, 2026-12-24: "any action that can both text extract
+-- and search text, should show both icons when both are active. only ones that
+-- will default to one should show just the one"; from 2026-12-21 until then the
+-- one the popup starts on, before that the search's in parentheses).
+TestRunner:test("the book: both marks where the popup offers both, else the one a tap takes", function()
     local in_context = { text = "Explain in Context", context = "highlight", use_book_text = true,
         use_summary_cache = true, source_selection = true, smart_retrieval = true }
-    TestRunner:eq(DT(in_context, IND, { book_search = true }), "Explain in Context 🔍")
-    TestRunner:eq(DT(in_context, IND, { book_search = false }), "Explain in Context 📄")
+    TestRunner:eq(DT(in_context, IND, { book_search = true, can_pick_source = true }), "Explain in Context 📄🔍")
+    TestRunner:eq(DT(in_context, IND, { book_search = false, can_pick_source = true }), "Explain in Context 📄",
+        "nothing here can search (a model without tools): the text alone")
     TestRunner:eq(DT(in_context, IND), "Explain in Context 📄", "no state handed in")
     -- its search is the run's default, with a question first where the text
     -- is on Ask (B974): the silent gather's fact decides nothing for it
-    TestRunner:eq(DT(in_context, IND, { book_search = false, book_gather = true }), "Explain in Context 📄")
+    TestRunner:eq(DT(in_context, IND, { book_search = false, book_gather = true, can_pick_source = true }),
+        "Explain in Context 📄")
+    -- a tap that runs without asking takes the search: the popup skipped for
+    -- this action, or none here
+    TestRunner:eq(DT(in_context, IND, { book_search = true, can_pick_source = false }), "Explain in Context 🔍")
+    local at_once = { text = "Explain in Context", context = "highlight", use_book_text = true,
+        use_summary_cache = true, source_selection = true, smart_retrieval = true, skip_source_popup = true }
+    TestRunner:eq(DT(at_once, IND, { book_search = true, can_pick_source = true }), "Explain in Context 🔍")
+    TestRunner:eq(DT(at_once, IND, { book_search = false, can_pick_source = true }), "Explain in Context 📄")
     -- an action that cannot search shows the text's mark whatever the place says
     TestRunner:eq(DT({ text = "Key Arguments", context = "book", use_book_text = true, source_selection = true },
-        IND, { book_search = true, book_gather = true }), "Key Arguments 📄")
+        IND, { book_search = true, book_gather = true, can_pick_source = true }), "Key Arguments 📄")
     -- Any other action flagged for the search (one of custom_actions.lua) has
     -- no row to pick it in: a direct tap gathers silently where the book's
     -- text is on Allow (book_gather), and the input window never does (it
@@ -146,10 +155,10 @@ TestRunner:test("the book: the search's mark where a tap searches, else the text
     -- text has no search row in it, and a book action's popup has none at all
     local needs_popup = { text = "P", context = "highlight", use_book_text = true, smart_retrieval = true,
         source_selection = true, requires = { "book_text" } }
-    TestRunner:eq(DT(needs_popup, IND, { book_search = true, book_gather = true }), "P 📄")
+    TestRunner:eq(DT(needs_popup, IND, { book_search = true, book_gather = true, can_pick_source = true }), "P 📄")
     local book_popup = { text = "Q", context = "book", use_book_text = true, smart_retrieval = true,
         source_selection = true }
-    TestRunner:eq(DT(book_popup, IND, { book_search = true, book_gather = true }), "Q 📄")
+    TestRunner:eq(DT(book_popup, IND, { book_search = true, book_gather = true, can_pick_source = true }), "Q 📄")
     -- a saved summary, analysis or X-Ray of the book counts as its text
     TestRunner:eq(DT({ text = "S", use_summary_cache = true }, IND), "S 📄")
     TestRunner:eq(DT({ text = "X", use_xray_cache = true }, IND), "X 📄")
@@ -195,9 +204,11 @@ TestRunner:test("the Quick mark, and the book's mark under Quick (2026-10-20)", 
     TestRunner:has(DT(takes, IND, { quick_on = true }), "⚡")
     TestRunner:hasnt(DT(plain, IND, { quick_on = true }), "⚡")
     TestRunner:hasnt(DT(takes, IND, { quick_on = false }), "⚡")
-    -- the preset turns book tools off for an action that takes it: the text's mark again
-    TestRunner:eq(DT(takes, IND, { quick_on = true, book_search = true, quick_tools_strip = true }), "A 📄⚡")
-    TestRunner:eq(DT(plain, IND, { quick_on = true, book_search = true, quick_tools_strip = true }), "B 🔍")
+    -- the preset turns the search off for an action that takes it (its popup
+    -- opens with the text picked): the text's mark alone
+    local on = { quick_on = true, book_search = true, quick_tools_strip = true, can_pick_source = true }
+    TestRunner:eq(DT(takes, IND, on), "A 📄⚡")
+    TestRunner:eq(DT(plain, IND, on), "B 📄🔍")
     -- and the silent gather of an action without the popup follows the preset too
     local silent = { text = "C", context = "book", use_book_text = true, accept_quick_answer = true,
         smart_retrieval = true }
@@ -260,10 +271,11 @@ TestRunner:test("usableKinds: everything but Never, by the gates' own answer", f
 end)
 
 -- The input window: a tap on an action that can search the book opens the
--- scope and source popup. The button shows the source that popup opens with,
--- and both come from ONE answer (Dialogs.defaultSource's `search`, B974), so
--- the ends are pinned here and run together in the real app (live l133).
-TestRunner:test("the input window's book mark is the source popup's own default", function()
+-- scope and source popup, which offers the text and the search and opens with
+-- the search, as at every other door. The window's Text chip has no say in
+-- either (B974, the maintainer's yes of 2026-12-24). The ends are pinned here
+-- and run together in the real app.
+TestRunner:test("the input window's marks for the book are what its source popup offers", function()
     local info = debug.getinfo(1, "S")
     local unit_dir = info.source:match("@?(.*)"):match("(.+)/[^/]+$") or "."
     local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
@@ -272,20 +284,21 @@ TestRunner:test("the input window's book mark is the source popup's own default"
     local src = f:read("*a"); f:close()
     local block = src:match("local indicator_opts = {(.-)\n        }")
     assert(block, "the input dialog's indicator_opts block is found")
-    TestRunner:has(block, "book_search = session_book_tools == true\n"
-        .. "                and BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,",
-        "the Tools chip on, and the row offered (Ask counts, only Never hides it)")
+    TestRunner:has(block,
+        "book_search = BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,",
+        "the row is offered (Ask counts, only Never hides it)")
+    TestRunner:hasnt(block, "session_book_tools", "the Text chip is for what is typed")
     TestRunner:hasnt(block, "book_gather", "this window gathers for no action without a pick")
     TestRunner:hasnt(src, "source_popup = true", "the marks' old option for this window is gone")
     -- the popup is opened by ONE helper of this window, which asks the default
-    -- with the window's chips; a run with the popup skipped hands the same chip
+    -- with the window's Quick and Spoiler chips; nothing hands it the Text chip
     TestRunner:eq(select(2, src:gsub("\n        local function showSourcePopup%(is_hl%)\n", "")), 1)
     TestRunner:eq(select(2, src:gsub("showSourcePopup%(", "")), 4, "its definition and the window's three calls")
-    TestRunner:eq(select(2, src:gsub("[ {]tools = session_book_tools == true", "")), 2,
-        "the popup's default, and the run with the popup skipped")
+    TestRunner:eq(select(2, src:gsub("[ {]tools = session_book_tools", "")), 0)
+    TestRunner:hasnt(src, "opts.tools", "and the default reads none")
     TestRunner:has(src, "search_default = default ~= nil and default.search == true,")
-    -- the default itself: the action's half, the place's half, the chip, Quick
-    TestRunner:has(src, "    if opts.config and not on_book and opts.tools ~= false\n"
+    -- the default itself: the action's half, the place's half, Quick
+    TestRunner:has(src, "    if opts.config and not on_book\n"
         .. "            and ActionServiceModule.offersBookSearch(action)\n"
         .. "            and BookToolRunner.smartRetrievalAllowed(opts.config, ui, { offer = true }) == true\n"
         .. "            and not quickToolsOff(action, features, opts.quick_on == true) then\n"
@@ -356,8 +369,10 @@ TestRunner:test("not crossed out: what the Quick preset turns off for an action 
     -- the search of the book: the text goes in its place
     local searches = { text = "E", context = "highlight", use_book_text = true, source_selection = true,
         smart_retrieval = true, accept_quick_answer = true }
-    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = true, book_search = true }), "E 📄⚡")
-    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = false, book_search = true }), "E 🔍⚡")
+    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = true, book_search = true,
+        can_pick_source = true }), "E 📄⚡")
+    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = false, book_search = true,
+        can_pick_source = true }), "E 📄🔍⚡")
 end)
 
 TestRunner:test("where KOReader cannot draw them, no crossed-out mark and no empty box", function()
@@ -689,15 +704,15 @@ TestRunner:test("book search: what a direct tap does, for the open book alone", 
     local in_context = { text = "Explain in Context", context = "highlight", use_book_text = true,
         source_selection = true, smart_retrieval = true }
     local own_book_action = { text = "My Search", context = "book", use_book_text = true, smart_retrieval = true }
-    TestRunner:eq(DT(in_context, features, o), "Explain in Context 🔍", "the tap searches: the search's mark alone")
+    TestRunner:eq(DT(in_context, features, o), "Explain in Context 📄🔍", "the tap's popup offers both")
     TestRunner:eq(DT(own_book_action, features, o), "My Search 🔍", "and a flagged action with no popup gathers")
     -- the book's text on Ask: the run asks, then searches; nothing gathers unasked
     standing_answer = false
     o = OPTS(p, features)
     TestRunner:eq(o.book_search, true)
     TestRunner:eq(o.book_gather, false)
-    TestRunner:eq(DT(in_context, features, o), "Explain in Context 🔍",
-        "on Ask the tap asks and then searches (until B974 it asked and sent the text)")
+    TestRunner:eq(DT(in_context, features, o), "Explain in Context 📄🔍",
+        "on Ask the run asks first, whichever is picked")
     TestRunner:eq(DT(own_book_action, features, o), "My Search 📄", "no silent gather on Ask: its text, after the question")
     -- the text on Never, or a model without tools
     offer_answer = false
@@ -790,7 +805,7 @@ TestRunner:test("a list that only names actions: the menus' own state, with no b
     TestRunner:eq(o.effective_web_search, true)
     TestRunner:eq(o.book_search, true, "all that is missing is the open book")
     TestRunner:eq(o.can_pick_source, true)
-    TestRunner:eq(DT(in_context, features, o), "Explain in Context 🔍🌐", "as the highlight menu shows it in a book")
+    TestRunner:eq(DT(in_context, features, o), "Explain in Context 📄🔍🌐", "as the highlight menu shows it in a book")
     TestRunner:eq(OPTS(plugin(nil), features).book_search, false, "a tap with no book open searches nothing")
     for _idx, reason in ipairs({ "provider", "consent" }) do
         why = reason

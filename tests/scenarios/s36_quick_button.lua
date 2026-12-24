@@ -55,6 +55,8 @@ local function reads(menu, names)
     return table.concat(out, " | ")
 end
 local WATCHED = { "\u{26A1}", "Explain", "Quick Explain", "Explain in Context", "Connect" }
+-- (Explain in Context's source popup offers the book's text and a search of it)
+local EITHER = MARKS.book_text .. MARKS.book_search
 local function says(menu, expected, what)
     local got = reads(menu, WATCHED)
     S.check(got == expected, what .. (got ~= expected and (": " .. got .. "; expected " .. expected) or ""))
@@ -109,8 +111,8 @@ S.shot("editor")
 -- ── A tap, with the menu open ───────────────────────────────────────────────
 
 menu = openMenu()
-says(menu, "⚡ Quick Answer: Off | Explain | Quick Explain | Explain in Context " .. MARKS.book_search .. " | Connect " .. MARKS.web,
-    "Quick off: what searches the web and what searches the book")
+says(menu, "⚡ Quick Answer: Off | Explain | Quick Explain | Explain in Context " .. EITHER .. " | Connect " .. MARKS.web,
+    "Quick off: what searches the web, and what sends the book's text or searches it")
 S.shot("menu_quick_off")
 local selected = S.ui.highlight.selected_text and S.ui.highlight.selected_text.text
 S.tap("⚡ Quick Answer: Off")
@@ -160,7 +162,7 @@ S.shot("settings")
 S.tap("○ For this book")
 S.tap("○ Off")
 S.check(S.top() == menu, "a pick leads back to the menu")
-says(menu, "⚡ Quick Answer: Off (book) | Explain | Quick Explain | Explain in Context " .. MARKS.book_search .. " | Connect " .. MARKS.web,
+says(menu, "⚡ Quick Answer: Off (book) | Explain | Quick Explain | Explain in Context " .. EITHER .. " | Connect " .. MARKS.web,
     "off for this book, whatever is set for all")
 S.shot("menu_book_off")
 do
@@ -240,12 +242,12 @@ do
     W.features({ api_keys = { anthropic = W.FAKE.anthropic, mistral = "sk-scenario-not-a-key" } })
     RunOptions.toggleFavorite(S.plugin, "mistral", "mistral-large-latest")
     menu = openMenu()
-    says(menu, "⚡ Quick Answer: Off (book) | Explain | Quick Explain | Explain in Context " .. MARKS.book_search .. " | Connect " .. MARKS.web,
+    says(menu, "⚡ Quick Answer: Off (book) | Explain | Quick Explain | Explain in Context " .. EITHER .. " | Connect " .. MARKS.web,
         "a model that can search the web")
     S.tap({ "^\u{1F916}" })
     S.tap({ "^○ .*mistral%-large%-latest" })
     S.check(S.top() == menu, "a model is picked, the menu stays")
-    says(menu, "⚡ Quick Answer: Off (book) | Explain | Quick Explain | Explain in Context " .. MARKS.book_search .. " | Connect",
+    says(menu, "⚡ Quick Answer: Off (book) | Explain | Quick Explain | Explain in Context " .. EITHER .. " | Connect",
         "at a provider without web search nothing claims it any more")
     S.check(reads(menu, { "\u{1F916}" }):find("mistral-large-latest", 1, true) ~= nil, "and the model button names it")
     S.shot("menu_other_model")

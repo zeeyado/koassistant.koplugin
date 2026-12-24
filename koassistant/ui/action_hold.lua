@@ -310,10 +310,10 @@ end
 ---            names a domain of its own, which the line then says. The book's
 ---            Background has no chip and is not said here (Action Details says it)
 ---   web      the action's own flag beats the chip (always / never); none = the chip
----   tools    a typed message, and a highlight action that can search the text
----            (smart retrieval): its source popup opens with the search picked
----            while the chip is on, and with the popup skipped it searches
----            then. Any other action's chat stays free of it
+---   tools    a typed message alone. An action that can search the text is asked
+---            about it in its own source popup, whatever the chip says, so the
+---            chip is in none of the three lists for it; any other action's
+---            chat stays free of the search
 ---   quick    only an action that takes the Quick preset, and never one that saves
 ---            a result (RunOptions.isModelOnly: the bake refuses it whatever the flag)
 ---   ctx      the text around the selection, by the rule of the request itself
@@ -340,7 +340,7 @@ function ActionHold.chipFacts(action, features, picture)
     -- Quick": one function each, the marks' too)
     local ActionService = require("koassistant.prompts.action_service")
     state.quick = ActionService.takesQuick(action) and "follows" or "never"
-    state.tools = ActionService.offersBookSearch(action) and "follows" or "never"
+    state.tools = not ActionService.offersBookSearch(action) and "never" or nil
     if (context == "highlight" or context == "both") and not picture then
         local Actions = require("koassistant.prompts.actions")
         if Actions.effectiveSurroundingContextMode(action, features, nil) then

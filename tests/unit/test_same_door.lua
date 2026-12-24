@@ -235,8 +235,9 @@ TestRunner:test("defaultSource: the search is the default where a run can search
     TestRunner:assertEqual(pick(EXPLAIN).search, nil, "a model without tools, book tools not possible here")
     TestRunner:assertEqual(pick(EXPLAIN).source, "full_text")
     can_search = true
-    TestRunner:assertEqual(pick(EXPLAIN, { tools = false }).search, nil, "the chat's Tools chip off")
-    TestRunner:assertEqual(pick(EXPLAIN, { tools = true }).search, true)
+    -- no Text Search switch has a say, a chat's Text button included: an action's source is its own pick
+    TestRunner:assertEqual(pick(EXPLAIN, { tools = false }).search, true)
+    TestRunner:assertEqual(pick(EXPLAIN, nil, config({ enable_book_tools = false, _session_book_tools = false })).search, true)
     -- the Quick preset's Book tools off, for an action that takes the preset
     local takes = with(EXPLAIN, { accept_quick_answer = true })
     TestRunner:assertEqual(pick(takes, { quick_on = true }).search, nil)
@@ -492,11 +493,12 @@ TestRunner:test("runDefaultSource: a run nobody picked for takes what the popup 
     TestRunner:assertEqual(#asks, 0)
     TestRunner:assertEqual(#ran, 1)
     TestRunner:assertEqual(ran[1].source, nil)
-    -- the chat's Tools chip off, the Quick preset, an action without the search
-    reset(); cfg = config(); spec, ran = runSpec(EXPLAIN, cfg, ui)
-    Dialogs.runDefaultSource(spec, { tools = false })
-    TestRunner:assertEqual(#gathers, 0)
-    TestRunner:assertEqual(#ran, 1)
+    -- the chat's Text button off: the search all the same, as the popup would have opened
+    reset(); cfg = config({ _session_book_tools = false }); spec, ran = runSpec(EXPLAIN, cfg, ui)
+    Dialogs.runDefaultSource(spec, {})
+    TestRunner:assertEqual(#gathers, 1)
+    TestRunner:assertEqual(ran[1].source, "smart_retrieval")
+    -- the Quick preset, an action without the search
     -- (Quick on by default, the book's own value of it, a long press's pick, the window's chip)
     local QUICK = with(EXPLAIN, { accept_quick_answer = true })
     local function quickRun(features, extra)

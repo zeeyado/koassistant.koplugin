@@ -191,7 +191,7 @@ local DOORS = {
                 cfg.features._run_variant = case.run_variant
                 dispatch(action, "the passage", ui, cfg, nil, plugin, nil, function() end)
             end,
-        }, { tools = true })
+        }, {})
     end,
 }
 
@@ -392,9 +392,9 @@ TestRunner:test("the source popup opens with the search or the text by the model
     local spec = { action = quick, config = config(features), ui = ui, run_variant = { quick = true } }
     TestRunner:assertEqual(Dialogs.sourceForRun(spec, {}).search, nil, "a direct tap")
     spec.from_window = { state = { _quick_answer_active = false } }
-    TestRunner:assertEqual(Dialogs.sourceForRun(spec, { tools = true }).search, nil, "the input window")
+    TestRunner:assertEqual(Dialogs.sourceForRun(spec, {}).search, nil, "the input window")
     spec.run_variant = nil
-    TestRunner:assertEqual(Dialogs.sourceForRun(spec, { tools = true }).search, true, "and with it off, the search")
+    TestRunner:assertEqual(Dialogs.sourceForRun(spec, {}).search, true, "and with it off, the search")
 end)
 
 -- ── a summary made on the way ───────────────────────────────────────────────

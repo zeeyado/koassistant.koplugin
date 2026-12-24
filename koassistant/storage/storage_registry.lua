@@ -178,6 +178,7 @@ Registry.SETTINGS_SUBKEYS = {
         "_minimal_popup_always_migrated",  -- a stored When it fits of the Minimal Popup's view cleared once for the new default, Always (B809, migrations.lua)
         "_highlight_context_sentence_migrated",  -- a stored None of Surrounding Context cleared once for the new default, Sentence (B876, migrations.lua)
         "_koa_mark_same_name_migrated",  -- a stored "every button" of the (KOA) mark cleared once for the new default, only names KOReader has too (migrations.lua)
+        "_old_text_limits_migrated",  -- a limit on a book's text stored as an earlier release's default cleared once for today's (B1058, migrations.lua)
     },
 }
 

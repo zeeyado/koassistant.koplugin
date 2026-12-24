@@ -177,7 +177,7 @@ TestRunner:test("chain reports changes and stamps every post-0.20.0 guard", func
         "_highlight_context_migrated", "_session_chips_registry_v1",
         "_privacy_ask_migrated", "_stream_autoscroll_off_migrated",
         "_minimal_popup_always_migrated", "_highlight_context_sentence_migrated",
-        "_koa_mark_same_name_migrated",
+        "_koa_mark_same_name_migrated", "_old_text_limits_migrated",
     }) do
         TestRunner:assertEqual(f[stamp], true, stamp)
     end
@@ -781,6 +781,73 @@ TestRunner:test("the shipped choice is written once; the fresh install and the r
     local registry = fh:read("*a")
     fh:close()
     TestRunner:assertTrue(registry:find('"_koa_mark_same_name_migrated"', 1, true) ~= nil, "registered")
+end)
+
+TestRunner:suite("The limits on a book's text that earlier releases shipped (B1058)")
+
+-- The defaults by release: v0.13.0 and v0.14.0, v0.15.0 to v0.16.1, v0.17.0 to v0.17.3
+local SHIPPED_LIMITS = { { 50000, 250 }, { 250000, 250 }, { 1000000, 500 } }
+
+TestRunner:test("a stored earlier default is cleared once, so today's holds; picked again afterwards, it stays", function()
+    for _idx, pair in ipairs(SHIPPED_LIMITS) do
+        local name = pair[1] .. " characters, " .. pair[2] .. " pages"
+        local f = { max_book_text_chars = pair[1], max_pdf_pages = pair[2], _privacy_ask_migrated = true }
+        TestRunner:assertTrue(Migrations.run(f), name .. ": a change")
+        TestRunner:assertEqual(f.max_book_text_chars, nil, name .. ": the characters leave the file")
+        TestRunner:assertEqual(f.max_pdf_pages, nil, name .. ": the pages too")
+        TestRunner:assertEqual(f._old_text_limits_migrated, true, "stamped")
+        f.max_book_text_chars, f.max_pdf_pages = pair[1], pair[2]   -- the reader picks them in Settings
+        Migrations.run(f)
+        TestRunner:assertEqual(f.max_book_text_chars, pair[1], name .. ": the reader's own pick is kept")
+        TestRunner:assertEqual(f.max_pdf_pages, pair[2])
+    end
+    -- one of the two alone: the other was set back to today's, or picked
+    local f = { max_pdf_pages = 500, _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.max_pdf_pages, nil, "500 pages alone")
+    f = { max_pdf_pages = 500, max_book_text_chars = 4000000, _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.max_pdf_pages, nil)
+    TestRunner:assertEqual(f.max_book_text_chars, 4000000, "today's own number is not touched")
+    f = { max_book_text_chars = 250000, max_pdf_pages = 1000, _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.max_book_text_chars, nil)
+    TestRunner:assertEqual(f.max_pdf_pages, 1000, "a number no release shipped is the reader's own")
+end)
+
+TestRunner:test("any other number is the reader's own; unset ones are left unset", function()
+    for _idx, pair in ipairs({ { 100000, 100 }, { 500000, 1000 }, { 2000000, 2000 }, { 10000000, 5000 },
+            -- 1,000,000 characters without the 500 pages they came with: a number a reader picks
+            { 1000000, nil }, { 1000000, 2000 }, { 1000000, 250 } }) do
+        local f = { max_book_text_chars = pair[1], max_pdf_pages = pair[2], _privacy_ask_migrated = true }
+        Migrations.run(f)
+        TestRunner:assertEqual(f.max_book_text_chars, pair[1], pair[1] .. " characters stay")
+        local pages = pair[2]
+        if pages == 250 then pages = nil end   -- (an earlier default by itself)
+        TestRunner:assertEqual(f.max_pdf_pages, pages, "with " .. tostring(pair[2]) .. " pages")
+        TestRunner:assertEqual(f._old_text_limits_migrated, true, "stamped all the same")
+    end
+    local f = { _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.max_book_text_chars, nil, "nothing written")
+    TestRunner:assertEqual(f.max_pdf_pages, nil)
+    TestRunner:assertEqual(f._old_text_limits_migrated, true)
+end)
+
+TestRunner:test("today's limits are none of the earlier ones; the fresh install and the registry carry the stamp", function()
+    local now = require("koassistant.core.constants").EXTRACTION_DEFAULTS
+    for _idx, pair in ipairs(SHIPPED_LIMITS) do
+        TestRunner:assertTrue(now.MAX_BOOK_TEXT_CHARS > pair[1], "characters: more than " .. pair[1])
+        TestRunner:assertTrue(now.MAX_PDF_PAGES > pair[2], "pages: more than " .. pair[2])
+    end
+    local fh = assert(io.open("main.lua", "r"))
+    local main = fh:read("*a")
+    fh:close()
+    TestRunner:assertTrue(main:find("_old_text_limits_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
+    fh = assert(io.open("koassistant/storage/storage_registry.lua", "r"))
+    local registry = fh:read("*a")
+    fh:close()
+    TestRunner:assertTrue(registry:find('"_old_text_limits_migrated"', 1, true) ~= nil, "registered")
 end)
 
 return TestRunner:summary()

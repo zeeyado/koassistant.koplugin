@@ -31,11 +31,10 @@ S.note("text search picker:", table.concat(S.texts(), " | "))
 S.wiki("text_search_picker.png")
 S.closeAll()
 
--- Explain in Context with the Text chip on: Search the text is picked
+-- Explain in Context: Search the text is picked, whatever the Text chip says
 W.select(0, 16)
 W.highlightMenu()
 S.tap({ "^Chat/Action" })
-S.tap({ "^🔍" })
 S.tap({ "^Explain in Context" })
 S.note("source popup:", table.concat(S.texts(), " | "))
 S.wiki("smart_retrieval_source.png")

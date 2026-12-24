@@ -14,9 +14,11 @@ from the Reply box. Walked here with the reader's taps on KOReader's own windows
   KOReader keeps the keyboard above every plain window. Walked for every button
   of the two windows that opens something, by its tap or its long press;
 - the source popup of Explain in Context names its two ways as a pair, Send the
-  text and Search the text, and the search stays where it was picked when a
-  part of the text is picked after it: a section, a range of sections, from a
-  section on, up to the reader's place (B148).
+  text and Search the text; it opens on the search whether the window's Text
+  button reads OFF or ON, which is for what is typed (B974); and the search
+  stays where it was picked when a part of the text is picked after it: a
+  section, a range of sections, from a section on, up to the reader's place
+  (B148).
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
@@ -244,8 +246,17 @@ local function pickSection(n)
     S.settle()
 end
 local SEARCH = "Search the text (only passages are sent)"
-S.tap({ "^Search the text" })
-S.check(picked():find(SEARCH, 1, true) ~= nil, "(the search is picked: " .. picked() .. ")")
+for _i, state in ipairs({ "Text OFF", "Text ON" }) do
+    S.closeAll()
+    W.select(0, 16)
+    W.highlightMenu()
+    S.tap({ "^Chat/Action" })
+    if not S.find(state) then S.tap({ "^Text O" }) end
+    local reads = S.find(state) ~= nil
+    S.tap({ "^Explain in Context" })
+    S.check(reads and picked():find(SEARCH, 1, true) ~= nil,
+        "from a window that reads " .. state .. " it opens on the search: " .. picked())
+end
 S.tap("Pick section…")
 pickSection(2)
 S.check(picked() == "Pick section… + " .. SEARCH, "a section: the search stays: " .. picked())

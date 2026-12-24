@@ -573,6 +573,31 @@ function Migrations.run(features)
     needs_save = true
   end
 
+  -- ONE-TIME migration (B1058; the maintainer, 2026-12-24): the two limits on
+  -- how much of a book's text goes out, Max Text Characters and Max Pages, grew
+  -- with what models can read until v0.18.0: 50,000 characters and 250 pages,
+  -- then 250,000 and 250, then 1,000,000 and 500, today's since
+  -- (Constants.EXTRACTION_DEFAULTS). A stored number that was one of those
+  -- defaults is cleared, so that these installs follow today's: a settings
+  -- reset writes every default into the file, so it says nothing about a
+  -- choice, and it cut a long book short. (500 pages was also the most that
+  -- could be picked before.) 1,000,000 characters go only beside the 500 pages
+  -- they were written with: alone, that is a number a reader can have picked.
+  -- Any other number is the reader's own. The stamp means that one of these
+  -- picked afterwards sticks.
+  if not features._old_text_limits_migrated then
+    local pages, chars = features.max_pdf_pages, features.max_book_text_chars
+    local old_pages = pages == 250 or pages == 500
+    local old_chars = chars == 50000 or chars == 250000 or (chars == 1000000 and pages == 500)
+    if old_pages then features.max_pdf_pages = nil end
+    if old_chars then features.max_book_text_chars = nil end
+    if old_pages or old_chars then
+      logger.info("KOAssistant: the limits on a book's text moved from an earlier release's defaults to today's")
+    end
+    features._old_text_limits_migrated = true
+    needs_save = true
+  end
+
   return needs_save
 end
 

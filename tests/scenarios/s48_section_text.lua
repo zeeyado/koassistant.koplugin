@@ -340,6 +340,7 @@ local function passageDoor(what)
     S.tap({ "^Explain in Context" })
     S.tap("Pick section…")
     pick("2.1 People")
+    S.tap({ "Send the text" }) -- (the popup opens on the search, which reads a part's pages whole)
     local got = run(function() S.tap("Run") end)
     S.check(got:find("People 1-2", 1, true) ~= nil and not got:find("Method", 1, true) and not got:find("Tools", 1, true),
         what .. ", a passage with one section beside it: " .. got)

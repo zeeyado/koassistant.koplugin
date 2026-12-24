@@ -1592,6 +1592,8 @@ function AskGPT:initSettings()
       _highlight_context_sentence_migrated = true,
       -- The (KOA) mark's new default, only names KOReader has too, the same way
       _koa_mark_same_name_migrated = true,
+      -- The limits on a book's text that earlier releases shipped (B1058), the same way
+      _old_text_limits_migrated = true,
     }
     if user_config_loaded then
       for k, v in pairs(config_file_defaults.features) do
@@ -10164,9 +10166,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     scope = (read_so_far_available and popup_spoiler and "read_so_far") or "full",
     source = (requires_book_text and "full_text")
         -- The search is picked where it is the run's default (B974): the caller
-        -- asked Dialogs.defaultSource, the one rule for every door (the input
-        -- window's Tools chip off, or the Quick preset, leaves the text picked;
-        -- the row stays selectable)
+        -- asked Dialogs.defaultSource, the one rule for every door (the Quick
+        -- preset leaves the text picked; the row stays selectable)
         or (smart_row_shown and smart_eligible and opts.search_default == true and "smart_retrieval")
         or (text_extraction_enabled and "full_text" or "ai_knowledge"),
     section_entry = nil,

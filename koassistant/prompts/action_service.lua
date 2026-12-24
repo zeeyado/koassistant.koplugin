@@ -2607,14 +2607,15 @@ end
 -- window's own chips alone change them, for that window. One look: no mark in
 -- parentheses.
 --
---   the book, ONE mark at most:
---     🔍  the tap searches the book (Text Search: the model looks up the
---         passages it needs; ActionService.offersBookSearch where
---         opts.book_search, any other action flagged smart_retrieval where
---         opts.book_gather), otherwise
---     📄  it sends the book's text, or a saved summary, analysis or X-Ray
+--   the book:
+--     📄  the tap sends the book's text, or a saved summary, analysis or X-Ray
 --         made from it (use_book_text, use_xray_cache, use_analyze_cache,
 --         use_summary_cache)
+--     🔍  it searches the book (Text Search: the model looks up the passages
+--         it needs; ActionService.offersBookSearch where opts.book_search, any
+--         other action flagged smart_retrieval where opts.book_gather)
+--     📄🔍 the tap opens the scope and source popup (asksSource) and either can
+--         be picked in it. A tap that runs without asking shows the one it takes
 --   what it reads of the reader's:
 --     🔖  highlights (use_highlights; and use_annotations where notes are
 --         held back and highlights are not)
@@ -2647,13 +2648,10 @@ end
 --                       (Never) for this book and provider: no mark for it
 --                       (ActionService.usableKinds). On Ask the run asks
 --                       first, so the mark stays
---   book_search         a run started here can search the book and takes
---                       the search when nobody picks otherwise: the scope and
---                       source popup opens with Smart retrieval picked, and a
---                       run with the popup skipped searches (B974: one rule
---                       at every door, Dialogs.defaultSource). Outside the
---                       input window: ActionService.tapIndicatorOpts; in it,
---                       while its Tools chip is on
+--   book_search         a run started here can search the book: the scope
+--                       and source popup offers the search and opens with it
+--                       picked, and a run with the popup skipped searches
+--                       (B974: one rule at every door, Dialogs.defaultSource)
 --   book_gather         a tap here gathers passages before its request with
 --                       no question: the book's text is on Allow (the silent
 --                       gather of an action flagged smart_retrieval that has
@@ -2675,9 +2673,10 @@ end
 --                       an action that never searches follows the web search
 --                       value in it when it says so (webRule)
 --   can_pick_source     the scope and source popup can open for a tap here (the
---                       buttons are about the open book): where the book's text
---                       is on Never it opens with AI knowledge picked, and such
---                       a run follows the web search value too
+--                       buttons are about the open book; asksSource): it offers
+--                       the text and the search, so both have their mark; where
+--                       the book's text is on Never it opens with AI knowledge
+--                       picked, and such a run follows the web search value too
 -- Every place hands them in: the input window its chips, any other place where
 -- a tap runs the action tapIndicatorOpts, and a list that only names actions
 -- (the managers, a picker of which action a hold runs) listIndicatorOpts, the
@@ -2790,6 +2789,15 @@ function ActionService.researchOf(ds, features, doi)
     }
 end
 
+-- Whether a tap on this action opens the scope and source popup, from the
+-- place's state (for a passage's action Dialogs.opensSourcePicker's answer). An
+-- action on the book itself opens it with its saved result's, whatever its
+-- switch for skipping the popup says. THE one reader of that switch here
+local function asksSource(action, opts)
+    if not (opts and opts.can_pick_source) or action.source_selection ~= true then return false end
+    return (action.original_context or action.context) == "book" or action.skip_source_popup ~= true
+end
+
 -- The run a tap starts, as far as the web rule reads it (webRule's `run`),
 -- from the place's state. nil = no state handed in
 local function runFor(action, opts, no_text)
@@ -2803,8 +2811,7 @@ local function runFor(action, opts, no_text)
     -- The source popup opens with AI knowledge picked where the book's text
     -- may not go and the action can do without it; a run with the popup
     -- skipped names no source then
-    if no_text and opts.can_pick_source and action.source_selection == true
-            and (on_book or action.skip_source_popup ~= true) and not requiresBookText(action) then
+    if no_text and asksSource(action, opts) and not requiresBookText(action) then
         run.source = "ai_knowledge"
     end
     return run
@@ -2860,11 +2867,11 @@ function ActionService.getActionDisplayText(action, features, opts)
     local crossed = opts and refusedFor(action, may) or {}
     if #crossed > 0 then return withMarks(text, indicators, crossed) end
 
-    -- The book: a search of it where this tap searches, else its text. Never
-    -- both: one run takes one of them. The search is what the scope and source
-    -- popup opens with, and what a run with the popup skipped takes, by one
-    -- rule at every door (Dialogs.defaultSource, B974). The Quick preset turns
-    -- it off for an action that takes the preset.
+    -- The book: its text and a search of it, both where the tap opens the
+    -- scope and source popup and the reader picks one of them there; where it
+    -- runs without asking, the one it takes, which is the search where a run
+    -- can search (one rule at every door: Dialogs.defaultSource, B974). The
+    -- Quick preset turns the search off for an action that takes the preset.
     local searches = false
     if opts ~= nil and not (opts.quick_tools_strip and takes_quick) then
         if ActionService.offersBookSearch(action) then
@@ -2875,11 +2882,12 @@ function ActionService.getActionDisplayText(action, features, opts)
             searches = opts.book_gather == true
         end
     end
-    if searches then
-        table.insert(indicators, M.book_search)
-    elseif (action.use_book_text or action.use_xray_cache
+    if (not searches or asksSource(action, opts)) and (action.use_book_text or action.use_xray_cache
             or action.use_analyze_cache or action.use_summary_cache) and may("book_text") then
         table.insert(indicators, M.book_text)
+    end
+    if searches then
+        table.insert(indicators, M.book_search)
     end
     -- Highlights with their notes; highlights alone where the notes are held
     -- back (the request then carries the highlights without them)
@@ -2953,10 +2961,10 @@ end
 ---                can search (where the Web chip reads "N/A", no mark)
 ---   Quick        Quick Answer On by Default for this book, with what the
 ---                preset then turns off for an action that takes it
----   book search  whether a run started there searches when nobody picks
----                otherwise: the book open, a model with tools, the book's
----                text not on Never (on Ask the run asks first and then
----                searches, B974; until then it asked and sent the text)
+---   book search  whether a run started there can search the book: the book
+---                open, a model with tools, the book's text not on Never (on
+---                Ask the run asks first and then searches, B974; until then
+---                it asked and sent the text)
 ---   book gather  whether a tap there gathers with no question (the same,
 ---                with the book's text on Allow): an action flagged for the
 ---                search that has no popup
