@@ -1009,35 +1009,68 @@ function ImageGenerator.recordImage(filename, book_info, prompt, provenance, met
     writeIndex(index)
 end
 
+-- The frame around a passage or an X-Ray entry until v0.26.0, as recorded
+-- prompts still have it: how it opens (restyleFramed), its label for the text
+-- around the passage and its words for an entry (promptKinds: a prompt
+-- recorded before S7 carries those kinds when it carries these)
+local FRAME_OPENS = "Create an illustration of "
+local FRAME_AROUND = "Surrounding text, for context only: "
+local FRAME_ENTRY = " from a book, as described below."
+
+-- What a picture was made from, in the words its record keeps: the passage
+-- and the line that says what its prompt was written from (it names the X-Ray
+-- entries the writer read). Before v0.24.0 the passage stands in the prompt
+-- alone, between the frame's label and what follows it. Pure.
+local PASSAGE_LABEL = "Passage to illustrate: "
+local AFTER_PASSAGE = { "\n\nThe passage is from the book", "\n\n" .. FRAME_AROUND }
+
+local function madeFrom(rec)
+    local passage = rec.description
+    if type(passage) ~= "string" then
+        passage = type(rec.prompt) == "string" and rec.prompt or ""
+        local _start, label_end = passage:find(PASSAGE_LABEL, 1, true)
+        if label_end then passage = passage:sub(label_end + 1) end
+        for _idx, follows in ipairs(AFTER_PASSAGE) do
+            local at = passage:find(follows, 1, true)
+            if at then passage = passage:sub(1, at - 1) end
+        end
+    end
+    return passage .. "\n" .. (type(rec.provenance) == "string" and rec.provenance or "")
+end
+
 --- The pictures of one X-Ray entry (B486), newest first: the book's pictures
 --- whose recorded entries name it. Matched by name, so a rename or a merge
 --- (the old name stays among the entry's names) keeps them: the entry's own
 --- name always, one of its other names only when no other entry is called
---- that. Pictures gone from disk are left out.
+--- that. A picture with no entries on its record (made before v0.25.0, or
+--- before the book's X-Ray knew who its passage names) counts when what it was
+--- made from names the entry (`named`). Pictures gone from disk are left out.
 --- @param book_file string
 --- @param names table lowercased name -> true (the entry's name and aliases)
 --- @param others table|nil lowercased name -> true (the other entries' names)
 --- @param main string|nil the entry's own name, lowercased
 --- @param index table|nil the images index (read when nil)
+--- @param named function|nil (text) -> whether it names the entry (entryNames')
 --- @return table { filename, ... }
-function ImageGenerator.picturesOf(book_file, names, others, main, index)
+function ImageGenerator.picturesOf(book_file, names, others, main, index, named)
     local out = {}
     if type(book_file) ~= "string" or type(names) ~= "table" then return out end
     index = index or ImageGenerator.readIndex()
     local lfs = require("libs/libkoreader-lfs")
     local dir = ImageGenerator.getImagesDir()
+    local function shows(rec)
+        if type(rec.entries) ~= "table" then return named ~= nil and named(madeFrom(rec)) end
+        for _idx, n in ipairs(rec.entries) do
+            local low = type(n) == "string" and n:lower()
+            if low and names[low] and (low == main or not (others and others[low])) then return true end
+        end
+        return false
+    end
     local hits = {}
     for filename, rec in pairs(index) do
-        if type(rec) == "table" and rec.book_file == book_file and type(rec.entries) == "table" then
-            for _idx, n in ipairs(rec.entries) do
-                local low = type(n) == "string" and n:lower()
-                if low and names[low] and (low == main or not (others and others[low])) then
-                    if lfs.attributes(dir .. "/" .. filename, "mode") == "file" then
-                        hits[#hits + 1] = { name = filename, created = tonumber(rec.created) or 0 }
-                    end
-                    break
-                end
-            end
+        if type(rec) == "table" and rec.book_file == book_file and shows(rec)
+                and lfs.attributes(dir .. "/" .. filename, "mode") == "file" then
+            hits[#hits + 1] = { name = filename, created = tonumber(rec.created) or 0 }
         end
     end
     table.sort(hits, function(a, b)
@@ -1048,9 +1081,10 @@ function ImageGenerator.picturesOf(book_file, names, others, main, index)
     return out
 end
 
---- The name sets picturesOf takes for an entry of a parsed X-Ray: its own
---- name and other names, the other entries' names, its own name. Pure.
---- @return table names, table others, string|nil main
+--- What picturesOf takes for an entry of a parsed X-Ray: its own name and
+--- other names, the other entries' names, its own name, and whether a text
+--- names it (PromptWriter.namesEntry). Pure.
+--- @return table names, table others, string|nil main, function named
 function ImageGenerator.entryNames(data, item, category_key)
     local XrayParser = require("koassistant.xray.xray_parser")
     local names, others = {}, {}
@@ -1066,7 +1100,9 @@ function ImageGenerator.entryNames(data, item, category_key)
             end
         end
     end
-    return names, others, main
+    return names, others, main, function(text)
+        return require("koassistant.images.prompt_writer").namesEntry(text, data, item, category_key, others)
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -1239,14 +1275,6 @@ function ImageGenerator.looksFor(file, ui, data, entry, entries)
     end
     return out
 end
-
--- The frame around a passage or an X-Ray entry until v0.26.0, as recorded
--- prompts still have it: how it opens (restyleFramed), its label for the text
--- around the passage and its words for an entry (promptKinds: a prompt
--- recorded before S7 carries those kinds when it carries these)
-local FRAME_OPENS = "Create an illustration of "
-local FRAME_AROUND = "Surrounding text, for context only: "
-local FRAME_ENTRY = " from a book, as described below."
 
 --- The kinds of the reader's data a recorded prompt carries (S7): what its
 --- run recorded. Before S7: the frame's text around when the prompt has its

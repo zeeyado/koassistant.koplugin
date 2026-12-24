@@ -4324,10 +4324,10 @@ function XrayBrowser:_entryPictures(item, category_key)
     local file = self.metadata.book_file
     if not (file and type(item) == "table" and self.xray_data) then return nil end
     local ImageGenerator = require("koassistant.images.image_generator")
-    local names, others, main = ImageGenerator.entryNames(self.xray_data, item, category_key)
+    local names, others, main, named = ImageGenerator.entryNames(self.xray_data, item, category_key)
     return {
-        count = #ImageGenerator.picturesOf(file, names, others, main),
-        entry = { book_file = file, names = names, others = others, main = main,
+        count = #ImageGenerator.picturesOf(file, names, others, main, nil, named),
+        entry = { book_file = file, names = names, others = others, main = main, named = named,
             title = XrayParser.getItemName(item, category_key) },
     }
 end

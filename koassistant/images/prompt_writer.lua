@@ -403,6 +403,39 @@ function PromptWriter.withCarried(data, opts)
     return out
 end
 
+-- Where a text (matchNormalize's, with its capitals in `keep`) names one
+-- entry, and the set of names it was looked for under; nil when nowhere. The
+-- containing forms of other entries are worked out only for an entry the
+-- text names.
+local function placesOf(item, data, norm, keep)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local set = type(item) == "table" and XrayParser.matchTermSet(item) or nil
+    if not set or #XrayParser.occurrencesIn(norm, set, nil, keep) == 0 then return nil end
+    local places = XrayParser.occurrencesIn(norm, set, XrayParser.containingMatchHandles(data, item), keep)
+    if #places == 0 then return nil end
+    return places, set
+end
+
+--- Whether a text names one entry, by the rule a passage's entries are found
+--- with (entriesFor). A name that is another entry's own is that one's. Pure.
+--- @param text string
+--- @param data table parsed X-Ray
+--- @param others table|nil lowercased name -> true (the other entries' names)
+--- @return boolean
+function PromptWriter.namesEntry(text, data, item, category_key, others)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    if type(text) ~= "string" or text == "" or type(data) ~= "table"
+            or XrayParser.TEXT_MATCH_EXCLUDED[category_key] then return false end
+    local norm = XrayParser.matchNormalize(text)
+    local places, set = placesOf(item, data, norm, XrayParser.alignedKeepCase(text, norm))
+    local main = XrayParser.getItemName(item, category_key)
+    for _idx, at in ipairs(places or {}) do
+        local as = set.source[at.form]
+        if type(as) ~= "string" or as == main or not (others and others[as:lower()]) then return true end
+    end
+    return false
+end
+
 --- The entries a text names, in the order it names them: { item, key }. A
 --- carried entry (withCarried) counts only where none of this book's own
 --- entries is named: "the Warden" (carried) for "The Warden", the book's own
@@ -419,12 +452,9 @@ local function namedIn(text, data)
         for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
             if not XrayParser.TEXT_MATCH_EXCLUDED[cat.key] then
                 for _j, item in ipairs(cat.items or {}) do
-                    local set = (type(item) == "table" and (item._carried == true) == carried)
-                        and XrayParser.matchTermSet(item) or nil
-                    -- the cheap pass first: the containing forms of other entries
-                    -- are worked out only for an entry the text names
-                    if set and #XrayParser.occurrencesIn(norm, set, nil, keep) > 0 then
-                        local occ = XrayParser.occurrencesIn(norm, set, XrayParser.containingMatchHandles(data, item), keep)
+                    local occ = (type(item) == "table" and (item._carried == true) == carried)
+                        and placesOf(item, data, norm, keep) or nil
+                    if occ then
                         if carried then
                             local kept = {}
                             for _k, o in ipairs(occ) do

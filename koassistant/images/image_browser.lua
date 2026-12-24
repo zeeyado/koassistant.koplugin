@@ -114,13 +114,13 @@ function ImageBrowser.count()
 end
 
 --- The pictures of one place (a groups() key), or of one X-Ray entry (B486:
---- a table key { book, names, others, main }, ImageGenerator.picturesOf's).
+--- a table key { book, names, others, main, named }, ImageGenerator.picturesOf's).
 local function filesOf(key, files, index)
     if key == "all" then return files end
     local out = {}
     if type(key) == "table" then
         local wanted = {}
-        for _idx, name in ipairs(ImageGenerator.picturesOf(key.book, key.names, key.others, key.main, index)) do
+        for _idx, name in ipairs(ImageGenerator.picturesOf(key.book, key.names, key.others, key.main, index, key.named)) do
             wanted[name] = true
         end
         for _idx, f in ipairs(files) do
@@ -684,9 +684,9 @@ function ImageBrowser.show(opts)
     local files = listImages()
     local index = ImageGenerator.readIndex()
     if opts.entry then
-        -- One X-Ray entry's pictures (B486): { book_file, names, others, main, title }
+        -- One X-Ray entry's pictures (B486): { book_file, names, others, main, named, title }
         local e = opts.entry
-        local key = { book = e.book_file, names = e.names, others = e.others, main = e.main }
+        local key = { book = e.book_file, names = e.names, others = e.others, main = e.main, named = e.named }
         if #filesOf(key, files, index) == 0 then
             UIManager:show(InfoMessage:new{ text = _("No pictures of this entry yet.") })
             return

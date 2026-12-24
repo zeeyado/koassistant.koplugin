@@ -1212,6 +1212,66 @@ local function runAll()
             TestRunner:assertEquals(#ImageGenerator.picturesOf(nil, names), 0)
         end)
     end)
+    -- What v0.22 to v0.24.1 recorded: no list of the entries. v0.24.0 and
+    -- v0.24.1 kept the passage and the line that says what the prompt was
+    -- written from, the ones before them the whole prompt alone.
+    TestRunner:test("picturesOf: a picture with no entries on its record, by what it was made from (B1044)", function()
+        withImageIndex(function()
+            local data = { type = "fiction", characters = {
+                { name = "Gil Rook", aliases = { "the grafter", "Jory" } },
+                { name = "Jory", description = "The carter." },
+                { name = "Jory Tarn", description = "The carter's son." },
+            }, timeline = { { event = "Gil Rook falls" } } }
+            local FRAME = "Create an illustration of the following passage from a book. Illustrate the passage itself; "
+                .. "do not render any text, titles, or captions in the image.\n\nPassage to illustrate: "
+            local BOOK = "\n\nThe passage is from the book \"One\" by A; match the book's setting and period."
+            local AROUND = "Surrounding text, for context only: Gil Rook sat down. […] He slept."
+            local records = {
+                -- v0.24: the writer read his entry, the passage says "he"
+                ["writer.png"] = { description = "He climbed the ladder.",
+                    provenance = "Prompt written by m from: the passage, the text around it, "
+                        .. "the X-Ray entries for Gil Rook, Mara, the book's title and author." },
+                -- the same in another language: the names are what is read
+                ["german.png"] = { description = "Er stieg hinauf.",
+                    provenance = "Prompt geschrieben von m aus: der Passage, den X-Ray-Einträgen für Mara, Gil Rook." },
+                -- v0.24, the writer off: the passage names him
+                ["passage.png"] = { description = "The grafter climbed the ladder." },
+                -- v0.23: the prompt alone, and the bare passage as the prompt
+                ["prompt.png"] = { prompt = FRAME .. "Gil Rook climbed." .. BOOK .. " " .. AROUND },
+                ["bare.png"] = { prompt = "Gil Rook climbed." },
+                -- named around the passage alone: he is not what was drawn
+                ["around.png"] = { prompt = FRAME .. "He climbed." .. "\n\n" .. AROUND },
+                ["around_book.png"] = { prompt = FRAME .. "He climbed." .. BOOK .. " " .. AROUND },
+                -- his other name is the carter's own; a longer name is a third one's
+                ["carter.png"] = { description = "Jory climbed the ladder." },
+                ["son.png"] = { description = "Jory Tarn climbed the ladder." },
+                -- a list on the record is the whole answer, whatever the words say
+                ["listed.png"] = { description = "Gil Rook climbed.", entries = { "Mara" } },
+                ["other_book.png"] = { description = "Gil Rook climbed.", book_file = "/b/two.epub" },
+            }
+            local index = {}
+            for name, rec in pairs(records) do
+                touchFile(name)
+                rec.book_file = rec.book_file or "/b/one.epub"
+                index[name] = rec
+            end
+            index["gone.png"] = { book_file = "/b/one.epub", description = "Gil Rook climbed." }
+            local function of(item, cat)
+                local names, others, main, named = ImageGenerator.entryNames(data, item, cat)
+                local list = ImageGenerator.picturesOf("/b/one.epub", names, others, main, index, named)
+                table.sort(list)
+                return table.concat(list, " ")
+            end
+            TestRunner:assertEquals(of(data.characters[1], "characters"),
+                "bare.png german.png passage.png prompt.png writer.png")
+            TestRunner:assertEquals(of(data.characters[2], "characters"), "carter.png")
+            TestRunner:assertEquals(of(data.characters[3], "characters"), "son.png")
+            TestRunner:assertEquals(of(data.timeline[1], "timeline"), "", "an event is nobody a passage names")
+            local before = require("json").encode(index)
+            of(data.characters[1], "characters")
+            TestRunner:assertEquals(require("json").encode(index), before, "nothing is written")
+        end)
+    end)
     TestRunner:test("thumbnailPath and subjectFromName", function()
         TestRunner:assertEquals(ImageGenerator.thumbnailPath("x.png"), ImageGenerator.getImagesDir() .. "/thumbnails/x.png.jpg")
         TestRunner:assertEquals(ImageGenerator.subjectFromName("2026-10-15 00.10.50 lighthouse keeper.jpg"), "lighthouse keeper")

@@ -417,6 +417,8 @@ TestRunner:test("More…: Pictures (N)… beside Illustrate…, opening the gall
         TestRunner:assertEqual(shown.entry.book_file, file)
         TestRunner:assertEqual(shown.entry.title, "Gil Rook")
         TestRunner:assertTrue(shown.entry.names["gil rook"] == true, "matched by its names")
+        TestRunner:assertTrue(shown.entry.named("Gil Rook climbed.") and not shown.entry.named("Tamsin climbed."),
+            "and by the words of an older picture (B1044)")
         popup = moreOf(browser(data, file), entry(data, "characters", "Tamsin Vael"), "characters")
         TestRunner:assertTrue(not table.concat(ui:texts(popup), "|"):find("Pictures", 1, true),
             "an entry without pictures: Illustrate… alone")
