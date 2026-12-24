@@ -9,7 +9,8 @@ all: no web search, the typed words gone, the usual model, and the book named af
 said not to name it. The popup's question before a run names the company of the model picked at a
 long press, and the X-Ray's own Try again repeats the run as it was started. The window's switches
 end with it, whatever was started from it, or nothing; an X-Ray built in checkpoints keeps its
-window's Send book info for every step.
+window's Send book info for every step. One built as you read cannot (its checkpoints come from no
+window): its form says so in a line that leads to the Book info setting (B1013).
 
 Every case is walked with the reader's taps, on the whole book first (the control) and then on a
 part, and read off the request as it goes out: BookToolRunner.queryWith is the last function
@@ -312,6 +313,81 @@ do
         "cancelled and resumed: the book " .. tostring(sent[3] and sent[3].book))
     S.plugin:_cancelXrayLadderBuild()
     S.closeAll()
+end
+
+-- 9. "As I read" is no run of that window: its checkpoints go by the Book info setting (B1013). The
+--    form says so in one grey line, whose message leads to the setting; on None the line is gone,
+--    and the book is not named
+do
+    -- the form's grey lines that take a tap, by their text
+    local function greyLine(text)
+        local seen, found = {}, nil
+        local function walk(node, depth)
+            if found or type(node) ~= "table" or seen[node] or depth > 40 then return end
+            seen[node] = true
+            if node.onTapLine then
+                if node[1].text == text then found = node end
+                return
+            end
+            for i = 1, #node do walk(node[i], depth + 1) end
+        end
+        walk(S.top(), 0)
+        return found
+    end
+    local LINE = "⚠ These checkpoints name the book. Tap for more."
+    local function form(off)
+        S.closeAll()
+        openWindow()
+        if off then bookInfoOff() end
+        S.tap({ "^Show More Actions" })
+        S.tap({ "^X%-Ray 📄" })
+        S.tap({ "^Create X%-Ray" })
+        S.tap("The whole book")
+        S.tap({ "^In checkpoints, as I read" })
+    end
+    form(false)
+    S.check(greyLine(LINE) == nil, "as I read, Send book info on: no line")
+    form(true)
+    S.check(greyLine(LINE) ~= nil, "as I read, Send book info off: the form says that these checkpoints name the book")
+    S.shot("name_line")
+    S.tap({ "^In checkpoints, now" })
+    S.check(greyLine(LINE) == nil, "in checkpoints now: they keep the window's choice, no line")
+    S.tap({ "^In checkpoints, as I read" })
+    greyLine(LINE):onTapLine()
+    S.settle()
+    S.check(type(S.top().title) == "string" and S.top().title:find('now "Title & author"', 1, true) ~= nil,
+        "its message names the setting: " .. tostring(S.top().title))
+    S.shot("name_line_why")
+    S.tap("Close")
+    -- (what the line warns of, read off the request: the setting as it stands)
+    local function start(what)
+        sent = {}
+        S.tap("Create")
+        S.note("the start:", (tostring(S.top().text or S.top().title)):sub(1, 200), "|", table.concat(S.texts(), " | "))
+        S.tap("Start")
+        S.settle(3)
+        local book = tostring(sent[1] and sent[1].book)
+        S.plugin:_cancelXrayLadderBuild()
+        S.closeAll()
+        S.plugin:_openBookDS():delSetting("koassistant_book_xray_auto")
+        return what .. ": the book " .. book, book
+    end
+    local said, book = start("the first checkpoint as you read")
+    S.check(book == "named", said)
+    form(true)
+    greyLine(LINE):onTapLine()
+    S.settle()
+    S.tap("Change for this book…")
+    S.note("the setting:", table.concat(S.texts(), " | "))
+    S.tap({ "^○ None" })
+    local picked
+    for _i, b in ipairs(S.buttons()) do
+        if b.checked and b.text:find("^In checkpoints, as I read") then picked = true end
+    end
+    S.check(picked and greyLine(LINE) == nil,
+        "None picked for this book: the form is back on the same pick, without the line")
+    said, book = start("the first checkpoint then")
+    S.check(book == "not named", said)
 end
 
 S.finish()
